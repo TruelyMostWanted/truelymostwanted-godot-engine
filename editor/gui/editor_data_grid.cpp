@@ -70,10 +70,10 @@ Control *EditorDataGrid::_create_cell_editor(int p_row, int p_column) {
 	if (editor) {
 		return editor;
 	}
-	const Ref<DataTable> data = get_table();
-	const Variant::Type type = data->get_column_type(p_column);
-	const Ref<DataSchema> schema = data->get_schema();
-	const Ref<DataField> field = schema.is_valid() ? schema->get_field(data->get_column_name(p_column)) : Ref<DataField>();
+	const Ref<DataTable> source = get_table();
+	const Variant::Type type = source->get_column_type(p_column);
+	const Ref<DataSchema> schema = source->get_schema();
+	const Ref<DataField> field = schema.is_valid() ? schema->get_field(source->get_column_name(p_column)) : Ref<DataField>();
 	const PropertyHint hint = field.is_valid() ? field->get_hint() : PROPERTY_HINT_NONE;
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
 	EditorProperty *property = EditorInspector::instantiate_property_editor(this, type, CELL_PROPERTY, hint, hint_string, PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_NIL_IS_VARIANT);
@@ -91,11 +91,11 @@ Control *EditorDataGrid::_create_cell_editor(int p_row, int p_column) {
 }
 
 Ref<Texture2D> EditorDataGrid::_get_column_type_icon(int p_column) const {
-	const Ref<DataTable> data = get_table();
-	if (data.is_null()) {
+	const Ref<DataTable> source = get_table();
+	if (source.is_null()) {
 		return Ref<Texture2D>();
 	}
-	const Variant::Type type = data->get_column_type(p_column);
+	const Variant::Type type = source->get_column_type(p_column);
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 

@@ -1466,14 +1466,14 @@ void DataGrid::_copy_selection() const {
 		}
 		view_rows.sort();
 	}
-	Array data;
+	Array csv_rows;
 	for (int view_row : view_rows) {
 		const int row = get_table_row(view_row);
 		PackedStringArray cells;
 		for (int column = first_column; column <= last_column; column++) {
 			cells.push_back(table->has_cell(row, column) ? DataField::value_to_text(table->get_cell(row, column)) : String());
 		}
-		data.push_back(cells);
+		csv_rows.push_back(cells);
 	}
 	Ref<SerializerOptions> options;
 	options.instantiate();
@@ -1481,7 +1481,7 @@ void DataGrid::_copy_selection() const {
 	options->set_csv_headers(false);
 	String text;
 	String error;
-	if (CSV::write_text(data, options, text, error) == OK) {
+	if (CSV::write_text(csv_rows, options, text, error) == OK) {
 		DisplayServer::get_singleton()->clipboard_set(text);
 	}
 }
@@ -1494,10 +1494,10 @@ void DataGrid::_paste() {
 	options.instantiate();
 	options->set_csv_delimiter("\t");
 	options->set_csv_headers(false);
-	Array data;
+	Array csv_rows;
 	String error;
 	int line = 0;
-	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), options, data, error, line) != OK) {
+	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), options, csv_rows, error, line) != OK) {
 		return;
 	}
 	int first_view_row = get_view_row(cursor_row);
@@ -1511,8 +1511,8 @@ void DataGrid::_paste() {
 	PackedInt32Array columns;
 	Array values;
 	const int row_count = table->get_row_count();
-	for (int i = 0; i < data.size() && first_view_row + i < row_count; i++) {
-		const PackedStringArray cells = data[i];
+	for (int i = 0; i < csv_rows.size() && first_view_row + i < row_count; i++) {
+		const PackedStringArray cells = csv_rows[i];
 		const int row = get_table_row(first_view_row + i);
 		for (int j = 0; j < cells.size() && first_column + j < int(column_views.size()); j++) {
 			const int column = first_column + j;
