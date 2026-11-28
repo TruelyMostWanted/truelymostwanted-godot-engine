@@ -42,6 +42,9 @@
 		<member name="info/copyright" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.copyright] of the imported stream. If empty, the value read from the file is kept.
 		</member>
+		<member name="info/cover" type="String" setter="" getter="" default="&quot;&quot;">
+			Replaces [member AudioStream.cover] of the imported stream with the image at this path. A PNG, JPEG or WebP file is stored as it is in [member AudioStream.cover_data], other images and [Texture2D] resources are stored as PNG. If empty, the cover read from the file is kept. The audio file is not reimported when the image changes.
+		</member>
 		<member name="info/disc_count" type="int" setter="" getter="" default="0">
 			Overrides [member AudioStream.disc_count] of the imported stream. If [code]0[/code], the value read from the file is kept.
 		</member>

@@ -505,4 +505,68 @@ TEST_CASE("[Audio][AudioStreamTags] load_info of an MP3 reads the ID3 tags and t
 }
 #endif
 
+TEST_CASE("[Audio][AudioStreamTags] Import options include one override per field and the cover") {
+	List<ResourceImporter::ImportOption> options;
+	AudioStreamTags::get_import_options(&options);
+	HashMap<String, Variant> defaults;
+	for (const ResourceImporter::ImportOption &option : options) {
+		defaults[option.option.name] = option.default_value;
+		if (option.option.name == "info/cover") {
+			CHECK(option.option.type == Variant::STRING);
+			CHECK(option.option.hint == PROPERTY_HINT_FILE);
+		}
+	}
+	CHECK(defaults.has("info/read_file_tags"));
+	CHECK(defaults["info/title"] == Variant(String()));
+	CHECK(defaults["info/track_number"] == Variant(0));
+	REQUIRE(defaults.has("info/cover"));
+	CHECK(defaults["info/cover"] == Variant(String()));
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Import options override fields, empty values keep the tags, info/cover replaces the cover") {
+	const String source = TestUtils::get_temp_path("track_info_import.wav");
+	const Bytes wav = wav_sample();
+	Ref<FileAccess> file = FileAccess::open(source, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(wav.ptr(), wav.size());
+	file->close();
+	const String cover_path = TestUtils::get_temp_path("track_info_cover.png");
+	const Bytes cover = fake_png();
+	file = FileAccess::open(cover_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(cover.ptr(), cover.size());
+	file->close();
+
+	Ref<AudioStreamWAV> stream = AudioStreamWAV::load_from_buffer(wav, Dictionary());
+	REQUIRE(stream.is_valid());
+	Bytes file_cover;
+	add_bytes(file_cover, { 0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 'J', 'F', 'I', 'F', 0, 1 });
+	stream->set_cover_data(file_cover);
+
+	HashMap<StringName, Variant> options;
+	options["info/title"] = "Override";
+	options["info/artist"] = String(); // Empty or 0: no override, the tag of the file is kept.
+	options["info/track_number"] = 3;
+	options["info/year"] = 0;
+	options["info/cover"] = String();
+	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
+	CHECK(stream->get_title() == "Override");
+	CHECK(stream->get_artist() == U"Wäve Ärtist");
+	CHECK(stream->get_track_number() == 3);
+	CHECK(stream->get_year() == 1999);
+	CHECK(stream->get_cover_data() == file_cover);
+
+	// A PNG, JPEG or WebP file is stored as it is.
+	options["info/cover"] = cover_path;
+	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
+	CHECK(stream->get_cover_data() == cover);
+
+	// A cover that cannot be read keeps the current one.
+	options["info/cover"] = TestUtils::get_temp_path("track_info_missing_cover.png");
+	ERR_PRINT_OFF;
+	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
+	ERR_PRINT_ON;
+	CHECK(stream->get_cover_data() == cover);
+}
+
 } // namespace TestAudioStreamTags
