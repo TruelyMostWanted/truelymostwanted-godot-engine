@@ -327,6 +327,16 @@ void DataTable::_remove_column(int p_column) {
 	column.absent_count = 0;
 }
 
+void DataTable::_rename_column(int p_column, const StringName &p_name) {
+	GDVIRTUAL_CALL(_rename_column, p_column, p_name);
+}
+
+bool DataTable::_retype_column(int p_column, Variant::Type p_type) {
+	bool ret = false;
+	GDVIRTUAL_CALL(_retype_column, p_column, int(p_type), ret);
+	return ret;
+}
+
 Variant DataTable::_build_column(int p_column) const {
 	Column column;
 	column.type = columns[p_column].type;
@@ -450,6 +460,11 @@ Ref<DataValidation> DataTable::_sync_columns() {
 			if (field_type == columns[i].type) {
 				continue;
 			}
+			if (_retype_column(i, field_type)) {
+				columns[i].type = field_type;
+				retyped = true;
+				continue;
+			}
 			const ColumnCells cells = _take_cells(i);
 			_remove_column(i);
 			columns[i].type = field_type;
@@ -566,6 +581,7 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 	ERR_FAIL_COND_MSG(columns[p_column].field.is_null(), "The column has no field in the schema.");
 	const int existing = find_column(p_name);
 	ERR_FAIL_COND_MSG(existing != -1 && existing != p_column, vformat("The table already has a column \"%s\".", p_name));
+	_rename_column(p_column, p_name);
 	updating_schema = true;
 	columns[p_column].field->set_field_name(p_name);
 	updating_schema = false;
@@ -1053,6 +1069,8 @@ void DataTable::_bind_methods() {
 	GDVIRTUAL_BIND(_remove_rows, "row", "count");
 	GDVIRTUAL_BIND(_insert_column, "column");
 	GDVIRTUAL_BIND(_remove_column, "column");
+	GDVIRTUAL_BIND(_rename_column, "column", "name");
+	GDVIRTUAL_BIND(_retype_column, "column", "type");
 
 	BIND_ENUM_CONSTANT(SORT_ORDER_ASCENDING);
 	BIND_ENUM_CONSTANT(SORT_ORDER_DESCENDING);

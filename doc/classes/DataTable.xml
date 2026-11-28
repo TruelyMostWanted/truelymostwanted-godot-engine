@@ -35,7 +35,7 @@
 		[/codeblocks]
 		[b]Signals:[/b] every change emits one of [signal cells_changed], [signal rows_inserted], [signal rows_removed] or [signal columns_changed], and then [signal Resource.changed]. A view connects to the specific signals to update only what changed.
 		[b]Columns and schema:[/b] a new table has no [member schema] ([code]null[/code]); the first [method add_column] creates the table's own schema. Assign a saved [DataSchema] to share the columns between tables. Changing the schema directly (adding, removing or retyping a [DataField]) updates the table: cells follow their field, or a field of the same name.
-		[b]Other storage:[/b] by default the cells live in memory. A script, a GDExtension or an engine subclass can override [method _get_row_count], [method _get_cell], [method _has_cell], [method _set_cell], [method _erase_cell], [method _insert_rows], [method _remove_rows], [method _insert_column] and [method _remove_column] to expose the data of another source, such as a file or a database, without copying it. Override all of them; the columns still come from [member schema].
+		[b]Other storage:[/b] by default the cells live in memory. A script, a GDExtension or an engine subclass can override [method _get_row_count], [method _get_cell], [method _has_cell], [method _set_cell], [method _erase_cell], [method _insert_rows], [method _remove_rows], [method _insert_column] and [method _remove_column] to expose the data of another source, such as a file or a database, without copying it. Override all of them; the columns still come from [member schema]. A source that can rename or retype a column in place (a column of a file) also overrides [method _rename_column] and [method _retype_column].
 		[b]Conversion:[/b] [method create_from_records] and [method to_records] convert from and to an [Array] of [Dictionary] records (JSON, YAML, TOML), [method create_from_csv] and [method to_csv] from and to a [CSV] resource.
 	</description>
 	<tutorials>
@@ -107,6 +107,22 @@
 			<param index="1" name="count" type="int" />
 			<description>
 				Storage: removes [param count] rows starting at [param row]. The rows after them move up.
+			</description>
+		</method>
+		<method name="_rename_column" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="name" type="StringName" />
+			<description>
+				Storage: renames the column at [param column] to [param name] in the storage, for example a header cell of a file. Called by [method rename_column] with valid arguments before the field in [member schema] is renamed, so [method get_column_name] still returns the old name. The default does nothing: the in-memory cells do not store the name.
+			</description>
+		</method>
+		<method name="_retype_column" qualifiers="virtual">
+			<return type="bool" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="type" type="int" />
+			<description>
+				Storage: the type of the column at [param column] changes to [param type] (a [enum Variant.Type] value), through [method set_column_type], [member schema] or its field. [method get_column_type] still returns the old type. Return [code]true[/code] if the storage converted its cells itself, so that a column of a file keeps its place; the cells are then read with [method _get_cell] as values of the new type. Return [code]false[/code] (the default) to have the table take the cells out, call [method _remove_column] and [method _insert_column], and put the cells back converted.
 			</description>
 		</method>
 		<method name="_set_cell" qualifiers="virtual">
