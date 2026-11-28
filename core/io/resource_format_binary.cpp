@@ -822,6 +822,7 @@ Error ResourceLoaderBinary::load() {
 
 		if (progress) {
 			*progress = (i + 1) / float(internal_resources.size());
+			ResourceLoader::notify_load_step(int(i + 1), int(internal_resources.size())); // Truely: LoadRequest (#488).
 		}
 
 		resource_cache.push_back(res);

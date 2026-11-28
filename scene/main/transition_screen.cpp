@@ -296,16 +296,14 @@ void TransitionScreen::_request_loading() {
 #ifdef THREADS_ENABLED
 		const Callable on_finished = callable_mp(this, &TransitionScreen::_preload_finished);
 		database->connect(SNAME("preload_finished"), on_finished);
-		database->connect(SNAME("preload_progress"), callable_mp(this, &TransitionScreen::_preload_progress));
 		const Error preload_error = database->preload_from(preload_assets);
 		if (preload_error == ERR_INVALID_PARAMETER || preload_error == ERR_UNAVAILABLE) {
 			// Rejected before starting: `preload_finished` will not be emitted.
 			preload_pending = false;
 			preload_tracked = false;
 			database->disconnect(SNAME("preload_finished"), on_finished);
-			database->disconnect(SNAME("preload_progress"), callable_mp(this, &TransitionScreen::_preload_progress));
 		} else {
-			assets_total = database->get_preload_total(preload_assets); // Known before the first event.
+			assets_total = database->get_preload_total(preload_assets); // Known before the first file.
 		}
 #else
 		// Collected once, with the type hints of the manifests; loaded one file per frame (see `_step_assets()`).
@@ -325,6 +323,14 @@ void TransitionScreen::_poll_loading() {
 		_fail_loading(load_error);
 		return;
 	}
+#ifdef THREADS_ENABLED
+	if (preload_pending && ResourceDatabase::get_singleton()) {
+		// Polled until #491 moves the screen onto `LoadRequest`.
+		// The job leaves the database before `preload_finished` arrives: the count never goes back to 0.
+		assets_loaded = MAX(assets_loaded, ResourceDatabase::get_singleton()->get_preload_loaded(preload_assets));
+		assets_progress = assets_total > 0 ? float(assets_loaded) / float(assets_total) : 0.0f;
+	}
+#endif
 	if (!loading_path.is_empty() && loaded_scene.is_null()) {
 #ifdef THREADS_ENABLED
 		float load_progress = 0.0f;
@@ -365,14 +371,6 @@ void TransitionScreen::_fail_loading(Error p_error) {
 	emit_signal(SNAME("load_failed"), int(p_error));
 }
 
-void TransitionScreen::_preload_progress(const Ref<Preloads> &p_preloads, const Ref<LoadProgress> &p_progress) {
-	if (p_preloads == preload_assets && p_progress.is_valid()) {
-		assets_progress = p_progress->get_ratio();
-		assets_loaded = p_progress->get_loaded_count();
-		assets_total = p_progress->get_total_count();
-	}
-}
-
 #ifndef THREADS_ENABLED
 // Without threads the assets load one file per frame, so the progress advances while the screen is drawn.
 void TransitionScreen::_step_assets() {
@@ -397,10 +395,6 @@ void TransitionScreen::_preload_finished(const Ref<Preloads> &p_preloads, int p_
 	const Callable on_finished = callable_mp(this, &TransitionScreen::_preload_finished);
 	if (database && database->is_connected(SNAME("preload_finished"), on_finished)) {
 		database->disconnect(SNAME("preload_finished"), on_finished);
-	}
-	const Callable on_progress = callable_mp(this, &TransitionScreen::_preload_progress);
-	if (database && database->is_connected(SNAME("preload_progress"), on_progress)) {
-		database->disconnect(SNAME("preload_progress"), on_progress);
 	}
 }
 
@@ -578,11 +572,11 @@ void TransitionScreen::_get_load_counts(int &r_loaded, int &r_total) const {
 	r_loaded = (has_scene && scene_progress >= 1.0f ? 1 : 0) + (preload_tracked ? assets_loaded : 0);
 }
 
-Ref<LoadProgress> TransitionScreen::get_load_progress() const {
+Ref<LoadRequest> TransitionScreen::get_load_progress() const {
 	int loaded = 0;
 	int total = 0;
 	_get_load_counts(loaded, total);
-	return LoadProgress::create(loaded, total, progress);
+	return LoadRequest::create_custom(SNAME("transition"), total, loaded); // No flush: nothing listens to it.
 }
 
 float TransitionScreen::get_fade() const {
