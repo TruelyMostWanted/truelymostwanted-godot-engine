@@ -1407,10 +1407,12 @@ void DataGrid::_close_cell_editor() {
 
 void DataGrid::submit_cell_edit(const Variant &p_value) {
 	ERR_FAIL_NULL_MSG(cell_editor, "DataGrid: no cell is being edited.");
+	// Copied first: p_value may be edit_value, which closing the editor clears.
+	const Variant value = p_value;
 	const int row = edit_row;
 	const int column = edit_column;
 	_close_cell_editor();
-	_write_cell(row, column, p_value);
+	_write_cell(row, column, value);
 }
 
 void DataGrid::cancel_cell_edit() {
@@ -1921,8 +1923,7 @@ void DataGrid::set_table(const Ref<DataTable> &p_table) {
 		table->connect(SNAME("rows_inserted"), callable_mp(this, &DataGrid::_table_rows_inserted));
 		table->connect(SNAME("rows_removed"), callable_mp(this, &DataGrid::_table_rows_removed));
 		table->connect(SNAME("columns_changed"), callable_mp(this, &DataGrid::_table_columns_changed));
-		row_selected.resize(table->get_row_count());
-		_set_all_rows_selected(false);
+		row_selected.resize_initialized(table->get_row_count()); // resize() leaves uint8_t uninitialized.
 	}
 	v_scroll->set_value(0);
 	h_scroll->set_value(0);
