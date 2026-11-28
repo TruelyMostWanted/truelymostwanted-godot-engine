@@ -965,7 +965,7 @@ float LoadRequest::_compute_ratio() const {
 				share = measured ? *measured : 0.0;
 			}
 			sum += share;
-			weighted += share * double(step->get_ratio());
+			weighted += share * double(step->_get_uncapped_ratio()); // The cap below 1.0 applies to the whole bar only.
 		}
 		// Steps that left the group are complete.
 		if (weight_mode == WEIGHT_MODE_CUSTOM) {
@@ -1005,12 +1005,19 @@ float LoadRequest::_compute_ratio() const {
 	return float(CLAMP(done / total, 0.0, 1.0));
 }
 
+float LoadRequest::_get_uncapped_ratio() const {
+	if (state == STATE_FINISHED) {
+		return 1.0f;
+	}
+	const float ratio = _compute_ratio();
+	return state == STATE_RUNNING ? MAX(ratio, ratio_floor) : ratio;
+}
+
 float LoadRequest::get_ratio() const {
 	if (state == STATE_FINISHED) {
 		return 1.0f; // Exactly 1 only when finished.
 	}
-	const float ratio = MIN(_compute_ratio(), 0.9999f);
-	return state == STATE_RUNNING ? MAX(ratio, ratio_floor) : ratio;
+	return MIN(_get_uncapped_ratio(), 0.9999f);
 }
 
 int LoadRequest::get_completed_count() const {

@@ -156,6 +156,7 @@ private:
 	void _request_files();
 	void _retire_step(const Ref<LoadRequest> &p_step);
 	float _compute_ratio() const;
+	float _get_uncapped_ratio() const; // Like get_ratio(), without the cap below 1.0 while running.
 	void _finish_file(uint32_t p_file, Error p_error, const Ref<Resource> &p_resource = Ref<Resource>());
 	void _unwait(uint32_t p_file);
 	void _mark_dirty();
