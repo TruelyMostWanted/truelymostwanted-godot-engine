@@ -166,7 +166,8 @@ void EditorInspectorPluginDialogueSpeaker::_speakers_changed(const Ref<Resource>
 }
 
 static bool _has_speaker_id_property(const Object *p_object) {
-	return Object::cast_to<SubtitleSegment>(p_object) != nullptr || p_object->is_class("DialogueLineNode");
+	// Null for the values inside arrays and dictionaries (EditorPropertyVariant asks the plugins without an object).
+	return p_object != nullptr && (Object::cast_to<SubtitleSegment>(p_object) != nullptr || p_object->is_class("DialogueLineNode"));
 }
 
 bool EditorInspectorPluginDialogueSpeaker::can_handle(Object *p_object) {
