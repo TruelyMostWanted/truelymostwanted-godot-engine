@@ -86,6 +86,17 @@ static Ref<SubtitleSegment> make_segment(double p_start, double p_end, const Str
 	return segment;
 }
 
+TEST_CASE("[SubtitlesDock] Automatic timeline length without a stream") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	CHECK(SubtitlesDock::get_auto_length(Ref<Subtitle>()) == 30.0);
+	CHECK(SubtitlesDock::get_auto_length(subtitle) == 30.0);
+	subtitle->add_segment(make_segment(1.0, 20.0, "Short", StringName()));
+	CHECK(SubtitlesDock::get_auto_length(subtitle) == 30.0); // At least 30 seconds.
+	subtitle->add_segment(make_segment(90.0, 100.0, "Late", StringName()));
+	CHECK(SubtitlesDock::get_auto_length(subtitle) == 105.0); // The last end and room to spot new segments.
+}
+
 TEST_CASE("[SubtitlesDock][SceneTree] Segment panel shows the selected segment and follows edits made elsewhere") {
 	Ref<Subtitle> subtitle;
 	subtitle.instantiate();

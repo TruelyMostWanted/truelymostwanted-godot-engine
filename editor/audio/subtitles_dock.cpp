@@ -44,6 +44,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/gui/editor_zoom_widget.h"
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/inspector/editor_speaker_picker.h"
 #include "editor/inspector/subtitle_editor_plugin.h"
@@ -182,8 +183,12 @@ double SubtitlesDock::_get_length() const {
 	if (video.is_valid() && video_player->get_stream_length() > 0.0) {
 		return video_player->get_stream_length();
 	}
-	// Without a stream: the segments and some room to spot new ones.
-	const double end = subtitle.is_valid() && subtitle->get_segment_count() > 0 ? subtitle->get_end_time() : 0.0;
+	// Without a stream: the length set in the dock, else the segments and some room to spot new ones.
+	return custom_length > 0.0 ? custom_length : get_auto_length(subtitle);
+}
+
+double SubtitlesDock::get_auto_length(const Ref<Subtitle> &p_subtitle) {
+	const double end = p_subtitle.is_valid() && p_subtitle->get_segment_count() > 0 ? p_subtitle->get_end_time() : 0.0;
 	return MAX(30.0, end + 5.0);
 }
 
@@ -329,6 +334,7 @@ void SubtitlesDock::_update() {
 	}
 	status_label->set_text(status);
 	save_button->set_tooltip_text(save_tooltip);
+	_update_length_field();
 	_update_scroll();
 	_update_time_label();
 	_update_video_text();
@@ -522,7 +528,8 @@ void SubtitlesDock::_update_video_text() {
 void SubtitlesDock::_update_scroll() {
 	if (fit_pending && timeline->get_size().width > 0) {
 		fit_pending = false;
-		pixels_per_second = CLAMP(timeline->get_size().width / _get_length(), 2.0 * EDSCALE, 100.0 * EDSCALE);
+		pixels_per_second = CLAMP(timeline->get_size().width / _get_length(), MIN_PIXELS_PER_SECOND * EDSCALE, 100.0 * EDSCALE);
+		zoom_widget->set_zoom(float(pixels_per_second / 100.0));
 	}
 	const double visible_seconds = timeline->get_size().width / pixels_per_second;
 	const double length = _get_length();
@@ -534,6 +541,42 @@ void SubtitlesDock::_update_scroll() {
 
 void SubtitlesDock::_update_time_label() {
 	time_label->set_text(SubtitleEditorHelper::format_short_time(playhead) + " / " + SubtitleEditorHelper::format_short_time(_get_length()));
+}
+
+void SubtitlesDock::_update_length_field() {
+	// With a stream its length, read-only; without one the length of the timeline, set per file.
+	const bool has_stream = stream.is_valid() || video.is_valid();
+	length_spin->set_editable(subtitle.is_valid() && !has_stream);
+	length_spin->set_value_no_signal(_get_length());
+	length_spin->set_tooltip_text(has_stream ? TTR("The length of the audio or video stream.") : TTR("The length of the timeline without a stream, remembered for this file. Segments after it are cut off."));
+}
+
+void SubtitlesDock::_length_changed(double p_length) {
+	if (subtitle.is_null() || stream.is_valid() || video.is_valid()) {
+		return;
+	}
+	// The automatic length again: not stored, so the timeline grows with the segments.
+	custom_length = Math::is_equal_approx(p_length, get_auto_length(subtitle)) ? 0.0 : p_length;
+	if (subtitle->get_path().is_resource_file()) {
+		EditorSettings::get_singleton()->set_project_metadata("subtitles_dock", "length:" + subtitle->get_path(), custom_length > 0.0 ? Variant(custom_length) : Variant());
+	}
+	_update_scroll();
+	_update_time_label();
+	timeline->queue_redraw();
+}
+
+void SubtitlesDock::_set_zoom(double p_pixels_per_second, double p_anchor_x) {
+	// Keeps the time under `p_anchor_x` in place.
+	const double time = _x_to_time(p_anchor_x);
+	pixels_per_second = CLAMP(p_pixels_per_second, MIN_PIXELS_PER_SECOND * EDSCALE, MAX_PIXELS_PER_SECOND * EDSCALE);
+	view_start = time - p_anchor_x / pixels_per_second;
+	zoom_widget->set_zoom(float(pixels_per_second / 100.0));
+	_update_scroll();
+	timeline->queue_redraw();
+}
+
+void SubtitlesDock::_zoom_changed(float p_zoom) {
+	_set_zoom(p_zoom * 100.0, timeline->get_size().width / 2.0);
 }
 
 void SubtitlesDock::_select(int p_index, bool p_scroll_tree) {
@@ -1054,7 +1097,7 @@ void SubtitlesDock::_timeline_draw() {
 	}
 
 	// Ruler: a step that keeps labels apart.
-	static const double steps[] = { 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800 };
+	static const double steps[] = { 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600 };
 	double step = steps[std_size(steps) - 1];
 	for (double candidate : steps) {
 		if (candidate * pixels_per_second >= 80 * EDSCALE) {
@@ -1132,15 +1175,35 @@ void SubtitlesDock::_timeline_gui_input(const Ref<InputEvent> &p_event) {
 	if (mb.is_valid() && mb->is_pressed() && (mb->get_button_index() == MouseButton::WHEEL_UP || mb->get_button_index() == MouseButton::WHEEL_DOWN)) {
 		const bool up = mb->get_button_index() == MouseButton::WHEEL_UP;
 		if (mb->is_command_or_control_pressed()) {
-			// Zoom around the mouse.
-			const double time = _x_to_time(mb->get_position().x);
-			pixels_per_second = CLAMP(pixels_per_second * (up ? 1.25 : 0.8), 2.0 * EDSCALE, 2000.0 * EDSCALE);
-			view_start = time - mb->get_position().x / pixels_per_second;
+			_set_zoom(pixels_per_second * (up ? 1.25 : 0.8), mb->get_position().x); // Around the mouse.
 		} else {
+			// The wheel, also with Shift, scrolls the time.
 			view_start += (up ? -0.1 : 0.1) * timeline->get_size().width / pixels_per_second;
+			_update_scroll();
+			timeline->queue_redraw();
 		}
+		timeline->accept_event();
+		return;
+	}
+	if (mb.is_valid() && mb->is_pressed() && (mb->get_button_index() == MouseButton::WHEEL_LEFT || mb->get_button_index() == MouseButton::WHEEL_RIGHT)) {
+		view_start += (mb->get_button_index() == MouseButton::WHEEL_LEFT ? -0.1 : 0.1) * timeline->get_size().width / pixels_per_second;
 		_update_scroll();
 		timeline->queue_redraw();
+		timeline->accept_event();
+		return;
+	}
+	const Ref<InputEventPanGesture> pan = p_event;
+	if (pan.is_valid()) {
+		// Touchpads: two fingers scroll the time.
+		view_start += pan->get_delta().x * 0.02 * timeline->get_size().width / pixels_per_second;
+		_update_scroll();
+		timeline->queue_redraw();
+		timeline->accept_event();
+		return;
+	}
+	const Ref<InputEventMagnifyGesture> magnify = p_event;
+	if (magnify.is_valid()) {
+		_set_zoom(pixels_per_second * magnify->get_factor(), magnify->get_position().x);
 		timeline->accept_event();
 		return;
 	}
@@ -1539,8 +1602,12 @@ void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 		}
 	}
 	subtitle = new_subtitle;
+	custom_length = 0.0;
 	if (subtitle.is_valid()) {
 		subtitle->connect_changed(callback);
+		if (subtitle->get_path().is_resource_file()) {
+			custom_length = EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", "length:" + subtitle->get_path(), 0.0);
+		}
 	}
 	selected = -1;
 	playhead = 0.0;
@@ -1618,6 +1685,22 @@ SubtitlesDock::SubtitlesDock() {
 	toolbar->add_child(play_button);
 	time_label = memnew(Label);
 	toolbar->add_child(time_label);
+	length_spin = memnew(SpinBox);
+	length_spin->set_min(1.0);
+	length_spin->set_max(86400.0);
+	length_spin->set_step(0.001);
+	length_spin->set_allow_greater(true);
+	length_spin->set_suffix("s");
+	length_spin->set_select_all_on_focus(true);
+	length_spin->set_accessibility_name(TTRC("Timeline Length"));
+	length_spin->connect(SceneStringName(value_changed), callable_mp(this, &SubtitlesDock::_length_changed));
+	toolbar->add_child(length_spin);
+	zoom_widget = memnew(EditorZoomWidget);
+	zoom_widget->setup_zoom_limits(float(MIN_PIXELS_PER_SECOND * EDSCALE / 100.0), float(MAX_PIXELS_PER_SECOND * EDSCALE / 100.0));
+	zoom_widget->set_zoom(float(pixels_per_second / 100.0));
+	zoom_widget->set_shortcut_context(this);
+	zoom_widget->connect("zoom_changed", callable_mp(this, &SubtitlesDock::_zoom_changed));
+	toolbar->add_child(zoom_widget);
 	toolbar->add_child(memnew(VSeparator));
 
 	add_button = _subtitles_dock_make_button(this, TTR("Add Segment"), TTR("Add a two-second segment at the playhead."), "subtitles_dock/add_segment");

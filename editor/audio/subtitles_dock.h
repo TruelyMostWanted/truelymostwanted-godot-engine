@@ -41,6 +41,7 @@ class AspectRatioContainer;
 class Button;
 class ConfirmationDialog;
 class EditorResourcePicker;
+class EditorZoomWidget;
 class HScrollBar;
 class HSplitContainer;
 class ItemList;
@@ -114,6 +115,8 @@ class SubtitlesDock : public EditorDock {
 	static constexpr double NEW_DURATION = 2.0;
 	static constexpr double LEVEL_WINDOW = 0.01; // Seconds per entry of `levels`.
 	static constexpr real_t DRAG_SNAP_RADIUS = 8; // Pixels, for dragged edges.
+	static constexpr double MIN_PIXELS_PER_SECOND = 0.01; // Times EDSCALE: a whole day still fits on a screen.
+	static constexpr double MAX_PIXELS_PER_SECOND = 2000.0; // Times EDSCALE.
 	static constexpr uint64_t VIDEO_SCRUB_MSEC = 80; // At most one video seek per this time while scrubbing.
 	static inline SubtitlesDock *singleton = nullptr;
 
@@ -130,6 +133,7 @@ class SubtitlesDock : public EditorDock {
 	// Timeline view, in stream seconds (segment times plus the time offset).
 	double view_start = 0.0;
 	double pixels_per_second = 100.0;
+	double custom_length = 0.0; // The timeline length set in the dock without a stream; 0 for the automatic one.
 	bool fit_pending = false; // Zoom out to the whole stream once the timeline has a size.
 	double playhead = 0.0;
 	bool playing = false;
@@ -156,6 +160,8 @@ class SubtitlesDock : public EditorDock {
 	Label *stream_label = nullptr;
 	Button *play_button = nullptr;
 	Label *time_label = nullptr;
+	SpinBox *length_spin = nullptr;
+	EditorZoomWidget *zoom_widget = nullptr;
 	Button *add_button = nullptr;
 	Button *remove_button = nullptr;
 	Button *spot_start_button = nullptr;
@@ -208,6 +214,10 @@ class SubtitlesDock : public EditorDock {
 	void _watch_segments(bool p_watch);
 	void _update_scroll();
 	void _update_time_label();
+	void _update_length_field();
+	void _length_changed(double p_length);
+	void _set_zoom(double p_pixels_per_second, double p_anchor_x);
+	void _zoom_changed(float p_zoom);
 	void _subtitle_changed();
 	void _segment_changed(int p_index);
 	void _select(int p_index, bool p_scroll_tree = true);
@@ -277,6 +287,9 @@ public:
 	// The time of the silence edge nearest to `p_time` within `p_radius`: where `p_levels` (one loudness value
 	// per `p_window` seconds) rises above `p_threshold` (`p_onset`, the start of speech) or falls below it.
 	static bool find_silence_edge(const Vector<float> &p_levels, double p_window, double p_time, double p_radius, bool p_onset, float p_threshold, double &r_time);
+	// The timeline length of a subtitle without a stream and without a length set in the dock: the segments and
+	// some room to spot new ones, at least 30 seconds.
+	static double get_auto_length(const Ref<Subtitle> &p_subtitle);
 	// Reads a time with an optional sign ("-1.5", "+0:02.000") as seconds.
 	static bool parse_signed_time(const String &p_text, double &r_seconds);
 
