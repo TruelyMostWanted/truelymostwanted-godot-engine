@@ -32,6 +32,7 @@
 
 #include "core/io/csv_format.h"
 #include "core/io/data_schema.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/plugins/editor_plugin.h"
@@ -79,7 +80,7 @@ public:
 
 	static constexpr int DATASET_PAGE_ROWS = 500;
 	// Larger files open as text only on double-click; "Open in Dataset Dock" opens them anyway (#420).
-	static constexpr int64_t AUTO_OPEN_SIZE = 4 * 1024 * 1024;
+	static constexpr int64_t AUTO_OPEN_SIZE = EditorDataTable::AUTO_OPEN_SIZE;
 
 private:
 	enum ValuesMenu {
@@ -169,8 +170,6 @@ private:
 	EditorFileDialog *export_dialog = nullptr;
 
 	static Variant _get_resource_data(const Resource *p_resource);
-	static bool _is_records(const Variant &p_value);
-	static bool _has_shared_key(const Array &p_records);
 	static String _get_error(const Resource *p_resource);
 
 	OpenFile *_get_current_file();
@@ -238,7 +237,8 @@ protected:
 
 public:
 	static DatasetEditor *get_singleton() { return singleton; }
-	// The tables of a data file: a CSV, or the table-shaped data of JSON, YAML, TOML, INI and XML.
+	// The tables of a data file that this dock shows, from EditorDataTable::find_tables(): a CSV, or the
+	// table-shaped data of JSON, YAML, TOML, INI and XML.
 	static Vector<Table> find_tables(const Resource *p_resource);
 	// "Open in Dataset Dock": any file with a table, translation CSVs and INI files included.
 	static bool can_edit(const Object *p_object);

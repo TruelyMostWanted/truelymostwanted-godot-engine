@@ -592,8 +592,8 @@ protected:
 TEST_CASE("[DataTable] Rename and retype virtuals") {
 	Ref<InPlaceColumnsTable> storage = memnew(InPlaceColumnsTable);
 	Ref<DataTable> table = storage;
+	// No rows: this test storage keeps its cells in the in-memory columns, which an in-place retype does not convert.
 	table->add_column("hp", Variant::INT);
-	table->add_row(Dictionary{ { "hp", 40 } });
 
 	table->rename_column(0, "health");
 	CHECK(storage->renames == PackedStringArray({ "hp>health" }));
