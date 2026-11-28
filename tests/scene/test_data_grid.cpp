@@ -392,7 +392,7 @@ TEST_CASE("[SceneTree][DataGrid] Keyboard, clipboard and requests") {
 		click->set_button_index(MouseButton::RIGHT);
 		click->set_pressed(true);
 		click->set_position(below);
-		grid->gui_input(click);
+		static_cast<Control *>(grid)->gui_input(click);
 		Array empty;
 		empty.push_back(Array({ below, int(MouseButton::RIGHT) }));
 		SIGNAL_CHECK("empty_clicked", empty);
@@ -457,7 +457,7 @@ TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
 	Ref<InputEventScreenTouch> touch;
 	touch.instantiate();
 	touch->set_pressed(true);
-	grid->gui_input(touch);
+	static_cast<Control *>(grid)->gui_input(touch);
 	const Vector2 position = grid->get_cell_rect(2, 0).get_center();
 	auto send_button = [&](bool p_pressed, const Vector2 &p_position) {
 		Ref<InputEventMouseButton> button;
@@ -466,14 +466,14 @@ TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
 		button->set_button_index(MouseButton::LEFT);
 		button->set_pressed(p_pressed);
 		button->set_position(p_position);
-		grid->gui_input(button);
+		static_cast<Control *>(grid)->gui_input(button);
 	};
 	auto send_motion = [&](const Vector2 &p_position) {
 		Ref<InputEventMouseMotion> motion;
 		motion.instantiate();
 		motion->set_device(InputEvent::DEVICE_ID_EMULATION);
 		motion->set_position(p_position);
-		grid->gui_input(motion);
+		static_cast<Control *>(grid)->gui_input(motion);
 	};
 
 	// A tap selects on release.
