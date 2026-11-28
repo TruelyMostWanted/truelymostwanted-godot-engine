@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_data_grid)
 
 #include "core/input/input.h"
 #include "core/io/data_table.h"
+#include "core/object/callable_mp.h"
 #include "scene/gui/data_grid.h"
 #include "scene/gui/line_edit.h"
 #include "scene/main/scene_tree.h"
@@ -64,6 +65,39 @@ static Ref<DataTable> make_table() {
 	}
 	return table;
 }
+
+// A cell editor that applies its text only when it loses the focus, as EditorSpinSlider does.
+class FocusApplyGrid : public DataGrid {
+public:
+	LineEdit *line = nullptr;
+
+	void apply_text() {
+		set_cell_edit_value(line->get_text());
+	}
+
+protected:
+	Control *_create_cell_editor(int p_row, int p_column) override {
+		line = memnew(LineEdit);
+		line->connect(SceneStringName(focus_exited), callable_mp(this, &FocusApplyGrid::apply_text));
+		return line;
+	}
+
+	String _get_cell_tooltip(int p_row, int p_column) const override {
+		return p_column == 1 ? String("hp of row ") + itos(p_row) : String();
+	}
+};
+
+// A source that sorts itself: reversed table order.
+class ReversedSortTable : public DataTable {
+protected:
+	PackedInt32Array _get_sorted_rows(int p_column, SortOrder p_order) const override {
+		PackedInt32Array order;
+		for (int row = get_row_count() - 1; row >= 0; row--) {
+			order.push_back(row);
+		}
+		return order;
+	}
+};
 
 static DataGrid *make_grid(const Ref<DataTable> &p_table) {
 	DataGrid *grid = memnew(DataGrid);
@@ -294,11 +328,75 @@ TEST_CASE("[SceneTree][DataGrid] Keyboard, clipboard and requests") {
 		SEND_GUI_KEY_EVENT(Key::C | KeyModifierMask::CMD_OR_CTRL);
 		CHECK(DisplayServer::get_singleton()->clipboard_get().replace("\r\n", "\n").strip_edges() == "Archer\t40\nKnight\t55");
 
+		// One paste, one signal (one undo step for the docks), with every changed cell.
+		SIGNAL_WATCH(grid, "cells_pasted");
+		SIGNAL_WATCH(grid, "cell_edited");
 		DisplayServer::get_singleton()->clipboard_set("Bard\t61");
 		grid->select_cell(4, 0);
 		SEND_GUI_KEY_EVENT(Key::V | KeyModifierMask::CMD_OR_CTRL);
 		CHECK(table->get_cell(4, 0) == Variant("Bard"));
 		CHECK(table->get_cell(4, 1) == Variant(61));
+		Array pasted;
+		pasted.push_back(Array({ PackedInt32Array({ 4, 4 }), PackedInt32Array({ 0, 1 }), Array({ "Bard", 61 }) }));
+		SIGNAL_CHECK("cells_pasted", pasted);
+		SIGNAL_CHECK_FALSE("cell_edited");
+		SIGNAL_UNWATCH(grid, "cells_pasted");
+		SIGNAL_UNWATCH(grid, "cell_edited");
+	}
+
+	SUBCASE("Left and Right keep the selected rows") {
+		grid->select_row(1);
+		grid->select_row(3, false);
+		SEND_GUI_KEY_EVENT(Key::RIGHT);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 1, 3 }));
+		CHECK(grid->get_selected_cell() == Vector2i(1, 3));
+	}
+
+	SUBCASE("No selection_changed without a change") {
+		grid->select_cell(0, 0);
+		SIGNAL_WATCH(grid, "selection_changed");
+		SEND_GUI_KEY_EVENT(Key::UP);
+		SEND_GUI_KEY_EVENT(Key::LEFT);
+		SIGNAL_CHECK_FALSE("selection_changed");
+		SIGNAL_UNWATCH(grid, "selection_changed");
+	}
+
+	SUBCASE("The edit stays open when its cell scrolls out of view") {
+		Dictionary row;
+		for (int i = 0; i < 200; i++) {
+			table->add_row(row);
+		}
+		grid->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		REQUIRE(grid->is_editing());
+		Control *editor = grid->get_viewport()->gui_get_focus_owner();
+		grid->ensure_cell_visible(190, 0);
+		CHECK(grid->is_editing());
+		CHECK(grid->get_viewport()->gui_get_focus_owner() == editor);
+		SEND_GUI_KEY_EVENT(Key::ESCAPE);
+		CHECK_FALSE(grid->is_editing());
+	}
+
+	SUBCASE("Leaving the tree ends the edit") {
+		REQUIRE(grid->edit_cell(0, 0));
+		SceneTree::get_singleton()->get_root()->remove_child(grid);
+		CHECK_FALSE(grid->is_editing());
+		SceneTree::get_singleton()->get_root()->add_child(grid);
+	}
+
+	SUBCASE("A click below the rows is empty_clicked") {
+		SIGNAL_WATCH(grid, "empty_clicked");
+		const Vector2 below(100, grid->get_cell_rect(4, 0).get_end().y + 20);
+		Ref<InputEventMouseButton> click;
+		click.instantiate();
+		click->set_button_index(MouseButton::RIGHT);
+		click->set_pressed(true);
+		click->set_position(below);
+		grid->gui_input(click);
+		Array empty;
+		empty.push_back(Array({ below, int(MouseButton::RIGHT) }));
+		SIGNAL_CHECK("empty_clicked", empty);
+		SIGNAL_UNWATCH(grid, "empty_clicked");
 	}
 
 	SUBCASE("Delete and Insert only request") {
@@ -393,8 +491,56 @@ TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
 	CHECK(grid->get_cell_rect(2, 0).position.y == doctest::Approx(top - 120));
 	CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
 
+	// A swipe that starts on a title scrolls; only a tap sorts.
+	const Vector2 title(grid->get_cell_rect(0, 0).get_center().x, 6);
+	send_button(true, title);
+	send_motion(title + Vector2(0, 60));
+	send_button(false, title + Vector2(0, 60));
+	CHECK_EQ(grid->get_sort_column(), DataGrid::SORT_COLUMN_NONE);
+	send_button(true, title);
+	send_button(false, title);
+	CHECK_EQ(grid->get_sort_column(), 0);
+
 	Input::get_singleton()->set_emulate_touch_from_mouse(false);
 	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataGrid] Script and focus-applying cell editors, cell hooks, own sorting") {
+	SUBCASE("Enter takes the value an editor applies on focus loss") {
+		Ref<DataTable> table = make_table();
+		FocusApplyGrid *grid = memnew(FocusApplyGrid);
+		grid->set_size(Size2(400, 300));
+		grid->set_table(table);
+		SceneTree::get_singleton()->get_root()->add_child(grid);
+		grid->grab_focus();
+		REQUIRE(grid->edit_cell(1, 0));
+		grid->line->set_text("Paladin");
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK_FALSE(grid->is_editing());
+		CHECK(table->get_cell(1, 0) == Variant("Paladin"));
+		CHECK(grid->has_focus());
+
+		// The tooltip hook wins over the cell text.
+		CHECK(grid->get_tooltip(grid->get_cell_rect(2, 1).get_center()) == "hp of row 2");
+		CHECK(grid->get_tooltip(grid->get_cell_rect(2, 0).get_center()) == "Mage");
+		memdelete(grid);
+	}
+
+	SUBCASE("A table that sorts itself") {
+		Ref<ReversedSortTable> table;
+		table.instantiate();
+		table->add_column("value", Variant::INT);
+		for (int i = 0; i < 4; i++) {
+			Dictionary row;
+			row["value"] = i;
+			table->add_row(row);
+		}
+		CHECK(table->get_sorted_rows(0) == PackedInt32Array({ 3, 2, 1, 0 }));
+		DataGrid *grid = make_grid(table);
+		grid->set_sort_column(0);
+		CHECK_EQ(grid->get_table_row(0), 3);
+		memdelete(grid);
+	}
 }
 
 } // namespace TestDataGrid

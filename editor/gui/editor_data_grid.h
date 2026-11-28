@@ -41,15 +41,17 @@ class EditorDataGrid : public DataGrid {
 
 	static constexpr const char *CELL_PROPERTY = "cell";
 
-	bool updating_theme = false;
-
 	void _property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing);
 
 protected:
-	void _notification(int p_what);
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	bool _set(const StringName &p_name, const Variant &p_value);
 
 	virtual Control *_create_cell_editor(int p_row, int p_column) override;
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
+
+public:
+	// Defines the DataGrid theme items in the editor theme from its Tree items, so every data dock looks like the
+	// other editor trees and themes can still style DataGrid.
+	static void populate_editor_theme(const Ref<Theme> &p_theme);
 };

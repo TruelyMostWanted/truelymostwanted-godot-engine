@@ -61,6 +61,15 @@ private:
 		int auto_width = -1; // -1: not measured yet.
 		bool expand = false;
 		bool editable = true;
+		Ref<DataField> field;
+		bool has_enum = false;
+		PackedStringArray enum_names;
+		Array enum_values;
+	};
+
+	struct AccessibilityRow {
+		RID element;
+		LocalVector<RID> cells; // RID() for columns out of view.
 	};
 
 	Ref<DataTable> table;
@@ -75,6 +84,11 @@ private:
 	DataTable::SortOrder sort_order = DataTable::SORT_ORDER_ASCENDING;
 
 	mutable LocalVector<ColumnView> column_views;
+	// Column edges in content coordinates (prefix sums), see _update_layout().
+	mutable LocalVector<int> column_edges;
+	mutable int row_number_width = -1;
+	mutable float layout_width = -1;
+	mutable bool layout_dirty = true;
 	// View row -> table row and back; empty while the view is not sorted (identity).
 	mutable PackedInt32Array view_to_table;
 	mutable LocalVector<int32_t> table_to_view;
@@ -89,6 +103,7 @@ private:
 	int anchor_row = -1;
 	int anchor_column = -1;
 	int hovered_view_row = -1;
+	bool selection_touched = false;
 
 	// The open cell editor.
 	Control *cell_editor = nullptr;
@@ -117,8 +132,9 @@ private:
 	bool touch_moved = false;
 	bool touch_coasting = false;
 
-	// Accessibility elements of the column headers and the visible rows and cells.
-	LocalVector<RID> accessibility_elements;
+	// Accessibility elements of the column headers and of the visible rows (by table row) and cells.
+	LocalVector<RID> accessibility_headers;
+	HashMap<int32_t, AccessibilityRow> accessibility_rows;
 	RID accessibility_cursor_element;
 
 	struct ThemeCache {
@@ -154,6 +170,7 @@ private:
 	void _table_rows_inserted(int p_row, int p_count);
 	void _table_rows_removed(int p_row, int p_count);
 	void _table_columns_changed();
+	void _rows_changed();
 	void _invalidate_text(int p_row, int p_count);
 
 	void _ensure_sorted() const;
@@ -165,7 +182,10 @@ private:
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
+	void _queue_layout();
+	void _update_layout() const;
 	int _get_column_x(int p_column) const;
+	int _get_column_at_x(float p_x) const;
 	int _get_columns_width() const;
 	Rect2 _get_content_rect() const;
 	Rect2 _get_view_cell_rect(int p_view_row, int p_column) const;
@@ -176,12 +196,15 @@ private:
 	bool _is_view_cell_selected(int p_view_row, int p_column) const;
 	void _set_row_selected(int p_row, bool p_selected);
 	void _set_all_rows_selected(bool p_selected);
+	void _emit_selection_changed();
+	void _move_cursor_column(int p_column, bool p_extend);
 	void _move_cursor(int p_view_row, int p_column, bool p_extend, bool p_toggle);
 	void _cycle_sort(int p_column);
 	void _write_cell(int p_row, int p_column, const Variant &p_value);
 	void _copy_selection() const;
-	bool _press_cell(const Ref<InputEventMouseButton> &p_button);
+	bool _press_at(const Ref<InputEventMouseButton> &p_button);
 
+	void _free_accessibility_rows();
 	void _free_accessibility_elements();
 	void _update_accessibility();
 	void _accessibility_action_scroll(const Variant &p_data, const Vector2i &p_direction);
@@ -208,15 +231,20 @@ protected:
 	virtual void input(const Ref<InputEvent> &p_event) override;
 
 	// The editor shown over a cell; null uses the default editor of the column type. The editor reports its
-	// value with _set_cell_edit_value() (applied on Enter, Tab or when the focus leaves the editor) or with
+	// value with set_cell_edit_value() (applied on Enter, Tab or when the focus leaves the editor) or with
 	// submit_cell_edit() (applied at once).
 	virtual Control *_create_cell_editor(int p_row, int p_column);
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
-	void _set_cell_edit_value(const Variant &p_value);
-	Variant _get_cell_edit_value() const { return edit_value; }
+	// Per-cell look and tooltip (invalid cells, missing translations, unsaved edits); alpha 0 / empty: default.
+	virtual Color _get_cell_background_color(int p_row, int p_column) const;
+	virtual Color _get_cell_font_color(int p_row, int p_column) const;
+	virtual String _get_cell_tooltip(int p_row, int p_column) const;
 
 	GDVIRTUAL2R(Control *, _create_cell_editor, int, int)
+	GDVIRTUAL2RC(Color, _get_cell_background_color, int, int)
+	GDVIRTUAL2RC(Color, _get_cell_font_color, int, int)
+	GDVIRTUAL2RC(String, _get_cell_tooltip, int, int)
 
 public:
 	void set_table(const Ref<DataTable> &p_table);
@@ -263,6 +291,8 @@ public:
 	void submit_cell_edit(const Variant &p_value);
 	void cancel_cell_edit();
 	bool is_editing() const { return cell_editor != nullptr; }
+	void set_cell_edit_value(const Variant &p_value);
+	Variant get_cell_edit_value() const { return edit_value; }
 
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	virtual CursorShape get_cursor_shape(const Point2 &p_pos = Point2()) const override;

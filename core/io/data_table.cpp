@@ -717,6 +717,16 @@ PackedInt32Array DataTable::find_rows(int p_column, const Variant &p_value) cons
 PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), PackedInt32Array());
 	ERR_FAIL_INDEX_V(p_order, SORT_ORDER_DESCENDING + 1, PackedInt32Array());
+	const PackedInt32Array order = _get_sorted_rows(p_column, p_order);
+	ERR_FAIL_COND_V_MSG(order.size() != get_row_count(), PackedInt32Array(), "DataTable._get_sorted_rows() must return every row once.");
+	return order;
+}
+
+PackedInt32Array DataTable::_get_sorted_rows(int p_column, SortOrder p_order) const {
+	PackedInt32Array custom;
+	if (GDVIRTUAL_CALL(_get_sorted_rows, p_column, int(p_order), custom)) {
+		return custom;
+	}
 	const int rows = get_row_count();
 	LocalVector<Variant> keys;
 	LocalVector<uint8_t> key_present;
@@ -1015,6 +1025,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("find_rows", "column", "value"), &DataTable::find_rows);
 	ClassDB::bind_method(D_METHOD("sort_rows", "column", "order"), &DataTable::sort_rows, DEFVAL(SORT_ORDER_ASCENDING));
 	ClassDB::bind_method(D_METHOD("get_sorted_rows", "column", "order"), &DataTable::get_sorted_rows, DEFVAL(SORT_ORDER_ASCENDING));
+	GDVIRTUAL_BIND(_get_sorted_rows, "column", "order");
 	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataValidationOptions>()));
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);

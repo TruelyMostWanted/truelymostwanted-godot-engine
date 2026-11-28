@@ -63,6 +63,14 @@
 				Storage: returns the number of rows.
 			</description>
 		</method>
+		<method name="_get_sorted_rows" qualifiers="virtual const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="order" type="int" />
+			<description>
+				Returns the row order for [method get_sorted_rows]; [param order] is a [enum SortOrder] value. Override it when the storage can sort itself (a database query, an index) instead of reading every cell through [method _get_cell]. Must return every row index exactly once. The default sorts stably by the cells, absent cells last.
+			</description>
+		</method>
 		<method name="_has_cell" qualifiers="virtual const">
 			<return type="bool" />
 			<param index="0" name="row" type="int" />

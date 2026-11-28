@@ -134,6 +134,8 @@ protected:
 	virtual void _remove_rows(int p_row, int p_count);
 	virtual void _insert_column(int p_column);
 	virtual void _remove_column(int p_column);
+	// The row order of get_sorted_rows(); a source can sort itself (ORDER BY, an index) instead of reading every cell.
+	virtual PackedInt32Array _get_sorted_rows(int p_column, SortOrder p_order) const;
 
 	GDVIRTUAL0RC(int, _get_row_count)
 	GDVIRTUAL2RC(Variant, _get_cell, int, int)
@@ -144,6 +146,7 @@ protected:
 	GDVIRTUAL2(_remove_rows, int, int)
 	GDVIRTUAL1(_insert_column, int)
 	GDVIRTUAL1(_remove_column, int)
+	GDVIRTUAL2RC(PackedInt32Array, _get_sorted_rows, int, int)
 
 public:
 	void set_schema(const Ref<DataSchema> &p_schema);

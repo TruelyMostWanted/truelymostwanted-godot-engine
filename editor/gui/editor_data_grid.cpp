@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_string_names.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/scene_string_names.h"
@@ -40,7 +41,7 @@ bool EditorDataGrid::_get(const StringName &p_name, Variant &r_ret) const {
 	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
 		return false;
 	}
-	r_ret = _get_cell_edit_value();
+	r_ret = get_cell_edit_value();
 	return true;
 }
 
@@ -48,7 +49,7 @@ bool EditorDataGrid::_set(const StringName &p_name, const Variant &p_value) {
 	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
 		return false;
 	}
-	_set_cell_edit_value(p_value);
+	set_cell_edit_value(p_value);
 	return true;
 }
 
@@ -56,7 +57,7 @@ void EditorDataGrid::_property_changed(const StringName &p_property, const Varia
 	if (!is_editing()) {
 		return;
 	}
-	_set_cell_edit_value(p_value);
+	set_cell_edit_value(p_value);
 	// Pickers and toggles finish with one change; text and numbers wait for Enter, Tab or a focus change.
 	const Variant::Type type = p_value.get_type();
 	if (!p_changing && (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL)) {
@@ -98,27 +99,27 @@ Ref<Texture2D> EditorDataGrid::_get_column_type_icon(int p_column) const {
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 
-void EditorDataGrid::_notification(int p_what) {
-	if (p_what != NOTIFICATION_THEME_CHANGED || updating_theme) {
-		return;
-	}
-	// The editor theme styles Tree; the grid takes the same items, so tables look alike in every dock.
-	updating_theme = true;
-	begin_bulk_theme_override();
+void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
+	const StringName tree = SNAME("Tree");
+	const StringName grid = SNAME("DataGrid");
 	for (const char *style_name : { "panel", "focus", "title_button_normal", "hovered", "selected", "selected_focus", "cursor", "cursor_unfocused" }) {
-		add_theme_style_override(style_name, get_theme_stylebox(style_name, SNAME("Tree")));
+		p_theme->set_stylebox(style_name, grid, p_theme->get_stylebox(style_name, tree));
 	}
 	for (const char *color_name : { "font_color", "font_selected_color", "font_disabled_color", "title_button_color", "guide_color" }) {
-		add_theme_color_override(color_name, get_theme_color(color_name, SNAME("Tree")));
+		p_theme->set_color(color_name, grid, p_theme->get_color(color_name, tree));
 	}
-	add_theme_font_override(SceneStringName(font), get_theme_font(SceneStringName(font), SNAME("Tree")));
-	add_theme_font_size_override(SceneStringName(font_size), get_theme_font_size(SceneStringName(font_size), SNAME("Tree")));
-	add_theme_font_override("title_button_font", get_theme_font("title_button_font", SNAME("Tree")));
-	add_theme_font_size_override("title_button_font_size", get_theme_font_size("title_button_font_size", SNAME("Tree")));
-	add_theme_icon_override("checked", get_theme_icon("checked", SNAME("Tree")));
-	add_theme_icon_override("unchecked", get_theme_icon("unchecked", SNAME("Tree")));
-	add_theme_constant_override("h_separation", get_theme_constant("h_separation", SNAME("Tree")));
-	add_theme_constant_override("v_separation", get_theme_constant("v_separation", SNAME("Tree")));
-	end_bulk_theme_override();
-	updating_theme = false;
+	for (const char *font_name : { "font", "title_button_font" }) {
+		p_theme->set_font(font_name, grid, p_theme->get_font(font_name, tree));
+	}
+	for (const char *size_name : { "font_size", "title_button_font_size" }) {
+		p_theme->set_font_size(size_name, grid, p_theme->get_font_size(size_name, tree));
+	}
+	for (const char *icon_name : { "checked", "unchecked" }) {
+		p_theme->set_icon(icon_name, grid, p_theme->get_icon(icon_name, tree));
+	}
+	p_theme->set_icon("sort_ascending", grid, p_theme->get_icon(SNAME("ArrowUp"), EditorStringName(EditorIcons)));
+	p_theme->set_icon("sort_descending", grid, p_theme->get_icon(SNAME("ArrowDown"), EditorStringName(EditorIcons)));
+	for (const char *constant_name : { "h_separation", "v_separation" }) {
+		p_theme->set_constant(constant_name, grid, p_theme->get_constant(constant_name, tree));
+	}
 }
