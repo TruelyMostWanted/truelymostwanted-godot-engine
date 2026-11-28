@@ -30,6 +30,7 @@
 
 #include "data_grid.h"
 
+#include "core/input/input_event.h"
 #include "core/io/csv_format.h"
 #include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
@@ -1249,6 +1250,14 @@ void DataGrid::gui_input(const Ref<InputEvent> &p_event) {
 			hovered_view_row = hovered;
 			queue_redraw();
 		}
+		return;
+	}
+
+	const Ref<InputEventPanGesture> pan = p_event;
+	if (pan.is_valid()) {
+		v_scroll->set_value(v_scroll->get_value() + v_scroll->get_page() * pan->get_delta().y / 8);
+		h_scroll->set_value(h_scroll->get_value() + h_scroll->get_page() * pan->get_delta().x / 8);
+		accept_event();
 		return;
 	}
 
