@@ -204,7 +204,7 @@
 		<method name="start">
 			<return type="void" />
 			<description>
-				Starts this request and its steps: [method get_state] is [constant STATE_RUNNING] when it returns. Does nothing while it runs. A finished group runs again for the steps added since, and emits [signal started] again (background streaming, see [member keep_finished_steps]); a finished file or custom step does not run again. [signal finished] follows with the next flush, also when there is nothing to load.
+				Starts this request and its steps: [method get_state] is [constant STATE_RUNNING] when it returns. Does nothing while it runs. A finished group runs again for the steps added since, and emits [signal started] again (background streaming, see [member keep_finished_steps]): its [method get_ratio] starts over from [code]0.0[/code], while [method get_completed_count] and [method get_total_count] keep the steps that left in earlier runs. A finished file or custom step does not run again. [signal finished] follows with the next flush, also when there is nothing to load.
 			</description>
 		</method>
 	</methods>

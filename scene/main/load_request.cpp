@@ -470,9 +470,8 @@ void LoadRequest::_begin() {
 	state = STATE_RUNNING;
 	error = OK;
 	ratio_floor = 0.0f;
+	// A new run (burst) starts its ratio from 0; the counts keep the steps that left in earlier runs.
 	retired_units = 0.0;
-	retired_completed = 0;
-	retired_count = 0;
 	retired_weight = 0.0;
 	retired_durations.clear();
 	start_usec = OS::get_singleton()->get_ticks_usec();

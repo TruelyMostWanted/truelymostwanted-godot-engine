@@ -375,6 +375,10 @@ TEST_CASE("[LoadRequest] Background streaming: finished steps leave, the group r
 	streaming->start();
 	SIGNAL_CHECK("started", _emissions(2));
 	CHECK(streaming->is_running());
+	// The counts keep the steps of the first burst; the ratio starts over for the new one.
+	CHECK(streaming->get_total_count() == 3);
+	CHECK(streaming->get_completed_count() == 2);
+	CHECK(streaming->get_ratio() == doctest::Approx(0.0));
 	streaming->cancel();
 	CHECK(streaming->get_state() == LoadRequest::STATE_CANCELED);
 	MessageQueue::get_singleton()->flush();
