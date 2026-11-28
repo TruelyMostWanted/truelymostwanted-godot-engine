@@ -106,7 +106,8 @@ Ref<EditorDataTable> EditorDataTable::create_for(const Ref<Resource> &p_resource
 }
 
 bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
-	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr())) {
+	// Text formats only (called for every edited resource: no database is opened here).
+	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;
 	}
 	const String path = p_resource->get_path();
