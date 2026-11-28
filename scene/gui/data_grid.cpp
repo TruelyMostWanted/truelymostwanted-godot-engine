@@ -71,6 +71,9 @@ static bool _data_grid_enum_items(const Ref<DataField> &p_field, PackedStringArr
 
 // Focuses the editor or its first focusable child.
 static bool _data_grid_focus_editor(Control *p_control) {
+	if (!p_control->is_inside_tree()) {
+		return false;
+	}
 	if (p_control->get_focus_mode() != Control::FOCUS_NONE) {
 		p_control->grab_focus();
 		return true;
@@ -169,6 +172,9 @@ void DataGrid::_table_columns_changed() {
 	}
 	if (anchor_column >= columns) {
 		anchor_column = columns - 1;
+	}
+	if (sort_column >= columns) {
+		sort_column = SORT_COLUMN_NONE;
 	}
 	sort_dirty = true;
 	text_cache.clear();
@@ -1032,7 +1038,11 @@ void DataGrid::_close_cell_editor() {
 	Control *focus = is_inside_tree() ? get_viewport()->gui_get_focus_owner() : nullptr;
 	const bool had_focus = focus && (focus == editor || editor->is_ancestor_of(focus));
 	editor->hide();
-	editor->queue_free();
+	if (editor->is_inside_tree()) {
+		editor->queue_free(); // May be inside a signal of the editor.
+	} else {
+		memdelete(editor);
+	}
 	if (had_focus) {
 		grab_focus();
 	}
