@@ -157,11 +157,11 @@ TEST_CASE("[LoadRequest] Custom steps: counts, weights, coalesced signals, finis
 
 	// Custom mode: the weights of the steps decide.
 	request->set_weight_mode(LoadRequest::WEIGHT_MODE_CUSTOM);
-	assets->set_weight(1.0);
-	world->set_weight(3.0);
+	assets->set_weight(1.0f);
+	world->set_weight(3.0f);
 	CHECK(request->get_ratio() == doctest::Approx(0.25));
-	world->set_weight(0.0);
-	assets->set_weight(0.0);
+	world->set_weight(0.0f);
+	assets->set_weight(0.0f);
 	CHECK(request->get_ratio() == doctest::Approx(0.8)); // Every weight 0: the counts decide.
 
 	world->complete_unit(20);
