@@ -221,9 +221,10 @@ TEST_CASE("[LoadRequest] Resources and dependencies load with events and monoton
 
 	_watch(request);
 	request->start();
-	CHECK(main->get_total_count() == 2); // The main file and its dependency.
-	CHECK(request->get_total_count() == 3);
+	CHECK(request->get_ratio() < 1.0f); // Exactly 1 only when finished.
 	REQUIRE(_wait(request));
+	CHECK(main->get_total_count() == 2); // The main file and its dependency, collected on a worker task.
+	CHECK(request->get_total_count() == 3);
 	CHECK(request->is_finished());
 	CHECK(request->get_completed_count() == 3);
 	CHECK(request->get_ratio() == doctest::Approx(1.0));
@@ -283,8 +284,8 @@ TEST_CASE("[LoadRequest] Manifest and preloads steps, files weighed by size") {
 	SIGNAL_WATCH(database, "preload_finished");
 	_watch(request);
 	request->start();
-	CHECK(files->get_total_count() == 2);
 	REQUIRE(_wait(request));
+	CHECK(files->get_total_count() == 2);
 	MessageQueue::get_singleton()->flush();
 	CHECK(request->is_finished());
 	CHECK(_is_monotonic());
@@ -301,7 +302,7 @@ TEST_CASE("[LoadRequest] Manifest and preloads steps, files weighed by size") {
 }
 
 TEST_CASE("[LoadRequest] Timing profile: saved when finished, weights the steps of the next run") {
-	const String profile_path = _dir().path_join("profile/timing.cfg");
+	const String profile_path = "user://test_load_request/profile/timing.cfg"; // Profiles are saved in user:// only.
 	DirAccess::remove_absolute(profile_path);
 
 	Ref<LoadRequest> first_run;
@@ -350,13 +351,23 @@ TEST_CASE("[LoadRequest] Background streaming: finished steps leave, the group r
 	streaming.instantiate();
 	streaming->set_keep_finished_steps(false);
 	const Ref<LoadRequest> chunk = streaming->add_custom("chunk");
+	const Ref<LoadRequest> other = streaming->add_custom("other");
 	SIGNAL_WATCH(streaming.ptr(), "started");
 	SIGNAL_WATCH(streaming.ptr(), "finished");
 	streaming->start();
 	chunk->complete_unit();
 	MessageQueue::get_singleton()->flush();
+	// The finished step left, its units stay: the bar and the counts do not go back.
+	CHECK(streaming->get_steps().size() == 1);
+	CHECK(streaming->get_ratio() == doctest::Approx(0.5));
+	CHECK(streaming->get_completed_count() == 1);
+	CHECK(streaming->get_total_count() == 2);
+	SIGNAL_CHECK_FALSE("finished");
+	other->complete_unit();
+	MessageQueue::get_singleton()->flush();
 	CHECK(streaming->get_steps().is_empty());
 	CHECK(streaming->is_finished());
+	CHECK(streaming->get_ratio() == doctest::Approx(1.0));
 	SIGNAL_CHECK("finished", _emissions(1));
 
 	streaming->add_custom("chunk_2");

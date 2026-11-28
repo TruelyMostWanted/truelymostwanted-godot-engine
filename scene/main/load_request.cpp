@@ -39,6 +39,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
@@ -63,23 +64,55 @@ struct LoadRequestEvent {
 struct LoadRequestWaiter {
 	ObjectID request;
 	uint32_t file = 0;
+	// The queued load step event of this waiter, overwritten until the flush takes it (one event per file and flush).
+	uint32_t step_event = 0;
+	uint64_t step_generation = 0;
 };
+
+} // namespace
+
+// The files of a step, collected on a worker task (with threads) or in the first slice (without threads).
+struct LoadRequest::CollectJob {
+	ObjectID request;
+	Kind kind = KIND_RESOURCE;
+	String source_path;
+	String source_type_hint;
+	Ref<FilesManifest> manifest;
+	Ref<Preloads> preloads;
+	bool by_size = false;
+	WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
+	// Results.
+	LocalVector<File> files;
+	LocalVector<Pair<String, String>> preload_keys;
+	Error error = OK;
+	int64_t total_bytes = 0;
+};
+
+namespace {
 
 struct LoadRequestRegistry {
 	// Shared with the load threads.
 	Mutex mutex;
 	HashMap<String, LocalVector<LoadRequestWaiter>> waiters; // Local path -> files waiting for it.
 	LocalVector<LoadRequestEvent> events;
+	LocalVector<LoadRequest::CollectJob *> collected;
+	uint64_t generation = 1; // Incremented by each flush; step events of an older generation are taken.
 	bool flush_queued = false;
 	SafeNumeric<uint32_t> waiting; // Number of waiters; the load hooks return at once while it is 0.
 
 	// Main thread only.
-	HashMap<ObjectID, Ref<LoadRequest>> alive; // Requests with files that still load.
+	HashMap<ObjectID, Ref<LoadRequest>> alive; // Requests whose files are collected or still load.
 	LocalVector<ObjectID> dirty;
 #ifndef THREADS_ENABLED
 	LocalVector<ObjectID> step_queue;
 	bool step_scheduled = false;
 #endif
+
+	~LoadRequestRegistry() {
+		for (LoadRequest::CollectJob *job : collected) {
+			memdelete(job);
+		}
+	}
 };
 
 LoadRequestRegistry *registry = nullptr;
@@ -89,6 +122,11 @@ bool _queue_flush_locked(LoadRequestRegistry *p_registry) {
 	const bool queue = !p_registry->flush_queued;
 	p_registry->flush_queued = true;
 	return queue;
+}
+
+void _push_flush() {
+	// Load tasks run with a thread-local message queue: the flush goes to the main one.
+	MessageQueue::get_main_singleton()->push_callable(callable_mp_static(&LoadRequest::flush_events));
 }
 
 String _parse_dependency(const String &p_dependency) {
@@ -109,8 +147,7 @@ int64_t _get_file_size(const String &p_path) {
 			path = imported;
 		}
 	}
-	path = ResourceLoader::path_remap(path);
-	return FileAccess::exists(path) ? MAX(FileAccess::get_size(path), int64_t(0)) : 0;
+	return MAX(FileAccess::get_size(ResourceLoader::path_remap(path)), int64_t(0));
 }
 
 } // namespace
@@ -140,11 +177,18 @@ void LoadRequest::_load_task_notify(const String &p_local_path, int p_step, int 
 	bool queue = false;
 	{
 		MutexLock lock(reg->mutex);
-		const LocalVector<LoadRequestWaiter> *found = reg->waiters.getptr(p_local_path);
+		LocalVector<LoadRequestWaiter> *found = reg->waiters.getptr(p_local_path);
 		if (!found) {
 			return;
 		}
-		for (const LoadRequestWaiter &waiter : *found) {
+		for (LoadRequestWaiter &waiter : *found) {
+			if (!p_finished && waiter.step_generation == reg->generation) {
+				// A load step of this file is queued already: the newer one replaces it.
+				LoadRequestEvent &queued = reg->events[waiter.step_event];
+				queued.step = p_step;
+				queued.steps = p_steps;
+				continue;
+			}
 			LoadRequestEvent event;
 			event.request = waiter.request;
 			event.file = waiter.file;
@@ -152,13 +196,16 @@ void LoadRequest::_load_task_notify(const String &p_local_path, int p_step, int 
 			event.steps = p_steps;
 			event.error = p_error;
 			event.finished = p_finished;
+			if (!p_finished) {
+				waiter.step_event = reg->events.size();
+				waiter.step_generation = reg->generation;
+			}
 			reg->events.push_back(event);
 		}
 		queue = _queue_flush_locked(reg);
 	}
 	if (queue) {
-		// Load tasks run with a thread-local message queue: the flush goes to the main one.
-		MessageQueue::get_main_singleton()->push_callable(callable_mp_static(&LoadRequest::_flush));
+		_push_flush();
 	}
 }
 
@@ -177,7 +224,7 @@ void LoadRequest::_push_units(ObjectID p_request, int p_units) {
 		queue = _queue_flush_locked(reg);
 	}
 	if (queue) {
-		MessageQueue::get_main_singleton()->push_callable(callable_mp_static(&LoadRequest::_flush));
+		_push_flush();
 	}
 }
 
@@ -186,6 +233,7 @@ void LoadRequest::_mark_dirty() {
 	if (dirty || !reg) {
 		return;
 	}
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "LoadRequest: change a request on the main thread (complete_unit() works on any thread).");
 	dirty = true;
 	reg->dirty.push_back(get_instance_id());
 	bool queue = false;
@@ -194,22 +242,36 @@ void LoadRequest::_mark_dirty() {
 		queue = _queue_flush_locked(reg);
 	}
 	if (queue) {
-		MessageQueue::get_main_singleton()->push_callable(callable_mp_static(&LoadRequest::_flush));
+		_push_flush();
 	}
 }
 
 // Main thread: applies the events, then updates every changed request and emits its signals once, steps first.
-void LoadRequest::_flush() {
+void LoadRequest::flush_events() {
 	LoadRequestRegistry *reg = registry;
 	if (!reg) {
 		return;
 	}
 	LocalVector<LoadRequestEvent> events;
+	LocalVector<CollectJob *> jobs;
 	{
 		MutexLock lock(reg->mutex);
 		events = reg->events;
 		reg->events.clear();
+		jobs = reg->collected;
+		reg->collected.clear();
+		reg->generation++;
 		reg->flush_queued = false;
+	}
+	for (CollectJob *job : jobs) {
+#ifdef THREADS_ENABLED
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(job->task_id); // Done already: releases the task.
+#endif
+		LoadRequest *request = ObjectDB::get_instance<LoadRequest>(job->request);
+		if (request) {
+			request->_apply_collected(job);
+		}
+		memdelete(job);
 	}
 	for (const LoadRequestEvent &event : events) {
 		LoadRequest *request = ObjectDB::get_instance<LoadRequest>(event.request);
@@ -261,6 +323,7 @@ void LoadRequest::_flush() {
 		request->dirty = false;
 		const State before = request->state;
 		request->_update_state();
+		request->ratio_floor = request->get_ratio(); // The bar does not go back while the request runs.
 		request->emit_signal(SNAME("changed"));
 		if (before != STATE_RUNNING) {
 			continue;
@@ -269,14 +332,27 @@ void LoadRequest::_flush() {
 			request->emit_signal(SNAME("finished"));
 			LoadRequest *owner = request->parent;
 			if (owner && !owner->keep_finished_steps) {
-				request->parent = nullptr;
-				owner->steps.erase(request);
-				owner->_mark_dirty();
+				owner->_retire_step(request);
 			}
 		} else if (request->state == STATE_FAILED) {
 			request->emit_signal(SNAME("failed"), request->error);
 		}
 	}
+}
+
+// A finished step leaves the group (`keep_finished_steps` off); its units, weight and duration stay with the group.
+void LoadRequest::_retire_step(const Ref<LoadRequest> &p_step) {
+	double step_done = 0.0;
+	double step_total = 0.0;
+	p_step->_get_units(step_done, step_total);
+	retired_units += step_total;
+	retired_completed += p_step->get_completed_count();
+	retired_count += p_step->get_total_count();
+	retired_weight += double(p_step->weight);
+	retired_durations[p_step->step_name] = p_step->duration_msec;
+	p_step->parent = nullptr;
+	steps.erase(p_step);
+	_mark_dirty();
 }
 
 int LoadRequest::_get_depth() const {
@@ -315,12 +391,13 @@ Ref<LoadRequest> LoadRequest::_add_step(const Ref<LoadRequest> &p_step, const St
 	return p_step;
 }
 
-Ref<LoadRequest> LoadRequest::create_custom(const StringName &p_name, int p_total) {
+Ref<LoadRequest> LoadRequest::create_custom(const StringName &p_name, int p_total, int p_completed) {
 	Ref<LoadRequest> request;
 	request.instantiate();
 	request->kind = KIND_CUSTOM;
 	request->step_name = p_name;
 	request->total_units = MAX(p_total, 0);
+	request->completed_units = CLAMP(p_completed, 0, request->total_units);
 	return request;
 }
 
@@ -392,6 +469,12 @@ void LoadRequest::_begin() {
 	const Ref<LoadRequest> keep(this); // A step may finish at once and leave its parent.
 	state = STATE_RUNNING;
 	error = OK;
+	ratio_floor = 0.0f;
+	retired_units = 0.0;
+	retired_completed = 0;
+	retired_count = 0;
+	retired_weight = 0.0;
+	retired_durations.clear();
 	start_usec = OS::get_singleton()->get_ticks_usec();
 	if (!timing_profile.is_empty() && weight_mode == WEIGHT_MODE_PROFILE) {
 		_load_profile();
@@ -409,8 +492,7 @@ void LoadRequest::_begin() {
 		case KIND_RESOURCE:
 		case KIND_MANIFEST:
 		case KIND_PRELOADS: {
-			_collect_files();
-			_request_files();
+			_start_collect();
 		} break;
 		default:
 			break;
@@ -418,80 +500,147 @@ void LoadRequest::_begin() {
 	_mark_dirty(); // `finished` follows in the flush, also when there is nothing to load.
 }
 
-void LoadRequest::_add_dependencies(const String &p_path, HashSet<String> &r_seen) {
-	List<String> dependencies;
-	ResourceLoader::get_dependencies(p_path, &dependencies);
-	for (const String &dependency : dependencies) {
-		const String path = ResourceLoader::_validate_local_path(_parse_dependency(dependency));
-		if (path.is_empty() || r_seen.has(path) || ResourceCache::has(path)) {
-			continue;
+// Main thread: hands the inputs of this step to a collect job, which runs off the main thread where possible.
+void LoadRequest::_start_collect() {
+	LoadRequestRegistry *reg = registry;
+	ERR_FAIL_NULL(reg);
+	CollectJob *job = memnew(CollectJob);
+	job->request = get_instance_id();
+	job->kind = kind;
+	job->source_path = source_path;
+	job->source_type_hint = source_type_hint;
+	job->manifest = manifest;
+	job->preloads = preloads;
+	job->by_size = _is_weighed_by_size();
+	collecting = true;
+	reg->alive[get_instance_id()] = Ref<LoadRequest>(this);
+#ifdef THREADS_ENABLED
+	job->task_id = WorkerThreadPool::get_singleton()->add_native_task(&LoadRequest::_collect_task, job, false, "LoadRequest collect files");
+#else
+	// Without threads the files are collected in the first slice of the step, on a later frame.
+	pending_collect = job;
+	reg->step_queue.push_back(get_instance_id());
+	_schedule_step();
+#endif
+}
+
+#ifdef THREADS_ENABLED
+// Worker task: collects the files, then hands the job to the next flush.
+void LoadRequest::_collect_task(void *p_userdata) {
+	CollectJob *job = static_cast<CollectJob *>(p_userdata);
+	_collect(job);
+	LoadRequestRegistry *reg = registry;
+	if (!reg) {
+		return; // Shutting down: the task is not waited for any more.
+	}
+	bool queue = false;
+	{
+		MutexLock lock(reg->mutex);
+		reg->collected.push_back(job);
+		queue = _queue_flush_locked(reg);
+	}
+	if (queue) {
+		_push_flush();
+	}
+}
+#endif
+
+void LoadRequest::_add_dependencies(const String &p_path, HashSet<String> &r_seen, LocalVector<File> &r_files) {
+	// Iterative: deep dependency chains do not grow the stack.
+	LocalVector<String> pending;
+	pending.push_back(p_path);
+	while (!pending.is_empty()) {
+		const String current = pending[pending.size() - 1];
+		pending.resize(pending.size() - 1);
+		List<String> dependencies;
+		ResourceLoader::get_dependencies(current, &dependencies);
+		for (const String &dependency : dependencies) {
+			const String path = ResourceLoader::_validate_local_path(_parse_dependency(dependency));
+			if (path.is_empty() || r_seen.has(path) || ResourceCache::has(path)) {
+				continue;
+			}
+			r_seen.insert(path);
+			File file;
+			file.path = path;
+			file.dependency = true;
+			r_files.push_back(file);
+			pending.push_back(path);
 		}
-		r_seen.insert(path);
-		File file;
-		file.path = path;
-		file.dependency = true;
-		files.push_back(file);
-		_add_dependencies(path, r_seen);
 	}
 }
 
-void LoadRequest::_collect_files() {
-	files.clear();
-	files_done = 0;
-	collect_error = OK;
-	if (kind == KIND_RESOURCE) {
+// Any thread: reads file headers and the file system only.
+void LoadRequest::_collect(CollectJob *p_job) {
+	if (p_job->kind == KIND_RESOURCE) {
 		File file;
-		file.path = ResourceLoader::_validate_local_path(source_path);
-		file.type_hint = source_type_hint;
-		files.push_back(file);
+		file.path = ResourceLoader::_validate_local_path(p_job->source_path);
+		file.type_hint = p_job->source_type_hint;
+		p_job->files.push_back(file);
 		// The header lists the external resources; each one that is not cached yet loads as its own task.
 		HashSet<String> seen;
 		seen.insert(file.path);
-		_add_dependencies(file.path, seen);
-	} else if (kind == KIND_MANIFEST) {
+		_add_dependencies(file.path, seen, p_job->files);
+	} else if (p_job->kind == KIND_MANIFEST) {
 		// Script class names are not known to the loaders: those load without a hint.
-		const StringName hint = manifest->get_type_hint();
+		const StringName hint = p_job->manifest->get_type_hint();
 		const String type_hint = (hint != StringName() && ClassDB::class_exists(hint)) ? String(hint) : String();
-		const PackedStringArray paths = manifest->get_paths(&collect_error);
+		const PackedStringArray paths = p_job->manifest->get_paths(&p_job->error);
 		for (const String &path : paths) {
 			File file;
 			file.path = ResourceLoader::_validate_local_path(path);
 			file.type_hint = type_hint;
-			files.push_back(file);
+			p_job->files.push_back(file);
 		}
-	} else if (kind == KIND_PRELOADS && ResourceDatabase::get_singleton()) {
+	} else if (p_job->kind == KIND_PRELOADS && ResourceDatabase::get_singleton()) {
 		// Stores the direct resources of the preloads and collects its files with their type hints.
 		ResourceDatabase::PreloadSteps collected;
-		ResourceDatabase::get_singleton()->begin_preload_steps(preloads, collected);
-		collect_error = collected.error;
-		preload_keys = collected.keys;
+		ResourceDatabase::get_singleton()->begin_preload_steps(p_job->preloads, collected);
+		p_job->error = collected.error;
+		p_job->preload_keys = collected.keys;
 		for (const Pair<String, String> &path : collected.paths) {
 			File file;
 			file.path = ResourceLoader::_validate_local_path(path.first);
 			file.type_hint = path.second;
-			files.push_back(file);
+			p_job->files.push_back(file);
 		}
 	}
-	total_bytes = 0;
-	if (_is_weighed_by_size()) {
-		for (File &file : files) {
+	if (p_job->by_size) {
+		for (File &file : p_job->files) {
 			file.size = _get_file_size(file.path);
-			total_bytes += file.size;
+			p_job->total_bytes += file.size;
 		}
 	}
+}
+
+// Main thread: the files are known; register and request them.
+void LoadRequest::_apply_collected(CollectJob *p_job) {
+	if (!collecting) {
+		return;
+	}
+	const Ref<LoadRequest> keep(this);
+	collecting = false;
+	files = p_job->files;
+	files_done = 0;
+	preload_keys = p_job->preload_keys;
+	collect_error = p_job->error;
+	total_bytes = p_job->total_bytes;
+	if (state == STATE_CANCELED) {
+		files.clear(); // Nothing is requested any more.
+	}
+	_request_files();
+	_mark_dirty();
 }
 
 void LoadRequest::_request_files() {
 	LoadRequestRegistry *reg = registry;
 	ERR_FAIL_NULL(reg);
 	if (files.is_empty()) {
-		if (kind == KIND_PRELOADS && ResourceDatabase::get_singleton()) {
+		if (kind == KIND_PRELOADS && state != STATE_CANCELED && ResourceDatabase::get_singleton()) {
 			ResourceDatabase::get_singleton()->finish_preload(preloads, preload_keys, collect_error);
 		}
+		reg->alive.erase(get_instance_id()); // The caller holds a reference.
 		return;
 	}
-	const Ref<LoadRequest> keep(this);
-	reg->alive[get_instance_id()] = keep;
 	{
 		// Registered before the requests, so that no finish event is missed.
 		MutexLock lock(reg->mutex);
@@ -519,11 +668,8 @@ void LoadRequest::_request_files() {
 			_finish_file(idx, OK);
 		}
 	}
-#else
-	// Without threads one file loads per frame, so the progress moves while the screen is drawn.
-	reg->step_queue.push_back(get_instance_id());
-	_schedule_step();
 #endif
+	// Without threads the request stays in the step queue: one file loads per frame.
 }
 
 #ifndef THREADS_ENABLED
@@ -534,9 +680,8 @@ void LoadRequest::_schedule_step() {
 	}
 	SceneTree *tree = SceneTree::get_singleton();
 	if (!tree) {
-		// No main loop (tools, tests): everything loads now.
-		while (registry && !registry->step_queue.is_empty()) {
-			_step_files();
+		// No main loop (tools, tests): everything loads now, in a loop.
+		while (_step_one()) {
 		}
 		return;
 	}
@@ -545,15 +690,28 @@ void LoadRequest::_schedule_step() {
 }
 
 void LoadRequest::_step_files() {
-	LoadRequestRegistry *reg = registry;
-	if (!reg) {
-		return;
+	if (registry) {
+		registry->step_scheduled = false;
 	}
-	reg->step_scheduled = false;
-	while (!reg->step_queue.is_empty()) {
+	_step_one();
+	_schedule_step();
+}
+
+// One slice: collects the files of the first queued request, or loads its next file. Returns true while work remains.
+bool LoadRequest::_step_one() {
+	LoadRequestRegistry *reg = registry;
+	while (reg && !reg->step_queue.is_empty()) {
 		LoadRequest *request = ObjectDB::get_instance<LoadRequest>(reg->step_queue[0]);
+		if (request && request->pending_collect) {
+			CollectJob *job = request->pending_collect;
+			request->pending_collect = nullptr;
+			_collect(job);
+			request->_apply_collected(job);
+			memdelete(job);
+			return !reg->step_queue.is_empty();
+		}
 		int next = -1;
-		for (uint32_t idx = 0; request && idx < request->files.size(); idx++) {
+		for (uint32_t idx = 0; request && request->state != STATE_CANCELED && idx < request->files.size(); idx++) {
 			if (!request->files[idx].done && !request->files[idx].dependency) {
 				next = int(idx);
 				break;
@@ -561,17 +719,24 @@ void LoadRequest::_step_files() {
 		}
 		if (next < 0) {
 			reg->step_queue.remove_at(0);
+			if (request && request->state == STATE_CANCELED) {
+				// Canceled: its files are not loaded; it stops waiting and leaves `alive`.
+				for (uint32_t idx = 0; idx < request->files.size(); idx++) {
+					if (!request->files[idx].done) {
+						request->_unwait(idx);
+					}
+				}
+				reg->alive.erase(request->get_instance_id());
+			}
 			continue;
 		}
 		const Ref<LoadRequest> keep(request);
 		Error err = OK;
 		const Ref<Resource> resource = ResourceLoader::load(request->files[next].path, request->files[next].type_hint, ResourceFormatLoader::CACHE_MODE_REUSE, &err);
 		request->_finish_file(uint32_t(next), resource.is_valid() ? OK : (err != OK ? err : ERR_CANT_OPEN), resource);
-		break; // One file per frame.
+		return !reg->step_queue.is_empty();
 	}
-	if (registry && !registry->step_queue.is_empty()) {
-		_schedule_step();
-	}
+	return false;
 }
 #endif
 
@@ -617,7 +782,8 @@ void LoadRequest::_finish_file(uint32_t p_file, Error p_error, const Ref<Resourc
 			err = fetch_error != OK ? fetch_error : ERR_CANT_OPEN;
 		}
 	}
-	file.error = err;
+	// Dependencies carry progress only: whether the main file fails is its own load's decision, the same on every platform.
+	file.error = file.dependency ? OK : err;
 	if (kind == KIND_PRELOADS && file.resource.is_valid() && ResourceDatabase::get_singleton()) {
 		ResourceDatabase::get_singleton()->store_preloaded(file.path, file.resource);
 	}
@@ -694,7 +860,7 @@ void LoadRequest::_update_state() {
 					first_error = file.error;
 				}
 			}
-			done = files_done == files.size();
+			done = !collecting && files_done == files.size();
 		} break;
 	}
 	if (first_error != OK) {
@@ -703,7 +869,7 @@ void LoadRequest::_update_state() {
 	} else if (done) {
 		state = STATE_FINISHED;
 		duration_msec = double(OS::get_singleton()->get_ticks_usec() - start_usec) / 1000.0;
-		if (!timing_profile.is_empty() && kind == KIND_GROUP) {
+		if (kind == KIND_GROUP) {
 			_save_profile();
 		}
 	}
@@ -715,7 +881,7 @@ void LoadRequest::_load_profile() {
 	profile.clear();
 	Ref<ConfigFile> config;
 	config.instantiate();
-	if (!FileAccess::exists(timing_profile) || config->load(timing_profile) != OK || !config->has_section("durations")) {
+	if (config->load(timing_profile) != OK || !config->has_section("durations")) {
 		return; // No profile yet: the counts decide.
 	}
 	const Vector<String> keys = config->get_section_keys("durations");
@@ -725,13 +891,20 @@ void LoadRequest::_load_profile() {
 }
 
 void LoadRequest::_save_profile() const {
+	// Only `user://` is writable on every platform (a shipped `res://` profile is read-only in an export).
+	if (!timing_profile.begins_with("user://")) {
+		return;
+	}
 	Ref<ConfigFile> config;
 	config.instantiate();
+	for (const KeyValue<StringName, double> &retired : retired_durations) {
+		config->set_value("durations", retired.key, retired.value);
+	}
 	for (const Ref<LoadRequest> &step : steps) {
 		config->set_value("durations", step->step_name, step->duration_msec);
 	}
 	const String dir = timing_profile.get_base_dir();
-	if (!dir.is_empty() && !DirAccess::exists(dir)) {
+	if (!DirAccess::exists(dir)) {
 		DirAccess::make_dir_recursive_absolute(dir);
 	}
 	const Error err = config->save(timing_profile);
@@ -752,7 +925,9 @@ void LoadRequest::_get_units(double &r_done, double &r_total) const {
 				r_done += step_done;
 				r_total += step_total;
 			}
-			if (weight_mode != WEIGHT_MODE_COUNT) {
+			r_done += retired_units;
+			r_total += retired_units;
+			if (weight_mode != WEIGHT_MODE_COUNT || state == STATE_FINISHED) {
 				r_done = double(get_ratio()) * r_total; // A weighted group keeps its unit count for its parent.
 			}
 		} break;
@@ -763,16 +938,20 @@ void LoadRequest::_get_units(double &r_done, double &r_total) const {
 		default: {
 			r_total = files.size();
 			for (const File &file : files) {
-				const double fill = file.done ? 1.0 : (file.steps_total > 0 ? double(file.steps_done) / double(file.steps_total) : 0.0);
+				// The finish event is the last unit of a file: its load steps fill it up to just below 1.
+				const double fill = file.done ? 1.0 : double(file.steps_done) / double(file.steps_total + 1);
 				const double share = total_bytes > 0 ? r_total * double(file.size) / double(total_bytes) : 1.0;
 				r_done += fill * share;
 			}
 		} break;
 	}
+	if (state == STATE_CANCELED) {
+		r_done = r_total; // A canceled step no longer holds its group back.
+	}
 }
 
-float LoadRequest::get_ratio() const {
-	if (kind == KIND_GROUP && weight_mode != WEIGHT_MODE_COUNT && !steps.is_empty()) {
+float LoadRequest::_compute_ratio() const {
+	if (kind == KIND_GROUP && weight_mode != WEIGHT_MODE_COUNT && !(steps.is_empty() && retired_durations.is_empty())) {
 		double sum = 0.0;
 		double weighted = 0.0;
 		bool complete = true; // Every step has a measured duration.
@@ -787,6 +966,18 @@ float LoadRequest::get_ratio() const {
 			}
 			sum += share;
 			weighted += share * double(step->get_ratio());
+		}
+		// Steps that left the group are complete.
+		if (weight_mode == WEIGHT_MODE_CUSTOM) {
+			sum += retired_weight;
+			weighted += retired_weight;
+		} else {
+			for (const KeyValue<StringName, double> &retired : retired_durations) {
+				const double *measured = profile.getptr(retired.key);
+				complete = complete && measured && *measured > 0.0;
+				sum += measured ? *measured : 0.0;
+				weighted += measured ? *measured : 0.0;
+			}
 		}
 		if (complete && sum > 0.0) {
 			return float(CLAMP(weighted / sum, 0.0, 1.0));
@@ -803,19 +994,29 @@ float LoadRequest::get_ratio() const {
 			done += step_done;
 			total += step_total;
 		}
+		done += retired_units;
+		total += retired_units;
 	} else {
 		_get_units(done, total);
 	}
 	if (total <= 0.0) {
-		return state == STATE_FINISHED ? 1.0f : 0.0f;
+		return 0.0f;
 	}
 	return float(CLAMP(done / total, 0.0, 1.0));
+}
+
+float LoadRequest::get_ratio() const {
+	if (state == STATE_FINISHED) {
+		return 1.0f; // Exactly 1 only when finished.
+	}
+	const float ratio = MIN(_compute_ratio(), 0.9999f);
+	return state == STATE_RUNNING ? MAX(ratio, ratio_floor) : ratio;
 }
 
 int LoadRequest::get_completed_count() const {
 	switch (kind) {
 		case KIND_GROUP: {
-			int count = 0;
+			int count = retired_completed;
 			for (const Ref<LoadRequest> &step : steps) {
 				count += step->get_completed_count();
 			}
@@ -831,7 +1032,7 @@ int LoadRequest::get_completed_count() const {
 int LoadRequest::get_total_count() const {
 	switch (kind) {
 		case KIND_GROUP: {
-			int count = 0;
+			int count = retired_count;
 			for (const Ref<LoadRequest> &step : steps) {
 				count += step->get_total_count();
 			}
@@ -980,6 +1181,7 @@ bool LoadRequest::is_indeterminate() const {
 void LoadRequest::set_weight(float p_weight) {
 	weight = MAX(p_weight, 0.0f);
 	if (parent) {
+		parent->ratio_floor = 0.0f; // New weights may lower the bar.
 		parent->_mark_dirty();
 	}
 }
@@ -991,6 +1193,7 @@ float LoadRequest::get_weight() const {
 void LoadRequest::set_weight_mode(WeightMode p_mode) {
 	ERR_FAIL_INDEX(int(p_mode), int(WEIGHT_MODE_MAX));
 	weight_mode = p_mode;
+	ratio_floor = 0.0f; // Another mode may lower the bar.
 	if (weight_mode == WEIGHT_MODE_PROFILE && !timing_profile.is_empty() && state == STATE_RUNNING) {
 		_load_profile();
 	}
@@ -1026,6 +1229,9 @@ String LoadRequest::get_timing_profile() const {
 }
 
 LoadRequest::~LoadRequest() {
+	if (pending_collect) {
+		memdelete(pending_collect);
+	}
 	for (const Ref<LoadRequest> &step : steps) {
 		step->parent = nullptr;
 	}
@@ -1083,8 +1289,6 @@ void LoadRequest::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "weigh_files_by_size"), "set_weigh_files_by_size", "is_weigh_files_by_size");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "keep_finished_steps"), "set_keep_finished_steps", "is_keep_finished_steps");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "timing_profile", PROPERTY_HINT_SAVE_FILE, "*.cfg"), "set_timing_profile", "get_timing_profile");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "completed_count"), "set_completed_count", "get_completed_count");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "total_count"), "set_total_count", "get_total_count");
 
 	ADD_SIGNAL(MethodInfo("started"));
 	ADD_SIGNAL(MethodInfo("changed"));

@@ -326,7 +326,8 @@ void TransitionScreen::_poll_loading() {
 #ifdef THREADS_ENABLED
 	if (preload_pending && ResourceDatabase::get_singleton()) {
 		// Polled until #491 moves the screen onto `LoadRequest`.
-		assets_loaded = ResourceDatabase::get_singleton()->get_preload_loaded(preload_assets);
+		// The job leaves the database before `preload_finished` arrives: the count never goes back to 0.
+		assets_loaded = MAX(assets_loaded, ResourceDatabase::get_singleton()->get_preload_loaded(preload_assets));
 		assets_progress = assets_total > 0 ? float(assets_loaded) / float(assets_total) : 0.0f;
 	}
 #endif
@@ -575,9 +576,7 @@ Ref<LoadRequest> TransitionScreen::get_load_progress() const {
 	int loaded = 0;
 	int total = 0;
 	_get_load_counts(loaded, total);
-	const Ref<LoadRequest> request = LoadRequest::create_custom(SNAME("transition"), total);
-	request->set_completed_count(loaded);
-	return request;
+	return LoadRequest::create_custom(SNAME("transition"), total, loaded); // No flush: nothing listens to it.
 }
 
 float TransitionScreen::get_fade() const {

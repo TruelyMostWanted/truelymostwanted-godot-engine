@@ -6,8 +6,8 @@
 	<description>
 		A [LoadRequest] starts loads and reports their progress with signals instead of polling. A request made with [code]LoadRequest.new()[/code] is a group: [method add_resource], [method add_manifest], [method add_preloads], [method add_custom] and [method add_request] add steps to it, and every step is again a [LoadRequest]. [method start] starts all steps; steps added to a running request start at once.
 		The progress is event-driven: [signal changed] is emitted only after a file finished, a loader finished a load step inside a file (a sub-resource of a text or binary resource), a custom unit completed ([method complete_unit]), or a value such as [member status_text] was set. Workers never emit: the events are collected and applied on the main thread, so each request emits [signal changed] at most once per message queue flush, even when a thousand files finish in one frame. Steps are updated before their group, so a group always sees the final state of its steps.
-		[b]Units and weights:[/b] [member completed_count] and [member total_count] count files and custom units, for example "12 / 40 files". [method get_ratio] also includes the load steps inside a file that is still loading. How the steps of a group share its bar is chosen with [member weight_mode]: [constant WEIGHT_MODE_COUNT] (the real units of all steps together), [constant WEIGHT_MODE_PROFILE] (the measured durations of the last run, see [member timing_profile]) or [constant WEIGHT_MODE_CUSTOM] (the [member weight] of each step). [member weigh_files_by_size] lets large files take a larger part of their step.
-		[b]Dependencies:[/b] a resource step lists the external resources of the file (recursively, from the file headers) when it starts and counts each one that is not cached yet as one more file. They load with the main file as their own load tasks.
+		[b]Units and weights:[/b] [method get_completed_count] and [method get_total_count] count files and custom units, for example "12 / 40 files". [method get_ratio] also includes the load steps inside a file that is still loading. How the steps of a group share its bar is chosen with [member weight_mode]: [constant WEIGHT_MODE_COUNT] (the real units of all steps together), [constant WEIGHT_MODE_PROFILE] (the measured durations of the last run, see [member timing_profile]) or [constant WEIGHT_MODE_CUSTOM] (the [member weight] of each step). [member weigh_files_by_size] lets large files take a larger part of their step.
+		[b]Dependencies:[/b] a resource step lists the external resources of the file (recursively, from the file headers) when it starts and counts each one that is not cached yet as one more file. They load with the main file as their own load tasks and carry progress only: whether a broken dependency fails the main file is decided by the main load, the same on every platform. The files are collected on a worker task (with threads) or in the first frame slice of the step (without threads), never blocking [method start].
 		[codeblocks]
 		[gdscript]
 		var request := LoadRequest.new()
@@ -46,7 +46,7 @@
 			<param index="0" name="name" type="StringName" />
 			<param index="1" name="total" type="int" default="1" />
 			<description>
-				Adds a custom step named [param name] with [param total] units and returns it ([constant KIND_CUSTOM]). Game code completes its units with [method complete_unit] or sets [member completed_count], for example when a server answered or a navigation mesh was baked. It is finished when [member completed_count] reaches [member total_count]; a step with a total of [code]0[/code] does not finish until a total is set. Fails if this request is not a group or a step with this name exists.
+				Adds a custom step named [param name] with [param total] units and returns it ([constant KIND_CUSTOM]). Game code completes its units with [method complete_unit] or [method set_completed_count], for example when a server answered or a navigation mesh was baked. It is finished when [method get_completed_count] reaches [method get_total_count]; a step with a total of [code]0[/code] does not finish until a total is set. Fails if this request is not a group or a step with this name exists.
 			</description>
 		</method>
 		<method name="add_manifest">
@@ -92,7 +92,13 @@
 			<return type="void" />
 			<param index="0" name="count" type="int" default="1" />
 			<description>
-				Completes [param count] units of a custom step (see [method add_custom]), up to [member total_count]. On the main thread the count changes at once; from another thread it is applied on the main thread with the next flush. Fails on steps that are not custom.
+				Completes [param count] units of a custom step (see [method add_custom]), up to [method get_total_count]. On the main thread the count changes at once; from another thread it is applied on the main thread with the next flush. Fails on steps that are not custom.
+			</description>
+		</method>
+		<method name="get_completed_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the completed units: the files loaded (and failed) of a resource, manifest or preloads step, the completed units of a custom step, the sum over the steps of a group (steps that left the group with [member keep_finished_steps] off included).
 			</description>
 		</method>
 		<method name="get_current_status_text" qualifiers="const">
@@ -128,7 +134,7 @@
 		<method name="get_ratio" qualifiers="const">
 			<return type="float" />
 			<description>
-				Returns the progress from [code]0.0[/code] to [code]1.0[/code]. For a group it is weighted by [member weight_mode]; for a resource, manifest or preloads step it includes the load steps inside files that are still loading. It never goes back while the steps of a group stay the same; a step added later lowers it. A group without units returns [code]1.0[/code] when it is finished, otherwise [code]0.0[/code].
+				Returns the progress from [code]0.0[/code] to [code]1.0[/code]. For a group it is weighted by [member weight_mode]; for a resource, manifest or preloads step it includes the load steps inside files that are still loading. It is [code]1.0[/code] exactly when the request is finished, and it never goes back while the request runs: once [signal changed] reported a value, later steps or totals do not lower it. Changing [member weight_mode] or a [member weight] starts over from the new value. Canceled steps count as complete for their group. A request without units returns [code]0.0[/code] until it is finished.
 			</description>
 		</method>
 		<method name="get_resource" qualifiers="const">
@@ -163,6 +169,12 @@
 				Returns the steps of this group in the order they were added.
 			</description>
 		</method>
+		<method name="get_total_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the total units: the files of a resource (with its dependencies), manifest or preloads step once its files are collected, the units of a custom step, the sum over the steps of a group (steps that left the group included). The files of a step are collected after [method start], off the main thread where threads exist, so the total of a file step is [code]0[/code] until the next flush.
+			</description>
+		</method>
 		<method name="is_finished" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -175,6 +187,20 @@
 				Returns [code]true[/code] if [method get_state] is [constant STATE_RUNNING].
 			</description>
 		</method>
+		<method name="set_completed_count">
+			<return type="void" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Sets the completed units of a custom step (see [method add_custom]), clamped to [method get_total_count]. Main thread only; fails on steps that are not custom.
+			</description>
+		</method>
+		<method name="set_total_count">
+			<return type="void" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Sets the total units of a custom step, for example once the server told how many parts follow. Main thread only; fails on steps that are not custom.
+			</description>
+		</method>
 		<method name="start">
 			<return type="void" />
 			<description>
@@ -183,26 +209,20 @@
 		</method>
 	</methods>
 	<members>
-		<member name="completed_count" type="int" setter="set_completed_count" getter="get_completed_count" default="0">
-			The completed units: the files loaded (and failed) of a resource, manifest or preloads step, the completed units of a custom step, the sum over the steps of a group. Only custom steps can set it.
-		</member>
 		<member name="indeterminate" type="bool" setter="set_indeterminate" getter="is_indeterminate" default="false">
 			If [code]true[/code], the progress has no meaningful ratio right now, for example the place in a queue. A bar can show an indeterminate state then, like [member ProgressBar.indeterminate].
 		</member>
 		<member name="keep_finished_steps" type="bool" setter="set_keep_finished_steps" getter="is_keep_finished_steps" default="true">
-			If [code]false[/code], a step leaves this group when it finishes. Use it for a long-lived group that streams in the background: add a step and call [method start] whenever something is needed; the group emits [signal started] and [signal finished] again for each burst.
+			If [code]false[/code], a step leaves this group when it finishes; its units, weight and duration stay with the group, so the counts, [method get_ratio] and [member timing_profile] stay complete. Use it for a long-lived group that streams in the background: add a step and call [method start] whenever something is needed; the group emits [signal started] and [signal finished] again for each burst.
 		</member>
 		<member name="status_text" type="String" setter="set_status_text" getter="get_status_text" default="&quot;&quot;">
 			A text for the player, for example "Streaming assets". See [method get_current_status_text].
 		</member>
 		<member name="timing_profile" type="String" setter="set_timing_profile" getter="get_timing_profile" default="&quot;&quot;">
-			A [ConfigFile] path, usually in [code]user://[/code], for the durations of the steps of this group. When the group finishes, the duration of each step is saved in milliseconds under its name in the section [code]durations[/code]; with [constant WEIGHT_MODE_PROFILE] the next run reads it at [method start] and weights the steps by these durations, so the bar moves at an even pace.
-		</member>
-		<member name="total_count" type="int" setter="set_total_count" getter="get_total_count" default="0">
-			The total units: the files of a resource (with its dependencies), manifest or preloads step once it started, the units of a custom step, the sum over the steps of a group. Only custom steps can set it.
+			A [ConfigFile] path for the durations of the steps of this group. When the group finishes, the duration of each step is saved in milliseconds under its name in the section [code]durations[/code]; with [constant WEIGHT_MODE_PROFILE] the next run reads it at [method start] and weights the steps by these durations, so the bar moves at an even pace. The profile is only written to [code]user://[/code] paths (the one place that is writable on every platform); other paths, for example a profile shipped in [code]res://[/code], are only read.
 		</member>
 		<member name="weigh_files_by_size" type="bool" setter="set_weigh_files_by_size" getter="is_weigh_files_by_size" default="false">
-			If [code]true[/code], the files of a step share it by their size in bytes (the imported file for imported resources), so a large file takes more of the bar than a small one. Applies to the steps of this request and of all its steps when they start. The units ([member completed_count]) stay files.
+			If [code]true[/code], the files of a step share it by their size in bytes (the imported file for imported resources), so a large file takes more of the bar than a small one. Applies to the steps of this request and of all its steps when they start. The units ([method get_completed_count]) stay files. The sizes are read with the file list, off the main thread when threads exist.
 		</member>
 		<member name="weight" type="float" setter="set_weight" getter="get_weight" default="1.0">
 			The share of this step in its group when the group uses [constant WEIGHT_MODE_CUSTOM]. The weights are relative: [code]0.3[/code] and [code]0.7[/code] give the same split as [code]3[/code] and [code]7[/code]. If every step weighs [code]0[/code], the counts decide.

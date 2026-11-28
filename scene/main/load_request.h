@@ -74,6 +74,9 @@ public:
 		WEIGHT_MODE_MAX,
 	};
 
+	// Internal: the files of a step, collected off the main thread (with threads) or in a slice (without).
+	struct CollectJob;
+
 private:
 	// One file of a resource, manifest or preloads step (one slot of the step).
 	struct File {
@@ -107,6 +110,13 @@ private:
 	uint64_t start_usec = 0;
 	double duration_msec = 0.0;
 	bool dirty = false; // Queued for the next flush.
+	float ratio_floor = 0.0f; // The ratio of the last `changed`: the bar does not go back while running.
+	// Steps that left the group (`keep_finished_steps` off) still count.
+	double retired_units = 0.0;
+	int retired_completed = 0;
+	int retired_count = 0;
+	double retired_weight = 0.0;
+	HashMap<StringName, double> retired_durations;
 
 	// Resource, manifest and preloads steps.
 	String source_path;
@@ -118,6 +128,8 @@ private:
 	uint32_t files_done = 0;
 	int64_t total_bytes = 0;
 	Error collect_error = OK;
+	bool collecting = false; // The files are being collected (worker task, or the first slice without threads).
+	CollectJob *pending_collect = nullptr; // Without threads: collected in the first slice.
 
 	// Custom steps.
 	int completed_units = 0;
@@ -125,10 +137,13 @@ private:
 
 	static void _load_task_notify(const String &p_local_path, int p_step, int p_steps, Error p_error, bool p_finished);
 	static void _push_units(ObjectID p_request, int p_units);
-	static void _flush();
+	static void _collect_task(void *p_userdata);
+	static void _collect(CollectJob *p_job);
+	static void _add_dependencies(const String &p_path, HashSet<String> &r_seen, LocalVector<File> &r_files);
 #ifndef THREADS_ENABLED
 	static void _step_files();
 	static void _schedule_step();
+	static bool _step_one();
 #endif
 
 	Ref<LoadRequest> _add_step(const Ref<LoadRequest> &p_step, const StringName &p_name, const String &p_fallback_name);
@@ -136,9 +151,11 @@ private:
 	int _get_depth() const;
 	bool _is_weighed_by_size() const;
 	void _begin();
-	void _collect_files();
-	void _add_dependencies(const String &p_path, HashSet<String> &r_seen);
+	void _start_collect();
+	void _apply_collected(CollectJob *p_job);
 	void _request_files();
+	void _retire_step(const Ref<LoadRequest> &p_step);
+	float _compute_ratio() const;
 	void _finish_file(uint32_t p_file, Error p_error, const Ref<Resource> &p_resource = Ref<Resource>());
 	void _unwait(uint32_t p_file);
 	void _mark_dirty();
@@ -154,7 +171,9 @@ protected:
 public:
 	static void initialize();
 	static void finalize();
-	static Ref<LoadRequest> create_custom(const StringName &p_name, int p_total = 1);
+	// Applies the events of the load threads and emits the signals; queued on the main message queue by itself.
+	static void flush_events();
+	static Ref<LoadRequest> create_custom(const StringName &p_name, int p_total = 1, int p_completed = 0);
 
 	Ref<LoadRequest> add_resource(const String &p_path, const String &p_type_hint = String(), const StringName &p_name = StringName());
 	Ref<LoadRequest> add_manifest(const Ref<FilesManifest> &p_manifest, const StringName &p_name = StringName());

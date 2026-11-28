@@ -80,7 +80,7 @@
 		<method name="get_load_progress" qualifiers="const">
 			<return type="LoadRequest" />
 			<description>
-				Returns the files loaded and the total as a [LoadRequest] with these counts ([member LoadRequest.completed_count] and [member LoadRequest.total_count]): [member next_scene] counts as one file next to the files of [member preload_assets] (its [member Preloads.paths] and the files of its [member Preloads.manifests]). A new snapshot on every call; the bar of the screen follows [method get_progress].
+				Returns the files loaded and the total as a [LoadRequest] with these counts ([method LoadRequest.get_completed_count] and [method LoadRequest.get_total_count]): [member next_scene] counts as one file next to the files of [member preload_assets] (its [member Preloads.paths] and the files of its [member Preloads.manifests]). A new snapshot on every call; the bar of the screen follows [method get_progress].
 			</description>
 		</method>
 		<method name="get_progress" qualifiers="const">

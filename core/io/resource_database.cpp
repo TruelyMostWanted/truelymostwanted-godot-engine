@@ -280,14 +280,13 @@ Error ResourceDatabase::_load_and_store(const String &p_requested, const String 
 
 Error ResourceDatabase::store_preloaded(const String &p_requested, const Ref<Resource> &p_resource) {
 	ERR_FAIL_COND_V(p_resource.is_null(), ERR_INVALID_PARAMETER);
-	const Ref<Resource> &resource = p_resource;
 	const String path = _normalize_key(p_requested);
-	const String primary = resource->get_path().is_empty() ? path : _normalize_key(resource->get_path());
+	const String primary = p_resource->get_path().is_empty() ? path : _normalize_key(p_resource->get_path());
 
 	LocalVector<Ref<Resource>> released;
 	{
 		RWLockWrite write_lock(lock);
-		_store(primary, resource, released);
+		_store(primary, p_resource, released);
 		_add_alias(path, primary);
 	}
 	return OK;
