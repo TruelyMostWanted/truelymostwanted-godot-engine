@@ -42,6 +42,7 @@ class Button;
 class ConfirmationDialog;
 class EditorResourcePicker;
 class HScrollBar;
+class HSplitContainer;
 class ItemList;
 class Label;
 class LineEdit;
@@ -49,6 +50,8 @@ class MenuButton;
 class OptionButton;
 class PopupMenu;
 class SpinBox;
+class SubtitleSegmentPanel;
+class TabContainer;
 class Tree;
 class TreeItem;
 class VideoStream;
@@ -56,8 +59,8 @@ class VideoStreamPlayer;
 
 // Edits the segments of a `Subtitle` in a bottom dock: a table and a timeline with the waveform of the audio
 // stream (or the picture of a video stream), where segments are moved and trimmed with the mouse, snapped to
-// silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments;
-// a list shows the validation problems. Opened for a Subtitle resource, or from the Inspector of an AudioStream
+// silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments.
+// A side panel shows the selected segment with all its fields (SubtitleSegmentPanel) and the validation problems. Opened for a Subtitle resource, or from the Inspector of an AudioStream
 // with a subtitle file; the Inspector table is the quick path.
 class EditorSpeakerPicker;
 
@@ -86,6 +89,11 @@ class SubtitlesDock : public EditorDock {
 		TIMING_SET_START,
 		TIMING_SET_END,
 		TIMING_INSPECT,
+	};
+
+	enum SideTab {
+		SIDE_TAB_SEGMENT,
+		SIDE_TAB_PROBLEMS,
 	};
 
 	enum ShiftScope {
@@ -163,7 +171,9 @@ class SubtitlesDock : public EditorDock {
 	AspectRatioContainer *video_panel = nullptr;
 	VideoStreamPlayer *video_player = nullptr;
 	Label *video_text_label = nullptr;
-	Control *problem_box = nullptr;
+	HSplitContainer *side_split = nullptr;
+	TabContainer *side_tabs = nullptr;
+	SubtitleSegmentPanel *segment_panel = nullptr;
 	Label *problem_header = nullptr;
 	ItemList *problem_view = nullptr;
 	ConfirmationDialog *shift_dialog = nullptr;
@@ -204,7 +214,9 @@ class SubtitlesDock : public EditorDock {
 	void _jump_to(int p_index);
 	void _update_problem_view();
 	void _problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button);
-	void _toggle_problems(bool p_visible);
+	void _toggle_side_panel(bool p_visible);
+	void _side_split_drag_ended();
+	void _update_segment_panel();
 	void _update_video_text();
 
 	void _commit_segments(const String &p_action, const TypedArray<SubtitleSegment> &p_segments, int p_select);

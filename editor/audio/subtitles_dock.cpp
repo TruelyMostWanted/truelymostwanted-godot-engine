@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/audio/audio_stream_preview.h"
+#include "editor/audio/subtitle_segment_panel.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
@@ -63,6 +64,7 @@
 #include "scene/gui/separator.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/tab_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
@@ -290,6 +292,7 @@ void SubtitlesDock::_update() {
 		selected = subtitle->get_segment_count() - 1;
 	}
 	_update_tree(); // Also updates the problems.
+	_update_segment_panel();
 	_update_file_label();
 	for (Button *button : { add_button, spot_start_button, play_button, save_button }) {
 		button->set_disabled(!has_subtitle);
@@ -449,8 +452,16 @@ void SubtitlesDock::_update_problem_view() {
 		}
 	}
 	problem_header->set_text(problems.is_empty() ? TTR("No problems") : vformat(TTRN("%d segment with problems", "%d segments with problems", problems.size()), problems.size()));
-	problems_button->set_text(vformat(TTR("Problems (%d)"), problems.size()));
-	problems_button->set_button_icon(problems.is_empty() ? Ref<Texture2D>() : get_editor_theme_icon(SNAME("StatusWarning")));
+	side_tabs->set_tab_title(SIDE_TAB_PROBLEMS, vformat(TTR("Problems (%d)"), problems.size()));
+}
+
+void SubtitlesDock::_update_segment_panel() {
+	segment_panel->edit(subtitle, selected);
+	// The problems of the selected segment: listed in the panel, and a warning icon on the Problems tab.
+	const bool has_problem = problems.has(selected);
+	segment_panel->set_problems(has_problem ? problems.get(selected) : PackedStringArray());
+	side_tabs->set_tab_icon(SIDE_TAB_PROBLEMS, has_problem ? get_editor_theme_icon(SNAME("StatusWarning")) : Ref<Texture2D>());
+	side_tabs->set_tab_tooltip(SIDE_TAB_PROBLEMS, has_problem ? TTR("The selected segment has problems.") : String());
 }
 
 void SubtitlesDock::_problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button) {
@@ -463,9 +474,13 @@ void SubtitlesDock::_problem_clicked(int p_item, const Vector2 &p_position, Mous
 	_jump_to(index);
 }
 
-void SubtitlesDock::_toggle_problems(bool p_visible) {
-	problem_box->set_visible(p_visible);
-	EditorSettings::get_singleton()->set_project_metadata("subtitles_dock", "show_problems", p_visible);
+void SubtitlesDock::_toggle_side_panel(bool p_visible) {
+	side_tabs->set_visible(p_visible);
+	EditorSettings::get_singleton()->set_project_metadata("subtitles_dock", "show_side_panel", p_visible);
+}
+
+void SubtitlesDock::_side_split_drag_ended() {
+	EditorSettings::get_singleton()->set_project_metadata("subtitles_dock", "side_panel_offset", side_split->get_split_offset());
 }
 
 void SubtitlesDock::_jump_to(int p_index) {
@@ -538,6 +553,7 @@ void SubtitlesDock::_select(int p_index, bool p_scroll_tree) {
 		}
 		updating_tree = false;
 	}
+	_update_segment_panel();
 	timeline->queue_redraw();
 }
 
@@ -1307,14 +1323,7 @@ void SubtitlesDock::_tree_edited() {
 		default:
 			return;
 	}
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Edit Subtitle Segment"), UndoRedo::MERGE_DISABLE, subtitle.ptr());
-	undo_redo->force_fixed_history(); // The segment, without a path, would count as built into the edited scene.
-	undo_redo->add_do_property(segment.ptr(), property, value);
-	undo_redo->add_undo_property(segment.ptr(), property, segment->get(property));
-	undo_redo->add_do_method(subtitle.ptr(), "emit_changed");
-	undo_redo->add_undo_method(subtitle.ptr(), "emit_changed");
-	undo_redo->commit_action();
+	SubtitleSegmentPanel::commit_segment_property(subtitle, segment, property, value, TTR("Edit Subtitle Segment"));
 }
 
 void SubtitlesDock::_tree_button_clicked(TreeItem *p_item, int p_column, int p_id, MouseButton p_button) {
@@ -1339,14 +1348,7 @@ void SubtitlesDock::_speaker_picked(const StringName &p_id) {
 	const Ref<SubtitleSegment> segment = subtitle->get_segment(speaker_picker_row);
 	ERR_FAIL_COND(segment.is_null());
 	// The id, the stable key; the shown name follows from it.
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Set Subtitle Segment Speaker"), UndoRedo::MERGE_DISABLE, subtitle.ptr());
-	undo_redo->force_fixed_history(); // The segment, without a path, would count as built into the edited scene.
-	undo_redo->add_do_property(segment.ptr(), SNAME("speaker"), p_id);
-	undo_redo->add_undo_property(segment.ptr(), SNAME("speaker"), segment->get_speaker());
-	undo_redo->add_do_method(subtitle.ptr(), "emit_changed");
-	undo_redo->add_undo_method(subtitle.ptr(), "emit_changed");
-	undo_redo->commit_action();
+	SubtitleSegmentPanel::commit_segment_property(subtitle, segment, SNAME("speaker"), p_id, TTR("Set Subtitle Segment Speaker"));
 }
 
 void SubtitlesDock::_tree_activated() {
@@ -1654,7 +1656,7 @@ SubtitlesDock::SubtitlesDock() {
 	timing_popup->set_item_tooltip(-1, TTR("Dragged edges snap to where speech starts or stops in the waveform, and to the edges of other segments. Hold Shift while dragging to place an edge freely."));
 	timing_popup->connect(SceneStringName(id_pressed), callable_mp(this, &SubtitlesDock::_timing_menu_id_pressed));
 	toolbar->add_child(timing_menu);
-	problems_button = _subtitles_dock_make_button(this, TTR("Problems (0)"), TTR("Show or hide the list of problems beside the table."), String());
+	problems_button = _subtitles_dock_make_button(this, TTR("Side Panel"), TTR("Show or hide the panel beside the timeline and the table: the selected segment and the problems."), String());
 	problems_button->set_toggle_mode(true);
 	toolbar->add_child(problems_button);
 	toolbar->add_child(memnew(VSeparator));
@@ -1669,9 +1671,15 @@ SubtitlesDock::SubtitlesDock() {
 	toolbar->add_child(status_label);
 
 	// The picture of a video stream left of the timeline and table, with the segments at the playhead over it.
+	// Timeline and table on the left, the side panel on the right; the dock remembers the width of the panel.
+	side_split = memnew(HSplitContainer);
+	side_split->set_v_size_flags(SIZE_EXPAND_FILL);
+	side_split->set_split_offset(EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", "side_panel_offset", 0));
+	side_split->connect("drag_ended", callable_mp(this, &SubtitlesDock::_side_split_drag_ended));
+	main_vbox->add_child(side_split);
 	HSplitContainer *media_split = memnew(HSplitContainer);
-	media_split->set_v_size_flags(SIZE_EXPAND_FILL);
-	main_vbox->add_child(media_split);
+	media_split->set_h_size_flags(SIZE_EXPAND_FILL);
+	side_split->add_child(media_split);
 	VBoxContainer *video_vbox = memnew(VBoxContainer);
 	video_vbox->set_custom_minimum_size(Size2(240, 0) * EDSCALE);
 	video_vbox->hide();
@@ -1763,15 +1771,21 @@ SubtitlesDock::SubtitlesDock() {
 	add_child(context_menu);
 	split->add_child(tree);
 
-	// The validation problems beside timeline and table: clicking a problem jumps to its segment.
+	// The side panel: the selected segment with all its fields, and the validation problems (clicking a problem
+	// jumps to its segment).
+	side_tabs = memnew(TabContainer);
+	side_tabs->set_custom_minimum_size(Size2(280, 0) * EDSCALE);
+	side_split->add_child(side_tabs);
+	const bool show_side_panel = EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", "show_side_panel", true);
+	side_tabs->set_visible(show_side_panel);
+	problems_button->set_pressed_no_signal(show_side_panel);
+	problems_button->connect(SceneStringName(toggled), callable_mp(this, &SubtitlesDock::_toggle_side_panel));
+	segment_panel = memnew(SubtitleSegmentPanel);
+	side_tabs->add_child(segment_panel);
+	side_tabs->set_tab_title(SIDE_TAB_SEGMENT, TTR("Segment"));
 	VBoxContainer *problem_vbox = memnew(VBoxContainer);
-	problem_vbox->set_custom_minimum_size(Size2(220, 0) * EDSCALE);
-	media_split->add_child(problem_vbox);
-	problem_box = problem_vbox;
-	const bool show_problems = EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", "show_problems", true);
-	problem_vbox->set_visible(show_problems);
-	problems_button->set_pressed_no_signal(show_problems);
-	problems_button->connect(SceneStringName(toggled), callable_mp(this, &SubtitlesDock::_toggle_problems));
+	side_tabs->add_child(problem_vbox);
+	side_tabs->set_tab_title(SIDE_TAB_PROBLEMS, TTR("Problems (0)"));
 	problem_header = memnew(Label(TTR("No problems")));
 	problem_header->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	problem_vbox->add_child(problem_header);

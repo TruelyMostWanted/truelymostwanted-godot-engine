@@ -34,7 +34,11 @@ TEST_FORCE_LINK(test_subtitles_dock)
 
 #ifdef TOOLS_ENABLED
 
+#include "editor/audio/subtitle_segment_panel.h"
 #include "editor/audio/subtitles_dock.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/text_edit.h"
 
 namespace TestSubtitlesDock {
 
@@ -70,6 +74,78 @@ TEST_CASE("[SubtitlesDock] Signed times for Shift All Segments") {
 	CHECK(seconds == 3600.0);
 	CHECK_FALSE(SubtitlesDock::parse_signed_time("-", seconds));
 	CHECK_FALSE(SubtitlesDock::parse_signed_time("soon", seconds));
+}
+
+static Ref<SubtitleSegment> make_segment(double p_start, double p_end, const String &p_text, const StringName &p_speaker) {
+	Ref<SubtitleSegment> segment;
+	segment.instantiate();
+	segment->set_start_time(p_start);
+	segment->set_end_time(p_end);
+	segment->set_text(p_text);
+	segment->set_speaker(p_speaker);
+	return segment;
+}
+
+TEST_CASE("[SubtitlesDock][SceneTree] Segment panel shows the selected segment and follows edits made elsewhere") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	subtitle->set_time_offset(1.0);
+	const Ref<SubtitleSegment> hello = make_segment(0.0, 2.0, "Hello", "anna");
+	const Ref<SubtitleSegment> hi = make_segment(3.0, 5.0, "Hi", "ben");
+	const Ref<SubtitleSegment> bye = make_segment(6.0, 8.0, "Bye", "anna");
+	subtitle->add_segment(hello);
+	subtitle->add_segment(hi);
+	subtitle->add_segment(bye);
+
+	SubtitleSegmentPanel *panel = memnew(SubtitleSegmentPanel);
+	const TextEdit *text = Object::cast_to<TextEdit>(panel->find_child("Text", true, false));
+	const LineEdit *speaker = Object::cast_to<LineEdit>(panel->find_child("Speaker", true, false));
+	const LineEdit *start = Object::cast_to<LineEdit>(panel->find_child("Start", true, false));
+	const OptionButton *kind = Object::cast_to<OptionButton>(panel->find_child("Kind", true, false));
+	REQUIRE(text != nullptr);
+	REQUIRE(speaker != nullptr);
+	REQUIRE(start != nullptr);
+	REQUIRE(kind != nullptr);
+
+	// Selected in the timeline or the table: the dock passes the index.
+	panel->edit(subtitle, 1);
+	CHECK(panel->get_segment() == hi);
+	CHECK(panel->get_segment_index() == 1);
+	CHECK(text->get_text() == "Hi");
+	CHECK(speaker->get_text() == "ben");
+	CHECK(start->get_text() == "0:04.000"); // Stream time: with the time offset, as on the timeline.
+
+	// Edits in the table, on the timeline, in the Inspector or by undo show at once.
+	hi->set_text("Hi there");
+	CHECK(text->get_text() == "Hi there");
+	hi->set_kind(SubtitleSegment::KIND_SOUND);
+	CHECK(kind->get_selected_id() == SubtitleSegment::KIND_SOUND);
+	hi->set_start_time(3.5);
+	CHECK(start->get_text() == "0:04.500");
+
+	// The segments replaced (undo of an added segment, a split): the shown segment is found again.
+	TypedArray<SubtitleSegment> segments;
+	segments.push_back(make_segment(0.0, 0.5, "New", StringName()));
+	segments.push_back(hello);
+	segments.push_back(hi);
+	segments.push_back(bye);
+	subtitle->set_segments(segments);
+	CHECK(panel->get_segment() == hi);
+	CHECK(panel->get_segment_index() == 2);
+
+	// The shown segment removed: the one at its index, or none.
+	subtitle->remove_segment(2);
+	CHECK(panel->get_segment() == bye);
+	subtitle->remove_segment(2);
+	CHECK(panel->get_segment().is_null());
+	CHECK(panel->get_segment_index() == -1);
+
+	panel->edit(subtitle, 0);
+	CHECK(text->get_text() == "New");
+	panel->edit(Ref<Subtitle>(), 0);
+	CHECK(panel->get_segment().is_null());
+
+	memdelete(panel);
 }
 
 } // namespace TestSubtitlesDock
