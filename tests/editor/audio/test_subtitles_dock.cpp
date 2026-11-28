@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_subtitles_dock)
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
+#include "scene/scene_string_names.h"
 
 namespace TestSubtitlesDock {
 
@@ -155,6 +156,67 @@ TEST_CASE("[SubtitlesDock][SceneTree] Segment panel shows the selected segment a
 	CHECK(text->get_text() == "New");
 	panel->edit(Ref<Subtitle>(), 0);
 	CHECK(panel->get_segment().is_null());
+
+	memdelete(panel);
+}
+
+TEST_CASE("[SubtitlesDock][SceneTree] Segment panel applies typed fields to the segment they were typed for") {
+	// Without the editor's undo history the panel sets the values directly; the undo steps are checked by the
+	// editor playtest.
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	const Ref<SubtitleSegment> hello = make_segment(0.0, 2.0, "Hello", "anna");
+	const Ref<SubtitleSegment> hi = make_segment(3.0, 5.0, "Hi", "ben");
+	subtitle->add_segment(hello);
+	subtitle->add_segment(hi);
+
+	SubtitleSegmentPanel *panel = memnew(SubtitleSegmentPanel);
+	TextEdit *text = Object::cast_to<TextEdit>(panel->find_child("Text", true, false));
+	LineEdit *speaker = Object::cast_to<LineEdit>(panel->find_child("Speaker", true, false));
+	LineEdit *start = Object::cast_to<LineEdit>(panel->find_child("Start", true, false));
+	LineEdit *end = Object::cast_to<LineEdit>(panel->find_child("End", true, false));
+	REQUIRE(text != nullptr);
+	REQUIRE(speaker != nullptr);
+	REQUIRE(start != nullptr);
+	REQUIRE(end != nullptr);
+	panel->edit(subtitle, 1);
+
+	// The text is applied while typing.
+	text->set_text("Hi there");
+	text->emit_signal(SceneStringName(text_changed));
+	CHECK(hi->get_text() == "Hi there");
+
+	// Speaker and times typed but not submitted go to the segment shown before a selection change.
+	speaker->set_text("carl");
+	start->set_text("3.5");
+	panel->edit(subtitle, 0);
+	CHECK(hi->get_speaker() == StringName("carl"));
+	CHECK(hi->get_start_time() == doctest::Approx(3.5));
+	CHECK(hello->get_speaker() == StringName("anna"));
+	CHECK(speaker->get_text() == "anna");
+
+	// An end not after the start is not applied (as on the timeline), nor a text that is no time.
+	end->set_text("0:00.000");
+	panel->commit_pending();
+	CHECK(hello->get_end_time() == 2.0);
+	CHECK(end->get_text() == "0:02.000");
+	start->set_text("soon");
+	panel->commit_pending();
+	CHECK(hello->get_start_time() == 0.0);
+	CHECK(start->get_text() == "0:00.000");
+
+	// Start and end typed together are checked together.
+	start->set_text("2.5");
+	end->set_text("2.8");
+	panel->commit_pending();
+	CHECK(hello->get_start_time() == doctest::Approx(2.5));
+	CHECK(hello->get_end_time() == doctest::Approx(2.8));
+
+	// Unchanged fields change nothing: a shown time is not rounded again.
+	hi->set_end_time(5.0004);
+	panel->edit(subtitle, 1);
+	panel->commit_pending();
+	CHECK(hi->get_end_time() == 5.0004);
 
 	memdelete(panel);
 }

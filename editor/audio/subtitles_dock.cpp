@@ -32,6 +32,7 @@
 
 #include "core/input/input_event.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -556,13 +557,44 @@ void SubtitlesDock::_length_changed(double p_length) {
 		return;
 	}
 	// The automatic length again: not stored, so the timeline grows with the segments.
-	custom_length = Math::is_equal_approx(p_length, get_auto_length(subtitle)) ? 0.0 : p_length;
-	if (subtitle->get_path().is_resource_file()) {
-		EditorSettings::get_singleton()->set_project_metadata("subtitles_dock", "length:" + subtitle->get_path(), custom_length > 0.0 ? Variant(custom_length) : Variant());
+	const double new_length = Math::is_equal_approx(p_length, get_auto_length(subtitle)) ? 0.0 : p_length;
+	if (new_length == custom_length) {
+		return;
 	}
+	// An undo step in the history of the subtitle, without marking the file as changed (the length is not in it).
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action(TTR("Set Subtitle Timeline Length"), UndoRedo::MERGE_DISABLE, subtitle.ptr(), false, false);
+	undo_redo->force_fixed_history();
+	undo_redo->add_do_method(this, "_set_custom_length", _get_length_key(), new_length);
+	undo_redo->add_undo_method(this, "_set_custom_length", _get_length_key(), custom_length);
+	undo_redo->commit_action();
+}
+
+String SubtitlesDock::_get_length_key() const {
+	// By UID, so the length stays when the file is moved or renamed; built-in subtitles are not stored.
+	if (subtitle.is_null() || !subtitle->get_path().is_resource_file()) {
+		return String();
+	}
+	const ResourceUID::ID uid = ResourceLoader::get_resource_uid(subtitle->get_path());
+	return "length:" + (uid != ResourceUID::INVALID_ID ? ResourceUID::get_singleton()->id_to_text(uid) : subtitle->get_path());
+}
+
+void SubtitlesDock::_set_custom_length(const String &p_key, double p_length) {
+	if (!p_key.is_empty()) {
+		EditorSettings::get_singleton()->set_project_metadata("subtitles_dock", p_key, p_length > 0.0 ? Variant(p_length) : Variant());
+	}
+	if (p_key != _get_length_key()) {
+		return; // Undone or redone while another subtitle is open.
+	}
+	custom_length = p_length;
+	_update_length_field();
 	_update_scroll();
 	_update_time_label();
 	timeline->queue_redraw();
+}
+
+void SubtitlesDock::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("_set_custom_length", "key", "length"), &SubtitlesDock::_set_custom_length);
 }
 
 void SubtitlesDock::_set_zoom(double p_pixels_per_second, double p_anchor_x) {
@@ -630,11 +662,13 @@ void SubtitlesDock::_commit_times(const String &p_action, int p_index, double p_
 
 void SubtitlesDock::_add_segment() {
 	ERR_FAIL_COND(subtitle.is_null());
+	segment_panel->commit_pending();
 	const double start = MAX(0.0, playhead - _get_offset());
 	_commit_segments(TTR("Add Subtitle Segment"), SubtitleEditorHelper::get_segments_with_segment_at(subtitle, start, start + NEW_DURATION), SubtitleEditorHelper::get_insert_index(subtitle, start));
 }
 
 void SubtitlesDock::_remove_segment() {
+	segment_panel->commit_pending(); // So undo brings the segment back as typed.
 	if (subtitle.is_null() || selected < 0 || selected >= subtitle->get_segment_count()) {
 		return;
 	}
@@ -644,6 +678,7 @@ void SubtitlesDock::_remove_segment() {
 }
 
 void SubtitlesDock::_spot(bool p_end) {
+	segment_panel->commit_pending();
 	if (subtitle.is_null()) {
 		return;
 	}
@@ -674,6 +709,7 @@ void SubtitlesDock::_spot(bool p_end) {
 }
 
 void SubtitlesDock::_save() {
+	segment_panel->commit_pending();
 	if (subtitle.is_null()) {
 		return;
 	}
@@ -702,6 +738,7 @@ Ref<Subtitle> SubtitlesDock::_make_copy(int p_from, int p_to) const {
 }
 
 void SubtitlesDock::_split_segment() {
+	segment_panel->commit_pending();
 	if (subtitle.is_null() || selected < 0 || selected >= subtitle->get_segment_count()) {
 		status_label->set_text(TTR("Select the segment to split, then move the playhead to where it splits."));
 		return;
@@ -719,6 +756,7 @@ void SubtitlesDock::_split_segment() {
 }
 
 void SubtitlesDock::_merge_segments() {
+	segment_panel->commit_pending();
 	if (subtitle.is_null() || selected < 0 || selected + 1 >= subtitle->get_segment_count() || subtitle->get_segment(selected).is_null()) {
 		status_label->set_text(TTR("Select a segment that has a next segment to merge with."));
 		return;
@@ -855,6 +893,7 @@ void SubtitlesDock::_warn_negative_starts(const Ref<Subtitle> &p_copy) {
 }
 
 void SubtitlesDock::_timing_menu_id_pressed(int p_id) {
+	segment_panel->commit_pending();
 	if (subtitle.is_null()) {
 		return;
 	}
@@ -1605,8 +1644,9 @@ void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 	custom_length = 0.0;
 	if (subtitle.is_valid()) {
 		subtitle->connect_changed(callback);
-		if (subtitle->get_path().is_resource_file()) {
-			custom_length = EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", "length:" + subtitle->get_path(), 0.0);
+		const String length_key = _get_length_key();
+		if (!length_key.is_empty()) {
+			custom_length = EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", length_key, 0.0);
 		}
 	}
 	selected = -1;
@@ -1688,19 +1728,14 @@ SubtitlesDock::SubtitlesDock() {
 	length_spin = memnew(SpinBox);
 	length_spin->set_min(1.0);
 	length_spin->set_max(86400.0);
-	length_spin->set_step(0.001);
+	length_spin->set_step(0.1);
+	length_spin->set_custom_minimum_size(Size2(90, 0) * EDSCALE);
 	length_spin->set_allow_greater(true);
 	length_spin->set_suffix("s");
 	length_spin->set_select_all_on_focus(true);
 	length_spin->set_accessibility_name(TTRC("Timeline Length"));
 	length_spin->connect(SceneStringName(value_changed), callable_mp(this, &SubtitlesDock::_length_changed));
 	toolbar->add_child(length_spin);
-	zoom_widget = memnew(EditorZoomWidget);
-	zoom_widget->setup_zoom_limits(float(MIN_PIXELS_PER_SECOND * EDSCALE / 100.0), float(MAX_PIXELS_PER_SECOND * EDSCALE / 100.0));
-	zoom_widget->set_zoom(float(pixels_per_second / 100.0));
-	zoom_widget->set_shortcut_context(this);
-	zoom_widget->connect("zoom_changed", callable_mp(this, &SubtitlesDock::_zoom_changed));
-	toolbar->add_child(zoom_widget);
 	toolbar->add_child(memnew(VSeparator));
 
 	add_button = _subtitles_dock_make_button(this, TTR("Add Segment"), TTR("Add a two-second segment at the playhead."), "subtitles_dock/add_segment");
@@ -1739,9 +1774,9 @@ SubtitlesDock::SubtitlesDock() {
 	timing_popup->set_item_tooltip(-1, TTR("Dragged edges snap to where speech starts or stops in the waveform, and to the edges of other segments. Hold Shift while dragging to place an edge freely."));
 	timing_popup->connect(SceneStringName(id_pressed), callable_mp(this, &SubtitlesDock::_timing_menu_id_pressed));
 	toolbar->add_child(timing_menu);
-	problems_button = _subtitles_dock_make_button(this, TTR("Side Panel"), TTR("Show or hide the panel beside the timeline and the table: the selected segment and the problems."), String());
-	problems_button->set_toggle_mode(true);
-	toolbar->add_child(problems_button);
+	side_panel_button = _subtitles_dock_make_button(this, TTR("Side Panel"), TTR("Show or hide the panel beside the timeline and the table: the selected segment and the problems."), String());
+	side_panel_button->set_toggle_mode(true);
+	toolbar->add_child(side_panel_button);
 	toolbar->add_child(memnew(VSeparator));
 	save_button = _subtitles_dock_make_button(this, TTR("Save"), String(), String());
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_save));
@@ -1811,6 +1846,14 @@ SubtitlesDock::SubtitlesDock() {
 	timeline->connect(SceneStringName(gui_input), callable_mp(this, &SubtitlesDock::_timeline_gui_input));
 	timeline->connect(SceneStringName(resized), callable_mp(this, &SubtitlesDock::_update_scroll));
 	timeline_vbox->add_child(timeline);
+	// Zoom buttons in the corner of the timeline, below the ruler, like the 2D editor.
+	zoom_widget = memnew(EditorZoomWidget);
+	zoom_widget->set_position(Point2(4, 18 + 4) * EDSCALE);
+	zoom_widget->setup_zoom_limits(float(MIN_PIXELS_PER_SECOND * EDSCALE / 100.0), float(MAX_PIXELS_PER_SECOND * EDSCALE / 100.0));
+	zoom_widget->set_zoom(float(pixels_per_second / 100.0));
+	zoom_widget->set_shortcut_context(this);
+	zoom_widget->connect("zoom_changed", callable_mp(this, &SubtitlesDock::_zoom_changed));
+	timeline->add_child(zoom_widget);
 	timeline_scroll = memnew(HScrollBar);
 	timeline_scroll->connect(SceneStringName(value_changed), callable_mp(this, &SubtitlesDock::_scroll_changed));
 	timeline_vbox->add_child(timeline_scroll);
@@ -1861,8 +1904,8 @@ SubtitlesDock::SubtitlesDock() {
 	side_split->add_child(side_tabs);
 	const bool show_side_panel = EditorSettings::get_singleton()->get_project_metadata("subtitles_dock", "show_side_panel", true);
 	side_tabs->set_visible(show_side_panel);
-	problems_button->set_pressed_no_signal(show_side_panel);
-	problems_button->connect(SceneStringName(toggled), callable_mp(this, &SubtitlesDock::_toggle_side_panel));
+	side_panel_button->set_pressed_no_signal(show_side_panel);
+	side_panel_button->connect(SceneStringName(toggled), callable_mp(this, &SubtitlesDock::_toggle_side_panel));
 	segment_panel = memnew(SubtitleSegmentPanel);
 	side_tabs->add_child(segment_panel);
 	side_tabs->set_tab_title(SIDE_TAB_SEGMENT, TTR("Segment"));

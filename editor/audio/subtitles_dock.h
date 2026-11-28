@@ -170,7 +170,7 @@ class SubtitlesDock : public EditorDock {
 	Label *status_label = nullptr;
 	Button *split_button = nullptr;
 	Button *merge_button = nullptr;
-	Button *problems_button = nullptr;
+	Button *side_panel_button = nullptr;
 	MenuButton *timing_menu = nullptr;
 	PopupMenu *context_menu = nullptr;
 	Control *video_box = nullptr;
@@ -216,6 +216,8 @@ class SubtitlesDock : public EditorDock {
 	void _update_time_label();
 	void _update_length_field();
 	void _length_changed(double p_length);
+	String _get_length_key() const;
+	void _set_custom_length(const String &p_key, double p_length);
 	void _set_zoom(double p_pixels_per_second, double p_anchor_x);
 	void _zoom_changed(float p_zoom);
 	void _subtitle_changed();
@@ -271,6 +273,7 @@ class SubtitlesDock : public EditorDock {
 	void _resources_reloaded(const Vector<String> &p_files);
 
 protected:
+	static void _bind_methods();
 	void _notification(int p_what);
 	virtual void input(const Ref<InputEvent> &p_event) override;
 

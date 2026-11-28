@@ -52,16 +52,35 @@
 #include "servers/subtitle/subtitle_server.h"
 
 void SubtitleSegmentPanel::commit_segment_property(const Ref<Subtitle> &p_subtitle, const Ref<SubtitleSegment> &p_segment, const StringName &p_property, const Variant &p_value, const String &p_action) {
+	Dictionary properties;
+	properties[p_property] = p_value;
+	commit_segment_properties(p_subtitle, p_segment, properties, p_action);
+}
+
+void SubtitleSegmentPanel::commit_segment_properties(const Ref<Subtitle> &p_subtitle, const Ref<SubtitleSegment> &p_segment, const Dictionary &p_properties, const String &p_action, UndoRedo::MergeMode p_merge) {
 	ERR_FAIL_COND(p_subtitle.is_null() || p_segment.is_null());
-	const Variant old_value = p_segment->get(p_property);
-	if (old_value == p_value) {
+	Dictionary changed_properties;
+	for (const KeyValue<Variant, Variant> &property : p_properties) {
+		if (p_segment->get(StringName(property.key)) != property.value) {
+			changed_properties[property.key] = property.value;
+		}
+	}
+	if (changed_properties.is_empty()) {
 		return; // No empty undo steps.
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(p_action, UndoRedo::MERGE_DISABLE, p_subtitle.ptr());
+	if (undo_redo == nullptr) {
+		for (const KeyValue<Variant, Variant> &property : changed_properties) {
+			p_segment->set(StringName(property.key), property.value);
+		}
+		return;
+	}
+	undo_redo->create_action(p_action, p_merge, p_subtitle.ptr());
 	undo_redo->force_fixed_history(); // The segment, without a path, would count as built into the edited scene.
-	undo_redo->add_do_property(p_segment.ptr(), p_property, p_value);
-	undo_redo->add_undo_property(p_segment.ptr(), p_property, old_value);
+	for (const KeyValue<Variant, Variant> &property : changed_properties) {
+		undo_redo->add_do_property(p_segment.ptr(), StringName(property.key), property.value);
+		undo_redo->add_undo_property(p_segment.ptr(), StringName(property.key), p_segment->get(StringName(property.key)));
+	}
 	// Marks the subtitle as edited, so Godot's Save writes it too.
 	undo_redo->add_do_method(p_subtitle.ptr(), "emit_changed");
 	undo_redo->add_undo_method(p_subtitle.ptr(), "emit_changed");
@@ -71,8 +90,13 @@ void SubtitleSegmentPanel::commit_segment_property(const Ref<Subtitle> &p_subtit
 void SubtitleSegmentPanel::edit(const Ref<Subtitle> &p_subtitle, int p_index) {
 	const Ref<SubtitleSegment> new_segment = p_subtitle.is_valid() && p_index >= 0 && p_index < p_subtitle->get_segment_count() ? p_subtitle->get_segment(p_index) : Ref<SubtitleSegment>();
 	if (new_segment != segment) {
-		_commit_text(); // Typed for the segment shown before.
+		commit_pending(); // Typed for the segment shown before.
 	}
+	_show(p_subtitle, p_index);
+}
+
+void SubtitleSegmentPanel::_show(const Ref<Subtitle> &p_subtitle, int p_index) {
+	const Ref<SubtitleSegment> new_segment = p_subtitle.is_valid() && p_index >= 0 && p_index < p_subtitle->get_segment_count() ? p_subtitle->get_segment(p_index) : Ref<SubtitleSegment>();
 	if (p_subtitle != subtitle) {
 		const Callable callback = callable_mp(this, &SubtitleSegmentPanel::_subtitle_changed);
 		if (subtitle.is_valid() && subtitle->is_connected(CoreStringName(changed), callback)) {
@@ -93,11 +117,9 @@ void SubtitleSegmentPanel::_subtitle_changed() {
 		return;
 	}
 	// The segments may have been replaced (undo, split, reload): find the shown one, else show the one at its index.
+	// Nothing is applied here: this runs inside undo and redo.
 	const int64_t found = subtitle->get_segment_list().find(segment);
-	if (found < 0) {
-		text_dirty = false; // The segment is gone: the typed text has no target.
-	}
-	edit(subtitle, found >= 0 ? int(found) : segment_index);
+	_show(subtitle, found >= 0 ? int(found) : segment_index);
 }
 
 void SubtitleSegmentPanel::set_problems(const PackedStringArray &p_problems) {
@@ -119,7 +141,7 @@ void SubtitleSegmentPanel::update_fields() {
 	const double offset = subtitle->get_time_offset();
 	start_edit->set_text(SubtitleEditorHelper::format_short_time(segment->get_start_time() + offset));
 	end_edit->set_text(SubtitleEditorHelper::format_short_time(segment->get_end_time() + offset));
-	if (!text_dirty && text_edit->get_text() != segment->get_text()) {
+	if (text_edit->get_text() != segment->get_text()) {
 		text_edit->set_text(segment->get_text());
 	}
 	off_screen_check->set_pressed_no_signal(segment->is_off_screen());
@@ -153,15 +175,49 @@ void SubtitleSegmentPanel::_update_speaker() {
 	}
 }
 
-void SubtitleSegmentPanel::_commit(const StringName &p_property, const Variant &p_value, const String &p_action) {
+void SubtitleSegmentPanel::_commit(const StringName &p_property, const Variant &p_value, const String &p_action, UndoRedo::MergeMode p_merge) {
 	if (updating || subtitle.is_null() || segment.is_null()) {
 		return;
 	}
-	commit_segment_property(subtitle, segment, p_property, p_value, p_action);
+	Dictionary properties;
+	properties[p_property] = p_value;
+	commit_segment_properties(subtitle, segment, properties, p_action, p_merge);
 }
 
-void SubtitleSegmentPanel::_commit_speaker() {
-	_commit(SNAME("speaker"), StringName(speaker_edit->get_text().strip_edges()), TTR("Set Subtitle Segment Speaker"));
+void SubtitleSegmentPanel::commit_pending() {
+	if (updating || subtitle.is_null() || segment.is_null()) {
+		return;
+	}
+	// Only fields whose text differs from what they show for the segment: re-reading a shown time would round it
+	// to milliseconds.
+	Dictionary properties;
+	const String speaker_text = speaker_edit->get_text().strip_edges();
+	if (speaker_text != String(segment->get_speaker())) {
+		properties[SNAME("speaker")] = StringName(speaker_text);
+	}
+	const double offset = subtitle->get_time_offset();
+	double start = segment->get_start_time();
+	double end = segment->get_end_time();
+	bool times_valid = true;
+	for (int edge = 0; edge < 2; edge++) {
+		const LineEdit *time_edit = edge == 0 ? start_edit : end_edit;
+		double &time = edge == 0 ? start : end;
+		if (time_edit->get_text() == SubtitleEditorHelper::format_short_time(time + offset)) {
+			continue;
+		}
+		double typed = 0.0;
+		if (SubtitleEditorHelper::parse_short_time(time_edit->get_text(), typed)) {
+			time = MAX(0.0, typed - offset); // The field shows stream time; the segment stores it without the offset.
+		} else {
+			times_valid = false;
+		}
+	}
+	if (times_valid && end > start) {
+		properties[SNAME("start_time")] = start;
+		properties[SNAME("end_time")] = end;
+	}
+	commit_segment_properties(subtitle, segment, properties, TTR("Edit Subtitle Segment"));
+	update_fields(); // Normalized times, or the stored ones again.
 }
 
 void SubtitleSegmentPanel::_kind_selected(int p_item) {
@@ -176,32 +232,9 @@ void SubtitleSegmentPanel::_off_screen_toggled(bool p_pressed) {
 	_commit(SNAME("off_screen"), p_pressed, TTR("Set Subtitle Segment Off-Screen"));
 }
 
-void SubtitleSegmentPanel::_commit_time(bool p_end) {
-	if (updating || subtitle.is_null() || segment.is_null()) {
-		return;
-	}
-	double time = 0.0;
-	const LineEdit *time_edit = p_end ? end_edit : start_edit;
-	if (SubtitleEditorHelper::parse_short_time(time_edit->get_text(), time)) {
-		// The field shows stream time; the segment stores it without the time offset.
-		time = MAX(0.0, time - subtitle->get_time_offset());
-		_commit(p_end ? SNAME("end_time") : SNAME("start_time"), time, p_end ? TTR("Set Subtitle Segment End") : TTR("Set Subtitle Segment Start"));
-	}
-	update_fields(); // Shows the time as stored: normalized, or the old one for a text that is not a time.
-}
-
 void SubtitleSegmentPanel::_text_changed() {
-	if (!updating) {
-		text_dirty = true;
-	}
-}
-
-void SubtitleSegmentPanel::_commit_text() {
-	if (!text_dirty) {
-		return;
-	}
-	text_dirty = false;
-	_commit(SNAME("text"), text_edit->get_text(), TTR("Edit Subtitle Segment Text"));
+	// Applied while typing, so Save and the dock's tools always see it; one undo step per typing run.
+	_commit(SNAME("text"), text_edit->get_text(), TTR("Edit Subtitle Segment Text"), UndoRedo::MERGE_ENDS);
 }
 
 void SubtitleSegmentPanel::_open_picker() {
@@ -284,8 +317,8 @@ SubtitleSegmentPanel::SubtitleSegmentPanel() {
 	speaker_edit->set_h_size_flags(SIZE_EXPAND_FILL);
 	speaker_edit->set_accessibility_name(TTRC("Speaker"));
 	speaker_edit->set_tooltip_text(TTR("The id of the speaker. Any id can be typed; the project's speakers give it a name, portrait and color."));
-	speaker_edit->connect(SceneStringName(text_submitted), callable_mp(this, &SubtitleSegmentPanel::_commit_speaker).unbind(1));
-	speaker_edit->connect(SceneStringName(focus_exited), callable_mp(this, &SubtitleSegmentPanel::_commit_speaker));
+	speaker_edit->connect(SceneStringName(text_submitted), callable_mp(this, &SubtitleSegmentPanel::commit_pending).unbind(1));
+	speaker_edit->connect(SceneStringName(focus_exited), callable_mp(this, &SubtitleSegmentPanel::commit_pending));
 	speaker_row->add_child(speaker_edit);
 	speaker_button = memnew(Button);
 	speaker_button->set_name("PickSpeaker");
@@ -313,12 +346,11 @@ SubtitleSegmentPanel::SubtitleSegmentPanel() {
 	end_edit->set_name("End");
 	end_edit->set_accessibility_name(TTRC("End"));
 	for (LineEdit *time_edit : { start_edit, end_edit }) {
-		const bool is_end = time_edit == end_edit;
 		time_edit->set_h_size_flags(SIZE_EXPAND_FILL);
 		time_edit->set_select_all_on_focus(true);
-		time_edit->set_tooltip_text(TTR("Seconds (5.5), minutes:seconds (0:05.500) or hours:minutes:seconds, as on the timeline (with the time offset)."));
-		time_edit->connect(SceneStringName(text_submitted), callable_mp(this, &SubtitleSegmentPanel::_commit_time).bind(is_end).unbind(1));
-		time_edit->connect(SceneStringName(focus_exited), callable_mp(this, &SubtitleSegmentPanel::_commit_time).bind(is_end));
+		time_edit->set_tooltip_text(TTR("Seconds (5.5), minutes:seconds (0:05.500) or hours:minutes:seconds, as on the timeline (with the time offset). The end must be after the start."));
+		time_edit->connect(SceneStringName(text_submitted), callable_mp(this, &SubtitleSegmentPanel::commit_pending).unbind(1));
+		time_edit->connect(SceneStringName(focus_exited), callable_mp(this, &SubtitleSegmentPanel::commit_pending));
 	}
 	time_row->add_child(start_edit);
 	time_row->add_child(memnew(Label(String::utf8("\xE2\x80\x93"))));
@@ -349,9 +381,8 @@ SubtitleSegmentPanel::SubtitleSegmentPanel() {
 	text_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
 	text_edit->set_custom_minimum_size(Size2(0, 60) * EDSCALE);
 	text_edit->set_v_size_flags(SIZE_EXPAND_FILL);
-	text_edit->set_tooltip_text(TTR("The text of the segment; a new line is a line break. Applied when the field loses focus."));
+	text_edit->set_tooltip_text(TTR("The text of the segment; a new line is a line break."));
 	text_edit->connect(SceneStringName(text_changed), callable_mp(this, &SubtitleSegmentPanel::_text_changed));
-	text_edit->connect(SceneStringName(focus_exited), callable_mp(this, &SubtitleSegmentPanel::_commit_text));
 	vbox->add_child(text_edit);
 
 	problem_label = memnew(Label);
