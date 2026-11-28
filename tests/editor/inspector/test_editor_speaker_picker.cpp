@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_editor_speaker_picker)
 
 #ifdef TOOLS_ENABLED
 
+#include "editor/inspector/dialogue_speaker_editor_plugin.h"
 #include "editor/inspector/editor_speaker_picker.h"
 
 namespace TestEditorSpeakerPicker {
@@ -72,6 +73,13 @@ TEST_CASE("[EditorSpeakerPicker] Fuzzy search over names and ids") {
 	REQUIRE_FALSE(partial.is_empty());
 	CHECK(partial[0] == 0);
 	CHECK(EditorSpeakerPicker::rank_speakers(speakers, "zzzz").is_empty());
+}
+
+TEST_CASE("[EditorSpeakerPicker] The inspector plugin skips editors without an object") {
+	// EditorPropertyVariant (values inside arrays and dictionaries) asks every plugin with a null object.
+	Ref<EditorInspectorPluginDialogueSpeaker> plugin;
+	plugin.instantiate();
+	CHECK_FALSE(plugin->can_handle(nullptr));
 }
 
 } // namespace TestEditorSpeakerPicker
