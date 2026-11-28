@@ -30,12 +30,12 @@
 
 #pragma once
 
-#include "core/io/load_progress.h"
 #ifndef THREADS_ENABLED
 #include "core/io/resource_database.h"
 #endif
 #include "core/variant/binder_common.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/load_request.h"
 #include "scene/resources/packed_scene.h"
 
 class Preloads;
@@ -113,7 +113,6 @@ private:
 	void _poll_loading();
 	void _fail_loading(Error p_error);
 	void _change_scene();
-	void _preload_progress(const Ref<Preloads> &p_preloads, const Ref<LoadProgress> &p_progress);
 #ifndef THREADS_ENABLED
 	void _step_assets();
 #endif
@@ -162,7 +161,7 @@ public:
 	void finish();
 	State get_state() const;
 	float get_progress() const;
-	Ref<LoadProgress> get_load_progress() const;
+	Ref<LoadRequest> get_load_progress() const; // A snapshot until #491 makes it the live request.
 	float get_fade() const;
 	Error get_load_error() const;
 

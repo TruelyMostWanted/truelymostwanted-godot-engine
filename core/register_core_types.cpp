@@ -62,7 +62,6 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/json_resource_format.h"
-#include "core/io/load_progress.h"
 #include "core/io/marshalls.h"
 #include "core/io/missing_resource.h"
 #include "core/io/packet_peer.h"
@@ -470,7 +469,6 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(PCKPackageServer);
 	GDREGISTER_ABSTRACT_CLASS(StreamingAssetsServer);
 	GDREGISTER_CLASS(Preloads);
-	GDREGISTER_CLASS(LoadProgress);
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("PreloadList", "Preloads");

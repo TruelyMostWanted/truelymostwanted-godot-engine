@@ -604,6 +604,7 @@ Error ResourceLoaderText::load() {
 
 		if (progress && resources_total > 0) {
 			*progress = resource_current / float(resources_total);
+			ResourceLoader::notify_load_step(resource_current, resources_total); // Truely: LoadRequest (#488).
 		}
 
 		int_resources[id] = res; // Always assign int resources.
@@ -845,6 +846,7 @@ Error ResourceLoaderText::load() {
 
 		if (progress && resources_total > 0) {
 			*progress = resource_current / float(resources_total);
+			ResourceLoader::notify_load_step(resource_current, resources_total); // Truely: LoadRequest (#488).
 		}
 
 		if (missing_resource.is_valid()) {
@@ -897,6 +899,7 @@ Error ResourceLoaderText::load() {
 
 		if (progress && resources_total > 0) {
 			*progress = resource_current / float(resources_total);
+			ResourceLoader::notify_load_step(resource_current, resources_total); // Truely: LoadRequest (#488).
 		}
 
 		return error;

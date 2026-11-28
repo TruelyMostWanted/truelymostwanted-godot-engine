@@ -637,9 +637,9 @@ TEST_CASE("[SceneTree][TransitionScreen] Progress covers the scene and the prelo
 	REQUIRE(screen->get_state() == TransitionScreen::STATE_LOADED);
 	CHECK(screen->get_progress() == doctest::Approx(1.0));
 	CHECK(database->has_resource(asset_path));
-	const Ref<LoadProgress> load_progress = screen->get_load_progress();
+	const Ref<LoadRequest> load_progress = screen->get_load_progress();
 	CHECK(load_progress->get_total_count() == 2); // The scene and one asset file.
-	CHECK(load_progress->get_loaded_count() == 2);
+	CHECK(load_progress->get_completed_count() == 2);
 	CHECK(counter->get_text() == "2 / 2");
 
 	memdelete(screen);

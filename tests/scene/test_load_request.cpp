@@ -1,0 +1,375 @@
+/**************************************************************************/
+/*  test_load_request.cpp                                                 */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_load_request)
+
+#include "core/io/config_file.h"
+#include "core/io/dir_access.h"
+#include "core/io/files_manifest.h"
+#include "core/io/preloads.h"
+#include "core/io/resource_database.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "core/os/thread.h"
+#include "scene/main/load_request.h"
+#include "tests/signal_watcher.h"
+
+namespace TestLoadRequest {
+
+static LocalVector<float> recorded_ratios;
+static int recorded_changes = 0;
+
+static void _record_changed(const Ref<LoadRequest> &p_request) {
+	recorded_changes++;
+	recorded_ratios.push_back(p_request->get_ratio());
+}
+
+static void _watch(const Ref<LoadRequest> &p_request) {
+	recorded_ratios.clear();
+	recorded_changes = 0;
+	p_request->connect(SNAME("changed"), callable_mp_static(&_record_changed).bind(p_request));
+}
+
+static void _unwatch(const Ref<LoadRequest> &p_request) {
+	p_request->disconnect(SNAME("changed"), callable_mp_static(&_record_changed).bind(p_request));
+}
+
+static bool _is_monotonic() {
+	for (uint32_t idx = 1; idx < recorded_ratios.size(); idx++) {
+		if (recorded_ratios[idx] < recorded_ratios[idx - 1]) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Expected emissions for `SIGNAL_CHECK` (built with push_back: a nested initializer list is flattened).
+static Array _emissions(int p_count, const Array &p_args = Array()) {
+	Array emissions;
+	for (int idx = 0; idx < p_count; idx++) {
+		emissions.push_back(p_args);
+	}
+	return emissions;
+}
+
+// Flushes the main message queue until the request stops running (the load threads send the events).
+static bool _wait(const Ref<LoadRequest> &p_request) {
+	for (int frame = 0; frame < 4000; frame++) {
+		MessageQueue::get_singleton()->flush();
+		if (p_request->get_state() != LoadRequest::STATE_RUNNING) {
+			return true;
+		}
+		OS::get_singleton()->delay_usec(500);
+	}
+	return false;
+}
+
+static String _dir() {
+	const String dir = OS::get_singleton()->get_user_data_dir().path_join("test_load_request");
+	DirAccess::make_dir_recursive_absolute(dir);
+	return dir;
+}
+
+// Saves a text resource; with `p_dependency` it refers to it as an external resource.
+static String _save(const String &p_name, const Ref<Resource> &p_dependency = Ref<Resource>()) {
+	Ref<Resource> resource;
+	resource.instantiate();
+	resource->set_name(p_name);
+	if (p_dependency.is_valid()) {
+		resource->set_meta("dependency", p_dependency);
+	}
+	const String path = _dir().path_join(p_name + ".tres");
+	CHECK(ResourceSaver::save(resource, path) == OK);
+	return path;
+}
+
+TEST_CASE("[LoadRequest] Custom steps: counts, weights, coalesced signals, finished once") {
+	Ref<LoadRequest> request;
+	request.instantiate();
+	CHECK(request->get_kind() == LoadRequest::KIND_GROUP);
+	CHECK(request->get_state() == LoadRequest::STATE_IDLE);
+
+	const Ref<LoadRequest> assets = request->add_custom("assets", 80);
+	const Ref<LoadRequest> world = request->add_custom("world", 20);
+	REQUIRE(assets.is_valid());
+	REQUIRE(world.is_valid());
+	assets->set_status_text("Streaming assets");
+	CHECK(assets->get_kind() == LoadRequest::KIND_CUSTOM);
+	CHECK(request->get_step("world") == world);
+	CHECK(request->get_steps().size() == 2);
+	CHECK(request->get_total_count() == 100);
+	ERR_PRINT_OFF;
+	CHECK(request->add_custom("assets").is_null()); // Names are unique.
+	request->complete_unit(); // Only custom steps count units.
+	ERR_PRINT_ON;
+	CHECK(request->get_completed_count() == 0);
+
+	_watch(request);
+	SIGNAL_WATCH(request.ptr(), "started");
+	SIGNAL_WATCH(request.ptr(), "finished");
+	request->start();
+	SIGNAL_CHECK("started", _emissions(1));
+	CHECK(request->is_running());
+	CHECK(request->get_current_status_text() == "Streaming assets");
+
+	// Count mode: the aggregate of the real units of all steps.
+	assets->complete_unit(40);
+	assets->complete_unit(40);
+	CHECK(request->get_completed_count() == 80);
+	CHECK(request->get_ratio() == doctest::Approx(0.8));
+	MessageQueue::get_singleton()->flush();
+	CHECK(recorded_changes == 1); // Two units, one flush: one `changed`.
+	SIGNAL_CHECK_FALSE("finished");
+	CHECK(assets->is_finished());
+	CHECK(request->get_current_step() == world);
+
+	// Custom mode: the weights of the steps decide.
+	request->set_weight_mode(LoadRequest::WEIGHT_MODE_CUSTOM);
+	assets->set_weight(1.0);
+	world->set_weight(3.0);
+	CHECK(request->get_ratio() == doctest::Approx(0.25));
+	world->set_weight(0.0);
+	assets->set_weight(0.0);
+	CHECK(request->get_ratio() == doctest::Approx(0.8)); // Every weight 0: the counts decide.
+
+	world->complete_unit(20);
+	MessageQueue::get_singleton()->flush();
+	CHECK(request->is_finished());
+	CHECK(request->get_ratio() == doctest::Approx(1.0));
+	SIGNAL_CHECK("finished", _emissions(1));
+	world->complete_unit(); // Already complete: it does not finish again.
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK_FALSE("finished");
+	CHECK(_is_monotonic());
+
+	SIGNAL_UNWATCH(request.ptr(), "started");
+	SIGNAL_UNWATCH(request.ptr(), "finished");
+	_unwatch(request);
+}
+
+static void _complete_on_thread(void *p_userdata) {
+	LoadRequest *step = static_cast<LoadRequest *>(p_userdata);
+	for (int idx = 0; idx < 10; idx++) {
+		step->complete_unit();
+	}
+}
+
+TEST_CASE("[LoadRequest] complete_unit() from another thread counts on the main thread") {
+	Ref<LoadRequest> request;
+	request.instantiate();
+	const Ref<LoadRequest> server = request->add_custom("server", 10);
+	request->start();
+	Thread thread;
+	thread.start(&_complete_on_thread, server.ptr());
+	thread.wait_to_finish();
+	CHECK(server->get_completed_count() == 0); // Applied in the flush, on the main thread.
+	MessageQueue::get_singleton()->flush();
+	CHECK(server->get_completed_count() == 10);
+	CHECK(request->is_finished());
+}
+
+TEST_CASE("[LoadRequest] Resources and dependencies load with events and monotonic progress") {
+	const String dependency_path = _save("load_request_dependency");
+	String main_path;
+	{
+		const Ref<Resource> dependency = ResourceLoader::load(dependency_path);
+		REQUIRE(dependency.is_valid());
+		main_path = _save("load_request_main", dependency);
+	}
+	const String other_path = _save("load_request_other");
+	REQUIRE_FALSE(ResourceCache::has(dependency_path)); // Released, so it loads again with the main file.
+
+	Ref<LoadRequest> request;
+	request.instantiate();
+	const Ref<LoadRequest> main = request->add_resource(main_path);
+	request->add_resource(other_path, "Resource", "other");
+	CHECK(main->get_kind() == LoadRequest::KIND_RESOURCE);
+	CHECK(main->get_name() == StringName(main_path));
+	CHECK(request->get_step("other").is_valid());
+
+	_watch(request);
+	request->start();
+	CHECK(main->get_total_count() == 2); // The main file and its dependency.
+	CHECK(request->get_total_count() == 3);
+	REQUIRE(_wait(request));
+	CHECK(request->is_finished());
+	CHECK(request->get_completed_count() == 3);
+	CHECK(request->get_ratio() == doctest::Approx(1.0));
+	CHECK(recorded_changes >= 1);
+	CHECK(_is_monotonic());
+	CHECK(request->get_resource(main_path).is_valid());
+	CHECK(request->get_resource(other_path).is_valid());
+	CHECK(request->get_resource(dependency_path).is_null()); // Dependencies are counted, not returned.
+	CHECK(request->get_resources().size() == 2);
+	_unwatch(request);
+
+	// A missing file fails its step and the parent once; the other steps still count.
+	Ref<LoadRequest> failing;
+	failing.instantiate();
+	const Ref<LoadRequest> missing = failing->add_resource(_dir().path_join("missing.tres"));
+	failing->add_custom("server");
+	SIGNAL_WATCH(failing.ptr(), "failed");
+	ERR_PRINT_OFF;
+	failing->start();
+	CHECK(_wait(failing));
+	ERR_PRINT_ON;
+	CHECK(missing->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(failing->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(failing->get_error() != OK);
+	SIGNAL_CHECK("failed", _emissions(1, Array({ int(failing->get_error()) })));
+	SIGNAL_UNWATCH(failing.ptr(), "failed");
+
+	DirAccess::remove_absolute(main_path);
+	DirAccess::remove_absolute(dependency_path);
+	DirAccess::remove_absolute(other_path);
+}
+
+TEST_CASE("[LoadRequest] Manifest and preloads steps, files weighed by size") {
+	const String first = _save("load_request_manifest_a");
+	const String second = _save("load_request_manifest_b");
+	Ref<FilesManifest> manifest;
+	manifest.instantiate();
+	manifest->set_file_paths(PackedStringArray({ first, second }));
+
+	ResourceDatabase *database = ResourceDatabase::get_singleton();
+	REQUIRE(database);
+	database->clear();
+	Ref<Preloads> preloads;
+	preloads.instantiate();
+	preloads->set_paths(PackedStringArray({ first }));
+	Dictionary keys;
+	keys["first"] = first;
+	preloads->set_keys(keys);
+
+	Ref<LoadRequest> request;
+	request.instantiate();
+	request->set_weigh_files_by_size(true);
+	const Ref<LoadRequest> files = request->add_manifest(manifest, "files");
+	const Ref<LoadRequest> assets = request->add_preloads(preloads, "assets");
+	CHECK(files->get_kind() == LoadRequest::KIND_MANIFEST);
+	CHECK(assets->get_kind() == LoadRequest::KIND_PRELOADS);
+	SIGNAL_WATCH(database, "preload_finished");
+	_watch(request);
+	request->start();
+	CHECK(files->get_total_count() == 2);
+	REQUIRE(_wait(request));
+	MessageQueue::get_singleton()->flush();
+	CHECK(request->is_finished());
+	CHECK(_is_monotonic());
+	CHECK(files->get_resources().size() == 2);
+	CHECK(database->has_resource(first));
+	CHECK(database->has_resource("first")); // The keys of the preloads are applied.
+	SIGNAL_CHECK("preload_finished", _emissions(1, Array({ preloads, int(OK) })));
+	SIGNAL_UNWATCH(database, "preload_finished");
+	_unwatch(request);
+
+	database->clear();
+	DirAccess::remove_absolute(first);
+	DirAccess::remove_absolute(second);
+}
+
+TEST_CASE("[LoadRequest] Timing profile: saved when finished, weights the steps of the next run") {
+	const String profile_path = _dir().path_join("profile/timing.cfg");
+	DirAccess::remove_absolute(profile_path);
+
+	Ref<LoadRequest> first_run;
+	first_run.instantiate();
+	first_run->set_timing_profile(profile_path);
+	first_run->add_custom("short");
+	first_run->add_custom("long");
+	first_run->start();
+	first_run->get_step("short")->complete_unit();
+	first_run->get_step("long")->complete_unit();
+	MessageQueue::get_singleton()->flush();
+	CHECK(first_run->is_finished());
+	Ref<ConfigFile> saved;
+	saved.instantiate();
+	REQUIRE(saved->load(profile_path) == OK);
+	CHECK(saved->has_section_key("durations", "short"));
+	CHECK(saved->has_section_key("durations", "long"));
+
+	// A measured profile: "long" took three times as long as "short".
+	saved->set_value("durations", "short", 100.0);
+	saved->set_value("durations", "long", 300.0);
+	REQUIRE(saved->save(profile_path) == OK);
+
+	Ref<LoadRequest> next_run;
+	next_run.instantiate();
+	next_run->set_timing_profile(profile_path);
+	next_run->set_weight_mode(LoadRequest::WEIGHT_MODE_PROFILE);
+	next_run->add_custom("short");
+	next_run->add_custom("long", 2);
+	next_run->start();
+	next_run->get_step("short")->complete_unit();
+	CHECK(next_run->get_ratio() == doctest::Approx(0.25));
+	next_run->get_step("long")->complete_unit();
+	CHECK(next_run->get_ratio() == doctest::Approx(0.625));
+
+	// A step without a profile entry: the counts decide.
+	next_run->add_custom("new");
+	CHECK(next_run->get_ratio() == doctest::Approx(0.5));
+	MessageQueue::get_singleton()->flush();
+
+	DirAccess::remove_absolute(profile_path);
+}
+
+TEST_CASE("[LoadRequest] Background streaming: finished steps leave, the group runs again") {
+	Ref<LoadRequest> streaming;
+	streaming.instantiate();
+	streaming->set_keep_finished_steps(false);
+	const Ref<LoadRequest> chunk = streaming->add_custom("chunk");
+	SIGNAL_WATCH(streaming.ptr(), "started");
+	SIGNAL_WATCH(streaming.ptr(), "finished");
+	streaming->start();
+	chunk->complete_unit();
+	MessageQueue::get_singleton()->flush();
+	CHECK(streaming->get_steps().is_empty());
+	CHECK(streaming->is_finished());
+	SIGNAL_CHECK("finished", _emissions(1));
+
+	streaming->add_custom("chunk_2");
+	CHECK(streaming->is_finished()); // The new step waits for start().
+	streaming->start();
+	SIGNAL_CHECK("started", _emissions(2));
+	CHECK(streaming->is_running());
+	streaming->cancel();
+	CHECK(streaming->get_state() == LoadRequest::STATE_CANCELED);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK_FALSE("finished");
+	SIGNAL_UNWATCH(streaming.ptr(), "started");
+	SIGNAL_UNWATCH(streaming.ptr(), "finished");
+}
+
+} // namespace TestLoadRequest

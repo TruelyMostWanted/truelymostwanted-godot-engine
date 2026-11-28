@@ -78,9 +78,9 @@
 			</description>
 		</method>
 		<method name="get_load_progress" qualifiers="const">
-			<return type="LoadProgress" />
+			<return type="LoadRequest" />
 			<description>
-				Returns the files loaded and the total as a [LoadProgress], the same model as [signal ResourceDatabase.preload_progress]: [member next_scene] counts as one file next to the files of [member preload_assets] (its [member Preloads.paths] and the files of its [member Preloads.manifests]). The ratio is [method get_progress].
+				Returns the files loaded and the total as a [LoadRequest] with these counts ([member LoadRequest.completed_count] and [member LoadRequest.total_count]): [member next_scene] counts as one file next to the files of [member preload_assets] (its [member Preloads.paths] and the files of its [member Preloads.manifests]). A new snapshot on every call; the bar of the screen follows [method get_progress].
 			</description>
 		</method>
 		<method name="get_progress" qualifiers="const">
@@ -126,7 +126,7 @@
 			Name of the animation of [member animation_player] that replaces the built-in fade-out, played after the scene has changed. It must uncover the new scene (slide away, dissolve). The screen is freed when the animation has played ([member fade_out_duration] is ignored); [method get_fade] runs from [code]1.0[/code] to [code]0.0[/code] with it. If empty, or not found, the built-in fade runs (starting opaque, also after an animated intro).
 		</member>
 		<member name="preload_assets" type="Preloads" setter="set_preload_assets" getter="get_preload_assets">
-			Optional assets that are loaded into the [ResourceDatabase] with [method ResourceDatabase.preload_from] while the screen loads [member next_scene]. The scene changes only after [signal ResourceDatabase.preload_finished] for these [Preloads]. Their progress ([signal ResourceDatabase.preload_progress]) counts into [method get_progress] with the same weight as the scene. Without thread support the files load one per frame while the screen is drawn.
+			Optional assets that are loaded into the [ResourceDatabase] with [method ResourceDatabase.preload_from] while the screen loads [member next_scene]. The scene changes only after [signal ResourceDatabase.preload_finished] for these [Preloads]. Their files count into [method get_progress] with the same weight as the scene. Without thread support the files load one per frame while the screen is drawn.
 		</member>
 		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
 		<member name="skippable" type="bool" setter="set_skippable" getter="is_skippable" default="false">
