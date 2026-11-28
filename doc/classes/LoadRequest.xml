@@ -178,7 +178,7 @@
 		<method name="start">
 			<return type="void" />
 			<description>
-				Starts this request and its steps. Does nothing while it runs. A finished group runs again for the steps added since, and emits [signal started] again (background streaming, see [member keep_finished_steps]); a finished file or custom step does not run again. [signal finished] follows with the next flush, also when there is nothing to load.
+				Starts this request and its steps: [method get_state] is [constant STATE_RUNNING] when it returns. Does nothing while it runs. A finished group runs again for the steps added since, and emits [signal started] again (background streaming, see [member keep_finished_steps]); a finished file or custom step does not run again. [signal finished] follows with the next flush, also when there is nothing to load.
 			</description>
 		</method>
 	</methods>
@@ -196,7 +196,7 @@
 			A text for the player, for example "Streaming assets". See [method get_current_status_text].
 		</member>
 		<member name="timing_profile" type="String" setter="set_timing_profile" getter="get_timing_profile" default="&quot;&quot;">
-			A [ConfigFile] path, usually in [code]user://[/code], for the durations of the steps of this group. When the group finishes, the duration of each step is saved under its name; with [constant WEIGHT_MODE_PROFILE] the next run reads it at [method start] and weights the steps by these durations, so the bar moves at an even pace.
+			A [ConfigFile] path, usually in [code]user://[/code], for the durations of the steps of this group. When the group finishes, the duration of each step is saved in milliseconds under its name in the section [code]durations[/code]; with [constant WEIGHT_MODE_PROFILE] the next run reads it at [method start] and weights the steps by these durations, so the bar moves at an even pace.
 		</member>
 		<member name="total_count" type="int" setter="set_total_count" getter="get_total_count" default="0">
 			The total units: the files of a resource (with its dependencies), manifest or preloads step once it started, the units of a custom step, the sum over the steps of a group. Only custom steps can set it.
