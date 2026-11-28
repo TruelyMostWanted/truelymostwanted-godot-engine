@@ -101,7 +101,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Selects the cell and opens its editor. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]) or no editor could be created.
+				Selects the cell and opens its editor. In [constant SELECT_MODE_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]) or no editor could be created.
 			</description>
 		</method>
 		<method name="ensure_cell_visible">

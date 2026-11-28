@@ -352,6 +352,18 @@ TEST_CASE("[SceneTree][DataGrid] Keyboard, clipboard and requests") {
 		CHECK(grid->get_selected_cell() == Vector2i(1, 3));
 	}
 
+	SUBCASE("Editing a cell of a selected row keeps the selected rows") {
+		grid->select_row(1);
+		grid->select_row(3, false);
+		grid->edit_cell(1, 0);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 1, 3 }));
+		CHECK(grid->get_selected_cell() == Vector2i(0, 1));
+		grid->cancel_cell_edit();
+		grid->edit_cell(2, 0); // Not selected: selects only this row.
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
+		grid->cancel_cell_edit();
+	}
+
 	SUBCASE("No selection_changed without a change") {
 		grid->select_cell(0, 0);
 		SIGNAL_WATCH(grid, "selection_changed");

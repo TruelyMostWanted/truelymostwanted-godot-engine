@@ -1338,7 +1338,14 @@ bool DataGrid::edit_cell(int p_row, int p_column) {
 			cancel_cell_edit();
 		}
 	}
-	if (cursor_row != p_row || cursor_column != p_column) {
+	if (select_mode == SELECT_MODE_ROWS && is_row_selected(p_row)) {
+		// A row of the selection: only the cursor moves, so an edit keeps the other selected rows.
+		if (cursor_row != p_row || cursor_column != p_column) {
+			cursor_row = p_row;
+			cursor_column = p_column;
+			_emit_selection_changed();
+		}
+	} else if (cursor_row != p_row || cursor_column != p_column) {
 		select_cell(p_row, p_column);
 	}
 	ensure_cell_visible(p_row, p_column);
