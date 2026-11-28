@@ -30,6 +30,7 @@
 
 #include "data_grid.h"
 
+#include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "core/io/csv_format.h"
 #include "core/io/serializer_options.h"
@@ -44,6 +45,7 @@
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
+#include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 
 static uint64_t _data_grid_text_key(int p_row, int p_column) {
@@ -549,6 +551,44 @@ void DataGrid::_notification(int p_what) {
 			queue_redraw();
 		} break;
 
+		case NOTIFICATION_ACCESSIBILITY_INVALIDATE: {
+			// The elements are gone with the grid's element.
+			accessibility_elements.clear();
+			accessibility_cursor_element = RID();
+		} break;
+
+		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
+			_update_accessibility();
+		} break;
+
+		case NOTIFICATION_INTERNAL_PROCESS: {
+			if (!touch_coasting) {
+				set_process_internal(false);
+				break;
+			}
+			const float delta = get_process_delta_time();
+			const Vector2 before(h_scroll->get_value(), v_scroll->get_value());
+			h_scroll->set_value(before.x + touch_speed.x * delta);
+			v_scroll->set_value(before.y + touch_speed.y * delta);
+			const float speed = touch_speed.length() - 1000 * delta;
+			const bool stopped = Vector2(h_scroll->get_value(), v_scroll->get_value()) == before;
+			if (speed <= 0 || stopped) {
+				touch_coasting = false;
+				touch_speed = Vector2();
+				set_process_internal(false);
+			} else {
+				touch_speed = touch_speed.normalized() * speed;
+			}
+		} break;
+
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (!is_visible()) {
+				touch_press.unref();
+				touch_coasting = false;
+				set_process_internal(false);
+			}
+		} break;
+
 		case NOTIFICATION_MOUSE_EXIT: {
 			if (hovered_view_row != -1) {
 				hovered_view_row = -1;
@@ -688,6 +728,8 @@ void DataGrid::_notification(int p_what) {
 				draw_style_box(theme_cache.focus_style, Rect2(Point2(), get_size()));
 			}
 
+			queue_accessibility_update();
+
 			// Keep only the shaped text of the drawn cells (and some around them for scrolling).
 			const int drawn = (last_row - first_row) * MAX(1, last_column - first_column);
 			if (int(text_cache.size()) > drawn * 3 + 64) {
@@ -704,6 +746,140 @@ void DataGrid::_notification(int p_what) {
 				}
 			}
 		} break;
+	}
+}
+
+// Accessibility: the grid is a table; only the visible rows have elements (rebuilt on each update).
+
+void DataGrid::_free_accessibility_elements() {
+	AccessibilityServer *server = AccessibilityServer::get_singleton();
+	for (int i = int(accessibility_elements.size()) - 1; i >= 0; i--) {
+		server->free_element(accessibility_elements[i]);
+	}
+	accessibility_elements.clear();
+	accessibility_cursor_element = RID();
+}
+
+void DataGrid::_update_accessibility() {
+	const RID element = get_accessibility_element();
+	ERR_FAIL_COND(element.is_null());
+	AccessibilityServer *server = AccessibilityServer::get_singleton();
+	_free_accessibility_elements();
+	server->update_set_role(element, AccessibilityServerEnums::AccessibilityRole::ROLE_TABLE);
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_DOWN, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(0, 1)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_UP, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(0, -1)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_RIGHT, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(1, 0)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_LEFT, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(-1, 0)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_SCROLL_OFFSET, callable_mp(this, &DataGrid::_accessibility_action_scroll_set));
+	if (table.is_null()) {
+		server->update_set_table_row_count(element, 0);
+		server->update_set_table_column_count(element, 0);
+		return;
+	}
+	const int rows = table->get_row_count();
+	const int columns = column_views.size();
+	server->update_set_table_row_count(element, rows);
+	server->update_set_table_column_count(element, columns);
+
+	const Rect2 content = _get_content_rect();
+	const int title_height = _get_title_height();
+	for (int column = 0; column < columns; column++) {
+		const RID header = server->create_sub_element(element, AccessibilityServerEnums::AccessibilityRole::ROLE_COLUMN_HEADER);
+		accessibility_elements.push_back(header);
+		const Rect2 cell = _get_view_cell_rect(0, column);
+		server->update_set_table_column_index(header, column);
+		server->update_set_name(header, String(table->get_column_name(column)));
+		server->update_set_description(header, Variant::get_type_name(table->get_column_type(column)));
+		server->update_set_bounds(header, Rect2(cell.position.x, content.position.y, cell.size.x, title_height));
+	}
+
+	const int row_height = _get_row_height();
+	const float scroll_y = v_scroll->get_value();
+	const int first_row = CLAMP(int(scroll_y / row_height), 0, rows);
+	const int last_row = CLAMP(int((scroll_y + content.size.y - title_height) / row_height) + 1, first_row, rows);
+	for (int view_row = first_row; view_row < last_row; view_row++) {
+		const int row = get_table_row(view_row);
+		const RID row_element = server->create_sub_element(element, AccessibilityServerEnums::AccessibilityRole::ROLE_ROW);
+		accessibility_elements.push_back(row_element);
+		const Rect2 first_cell = _get_view_cell_rect(view_row, 0);
+		server->update_set_table_row_index(row_element, view_row);
+		server->update_set_name(row_element, itos(row + 1));
+		server->update_set_list_item_selected(row_element, is_row_selected(row));
+		server->update_set_bounds(row_element, Rect2(content.position.x, first_cell.position.y, content.size.x, row_height));
+		for (int column = 0; column < columns; column++) {
+			const RID cell_element = server->create_sub_element(row_element, AccessibilityServerEnums::AccessibilityRole::ROLE_CELL);
+			accessibility_elements.push_back(cell_element);
+			const Rect2 cell = _get_view_cell_rect(view_row, column);
+			const bool cell_editable = editable && column_views[column].editable;
+			server->update_set_table_cell_position(cell_element, view_row, column);
+			server->update_set_bounds(cell_element, cell);
+			server->update_set_list_item_selected(cell_element, select_mode == SELECT_MODE_CELLS ? _is_view_cell_selected(view_row, column) : is_row_selected(row));
+			server->update_set_flag(cell_element, AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY, !cell_editable);
+			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS, callable_mp(this, &DataGrid::_accessibility_action_focus).bind(row, column));
+			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_INTO_VIEW, callable_mp(this, &DataGrid::_accessibility_action_scroll_into_view).bind(row, column));
+			if (table->get_column_type(column) == Variant::BOOL) {
+				server->update_set_checked(cell_element, table->has_cell(row, column) && table->get_cell(row, column).operator bool());
+				if (cell_editable) {
+					server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_CLICK, callable_mp(this, &DataGrid::_accessibility_action_click).bind(row, column));
+				}
+			} else {
+				const String text = _get_cell_text(row, column);
+				server->update_set_name(cell_element, text);
+				server->update_set_value(cell_element, text);
+				if (cell_editable) {
+					server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, callable_mp(this, &DataGrid::_accessibility_action_set_value).bind(row, column));
+				}
+			}
+			if (row == cursor_row && column == cursor_column) {
+				accessibility_cursor_element = cell_element;
+			}
+		}
+	}
+}
+
+RID DataGrid::get_focused_accessibility_element() const {
+	return accessibility_cursor_element.is_valid() ? accessibility_cursor_element : get_accessibility_element();
+}
+
+void DataGrid::_accessibility_action_scroll(const Variant &p_data, const Vector2i &p_direction) {
+	const bool by_item = (AccessibilityServerEnums::AccessibilityScrollUnit)p_data.operator int() == AccessibilityServerEnums::SCROLL_UNIT_ITEM;
+	ScrollBar *scroll = p_direction.x != 0 ? static_cast<ScrollBar *>(h_scroll) : static_cast<ScrollBar *>(v_scroll);
+	const double amount = by_item ? (p_direction.x != 0 ? scroll->get_page() / 4 : double(_get_row_height())) : scroll->get_page();
+	scroll->set_value(scroll->get_value() + amount * (p_direction.x + p_direction.y));
+}
+
+void DataGrid::_accessibility_action_scroll_set(const Variant &p_data) {
+	const Point2 position = p_data;
+	h_scroll->set_value(position.x);
+	v_scroll->set_value(position.y);
+}
+
+void DataGrid::_accessibility_action_focus(const Variant &p_data, int p_row, int p_column) {
+	if (table.is_valid() && p_row < table->get_row_count() && p_column < int(column_views.size())) {
+		select_cell(p_row, p_column);
+	}
+}
+
+void DataGrid::_accessibility_action_scroll_into_view(const Variant &p_data, int p_row, int p_column) {
+	if (table.is_valid() && p_row < table->get_row_count()) {
+		ensure_cell_visible(p_row, p_column);
+	}
+}
+
+void DataGrid::_accessibility_action_click(const Variant &p_data, int p_row, int p_column) {
+	if (table.is_valid() && p_row < table->get_row_count() && p_column < int(column_views.size())) {
+		edit_cell(p_row, p_column);
+	}
+}
+
+void DataGrid::_accessibility_action_set_value(const Variant &p_data, int p_row, int p_column) {
+	if (table.is_null() || p_row >= table->get_row_count() || p_column >= int(column_views.size()) || !editable || !column_views[p_column].editable) {
+		return;
+	}
+	const Ref<DataField> field = _get_field(p_column);
+	Variant value;
+	if (field.is_valid() ? field->convert_text(p_data, value) : DataField::text_to_type(table->get_column_type(p_column), p_data, value)) {
+		_write_cell(p_row, p_column, value);
 	}
 }
 
@@ -1230,14 +1406,76 @@ void DataGrid::input(const Ref<InputEvent> &p_event) {
 	}
 }
 
+// A press on a cell or a row number: selection, double click edits, bool boxes toggle.
+bool DataGrid::_press_cell(const Ref<InputEventMouseButton> &p_button) {
+	const MouseButton index = p_p_button->get_button_index();
+	int view_row = -1;
+	int column = -1;
+	if (!_get_cell_at(p_p_button->get_position(), view_row, column)) {
+		return false;
+	}
+	const int row = get_table_row(view_row);
+	if (column < 0) {
+		// Row number: the whole row.
+		if (select_mode == SELECT_MODE_CELLS) {
+			select_row(row);
+		} else {
+			_move_cursor(view_row, MAX(cursor_column, 0), p_button->is_shift_pressed(), p_button->is_command_or_control_pressed());
+		}
+		return true;
+	}
+	if (index == MouseButton::LEFT && p_button->is_double_click()) {
+		if (!edit_cell(row, column)) {
+			emit_signal(SNAME("cell_activated"), row, column);
+		}
+		return true;
+	}
+	if (index != MouseButton::LEFT && is_row_selected(row)) {
+		cursor_row = row;
+		cursor_column = column;
+		queue_redraw();
+	} else {
+		_move_cursor(view_row, column, p_button->is_shift_pressed(), p_button->is_command_or_control_pressed());
+	}
+	// A click on the box of a bool cell toggles it.
+	if (index == MouseButton::LEFT && editable && column_views[column].editable && table->get_column_type(column) == Variant::BOOL && theme_cache.checked.is_valid()) {
+		const Rect2 cell = _get_view_cell_rect(view_row, column);
+		if (p_button->get_position().x < cell.position.x + theme_cache.h_separation + theme_cache.checked->get_width()) {
+			edit_cell(row, column);
+		}
+	}
+	emit_signal(SNAME("cell_clicked"), row, column, int(index));
+	return true;
+}
+
 void DataGrid::gui_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 	if (table.is_null()) {
 		return;
 	}
+	if (p_event->get_device() != InputEvent::DEVICE_ID_EMULATION) {
+		// As Tree: drag scrolling only for real touch input (mouse events emulated from it).
+		const Ref<InputEventScreenTouch> screen_touch = p_event;
+		const Ref<InputEventScreenDrag> screen_drag = p_event;
+		using_native_touch = screen_touch.is_valid() || screen_drag.is_valid();
+	}
 
 	const Ref<InputEventMouseMotion> motion = p_event;
 	if (motion.is_valid()) {
+		if (touch_press.is_valid()) {
+			const Vector2 delta = motion->get_position() - touch_press->get_position();
+			const float dead_zone = MAX(float(GLOBAL_GET_CACHED(int, "gui/common/default_scroll_deadzone")), 8 * get_theme_default_base_scale());
+			if (!touch_moved && delta.length() > dead_zone) {
+				touch_moved = true;
+			}
+			if (touch_moved) {
+				h_scroll->set_value(touch_from_scroll.x - delta.x);
+				v_scroll->set_value(touch_from_scroll.y - delta.y);
+				touch_speed = -motion->get_velocity();
+			}
+			accept_event();
+			return;
+		}
 		if (resizing_column >= 0) {
 			set_column_width(resizing_column, MAX(int(16 * get_theme_default_base_scale()), resize_from_width + int(motion->get_position().x - resize_from_x)));
 			accept_event();
@@ -1277,6 +1515,18 @@ void DataGrid::gui_input(const Ref<InputEvent> &p_event) {
 			return;
 		}
 		if (!button->is_pressed()) {
+			if (index == MouseButton::LEFT && touch_press.is_valid()) {
+				const Ref<InputEventMouseButton> press = touch_press;
+				touch_press.unref();
+				if (!touch_moved) {
+					_press_cell(press);
+				} else if (!touch_speed.is_zero_approx()) {
+					touch_coasting = true;
+					set_process_internal(true);
+				}
+				accept_event();
+				return;
+			}
 			if (index == MouseButton::LEFT && resizing_column >= 0) {
 				resizing_column = -1;
 				accept_event();
@@ -1303,45 +1553,20 @@ void DataGrid::gui_input(const Ref<InputEvent> &p_event) {
 			accept_event();
 			return;
 		}
-		int view_row = -1;
-		int column = -1;
-		if (!_get_cell_at(button->get_position(), view_row, column)) {
-			return;
-		}
-		const int row = get_table_row(view_row);
-		if (column < 0) {
-			// Row number: the whole row.
-			if (select_mode == SELECT_MODE_CELLS) {
-				select_row(row);
-			} else {
-				_move_cursor(view_row, MAX(cursor_column, 0), button->is_shift_pressed(), button->is_command_or_control_pressed());
-			}
+		if (index == MouseButton::LEFT && using_native_touch && DisplayServer::get_singleton()->is_touchscreen_available()) {
+			// A finger: scroll if it moves past the dead zone, else it is a tap on the cell (on release).
+			touch_press = button->duplicate();
+			touch_from_scroll = Vector2(h_scroll->get_value(), v_scroll->get_value());
+			touch_speed = Vector2();
+			touch_moved = false;
+			touch_coasting = false;
+			set_process_internal(false);
 			accept_event();
 			return;
 		}
-		if (index == MouseButton::LEFT && button->is_double_click()) {
-			if (!edit_cell(row, column)) {
-				emit_signal(SNAME("cell_activated"), row, column);
-			}
+		if (_press_cell(button)) {
 			accept_event();
-			return;
 		}
-		if (index != MouseButton::LEFT && is_row_selected(row)) {
-			cursor_row = row;
-			cursor_column = column;
-			queue_redraw();
-		} else {
-			_move_cursor(view_row, column, button->is_shift_pressed(), button->is_command_or_control_pressed());
-		}
-		// A click on the box of a bool cell toggles it.
-		if (index == MouseButton::LEFT && editable && column_views[column].editable && table->get_column_type(column) == Variant::BOOL && theme_cache.checked.is_valid()) {
-			const Rect2 cell = _get_view_cell_rect(view_row, column);
-			if (button->get_position().x < cell.position.x + theme_cache.h_separation + theme_cache.checked->get_width()) {
-				edit_cell(row, column);
-			}
-		}
-		emit_signal(SNAME("cell_clicked"), row, column, int(index));
-		accept_event();
 		return;
 	}
 

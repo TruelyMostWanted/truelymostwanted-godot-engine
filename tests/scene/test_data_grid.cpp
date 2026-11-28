@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_data_grid)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/input/input.h"
 #include "core/io/data_table.h"
 #include "scene/gui/data_grid.h"
 #include "scene/gui/line_edit.h"
@@ -339,6 +340,60 @@ TEST_CASE("[SceneTree][DataGrid] Scrolls to a row far down") {
 	CHECK_GE(rect.position.y, 0);
 	CHECK_LE(rect.get_end().y, grid->get_size().y);
 
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("value", Variant::INT);
+	for (int i = 0; i < 1000; i++) {
+		Dictionary row;
+		row["value"] = i;
+		table->add_row(row);
+	}
+	DataGrid *grid = make_grid(table);
+	Input::get_singleton()->set_emulate_touch_from_mouse(true);
+
+	// Real touch input first, then the mouse events emulated from it.
+	Ref<InputEventScreenTouch> touch;
+	touch.instantiate();
+	touch->set_pressed(true);
+	grid->gui_input(touch);
+	const Vector2 position = grid->get_cell_rect(2, 0).get_center();
+	auto send_button = [&](bool p_pressed, const Vector2 &p_position) {
+		Ref<InputEventMouseButton> button;
+		button.instantiate();
+		button->set_device(InputEvent::DEVICE_ID_EMULATION);
+		button->set_button_index(MouseButton::LEFT);
+		button->set_pressed(p_pressed);
+		button->set_position(p_position);
+		grid->gui_input(button);
+	};
+	auto send_motion = [&](const Vector2 &p_position) {
+		Ref<InputEventMouseMotion> motion;
+		motion.instantiate();
+		motion->set_device(InputEvent::DEVICE_ID_EMULATION);
+		motion->set_position(p_position);
+		grid->gui_input(motion);
+	};
+
+	// A tap selects on release.
+	send_button(true, position);
+	CHECK(grid->get_selected_rows().is_empty());
+	send_button(false, position);
+	CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
+
+	// A drag past the dead zone scrolls and keeps the selection.
+	const float top = grid->get_cell_rect(2, 0).position.y;
+	send_button(true, position);
+	send_motion(position - Vector2(0, 40));
+	send_motion(position - Vector2(0, 120));
+	send_button(false, position - Vector2(0, 120));
+	CHECK(grid->get_cell_rect(2, 0).position.y == doctest::Approx(top - 120));
+	CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
+
+	Input::get_singleton()->set_emulate_touch_from_mouse(false);
 	memdelete(grid);
 }
 

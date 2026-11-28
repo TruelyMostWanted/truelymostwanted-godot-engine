@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/input/input_event.h"
 #include "core/io/data_table.h"
 #include "core/templates/hash_map.h"
 #include "scene/gui/control.h"
@@ -107,6 +108,19 @@ private:
 	HScrollBar *h_scroll = nullptr;
 	VScrollBar *v_scroll = nullptr;
 
+	// Drag scrolling with a finger (as Tree and ScrollContainer): the press waits until the finger moves past the
+	// dead zone (scroll) or lifts (tap on the cell); after a fling the view coasts.
+	bool using_native_touch = false;
+	Ref<InputEventMouseButton> touch_press;
+	Vector2 touch_from_scroll;
+	Vector2 touch_speed;
+	bool touch_moved = false;
+	bool touch_coasting = false;
+
+	// Accessibility elements of the column headers and the visible rows and cells.
+	LocalVector<RID> accessibility_elements;
+	RID accessibility_cursor_element;
+
 	struct ThemeCache {
 		Ref<StyleBox> panel_style;
 		Ref<StyleBox> focus_style;
@@ -166,6 +180,16 @@ private:
 	void _cycle_sort(int p_column);
 	void _write_cell(int p_row, int p_column, const Variant &p_value);
 	void _copy_selection() const;
+	bool _press_cell(const Ref<InputEventMouseButton> &p_button);
+
+	void _free_accessibility_elements();
+	void _update_accessibility();
+	void _accessibility_action_scroll(const Variant &p_data, const Vector2i &p_direction);
+	void _accessibility_action_scroll_set(const Variant &p_data);
+	void _accessibility_action_focus(const Variant &p_data, int p_row, int p_column);
+	void _accessibility_action_scroll_into_view(const Variant &p_data, int p_row, int p_column);
+	void _accessibility_action_click(const Variant &p_data, int p_row, int p_column);
+	void _accessibility_action_set_value(const Variant &p_data, int p_row, int p_column);
 	void _paste();
 
 	Control *_create_default_cell_editor(int p_row, int p_column);
@@ -243,6 +267,7 @@ public:
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	virtual CursorShape get_cursor_shape(const Point2 &p_pos = Point2()) const override;
 	virtual Size2 get_minimum_size() const override;
+	virtual RID get_focused_accessibility_element() const override;
 
 	DataGrid();
 };
