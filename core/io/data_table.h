@@ -173,6 +173,8 @@ public:
 	Variant get_column(int p_column) const;
 
 	PackedInt32Array find_rows(int p_column, const Variant &p_value) const;
+	// The table rows in the order of `p_column`, without changing the data (for views that sort).
+	PackedInt32Array get_sorted_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING) const;
 	void sort_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING);
 	Ref<DataValidation> validate(const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
 

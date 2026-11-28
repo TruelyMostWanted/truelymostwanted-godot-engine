@@ -215,6 +215,14 @@
 				Returns the number of rows.
 			</description>
 		</method>
+		<method name="get_sorted_rows" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="order" type="int" enum="DataTable.SortOrder" default="0" />
+			<description>
+				Returns the row indices in the order of the cells of [param column], without changing the data. The order is the one of [method sort_rows]: stable, absent cells last in both orders. [DataGrid] uses it to sort its view.
+			</description>
+		</method>
 		<method name="has_cell" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="row" type="int" />
@@ -285,7 +293,7 @@
 			<param index="1" name="order" type="int" enum="DataTable.SortOrder" default="0" />
 			<description>
 				Sorts the rows by the cells of [param column]. The sort is stable: rows with equal cells keep their order. Absent cells come last in both orders. In a column without a fixed type, values of different types are ordered by type.
-				This changes the data. A view that only shows the rows in another order sorts its own row order instead.
+				This changes the data. To show the rows in another order without changing them, use [method get_sorted_rows].
 			</description>
 		</method>
 		<method name="to_csv" qualifiers="const">
