@@ -730,6 +730,10 @@ void CSVTableEditor::_file_removed(const String &p_file) {
 Listen, die groß werden können (Zeilen, Keys, Regionen), werden seitenweise angezeigt, nicht als ein riesiger `Tree`.
 Bearbeiten und Speichern betreffen trotzdem alle Einträge.
 
+**Ausnahme: virtualisierte Tabellen.** `DataGrid` (`scene/gui/data_grid.*`, #479) zeichnet nur die sichtbaren Zeilen
+(feste Zeilenhöhe, Scrollen nach Pixeln) und hat keinen `TreeItem` pro Zelle; dort ersetzt Scrollen die Seiten. Das Ziel
+der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen `DataGrid` statt eines `Tree` mit Seiten.
+
 **Godot** · `editor/inspector/editor_properties_array_dict.cpp`
 
 ```cpp

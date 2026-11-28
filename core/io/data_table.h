@@ -134,6 +134,8 @@ protected:
 	virtual void _remove_rows(int p_row, int p_count);
 	virtual void _insert_column(int p_column);
 	virtual void _remove_column(int p_column);
+	// The row order of get_sorted_rows(); a source can sort itself (ORDER BY, an index) instead of reading every cell.
+	virtual PackedInt32Array _get_sorted_rows(int p_column, SortOrder p_order) const;
 
 	GDVIRTUAL0RC(int, _get_row_count)
 	GDVIRTUAL2RC(Variant, _get_cell, int, int)
@@ -144,6 +146,7 @@ protected:
 	GDVIRTUAL2(_remove_rows, int, int)
 	GDVIRTUAL1(_insert_column, int)
 	GDVIRTUAL1(_remove_column, int)
+	GDVIRTUAL2RC(PackedInt32Array, _get_sorted_rows, int, int)
 
 public:
 	void set_schema(const Ref<DataSchema> &p_schema);
@@ -173,6 +176,8 @@ public:
 	Variant get_column(int p_column) const;
 
 	PackedInt32Array find_rows(int p_column, const Variant &p_value) const;
+	// The table rows in the order of `p_column`, without changing the data (for views that sort).
+	PackedInt32Array get_sorted_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING) const;
 	void sort_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING);
 	Ref<DataValidation> validate(const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
 

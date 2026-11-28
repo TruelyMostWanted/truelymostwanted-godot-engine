@@ -294,6 +294,11 @@ TEST_CASE("[DataTable] Find and sort rows") {
 	CHECK(table->find_rows(2, "40") == PackedInt32Array{ 0 });
 	CHECK(table->find_rows(2, "none").is_empty());
 
+	// The order without changing the data (for views).
+	CHECK(table->get_sorted_rows(2) == PackedInt32Array{ 2, 3, 0, 1 });
+	CHECK(table->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING) == PackedInt32Array{ 0, 2, 3, 1 });
+	CHECK(table->get_column(0) == Variant(PackedInt64Array{ 1, 2, 3, 4 }));
+
 	// Stable, absent cells last.
 	table->sort_rows(2);
 	CHECK(table->get_column(0) == Variant(PackedInt64Array{ 3, 4, 1, 2 }));

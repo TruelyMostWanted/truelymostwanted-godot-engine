@@ -714,6 +714,44 @@ PackedInt32Array DataTable::find_rows(int p_column, const Variant &p_value) cons
 	return result;
 }
 
+PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
+	ERR_FAIL_INDEX_V(p_column, get_column_count(), PackedInt32Array());
+	ERR_FAIL_INDEX_V(p_order, SORT_ORDER_DESCENDING + 1, PackedInt32Array());
+	const PackedInt32Array order = _get_sorted_rows(p_column, p_order);
+	ERR_FAIL_COND_V_MSG(order.size() != get_row_count(), PackedInt32Array(), "DataTable._get_sorted_rows() must return every row once.");
+	return order;
+}
+
+PackedInt32Array DataTable::_get_sorted_rows(int p_column, SortOrder p_order) const {
+	PackedInt32Array custom;
+	if (GDVIRTUAL_CALL(_get_sorted_rows, p_column, int(p_order), custom)) {
+		return custom;
+	}
+	const int rows = get_row_count();
+	LocalVector<Variant> keys;
+	LocalVector<uint8_t> key_present;
+	keys.resize(rows);
+	key_present.resize(rows);
+	for (int row = 0; row < rows; row++) {
+		key_present[row] = _has_cell(row, p_column) ? 1 : 0;
+		if (key_present[row]) {
+			keys[row] = _get_cell(row, p_column);
+		}
+	}
+	PackedInt32Array order;
+	order.resize(rows);
+	int32_t *order_ptr = order.ptrw();
+	for (int row = 0; row < rows; row++) {
+		order_ptr[row] = row;
+	}
+	SortArray<int32_t, DataTableRowOrder> sorter;
+	sorter.compare.keys = &keys;
+	sorter.compare.present = &key_present;
+	sorter.compare.descending = p_order == SORT_ORDER_DESCENDING;
+	sorter.sort(order_ptr, rows);
+	return order;
+}
+
 void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	ERR_FAIL_INDEX(p_column, get_column_count());
 	ERR_FAIL_INDEX(p_order, SORT_ORDER_DESCENDING + 1);
@@ -722,15 +760,12 @@ void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	if (rows < 2) {
 		return;
 	}
+	const PackedInt32Array order = get_sorted_rows(p_column, p_order);
 	// Snapshot of all cells, row by row, through the storage virtuals.
 	LocalVector<Variant> cells;
 	LocalVector<uint8_t> present;
 	cells.resize(rows * column_count);
 	present.resize(rows * column_count);
-	LocalVector<Variant> keys;
-	LocalVector<uint8_t> key_present;
-	keys.resize(rows);
-	key_present.resize(rows);
 	for (int row = 0; row < rows; row++) {
 		for (int column = 0; column < column_count; column++) {
 			const int index = row * column_count + column;
@@ -739,19 +774,7 @@ void DataTable::sort_rows(int p_column, SortOrder p_order) {
 				cells[index] = _get_cell(row, column);
 			}
 		}
-		key_present[row] = present[row * column_count + p_column];
-		keys[row] = cells[row * column_count + p_column];
 	}
-	LocalVector<int32_t> order;
-	order.resize(rows);
-	for (int row = 0; row < rows; row++) {
-		order[row] = row;
-	}
-	SortArray<int32_t, DataTableRowOrder> sorter;
-	sorter.compare.keys = &keys;
-	sorter.compare.present = &key_present;
-	sorter.compare.descending = p_order == SORT_ORDER_DESCENDING;
-	sorter.sort(order.ptr(), rows);
 
 	// Rewrite in place through _set_cell() and _erase_cell(), so sources keep their rows (no remove and insert).
 	for (int row = 0; row < rows; row++) {
@@ -1001,6 +1024,8 @@ void DataTable::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("find_rows", "column", "value"), &DataTable::find_rows);
 	ClassDB::bind_method(D_METHOD("sort_rows", "column", "order"), &DataTable::sort_rows, DEFVAL(SORT_ORDER_ASCENDING));
+	ClassDB::bind_method(D_METHOD("get_sorted_rows", "column", "order"), &DataTable::get_sorted_rows, DEFVAL(SORT_ORDER_ASCENDING));
+	GDVIRTUAL_BIND(_get_sorted_rows, "column", "order");
 	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataValidationOptions>()));
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);
