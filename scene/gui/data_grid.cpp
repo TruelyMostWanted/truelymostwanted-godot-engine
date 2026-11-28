@@ -41,6 +41,7 @@
 #include "scene/gui/spin_box.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/viewport.h"
+#include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
 
