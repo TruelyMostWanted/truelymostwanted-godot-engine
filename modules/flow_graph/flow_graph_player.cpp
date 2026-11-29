@@ -139,9 +139,9 @@ void FlowGraphPlayer::_play_media(const FlowNode *p_node, bool p_waiting) {
 	const FlowAnimationNode *animation_node = Object::cast_to<FlowAnimationNode>(p_node);
 	if (animation_node != nullptr && !animation_player.is_empty()) {
 		AnimationPlayer *player = Object::cast_to<AnimationPlayer>(get_node_or_null(animation_player));
-		const StringName name = animation_node->get_animation();
-		if (player == nullptr || !player->has_animation(name)) {
-			ERR_PRINT(vformat("FlowGraphPlayer: animation_player \"%s\" has no animation \"%s\"; the graph goes on.", animation_player, name));
+		const StringName anim_name = animation_node->get_animation();
+		if (player == nullptr || !player->has_animation(anim_name)) {
+			ERR_PRINT(vformat("FlowGraphPlayer: animation_player \"%s\" has no animation \"%s\"; the graph goes on.", animation_player, anim_name));
 			if (p_waiting) {
 				callable_mp(this, &FlowGraphPlayer::_advance_from).call_deferred(flow_node);
 			}
@@ -150,10 +150,10 @@ void FlowGraphPlayer::_play_media(const FlowNode *p_node, bool p_waiting) {
 		if (p_waiting) {
 			media_node = player->get_instance_id();
 			media_flow_node = flow_node;
-			media_animation = name;
+			media_animation = anim_name;
 			player->connect(SceneStringName(animation_finished), callable_mp(this, &FlowGraphPlayer::_media_animation_finished));
 		}
-		player->play(name);
+		player->play(anim_name);
 		return;
 	}
 	const FlowCutsceneNode *cutscene_node = Object::cast_to<FlowCutsceneNode>(p_node);

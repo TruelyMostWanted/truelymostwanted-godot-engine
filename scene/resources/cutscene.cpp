@@ -114,21 +114,21 @@ double Cutscene::get_length() const {
 		if (state->get_node_type(node) != SNAME("AnimationPlayer")) {
 			continue;
 		}
-		StringName name = animation;
+		StringName played = animation;
 		Dictionary libraries;
 		for (int prop = 0; prop < state->get_node_property_count(node); prop++) {
 			const StringName prop_name = state->get_node_property_name(node, prop);
 			if (prop_name == SNAME("libraries")) {
-				libraries = state->get_node_property_value(node, prop);
-			} else if (prop_name == SNAME("autoplay") && name == StringName()) {
-				name = state->get_node_property_value(node, prop);
+				libraries = Dictionary(state->get_node_property_value(node, prop));
+			} else if (prop_name == SNAME("autoplay") && played == StringName()) {
+				played = StringName(state->get_node_property_value(node, prop));
 			}
 		}
 		// "library/animation", or a name of the default library "".
-		const String full_name = name;
+		const String full_name = played;
 		const int slash = full_name.find_char('/');
 		const StringName library_name = slash >= 0 ? StringName(full_name.substr(0, slash)) : StringName();
-		const StringName animation_name = slash >= 0 ? StringName(full_name.substr(slash + 1)) : name;
+		const StringName animation_name = slash >= 0 ? StringName(full_name.substr(slash + 1)) : played;
 		const Ref<AnimationLibrary> library = libraries.get(library_name, Variant());
 		if (library.is_valid() && library->has_animation(animation_name)) {
 			return library->get_animation(animation_name)->get_length();

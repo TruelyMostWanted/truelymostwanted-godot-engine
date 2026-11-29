@@ -156,18 +156,18 @@ void CutscenePlayer::_start() {
 			player = Object::cast_to<AnimationPlayer>(root);
 			if (player == nullptr) {
 				const TypedArray<Node> players = root->find_children("*", "AnimationPlayer", true, false);
-				player = players.is_empty() ? nullptr : Object::cast_to<AnimationPlayer>(players[0]);
+				player = players.is_empty() ? nullptr : Object::cast_to<AnimationPlayer>(players.front().get_validated_object());
 			}
 		} else {
 			player = Object::cast_to<AnimationPlayer>(get_node_or_null(animation_player));
 		}
-		const StringName name = (active->get_animation() == StringName() && player != nullptr) ? player->get_autoplay() : active->get_animation();
-		if (player == nullptr || !player->has_animation(name)) {
-			_fail(vformat("CutscenePlayer: no AnimationPlayer with the animation \"%s\".", name));
+		const StringName anim_name = (active->get_animation() == StringName() && player != nullptr) ? player->get_autoplay() : active->get_animation();
+		if (player == nullptr || !player->has_animation(anim_name)) {
+			_fail(vformat("CutscenePlayer: no AnimationPlayer with the animation \"%s\".", anim_name));
 			return;
 		}
 		player->connect(SceneStringName(animation_finished), callable_mp(this, &CutscenePlayer::_animation_finished));
-		clock_animation = name;
+		clock_animation = anim_name;
 		clock_node = player;
 	}
 	clock = clock_node->get_instance_id();
