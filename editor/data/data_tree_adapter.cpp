@@ -36,6 +36,7 @@
 #include "core/io/data_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_text_serializer.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "editor/script/data_schema_lookup.h"
@@ -763,6 +764,168 @@ String INITreeAdapter::format_path(const PackedStringArray &p_path) const {
 	return section.is_empty() ? key : "[" + section + "] " + key;
 }
 
+// What one line of INI text is, by the rules of ResourceTextSerializer::parse_ini_sections(): one item per line,
+// `;` and `#` start a comment line, keys before the first header belong to the section "".
+struct INITreeTextLine {
+	enum Kind {
+		KIND_OTHER, // Comment or blank line.
+		KIND_HEADER,
+		KIND_KEY,
+	};
+	Kind kind = KIND_OTHER;
+	String section; // The section of the line; a header's own name.
+	String key;
+};
+
+static LocalVector<INITreeTextLine> _ini_tree_scan(const Vector<String> &p_lines) {
+	LocalVector<INITreeTextLine> result;
+	result.resize(p_lines.size());
+	String current;
+	for (int i = 0; i < p_lines.size(); i++) {
+		String line = p_lines[i].strip_edges();
+		if (i == 0 && !line.is_empty() && line[0] == 0xFEFF) {
+			line = line.substr(1).strip_edges();
+		}
+		INITreeTextLine &info = result[i];
+		if (!line.is_empty() && line[0] == '[') {
+			current = line.substr(1, line.length() - 2).strip_edges();
+			info.kind = INITreeTextLine::KIND_HEADER;
+		} else if (!line.is_empty() && line[0] != ';' && line[0] != '#') {
+			info.kind = INITreeTextLine::KIND_KEY;
+			info.key = line.substr(0, MAX(line.find_char('='), 0)).strip_edges();
+			if (info.key.begins_with("\"")) {
+				const Variant parsed = ResourceTextSerializer::ini_text_to_value(info.key);
+				if (parsed.get_type() == Variant::STRING) {
+					info.key = parsed;
+				}
+			}
+		}
+		info.section = current;
+	}
+	return result;
+}
+
+// Replaces the text of a line and keeps its "\r" (CRLF files).
+static void _ini_tree_set_line(Vector<String> &r_lines, int p_index, const String &p_text) {
+	r_lines.write[p_index] = p_text + (r_lines[p_index].ends_with("\r") ? "\r" : "");
+}
+
+// True if p_section is p_name or a section under it ("A/B" under "A").
+static bool _ini_tree_in_section(const String &p_section, const String &p_name) {
+	return p_section == p_name || p_section.begins_with(p_name + "/");
+}
+
+bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value) {
+	Ref<INI> ini = resource;
+	if (ini.is_null() || ini->get_parsed_text().is_empty() || !ini->get_error_message().is_empty()) {
+		return false;
+	}
+	const String old_text = ini->get_parsed_text();
+	Vector<String> lines = old_text.split("\n");
+	const LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
+	const String cr = old_text.contains("\r\n") ? "\r" : "";
+	const bool plain = ResourceTextSerializer::get_options(ini->get_options()).ini_plain_values;
+	// Where appended lines go: before the empty element of a final line break.
+	const int end = lines.size() > 0 && lines[lines.size() - 1].is_empty() ? lines.size() - 1 : lines.size();
+
+	switch (p_change) {
+		case INI_TEXT_SET_VALUE: {
+			// The last line of a repeated key wins when the file is read.
+			for (int i = (int)info.size() - 1; i >= 0; i--) {
+				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == p_section && info[i].key == p_key) {
+					const String line = lines[i].trim_suffix("\r");
+					const int equal = line.find_char('=');
+					const bool space = line.substr(equal + 1).begins_with(" ");
+					_ini_tree_set_line(lines, i, line.substr(0, equal + 1) + (space ? " " : "") + ResourceTextSerializer::ini_value_to_text(p_value, plain));
+					break;
+				}
+			}
+		} break;
+		case INI_TEXT_RENAME_KEY: {
+			for (uint32_t i = 0; i < info.size(); i++) {
+				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == p_section && info[i].key == p_key) {
+					// Keeps the indentation and the spaces around `=`.
+					const String line = lines[i].trim_suffix("\r");
+					const int start = line.length() - line.strip_edges(true, false).length();
+					const int equal = line.find_char('=');
+					const String spaces = line.substr(start, equal - start);
+					_ini_tree_set_line(lines, i, line.substr(0, start) + p_to.property_name_encode() + spaces.substr(spaces.strip_edges(false, true).length()) + line.substr(equal));
+				}
+			}
+		} break;
+		case INI_TEXT_REMOVE_KEY: {
+			for (int i = (int)info.size() - 1; i >= 0; i--) {
+				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == p_section && info[i].key == p_key) {
+					lines.remove_at(i);
+				}
+			}
+		} break;
+		case INI_TEXT_ADD_KEY: {
+			// After the section's last key or header; keys without a section before the first header.
+			int at = -1;
+			int first_header = -1;
+			for (uint32_t i = 0; i < info.size(); i++) {
+				if (info[i].kind == INITreeTextLine::KIND_HEADER && first_header < 0) {
+					first_header = i;
+				}
+				if (info[i].kind != INITreeTextLine::KIND_OTHER && info[i].section == p_section && (info[i].kind == INITreeTextLine::KIND_KEY || !p_section.is_empty())) {
+					at = i + 1;
+				}
+			}
+			if (at < 0) {
+				if (!p_section.is_empty()) {
+					return false; // A section without its own header ("A" of "[A/B]").
+				}
+				at = first_header >= 0 ? first_header : end;
+				if (first_header >= 0) {
+					lines.insert(at, cr); // A blank line before the first header.
+				}
+			}
+			lines.insert(at, p_key.property_name_encode() + "=" + ResourceTextSerializer::ini_value_to_text(p_value, plain) + cr);
+		} break;
+		case INI_TEXT_ADD_SECTION: {
+			int at = end;
+			if (at > 0 && !lines[at - 1].strip_edges().is_empty()) {
+				lines.insert(at++, cr);
+			}
+			lines.insert(at, "[" + p_section + "]" + cr);
+			if (at == lines.size() - 1) {
+				lines.push_back(String()); // The file ends with a line break.
+			}
+		} break;
+		case INI_TEXT_RENAME_SECTION: {
+			// The section and the sections under it ("[A/B]" when "A" is renamed).
+			for (uint32_t i = 0; i < info.size(); i++) {
+				if (info[i].kind == INITreeTextLine::KIND_HEADER && _ini_tree_in_section(info[i].section, p_section)) {
+					const String line = lines[i].trim_suffix("\r");
+					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + p_to + info[i].section.substr(p_section.length()) + "]");
+				}
+			}
+		} break;
+		case INI_TEXT_REMOVE_SECTION: {
+			// Every block of the section and the sections under it, with their comments.
+			for (int i = (int)info.size() - 1; i >= 0; i--) {
+				if (_ini_tree_in_section(info[i].section, p_section)) {
+					lines.remove_at(i);
+				}
+			}
+		} break;
+	}
+
+	const String new_text = String("\n").join(lines);
+	if (new_text == old_text) {
+		return false;
+	}
+	// The text is parsed, not the data set: comments, blank lines and formatting stay. Emits `changed`.
+	return ini->parse(new_text, true) == OK;
+}
+
+bool INITreeAdapter::_is_named_section(const PackedStringArray &p_path) const {
+	Variant node;
+	Variant parent;
+	return !p_path.is_empty() && _resolve(p_path, node) && _is_container(node) && _resolve(parent_of(p_path), parent) && _get_kind(parent) == NODE_KIND_NAMED;
+}
+
 Error INITreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
 	Variant node;
 	if (p_path.is_empty() || !_resolve(p_path, node)) {
@@ -774,8 +937,12 @@ Error INITreeAdapter::set_value(const PackedStringArray &p_path, const Variant &
 	if (_is_container(node)) {
 		return DataTreeAdapter::set_value(p_path, p_value);
 	}
-	Ref<INI> ini = resource;
-	ini->set_value(_get_container_name(parent_of(p_path)), p_path[p_path.size() - 1], p_value);
+	const String section = _get_container_name(parent_of(p_path));
+	const String key = p_path[p_path.size() - 1];
+	if (!_edit_text(INI_TEXT_SET_VALUE, section, key, String(), p_value)) {
+		Ref<INI> ini = resource;
+		ini->set_value(section, key, p_value);
+	}
 	return OK;
 }
 
@@ -793,9 +960,53 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 	if (Dictionary(node).has(p_key)) {
 		return ERR_ALREADY_EXISTS;
 	}
-	Ref<INI> ini = resource;
-	ini->set_value(_get_container_name(p_path), p_key, p_value);
+	const String section = _get_container_name(p_path);
+	if (!_edit_text(INI_TEXT_ADD_KEY, section, p_key, String(), p_value)) {
+		Ref<INI> ini = resource;
+		ini->set_value(section, p_key, p_value);
+	}
 	return OK;
+}
+
+Error INITreeAdapter::add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) {
+	Variant node;
+	if (p_kind != NODE_KIND_VALUE && !p_key.is_empty() && !p_key.contains_char('/') && !p_key.contains_char(']') && _resolve(p_path, node) && _is_container(node) && _get_kind(node) == NODE_KIND_NAMED) {
+		// A list is a section with the items "0" .. "n-1"; until its first item it is an empty section.
+		if (Dictionary(node).has(p_key)) {
+			return ERR_ALREADY_EXISTS;
+		}
+		PackedStringArray path = p_path;
+		path.push_back(p_key);
+		if (_edit_text(INI_TEXT_ADD_SECTION, _get_container_name(path), String(), String(), Variant())) {
+			return OK;
+		}
+	}
+	return FlatDataTreeAdapter::add_container(p_path, p_key, p_kind);
+}
+
+Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_key) {
+	Variant node;
+	Variant parent;
+	if (p_path.is_empty() || !_resolve(p_path, node) || !_resolve(parent_of(p_path), parent)) {
+		return ERR_DOES_NOT_EXIST;
+	}
+	const String from = p_path[p_path.size() - 1];
+	if (p_key.is_empty() || p_key == from || _get_kind(parent) != NODE_KIND_NAMED || p_key.contains_char('/') || p_key.contains_char(']')) {
+		return DataTreeAdapter::rename(p_path, p_key); // Nothing to do, or an error.
+	}
+	if (Dictionary(parent).has(p_key)) {
+		return ERR_ALREADY_EXISTS;
+	}
+	if (_is_container(node)) {
+		PackedStringArray to = parent_of(p_path);
+		to.push_back(p_key);
+		if (_edit_text(INI_TEXT_RENAME_SECTION, _get_container_name(p_path), String(), _get_container_name(to), Variant())) {
+			return OK;
+		}
+	} else if (_edit_text(INI_TEXT_RENAME_KEY, _get_container_name(parent_of(p_path)), from, p_key, Variant())) {
+		return OK;
+	}
+	return DataTreeAdapter::rename(p_path, p_key);
 }
 
 Error INITreeAdapter::remove(const PackedStringArray &p_path) {
@@ -804,12 +1015,19 @@ Error INITreeAdapter::remove(const PackedStringArray &p_path) {
 	if (p_path.is_empty() || !_resolve(p_path, node) || !_resolve(parent_of(p_path), parent)) {
 		return ERR_DOES_NOT_EXIST;
 	}
+	if (_is_named_section(p_path) && _edit_text(INI_TEXT_REMOVE_SECTION, _get_container_name(p_path), String(), String(), Variant())) {
+		return OK;
+	}
 	// INI erases a section with its last key; a list renumbers its items. Both go through the whole tree.
 	if (_is_container(node) || _get_kind(parent) == NODE_KIND_INDEXED || Dictionary(parent).size() == 1) {
 		return DataTreeAdapter::remove(p_path);
 	}
-	Ref<INI> ini = resource;
-	ini->erase_section_key(_get_container_name(parent_of(p_path)), p_path[p_path.size() - 1]);
+	const String section = _get_container_name(parent_of(p_path));
+	const String key = p_path[p_path.size() - 1];
+	if (!_edit_text(INI_TEXT_REMOVE_KEY, section, key, String(), Variant())) {
+		Ref<INI> ini = resource;
+		ini->erase_section_key(section, key);
+	}
 	return OK;
 }
 

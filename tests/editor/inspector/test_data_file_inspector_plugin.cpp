@@ -45,8 +45,8 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tables_editor.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_table.h"
-#include "editor/data/ini_editor.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
@@ -233,14 +233,17 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 	catalog.instantiate();
 	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
 
-	// INI: the INI dock for every INI file with a recognized path, never the Data Tables dock.
+	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
 	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
-	CHECK_FALSE_MESSAGE(INIEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
-	CHECK(INIEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
 	ini->set_path_cache("res://override.cfg");
-	CHECK(INIEditor::can_edit(ini.ptr()));
-	CHECK_FALSE(INIEditor::can_edit(json.ptr()));
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	// JSON: a tree too, but table-shaped data opens in Data Tables.
+	CHECK(DataTreeEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
 }
 
 TEST_CASE("[DataFileInspectorView] Table search cost on large files") {

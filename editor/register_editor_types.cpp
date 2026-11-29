@@ -39,8 +39,8 @@
 #include "editor/animation/animation_tree_editor_plugin.h"
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
 #include "editor/data/data_tables_editor.h"
+#include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_table_sources.h"
-#include "editor/data/ini_editor.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
@@ -221,6 +221,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(INISectionsDataTable);
 	GDREGISTER_INTERNAL_CLASS(XMLElementsDataTable);
 	GDREGISTER_INTERNAL_CLASS(LocalizationCatalogDataTable);
+	GDREGISTER_INTERNAL_CLASS(DataTreeValuesTable);
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);
@@ -262,7 +263,7 @@ void register_editor_types() {
 	// This list is alphabetized, and plugins that depend on Node2D or Node3D are in their own section below.
 	EditorPlugins::add_by_type<AnimationTreeEditorPlugin>();
 	EditorPlugins::add_by_type<DataTablesEditorPlugin>();
-	EditorPlugins::add_by_type<INIEditorPlugin>();
+	EditorPlugins::add_by_type<DataTreeEditorPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusListSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();

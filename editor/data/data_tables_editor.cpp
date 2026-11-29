@@ -43,6 +43,7 @@
 #include "core/object/undo_redo.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_table_actions.h"
+#include "editor/data/data_tree_editor.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
@@ -1329,6 +1330,19 @@ void EditorContextMenuPluginDataTables::_open_data_tables(const Dictionary &p_da
 	EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
 }
 
+void EditorContextMenuPluginDataTables::_open_data_tree(const Dictionary &p_data) {
+	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
+	ERR_FAIL_COND(selected.size() != 1);
+	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
+	DataTreeEditor *data_tree_editor = DataTreeEditor::get_singleton();
+	if (data_tree_editor && DataTreeEditor::can_edit(resource.ptr())) {
+		data_tree_editor->edit(resource);
+		data_tree_editor->make_visible();
+		return;
+	}
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" has no data tree (a CSV needs the header Path,Key,Value)."), selected[0].get_file()), EditorToaster::SEVERITY_WARNING);
+}
+
 void EditorContextMenuPluginDataTables::get_options(const OptionsData &p_data) {
 	EditorContextMenuPlugin::get_options(p_data);
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
@@ -1343,6 +1357,7 @@ void EditorContextMenuPluginDataTables::get_options(const OptionsData &p_data) {
 	Control *gui_base = EditorNode::get_singleton()->get_gui_base();
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTables::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));
 	add_context_menu_item(TTR("Open in Data Tables Dock"), callable_mp(this, &EditorContextMenuPluginDataTables::_open_data_tables), gui_base->get_editor_theme_icon(SNAME("Grid")));
+	add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTables::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
 }
 
 void DataTablesEditorPlugin::edit(Object *p_object) {

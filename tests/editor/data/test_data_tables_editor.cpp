@@ -172,7 +172,7 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	CHECK(tables[0].kind == StringName("sections"));
 	CHECK(tables[0].row_count == 2);
 	CHECK(DataTablesEditor::can_edit(ini.ptr()));
-	// The INI dock opens INI files; the Data Tables dock only with "Open in Data Tables Dock".
+	// The Data Tree opens INI files; the Data Tables dock only with "Open in Data Tables Dock".
 	CHECK_FALSE(DataTablesEditor::can_open_automatically(ini.ptr()));
 
 	Ref<XML> xml;

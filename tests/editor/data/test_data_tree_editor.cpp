@@ -1,0 +1,176 @@
+/**************************************************************************/
+/*  test_data_tree_editor.cpp                                             */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_data_tree_editor)
+
+#ifdef TOOLS_ENABLED
+
+#include "core/io/csv_format.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/data_table_actions.h"
+#include "editor/data/data_tables_editor.h"
+#include "editor/data/data_tree_editor.h"
+
+namespace TestDataTreeEditor {
+
+static Ref<DataTreeValuesTable> open_values(const Ref<Resource> &p_resource, const PackedStringArray &p_path) {
+	Ref<DataTreeValuesTable> table;
+	table.instantiate();
+	table->set_container(DataTreeAdapter::create_for(p_resource), p_path);
+	EditorDataTable::Location location;
+	location.kind = "tree_values";
+	table->setup(p_resource, location);
+	return table;
+}
+
+TEST_CASE("[DataTreeEditor][INI] Edits keep the comments of the kept text") {
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("; Game settings\n[player]\n; Health points\nhp=100\nname=\"Knight\"\n\n[player/bag]\nslots=4\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(ini);
+	REQUIRE(adapter.is_valid());
+
+	CHECK(adapter->set_value(PackedStringArray({ "player", "hp" }), 90) == OK);
+	CHECK(int(ini->get_value("player", "hp")) == 90);
+	CHECK(ini->get_parsed_text().contains("; Health points\nhp=90\n"));
+	CHECK(adapter->rename(PackedStringArray({ "player", "hp" }), "health") == OK);
+	CHECK(ini->get_parsed_text().contains("; Health points\nhealth=90\n"));
+	CHECK(adapter->rename(PackedStringArray({ "player", "health" }), "name") == ERR_ALREADY_EXISTS);
+	CHECK(adapter->add_value(PackedStringArray({ "player" }), "level", 3) == OK);
+	CHECK(ini->get_parsed_text().contains("name=\"Knight\"\nlevel=3\n"));
+	CHECK(adapter->remove(PackedStringArray({ "player", "name" })) == OK);
+	CHECK_FALSE(ini->has_section_key("player", "name"));
+	CHECK(ini->get_parsed_text().begins_with("; Game settings\n[player]\n; Health points\n"));
+
+	// Sections: a new one at the end, a rename also renames the sections under it, a removal takes its comments.
+	CHECK(adapter->add_container(PackedStringArray(), "enemy", DataTreeAdapter::NODE_KIND_NAMED) == OK);
+	CHECK(ini->get_parsed_text().ends_with("[enemy]\n"));
+	CHECK(adapter->rename(PackedStringArray({ "player" }), "hero") == OK);
+	CHECK(ini->has_section("hero"));
+	CHECK(int(ini->get_value("hero/bag", "slots")) == 4);
+	CHECK(ini->get_parsed_text().contains("[hero]\n; Health points\n"));
+	CHECK(adapter->remove(PackedStringArray({ "hero" })) == OK);
+	CHECK_FALSE(ini->has_section("hero"));
+	CHECK_FALSE(ini->has_section("hero/bag"));
+	CHECK_FALSE(ini->get_parsed_text().contains("Health points"));
+	CHECK(ini->get_parsed_text().begins_with("; Game settings\n"));
+
+	// Without kept text the whole file is written, as before.
+	REQUIRE(ini->parse("[a]\nx=1\n") == OK);
+	CHECK(adapter->set_value(PackedStringArray({ "a", "x" }), 2) == OK);
+	CHECK(int(ini->get_value("a", "x")) == 2);
+}
+
+TEST_CASE("[DataTreeEditor] The values of a container, edited with undo") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<JSON> json;
+	json.instantiate();
+	const String text = R"({"name": "knight", "stats": {"hp": 100}, "tags": ["a", "b"], "items": [{"id": 1}]})";
+	REQUIRE(json->parse(text, true) == OK);
+
+	// Containers are in the tree, not in the table: "stats" and "items" have no row.
+	Ref<DataTreeValuesTable> table = open_values(json, PackedStringArray());
+	REQUIRE(table->get_row_count() == 2);
+	CHECK(table->get_column_count() == 3);
+	CHECK(table->get_cell(0, DataTreeValuesTable::COLUMN_KEY) == Variant("name"));
+	CHECK(table->get_cell(0, DataTreeValuesTable::COLUMN_TYPE) == Variant("String"));
+	CHECK(table->get_cell(1, DataTreeValuesTable::COLUMN_KEY) == Variant("tags"));
+	CHECK(table->get_column_type(DataTreeValuesTable::COLUMN_VALUE) == Variant::NIL); // The type picker.
+	CHECK(table->is_column_read_only(DataTreeValuesTable::COLUMN_TYPE));
+	CHECK_FALSE(table->is_column_read_only(DataTreeValuesTable::COLUMN_KEY));
+
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ 7 }));
+	CHECK(Dictionary(json->get_data())["name"] == Variant(7));
+	CHECK(table->get_cell(0, DataTreeValuesTable::COLUMN_TYPE) == Variant("int"));
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_KEY }), Array{ "title" }));
+	CHECK(Dictionary(json->get_data()).has("title"));
+	// A taken name changes nothing and records nothing.
+	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_KEY }), Array{ "tags" }));
+	CHECK(table->take_last_error() == ERR_ALREADY_EXISTS);
+	CHECK(table->take_last_error() == OK);
+
+	CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+	CHECK(table->get_cell(2, DataTreeValuesTable::COLUMN_KEY) == Variant("new_key"));
+	CHECK(Dictionary(json->get_data()).has("new_key"));
+	DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
+	CHECK_FALSE(Dictionary(json->get_data()).has("tags"));
+	CHECK(undo_redo->get_history_count() == 4);
+
+	// Undo restores the text of the file.
+	while (undo_redo->undo()) {
+	}
+	CHECK(json->get_parsed_text() == text);
+	CHECK(Dictionary(json->get_data())["name"] == Variant("knight"));
+	CHECK(table->get_row_count() == 2);
+
+	// A list: its keys are indices.
+	Ref<DataTreeValuesTable> items = open_values(json, PackedStringArray({ "items" }));
+	CHECK(items->get_row_count() == 0); // Its only item is a container.
+	CHECK(items->is_column_read_only(DataTreeValuesTable::COLUMN_KEY));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTreeEditor] The dock that opens with a file") {
+	// Path CSVs open in the Data Tree, other CSVs in Data Tables.
+	Ref<CSV> csv;
+	csv.instantiate();
+	Array rows;
+	rows.push_back(PackedStringArray({ "Path", "Key", "Value" }));
+	rows.push_back(PackedStringArray({ "player", "hp", "100" }));
+	csv->set_data(rows);
+	REQUIRE(CSVTreeAdapter::is_path_form(csv));
+	CHECK_FALSE(EditorDataTable::can_open_automatically(csv));
+	CHECK(DataTreeEditor::can_open_automatically(csv.ptr()));
+	Ref<CSV> data_csv;
+	data_csv.instantiate();
+	REQUIRE(data_csv->parse("name,hp\nknight,100\n") == OK);
+	CHECK(DataTablesEditor::can_open_automatically(data_csv.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(data_csv.ptr()));
+
+	// Nested JSON is a tree; records with a shared key are a table.
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"a": {"b": 1}})") == OK);
+	CHECK(DataTreeEditor::can_open_automatically(json.ptr()));
+	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
+	CHECK(DataTreeEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
+}
+
+} // namespace TestDataTreeEditor
+
+#endif // TOOLS_ENABLED

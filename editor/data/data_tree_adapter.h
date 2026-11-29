@@ -222,8 +222,27 @@ public:
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
 // the first section are top-level values. Values keep their Variant type.
+// While the INI keeps its parsed text, values, keys and named sections are edited in that text line by line (the
+// edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (list items, moves)
+// and an INI without kept text write the whole file.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
+
+	enum INITextChange {
+		INI_TEXT_SET_VALUE,
+		INI_TEXT_RENAME_KEY,
+		INI_TEXT_REMOVE_KEY,
+		INI_TEXT_ADD_KEY,
+		INI_TEXT_ADD_SECTION,
+		INI_TEXT_RENAME_SECTION,
+		INI_TEXT_REMOVE_SECTION,
+	};
+
+	// Edits the kept text of section p_section and parses it again; false (nothing done) when the INI has no kept
+	// text or the text has no such line.
+	bool _edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value);
+	// True if p_path is a container under a named container (not a list item): its section can be edited as text.
+	bool _is_named_section(const PackedStringArray &p_path) const;
 
 protected:
 	virtual void _build_flat() const override;
@@ -235,6 +254,8 @@ public:
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
+	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
+	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
 };
 
