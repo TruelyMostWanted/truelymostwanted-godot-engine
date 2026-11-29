@@ -863,4 +863,51 @@ TEST_CASE("[LoadRequest][SceneTree] instantiate() and the sliced build give the 
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[LoadRequest][SceneTree] Quitting while requests run releases everything") {
+	LocalVector<String> paths;
+	for (int idx = 0; idx < 4; idx++) {
+		paths.push_back(_save(vformat("load_request_quit_%d", idx)));
+	}
+	// Whatever the root's `tree_exiting` creates once (outside of load requests) is not counted.
+	SceneTree::get_singleton()->get_root()->emit_signal(SceneStringName(tree_exiting));
+	MessageQueue::get_singleton()->flush();
+	const int objects_before = ObjectDB::get_object_count();
+
+	// Once while the files are collected, once while they load (or wait for the flush that gets them).
+	for (int phase = 0; phase < 2; phase++) {
+		Ref<LoadRequest> request;
+		request.instantiate();
+		LocalVector<Ref<LoadRequest>> steps;
+		for (const String &path : paths) {
+			steps.push_back(request->add_resource(path));
+		}
+		request->start();
+		if (phase == 1) {
+			for (int frame = 0; frame < 4000 && request->get_total_count() < int(paths.size()); frame++) {
+				MessageQueue::get_singleton()->flush(); // Applies the collected files: they are requested.
+				OS::get_singleton()->delay_usec(100);
+			}
+			REQUIRE(request->get_total_count() == int(paths.size()));
+		}
+		// The game quits: the root leaves the tree.
+		SceneTree::get_singleton()->get_root()->emit_signal(SceneStringName(tree_exiting));
+		for (const Ref<LoadRequest> &step : steps) {
+			// Tiny files may be loaded in the flush that requested them.
+			CHECK((step->get_state() == LoadRequest::STATE_CANCELED || (phase == 1 && step->is_finished())));
+			CHECK(step->get_reference_count() == 2); // The group and `step`: not held by the registry any more.
+		}
+		for (const String &path : paths) {
+			CHECK(ResourceLoader::load_threaded_get_status(path) == ResourceLoader::THREAD_LOAD_INVALID_RESOURCE); // Gotten.
+		}
+		steps.clear();
+		request.unref();
+		MessageQueue::get_singleton()->flush();
+		CHECK(ObjectDB::get_object_count() == objects_before); // No request, step, resource or load token is left.
+	}
+
+	for (const String &path : paths) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
 } // namespace TestLoadRequest
