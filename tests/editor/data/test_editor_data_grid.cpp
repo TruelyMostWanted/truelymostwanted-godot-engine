@@ -178,6 +178,21 @@ TEST_CASE("[SceneTree][EditorDataGrid] Search bar: Ctrl+F focuses it, Escape cle
 	memdelete(grid);
 }
 
+TEST_CASE("[SceneTree][EditorDataGrid] A reload with fewer rows keeps the cursor on a row") {
+	Ref<CSV> csv;
+	Ref<EditorDataTable> table = make_table(csv);
+	EditorDataGrid *grid = make_grid(table);
+	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+	grid->select_cell(4, 1);
+	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
+	// The Script tab parses a shorter text: the table reloads without rows_removed.
+	CHECK(csv->parse("name,hp\nArcher,40\nKnight,55\n", true) == OK);
+	CHECK_EQ(table->get_row_count(), 2);
+	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 1));
+	CHECK_EQ(grid->get_selected_rows(), PackedInt32Array({ 1 }));
+	memdelete(grid);
+}
+
 } // namespace TestEditorDataGrid
 
 #endif // TOOLS_ENABLED

@@ -161,9 +161,12 @@ void CSVDataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void CSVDataTable::_insert_rows(int p_row, int p_count) {
+	// One empty cell per column: an empty row would be a blank line, which parsing the text again drops.
+	PackedStringArray empty_cells;
+	empty_cells.resize(get_column_count());
 	Array rows = _rows();
 	for (int i = 0; i < p_count; i++) {
-		rows.insert(p_row, PackedStringArray());
+		rows.insert(p_row, empty_cells);
 	}
 	dirty = true;
 }

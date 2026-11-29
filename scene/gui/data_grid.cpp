@@ -207,6 +207,15 @@ void DataGrid::_table_columns_changed() {
 	if (anchor_column >= columns) {
 		anchor_column = columns - 1;
 	}
+	// A reload can drop rows without rows_removed: the cursor and the anchor stay on rows of the table. Not
+	// while a source loads (no rows yet; EditorDataTable emits columns_changed again with its rows).
+	const int rows = table.is_valid() ? table->get_row_count() : 0;
+	if (rows > 0 && cursor_row >= rows) {
+		cursor_row = rows - 1;
+	}
+	if (rows > 0 && anchor_row >= rows) {
+		anchor_row = rows - 1;
+	}
 	if (sort_column >= columns) {
 		sort_column = SORT_COLUMN_NONE;
 	}

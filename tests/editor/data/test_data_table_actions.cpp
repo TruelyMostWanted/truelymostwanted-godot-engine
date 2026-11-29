@@ -66,7 +66,7 @@ TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
 	CHECK(table->get_cell(1, 1) == Variant("90"));
 	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
 	CHECK(table->get_row_count() == 3);
-	CHECK_FALSE(table->has_cell(1, 0));
+	CHECK(table->get_cell(1, 0) == Variant(String())); // Empty cells, so the row is no blank line.
 	DataTableActions::remove_rows(0, table, PackedInt32Array({ 2, 0, 2 }));
 	CHECK(table->get_row_count() == 1);
 	DataTableActions::rename_column(0, table, 1, "health");
@@ -90,7 +90,7 @@ TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
 	}
 	CHECK(table->get_row_count() == 1);
 	CHECK(table->get_column_count() == 1);
-	CHECK_FALSE(table->has_cell(0, 0));
+	CHECK(table->get_cell(0, 0) == Variant(String()));
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -200,6 +200,25 @@ TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new c
 	CHECK(undo_redo->undo());
 	CHECK(undo_redo->undo());
 	CHECK(keys->get_row_count() == 1);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] A row inserted into a CSV survives parsing its text again") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	Ref<EditorDataTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
+	const String text = DataTableActions::get_text(csv.ptr());
+	// The Script tab parses the pushed text again (take_over_text()): the new row is a line of empty cells.
+	REQUIRE(csv->parse(text, true) == OK);
+	CHECK(csv->get_row_count() == 2);
+	CHECK(table->get_row_count() == 2);
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
