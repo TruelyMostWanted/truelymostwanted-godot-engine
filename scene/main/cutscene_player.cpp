@@ -203,13 +203,15 @@ void CutscenePlayer::_start() {
 	const bool skip_now = skip_queued;
 	skip_queued = false;
 	set_process_unhandled_input(active->is_skippable());
-	emit_signal(SNAME("started"));
+	// The clock runs before `started`, so a handler can already skip or stop it.
+	const Ref<Cutscene> started = active;
 	if (source == Cutscene::SOURCE_VIDEO) {
 		Object::cast_to<VideoStreamPlayer>(clock_node)->play();
 	} else {
 		Object::cast_to<AnimationPlayer>(clock_node)->play(clock_animation);
 	}
-	if (skip_now) {
+	emit_signal(SNAME("started"));
+	if (skip_now && playing && active == started) {
 		skip(); // Skipped while loading: the end state at once, in the same frame (nothing is drawn in between).
 	}
 }
