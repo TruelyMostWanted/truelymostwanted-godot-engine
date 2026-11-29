@@ -31,10 +31,14 @@
 #include "flow_graph_player.h"
 
 #include "dialogue/dialogue_nodes.h"
+#include "flow_scene_nodes.h"
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/animation/animation_player.h"
+#include "scene/main/cutscene_player.h"
+#include "scene/scene_string_names.h"
 #include "servers/tts/tts_server.h"
 
 void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
@@ -126,6 +130,91 @@ void FlowGraphPlayer::_stop_voice() {
 	_release_stream(node);
 }
 
+void FlowGraphPlayer::_play_media(const FlowNode *p_node, bool p_waiting) {
+	_stop_media();
+	if (p_node == nullptr || Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	const ObjectID flow_node = p_node->get_instance_id();
+	const FlowAnimationNode *animation_node = Object::cast_to<FlowAnimationNode>(p_node);
+	if (animation_node != nullptr && !animation_player.is_empty()) {
+		AnimationPlayer *player = Object::cast_to<AnimationPlayer>(get_node_or_null(animation_player));
+		const StringName anim_name = animation_node->get_animation();
+		if (player == nullptr || !player->has_animation(anim_name)) {
+			ERR_PRINT(vformat("FlowGraphPlayer: animation_player \"%s\" has no animation \"%s\"; the graph goes on.", animation_player, anim_name));
+			if (p_waiting) {
+				callable_mp(this, &FlowGraphPlayer::_advance_from).call_deferred(flow_node);
+			}
+			return;
+		}
+		if (p_waiting) {
+			media_node = player->get_instance_id();
+			media_flow_node = flow_node;
+			media_animation = anim_name;
+			player->connect(SceneStringName(animation_finished), callable_mp(this, &FlowGraphPlayer::_media_animation_finished));
+		}
+		player->play(anim_name);
+		return;
+	}
+	const FlowCutsceneNode *cutscene_node = Object::cast_to<FlowCutsceneNode>(p_node);
+	if (cutscene_node != nullptr && !cutscene_player.is_empty() && p_waiting) {
+		CutscenePlayer *player = Object::cast_to<CutscenePlayer>(get_node_or_null(cutscene_player));
+		const Ref<Cutscene> cutscene = cutscene_node->get_cutscene();
+		if (player == nullptr || cutscene.is_null() || cutscene->get_source() == Cutscene::SOURCE_NONE) {
+			ERR_PRINT(vformat("FlowGraphPlayer: can't play the cutscene of the node on cutscene_player \"%s\"; the graph goes on.", cutscene_player));
+			callable_mp(this, &FlowGraphPlayer::_advance_from).call_deferred(flow_node);
+			return;
+		}
+		media_node = player->get_instance_id();
+		media_flow_node = flow_node;
+		player->connect(SceneStringName(finished), callable_mp(this, &FlowGraphPlayer::_media_finished));
+		player->set_cutscene(cutscene);
+		media_starting = true;
+		player->play();
+		media_starting = false;
+	}
+}
+
+void FlowGraphPlayer::_media_animation_finished(const StringName &p_name) {
+	if (p_name == media_animation) {
+		_media_finished();
+	}
+}
+
+void FlowGraphPlayer::_media_finished() {
+	const ObjectID flow_node = media_flow_node;
+	_stop_media();
+	if (media_starting) {
+		callable_mp(this, &FlowGraphPlayer::_advance_from).call_deferred(flow_node); // Not inside `node_waiting`.
+	} else {
+		_advance_from(flow_node);
+	}
+}
+
+void FlowGraphPlayer::_advance_from(ObjectID p_flow_node) {
+	const Ref<FlowNode> current = playback->get_current_node();
+	if (playback->is_waiting() && current.is_valid() && current->get_instance_id() == p_flow_node) {
+		playback->advance();
+	}
+}
+
+void FlowGraphPlayer::_stop_media() {
+	Object *node = ObjectDB::get_instance(media_node);
+	media_node = ObjectID();
+	media_flow_node = ObjectID();
+	media_animation = StringName();
+	AnimationPlayer *animation = Object::cast_to<AnimationPlayer>(node);
+	if (animation != nullptr) {
+		// A plain animation runs on when the graph leaves the node early.
+		animation->disconnect(SceneStringName(animation_finished), callable_mp(this, &FlowGraphPlayer::_media_animation_finished));
+	}
+	CutscenePlayer *cutscene = Object::cast_to<CutscenePlayer>(node);
+	if (cutscene != nullptr) {
+		cutscene->disconnect(SceneStringName(finished), callable_mp(this, &FlowGraphPlayer::_media_finished));
+		cutscene->stop(); // A cutscene takes over the screen: it ends with its node.
+	}
+}
+
 void FlowGraphPlayer::_update_processing() {
 	const bool needed = playback->is_processing_needed() && !Engine::get_singleton()->is_editor_hint();
 	set_process_internal(needed && callback_mode_process == CALLBACK_MODE_PROCESS_IDLE);
@@ -134,6 +223,7 @@ void FlowGraphPlayer::_update_processing() {
 
 void FlowGraphPlayer::_forward_0(const StringName &p_signal) {
 	_stop_voice();
+	_stop_media();
 	_update_processing();
 	emit_signal(p_signal);
 }
@@ -145,10 +235,17 @@ void FlowGraphPlayer::_forward_1(const Variant &p_arg1, const StringName &p_sign
 
 void FlowGraphPlayer::_forward_2(const Variant &p_arg1, const Variant &p_arg2, const StringName &p_signal) {
 	// Voiced before the game hears of the line, so a game that advances at once also stops the voice.
+	const FlowNode *node = Object::cast_to<FlowNode>(p_arg2.get_validated_object());
 	if (p_signal == SNAME("node_waiting")) {
-		_voice_line(Object::cast_to<DialogueLineNode>(p_arg2.get_validated_object()));
+		_voice_line(Object::cast_to<DialogueLineNode>(node));
+		_play_media(node, true);
 	} else if (p_signal == SNAME("node_entered") || p_signal == SNAME("node_exited")) {
 		_stop_voice();
+		_stop_media();
+		const FlowAnimationNode *animation_node = Object::cast_to<FlowAnimationNode>(node);
+		if (p_signal == SNAME("node_entered") && animation_node != nullptr && !animation_node->is_wait_until_finished()) {
+			_play_media(node, false); // Started, and the graph goes on at once.
+		}
 	}
 	_update_processing();
 	emit_signal(p_signal, p_arg1, p_arg2);
@@ -163,6 +260,7 @@ void FlowGraphPlayer::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			_stop_voice();
+			_stop_media();
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			process(get_process_delta_time());
@@ -236,6 +334,10 @@ void FlowGraphPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_voice_player", "path"), &FlowGraphPlayer::set_voice_player);
 	ClassDB::bind_method(D_METHOD("get_voice_player"), &FlowGraphPlayer::get_voice_player);
 	ClassDB::bind_method(D_METHOD("is_voicing"), &FlowGraphPlayer::is_voicing);
+	ClassDB::bind_method(D_METHOD("set_animation_player", "path"), &FlowGraphPlayer::set_animation_player);
+	ClassDB::bind_method(D_METHOD("get_animation_player"), &FlowGraphPlayer::get_animation_player);
+	ClassDB::bind_method(D_METHOD("set_cutscene_player", "path"), &FlowGraphPlayer::set_cutscene_player);
+	ClassDB::bind_method(D_METHOD("get_cutscene_player"), &FlowGraphPlayer::get_cutscene_player);
 
 	ClassDB::bind_method(D_METHOD("play", "from_id"), &FlowGraphPlayer::play, DEFVAL(FlowGraphPlayback::START_NODE_DEFAULT));
 	ClassDB::bind_method(D_METHOD("stop"), &FlowGraphPlayer::stop);
@@ -248,6 +350,8 @@ void FlowGraphPlayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "autostart"), "set_autostart", "is_autostart");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "callback_mode_process", PROPERTY_HINT_ENUM, "Physics,Idle,Manual"), "set_callback_mode_process", "get_callback_mode_process");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "voice_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "AudioStreamPlayer,AudioStreamPlayer2D,AudioStreamPlayer3D"), "set_voice_player", "get_voice_player");
+	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "animation_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "AnimationPlayer"), "set_animation_player", "get_animation_player");
+	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "cutscene_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "CutscenePlayer"), "set_cutscene_player", "get_cutscene_player");
 
 	// Forwarded from the playback.
 	ADD_SIGNAL(MethodInfo("started"));

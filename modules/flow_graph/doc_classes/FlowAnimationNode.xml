@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FlowAnimationNode" inherits="FlowNode" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Plays an animation of the current scene from a flow graph.
+	</brief_description>
+	<description>
+		A small building block for gameplay animations that are not cutscenes: a door, a puzzle, the game's own state machines. It is not skippable and does not take over the screen; use a [FlowCutsceneNode] for that.
+		With [member FlowGraphPlayer.animation_player] set, [FlowGraphPlayer] plays [member animation] on it and continues through [code]"out"[/code] when [signal AnimationMixer.animation_finished] reports it (a looping animation never ends, and neither does an animation the game stops or replaces: the graph then waits until [method FlowGraphPlayback.advance]). Leaving the node early, for example with [method FlowGraphPlayback.advance], lets the animation run on. Without an animation player, the node waits and the game handles [signal FlowGraphPlayer.node_waiting]. Restoring a [FlowGraphState] plays the animation again from its start.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="animation" type="StringName" setter="set_animation" getter="get_animation" default="&amp;&quot;&quot;">
+			The name of the animation in the libraries of [member FlowGraphPlayer.animation_player], for example [code]&amp;"door/open"[/code].
+		</member>
+		<member name="wait_until_finished" type="bool" setter="set_wait_until_finished" getter="is_wait_until_finished" default="true">
+			If [code]true[/code], the graph waits until the animation ends. If [code]false[/code], the animation starts when the node is entered and the graph continues at once.
+		</member>
+	</members>
+</class>
