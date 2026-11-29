@@ -121,7 +121,7 @@ bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &
 		return true; // A click in the middle of a cell toggles nothing, but does not paint either.
 	}
 
-	const Variant old_meta = p_layer->get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, Variant());
+	const Variant old_meta = p_layer->has_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META) ? p_layer->get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META) : Variant();
 	Dictionary painted = old_meta.get_type() == Variant::DICTIONARY ? Dictionary(old_meta).duplicate() : Dictionary();
 	const int mask = int(graph->get_cell_neighbors(cell));
 	const bool open = !(mask & bits[best]);
