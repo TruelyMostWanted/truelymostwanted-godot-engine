@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_subtitle_player)
 #include "core/object/callable_mp.h"
 #include "scene/animation/animation_player.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/gui/video_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/main/window.h"
@@ -425,6 +426,113 @@ TEST_CASE("[SceneTree][Audio][SubtitlePlayer] Subtitles of the audio keys of the
 	memdelete(voice_b);
 	memdelete(voice_a);
 	memdelete(log);
+}
+
+TEST_CASE("[SceneTree][Audio][SubtitlePlayer] A rebuild keeps the active segments; a stop builds nothing") {
+	// Track 0: A at 1 s (1-2 "A1", 3-11 "A2").
+	const Ref<AudioStreamWAV> stream_a = make_stream(save_subtitle("subtitle_player_rebuild_a.srt", "A"));
+	const Ref<AudioStreamWAV> stream_b = make_stream(save_subtitle("subtitle_player_rebuild_b.srt", "B"));
+	Ref<Animation> animation;
+	animation.instantiate();
+	animation->set_length(20.0);
+	animation->add_track(Animation::TYPE_AUDIO);
+	animation->track_set_path(0, NodePath("Voice"));
+	animation->audio_track_insert_key(0, 1.0, stream_a);
+	Ref<AnimationLibrary> library;
+	library.instantiate();
+	library->add_animation("cutscene", animation);
+
+	Node *root = SceneTree::get_singleton()->get_root();
+	AudioStreamPlayer *voice = memnew(AudioStreamPlayer);
+	voice->set_name("Voice");
+	root->add_child(voice);
+	AnimationPlayer *animation_player = memnew(AnimationPlayer);
+	animation_player->add_animation_library("", library);
+	root->add_child(animation_player);
+	SubtitlePlayer *player = memnew(SubtitlePlayer);
+	ChangeLog *log = memnew(ChangeLog);
+	player->connect("segment_changed", callable_mp(log, &ChangeLog::on_changed));
+	root->add_child(player);
+	player->set_sync_node(player->get_path_to(animation_player));
+	SceneTree::get_singleton()->process(0.0); // Resolves the sync node.
+
+	animation_player->play("cutscene");
+	animation_player->seek(1.5, true);
+	SceneTree::get_singleton()->process(0.0);
+	CHECK(log->take() == "A1");
+	const Ref<Subtitle> built = player->get_playback()->get_subtitle();
+	REQUIRE(built.is_valid());
+	const Ref<SubtitleSegment> a1 = built->get_segment(0);
+
+	// An edit that changes no segment keeps the subtitle as it is.
+	animation->add_track(Animation::TYPE_VALUE);
+	SceneTree::get_singleton()->process(0.0);
+	CHECK(player->get_playback()->get_subtitle() == built);
+	CHECK(built->get_segment_count() == 2);
+	CHECK(built->get_segment(0) == a1);
+	CHECK(log->take().is_empty());
+
+	// A new key: the subtitle changes in place, A1 stays active, B1 starts over it.
+	animation->add_track(Animation::TYPE_AUDIO);
+	animation->track_set_path(2, NodePath("Voice"));
+	animation->audio_track_insert_key(2, 1.2, stream_b);
+	SceneTree::get_singleton()->process(0.0);
+	CHECK(player->get_playback()->get_subtitle() == built);
+	CHECK(built->get_segment_count() == 4);
+	const TypedArray<SubtitleSegment> active = player->get_playback()->get_active_segments();
+	REQUIRE(active.size() == 2);
+	CHECK(Ref<SubtitleSegment>(active[0]) == a1);
+	CHECK(Ref<SubtitleSegment>(active[1])->get_text() == "B1");
+	CHECK(log->take() == "B1");
+
+	// A stop builds nothing; playing the animation again keeps the same segments.
+	animation_player->stop();
+	CHECK(built->get_segment(0) == a1);
+	animation_player->play("cutscene");
+	CHECK(player->get_playback()->get_subtitle() == built);
+	CHECK(built->get_segment(0) == a1);
+
+	memdelete(player);
+	memdelete(animation_player);
+	memdelete(voice);
+	memdelete(log);
+}
+
+TEST_CASE("[SceneTree][Audio][SubtitlePlayer] VideoStreamPlayer: a stream change switches the subtitle") {
+	Ref<VideoStream> video_a;
+	video_a.instantiate();
+	video_a->set_subtitle_path(save_subtitle("subtitle_player_video_a.srt", "VA"));
+	Ref<VideoStream> video_b;
+	video_b.instantiate();
+	video_b->set_subtitle_path(save_subtitle("subtitle_player_video_b.srt", "VB"));
+	VideoStreamPlayer *video = memnew(VideoStreamPlayer);
+	ERR_PRINT_OFF; // The base VideoStream has no playback.
+	video->set_stream(video_a);
+	ERR_PRINT_ON;
+	SceneTree::get_singleton()->get_root()->add_child(video);
+	SubtitlePlayer *player = memnew(SubtitlePlayer);
+	player->set_sync_node(NodePath(".."));
+	video->add_child(player);
+	SceneTree::get_singleton()->process(0.0); // Resolves the sync node.
+	CHECK(get_source_text(player) == "VA1");
+
+	ERR_PRINT_OFF;
+	video->set_stream(video_b); // `stream_changed`
+	ERR_PRINT_ON;
+	CHECK(get_source_text(player) == "VB1");
+
+	memdelete(video);
+}
+
+TEST_CASE("[SubtitlePlayer] Subtitle path of a stream") {
+	Ref<AudioStreamWAV> stream;
+	stream.instantiate();
+	CHECK(SubtitlePlayer::get_stream_subtitle_path(stream.ptr()).is_empty()); // Built in, no subtitle_path.
+	const String sidecar = save_subtitle("subtitle_player_rule.srt", "R");
+	stream->set_path_cache(TestUtils::get_temp_path("subtitle_player_rule.wav"));
+	CHECK(SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) == sidecar);
+	stream->set_subtitle_path("res://override.srt"); // Wins over the sidecar.
+	CHECK(SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) == "res://override.srt");
 }
 
 } // namespace TestSubtitlePlayer

@@ -60,6 +60,14 @@ class SubtitlePlayer : public Node {
 	// The animation, key streams and subtitles the built subtitle of an AnimationPlayer comes from (watched for `changed`).
 	LocalVector<Ref<Resource>> composed_sources;
 	bool compose_dirty = false;
+	// The built subtitle, changed in place, and its segments in build order with the segment each was shifted from:
+	// a rebuild keeps unchanged segments, so the active ones stay active.
+	struct ComposedSegment {
+		ObjectID origin;
+		Ref<SubtitleSegment> segment;
+	};
+	Ref<Subtitle> composed;
+	LocalVector<ComposedSegment> composed_segments;
 
 	Node *_get_sync_node();
 	void _connect_sync(bool p_connect);
@@ -72,6 +80,7 @@ class SubtitlePlayer : public Node {
 	void _sync_track_changed(int p_index, const Ref<Resource> &p_stream);
 	void _sync_animation_changed(const StringName &p_name);
 	void _queue_compose();
+	void _unwatch_composed();
 	void _release_composed();
 	void _compose_animation(const AnimationPlayer *p_player);
 	void _advance(double p_delta);
@@ -84,6 +93,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// The subtitle file of an audio or video stream: its `subtitle_path`, else a sidecar `.srt`/`.vtt` next to the
+	// stream file, else empty. Also used by the Subtitles dock and the Animation dock.
+	static String get_stream_subtitle_path(const Resource *p_stream);
+
 	void set_subtitle(const Ref<Subtitle> &p_subtitle);
 	Ref<Subtitle> get_subtitle() const;
 	void set_sync_node(const NodePath &p_path);

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/animation/animation_track_editor.h"
+#include "editor/audio/animation_subtitle_strip.h"
 
 class AnimationTrackEditBool : public AnimationTrackEdit {
 	GDCLASS(AnimationTrackEditBool, AnimationTrackEdit);
@@ -112,6 +113,7 @@ class AnimationTrackEditTypeAudio : public AnimationTrackEdit {
 	float len_resizing_from_px = 0.0f;
 	float len_resizing_rel = 0.0f;
 	bool over_drag_position = false;
+	Ref<AnimationSubtitleStrip> subtitle_strip;
 
 public:
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;

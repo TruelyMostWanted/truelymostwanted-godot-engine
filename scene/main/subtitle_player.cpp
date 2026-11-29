@@ -34,6 +34,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/templates/hash_map.h"
 #include "scene/animation/animation_player.h"
 #include "scene/resources/audio/audio_stream.h"
 
@@ -43,8 +44,8 @@ static String _get_string_property(const Object *p_object, const StringName &p_p
 	return value.get_type() == Variant::STRING ? String(value) : String();
 }
 
-// The stream's `subtitle_path`, else a sidecar `.srt`/`.vtt` next to the stream file, else empty.
-static String _get_stream_subtitle_path(const Resource *p_stream) {
+String SubtitlePlayer::get_stream_subtitle_path(const Resource *p_stream) {
+	ERR_FAIL_NULL_V(p_stream, String());
 	const String path = _get_string_property(p_stream, SNAME("subtitle_path"));
 	if (!path.is_empty()) {
 		return path;
@@ -149,7 +150,7 @@ void SubtitlePlayer::_update_source(const Ref<Resource> &p_stream) {
 			stream = node->get(SNAME("stream"));
 		}
 		if (stream.is_valid()) {
-			path = _get_stream_subtitle_path(stream.ptr());
+			path = get_stream_subtitle_path(stream.ptr());
 		}
 	}
 	if (path == source_path) {
@@ -200,15 +201,17 @@ void SubtitlePlayer::_sync_track_changed(int p_index, const Ref<Resource> &p_str
 }
 
 void SubtitlePlayer::_sync_animation_changed(const StringName &p_name) {
-	// Also emitted with an empty name when the animation stops or finishes: the assigned animation decides.
-	_update_source();
+	// Also emitted with an empty name when the animation stops or finishes: nothing to build then.
+	if (p_name != StringName()) {
+		_update_source();
+	}
 }
 
 void SubtitlePlayer::_queue_compose() {
 	compose_dirty = true; // Built once in the next frame, however many sources changed.
 }
 
-void SubtitlePlayer::_release_composed() {
+void SubtitlePlayer::_unwatch_composed() {
 	const Callable callable = callable_mp(this, &SubtitlePlayer::_queue_compose);
 	for (const Ref<Resource> &source : composed_sources) {
 		source->disconnect_changed(callable);
@@ -217,11 +220,25 @@ void SubtitlePlayer::_release_composed() {
 	compose_dirty = false;
 }
 
+void SubtitlePlayer::_release_composed() {
+	_unwatch_composed();
+	if (composed.is_valid() && playback->get_subtitle() == composed) {
+		playback->set_subtitle(Ref<Subtitle>());
+	}
+	composed.unref();
+	composed_segments.clear();
+}
+
+// True if `p_shifted` is `p_source` moved to [p_start, p_end], so a rebuild can keep it.
+static bool _is_shifted_segment(const Ref<SubtitleSegment> &p_shifted, const Ref<SubtitleSegment> &p_source, double p_start, double p_end) {
+	return p_shifted->get_start_time() == p_start && p_shifted->get_end_time() == p_end && p_shifted->get_text() == p_source->get_text() && p_shifted->get_kind() == p_source->get_kind() && p_shifted->get_speaker() == p_source->get_speaker() && p_shifted->is_off_screen() == p_source->is_off_screen() && p_shifted->get_placement() == p_source->get_placement() && p_shifted->get_translation_context() == p_source->get_translation_context();
+}
+
 void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
-	_release_composed();
+	_unwatch_composed();
+	source_path = String();
 	const StringName animation_name = p_player->get_assigned_animation();
 	const Ref<Animation> animation = !animation_name.is_empty() && p_player->has_animation(animation_name) ? p_player->get_animation(animation_name) : Ref<Animation>();
-	Ref<Subtitle> composed;
 	const Callable callable = callable_mp(this, &SubtitlePlayer::_queue_compose);
 	const auto watch = [&](const Ref<Resource> &p_source) {
 		if (!composed_sources.has(p_source)) {
@@ -229,6 +246,13 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 			p_source->connect_changed(callable);
 		}
 	};
+	// The segments of the previous build by the segment they were shifted from.
+	HashMap<ObjectID, LocalVector<Ref<SubtitleSegment>>> previous;
+	for (const ComposedSegment &entry : composed_segments) {
+		previous[entry.origin].push_back(entry.segment);
+	}
+	LocalVector<ComposedSegment> segments;
+	bool auto_translate = false;
 	if (animation.is_valid()) {
 		watch(animation);
 		for (int track = 0; track < animation->get_track_count(); track++) {
@@ -241,17 +265,14 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 					continue;
 				}
 				watch(stream);
-				const String path = _get_stream_subtitle_path(stream.ptr());
+				const String path = get_stream_subtitle_path(stream.ptr());
 				// Through the ResourceLoader, so translation remaps apply and loaded subtitles are shared.
 				const Ref<Subtitle> source = path.is_empty() ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
 				if (source.is_null()) {
 					continue;
 				}
 				watch(source);
-				if (composed.is_null()) {
-					composed.instantiate();
-				}
-				composed->set_auto_translate(composed->is_auto_translate() || source->is_auto_translate());
+				auto_translate = auto_translate || source->is_auto_translate();
 				// Stream time `t` plays at `key_time + t - start_offset`; only the audible part [start_offset, length - end_offset] shows.
 				const double start_offset = animation->audio_track_get_key_start_offset(track, key);
 				const double length = stream->get_length();
@@ -261,18 +282,54 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 					if (segment.is_null()) {
 						continue;
 					}
-					const double start = MAX(segment->get_start_time() + source->get_time_offset(), start_offset);
-					const double end = MIN(segment->get_end_time() + source->get_time_offset(), audible_end);
+					const double start = MAX(segment->get_start_time() + source->get_time_offset(), start_offset) + shift;
+					const double end = MIN(segment->get_end_time() + source->get_time_offset(), audible_end) + shift;
 					if (end <= start) {
 						continue;
 					}
-					const Ref<SubtitleSegment> shifted = segment->duplicate();
-					shifted->set_start_time(start + shift);
-					shifted->set_end_time(end + shift);
-					composed->add_segment(shifted);
+					ComposedSegment entry;
+					entry.origin = segment->get_instance_id();
+					LocalVector<Ref<SubtitleSegment>> *candidates = previous.getptr(entry.origin);
+					for (uint32_t idx = 0; candidates != nullptr && idx < candidates->size(); idx++) {
+						if (_is_shifted_segment((*candidates)[idx], segment, start, end)) {
+							entry.segment = (*candidates)[idx];
+							candidates->remove_at_unordered(idx);
+							break;
+						}
+					}
+					if (entry.segment.is_null()) {
+						entry.segment = segment->duplicate();
+						entry.segment->set_start_time(start);
+						entry.segment->set_end_time(end);
+					}
+					segments.push_back(entry);
 				}
 			}
 		}
+	}
+	// Unchanged: keep the subtitle as it is, so nothing flickers or ends.
+	bool unchanged = composed.is_valid() && composed->is_auto_translate() == auto_translate && segments.size() == composed_segments.size();
+	for (uint32_t idx = 0; unchanged && idx < segments.size(); idx++) {
+		unchanged = segments[idx].segment == composed_segments[idx].segment;
+	}
+	if (unchanged) {
+		return;
+	}
+	if (segments.is_empty()) {
+		composed.unref();
+		composed_segments.clear();
+		playback->set_subtitle(Ref<Subtitle>()); // The sources stay watched: an edit may add a subtitle.
+		return;
+	}
+	composed_segments = std::move(segments);
+	if (composed.is_null()) {
+		composed.instantiate();
+	}
+	// Changed in place: the playback keeps the segments that are still there active.
+	composed->set_auto_translate(auto_translate);
+	composed->clear_segments();
+	for (const ComposedSegment &entry : composed_segments) {
+		composed->add_segment(entry.segment);
 	}
 	playback->set_subtitle(composed);
 }
@@ -287,6 +344,7 @@ void SubtitlePlayer::_advance(double p_delta) {
 	}
 	Node *node = _get_sync_node();
 	if (compose_dirty) {
+		compose_dirty = false; // Also when the source is not built (explicit subtitle, unresolved sync node).
 		_update_source();
 	}
 	// A node with `playing_changed` is known to play while this processes; others are asked every frame.

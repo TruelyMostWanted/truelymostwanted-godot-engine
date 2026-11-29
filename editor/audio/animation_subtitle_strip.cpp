@@ -31,30 +31,88 @@
 #include "animation_subtitle_strip.h"
 
 #include "core/io/resource_loader.h"
-#include "editor/audio/subtitles_dock.h"
+#include "core/object/callable_mp.h"
 #include "editor/editor_string_names.h"
+#include "editor/file_system/editor_file_system.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/control.h"
+#include "scene/main/subtitle_player.h"
+#include "scene/resources/animation.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/text_line.h"
 #include "scene/scene_string_names.h"
 #include "servers/subtitle/dialogue_speaker.h"
 #include "servers/subtitle/subtitle_server.h"
 
-void draw_animation_audio_key_subtitles(Control *p_control, const Ref<AudioStream> &p_stream, double p_start_offset, double p_audible_length, const Rect2 &p_rect, float p_key_x, float p_pixels_sec) {
-	// The same path rule as SubtitlePlayer; loaded through the cache, so the Subtitles dock and the strip share it.
-	const String path = SubtitlesDock::get_stream_subtitle_path(p_stream.ptr());
-	const Ref<Subtitle> subtitle = path.is_empty() ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
+void AnimationSubtitleStrip::_watch(const Ref<Resource> &p_resource) {
+	const Callable callable = callable_mp(this, &AnimationSubtitleStrip::_changed);
+	if (p_resource.is_valid() && !p_resource->is_connected(CoreStringName(changed), callable)) {
+		p_resource->connect_changed(callable);
+		watched.push_back(p_resource);
+	}
+}
+
+void AnimationSubtitleStrip::_clear() {
+	const Callable callable = callable_mp(this, &AnimationSubtitleStrip::_changed);
+	for (const Ref<Resource> &resource : watched) {
+		resource->disconnect_changed(callable);
+	}
+	watched.clear();
+	entries.clear();
+}
+
+void AnimationSubtitleStrip::_changed() {
+	_clear();
+	Control *control = ObjectDB::get_instance<Control>(control_id);
+	if (control != nullptr) {
+		control->queue_redraw(); // Subtitle edits in the Subtitles dock show at once.
+	}
+}
+
+void AnimationSubtitleStrip::draw_key(Control *p_control, const Ref<Animation> &p_animation, const Ref<AudioStream> &p_stream, double p_start_offset, double p_audible_length, const Rect2 &p_rect, float p_key_x, float p_pixels_sec) {
+	if (p_stream.is_null() || p_rect.size.x < 1) {
+		return; // Nothing visible: no lookup.
+	}
+	const Ref<Font> theme_font = p_control->get_theme_font(SceneStringName(font), SNAME("Label"));
+	const int theme_font_size = MAX(1, int(p_control->get_theme_font_size(SceneStringName(font_size), SNAME("Label")) * 0.8));
+	if (theme_font != font || theme_font_size != font_size) {
+		_clear(); // The shaped texts use the old font.
+		font = theme_font;
+		font_size = theme_font_size;
+	}
+	if (control_id.is_null()) {
+		control_id = p_control->get_instance_id();
+		EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+		if (file_system != nullptr) {
+			// A sidecar file may have been added or removed.
+			file_system->connect("filesystem_changed", callable_mp(this, &AnimationSubtitleStrip::_changed));
+		}
+	}
+	Entry *entry = entries.getptr(p_stream->get_instance_id());
+	if (entry == nullptr) {
+		// The same path rule as SubtitlePlayer; loaded through the cache, so the Subtitles dock and the strip share it.
+		const String path = SubtitlePlayer::get_stream_subtitle_path(p_stream.ptr());
+		const Ref<Subtitle> loaded = path.is_empty() ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
+		_watch(p_animation); // Bounds the cache: replaced key streams are dropped.
+		_watch(p_stream);
+		entry = &entries[p_stream->get_instance_id()];
+		entry->subtitle = loaded;
+		if (loaded.is_valid()) {
+			_watch(loaded);
+			entry->lines.resize(entry->subtitle->get_segment_count());
+		}
+	}
+	const Ref<Subtitle> &subtitle = entry->subtitle;
 	if (subtitle.is_null()) {
 		return;
 	}
-	const Ref<Font> font = p_control->get_theme_font(SceneStringName(font), SNAME("Label"));
-	const int font_size = MAX(1, int(p_control->get_theme_font_size(SceneStringName(font_size), SNAME("Label")) * 0.8));
 	const Color accent = p_control->get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
 	const Color font_color = p_control->get_theme_color(SceneStringName(font_color), SNAME("Label"));
 	const Ref<DialogueSpeakers> speakers = SubtitleServer::get_singleton() ? SubtitleServer::get_singleton()->get_speakers() : Ref<DialogueSpeakers>();
 	const real_t bar_height = MAX(real_t(2), real_t(2 * EDSCALE));
-	for (const Ref<SubtitleSegment> &segment : subtitle->get_segment_list()) {
+	const Vector<Ref<SubtitleSegment>> &segments = subtitle->get_segment_list();
+	for (int idx = 0; idx < segments.size() && idx < int(entry->lines.size()); idx++) {
+		const Ref<SubtitleSegment> &segment = segments[idx];
 		if (segment.is_null()) {
 			continue;
 		}
@@ -77,11 +135,17 @@ void draw_animation_audio_key_subtitles(Control *p_control, const Ref<AudioStrea
 		if (text_width < font->get_height(font_size)) {
 			continue;
 		}
-		Ref<TextLine> line;
-		line.instantiate();
-		line->add_string(segment->get_text().replace("\n", " "), font, font_size);
-		line->set_width(text_width);
-		line->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		Ref<TextLine> &line = entry->lines[idx];
+		if (line.is_null()) {
+			line.instantiate();
+			line->add_string(segment->get_text().replace("\n", " "), font, font_size);
+			line->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		}
+		line->set_width(text_width); // Only trims again when the width changes; the text stays shaped.
 		line->draw(p_control->get_canvas_item(), Vector2(box.position.x + 2 * EDSCALE, box.position.y + 1), font_color);
 	}
+}
+
+bool AnimationSubtitleStrip::is_cached(const Ref<AudioStream> &p_stream) const {
+	return p_stream.is_valid() && entries.has(p_stream->get_instance_id());
 }
