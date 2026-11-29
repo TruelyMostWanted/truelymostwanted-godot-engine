@@ -262,8 +262,8 @@ class Script : public Resource {
 `INI`, `XML`, `TOML`, `YAML`: `parse()` mit behaltenem Text, Fehler mit Zeile/Spalte, `options`, `load()`/`save()`,
 `validate()`, Endungen, `changed`. `data` ist pro Klasse typisiert; bearbeitet wird über die API der Klasse
 (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`). Die Inspector-Plugins
-sind pro Format (#435, Abschnitt 6.2). Docks nach Gebrauch: das INI-Dock und die Localization Table (Übersetzungs-CSVs)
-für ein Format, das Dataset-Dock gemeinsam für alle Formate mit einer Tabelle.
+sind pro Format (#435, Abschnitt 6.2). Docks nach Gebrauch: das INI-Dock für ein Format, das Data-Tables-Dock gemeinsam für alle Formate mit einer Tabelle (auch Übersetzungs-CSVs
+und Kataloge).
 
 ```cpp
 class TextDataFormat : public Resource {
@@ -398,14 +398,13 @@ verzögerter Aufruf erledigt sie einmal. Godots `queue_redraw()` (Beispiel in 3.
 	callable_mp(this, &CanvasItem::_redraw_callback).call_deferred();
 ```
 
-**Truely** · `editor/data/csv_table_editor.cpp`
+**Truely** · `editor/data/data_tables_editor.cpp`
 
 ```cpp
-void CSVTableEditor::_csv_changed() {
-	status_label->set_text(String());
+void DataTablesEditor::_queue_update() {
 	if (!update_queued) {
 		update_queued = true;
-		callable_mp(this, &CSVTableEditor::_update).call_deferred();
+		callable_mp(this, &DataTablesEditor::_update).call_deferred();
 	}
 }
 ```
@@ -633,12 +632,12 @@ set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
 
-**Truely** · `editor/data/csv_table_editor.cpp`
+**Truely** · `editor/data/data_tables_editor.cpp`
 
 ```cpp
-set_name(TTRC("CSV Table"));
-set_icon_name("TextFile");
-set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_csv_table_bottom_panel", TTRC("Toggle CSV Table Dock")));
+set_name(TTRC("Data Tables"));
+set_icon_name("Grid");
+set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_data_tables_bottom_panel", TTRC("Toggle Data Tables Dock")));
 set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
@@ -714,13 +713,14 @@ Datei schließt das Dock; „Save“ legt sie nie neu an.
 FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 ```
 
-**Truely** · `editor/data/csv_table_editor.cpp`
+**Truely** · `editor/data/data_tables_editor.cpp`
 
 ```cpp
-void CSVTableEditor::_file_removed(const String &p_file) {
-	if (!edited_path.is_empty() && p_file == edited_path) {
-		edit(Ref<Resource>());
-		close();
+void DataTablesEditor::_file_removed(const String &p_file) {
+	for (int idx = (int)open_files.size() - 1; idx >= 0; idx--) {
+		if (open_files[idx].resource->get_path() == p_file) {
+			_close_file(idx);
+		}
 	}
 }
 ```
@@ -740,7 +740,7 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/dataset_editor.cpp` (#481): die Daten-Docks (Dataset, Localization Table, Database) zeigen
+**Truely** · `editor/data/data_tables_editor.cpp` (#481): die Daten-Docks (Data Tables, Database, später Data Tree) zeigen
 ihre Tabellen ohne Seiten in einem `EditorDataGrid`; die Quelle (`EditorDataTable`) liest die Zeilen der Datei selbst,
 SQLite in Blöcken von 500 Zeilen.
 
