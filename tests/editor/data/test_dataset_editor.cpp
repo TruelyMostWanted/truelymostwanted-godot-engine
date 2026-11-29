@@ -183,6 +183,10 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 	CHECK(tables[0].source == DatasetEditor::SOURCE_ELEMENTS);
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
+	// Rows with child elements only: no columns in this dock yet (#481).
+	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
+	CHECK(DatasetEditor::find_tables(xml.ptr()).is_empty());
+	CHECK_FALSE(DatasetEditor::can_open_automatically(xml.ptr()));
 }
 
 TEST_CASE("[DatasetEditor] Cell text and values") {

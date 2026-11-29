@@ -30,6 +30,7 @@
 
 #include "load_request.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -44,9 +45,9 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"
-#ifndef THREADS_ENABLED
 #include "scene/main/scene_tree.h"
-#endif
+#include "scene/main/window.h"
+#include "scene/resources/scene_instantiation.h"
 
 namespace {
 
@@ -107,6 +108,9 @@ struct LoadRequestRegistry {
 	LocalVector<ObjectID> step_queue;
 	bool step_scheduled = false;
 #endif
+	LocalVector<Ref<LoadRequest>> building; // Scene and spawn steps, built in slices in this order.
+	bool build_scheduled = false;
+	bool in_build = false;
 
 	~LoadRequestRegistry() {
 		for (LoadRequest::CollectJob *job : collected) {
@@ -156,6 +160,7 @@ int64_t _get_file_size(const String &p_path) {
 
 void LoadRequest::initialize() {
 	registry = memnew(LoadRequestRegistry);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/load_request_frame_budget_msec", PROPERTY_HINT_RANGE, "0,100,1,or_greater,suffix:ms"), 8);
 	ResourceLoader::set_load_task_notify_func(&LoadRequest::_load_task_notify);
 }
 
@@ -429,6 +434,30 @@ Ref<LoadRequest> LoadRequest::add_preloads(const Ref<Preloads> &p_preloads, cons
 	return _add_step(request, p_name, p_preloads->get_path().is_empty() ? String("preloads") : p_preloads->get_path());
 }
 
+Ref<LoadRequest> LoadRequest::add_scene(const String &p_path, Node *p_parent, const StringName &p_name) {
+	ERR_FAIL_COND_V_MSG(p_path.is_empty(), Ref<LoadRequest>(), "LoadRequest: the path is empty.");
+	Ref<LoadRequest> request;
+	request.instantiate();
+	request->kind = KIND_SCENE;
+	request->source_path = p_path;
+	request->source_type_hint = "PackedScene";
+	request->target = p_parent ? p_parent->get_instance_id() : ObjectID();
+	return _add_step(request, p_name, p_path);
+}
+
+Ref<LoadRequest> LoadRequest::add_spawn(const Ref<PackedScene> &p_scene, int p_count, Node *p_parent, const Callable &p_setup, const StringName &p_name) {
+	ERR_FAIL_COND_V_MSG(p_scene.is_null(), Ref<LoadRequest>(), "LoadRequest: the scene is null.");
+	ERR_FAIL_NULL_V_MSG(p_parent, Ref<LoadRequest>(), "LoadRequest: a spawn step needs a parent.");
+	Ref<LoadRequest> request;
+	request.instantiate();
+	request->kind = KIND_SPAWN;
+	request->scene = p_scene;
+	request->build_total = MAX(p_count, 0);
+	request->target = p_parent->get_instance_id();
+	request->setup = p_setup;
+	return _add_step(request, p_name, p_scene->get_path().is_empty() ? String("spawn") : p_scene->get_path());
+}
+
 Ref<LoadRequest> LoadRequest::add_custom(const StringName &p_name, int p_total) {
 	ERR_FAIL_COND_V_MSG(p_name == StringName(), Ref<LoadRequest>(), "LoadRequest: a custom step needs a name.");
 	return _add_step(create_custom(p_name, p_total), p_name, String());
@@ -490,8 +519,12 @@ void LoadRequest::_begin() {
 		} break;
 		case KIND_RESOURCE:
 		case KIND_MANIFEST:
-		case KIND_PRELOADS: {
+		case KIND_PRELOADS:
+		case KIND_SCENE: {
 			_start_collect();
+		} break;
+		case KIND_SPAWN: {
+			_start_build();
 		} break;
 		default:
 			break;
@@ -505,7 +538,7 @@ void LoadRequest::_start_collect() {
 	ERR_FAIL_NULL(reg);
 	CollectJob *job = memnew(CollectJob);
 	job->request = get_instance_id();
-	job->kind = kind;
+	job->kind = kind == KIND_SCENE ? KIND_RESOURCE : kind; // A scene file loads like a resource.
 	job->source_path = source_path;
 	job->source_type_hint = source_type_hint;
 	job->manifest = manifest;
@@ -739,6 +772,218 @@ bool LoadRequest::_step_one() {
 }
 #endif
 
+// Building: scene and spawn steps build their nodes on the main thread, in slices of the frame budget.
+
+void LoadRequest::_start_build() {
+	LoadRequestRegistry *reg = registry;
+	ERR_FAIL_NULL(reg);
+	if (kind == KIND_SCENE) {
+		scene = files[0].resource;
+		instantiation = memnew(SceneInstantiation);
+		if (scene.is_null() || !instantiation->start(scene)) {
+			_end_build(ERR_INVALID_DATA);
+			return;
+		}
+		build_total = instantiation->get_node_count();
+	} else if (build_total == 0) {
+		_end_build(OK); // Nothing to spawn.
+		return;
+	}
+	reg->building.push_back(Ref<LoadRequest>(this));
+	_schedule_build();
+}
+
+void LoadRequest::_schedule_build() {
+	LoadRequestRegistry *reg = registry;
+	if (!reg || reg->build_scheduled || reg->in_build || reg->building.is_empty()) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	if (!tree || !tree->get_root()) {
+		// No main loop (tools, tests): everything builds now.
+		while (_build_slice()) {
+		}
+		return;
+	}
+	// The connection exists only while something is built.
+	reg->build_scheduled = true;
+	tree->connect(SNAME("process_frame"), callable_mp_static(&LoadRequest::_build_frame), CONNECT_ONE_SHOT);
+	// Partly built nodes are freed when the tree goes away, while their script languages and extensions still exist.
+	const Callable drop = callable_mp_static(&LoadRequest::_drop_builds);
+	if (!tree->get_root()->is_connected(SceneStringName(tree_exiting), drop)) {
+		tree->get_root()->connect(SceneStringName(tree_exiting), drop, CONNECT_ONE_SHOT);
+	}
+}
+
+void LoadRequest::_build_frame() {
+	if (registry) {
+		registry->build_scheduled = false;
+	}
+	_build_slice();
+	_schedule_build();
+}
+
+void LoadRequest::_drop_builds() {
+	LoadRequestRegistry *reg = registry;
+	if (!reg) {
+		return;
+	}
+	LocalVector<Ref<LoadRequest>> pending;
+	SWAP(pending, reg->building);
+	for (const Ref<LoadRequest> &request : pending) {
+		if (!request->built) {
+			request->_end_build(ERR_UNAVAILABLE);
+		}
+	}
+}
+
+// One slice: builds units of the queued steps in order until the frame budget is used up (at least one unit).
+// Returns true while work remains.
+bool LoadRequest::_build_slice() {
+	LoadRequestRegistry *reg = registry;
+	if (!reg || reg->in_build) {
+		return false;
+	}
+	const uint64_t budget_usec = uint64_t(MAX(int(GLOBAL_GET("application/run/load_request_frame_budget_msec")), 0)) * 1000;
+	const uint64_t slice_start = OS::get_singleton()->get_ticks_usec();
+	uint64_t used_usec = 0;
+	bool first = true;
+	reg->in_build = true; // Steps started by user code in this slice wait for the next one.
+	while (!reg->building.is_empty() && (first || used_usec < budget_usec)) {
+		const Ref<LoadRequest> request = reg->building[0];
+		const BuildResult result = request->_build_units(budget_usec > used_usec ? budget_usec - used_usec : 0, first);
+		if (result == BUILD_NEXT_SLICE) {
+			break;
+		}
+		if (result == BUILD_DONE) {
+			reg->building.remove_at(0); // Steps queued meanwhile are appended: the index stays valid.
+		}
+		used_usec = OS::get_singleton()->get_ticks_usec() - slice_start;
+		first = false;
+	}
+	reg->in_build = false;
+	return !reg->building.is_empty();
+}
+
+// Builds as many units as fit into `p_left_usec` by the average time of the units so far (at least one): the next
+// nodes of a scene, or the next instances of a spawn. The time is checked between batches, not per node.
+LoadRequest::BuildResult LoadRequest::_build_units(uint64_t p_left_usec, bool p_first) {
+	if (built) {
+		return BUILD_DONE;
+	}
+	if (state != STATE_RUNNING) {
+		_end_build(OK); // Canceled (or failed): a partly built scene is freed.
+		return BUILD_DONE;
+	}
+	if (target.is_valid() && !ObjectDB::get_instance<Node>(target)) {
+		ERR_PRINT(vformat("LoadRequest: the parent of step \"%s\" was freed before the nodes were added.", step_name));
+		_end_build(ERR_DOES_NOT_EXIST);
+		return BUILD_DONE;
+	}
+	if (kind == KIND_SCENE && instantiation->is_built()) {
+		// The last unit: connections, node paths and, with a parent, `_enter_tree()` and `_ready()` of every node. It
+		// costs about as much as building the nodes did, so it waits for a fresh slice unless that fits.
+		if (!p_first && build_usec > p_left_usec) {
+			return BUILD_NEXT_SLICE;
+		}
+		Node *root = instantiation->finish();
+		if (!root) {
+			_end_build(ERR_CANT_CREATE);
+			return BUILD_DONE;
+		}
+		built_root = root->get_instance_id();
+		if (_add_built(root)) {
+			_end_build(OK);
+		}
+		return BUILD_DONE;
+	}
+	const uint64_t batch_start_usec = OS::get_singleton()->get_ticks_usec();
+	int units = 1;
+	if (built_count > 0 && p_left_usec > 0) {
+		// Half of what fits by the average, so that a slower unit does not overshoot much; at most 256 between two checks.
+		const uint64_t unit_usec = MAX(build_usec / uint64_t(built_count), uint64_t(1));
+		units = int(CLAMP(p_left_usec / unit_usec / 2, uint64_t(1), uint64_t(256)));
+	}
+	if (kind == KIND_SCENE) {
+		if (!instantiation->step(units)) {
+			_end_build(ERR_CANT_CREATE);
+			return BUILD_DONE;
+		}
+		built_count = instantiation->get_built_count();
+	} else {
+		for (int unit = 0; unit < units && built_count < build_total && state == STATE_RUNNING; unit++) {
+			Node *node = scene->instantiate();
+			if (!node) {
+				_end_build(ERR_CANT_CREATE);
+				return BUILD_DONE;
+			}
+			if (setup.is_valid()) {
+				// Before `add_child()`: the node can be placed before `_ready()`.
+				const ObjectID node_id = node->get_instance_id();
+				const Variant node_arg = node;
+				const Variant index_arg = built_count;
+				const Variant *args[2] = { &node_arg, &index_arg };
+				Variant ret;
+				Callable::CallError ce;
+				setup.callp(args, 2, ret, ce);
+				if (ce.error != Callable::CallError::CALL_OK) {
+					ERR_PRINT(vformat("LoadRequest: the setup of step \"%s\" failed: %s.", step_name, Variant::get_callable_error_text(setup, args, 2, ce)));
+					if (ObjectDB::get_instance(node_id)) {
+						memdelete(node);
+					}
+					_end_build(ERR_INVALID_PARAMETER);
+					return BUILD_DONE;
+				}
+				if (!ObjectDB::get_instance(node_id)) {
+					built_count++; // Freed by the setup: counted, nothing to add.
+					continue;
+				}
+			}
+			if (!_add_built(node)) {
+				return BUILD_DONE;
+			}
+			built_count++;
+		}
+	}
+	build_usec += OS::get_singleton()->get_ticks_usec() - batch_start_usec;
+	_mark_dirty();
+	if (kind == KIND_SPAWN && (built_count >= build_total || state != STATE_RUNNING)) {
+		_end_build(OK);
+		return BUILD_DONE;
+	}
+	return BUILD_MORE;
+}
+
+// Adds a built node to the parent, fetched again: user code (`_init()`, setters, the setup) may have freed it.
+// Without a parent the node stays with the caller. Returns false (and frees the node) if the parent is gone.
+bool LoadRequest::_add_built(Node *p_node) {
+	if (target.is_null()) {
+		return true;
+	}
+	Node *target_node = ObjectDB::get_instance<Node>(target);
+	if (!target_node) {
+		ERR_PRINT(vformat("LoadRequest: the parent of step \"%s\" was freed before the nodes were added.", step_name));
+		built_root = ObjectID();
+		memdelete(p_node);
+		_end_build(ERR_DOES_NOT_EXIST);
+		return false;
+	}
+	target_node->add_child(p_node);
+	return true;
+}
+
+void LoadRequest::_end_build(Error p_error) {
+	if (instantiation) {
+		memdelete(instantiation); // Frees the nodes unless the scene was finished.
+		instantiation = nullptr;
+	}
+	scene.unref(); // `files[0]` still holds a loaded scene for `get_resource()`.
+	setup = Callable();
+	built = true;
+	build_error = p_error;
+	_mark_dirty();
+}
+
 void LoadRequest::_unwait(uint32_t p_file) {
 	LoadRequestRegistry *reg = registry;
 	if (!reg) {
@@ -786,10 +1031,13 @@ void LoadRequest::_finish_file(uint32_t p_file, Error p_error, const Ref<Resourc
 	if (kind == KIND_PRELOADS && file.resource.is_valid() && ResourceDatabase::get_singleton()) {
 		ResourceDatabase::get_singleton()->store_preloaded(file.path, file.resource);
 	}
-	if (kind == KIND_RESOURCE && p_file == 0) {
+	if ((kind == KIND_RESOURCE || kind == KIND_SCENE) && p_file == 0) {
 		// The main file is loaded, so are its dependencies (also those someone else loaded meanwhile).
 		for (uint32_t idx = 1; idx < files.size(); idx++) {
 			_finish_file(idx, OK);
+		}
+		if (kind == KIND_SCENE && state == STATE_RUNNING && files[0].error == OK) {
+			_start_build();
 		}
 	}
 	_mark_dirty();
@@ -814,8 +1062,14 @@ void LoadRequest::cancel() {
 	}
 	if (state == STATE_IDLE || state == STATE_RUNNING) {
 		// Files that already load finish in the background and are released then.
+		const bool was_running = state == STATE_RUNNING;
 		state = STATE_CANCELED;
 		_mark_dirty();
+		// A queued build frees its nodes now; the one being built (cancel() from its setup) stops after this unit.
+		LoadRequestRegistry *reg = registry;
+		if (was_running && (kind == KIND_SCENE || kind == KIND_SPAWN) && !built && reg && !(reg->in_build && !reg->building.is_empty() && reg->building[0] == this)) {
+			_end_build(OK);
+		}
 	}
 }
 
@@ -852,6 +1106,10 @@ void LoadRequest::_update_state() {
 		case KIND_CUSTOM: {
 			done = total_units > 0 && completed_units >= total_units;
 		} break;
+		case KIND_SPAWN: {
+			first_error = build_error;
+			done = built;
+		} break;
 		default: {
 			first_error = collect_error;
 			for (const File &file : files) {
@@ -859,7 +1117,10 @@ void LoadRequest::_update_state() {
 					first_error = file.error;
 				}
 			}
-			done = !collecting && files_done == files.size();
+			if (first_error == OK) {
+				first_error = build_error;
+			}
+			done = !collecting && files_done == files.size() && (kind != KIND_SCENE || built);
 		} break;
 	}
 	if (first_error != OK) {
@@ -934,6 +1195,10 @@ void LoadRequest::_get_units(double &r_done, double &r_total) const {
 			r_total = total_units;
 			r_done = MIN(completed_units, total_units);
 		} break;
+		case KIND_SPAWN: {
+			r_total = build_total;
+			r_done = built_count;
+		} break;
 		default: {
 			r_total = files.size();
 			for (const File &file : files) {
@@ -941,6 +1206,12 @@ void LoadRequest::_get_units(double &r_done, double &r_total) const {
 				const double fill = file.done ? 1.0 : double(file.steps_done) / double(file.steps_total + 1);
 				const double share = total_bytes > 0 ? r_total * double(file.size) / double(total_bytes) : 1.0;
 				r_done += fill * share;
+			}
+			if (kind == KIND_SCENE) {
+				// Building is one more unit (one instantiation), filled by its nodes. The node count is only known
+				// once the file is loaded: counting each node would grow the total late and stall the bar.
+				r_total += 1.0;
+				r_done += built ? 1.0 : (build_total > 0 ? double(built_count) / double(build_total) : 0.0);
 			}
 		} break;
 	}
@@ -1030,8 +1301,10 @@ int LoadRequest::get_completed_count() const {
 		}
 		case KIND_CUSTOM:
 			return completed_units;
+		case KIND_SPAWN:
+			return built_count;
 		default:
-			return int(files_done);
+			return int(files_done) + built_count; // A scene: its files and its built nodes.
 	}
 }
 
@@ -1046,8 +1319,10 @@ int LoadRequest::get_total_count() const {
 		}
 		case KIND_CUSTOM:
 			return total_units;
+		case KIND_SPAWN:
+			return build_total;
 		default:
-			return int(files.size());
+			return int(files.size()) + build_total;
 	}
 }
 
@@ -1145,6 +1420,10 @@ Ref<Resource> LoadRequest::get_resource(const String &p_path) const {
 	return Ref<Resource>();
 }
 
+Node *LoadRequest::get_node() const {
+	return built_root.is_valid() ? ObjectDB::get_instance<Node>(built_root) : nullptr;
+}
+
 Dictionary LoadRequest::get_resources() const {
 	Dictionary result;
 	for (const File &file : files) {
@@ -1238,6 +1517,9 @@ LoadRequest::~LoadRequest() {
 	if (pending_collect) {
 		memdelete(pending_collect);
 	}
+	if (instantiation) {
+		memdelete(instantiation);
+	}
 	for (const Ref<LoadRequest> &step : steps) {
 		step->parent = nullptr;
 	}
@@ -1247,6 +1529,8 @@ void LoadRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_resource", "path", "type_hint", "name"), &LoadRequest::add_resource, DEFVAL(String()), DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("add_manifest", "manifest", "name"), &LoadRequest::add_manifest, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("add_preloads", "preloads", "name"), &LoadRequest::add_preloads, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("add_scene", "path", "parent", "name"), &LoadRequest::add_scene, DEFVAL(Variant()), DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("add_spawn", "scene", "count", "parent", "setup", "name"), &LoadRequest::add_spawn, DEFVAL(Callable()), DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("add_custom", "name", "total"), &LoadRequest::add_custom, DEFVAL(1));
 	ClassDB::bind_method(D_METHOD("add_request", "request", "name"), &LoadRequest::add_request, DEFVAL(StringName()));
 
@@ -1287,6 +1571,7 @@ void LoadRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_status_text"), &LoadRequest::get_current_status_text);
 	ClassDB::bind_method(D_METHOD("get_resource", "path"), &LoadRequest::get_resource);
 	ClassDB::bind_method(D_METHOD("get_resources"), &LoadRequest::get_resources);
+	ClassDB::bind_method(D_METHOD("get_node"), &LoadRequest::get_node);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "status_text"), "set_status_text", "get_status_text");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "indeterminate"), "set_indeterminate", "is_indeterminate");
@@ -1306,6 +1591,8 @@ void LoadRequest::_bind_methods() {
 	BIND_ENUM_CONSTANT(KIND_MANIFEST);
 	BIND_ENUM_CONSTANT(KIND_PRELOADS);
 	BIND_ENUM_CONSTANT(KIND_CUSTOM);
+	BIND_ENUM_CONSTANT(KIND_SCENE);
+	BIND_ENUM_CONSTANT(KIND_SPAWN);
 	BIND_ENUM_CONSTANT(KIND_MAX);
 
 	BIND_ENUM_CONSTANT(STATE_IDLE);

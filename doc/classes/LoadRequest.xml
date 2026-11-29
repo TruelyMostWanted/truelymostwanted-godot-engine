@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="LoadRequest" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		One request for everything that loads: resources, the files of a [FilesManifest], [Preloads] and custom steps, with progress events.
+		One request for everything that loads: resources, the files of a [FilesManifest], [Preloads], scenes and spawned nodes built in slices, and custom steps, with progress events.
 	</brief_description>
 	<description>
-		A [LoadRequest] starts loads and reports their progress with signals instead of polling. A request made with [code]LoadRequest.new()[/code] is a group: [method add_resource], [method add_manifest], [method add_preloads], [method add_custom] and [method add_request] add steps to it, and every step is again a [LoadRequest]. [method start] starts all steps; steps added to a running request start at once.
+		A [LoadRequest] starts loads and reports their progress with signals instead of polling. A request made with [code]LoadRequest.new()[/code] is a group: [method add_resource], [method add_manifest], [method add_preloads], [method add_scene], [method add_spawn], [method add_custom] and [method add_request] add steps to it, and every step is again a [LoadRequest]. [method start] starts all steps; steps added to a running request start at once.
 		The progress is event-driven: [signal changed] is emitted only after a file finished, a loader finished a load step inside a file (a sub-resource of a text or binary resource), a custom unit completed ([method complete_unit]), or a value such as [member status_text] was set. Workers never emit: the events are collected and applied on the main thread, so each request emits [signal changed] at most once per message queue flush, even when a thousand files finish in one frame. Steps are updated before their group, so a group always sees the final state of its steps.
-		[b]Units and weights:[/b] [method get_completed_count] and [method get_total_count] count files and custom units, for example "12 / 40 files". [method get_ratio] also includes the load steps inside a file that is still loading. How the steps of a group share its bar is chosen with [member weight_mode]: [constant WEIGHT_MODE_COUNT] (the real units of all steps together), [constant WEIGHT_MODE_PROFILE] (the measured durations of the last run, see [member timing_profile]) or [constant WEIGHT_MODE_CUSTOM] (the [member weight] of each step). [member weigh_files_by_size] lets large files take a larger part of their step.
+		[b]Units and weights:[/b] [method get_completed_count] and [method get_total_count] count files, built nodes, spawned instances and custom units, for example "12 / 40 files". [method get_ratio] also includes the load steps inside a file that is still loading. How the steps of a group share its bar is chosen with [member weight_mode]: [constant WEIGHT_MODE_COUNT] (the real units of all steps together), [constant WEIGHT_MODE_PROFILE] (the measured durations of the last run, see [member timing_profile]) or [constant WEIGHT_MODE_CUSTOM] (the [member weight] of each step). [member weigh_files_by_size] lets large files take a larger part of their step.
 		[b]Dependencies:[/b] a resource step lists the external resources of the file (recursively, from the file headers) when it starts and counts each one that is not cached yet as one more file. They load with the main file as their own load tasks and carry progress only: whether a broken dependency fails the main file is decided by the main load, the same on every platform. The files are collected on a worker task (with threads) or in the first frame slice of the step (without threads), never blocking [method start].
+		[b]Scenes and spawns:[/b] [method add_scene] loads a scene file and builds its nodes over several frames; [method add_spawn] adds many instances of a scene over several frames. Both build on the main thread: each frame builds nodes until [member ProjectSettings.application/run/load_request_frame_budget_msec] is used up, then yields to the next frame, so a loading bar keeps moving while thousands of nodes are created. This works the same on every platform, the Web included.
 		[codeblocks]
 		[gdscript]
 		var request := LoadRequest.new()
@@ -82,10 +83,76 @@
 				Adds a step that loads the resource at [param path] with its dependencies and returns it ([constant KIND_RESOURCE]). The file and each dependency that is not cached yet are one unit each; the load steps inside a file move [method get_ratio] while it loads. Without [param name] the step is named after [param path]. Get the resource with [method get_resource].
 			</description>
 		</method>
+		<method name="add_scene">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="parent" type="Node" default="null" />
+			<param index="2" name="name" type="StringName" default="&amp;&quot;&quot;" />
+			<description>
+				Adds a step that loads the scene at [param path] like [method add_resource] (with its dependencies), then builds its nodes in slices on the main thread, and returns it ([constant KIND_SCENE]). Each frame builds as many nodes as fit into [member ProjectSettings.application/run/load_request_frame_budget_msec]; an instanced sub-scene, and in an inherited scene the whole base scene, is built in one go as one node. Signal connections, groups and node path properties are set up after the last node, exactly as [method PackedScene.instantiate] does. If [param parent] is given, the root is added to it with one [method Node.add_child] when it is built, so [method Node._enter_tree] and [method Node._ready] of all its nodes run in that frame: this last step gets a frame of its own and takes about as long as building the nodes did. For a large scene, split it into smaller scenes or add its many repeated nodes with [method add_spawn], which adds them to the tree spread over several frames. Without a parent the root stays outside the tree: get it with [method get_node] and add or free it yourself, as with a node from [method PackedScene.instantiate].
+				[method get_completed_count] counts the files loaded and the nodes built; the node count is known once the file is loaded. In [method get_ratio] building is one more unit after the files, filled by the nodes.
+				[codeblocks]
+				[gdscript]
+				var request := LoadRequest.new()
+				var arena := request.add_scene("res://battle/arena.tscn", $World, &amp;"arena")
+				arena.status_text = "Building the arena"
+				request.start()
+				await request.finished
+				var root: Node = arena.get_node()
+				[/gdscript]
+				[csharp]
+				var request = new LoadRequest();
+				LoadRequest arena = request.AddScene("res://battle/arena.tscn", GetNode("World"), "arena");
+				arena.StatusText = "Building the arena";
+				request.Finished += () =&gt; GD.Print("Built: ", arena.GetNode().Name);
+				request.Start();
+				[/csharp]
+				[/codeblocks]
+				Fails with [constant ERR_INVALID_DATA] if the file is not a [PackedScene], with [constant ERR_CANT_CREATE] if the scene cannot be built, and with [constant ERR_DOES_NOT_EXIST] if [param parent] was freed before the root was added (the built nodes are freed then). [method cancel] while the nodes are built frees them at once. When the game quits while nodes are built, they are freed with the [SceneTree].
+			</description>
+		</method>
+		<method name="add_spawn">
+			<return type="LoadRequest" />
+			<param index="0" name="scene" type="PackedScene" />
+			<param index="1" name="count" type="int" />
+			<param index="2" name="parent" type="Node" />
+			<param index="3" name="setup" type="Callable" default="Callable()" />
+			<param index="4" name="name" type="StringName" default="&amp;&quot;&quot;" />
+			<description>
+				Adds a step that instantiates [param scene] [param count] times in slices on the main thread and adds each instance to [param parent], and returns it ([constant KIND_SPAWN]). Each instance is one unit. [param setup] is called as [code]setup(node, index)[/code] before the instance is added, so it can be placed before its [method Node._ready] runs; a [param setup] that cannot be called with these two arguments prints one error and fails the step with [constant ERR_INVALID_PARAMETER]. Use it for many nodes at once, for example units, props or bullets of a pool: unlike [method add_scene], the nodes enter the tree spread over several frames.
+				[codeblocks]
+				[gdscript]
+				func _place(node: Node3D, index: int) -&gt; void:
+					node.position = Vector3(index % 100, 0.0, floorf(index / 100.0))
+
+				func _deploy() -&gt; void:
+					var request := LoadRequest.new()
+					request.add_spawn(preload("res://units/soldier.tscn"), 5000, $World/Units, _place).status_text = "Deploying units"
+					request.start()
+					await request.finished
+				[/gdscript]
+				[csharp]
+				private void Place(Node3D node, int index)
+				{
+					node.Position = new Vector3(index % 100, 0, index / 100);
+				}
+
+				private void Deploy()
+				{
+					var request = new LoadRequest();
+					var soldier = GD.Load&lt;PackedScene&gt;("res://units/soldier.tscn");
+					request.AddSpawn(soldier, 5000, GetNode("World/Units"), Callable.From&lt;Node3D, int&gt;(Place)).StatusText = "Deploying units";
+					request.Start();
+				}
+				[/csharp]
+				[/codeblocks]
+				Fails with [constant ERR_CANT_CREATE] if an instance cannot be created and with [constant ERR_DOES_NOT_EXIST] if [param parent] was freed meanwhile. [method cancel] stops the spawning; the instances added so far stay.
+			</description>
+		</method>
 		<method name="cancel">
 			<return type="void" />
 			<description>
-				Cancels this request and all its steps: [method get_state] becomes [constant STATE_CANCELED] and neither [signal finished] nor [signal failed] follows. Files that already load finish in the background and are released then.
+				Cancels this request and all its steps: [method get_state] becomes [constant STATE_CANCELED] and neither [signal finished] nor [signal failed] follows. Files that already load finish in the background and are released then. A scene that is being built is freed; spawned instances stay.
 			</description>
 		</method>
 		<method name="complete_unit">
@@ -98,7 +165,7 @@
 		<method name="get_completed_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the completed units: the files loaded (and failed) of a resource, manifest or preloads step, the completed units of a custom step, the sum over the steps of a group (steps that left the group with [member keep_finished_steps] off included).
+				Returns the completed units: the files loaded (and failed) of a resource, manifest or preloads step, the files loaded plus the nodes built of a scene step, the instances added by a spawn step, the completed units of a custom step, the sum over the steps of a group (steps that left the group with [member keep_finished_steps] off included).
 			</description>
 		</method>
 		<method name="get_current_status_text" qualifiers="const">
@@ -129,6 +196,12 @@
 			<return type="StringName" />
 			<description>
 				Returns the name of this step inside its group. Names are unique within a group; [method get_step] finds a step by its name, and [member timing_profile] stores the durations under it.
+			</description>
+		</method>
+		<method name="get_node" qualifiers="const">
+			<return type="Node" />
+			<description>
+				Returns the root of the scene built by a scene step (see [method add_scene]) once the step finished, or [code]null[/code] before, after a failure, for other steps, or when the root was freed.
 			</description>
 		</method>
 		<method name="get_ratio" qualifiers="const">
@@ -172,7 +245,7 @@
 		<method name="get_total_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the total units: the files of a resource (with its dependencies), manifest or preloads step once its files are collected, the units of a custom step, the sum over the steps of a group (steps that left the group included). The files of a step are collected after [method start], off the main thread where threads exist, so the total of a file step is [code]0[/code] until the next flush.
+				Returns the total units: the files of a resource (with its dependencies), manifest or preloads step once its files are collected, the files plus the nodes of a scene step (the nodes once the file is loaded), the [code]count[/code] of a spawn step, the units of a custom step, the sum over the steps of a group (steps that left the group included). The files of a step are collected after [method start], off the main thread where threads exist, so the total of a file step is [code]0[/code] until the next flush.
 			</description>
 		</method>
 		<method name="is_finished" qualifiers="const">
@@ -240,7 +313,7 @@
 		<signal name="failed">
 			<param index="0" name="error" type="int" enum="Error" />
 			<description>
-				Emitted once on the main thread when a file of this request or one of its steps failed, with the first error. The other steps keep loading.
+				Emitted once on the main thread when a file of this request or one of its steps failed, or a scene or spawn could not be built, with the first error. The other steps keep loading.
 			</description>
 		</signal>
 		<signal name="finished">
@@ -270,7 +343,13 @@
 		<constant name="KIND_CUSTOM" value="4" enum="Kind">
 			Units of game code, see [method add_custom].
 		</constant>
-		<constant name="KIND_MAX" value="5" enum="Kind">
+		<constant name="KIND_SCENE" value="5" enum="Kind">
+			A scene loaded and built in slices, see [method add_scene].
+		</constant>
+		<constant name="KIND_SPAWN" value="6" enum="Kind">
+			Instances of a scene added in slices, see [method add_spawn].
+		</constant>
+		<constant name="KIND_MAX" value="7" enum="Kind">
 			Represents the size of the [enum Kind] enum.
 		</constant>
 		<constant name="STATE_IDLE" value="0" enum="State">
@@ -283,7 +362,7 @@
 			Every unit and every step is done.
 		</constant>
 		<constant name="STATE_FAILED" value="3" enum="State">
-			A file of this request or one of its steps failed, see [method get_error].
+			A file of this request or one of its steps failed, or a scene or spawn could not be built, see [method get_error].
 		</constant>
 		<constant name="STATE_CANCELED" value="4" enum="State">
 			Canceled with [method cancel].
