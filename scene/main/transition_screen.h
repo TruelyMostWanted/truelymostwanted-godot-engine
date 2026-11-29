@@ -30,12 +30,12 @@
 
 #pragma once
 
+#include "core/io/preloads.h"
 #include "core/variant/binder_common.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/load_request.h"
 #include "scene/resources/packed_scene.h"
 
-class Preloads;
 class SceneTree;
 
 // Scene transitions (#399). A transition screen is the root of a scene that covers the screen while the next
@@ -95,7 +95,9 @@ private:
 	void _animation_finished(const StringName &p_animation);
 	double _get_phase_ratio(double p_duration) const;
 	void _request_loading();
+	void _load_request_changed();
 	void _check_loading();
+	void _free_unused_scene();
 	void _fail_loading(Error p_error);
 	void _change_scene();
 

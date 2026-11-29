@@ -62,10 +62,7 @@ void TransitionScreen::_notification(int p_what) {
 			if (load_request->get_state() != LoadRequest::STATE_IDLE) {
 				load_request->cancel(); // Files that already load finish in the background.
 			}
-			Node *unused_scene = scene_step.is_valid() ? scene_step->get_node() : nullptr;
-			if (unused_scene && !unused_scene->get_parent()) {
-				memdelete(unused_scene); // Built, but the scene never changed to it.
-			}
+			_free_unused_scene();
 			if (running_screen == get_instance_id()) {
 				running_screen = ObjectID();
 			}
@@ -164,6 +161,7 @@ void TransitionScreen::_process_transition(double p_delta) {
 		if (request_pending) {
 			return; // This fully visible frame is drawn before loading starts.
 		}
+		_check_loading(); // Loading may have ended during the fade-in; later changes arrive with `changed`.
 	}
 
 	if (state == STATE_LOADING || state == STATE_LOADED) {
@@ -172,8 +170,8 @@ void TransitionScreen::_process_transition(double p_delta) {
 			if (request_pending) {
 				request_pending = false;
 				_request_loading();
+				_check_loading();
 			}
-			_check_loading();
 		}
 		if (state == STATE_LOADING) {
 			return;
@@ -272,40 +270,59 @@ void TransitionScreen::_request_loading() {
 	if (preload_assets.is_valid()) {
 		load_request->add_preloads(preload_assets, SNAME("assets"));
 	}
-	if (!load_request->get_steps().is_empty()) {
-		load_request->start(); // Also starts the custom steps a script added.
+	if (load_request->get_state() == LoadRequest::STATE_IDLE && !load_request->get_steps().is_empty()) {
+		load_request->start(); // Also starts the custom steps a script added; a request a script canceled stays canceled.
 	}
 }
 
-// Only the scene decides whether the transition fails. A failed file of the assets or a failed custom step is
-// reported by its own step; the scene changes when every step is done.
-void TransitionScreen::_check_loading() {
-	if (scene_step.is_valid() && (scene_step->get_state() == LoadRequest::STATE_FAILED || scene_step->get_state() == LoadRequest::STATE_CANCELED)) {
-		_fail_loading(scene_step->get_error() != OK ? scene_step->get_error() : ERR_SKIP);
-		return;
+void TransitionScreen::_load_request_changed() {
+	if (state == STATE_LOADING && !request_pending) {
+		_check_loading();
 	}
+}
+
+// Runs when the request changes (and once when the screen becomes fully visible), not every frame. Only the scene
+// decides whether the transition fails. A failed file of the assets or a failed custom step is reported by its own
+// step; the scene changes when no step runs any more.
+void TransitionScreen::_check_loading() {
 	const LoadRequest::State request_state = load_request->get_state();
+	if (scene_step.is_valid()) {
+		const LoadRequest::State scene_state = scene_step->get_state();
+		if (scene_state == LoadRequest::STATE_FAILED || scene_state == LoadRequest::STATE_CANCELED || (scene_state == LoadRequest::STATE_IDLE && request_state != LoadRequest::STATE_RUNNING)) {
+			_fail_loading(scene_step->get_error() != OK ? scene_step->get_error() : ERR_SKIP);
+			return;
+		}
+	}
 	if (request_state == LoadRequest::STATE_RUNNING) {
 		return;
 	}
-	if (request_state == LoadRequest::STATE_FAILED) {
-		const TypedArray<LoadRequest> steps = load_request->get_steps();
-		for (const Variant &step : steps) {
-			if (!Ref<LoadRequest>(step)->is_finished()) {
-				return;
-			}
+	// A failed group reports its first error at once; the other steps may still run.
+	const TypedArray<LoadRequest> steps = load_request->get_steps();
+	for (const Variant &step : steps) {
+		if (Ref<LoadRequest>(step)->is_running()) {
+			return;
 		}
 	}
 	state = STATE_LOADED;
 	emit_signal(SNAME("loaded"));
 }
 
+// Frees a built scene that never became the current scene (no parent), then drops the step.
+void TransitionScreen::_free_unused_scene() {
+	Node *unused_scene = scene_step.is_valid() ? scene_step->get_node() : nullptr;
+	if (unused_scene && !unused_scene->get_parent()) {
+		memdelete(unused_scene);
+	}
+	scene_step.unref();
+}
+
 void TransitionScreen::_fail_loading(Error p_error) {
 	ERR_PRINT(vformat("TransitionScreen: Can't load the next scene '%s' (error %d). The scene does not change.", loading_path, int(p_error)));
 	load_error = p_error;
 	loading_path = String();
-	scene_step.unref();
+	_free_unused_scene(); // The step may have been canceled after it built the scene.
 	state = STATE_FADING_OUT;
+	phase_time = 0.0; // Also when the request reports the failure between two frames.
 	emit_signal(SNAME("load_failed"), int(p_error));
 }
 
@@ -320,9 +337,10 @@ void TransitionScreen::_change_scene() {
 		tree->set_current_scene(nullptr);
 	}
 	const Error err = tree->change_scene_to_node(scene);
-	scene_step.unref(); // The tree owns the scene now.
-	if (err != OK) {
-		memdelete(scene);
+	if (err == OK) {
+		scene_step.unref(); // The tree owns the scene now.
+	} else {
+		_free_unused_scene(); // Only a scene without a parent is still ours.
 		load_error = err;
 		emit_signal(SNAME("load_failed"), int(err));
 	}
@@ -554,6 +572,8 @@ void TransitionScreen::_bind_methods() {
 
 TransitionScreen::TransitionScreen() {
 	load_request.instantiate();
+	// Event-driven: the screen checks its request when it changes, not every frame.
+	load_request->connect(SNAME("changed"), callable_mp(this, &TransitionScreen::_load_request_changed));
 	set_layer(100); // Above the HUD layers of the scenes it covers.
 	set_process_mode(PROCESS_MODE_ALWAYS); // Also while the tree is paused.
 }

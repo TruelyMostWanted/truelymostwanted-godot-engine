@@ -100,7 +100,7 @@
 				}
 				[/csharp]
 				[/codeblocks]
-				Only the [code]scene[/code] step decides whether the transition fails ([signal load_failed]). A failed file of the assets or a failed custom step is reported by its own step; the scene still changes when every step is done. The request is canceled when the screen is freed before it finished.
+				Only the [code]scene[/code] step decides whether the transition fails ([signal load_failed]). A failed file of the assets or a failed custom step is reported by its own step; the scene still changes when no step runs any more (each one finished or failed). The screen reacts to [signal LoadRequest.changed] of the request, so it does not poll it. A request that a script canceled is not started again; without a built scene the transition then fails. The request is canceled when the screen is freed before it finished.
 			</description>
 		</method>
 		<method name="get_state" qualifiers="const">
