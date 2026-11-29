@@ -25,22 +25,6 @@ So about 3½ years later, in the middle of the AI era, I decided to take it one 
 
 I'm still a big fan of Godot, so I didn't want to rename it. The prefix **Truely** just tells you that it's my version.
 
-My version also has its own version number, next to Godot's. Take a release name like this one:
-
-```text
-Truely-v0.2.2_Godot4.8-rc1_d083ce9_windows-x86_64.zip
-│        │          │    │       └─ platform
-│        │          │    └───────── commit
-│        │          └────────────── status of the Godot base (beta, rc, stable)
-│        └───────────────────────── Godot version it's based on
-└────────────────────────────────── Truely version
-```
-
-- **Truely version** (`v0.2.2`): counts *my* changes. New features raise the middle number, bug fixes the last one. Everything below `1.0.0` is experimental.
-- **Godot version** (`4.8-rc1`): the official Godot it's built on. When Godot moves on, I pull the update in.
-
-In the editor you see both: in the About dialog, the window title and the project manager.
-
 ## What you'll find here
 
 - **The engine:** Godot 4.8 with everything Godot has, plus my features on top. Godot's own API stays as it is, so your projects keep working.
@@ -48,6 +32,20 @@ In the editor you see both: in the About dialog, the window title and the projec
 - **[Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki):** a guide for every feature, a class reference for the new APIs (like the Godot docs), and how-tos if you want to build or change the engine yourself.
 
 You're invited to look around, try it out and playtest how far this can be pushed. 🚀
+
+## How to read the version
+
+Every release has a name like this:
+
+`Truely-v0.2.2_Godot4.8-rc1_d083ce9_windows-x86_64.zip`
+
+- **`Truely-v0.2.2`**: the version of *my* changes. New features raise the middle number, bug fixes the last one. Everything below `1.0.0` is experimental.
+- **`Godot4.8`**: the official Godot version it's built on.
+- **`rc1`**: the status of that Godot version (`beta`, `rc` or `stable`). When Godot moves on, I pull the update in.
+- **`d083ce9`**: the commit the build comes from.
+- **`windows-x86_64`**: the platform (`linux-…`, `macos-universal`, `export-templates`, …). A `_dotnet` at the end means the version with C#.
+
+In the editor you see both versions: in the About dialog, the window title and the project manager.
 
 ## Why I don't accept pull requests
 
