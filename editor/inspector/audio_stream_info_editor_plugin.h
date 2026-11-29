@@ -44,9 +44,12 @@ public:
 	Dictionary saved; // Field -> override in the `.import` file.
 	Dictionary pending; // Field -> override written on Save ("" or 0 removes it).
 	Ref<AudioStream> file_info; // The fields read from the tags of the source file.
-	LocalVector<ObjectID> editors;
+	uint64_t file_info_time = 0; // Modified time of the source file when `file_info` was read.
+	LocalVector<ObjectID> editors; // Of every Inspector that shows this file.
 
 	Variant get_override(const StringName &p_field) const;
+	// The value an undo restores: the pending, else the saved override, else "no override".
+	Variant get_current(const StringName &p_field) const;
 
 protected:
 	bool _get(const StringName &p_name, Variant &r_ret) const;
@@ -70,6 +73,7 @@ class EditorInspectorPluginAudioStreamInfo : public EditorInspectorPlugin {
 	void _property_changed(const String &p_property, const Variant &p_value, const String &p_field, bool p_changing, const String &p_path);
 	void _set_pending(const String &p_path, const String &p_field, const Variant &p_value);
 	void _reimport();
+	void _update_label(EditorProperty *p_editor, const AudioStreamInfoOverrides *p_view) const;
 
 protected:
 	static void _bind_methods();
@@ -80,7 +84,7 @@ public:
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 	virtual void parse_end(Object *p_object) override;
 
-	PackedStringArray get_unsaved_paths() const;
+	PackedStringArray get_unsaved_paths() const; // Files whose `.import` file is gone are left out.
 	void save_pending();
 
 	EditorInspectorPluginAudioStreamInfo();

@@ -33,6 +33,7 @@
 #include "core/io/config_file.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
@@ -46,12 +47,28 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 
+// The importers whose options include the track information (`AudioStreamTags::get_import_options`).
+static bool _is_audio_importer(const String &p_importer) {
+	return p_importer == "mp3" || p_importer == "wav" || p_importer == "oggvorbisstr" || p_importer == "oggopusstr";
+}
+
 Variant AudioStreamInfoOverrides::get_override(const StringName &p_field) const {
 	const Variant *value = pending.getptr(p_field);
 	if (!value) {
 		value = saved.getptr(p_field);
 	}
 	return value && value->booleanize() ? *value : Variant();
+}
+
+Variant AudioStreamInfoOverrides::get_current(const StringName &p_field) const {
+	const Variant *value = pending.getptr(p_field);
+	if (!value) {
+		value = saved.getptr(p_field);
+	}
+	if (!value && defaults) {
+		value = defaults->getptr(p_field);
+	}
+	return value ? *value : Variant();
 }
 
 bool AudioStreamInfoOverrides::_get(const StringName &p_name, Variant &r_ret) const {
@@ -92,12 +109,13 @@ void EditorInspectorPluginAudioStreamInfo::_property_changed(const String &p_pro
 			_set_pending(p_path, p_property, (*view)->pending.get(p_property, Variant())); // Shows the previous cover again.
 			return;
 		}
-		value = cover.is_valid() ? cover->get_path() : String();
+		value = cover.is_valid() ? ResourceUID::path_to_uid(cover->get_path()) : String(); // A UID survives moving the cover.
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action(vformat(TTR("Set %s of %s"), p_property, p_path.get_file()), UndoRedo::MERGE_ENDS);
 	undo_redo->add_do_method(this, "_set_pending", p_path, p_property, value);
-	undo_redo->add_undo_method(this, "_set_pending", p_path, p_property, (*view)->pending.get(p_property, Variant()));
+	// The value before the change, also after a Save (then the undo is a pending change again).
+	undo_redo->add_undo_method(this, "_set_pending", p_path, p_property, (*view)->get_current(p_property));
 	committing = true; // The editor that sent the change already shows it.
 	undo_redo->commit_action();
 	committing = false;
@@ -105,8 +123,13 @@ void EditorInspectorPluginAudioStreamInfo::_property_changed(const String &p_pro
 
 void EditorInspectorPluginAudioStreamInfo::_set_pending(const String &p_path, const String &p_field, const Variant &p_value) {
 	AudioStreamInfoOverrides **view = views.getptr(p_path);
-	ERR_FAIL_NULL(view);
-	if (p_value.get_type() == Variant::NIL) {
+	if (!view) {
+		return; // Undo of a file that was moved or deleted.
+	}
+	const Variant *saved_value = (*view)->saved.getptr(p_field);
+	const Variant *default_value = defaults.getptr(p_field);
+	const Variant unchanged = saved_value ? *saved_value : (default_value ? *default_value : Variant());
+	if (p_value.get_type() == Variant::NIL || p_value == unchanged) {
 		(*view)->pending.erase(p_field); // No pending change.
 	} else {
 		(*view)->pending[p_field] = p_value;
@@ -118,8 +141,15 @@ void EditorInspectorPluginAudioStreamInfo::_set_pending(const String &p_path, co
 				editor->update_property();
 			}
 			editor->update_editor_property_status();
+			_update_label(editor, *view);
 		}
 	}
+}
+
+void EditorInspectorPluginAudioStreamInfo::_update_label(EditorProperty *p_editor, const AudioStreamInfoOverrides *p_view) const {
+	const StringName field = p_editor->get_edited_property();
+	const String label = EditorPropertyNameProcessor::get_singleton()->process_name(field, EditorPropertyNameProcessor::get_default_inspector_style(), field, "AudioStream");
+	p_editor->set_label(p_view->pending.has(field) ? label + " (*)" : label); // "(*)": changed, not saved yet.
 }
 
 void EditorInspectorPluginAudioStreamInfo::_bind_methods() {
@@ -138,9 +168,10 @@ void EditorInspectorPluginAudioStreamInfo::parse_begin(Object *p_object) {
 	}
 	Ref<ConfigFile> config;
 	config.instantiate();
-	if (config->load(path + ".import") != OK || !config->has_section_key("params", "info/title")) {
+	if (config->load(path + ".import") != OK || !_is_audio_importer(config->get_value("remap", "importer", String()))) {
 		return; // An importer without the track information options.
 	}
+	// A file imported before the track information options existed has no `info/` keys yet: the defaults apply.
 	AudioStreamInfoOverrides **found = views.getptr(path);
 	AudioStreamInfoOverrides *view = found ? *found : memnew(AudioStreamInfoOverrides);
 	if (!found) {
@@ -154,8 +185,19 @@ void EditorInspectorPluginAudioStreamInfo::parse_begin(Object *p_object) {
 			view->saved[E.key] = value;
 		}
 	}
-	view->file_info = bool(config->get_value("params", "info/read_file_tags", true)) ? AudioStreamTags::load_info(path) : Ref<AudioStream>();
-	view->editors.clear();
+	// Reading the tags can take a while (embedded covers), so only when the source file changed.
+	if (!bool(config->get_value("params", "info/read_file_tags", true))) {
+		view->file_info.unref();
+	} else if (view->file_info.is_null() || view->file_info_time != FileAccess::get_modified_time(path)) {
+		view->file_info_time = FileAccess::get_modified_time(path);
+		view->file_info = AudioStreamTags::load_info(path);
+	}
+	// Keep the editors of other Inspectors that show the same file; drop the freed ones.
+	for (uint32_t idx = view->editors.size(); idx > 0; idx--) {
+		if (!ObjectDB::get_instance(view->editors[idx - 1])) {
+			view->editors.remove_at(idx - 1);
+		}
+	}
 	current = view;
 	current_path = path;
 	// The Inspector marks imported resources as read-only; say which fields are still editable.
@@ -174,7 +216,7 @@ bool EditorInspectorPluginAudioStreamInfo::parse_property(Object *p_object, cons
 		return false;
 	}
 	editor->set_object_and_property(current, p_path);
-	editor->set_label(EditorPropertyNameProcessor::get_singleton()->process_name(p_path, EditorPropertyNameProcessor::get_default_inspector_style(), p_path, "AudioStream"));
+	_update_label(editor, current);
 	editor->set_tooltip_text(vformat(TTR("Saved as the import option \"info/%s\" of this file on Save and kept on reimport. Clear it to use the tag of the file again."), p_path));
 	editor->connect("property_changed", callable_mp(this, &EditorInspectorPluginAudioStreamInfo::_property_changed).bind(current_path));
 	// In a container, so the Inspector does not bind the editor to the imported stream.
@@ -189,12 +231,13 @@ bool EditorInspectorPluginAudioStreamInfo::parse_property(Object *p_object, cons
 
 void EditorInspectorPluginAudioStreamInfo::parse_end(Object *p_object) {
 	current = nullptr;
+	current_path = String();
 }
 
 PackedStringArray EditorInspectorPluginAudioStreamInfo::get_unsaved_paths() const {
 	PackedStringArray paths;
 	for (const KeyValue<String, AudioStreamInfoOverrides *> &E : views) {
-		if (!E.value->pending.is_empty()) {
+		if (!E.value->pending.is_empty() && FileAccess::exists(E.key + ".import")) {
 			paths.push_back(E.key);
 		}
 	}
@@ -208,24 +251,56 @@ void EditorInspectorPluginAudioStreamInfo::_reimport() {
 }
 
 void EditorInspectorPluginAudioStreamInfo::save_pending() {
+	Vector<String> gone;
+	Vector<String> failed;
 	for (KeyValue<String, AudioStreamInfoOverrides *> &E : views) {
 		AudioStreamInfoOverrides *view = E.value;
+		const String import_path = E.key + ".import";
+		if (!FileAccess::exists(import_path)) {
+			if (!view->pending.is_empty()) {
+				WARN_PRINT(vformat("The unsaved track information of \"%s\" is dropped: the file was moved or deleted.", E.key));
+			}
+			gone.push_back(E.key);
+			continue;
+		}
 		if (view->pending.is_empty()) {
 			continue;
 		}
-		const String import_path = E.key + ".import";
 		Ref<ConfigFile> config;
 		config.instantiate();
-		if (config->load(import_path) == OK) {
+		Error err = config->load(import_path);
+		if (err == OK) {
 			for (const KeyValue<Variant, Variant> &F : view->pending) {
 				config->set_value("params", "info/" + String(F.key), F.value); // "" or 0 removes the override.
-				view->saved[F.key] = F.value;
 			}
-			if (config->save(import_path) == OK && !reimport_paths.has(E.key)) {
-				reimport_paths.push_back(E.key);
-			}
+			err = config->save(import_path);
+		}
+		if (err != OK) {
+			failed.push_back(E.key); // The changes stay pending.
+			continue;
+		}
+		for (const KeyValue<Variant, Variant> &F : view->pending) {
+			view->saved[F.key] = F.value;
 		}
 		view->pending.clear();
+		for (const ObjectID &id : view->editors) {
+			EditorProperty *editor = ObjectDB::get_instance<EditorProperty>(id);
+			if (editor) {
+				_update_label(editor, view);
+			}
+		}
+		if (!reimport_paths.has(E.key)) {
+			reimport_paths.push_back(E.key);
+		}
+	}
+	for (const String &path : gone) {
+		memdelete(views[path]);
+		views.erase(path);
+	}
+	if (!failed.is_empty()) {
+		const String files = String("\n").join(failed);
+		ERR_PRINT(vformat("Cannot write the track information to the .import file of:\n%s", files));
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Cannot save the track information of:\n%s\nThe changes stay unsaved."), files), EditorToaster::SEVERITY_ERROR);
 	}
 	// One reimport of all changed files on the next frame: the save may run from a deferred call, where the progress
 	// dialog of the reimport can't be used.
