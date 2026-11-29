@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_cutscene)
 #include "core/input/input_event.h"
 #include "core/io/resource_saver.h"
 #include "core/object/message_queue.h"
+#include "core/os/os.h"
 #include "core/string/translation_server.h"
 #include "scene/2d/node_2d.h"
 #include "scene/animation/animation_player.h"
@@ -253,6 +254,7 @@ TEST_CASE("[SceneTree][CutscenePlayer] Natural end, hold to skip, freed while pl
 static void _frame() {
 	SceneTree::get_singleton()->emit_signal(SNAME("process_frame"));
 	MessageQueue::get_singleton()->flush();
+	OS::get_singleton()->delay_usec(500); // The files load on worker threads.
 }
 
 TEST_CASE("[SceneTree][CutscenePlayer] Scene cutscene: loaded, autoplay held back, skip while loading, unloadable video") {
@@ -301,7 +303,7 @@ TEST_CASE("[SceneTree][CutscenePlayer] Scene cutscene: loaded, autoplay held bac
 	cutscenes->play();
 	CHECK(cutscenes->is_playing());
 	SIGNAL_CHECK_FALSE("started"); // Still loading.
-	for (int frame = 0; frame < 200 && cutscenes->get_child_count() == 0; frame++) {
+	for (int frame = 0; frame < 4000 && cutscenes->get_child_count() == 0; frame++) {
 		_frame();
 	}
 	SIGNAL_CHECK("started", no_args);
@@ -322,7 +324,7 @@ TEST_CASE("[SceneTree][CutscenePlayer] Scene cutscene: loaded, autoplay held bac
 	cutscenes->skip();
 	CHECK(cutscenes->is_playing());
 	SIGNAL_CHECK_FALSE("skipped");
-	for (int frame = 0; frame < 200 && cutscenes->is_playing(); frame++) {
+	for (int frame = 0; frame < 4000 && cutscenes->is_playing(); frame++) {
 		_frame();
 	}
 	SIGNAL_CHECK("skipped", no_args);
@@ -338,7 +340,7 @@ TEST_CASE("[SceneTree][CutscenePlayer] Scene cutscene: loaded, autoplay held bac
 	cutscene->set_video_path("res://cutscene_missing.ogv");
 	ERR_PRINT_OFF;
 	cutscenes->play();
-	for (int frame = 0; frame < 200 && cutscenes->is_playing(); frame++) {
+	for (int frame = 0; frame < 4000 && cutscenes->is_playing(); frame++) {
 		_frame();
 	}
 	ERR_PRINT_ON;

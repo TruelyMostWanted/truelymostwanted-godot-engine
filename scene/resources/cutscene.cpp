@@ -120,6 +120,8 @@ double Cutscene::get_length() const {
 			const StringName prop_name = state->get_node_property_name(node, prop);
 			if (prop_name == SNAME("libraries")) {
 				libraries = Dictionary(state->get_node_property_value(node, prop));
+			} else if (String(prop_name).begins_with("libraries/")) {
+				libraries[StringName(String(prop_name).substr(10))] = state->get_node_property_value(node, prop); // One property per library.
 			} else if (prop_name == SNAME("autoplay") && played == StringName()) {
 				played = StringName(state->get_node_property_value(node, prop));
 			}
