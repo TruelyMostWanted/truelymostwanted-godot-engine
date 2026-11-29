@@ -38,7 +38,7 @@
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "editor/data/csv_table_editor.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_table_sources.h"
 
 template <typename T>
@@ -116,6 +116,9 @@ Ref<EditorDataTable> EditorDataTable::create_for(const Ref<Resource> &p_resource
 
 bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	// Text formats only (called for every edited resource: no database is opened here).
+	if (Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
+		return true;
+	}
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;
 	}
@@ -123,8 +126,8 @@ bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	if (path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE) {
 		return false;
 	}
-	if (const CSV *data_csv = Object::cast_to<CSV>(p_resource.ptr())) {
-		return !CSVTableEditor::is_translation_csv(data_csv);
+	if (Object::cast_to<CSV>(p_resource.ptr())) {
+		return true; // Data and translation CSVs.
 	}
 	for (const Location &table : find_tables(p_resource)) {
 		if (table.kind == SNAME("elements") && table.row_count >= 2) {

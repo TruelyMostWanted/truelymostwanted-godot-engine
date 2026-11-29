@@ -304,7 +304,7 @@ bool RecordsDataTable::_is_records(const Variant &p_value) {
 }
 
 bool RecordsDataTable::has_shared_key(const Array &p_records) {
-	// A list of unrelated objects is no table to open on double-click ("Open in Dataset Dock" still opens it).
+	// A list of unrelated objects is no table to open on double-click ("Open in Data Tables Dock" still opens it).
 	if (p_records.size() < 2) {
 		return false;
 	}

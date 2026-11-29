@@ -402,7 +402,9 @@ void DatabaseEditor::_select_table(const String &p_database, const String &p_tab
 void DatabaseEditor::_cell_edited(int p_row, int p_column, const Variant &p_value) {
 	OpenDatabase *entry = _get_selected();
 	if (entry && shown.is_valid() && !shown->is_column_read_only(p_column)) {
-		DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value }, TTR("Edit Cell"));
+		if (!DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value }, TTR("Edit Cell"))) {
+			status_label->set_text(TTR("Nothing changed: the cell has this value already."));
+		}
 	}
 }
 
@@ -421,8 +423,8 @@ void DatabaseEditor::_cells_pasted(const PackedInt32Array &p_rows, const PackedI
 			values.push_back(p_values[i]);
 		}
 	}
-	if (!rows.is_empty()) {
-		DataTableActions::set_cells(entry->history_id, shown, rows, columns, values, TTR("Paste Cells"));
+	if (rows.is_empty() || !DataTableActions::set_cells(entry->history_id, shown, rows, columns, values, TTR("Paste Cells"))) {
+		status_label->set_text(TTR("Nothing changed: the cells have these values already, or are read-only."));
 	}
 }
 
@@ -459,7 +461,9 @@ void DatabaseEditor::_set_null() {
 	OpenDatabase *entry = _get_selected();
 	const Vector2i cell = grid->get_selected_cell();
 	if (entry && shown.is_valid() && cell.x >= 0 && cell.y >= 0 && cell.y < shown->get_row_count() && !shown->is_column_read_only(cell.x)) {
-		DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), Array{ Variant() }, TTR("Set NULL"));
+		if (!DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), Array{ Variant() }, TTR("Set NULL"))) {
+			status_label->set_text(TTR("Nothing changed: the cell is NULL already."));
+		}
 	}
 }
 

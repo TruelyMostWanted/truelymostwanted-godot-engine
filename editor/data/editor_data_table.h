@@ -121,8 +121,8 @@ public:
 	static Ref<EditorDataTable> create_for(const Ref<Resource> &p_resource, const Location &p_location);
 	// For modules (SQLite); the editor's sources are built in. `p_kind` must be a static string.
 	static void register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create);
-	// Opened with the file on double-click (#420): data CSVs (not translation CSVs), records with a shared key,
-	// at least two XML elements of one tag; not INI, catalogs or databases, not above AUTO_OPEN_SIZE.
+	// Opened with the file on double-click (#420): catalogs, CSVs, records with a shared key, at least two XML
+	// elements of one tag; not INI or databases, not above AUTO_OPEN_SIZE (catalogs at any size).
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
 
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);

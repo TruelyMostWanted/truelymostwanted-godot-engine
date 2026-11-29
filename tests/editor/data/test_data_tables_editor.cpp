@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_dataset_editor.cpp                                               */
+/*  test_data_tables_editor.cpp                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,7 +30,7 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_dataset_editor)
+TEST_FORCE_LINK(test_data_tables_editor)
 
 #ifdef TOOLS_ENABLED
 
@@ -42,15 +42,16 @@ TEST_FORCE_LINK(test_dataset_editor)
 #include "core/io/text_data_format.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
-#include "editor/data/csv_table_editor.h"
-#include "editor/data/dataset_editor.h"
+#include "core/string/localization_catalog.h"
+#include "editor/data/data_tables_editor.h"
 #include "editor/data/editor_data_table.h"
 #include "editor/import/resource_importer_csv_dataset.h"
+#include "scene/resources/text_file.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
 
-namespace TestDatasetEditor {
+namespace TestDataTablesEditor {
 
 static Ref<JSON> make_json(const String &p_text) {
 	Ref<JSON> json;
@@ -59,22 +60,22 @@ static Ref<JSON> make_json(const String &p_text) {
 	return json;
 }
 
-TEST_CASE("[DatasetEditor] Tables of JSON data") {
+TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 	Ref<JSON> json = make_json(R"([{"name": "knight", "hp": 100}, {"name": "archer"}])");
 	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("records"));
 	CHECK(tables[0].key.get_type() == Variant::NIL);
 	CHECK(tables[0].row_count == 2);
-	CHECK(DatasetEditor::can_edit(json.ptr()));
-	CHECK(DatasetEditor::can_open_automatically(json.ptr()));
+	CHECK(DataTablesEditor::can_edit(json.ptr()));
+	CHECK(DataTablesEditor::can_open_automatically(json.ptr()));
 
-	// Opened on double-click only when at least two records share a key; "Open in Dataset Dock" opens any table.
+	// Opened on double-click only when at least two records share a key; "Open in Data Tables Dock" opens any table.
 	json = make_json(R"([{"event": "start"}, {"action": "jump"}])");
-	CHECK(DatasetEditor::can_edit(json.ptr()));
-	CHECK_FALSE(DatasetEditor::can_open_automatically(json.ptr()));
+	CHECK(DataTablesEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTablesEditor::can_open_automatically(json.ptr()));
 	json = make_json(R"([{"id": 1}])");
-	CHECK_FALSE(DatasetEditor::can_open_automatically(json.ptr()));
+	CHECK_FALSE(DataTablesEditor::can_open_automatically(json.ptr()));
 
 	json = make_json(R"({"version": 2, "units": [{"id": 1}], "items": [{"id": 1}, {"id": 2}], "tags": ["a"]})");
 	tables = EditorDataTable::find_tables(json);
@@ -87,12 +88,12 @@ TEST_CASE("[DatasetEditor] Tables of JSON data") {
 	json = make_json(R"([{"id": 1}, 2])");
 	CHECK(EditorDataTable::find_tables(json).is_empty());
 	json = make_json(R"([{}, {}])");
-	CHECK_FALSE(DatasetEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTablesEditor::can_edit(json.ptr()));
 	json = make_json(R"({"name": "knight"})");
-	CHECK_FALSE(DatasetEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTablesEditor::can_edit(json.ptr()));
 }
 
-TEST_CASE("[DatasetEditor] Data CSVs and translation CSVs") {
+TEST_CASE("[DataTablesEditor] Data CSVs and translation CSVs") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	csv->parse("name,hp\nknight,100\narcher,80\n");
@@ -100,22 +101,20 @@ TEST_CASE("[DatasetEditor] Data CSVs and translation CSVs") {
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("csv"));
 	CHECK(tables[0].row_count == 2);
-	CHECK_FALSE(CSVTableEditor::is_translation_csv(csv.ptr()));
-	CHECK_FALSE(CSVTableEditor::can_edit(csv.ptr()));
+	CHECK_FALSE(DataTablesEditor::is_translation_csv(csv.ptr()));
+	CHECK(DataTablesEditor::can_edit(csv.ptr()));
+	CHECK(DataTablesEditor::can_open_automatically(csv.ptr()));
 
-	CHECK(DatasetEditor::can_open_automatically(csv.ptr()));
-
-	// Locales only: the Localization Table edits it; "Open in Dataset Dock" still can.
+	// Locales only: a translation CSV, in the same dock (validated as translations).
 	csv->parse("keys,en,de,_note\nHELLO,Hello,Hallo,greeting\n");
-	CHECK(CSVTableEditor::is_translation_csv(csv.ptr()));
-	CHECK(CSVTableEditor::can_edit(csv.ptr()));
-	CHECK(DatasetEditor::can_edit(csv.ptr()));
-	CHECK_FALSE(DatasetEditor::can_open_automatically(csv.ptr()));
+	CHECK(DataTablesEditor::is_translation_csv(csv.ptr()));
+	CHECK(DataTablesEditor::can_edit(csv.ptr()));
+	CHECK(DataTablesEditor::can_open_automatically(csv.ptr()));
 
 	// A column that looks like a locale ("id" is Indonesian) next to data columns: a data CSV.
 	csv->parse("unit,id,hp\nknight,1,100\n");
-	CHECK_FALSE(CSVTableEditor::is_translation_csv(csv.ptr()));
-	CHECK(DatasetEditor::can_open_automatically(csv.ptr()));
+	CHECK_FALSE(DataTablesEditor::is_translation_csv(csv.ptr()));
+	CHECK(DataTablesEditor::can_open_automatically(csv.ptr()));
 }
 
 static bool is_translation_header(const Vector<String> &p_header) {
@@ -164,7 +163,7 @@ TEST_CASE("[ResourceImporterCSVDataset] The importer of a new CSV") {
 	DirAccess::remove_absolute(translation_path);
 }
 
-TEST_CASE("[DatasetEditor] INI sections and XML elements") {
+TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
@@ -172,9 +171,9 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("sections"));
 	CHECK(tables[0].row_count == 2);
-	CHECK(DatasetEditor::can_edit(ini.ptr()));
-	// The INI dock opens INI files; the Dataset dock only with "Open in Dataset".
-	CHECK_FALSE(DatasetEditor::can_open_automatically(ini.ptr()));
+	CHECK(DataTablesEditor::can_edit(ini.ptr()));
+	// The INI dock opens INI files; the Data Tables dock only with "Open in Data Tables Dock".
+	CHECK_FALSE(DataTablesEditor::can_open_automatically(ini.ptr()));
 
 	Ref<XML> xml;
 	xml.instantiate();
@@ -187,8 +186,8 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
 	CHECK(EditorDataTable::find_tables(xml).size() == 1);
-	// A table with two rows opens the Dataset dock on selection, like elements with attributes.
-	CHECK(DatasetEditor::can_open_automatically(xml.ptr()));
+	// A table with two rows opens the Data Tables dock on selection, like elements with attributes.
+	CHECK(DataTablesEditor::can_open_automatically(xml.ptr()));
 }
 
 [[maybe_unused]] static Ref<TextDataFormat> make_format(const StringName &p_class, const String &p_text) {
@@ -201,7 +200,7 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 }
 
 #ifdef MODULE_YAML_ENABLED
-TEST_CASE("[DatasetEditor] YAML tables") {
+TEST_CASE("[DataTablesEditor] YAML tables") {
 	Ref<TextDataFormat> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
 	REQUIRE(yaml.is_valid());
 	CHECK(EditorDataTable::find_tables(yaml).size() == 1);
@@ -213,7 +212,7 @@ TEST_CASE("[DatasetEditor] YAML tables") {
 #endif // MODULE_YAML_ENABLED
 
 #ifdef MODULE_TOML_ENABLED
-TEST_CASE("[DatasetEditor] TOML arrays of tables") {
+TEST_CASE("[DataTablesEditor] TOML arrays of tables") {
 	Ref<TextDataFormat> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
 	REQUIRE(toml.is_valid());
 	const Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(toml);
@@ -223,6 +222,20 @@ TEST_CASE("[DatasetEditor] TOML arrays of tables") {
 }
 #endif // MODULE_TOML_ENABLED
 
-} // namespace TestDatasetEditor
+TEST_CASE("[DataTablesEditor] Catalogs and CSVs opened as TextFile open in the Data Tables dock") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
+	CHECK(DataTablesEditor::can_open_automatically(catalog.ptr()));
+	Ref<TextFile> text_file;
+	text_file.instantiate();
+	text_file->set_path_cache("res://translations.csv");
+	CHECK(DataTablesEditor::can_edit(text_file.ptr()));
+	CHECK(DataTablesEditor::can_open_automatically(text_file.ptr()));
+	text_file->set_path_cache("res://notes.txt");
+	CHECK_FALSE(DataTablesEditor::can_edit(text_file.ptr()));
+}
+
+} // namespace TestDataTablesEditor
 
 #endif // TOOLS_ENABLED
