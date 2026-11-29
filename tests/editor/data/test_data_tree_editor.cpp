@@ -144,12 +144,57 @@ TEST_CASE("[DataTreeEditor] The values of a container, edited with undo") {
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[DataTreeEditor] One history per file, shared with Data Tables") {
+	Ref<JSON> json;
+	json.instantiate();
+	const String text = R"([{"name": "knight", "hp": 100}, {"name": "archer", "hp": 60}])";
+	REQUIRE(json->parse(text, true) == OK);
+	json->set_path_cache("res://test_data_tree_shared_history.json");
+
+	// Both docks open the file: one history.
+	const int tables_history = DataTableActions::acquire_history(json);
+	const int tree_history = DataTableActions::acquire_history(json);
+	CHECK(tables_history == tree_history);
+
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	REQUIRE_FALSE(locations.is_empty());
+	const Ref<EditorDataTable> records = EditorDataTable::create_for(json, locations[0]);
+	const Ref<DataTreeValuesTable> values = open_values(json, PackedStringArray({ "0" }));
+	REQUIRE(values->get_row_count() == 2);
+	CHECK(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE) == Variant("knight"));
+
+	// An edit in Data Tables shows in the Data Tree; undone in the shared history, both show the old value.
+	CHECK(DataTableActions::set_cells(tables_history, records, PackedInt32Array({ 0 }), PackedInt32Array({ records->find_column("name") }), Array{ "paladin" }));
+	CHECK(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE) == Variant("paladin"));
+	CHECK(undo_redo->undo());
+	CHECK(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE) == Variant("knight"));
+	CHECK(records->get_cell(0, records->find_column("name")) == Variant("knight"));
+	CHECK(json->get_parsed_text() == text);
+	// And an edit in the Data Tree, undone the same way.
+	CHECK(DataTableActions::set_cells(tree_history, values, PackedInt32Array({ 1 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ 90 }));
+	CHECK(records->get_cell(0, records->find_column("hp")) == Variant(90));
+	CHECK(undo_redo->undo());
+	CHECK(json->get_parsed_text() == text);
+
+	// The history lives while one dock has the file open.
+	CHECK_FALSE(DataTableActions::release_history(tables_history));
+	CHECK(DataTableActions::release_history(tree_history));
+	const int reopened = DataTableActions::acquire_history(json);
+	CHECK(reopened != tree_history);
+	CHECK(DataTableActions::release_history(reopened));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 TEST_CASE("[DataTreeEditor] The dock that opens with a file") {
 	// Path CSVs open in the Data Tree, other CSVs in Data Tables.
 	Ref<CSV> csv;
 	csv.instantiate();
+	csv->set_header(PackedStringArray({ "Path", "Key", "Value" }));
 	Array rows;
-	rows.push_back(PackedStringArray({ "Path", "Key", "Value" }));
 	rows.push_back(PackedStringArray({ "player", "hp", "100" }));
 	csv->set_data(rows);
 	REQUIRE(CSVTreeAdapter::is_path_form(csv));

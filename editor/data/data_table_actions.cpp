@@ -114,6 +114,32 @@ void DataTableActions::_retype_column(const Ref<EditorDataTable> &p_table, int p
 	p_table->set_column_type(p_column, Variant::Type(p_type));
 }
 
+int DataTableActions::acquire_history(const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND_V(p_resource.is_null(), create_history_id());
+	const String path = p_resource->get_path();
+	const String key = path.is_empty() ? "#" + itos(p_resource->get_instance_id()) : path;
+	SharedHistory *history = shared_histories.getptr(key);
+	if (!history) {
+		history = &shared_histories.insert(key, SharedHistory{ create_history_id(), 0 })->value;
+	}
+	history->users++;
+	return history->id;
+}
+
+bool DataTableActions::release_history(int p_history_id) {
+	// By id: the file may have been moved since (its path changed).
+	for (KeyValue<String, SharedHistory> &kv : shared_histories) {
+		if (kv.value.id == p_history_id) {
+			if (--kv.value.users > 0) {
+				return false;
+			}
+			shared_histories.erase(kv.key);
+			return true;
+		}
+	}
+	return true;
+}
+
 bool DataTableActions::run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
 	ERR_FAIL_COND_V(p_table.is_null(), false);
 	const Variant before = p_table->get_undo_snapshot();

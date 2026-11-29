@@ -608,8 +608,8 @@ void DataTablesEditor::_close_file(int p_index) {
 		file.table->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (undo_redo->has_history(file.history_id)) {
-		undo_redo->discard_history(file.history_id);
+	if (DataTableActions::release_history(file.history_id) && undo_redo->has_history(file.history_id)) {
+		undo_redo->discard_history(file.history_id); // No other dock has the file open.
 	}
 	open_files.remove_at(p_index);
 	if (p_index < current || current >= (int)open_files.size()) {
@@ -1049,7 +1049,7 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 		open_files.push_back(OpenFile());
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
-		file.history_id = DataTableActions::create_history_id();
+		file.history_id = DataTableActions::acquire_history(p_resource);
 		const Ref<TextFile> text_file = p_resource;
 		if (text_file.is_valid()) {
 			// Translation CSVs open as TextFile: parsed with the delimiter of their import settings.

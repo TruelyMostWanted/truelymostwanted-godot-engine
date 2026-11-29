@@ -129,11 +129,11 @@ void DataTreeValuesTable::_apply(Error p_error) {
 
 void DataTreeValuesTable::_load() {
 	// Formats that keep text (XML, path CSV) get a String cell, the others a Variant cell with the type picker.
-	const PackedInt32Array types = adapter.is_valid() ? adapter->get_value_types(path) : PackedInt32Array();
+	const PackedInt32Array value_types = adapter.is_valid() ? adapter->get_value_types(path) : PackedInt32Array();
 	TypedArray<DataField> fields;
 	fields.push_back(_make_field("Key", Variant::STRING));
 	fields.push_back(_make_field("Type", Variant::STRING));
-	fields.push_back(_make_field("Value", types.size() == 1 ? Variant::Type(types[0]) : Variant::NIL));
+	fields.push_back(_make_field("Value", value_types.size() == 1 ? Variant::Type(value_types[0]) : Variant::NIL));
 	_set_columns(fields);
 	_read();
 }
@@ -379,7 +379,7 @@ void DataTreeEditor::_tree_item_selected() {
 }
 
 void DataTreeEditor::_tree_item_activated() {
-	const TreeItem *item = tree->get_selected();
+	TreeItem *item = tree->get_selected();
 	if (item && item->is_editable(0)) {
 		tree->edit_selected(true);
 	}
@@ -399,7 +399,7 @@ void DataTreeEditor::_tree_item_edited() {
 }
 
 void DataTreeEditor::_tree_item_mouse_selected(const Vector2 &p_position, int p_mouse_button) {
-	const TreeItem *item = tree->get_selected();
+	TreeItem *item = tree->get_selected();
 	if (p_mouse_button != (int)MouseButton::RIGHT || !item) {
 		return;
 	}
@@ -592,8 +592,8 @@ void DataTreeEditor::_close_file(int p_index) {
 	OpenFile &file = open_files[p_index];
 	file.resource->disconnect_changed(callable_mp(this, &DataTreeEditor::_resource_changed));
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (undo_redo->has_history(file.history_id)) {
-		undo_redo->discard_history(file.history_id);
+	if (DataTableActions::release_history(file.history_id) && undo_redo->has_history(file.history_id)) {
+		undo_redo->discard_history(file.history_id); // No other dock has the file open.
 	}
 	open_files.remove_at(p_index);
 	if (p_index < current || current >= (int)open_files.size()) {
@@ -899,7 +899,7 @@ void DataTreeEditor::edit(const Ref<Resource> &p_resource) {
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
 		file.adapter = adapter;
-		file.history_id = DataTableActions::create_history_id();
+		file.history_id = DataTableActions::acquire_history(p_resource);
 		_select_container(file, PackedStringArray());
 		p_resource->connect_changed(callable_mp(this, &DataTreeEditor::_resource_changed));
 		index = open_files.size() - 1;
