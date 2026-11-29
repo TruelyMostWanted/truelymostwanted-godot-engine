@@ -38,8 +38,7 @@
 #include "core/os/os.h"
 #include "editor/animation/animation_tree_editor_plugin.h"
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
-#include "editor/data/csv_table_editor.h"
-#include "editor/data/dataset_editor.h"
+#include "editor/data/data_tables_editor.h"
 #include "editor/data/editor_data_table_sources.h"
 #include "editor/data/ini_editor.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
@@ -262,8 +261,7 @@ void register_editor_types() {
 
 	// This list is alphabetized, and plugins that depend on Node2D or Node3D are in their own section below.
 	EditorPlugins::add_by_type<AnimationTreeEditorPlugin>();
-	EditorPlugins::add_by_type<CSVTableEditorPlugin>();
-	EditorPlugins::add_by_type<DatasetEditorPlugin>();
+	EditorPlugins::add_by_type<DataTablesEditorPlugin>();
 	EditorPlugins::add_by_type<INIEditorPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusListSettingsEditorPlugin>();

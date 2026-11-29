@@ -311,7 +311,7 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	catalog->add_key("apple");
 	catalog->set_plural_key("apple", "apples");
 	catalog->set_plural_texts("apple", "en", PackedStringArray({ "apple", "apples" }));
-	CHECK_FALSE(EditorDataTable::can_open_automatically(catalog));
+	CHECK(EditorDataTable::can_open_automatically(catalog)); // In the Data Tables dock (#481).
 
 	Ref<EditorDataTable> table = open_table(catalog);
 	REQUIRE(Object::cast_to<LocalizationCatalogDataTable>(table.ptr()));

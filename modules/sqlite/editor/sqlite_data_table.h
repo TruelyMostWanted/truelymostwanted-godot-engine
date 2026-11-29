@@ -74,6 +74,7 @@ class SQLiteDataTable : public EditorDataTable {
 	bool _get_value(int p_row, int p_column, Variant &r_value) const;
 	void _set_value(int p_row, int p_column, const Variant &p_value);
 	void _clear_changes();
+	LocalVector<int> _get_visible_rows() const;
 
 protected:
 	virtual void _load() override;
@@ -95,8 +96,9 @@ public:
 
 	bool has_changes() const { return !updates.is_empty() || !deleted.is_empty() || !inserts.is_empty(); }
 	// Writes the pending edits in one transaction and reloads. On an error nothing is written, the failing row
-	// shows as invalid and `r_message` is SQLite's message.
-	Error save_changes(String &r_message);
+	// shows as invalid and `r_message` is SQLite's message. With `p_connection` (in a transaction of the caller, to
+	// save several tables at once), it only writes: after its commit, the caller calls discard_changes() to reload.
+	Error save_changes(String &r_message, const Ref<SQLiteDatabase> &p_connection = Ref<SQLiteDatabase>());
 	// Drops the pending edits and reloads.
 	void discard_changes();
 	// The pending edits: undo restores them (a deleted stored row comes back as it was, not as a new row).
@@ -104,6 +106,7 @@ public:
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override;
 
 	virtual bool is_outdated() const override;
+	virtual bool find_rows(const String &p_text, int p_column, PackedInt32Array &r_rows) const override;
 	virtual bool is_column_read_only(int p_column) const override;
 	virtual CellState get_cell_state(int p_row, int p_column) const override;
 	virtual String get_cell_message(int p_row, int p_column) const override;

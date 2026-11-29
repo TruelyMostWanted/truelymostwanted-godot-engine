@@ -327,15 +327,7 @@ PackedInt32Array SQLiteDataTable::_get_sorted_rows(int p_column, SortOrder p_ord
 		const String column_sql = _sqlite_data_table_quote(sql_names[p_column]);
 		const TypedArray<Dictionary> rows = connection->query(vformat("SELECT n FROM (SELECT row_number() OVER (%s) - 1 AS n, %s AS v FROM %s) ORDER BY v IS NULL, v %s, n;", over, column_sql, _sqlite_data_table_quote(table), p_order == SORT_ORDER_DESCENDING ? "DESC" : "ASC"));
 		connection->close();
-		// The visible row of each stored offset (-1: deleted), with one pass over `deleted`.
-		LocalVector<int> visible_rows;
-		visible_rows.resize(stored_rows);
-		uint32_t next_deleted = 0;
-		for (int offset = 0; offset < stored_rows; offset++) {
-			const bool removed = next_deleted < deleted.size() && deleted[next_deleted] == offset;
-			visible_rows[offset] = removed ? -1 : offset - (int)next_deleted;
-			next_deleted += removed ? 1 : 0;
-		}
+		const LocalVector<int> visible_rows = _get_visible_rows();
 		for (int i = 0; i < rows.size(); i++) {
 			const int offset = Dictionary(rows[i])["n"];
 			if (offset >= 0 && offset < stored_rows && visible_rows[offset] >= 0) {
@@ -352,12 +344,93 @@ PackedInt32Array SQLiteDataTable::_get_sorted_rows(int p_column, SortOrder p_ord
 	return order;
 }
 
-Error SQLiteDataTable::save_changes(String &r_message) {
+LocalVector<int> SQLiteDataTable::_get_visible_rows() const {
+	// The visible row of each stored offset (-1: deleted), with one pass over `deleted`.
+	LocalVector<int> visible_rows;
+	visible_rows.resize(stored_rows);
+	uint32_t next_deleted = 0;
+	for (int offset = 0; offset < stored_rows; offset++) {
+		const bool removed = next_deleted < deleted.size() && deleted[next_deleted] == offset;
+		visible_rows[offset] = removed ? -1 : offset - (int)next_deleted;
+		next_deleted += removed ? 1 : 0;
+	}
+	return visible_rows;
+}
+
+bool SQLiteDataTable::find_rows(const String &p_text, int p_column, PackedInt32Array &r_rows) const {
+	// LIKE in the database (case-insensitive for ASCII letters) instead of reading every block on the main thread.
+	// Pending values are matched in memory: an updated row by its key, the new rows here.
+	const String pattern = "%" + p_text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+	const auto matches = [&](const Dictionary &p_values) {
+		for (int column = 0; column < (int)sql_names.size(); column++) {
+			const Variant *value = (p_column < 0 || column == p_column) ? p_values.getptr(sql_names[column]) : nullptr;
+			if (value && value->get_type() != Variant::NIL && value->stringify().containsn(p_text)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	PackedStringArray conditions;
+	PackedStringArray order;
+	Array binds;
+	binds.push_back(pattern);
+	for (int column = 0; column < (int)sql_names.size(); column++) {
+		if (stored_columns[column] >= 0) {
+			if (p_column < 0 || column == p_column) {
+				conditions.push_back(_sqlite_data_table_quote(sql_names[column]) + " LIKE ?1 ESCAPE '\\'");
+			}
+			if (key_columns.is_empty()) {
+				order.push_back(_sqlite_data_table_quote(sql_names[column])); // A view: by all columns, like the blocks.
+			}
+		}
+	}
+	for (const String &key : key_columns) {
+		order.push_back(_sqlite_data_table_quote(key));
+	}
+	for (const KeyValue<Variant, Variant> &kv : updates) {
+		const Array key = kv.key;
+		if (!matches(kv.value) || key.size() != key_columns.size()) {
+			continue;
+		}
+		PackedStringArray equal;
+		for (int i = 0; i < key.size(); i++) {
+			binds.push_back(key[i]);
+			equal.push_back(vformat("%s IS ?%d", _sqlite_data_table_quote(key_columns[i]), binds.size()));
+		}
+		conditions.push_back("(" + String(" AND ").join(equal) + ")");
+	}
+	const Ref<SQLiteDatabase> connection = conditions.is_empty() || order.is_empty() ? Ref<SQLiteDatabase>() : _open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
+	Ref<SQLiteStatement> statement = connection.is_valid() ? connection->prepare(vformat("SELECT \"__truely_row\" FROM (SELECT row_number() OVER (ORDER BY %s) - 1 AS \"__truely_row\", * FROM %s) WHERE %s ORDER BY 1;", String(", ").join(order), _sqlite_data_table_quote(table), String(" OR ").join(conditions))) : Ref<SQLiteStatement>();
+	if (connection.is_valid() && (statement.is_null() || statement->bind_values(binds) != OK)) {
+		connection->close();
+		return false; // The grid reads the cells.
+	}
+	r_rows.clear();
+	const LocalVector<int> visible_rows = _get_visible_rows();
+	while (statement.is_valid() && statement->step() == SQLiteStatement::STEP_RESULT_ROW) {
+		const int offset = statement->get_column_value(0);
+		if (offset >= 0 && offset < stored_rows && visible_rows[offset] >= 0) {
+			r_rows.push_back(visible_rows[offset]);
+		}
+	}
+	statement.unref();
+	if (connection.is_valid()) {
+		connection->close();
+	}
+	for (int i = 0; i < inserts.size(); i++) {
+		if (matches(inserts[i])) {
+			r_rows.push_back(stored_rows - (int)deleted.size() + i);
+		}
+	}
+	return true;
+}
+
+Error SQLiteDataTable::save_changes(String &r_message, const Ref<SQLiteDatabase> &p_connection) {
 	r_message = String();
 	if (!has_changes()) {
 		return OK;
 	}
-	const Ref<SQLiteDatabase> connection = _open(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+	const Ref<SQLiteDatabase> connection = p_connection.is_valid() ? p_connection : _open(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
 	ERR_FAIL_COND_V_MSG(connection.is_null(), ERR_CANT_OPEN, vformat("Can't open the database \"%s\".", path));
 	Dictionary deletes;
 	for (int offset : deleted) {
@@ -369,6 +442,15 @@ Error SQLiteDataTable::save_changes(String &r_message) {
 	changes.push_back(inserts);
 	Variant failed;
 	const Error err = DatabaseEditor::apply_changes(connection, table, key_columns, changes, failed, r_message);
+	if (p_connection.is_valid()) {
+		// In the caller's transaction: it commits and then calls discard_changes(), or rolls back.
+		if (err != OK) {
+			failed_row = failed;
+			failed_message = r_message;
+			emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());
+		}
+		return err;
+	}
 	connection->close();
 	if (err != OK) {
 		failed_row = failed;

@@ -38,7 +38,7 @@
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "editor/data/csv_table_editor.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_table_sources.h"
 
 template <typename T>
@@ -116,6 +116,9 @@ Ref<EditorDataTable> EditorDataTable::create_for(const Ref<Resource> &p_resource
 
 bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	// Text formats only (called for every edited resource: no database is opened here).
+	if (Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
+		return true;
+	}
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;
 	}
@@ -123,8 +126,8 @@ bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	if (path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE) {
 		return false;
 	}
-	if (const CSV *data_csv = Object::cast_to<CSV>(p_resource.ptr())) {
-		return !CSVTableEditor::is_translation_csv(data_csv);
+	if (Object::cast_to<CSV>(p_resource.ptr())) {
+		return true; // Data and translation CSVs.
 	}
 	for (const Location &table : find_tables(p_resource)) {
 		if (table.kind == SNAME("elements") && table.row_count >= 2) {
@@ -249,7 +252,11 @@ bool EditorDataTable::_set_text(const String &p_text) {
 }
 
 EditorDataTable::CellState EditorDataTable::get_cell_state(int p_row, int p_column) const {
-	return issue_messages.has(_editor_data_table_cell_key(p_row, p_column)) ? CELL_STATE_INVALID : CELL_STATE_NONE;
+	const int64_t key = _editor_data_table_cell_key(p_row, p_column);
+	if (!issue_messages.has(key)) {
+		return CELL_STATE_NONE;
+	}
+	return missing_cells.has(key) ? CELL_STATE_MISSING : CELL_STATE_INVALID;
 }
 
 String EditorDataTable::get_cell_message(int p_row, int p_column) const {
@@ -257,8 +264,9 @@ String EditorDataTable::get_cell_message(int p_row, int p_column) const {
 	return message ? *message : String();
 }
 
-void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues) {
+void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues, bool p_empty_as_missing) {
 	issue_messages.clear();
+	missing_cells.clear();
 	for (int i = 0; p_issues.is_valid() && i < p_issues->get_issue_count(); i++) {
 		const int row = p_issues->get_issue_row(i);
 		int column = p_issues->get_issue_column(i);
@@ -268,7 +276,15 @@ void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues) {
 		if (row < 0 || row >= get_row_count() || column < 0 || column >= get_column_count()) {
 			continue;
 		}
-		String &message = issue_messages[_editor_data_table_cell_key(row, column)];
+		const int64_t key = _editor_data_table_cell_key(row, column);
+		String &message = issue_messages[key];
+		// A cell is a gap only while all its issues are gaps.
+		const bool missing = p_empty_as_missing && p_issues->get_issue_kind(i) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED;
+		if (missing && (message.is_empty() || missing_cells.has(key))) {
+			missing_cells.insert(key);
+		} else {
+			missing_cells.erase(key);
+		}
 		message += (message.is_empty() ? "" : "\n") + p_issues->get_issue_message(i);
 	}
 	emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());
