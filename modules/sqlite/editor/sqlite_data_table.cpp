@@ -328,8 +328,12 @@ Error SQLiteDataTable::save_changes(String &r_message) {
 	for (int offset : deleted) {
 		deletes[_get_key(offset)] = true;
 	}
+	Array changes;
+	changes.push_back(updates);
+	changes.push_back(deletes);
+	changes.push_back(inserts);
 	Variant failed;
-	const Error err = DatabaseEditor::apply_changes(connection, table, key_columns, varray(updates, deletes, inserts), failed, r_message);
+	const Error err = DatabaseEditor::apply_changes(connection, table, key_columns, changes, failed, r_message);
 	connection->close();
 	if (err != OK) {
 		failed_row = failed;
