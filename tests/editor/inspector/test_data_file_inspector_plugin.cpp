@@ -51,6 +51,9 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
 
@@ -136,6 +139,19 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Summary of a value") {
 	CHECK(view->get_summary_text(dictionary) == "Dictionary, 1 key");
 	CHECK(view->get_summary_text(Array({ 1, 2 })) == "Array, 2 items");
 	CHECK(view->get_summary_text(3) == "int");
+	memdelete(view);
+}
+
+TEST_CASE("[SceneTree][CSVInspectorView] A table of one column updates without errors") {
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name\nknight\n") == OK);
+	CSVInspectorView *view = memnew(CSVInspectorView(csv));
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	// An update reads the expanded and selected items of the last preview: only a tree has them (#456).
+	ErrorDetector errors;
+	view->notification(Control::NOTIFICATION_THEME_CHANGED);
+	CHECK_FALSE(errors.has_error);
 	memdelete(view);
 }
 
