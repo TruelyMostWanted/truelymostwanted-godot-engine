@@ -116,8 +116,7 @@ void DataTableActions::_retype_column(const Ref<EditorDataTable> &p_table, int p
 
 int DataTableActions::acquire_history(const Ref<Resource> &p_resource) {
 	ERR_FAIL_COND_V(p_resource.is_null(), create_history_id());
-	const String path = p_resource->get_path();
-	const String key = path.is_empty() ? "#" + itos(p_resource->get_instance_id()) : path;
+	const uint64_t key = p_resource->get_instance_id();
 	SharedHistory *history = shared_histories.getptr(key);
 	if (!history) {
 		history = &shared_histories.insert(key, SharedHistory{ create_history_id(), 0 })->value;
@@ -127,8 +126,7 @@ int DataTableActions::acquire_history(const Ref<Resource> &p_resource) {
 }
 
 bool DataTableActions::release_history(int p_history_id) {
-	// By id: the file may have been moved since (its path changed).
-	for (KeyValue<String, SharedHistory> &kv : shared_histories) {
+	for (KeyValue<uint64_t, SharedHistory> &kv : shared_histories) {
 		if (kv.value.id == p_history_id) {
 			if (--kv.value.users > 0) {
 				return false;
@@ -140,17 +138,31 @@ bool DataTableActions::release_history(int p_history_id) {
 	return true;
 }
 
-String DataTableActions::step_history(int p_history_id, bool p_redo) {
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (!undo_redo->has_history(p_history_id)) {
-		return String();
+int DataTableActions::get_history_users(int p_history_id) {
+	for (const KeyValue<uint64_t, SharedHistory> &kv : shared_histories) {
+		if (kv.value.id == p_history_id) {
+			return kv.value.users;
+		}
 	}
-	UndoRedo *history = undo_redo->get_history_undo_redo(p_history_id);
-	if (p_redo ? !history->has_redo() : !history->has_undo()) {
+	return 0;
+}
+
+String DataTableActions::step_history(int p_history_id, bool p_redo) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		history = undo_redo->has_history(p_history_id) ? undo_redo->get_history_undo_redo(p_history_id) : nullptr;
+	}
+	if (!history || (p_redo ? !history->has_redo() : !history->has_undo())) {
 		return String();
 	}
 	const String action = p_redo ? history->get_action_name(history->get_current_action() + 1) : history->get_current_action_name();
-	const bool done = p_redo ? undo_redo->redo_history(p_history_id) : undo_redo->undo_history(p_history_id);
+	bool done = false;
+	if (undo_redo) {
+		done = p_redo ? undo_redo->redo_history(p_history_id) : undo_redo->undo_history(p_history_id);
+	} else {
+		done = p_redo ? history->redo() : history->undo();
+	}
 	return done ? action : String();
 }
 

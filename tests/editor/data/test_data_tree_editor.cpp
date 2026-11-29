@@ -92,6 +92,51 @@ TEST_CASE("[DataTreeEditor][INI] Edits keep the comments of the kept text") {
 	CHECK(int(ini->get_value("a", "x")) == 2);
 }
 
+TEST_CASE("[DataTreeEditor][INI] Removing a last key or a list item keeps the comments") {
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("; Top\n[a]\n; Only key\nx=1\n\n; Enemies\n[enemies/0]\nname=\"orc\"\n; Second\n[enemies/1]\nname=\"troll\"\n\n[enemies/2]\nname=\"elf\"\n\n; Tags\n[tags]\n0=\"red\"\n1 = \"blue\"\n2=\"green\"\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(ini);
+	REQUIRE(adapter.is_valid());
+
+	// The last key of a section: the header stays.
+	CHECK(adapter->remove(PackedStringArray({ "a", "x" })) == OK);
+	CHECK(ini->has_section("a"));
+	CHECK(ini->get_parsed_text().begins_with("; Top\n[a]\n; Only key\n\n; Enemies\n[enemies/0]\n"));
+	// A list of sections: the later items move down, the comment above the next header stays.
+	CHECK(adapter->remove(PackedStringArray({ "enemies", "0" })) == OK);
+	CHECK(String(ini->get_value("enemies/0", "name")) == "troll");
+	CHECK(String(ini->get_value("enemies/1", "name")) == "elf");
+	CHECK_FALSE(ini->has_section("enemies/2"));
+	CHECK(ini->get_parsed_text().contains("; Enemies\n; Second\n[enemies/0]\nname=\"troll\"\n\n[enemies/1]\n"));
+	// A list of keys.
+	CHECK(adapter->remove(PackedStringArray({ "tags", "0" })) == OK);
+	CHECK(ini->get_parsed_text().ends_with("; Tags\n[tags]\n0 = \"blue\"\n1=\"green\"\n"));
+	// A section: the comments above the next header stay with it.
+	CHECK(adapter->remove(PackedStringArray({ "a" })) == OK);
+	CHECK(ini->get_parsed_text().begins_with("; Top\n; Enemies\n; Second\n[enemies/0]\n"));
+}
+
+TEST_CASE("[DataTreeEditor][INI] Names that would not read back are refused") {
+	Ref<INI> ini;
+	ini.instantiate();
+	const String text = "; Settings\n[player]\nhp=100\n";
+	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(ini);
+	REQUIRE(adapter.is_valid());
+
+	CHECK(adapter->add_value(PackedStringArray({ "player" }), "a=b", 1) == ERR_INVALID_DATA);
+	CHECK(adapter->add_value(PackedStringArray({ "player" }), "a\nb=2", 1) == ERR_INVALID_DATA);
+	CHECK(adapter->add_value(PackedStringArray({ "player" }), "#a", 1) == ERR_INVALID_DATA);
+	CHECK(adapter->rename(PackedStringArray({ "player", "hp" }), "h=p") == ERR_INVALID_DATA);
+	CHECK(adapter->rename(PackedStringArray({ "player" }), "a]\n[b") == ERR_INVALID_DATA);
+	CHECK(adapter->add_container(PackedStringArray(), "a\nb", DataTreeAdapter::NODE_KIND_NAMED) == ERR_INVALID_DATA);
+	CHECK(ini->get_parsed_text() == text);
+	// "=" is fine in a section name.
+	CHECK(adapter->add_container(PackedStringArray(), "a=b", DataTreeAdapter::NODE_KIND_NAMED) == OK);
+	CHECK(ini->has_section("a=b"));
+}
+
 TEST_CASE("[DataTreeEditor] The values of a container, edited with undo") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;
@@ -178,12 +223,60 @@ TEST_CASE("[DataTreeEditor] One history per file, shared with Data Tables") {
 	CHECK(undo_redo->undo());
 	CHECK(json->get_parsed_text() == text);
 
+	// Renamed while both docks have it open: still one history, undo still restores the file.
+	json->set_path_cache("res://test_data_tree_shared_history_renamed.json");
+	CHECK(DataTableActions::acquire_history(json) == tree_history);
+	CHECK(DataTableActions::get_history_users(tree_history) == 3);
+	CHECK_FALSE(DataTableActions::release_history(tree_history));
+	CHECK(DataTableActions::set_cells(tree_history, values, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ "mage" }));
+	CHECK(records->get_cell(0, records->find_column("name")) == Variant("mage"));
+	CHECK(DataTableActions::step_history(tables_history, false) == undo_redo->get_action_name(0));
+	CHECK(records->get_cell(0, records->find_column("name")) == Variant("knight"));
+	CHECK(json->get_parsed_text() == text);
+	// A new file at the old path gets its own history.
+	Ref<JSON> other;
+	other.instantiate();
+	other->set_path_cache("res://test_data_tree_shared_history.json");
+	const int other_history = DataTableActions::acquire_history(other);
+	CHECK(other_history != tree_history);
+	CHECK(DataTableActions::release_history(other_history));
+
 	// The history lives while one dock has the file open.
+	CHECK(DataTableActions::get_history_users(tree_history) == 2);
 	CHECK_FALSE(DataTableActions::release_history(tables_history));
+	CHECK(DataTableActions::get_history_users(tree_history) == 1);
 	CHECK(DataTableActions::release_history(tree_history));
+	CHECK(DataTableActions::get_history_users(tree_history) == 0);
 	const int reopened = DataTableActions::acquire_history(json);
 	CHECK(reopened != tree_history);
 	CHECK(DataTableActions::release_history(reopened));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTreeEditor] Undo and redo with nothing to undo or redo") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"hp": 100})", true) == OK);
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const int history = DataTableActions::create_history_id();
+
+	// An empty history: no crash, no action name.
+	CHECK(DataTableActions::step_history(history, false).is_empty());
+	CHECK(DataTableActions::step_history(history, true).is_empty());
+
+	const Ref<DataTreeValuesTable> values = open_values(json, PackedStringArray());
+	REQUIRE(values->get_row_count() == 1);
+	CHECK(DataTableActions::set_cells(history, values, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ 50 }));
+	const String name = undo_redo->get_current_action_name();
+	CHECK_FALSE(name.is_empty());
+	CHECK(DataTableActions::step_history(history, true).is_empty()); // Nothing to redo yet.
+	CHECK(DataTableActions::step_history(history, false) == name);
+	CHECK(DataTableActions::step_history(history, false).is_empty()); // Nothing left to undo.
+	CHECK(DataTableActions::step_history(history, true) == name);
+	CHECK(double(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE)) == 50.0);
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);

@@ -49,7 +49,7 @@ class DataTableActions {
 		int id = 0;
 		int users = 0;
 	};
-	static inline HashMap<String, SharedHistory> shared_histories; // File path (or instance id) -> its history.
+	static inline HashMap<uint64_t, SharedHistory> shared_histories; // Resource instance id -> its history.
 
 	static Variant _pack(const Variant &p_snapshot);
 	static void _restore(const Ref<EditorDataTable> &p_table, const Variant &p_snapshot);
@@ -70,11 +70,14 @@ public:
 	// A new history id for a file or database. One counter for all data docks, so their histories never mix.
 	static int create_history_id() { return next_history_id--; }
 	// The history of a file, shared by every dock that has it open (#456): an edit in Data Tables and one in the
-	// Data Tree are steps of one history, so undo, `(*)` and Save agree. Keyed by the file path (a resource without
-	// one by its instance id). Each call is one user; release it with release_history().
+	// Data Tree are steps of one history, so undo, `(*)` and Save agree. Keyed by the resource instance: a moved or
+	// renamed file keeps its history, a new file at the old path gets a new one. Each call is one user; release it
+	// with release_history().
 	static int acquire_history(const Ref<Resource> &p_resource);
 	// Ends one use of the history; true when it was the last one (then the dock discards the history).
 	static bool release_history(int p_history_id);
+	// How many docks have the history open (0 for an unknown id).
+	static int get_history_users(int p_history_id);
 	// Undoes or redoes one step of a dock's history; returns the action's name, empty when there was nothing to
 	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
 	static String step_history(int p_history_id, bool p_redo);

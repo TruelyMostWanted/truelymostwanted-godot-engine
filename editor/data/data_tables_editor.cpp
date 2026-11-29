@@ -620,7 +620,8 @@ void DataTablesEditor::_request_close(const Vector<int> &p_indices) {
 	for (int index : p_indices) {
 		ERR_CONTINUE(index < 0 || index >= (int)open_files.size());
 		pending_close.push_back(open_files[index].resource);
-		if (_is_unsaved(open_files[index])) {
+		// Only the last dock with the file asks: in another dock the file stays open with its edits.
+		if (_is_unsaved(open_files[index]) && DataTableActions::get_history_users(open_files[index].history_id) <= 1) {
 			unsaved.push_back(open_files[index].resource->get_path().get_file());
 		}
 	}

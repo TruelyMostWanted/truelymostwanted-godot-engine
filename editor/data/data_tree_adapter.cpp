@@ -815,6 +815,40 @@ static bool _ini_tree_in_section(const String &p_section, const String &p_name) 
 	return p_section == p_name || p_section.begins_with(p_name + "/");
 }
 
+// True if a key (or with p_section a section name) cannot be written as one line that reads back the same: the
+// reader ends a key at its first `=`, and a line break starts a new line.
+static bool _ini_tree_bad_name(const String &p_name, bool p_section) {
+	return p_name.contains_char('\n') || p_name.contains_char('\r') || (!p_section && (p_name.contains_char('=') || p_name.begins_with("#")));
+}
+
+// The index of the item of list p_list that section p_section is (or is under), -1 if none: "L/2" and "L/2/x" are
+// item 2 of "L"; an empty p_list is the top level ("2", "2/x").
+static int _ini_tree_item_of(const String &p_section, const String &p_list) {
+	const String prefix = p_list.is_empty() ? String() : p_list + "/";
+	if (!p_section.begins_with(prefix)) {
+		return -1;
+	}
+	const String item = p_section.substr(prefix.length()).get_slicec('/', 0);
+	return item.is_valid_int() ? item.to_int() : -1;
+}
+
+// Removes the lines marked in r_remove, but keeps the comment lines directly above a header that stays: they
+// describe that header, though the scan counts them to the section before it.
+static void _ini_tree_remove_lines(Vector<String> &r_lines, const LocalVector<INITreeTextLine> &p_info, LocalVector<bool> &r_remove) {
+	bool above_kept_header = false;
+	for (int i = (int)p_info.size() - 1; i >= 0; i--) {
+		if (p_info[i].kind == INITreeTextLine::KIND_OTHER) {
+			above_kept_header = above_kept_header && !r_lines[i].strip_edges().is_empty();
+			r_remove[i] = r_remove[i] && !above_kept_header;
+		} else {
+			above_kept_header = p_info[i].kind == INITreeTextLine::KIND_HEADER && !r_remove[i];
+		}
+		if (r_remove[i]) {
+			r_lines.remove_at(i);
+		}
+	}
+}
+
 bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value) {
 	Ref<INI> ini = resource;
 	if (ini.is_null() || ini->get_parsed_text().is_empty() || !ini->get_error_message().is_empty()) {
@@ -904,11 +938,41 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 		} break;
 		case INI_TEXT_REMOVE_SECTION: {
 			// Every block of the section and the sections under it, with their comments.
-			for (int i = (int)info.size() - 1; i >= 0; i--) {
-				if (_ini_tree_in_section(info[i].section, p_section)) {
-					lines.remove_at(i);
+			LocalVector<bool> remove;
+			remove.resize(info.size());
+			for (uint32_t i = 0; i < info.size(); i++) {
+				remove[i] = _ini_tree_in_section(info[i].section, p_section);
+			}
+			_ini_tree_remove_lines(lines, info, remove);
+		} break;
+		case INI_TEXT_REMOVE_ITEM: {
+			// Item p_key of list p_section: its key line or its sections go, the later items move down by one.
+			const int item = p_key.to_int();
+			LocalVector<bool> remove;
+			remove.resize(info.size());
+			for (uint32_t i = 0; i < info.size(); i++) {
+				remove[i] = false;
+				const String line = lines[i].trim_suffix("\r");
+				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == p_section && info[i].key.is_valid_int()) {
+					const int index = info[i].key.to_int();
+					remove[i] = index == item;
+					if (index > item) {
+						const int start = line.length() - line.strip_edges(true, false).length();
+						const int equal = line.find_char('=');
+						const String spaces = line.substr(start, equal - start);
+						_ini_tree_set_line(lines, i, line.substr(0, start) + itos(index - 1) + spaces.substr(spaces.strip_edges(false, true).length()) + line.substr(equal));
+					}
+					continue;
+				}
+				const int index = info[i].section == p_section ? -1 : _ini_tree_item_of(info[i].section, p_section);
+				remove[i] = index == item;
+				if (index > item && info[i].kind == INITreeTextLine::KIND_HEADER) {
+					const String prefix = p_section.is_empty() ? String() : p_section + "/";
+					const String rest = info[i].section.substr(prefix.length() + itos(index).length());
+					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + prefix + itos(index - 1) + rest + "]");
 				}
 			}
+			_ini_tree_remove_lines(lines, info, remove);
 		} break;
 	}
 
@@ -954,6 +1018,9 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 	if (p_value.get_type() == Variant::NIL) {
 		return ERR_INVALID_PARAMETER; // INI erases a key set to null.
 	}
+	if (_ini_tree_bad_name(p_key, false)) {
+		return ERR_INVALID_DATA;
+	}
 	if (p_key.is_empty() || !_is_container(node) || _get_kind(node) != NODE_KIND_NAMED) {
 		return DataTreeAdapter::add_value(p_path, p_key, p_value); // A list item, or an error.
 	}
@@ -969,6 +1036,9 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 }
 
 Error INITreeAdapter::add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) {
+	if (_ini_tree_bad_name(p_key, true)) {
+		return ERR_INVALID_DATA;
+	}
 	Variant node;
 	if (p_kind != NODE_KIND_VALUE && !p_key.is_empty() && !p_key.contains_char('/') && !p_key.contains_char(']') && _resolve(p_path, node) && _is_container(node) && _get_kind(node) == NODE_KIND_NAMED) {
 		// A list is a section with the items "0" .. "n-1"; until its first item it is an empty section.
@@ -991,6 +1061,9 @@ Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_ke
 		return ERR_DOES_NOT_EXIST;
 	}
 	const String from = p_path[p_path.size() - 1];
+	if (_ini_tree_bad_name(p_key, _is_container(node))) {
+		return ERR_INVALID_DATA;
+	}
 	if (p_key.is_empty() || p_key == from || _get_kind(parent) != NODE_KIND_NAMED || p_key.contains_char('/') || p_key.contains_char(']')) {
 		return DataTreeAdapter::rename(p_path, p_key); // Nothing to do, or an error.
 	}
@@ -1015,19 +1088,26 @@ Error INITreeAdapter::remove(const PackedStringArray &p_path) {
 	if (p_path.is_empty() || !_resolve(p_path, node) || !_resolve(parent_of(p_path), parent)) {
 		return ERR_DOES_NOT_EXIST;
 	}
-	if (_is_named_section(p_path) && _edit_text(INI_TEXT_REMOVE_SECTION, _get_container_name(p_path), String(), String(), Variant())) {
-		return OK;
-	}
-	// INI erases a section with its last key; a list renumbers its items. Both go through the whole tree.
-	if (_is_container(node) || _get_kind(parent) == NODE_KIND_INDEXED || Dictionary(parent).size() == 1) {
-		return DataTreeAdapter::remove(p_path);
-	}
 	const String section = _get_container_name(parent_of(p_path));
 	const String key = p_path[p_path.size() - 1];
-	if (!_edit_text(INI_TEXT_REMOVE_KEY, section, key, String(), Variant())) {
-		Ref<INI> ini = resource;
-		ini->erase_section_key(section, key);
+	const bool item = _get_kind(parent) == NODE_KIND_INDEXED;
+	bool done = false;
+	if (item) {
+		done = _edit_text(INI_TEXT_REMOVE_ITEM, section, key, String(), Variant());
+	} else if (_is_container(node)) {
+		done = _is_named_section(p_path) && _edit_text(INI_TEXT_REMOVE_SECTION, _get_container_name(p_path), String(), String(), Variant());
+	} else {
+		done = _edit_text(INI_TEXT_REMOVE_KEY, section, key, String(), Variant()); // The header stays with no keys.
 	}
+	if (done) {
+		return OK;
+	}
+	// Without kept text: INI erases a section with its last key, a list renumbers its items. Both write the whole tree.
+	if (_is_container(node) || item || Dictionary(parent).size() == 1) {
+		return DataTreeAdapter::remove(p_path);
+	}
+	Ref<INI> ini = resource;
+	ini->erase_section_key(section, key);
 	return OK;
 }
 

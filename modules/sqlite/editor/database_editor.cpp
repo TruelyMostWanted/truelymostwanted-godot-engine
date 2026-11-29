@@ -470,7 +470,7 @@ void DatabaseEditor::_set_null() {
 void DatabaseEditor::_undo_redo(bool p_redo) {
 	OpenDatabase *entry = _get_selected();
 	if (entry) {
-		DataTableActions::step_history(entry->history_id, p_redo);
+		(void)DataTableActions::step_history(entry->history_id, p_redo); // The grid shows the result.
 	}
 	_queue_refresh();
 }

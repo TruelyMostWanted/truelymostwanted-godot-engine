@@ -285,6 +285,9 @@ void DataTreeEditor::_show_error(Error p_error) {
 		case ERR_DOES_NOT_EXIST:
 			_set_message(TTR("This node no longer exists."));
 			break;
+		case ERR_INVALID_DATA:
+			_set_message(TTR("This name cannot be written in this format (in INI: \"=\", a leading \"#\" or a line break in a key, a line break in a section name)."));
+			break;
 		default:
 			_set_message(TTR("Not possible in this format here (an empty name, a null value in INI, or a list item that has no name)."));
 			break;
@@ -608,7 +611,8 @@ void DataTreeEditor::_request_close(const Vector<int> &p_indices) {
 	for (int index : p_indices) {
 		ERR_CONTINUE(index < 0 || index >= (int)open_files.size());
 		pending_close.push_back(open_files[index].resource);
-		if (_is_unsaved(open_files[index])) {
+		// Only the last dock with the file asks: in another dock the file stays open with its edits.
+		if (_is_unsaved(open_files[index]) && DataTableActions::get_history_users(open_files[index].history_id) <= 1) {
 			unsaved.push_back(open_files[index].resource->get_path().get_file());
 		}
 	}
@@ -709,6 +713,7 @@ void DataTreeEditor::_update() {
 	grid->set_editable(editable);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
+		grid->set_column_expand(column, column == DataTreeValuesTable::COLUMN_VALUE); // The values use the free width.
 	}
 	grid->set_visible(editable);
 	tree->set_visible(file != nullptr);
@@ -985,7 +990,7 @@ DataTreeEditor::DataTreeEditor() {
 	tree->set_custom_minimum_size(Size2(220, 0) * EDSCALE);
 	tree->set_columns(2);
 	tree->set_column_expand(1, false);
-	tree->set_column_custom_minimum_width(1, 80 * EDSCALE);
+	tree->set_column_custom_minimum_width(1, 110 * EDSCALE); // "Dictionary" fits.
 	tree->set_allow_rmb_select(true);
 	tree->set_tooltip_text(TTR("The containers of the file. Select one to edit its values. Double-click renames, right-click adds or removes containers."));
 	tree->connect("item_collapsed", callable_mp(this, &DataTreeEditor::_item_collapsed));

@@ -222,9 +222,10 @@ public:
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
 // the first section are top-level values. Values keep their Variant type.
-// While the INI keeps its parsed text, values, keys and named sections are edited in that text line by line (the
-// edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (list items, moves)
-// and an INI without kept text write the whole file.
+// While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
+// (the edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (moves) and an
+// INI without kept text write the whole file. Keys with `=`, a leading `#` or a line break and section names with a
+// line break are refused (ERR_INVALID_DATA): they would not read back as written.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
 
@@ -236,6 +237,7 @@ class INITreeAdapter : public FlatDataTreeAdapter {
 		INI_TEXT_ADD_SECTION,
 		INI_TEXT_RENAME_SECTION,
 		INI_TEXT_REMOVE_SECTION,
+		INI_TEXT_REMOVE_ITEM,
 	};
 
 	// Edits the kept text of section p_section and parses it again; false (nothing done) when the INI has no kept
