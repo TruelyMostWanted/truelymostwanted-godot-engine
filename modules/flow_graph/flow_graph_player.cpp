@@ -30,9 +30,82 @@
 
 #include "flow_graph_player.h"
 
+#include "dialogue/dialogue_nodes.h"
+
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "servers/tts/tts_server.h"
+
+void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
+	_stop_voice();
+	if (p_line == nullptr || voice_player.is_empty() || Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	switch (p_line->get_voice_source()) {
+		case DialogueLineNode::VOICE_SOURCE_STREAM: {
+			// AudioStreamPlayer, 2D and 3D share these members; no dependency on 3D.
+			Node *node = get_node_or_null(voice_player);
+			ERR_FAIL_COND_MSG(node == nullptr || !node->has_signal(SNAME("finished")), vformat("FlowGraphPlayer: voice_player \"%s\" is not an audio stream player.", voice_player));
+			const Ref<AudioStream> stream = p_line->load_voice();
+			ERR_FAIL_COND_MSG(stream.is_null(), vformat("FlowGraphPlayer: can't load the voice \"%s\".", p_line->get_voice_path()));
+			node->set(SNAME("stream"), stream);
+			node->connect(SNAME("finished"), callable_mp(this, &FlowGraphPlayer::_voice_finished), CONNECT_ONE_SHOT);
+			voice_node = node->get_instance_id();
+			voicing = true;
+			node->call(SNAME("play"));
+		} break;
+		case DialogueLineNode::VOICE_SOURCE_TTS: {
+			// Without a speech engine the line stays text only.
+			TTSServer *tts = TTSServer::get_singleton();
+			const String spoken = p_line->get_translated_text(playback->get_blackboard());
+			if (tts == nullptr || !tts->is_available() || spoken.is_empty()) {
+				return;
+			}
+			const Callable ended = callable_mp(this, &FlowGraphPlayer::_utterance_ended);
+			if (!tts->is_connected(SNAME("utterance_ended"), ended)) {
+				tts->connect(SNAME("utterance_ended"), ended);
+				tts->connect(SNAME("utterance_canceled"), ended);
+			}
+			voice_utterance = tts->speak_with_persona(spoken, p_line->find_speaker()->get_id());
+			voicing = voice_utterance >= 0;
+		} break;
+		default: {
+		} break;
+	}
+}
+
+void FlowGraphPlayer::_voice_finished() {
+	voicing = false;
+	voice_node = ObjectID();
+}
+
+void FlowGraphPlayer::_utterance_ended(int64_t p_id) {
+	if (voicing && p_id == voice_utterance) {
+		voicing = false;
+		voice_utterance = -1;
+	}
+}
+
+void FlowGraphPlayer::_stop_voice() {
+	if (!voicing) {
+		return;
+	}
+	voicing = false;
+	if (voice_utterance >= 0) {
+		voice_utterance = -1;
+		TTSServer::get_singleton()->stop();
+	}
+	Node *node = ObjectDB::get_instance<Node>(voice_node);
+	voice_node = ObjectID();
+	if (node != nullptr) {
+		const Callable finished = callable_mp(this, &FlowGraphPlayer::_voice_finished);
+		if (node->is_connected(SNAME("finished"), finished)) {
+			node->disconnect(SNAME("finished"), finished);
+		}
+		node->call(SNAME("stop"));
+	}
+}
 
 void FlowGraphPlayer::_update_processing() {
 	const bool needed = playback->is_processing_needed() && !Engine::get_singleton()->is_editor_hint();
@@ -41,6 +114,7 @@ void FlowGraphPlayer::_update_processing() {
 }
 
 void FlowGraphPlayer::_forward_0(const StringName &p_signal) {
+	_stop_voice();
 	_update_processing();
 	emit_signal(p_signal);
 }
@@ -51,6 +125,12 @@ void FlowGraphPlayer::_forward_1(const Variant &p_arg1, const StringName &p_sign
 }
 
 void FlowGraphPlayer::_forward_2(const Variant &p_arg1, const Variant &p_arg2, const StringName &p_signal) {
+	// Voiced before the game hears of the line, so a game that advances at once also stops the voice.
+	if (p_signal == SNAME("node_waiting")) {
+		_voice_line(Object::cast_to<DialogueLineNode>(p_arg2.get_validated_object()));
+	} else if (p_signal == SNAME("node_entered") || p_signal == SNAME("node_exited")) {
+		_stop_voice();
+	}
 	_update_processing();
 	emit_signal(p_signal, p_arg1, p_arg2);
 }
@@ -62,11 +142,18 @@ void FlowGraphPlayer::_notification(int p_what) {
 				play();
 			}
 		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			_stop_voice();
+		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			playback->process(get_process_delta_time());
+			if (!voicing) {
+				playback->process(get_process_delta_time());
+			}
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-			playback->process(get_physics_process_delta_time());
+			if (!voicing) {
+				playback->process(get_physics_process_delta_time());
+			}
 		} break;
 	}
 }
@@ -92,6 +179,10 @@ void FlowGraphPlayer::set_callback_mode_process(CallbackModeProcess p_mode) {
 	ERR_FAIL_INDEX(p_mode, CALLBACK_MODE_PROCESS_MAX);
 	callback_mode_process = p_mode;
 	_update_processing();
+}
+
+void FlowGraphPlayer::set_voice_player(const NodePath &p_path) {
+	voice_player = p_path;
 }
 
 Error FlowGraphPlayer::play(int p_from_id) {
@@ -120,6 +211,9 @@ void FlowGraphPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_autostart"), &FlowGraphPlayer::is_autostart);
 	ClassDB::bind_method(D_METHOD("set_callback_mode_process", "mode"), &FlowGraphPlayer::set_callback_mode_process);
 	ClassDB::bind_method(D_METHOD("get_callback_mode_process"), &FlowGraphPlayer::get_callback_mode_process);
+	ClassDB::bind_method(D_METHOD("set_voice_player", "path"), &FlowGraphPlayer::set_voice_player);
+	ClassDB::bind_method(D_METHOD("get_voice_player"), &FlowGraphPlayer::get_voice_player);
+	ClassDB::bind_method(D_METHOD("is_voicing"), &FlowGraphPlayer::is_voicing);
 
 	ClassDB::bind_method(D_METHOD("play", "from_id"), &FlowGraphPlayer::play, DEFVAL(FlowGraphPlayback::START_NODE_DEFAULT));
 	ClassDB::bind_method(D_METHOD("stop"), &FlowGraphPlayer::stop);
@@ -130,6 +224,7 @@ void FlowGraphPlayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "blackboard", PROPERTY_HINT_RESOURCE_TYPE, "FlowBlackboard"), "set_blackboard", "get_blackboard");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "autostart"), "set_autostart", "is_autostart");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "callback_mode_process", PROPERTY_HINT_ENUM, "Physics,Idle,Manual"), "set_callback_mode_process", "get_callback_mode_process");
+	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "voice_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "AudioStreamPlayer,AudioStreamPlayer2D,AudioStreamPlayer3D"), "set_voice_player", "get_voice_player");
 
 	// Forwarded from the playback.
 	ADD_SIGNAL(MethodInfo("started"));
