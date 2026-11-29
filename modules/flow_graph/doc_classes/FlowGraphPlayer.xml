@@ -7,6 +7,7 @@
 		A [FlowGraphPlayer] is a thin node around a [FlowGraphPlayback] (like [AnimationPlayer] around its animations): it plays [member graph], optionally when it is ready ([member autostart]), drives waiting nodes from the scene tree and repeats all signals of the playback. Use [method get_playback] for everything else (choices, travel, variables, save and restore).
 		[b]Processing.[/b] The player processes only while the current node waits through [method FlowNode._process_waiting] (for example a [FlowWaitNode]); an idle player, or one that waits for the game (a dialog line, a signal), costs nothing per frame. [member callback_mode_process] chooses the physics or the idle frame; in [constant CALLBACK_MODE_PROCESS_MANUAL], call [method process] yourself. Pausing follows [member Node.process_mode].
 		[b]Voices.[/b] The player voices every waiting [DialogueLineNode] by its [method DialogueLineNode.get_voice_source]: the recorded stream on [member voice_player], or text to speech with the speaker's persona. The voice stops when the line is left. Without a voice player, recorded voices are left to the game ([signal node_waiting]).
+		[b]Animations and cutscenes.[/b] [FlowAnimationNode]s play on [member animation_player], [FlowCutsceneNode]s on [member cutscene_player]; the graph continues when they end.
 		[codeblocks]
 		[gdscript]
 		@onready var player: FlowGraphPlayer = $FlowGraphPlayer
@@ -72,6 +73,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="animation_player" type="NodePath" setter="set_animation_player" getter="get_animation_player" default="NodePath(&quot;&quot;)">
+			The [AnimationPlayer] that plays [FlowAnimationNode]s. A waiting node plays its animation and the graph continues when it ends; a node that does not wait starts it and continues at once. If empty, the game handles [FlowAnimationNode]s on [signal node_waiting].
+		</member>
 		<member name="autostart" type="bool" setter="set_autostart" getter="is_autostart" default="false">
 			If [code]true[/code], the player plays [member graph] when it is ready (not in the editor).
 		</member>
@@ -80,6 +84,9 @@
 		</member>
 		<member name="callback_mode_process" type="int" setter="set_callback_mode_process" getter="get_callback_mode_process" enum="FlowGraphPlayer.CallbackModeProcess" default="1">
 			When waiting nodes are processed.
+		</member>
+		<member name="cutscene_player" type="NodePath" setter="set_cutscene_player" getter="get_cutscene_player" default="NodePath(&quot;&quot;)">
+			The [CutscenePlayer] that plays [FlowCutsceneNode]s. The graph continues on [signal CutscenePlayer.finished] (played or skipped); leaving the node early stops the cutscene. If empty, the game handles [FlowCutsceneNode]s on [signal node_waiting].
 		</member>
 		<member name="graph" type="FlowGraph" setter="set_graph" getter="get_graph">
 			The graph to play.
