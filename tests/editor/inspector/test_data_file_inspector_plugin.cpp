@@ -43,7 +43,7 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/csv_table_editor.h"
+#include "editor/data/data_tables_editor.h"
 #include "editor/data/data_tree_adapter.h"
 #include "editor/data/editor_data_table.h"
 #include "editor/data/ini_editor.h"
@@ -222,18 +222,18 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 		memdelete(view);
 	}
 
-	// The dock that opens with each file instead (EditorPlugin::handles()).
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
 	CHECK(EditorDataTable::can_open_automatically(data_csv));
-	CHECK_FALSE(CSVTableEditor::can_edit(data_csv.ptr()));
-	CHECK(CSVTableEditor::can_edit(translation_csv.ptr()));
-	CHECK_FALSE(EditorDataTable::can_open_automatically(translation_csv));
+	CHECK(DataTablesEditor::can_edit(data_csv.ptr()));
+	CHECK(DataTablesEditor::can_edit(translation_csv.ptr()));
+	CHECK(EditorDataTable::can_open_automatically(translation_csv));
 	CHECK(EditorDataTable::can_open_automatically(xml));
 	CHECK(EditorDataTable::can_open_automatically(json));
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	CHECK(CSVTableEditor::can_edit(catalog.ptr()));
+	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
 
-	// INI: the INI dock for every INI file with a recognized path, never the Dataset dock.
+	// INI: the INI dock for every INI file with a recognized path, never the Data Tables dock.
 	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
 	CHECK_FALSE_MESSAGE(INIEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
@@ -244,7 +244,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 }
 
 TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
-	// The Dataset dock looks for the file's tables when the file opens (EditorDataTable::find_tables()).
+	// The Data Tables dock looks for the file's tables when the file opens (EditorDataTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);

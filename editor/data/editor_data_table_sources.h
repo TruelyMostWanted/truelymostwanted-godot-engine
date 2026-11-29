@@ -257,4 +257,10 @@ public:
 	virtual bool is_cell_read_only(int p_row, int p_column) const override;
 	virtual CellState get_cell_state(int p_row, int p_column) const override;
 	virtual String get_cell_message(int p_row, int p_column) const override;
+
+	// Rows with a key: the first rows of the table.
+	int get_key_count() const;
+	// Moves a key row (LocalizationCatalog::move_key()), emitting the row signals: undo of a removal appends the
+	// key, then puts it back at its place (DataTableActions).
+	void move_key_row(int p_from, int p_to);
 };

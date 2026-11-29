@@ -132,6 +132,39 @@ TEST_CASE("[LocalizationCatalog] Keys, locales and cells") {
 	CHECK(catalog->find_key("KEY_FIVE", "ctx") == row);
 }
 
+TEST_CASE("[LocalizationCatalog] move_key() moves the row with its texts, plural forms and notes") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_text("B", "en", "b", "ctx");
+	catalog->set_plural_key("B", "Bs", "ctx");
+	catalog->set_plural_texts("B", "en", PackedStringArray({ "b", "bs" }), "ctx");
+	catalog->set_note("B", "note of B", "ctx");
+	catalog->set_text("C", "de", "c");
+
+	catalog->move_key("B", 2, "ctx");
+	CHECK(catalog->get_key(0) == StringName("A"));
+	CHECK(catalog->get_key(1) == StringName("C"));
+	CHECK(catalog->find_key("B", "ctx") == 2);
+	CHECK(catalog->get_text("A", "en") == "a");
+	CHECK(catalog->get_text("C", "de") == "c");
+	CHECK(catalog->get_plural_texts("B", "en", "ctx") == PackedStringArray({ "b", "bs" }));
+	CHECK(catalog->get_note("B", "ctx") == "note of B");
+
+	catalog->move_key("B", 0, "ctx");
+	CHECK(catalog->find_key("B", "ctx") == 0);
+	CHECK(catalog->find_key("A") == 1);
+	CHECK(catalog->find_key("C") == 2);
+	CHECK(catalog->get_note("B", "ctx") == "note of B");
+	CHECK(catalog->get_text("C", "de") == "c");
+
+	ERR_PRINT_OFF;
+	catalog->move_key("B", 3, "ctx"); // Out of range.
+	catalog->move_key("D", 0); // No such key.
+	ERR_PRINT_ON;
+	CHECK(catalog->find_key("B", "ctx") == 0);
+}
+
 TEST_CASE("[LocalizationCatalog] Note columns without notes are kept") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();

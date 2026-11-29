@@ -281,9 +281,6 @@ public:
 	static SubtitlesDock *get_singleton() { return singleton; }
 	// A Subtitle resource (audio streams open through the Inspector button).
 	static bool can_edit(const Object *p_object);
-	// The subtitle file of an AudioStream or VideoStream: its `subtitle_path`, else an .srt or .vtt next to the
-	// stream file.
-	static String get_stream_subtitle_path(const Resource *p_stream);
 	// An audio file with the base name of `p_subtitle_path` (voice.srt -> voice.wav, .ogg, ...), else a video
 	// file (intro.srt -> intro.ogv), or empty.
 	static String find_sidecar_stream(const String &p_subtitle_path);

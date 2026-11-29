@@ -34,12 +34,20 @@ TEST_FORCE_LINK(test_subtitles_dock)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "editor/audio/animation_subtitle_strip.h"
 #include "editor/audio/subtitle_segment_panel.h"
 #include "editor/audio/subtitles_dock.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/animation.h"
+#include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/scene_string_names.h"
+#include "tests/test_utils.h"
 
 namespace TestSubtitlesDock {
 
@@ -219,6 +227,53 @@ TEST_CASE("[SubtitlesDock][SceneTree] Segment panel applies typed fields to the 
 	CHECK(hi->get_end_time() == 5.0004);
 
 	memdelete(panel);
+}
+
+TEST_CASE("[SubtitlesDock][SceneTree] Animation dock strip caches each key stream until a source changes") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	Ref<SubtitleSegment> segment;
+	segment.instantiate();
+	segment->set_end_time(1.0);
+	segment->set_text("Hi");
+	subtitle->add_segment(segment);
+	const String path = TestUtils::get_temp_path("animation_subtitle_strip.srt");
+	REQUIRE(ResourceSaver::save(subtitle, path) == OK);
+	Ref<AudioStreamWAV> stream;
+	stream.instantiate();
+	stream->set_subtitle_path(path);
+	Ref<AudioStreamWAV> hidden;
+	hidden.instantiate();
+	hidden->set_subtitle_path(path);
+	Ref<Animation> animation;
+	animation.instantiate();
+	Control *control = memnew(Control);
+	SceneTree::get_singleton()->get_root()->add_child(control);
+	Ref<AnimationSubtitleStrip> strip;
+	strip.instantiate();
+
+	CHECK(strip->get_key_subtitle(animation, stream).is_valid());
+	strip->draw_key(control, animation, hidden, 0.0, 10.0, Rect2(0, 0, 0, 20), 0.0, 10.0); // Not visible: returns before drawing.
+	CHECK(strip->is_cached(stream));
+	CHECK_FALSE(strip->is_cached(hidden)); // Culled before its subtitle is looked up.
+
+	// An edit of the subtitle (the instance the strip loaded) drops the cache.
+	CHECK(strip->get_key_subtitle(animation, stream)->get_segment(0)->get_text() == "Hi");
+	const Ref<Subtitle> loaded = ResourceLoader::load(path, "Subtitle");
+	REQUIRE(loaded.is_valid());
+	loaded->get_segment(0)->set_text("Hello");
+	CHECK_FALSE(strip->is_cached(stream));
+
+	// So does an edit of the animation or of the stream.
+	strip->get_key_subtitle(animation, stream);
+	CHECK(strip->is_cached(stream));
+	animation->set_length(2.0);
+	CHECK_FALSE(strip->is_cached(stream));
+	strip->get_key_subtitle(animation, stream);
+	stream->emit_changed();
+	CHECK_FALSE(strip->is_cached(stream));
+
+	memdelete(control);
 }
 
 } // namespace TestSubtitlesDock

@@ -36,7 +36,7 @@ class DataSchema;
 
 // The inspector view of a CSV: rows and columns in the summary, the first rows as a table whose column titles
 // show the column's field of the data schema. A CSV with the header Path,Key,Value shows the tree of
-// CSVTreeAdapter instead. The Dataset dock (data CSVs) or the Localization Table (translation CSVs) opens with the file.
+// CSVTreeAdapter instead. The Data Tables dock opens with the file (data and translation CSVs).
 class CSVInspectorView : public DataFileInspectorView {
 	GDCLASS(CSVInspectorView, DataFileInspectorView);
 

@@ -161,9 +161,12 @@ void CSVDataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void CSVDataTable::_insert_rows(int p_row, int p_count) {
+	// One empty cell per column: an empty row would be a blank line, which parsing the text again drops.
+	PackedStringArray empty_cells;
+	empty_cells.resize(get_column_count());
 	Array rows = _rows();
 	for (int i = 0; i < p_count; i++) {
-		rows.insert(p_row, PackedStringArray());
+		rows.insert(p_row, empty_cells);
 	}
 	dirty = true;
 }
@@ -304,7 +307,7 @@ bool RecordsDataTable::_is_records(const Variant &p_value) {
 }
 
 bool RecordsDataTable::has_shared_key(const Array &p_records) {
-	// A list of unrelated objects is no table to open on double-click ("Open in Dataset Dock" still opens it).
+	// A list of unrelated objects is no table to open on double-click ("Open in Data Tables Dock" still opens it).
 	if (p_records.size() < 2) {
 		return false;
 	}
@@ -1114,8 +1117,16 @@ void LocalizationCatalogDataTable::_set_cell(int p_row, int p_column, const Vari
 }
 
 void LocalizationCatalogDataTable::_erase_cell(int p_row, int p_column) {
-	ERR_FAIL_COND_MSG(kinds[p_column] == COLUMN_KEY, "A catalog entry needs a key.");
-	_set_cell(p_row, p_column, String());
+	if (kinds[p_column] != COLUMN_KEY) {
+		_set_cell(p_row, p_column, String());
+		return;
+	}
+	// Undo of the key of a new row: the last key becomes a row without a key again, in the same place.
+	ERR_FAIL_COND_MSG(_is_new_row(p_row) || p_row != catalog->get_key_count() - 1, "A catalog entry needs a key.");
+	writing = true;
+	catalog->remove_key(catalog->get_key(p_row), catalog->get_key_context(p_row));
+	new_rows++;
+	writing = false;
 }
 
 void LocalizationCatalogDataTable::_insert_rows(int p_row, int p_count) {
@@ -1133,6 +1144,24 @@ void LocalizationCatalogDataTable::_remove_rows(int p_row, int p_count) {
 		}
 	}
 	writing = false;
+}
+
+int LocalizationCatalogDataTable::get_key_count() const {
+	return catalog.is_valid() ? catalog->get_key_count() : 0;
+}
+
+void LocalizationCatalogDataTable::move_key_row(int p_from, int p_to) {
+	ERR_FAIL_INDEX(p_from, get_key_count());
+	ERR_FAIL_INDEX(p_to, get_key_count());
+	if (p_from == p_to) {
+		return;
+	}
+	writing = true;
+	catalog->move_key(catalog->get_key(p_from), p_to, catalog->get_key_context(p_from));
+	writing = false;
+	emit_signal(SNAME("rows_removed"), p_from, 1);
+	emit_signal(SNAME("rows_inserted"), p_to, 1);
+	emit_changed();
 }
 
 void LocalizationCatalogDataTable::_insert_column(int p_column) {

@@ -33,6 +33,7 @@
 #include "core/io/data_table.h"
 #include "core/io/data_validation.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
 // A table of a data file in the editor (#480): the subclasses read and write the file's own data through the
@@ -79,6 +80,7 @@ private:
 	static void _register_builtin_sources();
 
 	HashMap<int64_t, String> issue_messages; // (row << 32) | column -> messages of set_issues().
+	HashSet<int64_t> missing_cells; // Keys of `issue_messages` that are gaps (missing translations), not errors.
 
 	void _resource_changed();
 	void _flush();
@@ -119,8 +121,8 @@ public:
 	static Ref<EditorDataTable> create_for(const Ref<Resource> &p_resource, const Location &p_location);
 	// For modules (SQLite); the editor's sources are built in. `p_kind` must be a static string.
 	static void register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create);
-	// Opened with the file on double-click (#420): data CSVs (not translation CSVs), records with a shared key,
-	// at least two XML elements of one tag; not INI, catalogs or databases, not above AUTO_OPEN_SIZE.
+	// Opened with the file on double-click (#420): catalogs, CSVs, records with a shared key, at least two XML
+	// elements of one tag; not INI or databases, not above AUTO_OPEN_SIZE (catalogs at any size).
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
 
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);
@@ -138,10 +140,15 @@ public:
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells (a catalog row without a key).
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }
+	// The search of EditorDataGrid: the rows (ascending) with a cell of `p_column` (-1: any column) that contains
+	// `p_text`, case-insensitive. False when the source has no own search: the grid then reads the cells. SQLite
+	// answers with a LIKE query instead of reading every row.
+	virtual bool find_rows(const String &p_text, int p_column, PackedInt32Array &r_rows) const { return false; }
 	virtual CellState get_cell_state(int p_row, int p_column) const;
 	virtual String get_cell_message(int p_row, int p_column) const;
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).
-	void set_issues(const Ref<DataValidation> &p_issues);
+	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
+	void set_issues(const Ref<DataValidation> &p_issues, bool p_empty_as_missing = false);
 
 	// Text sources (records, INI, XML) return the file text and restore it, SQLite its pending edits; the
 	// others return null and are undone with inverse operations.
