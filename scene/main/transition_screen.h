@@ -120,6 +120,7 @@ private:
 
 	static inline ObjectID running_screen; // The transition in progress (one at a time).
 	static TransitionScreen *_get_running_screen();
+	friend class LoadRequestObserver; // Shows the request of the running screen.
 
 protected:
 	void _get_load_counts(int &r_loaded, int &r_total) const;
