@@ -32,16 +32,21 @@
 
 #include "scene/gui/data_grid.h"
 
+class EditorDataTable;
 class EditorProperty;
 
 // DataGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
-// titles show Variant type icons, and the look follows the editor theme of Tree.
+// titles show Variant type icons, and the look follows the editor theme of Tree. With an EditorDataTable (#481),
+// the cells show its EditorDataTable::get_cell_state(): invalid cells in the error color, missing translations in
+// the warning color, pending SQLite edits in the accent color, each with its message as tooltip.
 class EditorDataGrid : public DataGrid {
 	GDCLASS(EditorDataGrid, DataGrid);
 
 	static constexpr const char *CELL_PROPERTY = "cell";
 
 	void _property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing);
+	const EditorDataTable *_get_editor_table() const;
+	Color _get_state_color(int p_row, int p_column) const;
 
 protected:
 	bool _get(const StringName &p_name, Variant &r_ret) const;
@@ -49,6 +54,9 @@ protected:
 
 	virtual Control *_create_cell_editor(int p_row, int p_column) override;
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
+	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
+	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
+	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 
 public:
 	// Defines the DataGrid theme items in the editor theme from its Tree items, so every data dock looks like the

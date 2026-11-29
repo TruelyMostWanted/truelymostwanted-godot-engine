@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_dataset_editor)
 #include "core/object/class_db.h"
 #include "editor/data/csv_table_editor.h"
 #include "editor/data/dataset_editor.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/import/resource_importer_csv_dataset.h"
 #include "tests/test_utils.h"
 
@@ -60,9 +61,9 @@ static Ref<JSON> make_json(const String &p_text) {
 
 TEST_CASE("[DatasetEditor] Tables of JSON data") {
 	Ref<JSON> json = make_json(R"([{"name": "knight", "hp": 100}, {"name": "archer"}])");
-	Vector<DatasetEditor::Table> tables = DatasetEditor::find_tables(json.ptr());
+	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].source == DatasetEditor::SOURCE_RECORDS);
+	CHECK(tables[0].kind == StringName("records"));
 	CHECK(tables[0].key.get_type() == Variant::NIL);
 	CHECK(tables[0].row_count == 2);
 	CHECK(DatasetEditor::can_edit(json.ptr()));
@@ -76,7 +77,7 @@ TEST_CASE("[DatasetEditor] Tables of JSON data") {
 	CHECK_FALSE(DatasetEditor::can_open_automatically(json.ptr()));
 
 	json = make_json(R"({"version": 2, "units": [{"id": 1}], "items": [{"id": 1}, {"id": 2}], "tags": ["a"]})");
-	tables = DatasetEditor::find_tables(json.ptr());
+	tables = EditorDataTable::find_tables(json);
 	REQUIRE(tables.size() == 2);
 	CHECK(tables[0].key == Variant("units"));
 	CHECK(tables[1].key == Variant("items"));
@@ -84,7 +85,7 @@ TEST_CASE("[DatasetEditor] Tables of JSON data") {
 
 	// Not table-shaped: values that are not all dictionaries, or dictionaries without fields.
 	json = make_json(R"([{"id": 1}, 2])");
-	CHECK(DatasetEditor::find_tables(json.ptr()).is_empty());
+	CHECK(EditorDataTable::find_tables(json).is_empty());
 	json = make_json(R"([{}, {}])");
 	CHECK_FALSE(DatasetEditor::can_edit(json.ptr()));
 	json = make_json(R"({"name": "knight"})");
@@ -95,9 +96,9 @@ TEST_CASE("[DatasetEditor] Data CSVs and translation CSVs") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	csv->parse("name,hp\nknight,100\narcher,80\n");
-	Vector<DatasetEditor::Table> tables = DatasetEditor::find_tables(csv.ptr());
+	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(csv);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].source == DatasetEditor::SOURCE_CSV);
+	CHECK(tables[0].kind == StringName("csv"));
 	CHECK(tables[0].row_count == 2);
 	CHECK_FALSE(CSVTableEditor::is_translation_csv(csv.ptr()));
 	CHECK_FALSE(CSVTableEditor::can_edit(csv.ptr()));
@@ -167,9 +168,9 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
-	Vector<DatasetEditor::Table> tables = DatasetEditor::find_tables(ini.ptr());
+	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(ini);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].source == DatasetEditor::SOURCE_SECTIONS);
+	CHECK(tables[0].kind == StringName("sections"));
 	CHECK(tables[0].row_count == 2);
 	CHECK(DatasetEditor::can_edit(ini.ptr()));
 	// The INI dock opens INI files; the Dataset dock only with "Open in Dataset".
@@ -178,123 +179,15 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 	Ref<XML> xml;
 	xml.instantiate();
 	xml->parse(R"(<units><unit id="knight" hp="100"/><unit id="archer"/><note>Text</note><group/></units>)");
-	tables = DatasetEditor::find_tables(xml.ptr());
+	tables = EditorDataTable::find_tables(xml);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].source == DatasetEditor::SOURCE_ELEMENTS);
+	CHECK(tables[0].kind == StringName("elements"));
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
-	// Rows with child elements only: no columns in this dock yet (#481).
+	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
-	CHECK(DatasetEditor::find_tables(xml.ptr()).is_empty());
+	CHECK(EditorDataTable::find_tables(xml).size() == 1);
 	CHECK_FALSE(DatasetEditor::can_open_automatically(xml.ptr()));
-}
-
-TEST_CASE("[DatasetEditor] Cell text and values") {
-	CHECK(DatasetEditor::value_to_text(3.0, true) == "3");
-	CHECK(DatasetEditor::value_to_text(1.5, true) == "1.5");
-	CHECK(DatasetEditor::value_to_text(Variant(), true) == "null");
-	CHECK(DatasetEditor::value_to_text(Variant(), false).is_empty());
-	CHECK(DatasetEditor::value_to_text(true, false) == "true");
-	CHECK(DatasetEditor::value_to_text("text", false) == "text");
-
-	Variant value;
-	CHECK(DatasetEditor::text_to_value("42", Variant::INT, false, value));
-	CHECK(value.get_type() == Variant::INT);
-	CHECK(int(value) == 42);
-	CHECK_FALSE(DatasetEditor::text_to_value("4x", Variant::INT, false, value));
-	CHECK(DatasetEditor::text_to_value("2.5", Variant::FLOAT, true, value));
-	CHECK(double(value) == 2.5);
-	CHECK(DatasetEditor::text_to_value("0", Variant::BOOL, false, value));
-	CHECK(value == Variant(false));
-	CHECK_FALSE(DatasetEditor::text_to_value("maybe", Variant::BOOL, false, value));
-	CHECK(DatasetEditor::text_to_value(" 7 ", Variant::STRING, false, value));
-	CHECK(value == Variant(" 7 "));
-
-	// No type yet: taken from the text; JSON numbers are floats.
-	CHECK(DatasetEditor::text_to_value("7", Variant::NIL, true, value));
-	CHECK(value.get_type() == Variant::FLOAT);
-	CHECK(DatasetEditor::text_to_value("7", Variant::NIL, false, value));
-	CHECK(value.get_type() == Variant::INT);
-	CHECK(DatasetEditor::text_to_value("null", Variant::NIL, true, value));
-	CHECK(value.get_type() == Variant::NIL);
-	CHECK(DatasetEditor::text_to_value("word", Variant::NIL, false, value));
-	CHECK(value == Variant("word"));
-
-	// Other types: JSON text in JSON files, Variant text elsewhere.
-	CHECK(DatasetEditor::text_to_value("[1, 2]", Variant::ARRAY, true, value));
-	CHECK(Array(value).size() == 2);
-	CHECK_FALSE(DatasetEditor::text_to_value("[1, 2", Variant::ARRAY, true, value));
-	CHECK(DatasetEditor::text_to_value("Vector2(1, 2)", Variant::VECTOR2, false, value));
-	CHECK(Vector2(value) == Vector2(1, 2));
-	CHECK(DatasetEditor::value_to_text(Vector2(1, 2), false) == "Vector2(1, 2)");
-}
-
-TEST_CASE("[DatasetEditor] Rows are written back in place") {
-	using DE = DatasetEditor;
-	Array records;
-	PackedStringArray names;
-
-	// JSON under a key: the other keys stay, untouched numbers keep their value (full precision).
-	Ref<JSON> json = make_json(R"({"version": 2, "items": [{"id": 1, "price": 0.1, "weight": 1234567.123456789}, {"id": 2}]})");
-	DE::read_rows(DE::SOURCE_RECORDS, "items", json->get_data(), records, names);
-	REQUIRE(records.size() == 2);
-	Dictionary second = Dictionary(records[1]).duplicate();
-	second["id"] = 3.0;
-	records[1] = second;
-	Ref<JSON> back = make_json(DE::encode(json.ptr(), DE::build_data(DE::SOURCE_RECORDS, "items", json->get_data(), records, names)));
-	const Dictionary root = back->get_data();
-	CHECK(int(root["version"]) == 2);
-	const Array items = root["items"];
-	const Dictionary first = items[0];
-	CHECK(double(first["price"]) == 0.1);
-	CHECK(double(first["weight"]) == 1234567.123456789);
-	CHECK(int(Dictionary(items[1])["id"]) == 3);
-
-	// Reading another table must not empty the array of the first file (the records share it).
-	Ref<JSON> other = make_json(R"([{"id": 1}, {"id": 2}])");
-	Array shown;
-	DE::read_rows(DE::SOURCE_RECORDS, Variant(), other->get_data(), shown, names);
-	DE::read_rows(DE::SOURCE_RECORDS, "items", json->get_data(), shown, names);
-	CHECK(Array(other->get_data()).size() == 2);
-
-	// Deleting every row leaves an empty table that stays open.
-	const Variant emptied = DE::build_data(DE::SOURCE_RECORDS, "items", json->get_data(), Array(), names);
-	CHECK(DE::has_empty_table(DE::SOURCE_RECORDS, "items", emptied));
-	CHECK_FALSE(DE::has_empty_table(DE::SOURCE_RECORDS, "missing", emptied));
-	CHECK(DE::has_empty_table(DE::SOURCE_RECORDS, Variant(), Array()));
-	CHECK(DE::has_empty_table(DE::SOURCE_SECTIONS, Variant(), Dictionary()));
-
-	// INI: a renamed section keeps its place.
-	Ref<INI> ini;
-	ini.instantiate();
-	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
-	DE::read_rows(DE::SOURCE_SECTIONS, Variant(), ini->get_data(), records, names);
-	CHECK(names == PackedStringArray({ "knight", "archer" }));
-	names.set(0, "paladin");
-	const Dictionary sections = DE::build_data(DE::SOURCE_SECTIONS, Variant(), ini->get_data(), records, names);
-	CHECK(String(sections.keys()[0]) == "paladin");
-	CHECK(String(sections.keys()[1]) == "archer");
-
-	// XML: rows fill the places of their tag, other children stay, new rows follow the last row.
-	Ref<XML> xml;
-	xml.instantiate();
-	xml->parse(R"(<units><unit id="a"/><note/><unit id="b"/><group/></units>)");
-	DE::read_rows(DE::SOURCE_ELEMENTS, "unit", xml->get_data(), records, names);
-	REQUIRE(records.size() == 2);
-	CHECK(String(DE::get_fields(DE::SOURCE_ELEMENTS, records[1])["id"]) == "b");
-	Array reordered;
-	reordered.push_back(records[1]);
-	reordered.push_back(records[0]);
-	reordered.push_back(records[0]);
-	const Dictionary xml_root = DE::build_data(DE::SOURCE_ELEMENTS, "unit", xml->get_data(), reordered, names);
-	const Array children = xml_root[XML::KEY_CHILDREN];
-	REQUIRE(children.size() == 5);
-	CHECK(String(DE::get_fields(DE::SOURCE_ELEMENTS, children[0])["id"]) == "b");
-	CHECK(String(Dictionary(children[1])[XML::KEY_NAME]) == "note");
-	CHECK(String(DE::get_fields(DE::SOURCE_ELEMENTS, children[2])["id"]) == "a");
-	CHECK(String(DE::get_fields(DE::SOURCE_ELEMENTS, children[3])["id"]) == "a");
-	CHECK(String(Dictionary(children[4])[XML::KEY_NAME]) == "group");
-	CHECK(DE::has_empty_table(DE::SOURCE_ELEMENTS, "unit", DE::build_data(DE::SOURCE_ELEMENTS, "unit", xml->get_data(), Array(), names)));
 }
 
 [[maybe_unused]] static Ref<TextDataFormat> make_format(const StringName &p_class, const String &p_text) {
@@ -310,15 +203,11 @@ TEST_CASE("[DatasetEditor] Rows are written back in place") {
 TEST_CASE("[DatasetEditor] YAML tables") {
 	Ref<TextDataFormat> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
 	REQUIRE(yaml.is_valid());
-	CHECK(DatasetEditor::find_tables(yaml.ptr()).size() == 1);
-	// Encoding the data again keeps every value (an untouched record after an edit of another one).
-	Ref<TextDataFormat> back = make_format("YAML", DatasetEditor::encode(yaml.ptr(), yaml->get_data()));
-	REQUIRE(back.is_valid());
-	CHECK(back->get_data() == yaml->get_data());
+	CHECK(EditorDataTable::find_tables(yaml).size() == 1);
 	// Several documents: not a table (the encoder writes the first document only).
 	yaml = make_format("YAML", "- name: knight\n---\n- name: archer\n");
 	REQUIRE(yaml.is_valid());
-	CHECK(DatasetEditor::find_tables(yaml.ptr()).is_empty());
+	CHECK(EditorDataTable::find_tables(yaml).is_empty());
 }
 #endif // MODULE_YAML_ENABLED
 
@@ -326,13 +215,10 @@ TEST_CASE("[DatasetEditor] YAML tables") {
 TEST_CASE("[DatasetEditor] TOML arrays of tables") {
 	Ref<TextDataFormat> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
 	REQUIRE(toml.is_valid());
-	const Vector<DatasetEditor::Table> tables = DatasetEditor::find_tables(toml.ptr());
+	const Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(toml);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
-	Ref<TextDataFormat> back = make_format("TOML", DatasetEditor::encode(toml.ptr(), toml->get_data()));
-	REQUIRE(back.is_valid());
-	CHECK(back->get_data() == toml->get_data());
 }
 #endif // MODULE_TOML_ENABLED
 

@@ -1279,7 +1279,7 @@ Control *DataGrid::_create_default_cell_editor(int p_row, int p_column) {
 		picker->connect(SNAME("popup_closed"), callable_mp(this, &DataGrid::_editor_popup_closed));
 		return picker;
 	}
-	if (type == Variant::PACKED_STRING_ARRAY) {
+	if (type == Variant::PACKED_STRING_ARRAY || (type == Variant::NIL && edit_value.get_type() == Variant::PACKED_STRING_ARRAY)) {
 		// One line per item (plural forms, tags); Enter adds a line, Ctrl+Enter applies.
 		TextEdit *text = memnew(TextEdit);
 		text->set_text(String("\n").join(edit_value.operator PackedStringArray()));

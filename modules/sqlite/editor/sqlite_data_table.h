@@ -95,8 +95,9 @@ public:
 
 	bool has_changes() const { return !updates.is_empty() || !deleted.is_empty() || !inserts.is_empty(); }
 	// Writes the pending edits in one transaction and reloads. On an error nothing is written, the failing row
-	// shows as invalid and `r_message` is SQLite's message.
-	Error save_changes(String &r_message);
+	// shows as invalid and `r_message` is SQLite's message. With `p_connection` (in a transaction of the caller, to
+	// save several tables at once), it only writes: after its commit, the caller calls discard_changes() to reload.
+	Error save_changes(String &r_message, const Ref<SQLiteDatabase> &p_connection = Ref<SQLiteDatabase>());
 	// Drops the pending edits and reloads.
 	void discard_changes();
 	// The pending edits: undo restores them (a deleted stored row comes back as it was, not as a new row).

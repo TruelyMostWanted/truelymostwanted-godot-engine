@@ -249,7 +249,11 @@ bool EditorDataTable::_set_text(const String &p_text) {
 }
 
 EditorDataTable::CellState EditorDataTable::get_cell_state(int p_row, int p_column) const {
-	return issue_messages.has(_editor_data_table_cell_key(p_row, p_column)) ? CELL_STATE_INVALID : CELL_STATE_NONE;
+	const int64_t key = _editor_data_table_cell_key(p_row, p_column);
+	if (!issue_messages.has(key)) {
+		return CELL_STATE_NONE;
+	}
+	return missing_cells.has(key) ? CELL_STATE_MISSING : CELL_STATE_INVALID;
 }
 
 String EditorDataTable::get_cell_message(int p_row, int p_column) const {
@@ -257,8 +261,9 @@ String EditorDataTable::get_cell_message(int p_row, int p_column) const {
 	return message ? *message : String();
 }
 
-void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues) {
+void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues, bool p_empty_as_missing) {
 	issue_messages.clear();
+	missing_cells.clear();
 	for (int i = 0; p_issues.is_valid() && i < p_issues->get_issue_count(); i++) {
 		const int row = p_issues->get_issue_row(i);
 		int column = p_issues->get_issue_column(i);

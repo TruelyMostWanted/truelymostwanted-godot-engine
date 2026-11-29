@@ -352,12 +352,12 @@ PackedInt32Array SQLiteDataTable::_get_sorted_rows(int p_column, SortOrder p_ord
 	return order;
 }
 
-Error SQLiteDataTable::save_changes(String &r_message) {
+Error SQLiteDataTable::save_changes(String &r_message, const Ref<SQLiteDatabase> &p_connection) {
 	r_message = String();
 	if (!has_changes()) {
 		return OK;
 	}
-	const Ref<SQLiteDatabase> connection = _open(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+	const Ref<SQLiteDatabase> connection = p_connection.is_valid() ? p_connection : _open(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
 	ERR_FAIL_COND_V_MSG(connection.is_null(), ERR_CANT_OPEN, vformat("Can't open the database \"%s\".", path));
 	Dictionary deletes;
 	for (int offset : deleted) {
@@ -369,6 +369,15 @@ Error SQLiteDataTable::save_changes(String &r_message) {
 	changes.push_back(inserts);
 	Variant failed;
 	const Error err = DatabaseEditor::apply_changes(connection, table, key_columns, changes, failed, r_message);
+	if (p_connection.is_valid()) {
+		// In the caller's transaction: it commits and then calls discard_changes(), or rolls back.
+		if (err != OK) {
+			failed_row = failed;
+			failed_message = r_message;
+			emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());
+		}
+		return err;
+	}
 	connection->close();
 	if (err != OK) {
 		failed_row = failed;

@@ -33,6 +33,7 @@
 #include "core/io/data_table.h"
 #include "core/io/data_validation.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
 // A table of a data file in the editor (#480): the subclasses read and write the file's own data through the
@@ -79,6 +80,7 @@ private:
 	static void _register_builtin_sources();
 
 	HashMap<int64_t, String> issue_messages; // (row << 32) | column -> messages of set_issues().
+	HashSet<int64_t> missing_cells; // Keys of `issue_messages` that are gaps (missing translations), not errors.
 
 	void _resource_changed();
 	void _flush();
@@ -141,7 +143,8 @@ public:
 	virtual CellState get_cell_state(int p_row, int p_column) const;
 	virtual String get_cell_message(int p_row, int p_column) const;
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).
-	void set_issues(const Ref<DataValidation> &p_issues);
+	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
+	void set_issues(const Ref<DataValidation> &p_issues, bool p_empty_as_missing = false);
 
 	// Text sources (records, INI, XML) return the file text and restore it, SQLite its pending edits; the
 	// others return null and are undone with inverse operations.

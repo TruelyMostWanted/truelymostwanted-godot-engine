@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/themes/editor_scale.h"
@@ -72,6 +73,9 @@ Control *EditorDataGrid::_create_cell_editor(int p_row, int p_column) {
 	}
 	const Ref<DataTable> source = get_table();
 	const Variant::Type type = source->get_column_type(p_column);
+	if (type == Variant::NIL && get_cell_edit_value().get_type() == Variant::PACKED_STRING_ARRAY) {
+		return nullptr; // Plural forms in a Variant column: the grid's lines editor, one form per line.
+	}
 	const Ref<DataSchema> schema = source->get_schema();
 	const Ref<DataField> field = schema.is_valid() ? schema->get_field(source->get_column_name(p_column)) : Ref<DataField>();
 	const PropertyHint hint = field.is_valid() ? field->get_hint() : PROPERTY_HINT_NONE;
@@ -97,6 +101,55 @@ Ref<Texture2D> EditorDataGrid::_get_column_type_icon(int p_column) const {
 	}
 	const Variant::Type type = source->get_column_type(p_column);
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
+}
+
+const EditorDataTable *EditorDataGrid::_get_editor_table() const {
+	return Object::cast_to<EditorDataTable>(get_table().ptr());
+}
+
+Color EditorDataGrid::_get_state_color(int p_row, int p_column) const {
+	const EditorDataTable *source = _get_editor_table();
+	if (!source) {
+		return Color(0, 0, 0, 0);
+	}
+	switch (source->get_cell_state(p_row, p_column)) {
+		case EditorDataTable::CELL_STATE_INVALID:
+			return get_theme_color(SNAME("error_color"), EditorStringName(Editor));
+		case EditorDataTable::CELL_STATE_MISSING:
+			return get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
+		case EditorDataTable::CELL_STATE_MODIFIED:
+			return get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
+		default:
+			return Color(0, 0, 0, 0);
+	}
+}
+
+Color EditorDataGrid::_get_cell_background_color(int p_row, int p_column) const {
+	const Color color = DataGrid::_get_cell_background_color(p_row, p_column);
+	if (color.a > 0) {
+		return color;
+	}
+	const Color state = _get_state_color(p_row, p_column);
+	return state.a > 0 ? Color(state, 0.18) : state;
+}
+
+Color EditorDataGrid::_get_cell_font_color(int p_row, int p_column) const {
+	const Color color = DataGrid::_get_cell_font_color(p_row, p_column);
+	if (color.a > 0) {
+		return color;
+	}
+	const EditorDataTable *source = _get_editor_table();
+	// Invalid values stay readable in the error color; gaps and pending edits are marked by their background.
+	return source && source->get_cell_state(p_row, p_column) == EditorDataTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
+}
+
+String EditorDataGrid::_get_cell_tooltip(int p_row, int p_column) const {
+	const String tooltip = DataGrid::_get_cell_tooltip(p_row, p_column);
+	if (!tooltip.is_empty()) {
+		return tooltip;
+	}
+	const EditorDataTable *source = _get_editor_table();
+	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 
 void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
