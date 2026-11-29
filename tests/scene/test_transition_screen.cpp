@@ -486,7 +486,8 @@ TEST_CASE("[SceneTree][TransitionScreen] A request canceled by a script is not r
 	ERR_PRINT_ON;
 	CHECK_FALSE(_is_alive(id));
 	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
-	CHECK(request->get_step(SNAME("scene"))->get_state() == LoadRequest::STATE_IDLE); // Never started.
+	// Never started (ERR_SKIP below); canceled with the request when the screen is freed.
+	CHECK(request->get_step(SNAME("scene"))->get_state() == LoadRequest::STATE_CANCELED);
 	Array failed;
 	failed.push_back(Array({ int(ERR_SKIP) }));
 	SIGNAL_CHECK("load_failed", failed);
@@ -709,7 +710,7 @@ TEST_CASE("[SceneTree][TransitionScreen] The live request covers the scene, the 
 	const Ref<LoadRequest> request = screen->get_load_progress();
 	const Ref<LoadRequest> server = request->add_custom(SNAME("server")); // As a script on the screen would in `_ready()`.
 	tree->get_root()->add_child(screen);
-	CHECK(counter->get_text() == ""); // Hidden until the total is known (never "0 / 0").
+	CHECK(counter->get_text() == "0 / 1"); // The custom step is known before the transition starts (never "0 / 0").
 
 	_run_until([&request]() { return request->is_running(); }); // Starts the transition and the request.
 	REQUIRE(request->is_running());
