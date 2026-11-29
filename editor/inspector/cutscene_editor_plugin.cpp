@@ -1,0 +1,132 @@
+/**************************************************************************/
+/*  cutscene_editor_plugin.cpp                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "cutscene_editor_plugin.h"
+
+#include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "editor/editor_string_names.h"
+#include "scene/gui/label.h"
+#include "scene/main/subtitle_player.h"
+#include "scene/resources/video_stream.h"
+#include "scene/scene_string_names.h"
+
+void CutscenePreview::_update() {
+	if (!is_inside_tree() || cutscene.is_null()) {
+		return;
+	}
+	warning->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+	PackedStringArray lines;
+	String subtitles;
+	switch (cutscene->get_source()) {
+		case Cutscene::SOURCE_ANIMATION: {
+			lines.push_back(vformat(TTR("Source: animation \"%s\" of CutscenePlayer.animation_player"), cutscene->get_animation()));
+			subtitles = TTR("the audio keys of the animation");
+		} break;
+		case Cutscene::SOURCE_SCENE: {
+			const StringName animation = cutscene->get_animation();
+			lines.push_back(vformat(TTR("Source: scene %s, animation \"%s\""), cutscene->get_scene_path().get_file(), animation == StringName() ? TTR("(autoplay)") : String(animation)));
+			subtitles = TTR("the audio keys of the animation");
+		} break;
+		case Cutscene::SOURCE_VIDEO: {
+			lines.push_back(vformat(TTR("Source: video %s"), cutscene->get_video_path().get_file()));
+			const Ref<Resource> stream = ResourceLoader::load(cutscene->get_video_path(), "VideoStream");
+			const String path = SubtitlePlayer::get_stream_subtitle_path(stream.ptr());
+			subtitles = path.is_empty() ? TTR("none") : path.get_file();
+		} break;
+		default: {
+			lines.push_back(TTR("Source: none"));
+		} break;
+	}
+	const double length = cutscene->get_length();
+	lines.push_back(vformat(TTR("Length: %s"), length >= 0.0 ? vformat(TTR("%.2f s"), length) : TTR("known when played")));
+	if (!subtitles.is_empty()) {
+		lines.push_back(vformat(TTR("Subtitles: %s"), subtitles));
+	}
+	const PackedStringArray locales = cutscene->get_video_audio_locales();
+	if (!locales.is_empty()) {
+		const int current = cutscene->get_video_audio_track();
+		PackedStringArray tracks;
+		for (int track = 0; track < locales.size(); track++) {
+			tracks.push_back(vformat(track == current ? "%d: %s (current)" : "%d: %s", track, locales[track]));
+		}
+		lines.push_back(vformat(TTR("Audio tracks: %s"), String(", ").join(tracks)));
+	}
+	if (!cutscene->is_skippable()) {
+		lines.push_back(TTR("Skipping: off"));
+	} else if (cutscene->get_skip_hold_time() > 0.0) {
+		lines.push_back(vformat(TTR("Skipping: hold for %.2f s"), cutscene->get_skip_hold_time()));
+	} else {
+		lines.push_back(TTR("Skipping: press"));
+	}
+	details->set_text(String("\n").join(lines));
+	const PackedStringArray problems = cutscene->validate();
+	warning->set_text(String("\n").join(problems));
+	warning->set_visible(!problems.is_empty());
+}
+
+void CutscenePreview::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			if (cutscene.is_valid()) {
+				cutscene->connect_changed(callable_mp(this, &CutscenePreview::_update));
+			}
+			_update();
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			if (cutscene.is_valid()) {
+				cutscene->disconnect_changed(callable_mp(this, &CutscenePreview::_update));
+			}
+		} break;
+		case NOTIFICATION_THEME_CHANGED: {
+			_update();
+		} break;
+	}
+}
+
+CutscenePreview::CutscenePreview(const Ref<Cutscene> &p_cutscene) {
+	cutscene = p_cutscene;
+	details = memnew(Label);
+	details->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	add_child(details);
+	warning = memnew(Label);
+	warning->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	warning->set_visible(false);
+	add_child(warning);
+}
+
+bool EditorInspectorPluginCutscene::can_handle(Object *p_object) {
+	return Object::cast_to<Cutscene>(p_object) != nullptr;
+}
+
+void EditorInspectorPluginCutscene::parse_begin(Object *p_object) {
+	add_custom_control(memnew(CutscenePreview(Ref<Cutscene>(Object::cast_to<Cutscene>(p_object)))));
+}

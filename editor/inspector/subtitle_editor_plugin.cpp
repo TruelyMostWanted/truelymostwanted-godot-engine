@@ -39,6 +39,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/inspector/cutscene_editor_plugin.h"
 #include "editor/inspector/dialogue_speaker_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
@@ -498,4 +499,7 @@ SubtitleEditorPlugin::SubtitleEditorPlugin() {
 	Ref<EditorInspectorPluginDialogueSpeaker> speaker_plugin; // Portrait and validation previews (#483).
 	speaker_plugin.instantiate();
 	add_inspector_plugin(speaker_plugin);
+	Ref<EditorInspectorPluginCutscene> cutscene_plugin; // Cutscene preview (#486).
+	cutscene_plugin.instantiate();
+	add_inspector_plugin(cutscene_plugin);
 }
