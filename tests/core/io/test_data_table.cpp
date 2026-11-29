@@ -568,4 +568,48 @@ TEST_CASE("[DataTable] Storage virtuals") {
 	CHECK(table->to_records().size() == 2);
 }
 
+// Keeps its cells in memory, but renames and retypes columns itself, as a file source does.
+class InPlaceColumnsTable : public DataTable {
+public:
+	PackedStringArray renames;
+	int retypes = 0;
+	int column_rebuilds = 0;
+
+protected:
+	void _rename_column(int p_column, const StringName &p_name) override {
+		renames.push_back(String(get_column_name(p_column)) + ">" + String(p_name));
+	}
+	bool _retype_column(int p_column, Variant::Type p_type) override {
+		retypes++;
+		return p_type == Variant::STRING; // Only String in place; other types go the default way.
+	}
+	void _remove_column(int p_column) override {
+		column_rebuilds++;
+		DataTable::_remove_column(p_column);
+	}
+};
+
+TEST_CASE("[DataTable] Rename and retype virtuals") {
+	Ref<InPlaceColumnsTable> storage = memnew(InPlaceColumnsTable);
+	Ref<DataTable> table = storage;
+	// No rows: this test storage keeps its cells in the in-memory columns, which an in-place retype does not convert.
+	table->add_column("hp", Variant::INT);
+
+	table->rename_column(0, "health");
+	CHECK(storage->renames == PackedStringArray({ "hp>health" }));
+	CHECK(table->get_column_name(0) == StringName("health"));
+
+	// In place: the column is not rebuilt, its type changes.
+	table->set_column_type(0, Variant::STRING);
+	CHECK(storage->retypes == 1);
+	CHECK(storage->column_rebuilds == 0);
+	CHECK(table->get_column_type(0) == Variant::STRING);
+
+	// Not in place: the cells are taken out and put back converted.
+	table->set_column_type(0, Variant::FLOAT);
+	CHECK(storage->retypes == 2);
+	CHECK(storage->column_rebuilds == 1);
+	CHECK(table->get_column_type(0) == Variant::FLOAT);
+}
+
 } // namespace TestDataTable
