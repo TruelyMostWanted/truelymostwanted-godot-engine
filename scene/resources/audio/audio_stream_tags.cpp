@@ -34,6 +34,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/image_loader.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
@@ -455,7 +456,7 @@ const char *const info_fields[] = {
 	"title", "artist", "album", "album_artist", "track_number", "track_count", "disc_number", "disc_count", "year", "genre", "composer", "copyright", "comment"
 };
 
-#define COVER_PATH_HINT "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.bmp,*.tga,*.tres,*.res"
+constexpr const char *COVER_PATH_HINT = "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.bmp,*.tga,*.tres,*.res";
 
 enum PictureFormat {
 	PICTURE_UNKNOWN,
@@ -478,7 +479,9 @@ PictureFormat get_picture_format(const Vector<uint8_t> &p_data) {
 	return PICTURE_UNKNOWN;
 }
 
-// The bytes of a PNG, JPEG or WebP file are kept as they are (like embedded covers); other images and Texture2D resources are stored as PNG.
+// The bytes of a PNG, JPEG or WebP file are kept as they are (like embedded covers); other images (SVG, BMP, TGA) are
+// decoded from the file and Texture2D resources read from their image, both stored as PNG. Decoding the file itself
+// also works under the dummy renderer (`--headless --import`), where an imported texture has no image.
 Vector<uint8_t> read_cover_file(const String &p_path) {
 	const String path = ResourceUID::ensure_path(p_path);
 	Error err = OK;
@@ -486,8 +489,16 @@ Vector<uint8_t> read_cover_file(const String &p_path) {
 	if (err == OK && get_picture_format(bytes) != PICTURE_UNKNOWN) {
 		return bytes;
 	}
-	const Ref<Texture2D> texture = ResourceLoader::load(path, "Texture2D");
-	Ref<Image> image = texture.is_valid() ? texture->get_image() : Ref<Image>();
+	Ref<Image> image;
+	if (err == OK && ImageLoader::recognize(path.get_extension()).is_valid()) {
+		image.instantiate();
+		if (ImageLoader::load_image(path, image) != OK) {
+			image.unref();
+		}
+	} else {
+		const Ref<Texture2D> texture = ResourceLoader::load(path, "Texture2D");
+		image = texture.is_valid() ? texture->get_image() : Ref<Image>();
+	}
 	if (image.is_null() || image->is_empty()) {
 		return Vector<uint8_t>();
 	}
