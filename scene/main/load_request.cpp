@@ -897,7 +897,7 @@ LoadRequest::BuildResult LoadRequest::_build_units(uint64_t p_left_usec, bool p_
 		}
 		return BUILD_DONE;
 	}
-	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
+	const uint64_t batch_start_usec = OS::get_singleton()->get_ticks_usec();
 	int units = 1;
 	if (built_count > 0 && p_left_usec > 0) {
 		// Half of what fits by the average, so that a slower unit does not overshoot much; at most 256 between two checks.
@@ -945,7 +945,7 @@ LoadRequest::BuildResult LoadRequest::_build_units(uint64_t p_left_usec, bool p_
 			built_count++;
 		}
 	}
-	build_usec += OS::get_singleton()->get_ticks_usec() - start_usec;
+	build_usec += OS::get_singleton()->get_ticks_usec() - batch_start_usec;
 	_mark_dirty();
 	if (kind == KIND_SPAWN && (built_count >= build_total || state != STATE_RUNNING)) {
 		_end_build(OK);
