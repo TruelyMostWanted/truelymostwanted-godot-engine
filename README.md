@@ -21,6 +21,26 @@ My list kept growing. I once tried the official way myself, with a proposal and 
 
 So about 3½ years later, in the middle of the AI era, I decided to take it one step further: **turn my ideas into real features myself**, together with [Claude Code](https://claude.com/claude-code).
 
+## Why "Truely"?
+
+I'm still a big fan of Godot, so I didn't want to rename it. The prefix **Truely** just tells you that it's my version.
+
+My version also has its own version number, next to Godot's. Take a release name like this one:
+
+```text
+Truely-v0.2.2_Godot4.8-rc1_d083ce9_windows-x86_64.zip
+│        │          │    │       └─ platform
+│        │          │    └───────── commit
+│        │          └────────────── status of the Godot base (beta, rc, stable)
+│        └───────────────────────── Godot version it's based on
+└────────────────────────────────── Truely version
+```
+
+- **Truely version** (`v0.2.2`): counts *my* changes. New features raise the middle number, bug fixes the last one. Everything below `1.0.0` is experimental.
+- **Godot version** (`4.8-rc1`): the official Godot it's built on. When Godot moves on, I pull the update in.
+
+In the editor you see both: in the About dialog, the window title and the project manager.
+
 ## What you'll find here
 
 - **The engine:** Godot 4.8 with everything Godot has, plus my features on top. Godot's own API stays as it is, so your projects keep working.
@@ -38,10 +58,6 @@ Honestly, I also don't have the time to review your changes. And if I started ta
 So why is it open source at all? So you can see and follow where I'm going. And for transparency about AI-generated code: you know the saying, trust is good, control is better. 😉
 
 You're still warmly invited: look around, playtest the releases, or [fork it](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Go-Fork-Yourself) and build your own version.
-
-## Why "Truely"?
-
-I'm still a big fan of Godot, so I didn't want to rename it. The prefix **Truely** just tells you that it's my version.
 
 ---
 
