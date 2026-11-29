@@ -29,6 +29,16 @@ So about 3½ years later, in the middle of the AI era, I decided to take it one 
 
 You're invited to look around, try it out and playtest how far this can be pushed. 🚀
 
+## Why I don't accept pull requests
+
+This is a playground for me and AI. The whole idea is to see how far ideas can be turned into real features, and at the same time to tune the AI so it works correctly in a codebase this big.
+
+Honestly, I also don't have the time to review your changes. And if I started taking pull requests, I'd quickly end up as a maintainer with the same long discussions as in the original repository. I'd rather keep developing cozy and watch ideas come to life.
+
+So why is it open source at all? So you can see and follow where I'm going. And for transparency about AI-generated code: you know the saying, trust is good, control is better. 😉
+
+You're still warmly invited: look around, playtest the releases, or [fork it](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Go-Fork-Yourself) and build your own version.
+
 ## Why "Truely"?
 
 I'm still a big fan of Godot, so I didn't want to rename it. The prefix **Truely** just tells you that it's my version.
