@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_cutscene)
 #include "scene/2d/node_2d.h"
 #include "scene/animation/animation_player.h"
 #include "scene/main/cutscene_player.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/main/window.h"
 #include "scene/resources/animation_library.h"
@@ -131,7 +132,8 @@ TEST_CASE("[SceneTree][CutscenePlayer] Skipping an animation applies its end sta
 	cutscene->set_animation("intro");
 	cutscenes->set_cutscene(cutscene);
 
-	const Array no_args = build_array(build_array());
+	Array no_args;
+	no_args.push_back(Array());
 	SIGNAL_WATCH(cutscenes, "started");
 	SIGNAL_WATCH(cutscenes, "skipped");
 	SIGNAL_WATCH(cutscenes, "finished");
