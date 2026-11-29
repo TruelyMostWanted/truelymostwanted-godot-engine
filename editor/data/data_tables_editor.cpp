@@ -1065,15 +1065,15 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 			file.synced_text = text_file->get_text();
 			file.text_csv->parse(file.synced_text, true);
 		}
-		const Ref<Resource> data = _get_data(file);
-		const CSV *csv = Object::cast_to<CSV>(data.ptr());
+		const Ref<Resource> file_data = _get_data(file);
+		const CSV *csv = Object::cast_to<CSV>(file_data.ptr());
 		const bool catalog = Object::cast_to<LocalizationCatalog>(p_resource.ptr()) != nullptr;
 		file.translation = catalog || (csv && is_translation_csv(csv));
 		file.modified_time = catalog && path.is_resource_file() ? FileAccess::get_modified_time(path) : 0;
 		if (!file.translation) {
 			file.schema = EditorDataSchemaLookup::find_schema(path);
 		}
-		const Vector<EditorDataTable::Location> tables = _find_tables(data);
+		const Vector<EditorDataTable::Location> tables = _find_tables(file_data);
 		if (tables.is_empty()) {
 			open_files.remove_at(open_files.size() - 1);
 			return;
@@ -1083,7 +1083,7 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 			location.kind = SNAME("csv_reader"); // Read on demand, read-only.
 		}
 		_open_table(file, location);
-		data->connect_changed(callable_mp(this, &DataTablesEditor::_resource_changed));
+		file_data->connect_changed(callable_mp(this, &DataTablesEditor::_resource_changed));
 		index = open_files.size() - 1;
 	}
 	current = index;

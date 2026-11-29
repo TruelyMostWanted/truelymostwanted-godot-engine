@@ -142,10 +142,11 @@ TEST_CASE("[SceneTree][EditorDataGrid] Edits and undo in a filtered view hit the
 	CHECK(undo_redo->undo());
 	CHECK(csv->get_cell(4, 1) == "50");
 
-	// The filter text stays for another table.
+	// Another table starts without a filter.
 	Ref<CSV> other_csv;
 	grid->set_table(make_table(other_csv));
-	CHECK_EQ(grid->get_shown_row_count(), 2);
+	CHECK(grid->get_filter_text().is_empty());
+	CHECK_EQ(grid->get_shown_row_count(), 5);
 
 	memdelete(grid);
 	DataTableActions::test_undo_redo = nullptr;
