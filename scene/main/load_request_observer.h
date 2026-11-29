@@ -66,7 +66,6 @@ private:
 	float preview_ratio = 0.6f;
 	String preview_status_text = "Loading";
 
-	ObjectID transition_screen; // With `SOURCE_RUNNING_TRANSITION`.
 	float shown_ratio = 0.0f; // The ratio the target shows; moves to `goal_ratio` within `smoothing` seconds.
 	float from_ratio = 0.0f;
 	float goal_ratio = 0.0f;
@@ -80,7 +79,6 @@ private:
 
 	void _set_request(const Ref<LoadRequest> &p_request);
 	void _resolve_transition();
-	void _transition_progress_changed(float);
 	void _request_changed();
 	void _update();
 	void _show_ratio(Node *p_target, bool p_preview);

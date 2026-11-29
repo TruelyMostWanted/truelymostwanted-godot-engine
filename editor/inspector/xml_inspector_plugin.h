@@ -34,7 +34,7 @@
 
 // The inspector view of an XML file: the root element and its child nodes in the summary, an element tree
 // (tag as key, `@attribute` and `#text` nodes as children) instead of the raw `name/attributes/children`
-// dictionaries, and the Dataset dock for children of one tag.
+// dictionaries, and the Data Tables dock for children of one tag.
 class XMLInspectorView : public DataFileInspectorView {
 	GDCLASS(XMLInspectorView, DataFileInspectorView);
 

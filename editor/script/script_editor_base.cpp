@@ -660,7 +660,9 @@ void TextEditorBase::reload_text() {
 
 	Ref<JSON> json_file = edited_res;
 	if (json_file.is_valid()) {
-		te->set_text(json_file->get_parsed_text());
+		// Truely (#481): set_data() drops the parsed text (a table edit in the Data Tables dock): show the data.
+		const String json_text = json_file->get_parsed_text();
+		te->set_text(json_text.is_empty() ? JSON::stringify(json_file->get_data(), "\t", false, true) : json_text);
 	}
 
 	Ref<TextDataFormat> data_file = edited_res;
