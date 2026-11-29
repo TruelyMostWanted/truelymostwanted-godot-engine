@@ -49,7 +49,7 @@ void LoadRequestObserver::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE:
 		case NOTIFICATION_READY: {
-			if (p_what == NOTIFICATION_ENTER_TREE && !is_node_ready()) {
+			if (p_what == NOTIFICATION_ENTER_TREE && !is_ready()) {
 				break; // The first update runs when the whole scene is in the tree.
 			}
 			_resolve_transition();
