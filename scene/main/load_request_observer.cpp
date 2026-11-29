@@ -57,7 +57,14 @@ void LoadRequestObserver::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			set_process_internal(false);
-			_restore_line();
+			jump = true; // Back in the tree, the ratio is shown at once instead of staying where the smoothing stopped.
+			_restore();
+		} break;
+		case NOTIFICATION_EDITOR_PRE_SAVE: {
+			_restore(); // The preview is never saved into the scene.
+		} break;
+		case NOTIFICATION_EDITOR_POST_SAVE: {
+			_update();
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			smoothing_time += get_process_delta_time();
@@ -68,7 +75,7 @@ void LoadRequestObserver::_notification(int p_what) {
 			}
 			Node *node = get_target_node();
 			if (node) {
-				_show_ratio(node);
+				_show_ratio(node, false);
 			}
 		} break;
 	}
@@ -132,7 +139,7 @@ void LoadRequestObserver::_resolve_transition() {
 	_set_request(screen ? screen->get_load_progress() : Ref<LoadRequest>());
 }
 
-void LoadRequestObserver::_transition_progress_changed(float p_progress) {
+void LoadRequestObserver::_transition_progress_changed(float) {
 	// `get_load_progress()` is a snapshot until the screen keeps a live request (#491): take the new one.
 	_resolve_transition();
 	_request_changed();
@@ -167,8 +174,8 @@ LoadRequestObserver::Display LoadRequestObserver::_get_display(const Node *p_tar
 
 void LoadRequestObserver::_update() {
 	Node *node = get_target_node();
-	if (line.is_valid() && (!node || node->get_instance_id() != line)) {
-		_restore_line();
+	if (kept_node.is_valid() && (!node || node->get_instance_id() != kept_node)) {
+		_restore();
 	}
 	if (!node) {
 		return;
@@ -221,7 +228,7 @@ void LoadRequestObserver::_update() {
 				set_process_internal(true);
 			}
 			jump = false;
-			_show_ratio(node);
+			_show_ratio(node, preview);
 		} break;
 		case DISPLAY_TEXT: {
 			String text;
@@ -235,20 +242,22 @@ void LoadRequestObserver::_update() {
 				TextInsertionServer *insertion = TextInsertionServer::get_singleton();
 				text = insertion ? insertion->insert(text_format, args) : text_format.format(args);
 			}
-			node->set(SNAME("text"), text);
+			_write(node, SNAME("text"), text, preview);
 		} break;
 		case DISPLAY_VISIBLE_WHILE_RUNNING: {
-			node->set(SNAME("visible"), running);
+			if (!preview) { // The editor shows the node as the user left it, hidden or not.
+				node->set(SNAME("visible"), running);
+			}
 		} break;
 		default:
 			break;
 	}
 }
 
-void LoadRequestObserver::_show_ratio(Node *p_target) {
+void LoadRequestObserver::_show_ratio(Node *p_target, bool p_preview) {
 	Range *range = Object::cast_to<Range>(p_target);
 	if (range) {
-		range->set_value(range->get_min() + (range->get_max() - range->get_min()) * double(shown_ratio));
+		_write(range, SNAME("value"), range->get_min() + (range->get_max() - range->get_min()) * double(shown_ratio), p_preview);
 		return;
 	}
 #ifndef _2D_DISABLED
@@ -256,23 +265,21 @@ void LoadRequestObserver::_show_ratio(Node *p_target) {
 	if (follow_2d) {
 		const Path2D *path = Object::cast_to<Path2D>(follow_2d->get_parent());
 		if (path && path->get_curve().is_valid() && path->get_curve()->get_baked_length() > 0.0) { // Else it reports an error.
-			follow_2d->set_progress_ratio(shown_ratio);
+			// `progress` is the stored property; a looping follower keeps the whole length at the end (no wrap to the start).
+			_write(follow_2d, SNAME("progress"), path->get_curve()->get_baked_length() * shown_ratio, p_preview);
 		}
 		return;
 	}
 	Line2D *line_2d = Object::cast_to<Line2D>(p_target);
 	if (line_2d) {
-		if (line != line_2d->get_instance_id()) {
-			line = line_2d->get_instance_id();
-			line_points = line_2d->get_points();
-		}
-		// The first `shown_ratio` part of the polyline by length; the last point is interpolated.
+		// The first `shown_ratio` part of the full polyline by length; the last point is interpolated.
+		const Vector<Vector2> line_points = _keep(line_2d, SNAME("points"));
 		real_t length = 0.0;
 		for (int idx = 1; idx < line_points.size(); idx++) {
 			length += line_points[idx - 1].distance_to(line_points[idx]);
 		}
 		if (shown_ratio >= 1.0f || length <= 0.0) {
-			line_2d->set_points(line_points);
+			_write(line_2d, SNAME("points"), line_points, true);
 			return;
 		}
 		const real_t cut = length * real_t(shown_ratio);
@@ -290,7 +297,7 @@ void LoadRequestObserver::_show_ratio(Node *p_target) {
 			points.push_back(line_points[idx]);
 			walked += segment;
 		}
-		line_2d->set_points(points);
+		_write(line_2d, SNAME("points"), points, true);
 		return;
 	}
 #endif
@@ -298,20 +305,43 @@ void LoadRequestObserver::_show_ratio(Node *p_target) {
 	PathFollow3D *follow_3d = Object::cast_to<PathFollow3D>(p_target);
 	const Path3D *path_3d = follow_3d ? Object::cast_to<Path3D>(follow_3d->get_parent()) : nullptr;
 	if (path_3d && path_3d->get_curve().is_valid() && path_3d->get_curve()->get_baked_length() > 0.0) {
-		follow_3d->set_progress_ratio(shown_ratio);
+		_write(follow_3d, SNAME("progress"), path_3d->get_curve()->get_baked_length() * shown_ratio, p_preview);
 	}
 #endif
 }
 
-void LoadRequestObserver::_restore_line() {
-#ifndef _2D_DISABLED
-	Line2D *line_2d = ObjectDB::get_instance<Line2D>(line);
-	if (line_2d) {
-		line_2d->set_points(line_points);
+Variant LoadRequestObserver::_keep(Node *p_target, const StringName &p_property) {
+	const Variant current = p_target->get(p_property);
+	if (kept_node != p_target->get_instance_id() || kept_property != p_property) {
+		_restore();
+		kept_node = p_target->get_instance_id();
+		kept_property = p_property;
+		kept_value = current;
+	} else if (current != written_value) {
+		kept_value = current; // Set by the user or a script since the last write: that is the value to give back.
 	}
-#endif
-	line = ObjectID();
-	line_points.clear();
+	return kept_value;
+}
+
+void LoadRequestObserver::_write(Node *p_target, const StringName &p_property, const Variant &p_value, bool p_keep) {
+	if (p_keep) {
+		_keep(p_target, p_property);
+	}
+	p_target->set(p_property, p_value);
+	if (p_keep) {
+		written_value = p_target->get(p_property); // As the target stores it (a `Range` snaps to its step).
+	}
+}
+
+void LoadRequestObserver::_restore() {
+	Node *node = ObjectDB::get_instance<Node>(kept_node);
+	if (node && node->get(kept_property) == written_value) { // A value set by someone else since stays.
+		node->set(kept_property, kept_value);
+	}
+	kept_node = ObjectID();
+	kept_property = StringName();
+	kept_value = Variant();
+	written_value = Variant();
 }
 
 PackedStringArray LoadRequestObserver::get_configuration_warnings() const {
@@ -346,14 +376,15 @@ PackedStringArray LoadRequestObserver::get_configuration_warnings() const {
 
 void LoadRequestObserver::set_source(Source p_source) {
 	ERR_FAIL_INDEX(int(p_source), int(SOURCE_MAX));
-	source = p_source;
-	if (source == SOURCE_PROPERTY) {
+	if (source == SOURCE_RUNNING_TRANSITION && p_source == SOURCE_PROPERTY) {
 		TransitionScreen *screen = ObjectDB::get_instance<TransitionScreen>(transition_screen);
 		if (screen) {
 			screen->disconnect(SNAME("progress_changed"), callable_mp(this, &LoadRequestObserver::_transition_progress_changed));
 		}
 		transition_screen = ObjectID();
+		_set_request(Ref<LoadRequest>()); // The request of the screen is not observed any more.
 	}
+	source = p_source;
 	jump = true;
 	_resolve_transition();
 	_update();
@@ -366,7 +397,7 @@ LoadRequestObserver::Source LoadRequestObserver::get_source() const {
 void LoadRequestObserver::set_progress(const Ref<LoadRequest> &p_progress) {
 	jump = true;
 	_set_request(p_progress);
-	_update();
+	_request_changed();
 }
 
 Ref<LoadRequest> LoadRequestObserver::get_progress() const {
@@ -376,7 +407,7 @@ Ref<LoadRequest> LoadRequestObserver::get_progress() const {
 void LoadRequestObserver::set_step(const StringName &p_step) {
 	step = p_step;
 	jump = true;
-	_update();
+	_request_changed();
 }
 
 StringName LoadRequestObserver::get_step() const {
@@ -386,6 +417,7 @@ StringName LoadRequestObserver::get_step() const {
 void LoadRequestObserver::set_target(const NodePath &p_target) {
 	target = p_target;
 	jump = true;
+	_restore();
 	_update();
 	update_configuration_warnings();
 }
@@ -398,6 +430,7 @@ void LoadRequestObserver::set_display(Display p_display) {
 	ERR_FAIL_INDEX(int(p_display), int(DISPLAY_MAX));
 	display = p_display;
 	jump = true;
+	_restore(); // A `Line2D` that does not show the ratio any more gets its points back.
 	_update();
 	update_configuration_warnings();
 }

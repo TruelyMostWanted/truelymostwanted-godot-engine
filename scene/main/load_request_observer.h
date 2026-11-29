@@ -72,16 +72,21 @@ private:
 	float goal_ratio = 0.0f;
 	double smoothing_time = 0.0;
 	bool jump = true; // The next ratio is shown at once (new request, step or target).
-	ObjectID line; // The `Line2D` target; its full points are kept in `line_points`.
-	Vector<Vector2> line_points;
+	// A target property that gets its own value back: written in the editor preview, or the points of a `Line2D`.
+	ObjectID kept_node;
+	StringName kept_property;
+	Variant kept_value;
+	Variant written_value; // The value written last; anything else was set by someone else and is kept instead.
 
 	void _set_request(const Ref<LoadRequest> &p_request);
 	void _resolve_transition();
-	void _transition_progress_changed(float p_progress);
+	void _transition_progress_changed(float);
 	void _request_changed();
 	void _update();
-	void _show_ratio(Node *p_target);
-	void _restore_line();
+	void _show_ratio(Node *p_target, bool p_preview);
+	Variant _keep(Node *p_target, const StringName &p_property);
+	void _write(Node *p_target, const StringName &p_property, const Variant &p_value, bool p_keep);
+	void _restore();
 	Display _get_display(const Node *p_target) const;
 	bool _is_preview() const;
 

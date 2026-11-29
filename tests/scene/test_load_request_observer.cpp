@@ -218,7 +218,30 @@ TEST_CASE("[SceneTree][LoadRequestObserver] A Line2D shows the first part of its
 	CHECK(route->get_point_position(2).is_equal_approx(Vector2(10, 5)));
 	route->remove_child(observer);
 	CHECK(route->get_points() == points); // Leaving the tree gives the line its points back.
-	memdelete(observer);
+	route->add_child(observer);
+	REQUIRE(route->get_point_count() == 3);
+
+	// Points set by a script while the line is cut are the new full points.
+	Vector<Vector2> longer = points;
+	longer.push_back(Vector2(10, 20));
+	route->set_points(longer);
+	request->set_status_text("Still loading"); // Any change cuts the line again: 3 of 4 units of 30 length.
+	_flush();
+	REQUIRE(route->get_point_count() == 4);
+	CHECK(route->get_point_position(3).is_equal_approx(Vector2(10, 12.5)));
+
+	// A display other than the ratio gives the line its points back.
+	observer->set_display(LoadRequestObserver::DISPLAY_VISIBLE_WHILE_RUNNING);
+	CHECK(route->get_points() == longer);
+	observer->set_display(LoadRequestObserver::DISPLAY_AUTO);
+	CHECK(route->get_point_count() == 4);
+
+	// So does another target.
+	Node2D *other = memnew(Node2D);
+	root->add_child(other);
+	observer->set_target(observer->get_path_to(other));
+	CHECK(route->get_points() == longer);
+	memdelete(other);
 	memdelete(route);
 
 	Path2D *path = memnew(Path2D);
@@ -228,7 +251,7 @@ TEST_CASE("[SceneTree][LoadRequestObserver] A Line2D shows the first part of its
 	curve->add_point(Vector2(100, 0));
 	path->set_curve(curve);
 	PathFollow2D *ship = memnew(PathFollow2D);
-	ship->set_loop(false); // A looping follower wraps 1.0 to the start.
+	CHECK(ship->has_loop()); // The default: a finished request must not wrap the ship to the start.
 	path->add_child(ship);
 	root->add_child(path);
 	_observe(ship, request);
@@ -236,6 +259,7 @@ TEST_CASE("[SceneTree][LoadRequestObserver] A Line2D shows the first part of its
 	files->complete_unit();
 	_flush();
 	CHECK(ship->get_progress_ratio() == doctest::Approx(1.0));
+	CHECK(ship->get_progress() == doctest::Approx(100.0));
 	memdelete(path);
 }
 
@@ -261,6 +285,17 @@ TEST_CASE("[SceneTree][LoadRequestObserver] Smoothing moves the ratio over time 
 	CHECK(bar->get_value() == doctest::Approx(50.0));
 	CHECK_FALSE(observer->is_processing_internal());
 
+	// Leaving the tree while the ratio moves: back in the tree, the bar shows the ratio at once.
+	files->complete_unit();
+	_flush();
+	SceneTree::get_singleton()->process(0.5);
+	CHECK(bar->get_value() == doctest::Approx(75.0));
+	bar->remove_child(observer);
+	CHECK_FALSE(observer->is_processing_internal());
+	bar->add_child(observer);
+	CHECK(bar->get_value() == doctest::Approx(100.0));
+	CHECK_FALSE(observer->is_processing_internal());
+
 	// A lower ratio (another request, a new run) is shown at once.
 	request->cancel();
 	observer->set_progress(Ref<LoadRequest>());
@@ -281,13 +316,22 @@ TEST_CASE("[SceneTree][LoadRequestObserver] Running transition: the request of t
 	root->add_child(screen); // Not processed in this test: the transition does not start.
 	CHECK(observer->get_progress().is_valid());
 	observer->set_source(LoadRequestObserver::SOURCE_PROPERTY);
-	observer->set_progress(Ref<LoadRequest>());
-	CHECK(observer->get_progress().is_null());
+	CHECK(observer->get_progress().is_null()); // The request of the screen is not observed any more.
+
+	// Setting a request updates the target and emits `updated` at once.
+	Ref<LoadRequest> request;
+	request.instantiate();
+	SIGNAL_WATCH(observer, "updated");
+	observer->set_progress(request);
+	Array updates;
+	updates.push_back(Array({ request }));
+	SIGNAL_CHECK("updated", updates);
+	SIGNAL_UNWATCH(observer, "updated");
 	memdelete(screen);
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][LoadRequestObserver] The editor shows the preview on the target, except on a Line2D") {
+TEST_CASE("[SceneTree][LoadRequestObserver] The editor shows the preview on the target, but never saves or forces it") {
 	Engine::get_singleton()->set_editor_hint(true);
 	SceneTree *tree = SceneTree::get_singleton();
 	Node *scene = memnew(Node);
@@ -295,10 +339,12 @@ TEST_CASE("[SceneTree][LoadRequestObserver] The editor shows the preview on the 
 	tree->set_edited_scene_root(scene);
 
 	ProgressBar *bar = memnew(ProgressBar);
+	bar->set_value(30.0);
 	scene->add_child(bar);
 	LoadRequestObserver *bar_observer = memnew(LoadRequestObserver);
 	bar->add_child(bar_observer);
 	Label *label = memnew(Label);
+	label->set_text("Designed text");
 	scene->add_child(label);
 	LoadRequestObserver *label_observer = memnew(LoadRequestObserver);
 	label->add_child(label_observer);
@@ -308,6 +354,10 @@ TEST_CASE("[SceneTree][LoadRequestObserver] The editor shows the preview on the 
 	scene->add_child(route);
 	LoadRequestObserver *route_observer = memnew(LoadRequestObserver);
 	route->add_child(route_observer);
+	Control *popup = memnew(Control);
+	popup->hide();
+	scene->add_child(popup);
+	popup->add_child(memnew(LoadRequestObserver));
 
 	CHECK(bar->get_value() == doctest::Approx(60.0));
 	CHECK(label->get_text() == "6 / 10");
@@ -319,10 +369,43 @@ TEST_CASE("[SceneTree][LoadRequestObserver] The editor shows the preview on the 
 	CHECK(label->get_text() == "Building the world 60 %");
 	CHECK(route->get_point_count() == 2); // The points the user draws stay whole.
 	CHECK(route_observer->get_configuration_warnings().is_empty());
+	CHECK_FALSE(popup->is_visible()); // A node the user hid stays hidden.
+
+	// The scene is saved with the values of the user, then the preview comes back.
+	scene->propagate_notification(Node::NOTIFICATION_EDITOR_PRE_SAVE);
+	CHECK(bar->get_value() == doctest::Approx(30.0));
+	CHECK(label->get_text() == "Designed text");
+	scene->propagate_notification(Node::NOTIFICATION_EDITOR_POST_SAVE);
+	CHECK(bar->get_value() == doctest::Approx(25.0));
+	CHECK(label->get_text() == "Building the world 60 %");
+
+	// A text the user types over the preview is the one that is saved.
+	label->set_text("Typed");
+	scene->propagate_notification(Node::NOTIFICATION_EDITOR_PRE_SAVE);
+	CHECK(label->get_text() == "Typed");
+	scene->propagate_notification(Node::NOTIFICATION_EDITOR_POST_SAVE);
+
+	// A deleted observer gives the target its value back.
+	memdelete(bar_observer);
+	CHECK(bar->get_value() == doctest::Approx(30.0));
+	memdelete(label_observer);
+	CHECK(label->get_text() == "Typed");
 
 	tree->set_edited_scene_root(nullptr);
 	Engine::get_singleton()->set_editor_hint(false);
 	memdelete(scene);
+}
+
+TEST_CASE("[SceneTree][LoadRequestObserver] A running project writes no preview") {
+	Window *root = SceneTree::get_singleton()->get_root().ptr();
+	Label *label = memnew(Label);
+	label->set_text("Designed text");
+	root->add_child(label);
+	LoadRequestObserver *observer = memnew(LoadRequestObserver);
+	observer->set_text_format("{status}");
+	label->add_child(observer);
+	CHECK(label->get_text().is_empty()); // No request: idle, not the preview status.
+	memdelete(label);
 }
 #endif // TOOLS_ENABLED
 
