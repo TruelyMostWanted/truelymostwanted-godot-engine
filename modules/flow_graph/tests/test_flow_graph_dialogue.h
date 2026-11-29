@@ -31,10 +31,17 @@
 #pragma once
 
 #include "../dialogue/dialogue_nodes.h"
+#include "../flow_graph_player.h"
 
 #include "core/io/resource_saver.h"
+#include "core/io/resource_uid.h"
+#include "core/string/text_insertion_server.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
+#include "scene/audio/audio_stream_player.h"
+#include "scene/main/window.h"
+#include "scene/resources/audio/audio_stream_wav.h"
+#include "servers/subtitle/subtitle_server.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -54,6 +61,21 @@ namespace TestFlowGraphDialogue {
 	return option;
 }
 
+// Saves a short silent WAV as a .tres file and returns its path.
+[[maybe_unused]] static String save_voice(const String &p_file) {
+	Ref<AudioStreamWAV> wav;
+	wav.instantiate();
+	wav->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	wav->set_mix_rate(44100);
+	Vector<uint8_t> data;
+	data.resize(4410 * 2);
+	memset(data.ptrw(), 0, data.size());
+	wav->set_data(data);
+	const String path = TestUtils::get_temp_path(p_file);
+	CHECK(ResourceSaver::save(wav, path) == OK);
+	return path;
+}
+
 // Start -> Line -> Choice [buy (gold >= 10) -> End "bought", chat (once) -> News line -> back to Choice, bye -> End "bye"].
 [[maybe_unused]] static Ref<FlowGraph> make_shop_graph(int &r_line, int &r_choice) {
 	Ref<FlowGraph> graph;
@@ -70,7 +92,6 @@ namespace TestFlowGraphDialogue {
 	Ref<DialogueLineNode> line;
 	line.instantiate();
 	line->set_speaker("merchant");
-	line->set_speaker_name("Merchant");
 	line->set_text("DLG_SHOP_HELLO");
 	r_line = graph->add_node(line);
 	Ref<DialogueChoiceNode> choice;
@@ -125,9 +146,11 @@ TEST_CASE("[FlowGraphDialogue] Ports, titles and translated text") {
 	translation->add_message("DLG_TEST_HELLO", "Hello there!", "tests");
 	const String old_locale = TranslationServer::get_singleton()->get_locale();
 	TranslationServer::get_singleton()->set_locale("en");
-	TranslationServer::get_singleton()->add_translation(translation);
+	// Line texts follow the subtitles channel.
+	const Ref<TranslationDomain> subtitles = TranslationServer::get_singleton()->get_or_add_domain("subtitles");
+	subtitles->add_translation(translation);
 	CHECK(line->get_translated_text() == "Hello there!");
-	TranslationServer::get_singleton()->remove_translation(translation);
+	subtitles->remove_translation(translation);
 	TranslationServer::get_singleton()->set_locale(old_locale);
 	CHECK(line->get_translated_text() == "DLG_TEST_HELLO"); // Untranslated key.
 
@@ -211,13 +234,273 @@ TEST_CASE("[FlowGraphDialogue] Translatable strings") {
 		REQUIRE(entry.size() == 4);
 		ids.push_back(entry[0]);
 	}
-	CHECK(ids.size() == 6);
+	CHECK(ids.size() == 5);
 	CHECK(ids.has("DLG_SHOP_NEWS"));
 	CHECK(ids.has("DLG_SHOP_HELLO"));
-	CHECK(ids.has("Merchant"));
 	CHECK(ids.has("Buy a sword"));
 	CHECK(ids.has("Any news?"));
 	CHECK(ids.has("Bye"));
+}
+
+TEST_CASE("[Audio][FlowGraphDialogue] Voice source, lazy voice and portrait") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
+	CHECK(line->load_voice().is_null());
+	CHECK(line->get_advance_mode() == DialogueLineNode::ADVANCE_MODE_INPUT);
+	line->set_advance_delay(-1.0);
+	CHECK(line->get_advance_delay() == 0.0);
+	line->set_portrait_path("res://portraits/anna_angry.png");
+	CHECK(line->get_portrait_path() == "res://portraits/anna_angry.png");
+
+	// A speaker with a TTS persona voices lines without a recording.
+	Ref<TTSPersona> persona;
+	persona.instantiate();
+	Ref<DialogueSpeaker> anna;
+	anna.instantiate();
+	anna->set_id("anna");
+	anna->set_display_name("Anna Smith");
+	anna->set_tts_persona(persona);
+	Ref<DialogueSpeakers> speakers;
+	speakers.instantiate();
+	speakers->add_speaker(anna);
+	SubtitleServer::get_singleton()->set_speakers(speakers);
+	line->set_speaker("anna");
+	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_TTS);
+	CHECK(line->get_translated_speaker_name() == "Anna Smith");
+	anna->set_tts_persona(Ref<TTSPersona>());
+	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
+
+	// Recorded audio always wins; it is loaded only when asked for.
+	anna->set_tts_persona(persona);
+	line->set_voice_path(save_voice("dialogue_voice.tres"));
+	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_STREAM);
+	CHECK(line->load_voice().is_valid());
+	// A negative duration is the voice length (4410 samples at 44100 Hz).
+	const Ref<SubtitleSegment> segment = line->to_subtitle()->get_segments()[0];
+	CHECK(segment->get_end_time() == doctest::Approx(0.1));
+	SubtitleServer::get_singleton()->set_speakers(Ref<DialogueSpeakers>());
+}
+
+TEST_CASE("[FlowGraphDialogue] Placeholders, plurals and the subtitles channel") {
+	Ref<FlowBlackboard> blackboard;
+	blackboard.instantiate();
+	blackboard->set_variable("coins", 3);
+	TextInsertionServer::get_singleton()->set_value("hero", "Ann");
+	TextInsertionServer::get_singleton()->set_value("coins", 99);
+
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("{hero} has {coins} coins.");
+	CHECK(line->get_translated_text() == "Ann has 99 coins."); // TextInsertionServer only.
+	CHECK(line->get_translated_text(blackboard) == "Ann has 3 coins."); // The blackboard first.
+
+	Ref<Translation> translation;
+	translation.instantiate();
+	translation->set_locale("en");
+	translation->add_plural_message("DLG_COINS", Vector<String>({ "You found {coins} coin.", "You found {coins} coins." }));
+	const String old_locale = TranslationServer::get_singleton()->get_locale();
+	TranslationServer::get_singleton()->set_locale("en");
+	const Ref<TranslationDomain> subtitles = TranslationServer::get_singleton()->get_or_add_domain("subtitles");
+	subtitles->add_translation(translation);
+	line->set_text("DLG_COINS");
+	line->set_count_variable("coins");
+	CHECK(line->get_translated_text(blackboard) == "You found 3 coins.");
+	blackboard->set_variable("coins", 1);
+	CHECK(line->get_translated_text(blackboard) == "You found 1 coin.");
+	CHECK(line->get_translated_text() == "You found 99 coins."); // The count from TextInsertionServer.
+
+	// The subtitle keeps the raw key and is translated when it is shown.
+	line->set_speaker("anna");
+	line->set_translation_context("shop");
+	const Ref<Subtitle> subtitle = line->to_subtitle(2.5);
+	REQUIRE(subtitle->get_segments().size() == 1);
+	const Ref<SubtitleSegment> segment = subtitle->get_segments()[0];
+	CHECK(segment->get_text() == "DLG_COINS");
+	CHECK(segment->get_speaker() == StringName("anna"));
+	CHECK(segment->get_translation_context() == StringName("shop"));
+	CHECK(segment->get_end_time() == doctest::Approx(2.5));
+	CHECK(segment->get_kind() == SubtitleSegment::KIND_DIALOG);
+	CHECK(subtitle->is_auto_translate());
+	CHECK(line->to_subtitle()->get_segments().size() == 1); // No voice: a zero-length segment.
+
+	subtitles->remove_translation(translation);
+	TranslationServer::get_singleton()->set_locale(old_locale);
+	TextInsertionServer::get_singleton()->remove_value("hero");
+	TextInsertionServer::get_singleton()->remove_value("coins");
+}
+
+TEST_CASE("[FlowGraphDialogue] Options get blackboard placeholders") {
+	int line_id, choice_id;
+	const Ref<FlowGraph> graph = make_shop_graph(line_id, choice_id);
+	const Ref<DialogueChoiceNode> choice = graph->get_node(choice_id);
+	const Ref<DialogueOption> buy = choice->get_options()[0];
+	buy->set_text("Buy a sword ({gold} gold left)");
+	Ref<FlowGraphPlayback> playback;
+	playback.instantiate();
+	CHECK(playback->start(graph) == OK);
+	CHECK(playback->advance() == OK);
+	CHECK(Ref<FlowExit>(playback->get_available_exits()[0])->get_label() == "Buy a sword (5 gold left)");
+}
+
+TEST_CASE("[FlowGraphDialogue] Auto-advance after the delay") {
+	Ref<FlowGraph> graph;
+	graph.instantiate();
+	const int start = graph->add_node(memnew(FlowStartNode));
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("Ready?");
+	line->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	line->set_advance_delay(0.5);
+	const int line_id = graph->add_node(line);
+	const int end = graph->add_node(memnew(FlowEndNode));
+	CHECK(graph->connect_nodes(start, "out", line_id, "in") == OK);
+	CHECK(graph->connect_nodes(line_id, "out", end, "in") == OK);
+
+	Ref<FlowGraphPlayback> playback;
+	playback.instantiate();
+	CHECK(playback->start(graph) == OK);
+	CHECK(playback->is_processing_needed());
+	playback->process(0.3);
+	CHECK(playback->get_current_node_id() == line_id);
+	playback->process(0.3);
+	CHECK_FALSE(playback->is_playing());
+
+	line->set_advance_mode(DialogueLineNode::ADVANCE_MODE_INPUT);
+	CHECK(playback->start(graph) == OK);
+	CHECK_FALSE(playback->is_processing_needed()); // Waits for advance().
+}
+
+TEST_CASE("[SceneTree][Audio][FlowGraphDialogue] FlowGraphPlayer voices lines") {
+	Ref<FlowGraph> graph;
+	graph.instantiate();
+	const int start = graph->add_node(memnew(FlowStartNode));
+	Ref<DialogueLineNode> first;
+	first.instantiate();
+	first->set_text("Ready?");
+	first->set_voice_path(save_voice("dialogue_voice_player.tres"));
+	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	const int first_id = graph->add_node(first);
+	Ref<DialogueLineNode> second;
+	second.instantiate();
+	second->set_text("Let's go.");
+	second->set_voice_path(first->get_voice_path());
+	const int second_id = graph->add_node(second);
+	Ref<DialogueLineNode> third;
+	third.instantiate();
+	third->set_text("Text only.");
+	const int third_id = graph->add_node(third);
+	CHECK(graph->connect_nodes(start, "out", first_id, "in") == OK);
+	CHECK(graph->connect_nodes(first_id, "out", second_id, "in") == OK);
+	CHECK(graph->connect_nodes(second_id, "out", third_id, "in") == OK);
+
+	FlowGraphPlayer *player = memnew(FlowGraphPlayer);
+	AudioStreamPlayer *voice = memnew(AudioStreamPlayer);
+	voice->set_name("Voice");
+	player->add_child(voice);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	player->set_graph(graph);
+	player->set_voice_player(NodePath("Voice"));
+	CHECK(player->get_voice_player() == NodePath("Voice"));
+
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	CHECK(voice->get_stream().is_valid());
+	// The delay of AFTER_VOICE (0 s) waits for the end of the voice.
+	player->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
+	CHECK(player->get_playback()->get_current_node_id() == first_id);
+	voice->emit_signal(SNAME("finished"));
+	CHECK_FALSE(player->is_voicing());
+	player->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	// Advancing stops the voice; a line without a voice source is text only.
+	CHECK(player->is_voicing());
+	CHECK(player->get_playback()->advance() == OK);
+	CHECK(player->get_playback()->get_current_node_id() == third_id);
+	CHECK_FALSE(player->is_voicing());
+	CHECK_FALSE(voice->is_playing());
+
+	// The voice is released when it is over.
+	CHECK(voice->get_stream().is_null());
+
+	// Manual processing: FlowGraphPlayer.process() holds the time back while the line is voiced.
+	player->set_callback_mode_process(FlowGraphPlayer::CALLBACK_MODE_PROCESS_MANUAL);
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	player->process(1.0);
+	CHECK(player->get_playback()->get_current_node_id() == first_id);
+	voice->emit_signal(SNAME("finished"));
+	CHECK(voice->get_stream().is_null());
+	player->process(0.0);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+	player->stop();
+
+	// Without a voice player recorded voices are not played.
+	player->set_voice_player(NodePath());
+	CHECK(player->play() == OK);
+	CHECK_FALSE(player->is_voicing());
+
+	memdelete(player);
+}
+
+TEST_CASE("[FlowGraphDialogue] Translator comments name the speaker, voice and plural") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("DLG_COINS");
+	line->set_speaker("anna");
+	line->set_voice_path("res://voice/coins.ogg");
+	line->set_count_variable("coins");
+	const TypedArray<PackedStringArray> strings = line->get_translatable_strings();
+	REQUIRE(strings.size() == 1);
+	const PackedStringArray entry = strings[0];
+	CHECK(entry[0] == "DLG_COINS");
+	CHECK(entry[2] == "DLG_COINS"); // The plural id: the PO gets msgid_plural.
+	CHECK(entry[3] == "Speaker: anna\nVoice: res://voice/coins.ogg\nPlural by: coins");
+
+	// The inspector saves the voice as uid://: translators see the path.
+	ResourceUID *uids = ResourceUID::get_singleton();
+	const ResourceUID::ID id = uids->create_id();
+	uids->add_id(id, "res://voice/hello.ogg");
+	line->set_voice_path(uids->id_to_text(id));
+	line->set_count_variable(StringName());
+	const PackedStringArray uid_entry = line->get_translatable_strings()[0];
+	CHECK(uid_entry[2].is_empty());
+	CHECK(uid_entry[3] == "Speaker: anna\nVoice: res://voice/hello.ogg");
+	uids->remove_id(id);
+}
+
+TEST_CASE("[FlowGraphDialogue] Line texts fall back to the project translations") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("DLG_FALLBACK");
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String old_locale = translation_server->get_locale();
+	translation_server->set_locale("en");
+	Ref<Translation> project;
+	project.instantiate();
+	project->set_locale("de");
+	project->add_message("DLG_FALLBACK", "Hallo aus dem Projekt");
+	translation_server->get_main_domain()->add_translation(project);
+	CHECK(line->get_translated_text() == "DLG_FALLBACK"); // The subtitles locale is "en".
+
+	// The main domain is read for the locale of the subtitles channel.
+	translation_server->set_locale_for("subtitles", "de");
+	const Ref<TranslationDomain> subtitles = translation_server->get_or_add_domain("subtitles");
+	CHECK(line->get_translated_text() == "Hallo aus dem Projekt");
+
+	// A translation of the channel wins.
+	Ref<Translation> own;
+	own.instantiate();
+	own->set_locale("de");
+	own->add_message("DLG_FALLBACK", "Hallo aus dem Kanal");
+	subtitles->add_translation(own);
+	CHECK(line->get_translated_text() == "Hallo aus dem Kanal");
+
+	subtitles->remove_translation(own);
+	translation_server->clear_locale_for("subtitles");
+	translation_server->get_main_domain()->remove_translation(project);
+	translation_server->set_locale(old_locale);
 }
 
 #ifdef TOOLS_ENABLED
@@ -237,7 +520,7 @@ TEST_CASE("[FlowGraphDialogue] POT parser reads the strings of a saved graph") {
 
 	Vector<Vector<String>> strings;
 	CHECK(parser->parse_file(path, &strings) == OK);
-	REQUIRE(strings.size() == 6);
+	REQUIRE(strings.size() == 5);
 	CHECK(strings.has(Vector<String>({ "DLG_SHOP_HELLO", "", "", "Speaker: merchant" })));
 	CHECK(strings.has(Vector<String>({ "Bye", "", "", "Dialogue option" })));
 }

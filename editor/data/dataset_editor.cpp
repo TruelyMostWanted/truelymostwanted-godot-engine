@@ -113,41 +113,6 @@ String DatasetEditor::_get_error(const Resource *p_resource) {
 	return String();
 }
 
-bool DatasetEditor::_is_records(const Variant &p_value) {
-	// A non-empty array of dictionaries, at least one with a field.
-	if (p_value.get_type() != Variant::ARRAY) {
-		return false;
-	}
-	const Array values = p_value;
-	bool has_field = false;
-	for (int idx = 0; idx < values.size(); idx++) {
-		if (values[idx].get_type() != Variant::DICTIONARY) {
-			return false;
-		}
-		has_field = has_field || !Dictionary(values[idx]).is_empty();
-	}
-	return has_field;
-}
-
-bool DatasetEditor::_has_shared_key(const Array &p_records) {
-	// At least two records and a key that every record has: a list of unrelated objects is no table to open on
-	// double-click ("Open in Dataset Dock" still opens it).
-	if (p_records.size() < 2) {
-		return false;
-	}
-	const Dictionary first = p_records[0];
-	for (const KeyValue<Variant, Variant> &kv : first) {
-		bool shared = true;
-		for (int idx = 1; idx < p_records.size() && shared; idx++) {
-			shared = Dictionary(p_records[idx]).has(kv.key);
-		}
-		if (shared) {
-			return true;
-		}
-	}
-	return false;
-}
-
 String DatasetEditor::value_to_text(const Variant &p_value, bool p_json) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
@@ -231,84 +196,40 @@ bool DatasetEditor::text_to_value(const String &p_text, Variant::Type p_type, bo
 	}
 }
 
+// Until #481 the dock reads attributes only: a tag whose rows have only child elements would show no columns.
+static bool _dataset_editor_has_attributes(const Resource *p_resource, const String &p_tag) {
+	const XML *xml = Object::cast_to<XML>(p_resource);
+	const Dictionary root = xml && xml->get_data().get_type() == Variant::DICTIONARY ? Dictionary(xml->get_data()) : Dictionary();
+	for (const Variant &child : Array(root.get(XML::KEY_CHILDREN, Array()))) {
+		if (child.get_type() == Variant::DICTIONARY && String(Dictionary(child).get(XML::KEY_NAME, String())) == p_tag && !Dictionary(Dictionary(child).get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
+			return true;
+		}
+	}
+	return false;
+}
+
 Vector<DatasetEditor::Table> DatasetEditor::find_tables(const Resource *p_resource) {
+	// The tables of the sources (#480) this dock shows: no INI lists, no nested XML elements, no catalogs.
 	Vector<Table> tables;
-	if (const CSV *data_csv = Object::cast_to<CSV>(p_resource)) {
-		Table table;
-		table.source = SOURCE_CSV;
-		table.row_count = data_csv->get_row_count();
-		tables.push_back(table);
-		return tables;
-	}
 	if (!Object::cast_to<JSON>(p_resource) && !Object::cast_to<TextDataFormat>(p_resource)) {
-		return tables;
+		return tables; // No database is opened for a dock that does not show it.
 	}
-	const Variant file_data = _get_resource_data(p_resource);
-	if (Object::cast_to<INI>(p_resource)) {
-		const Dictionary sections = file_data;
-		if (!sections.is_empty()) {
-			Table table;
-			table.source = SOURCE_SECTIONS;
-			table.row_count = sections.size();
-			tables.push_back(table);
-		}
-		return tables;
-	}
-	if (Object::cast_to<XML>(p_resource)) {
-		// One table per child tag of the root element that has attributes in at least one child.
-		const Dictionary root = file_data;
-		const Array children = root.get(XML::KEY_CHILDREN, Array());
-		Vector<String> tags;
-		Dictionary counts;
-		Dictionary with_attributes;
-		for (int idx = 0; idx < children.size(); idx++) {
-			if (children[idx].get_type() != Variant::DICTIONARY) {
-				continue; // Text and comments between the elements.
-			}
-			const Dictionary element = children[idx];
-			const String tag = element.get(XML::KEY_NAME, String());
-			if (!counts.has(tag)) {
-				tags.push_back(tag);
-				counts[tag] = 0;
-			}
-			counts[tag] = int(counts[tag]) + 1;
-			if (!Dictionary(element.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
-				with_attributes[tag] = true;
-			}
-		}
-		for (const String &tag : tags) {
-			if (with_attributes.has(tag)) {
-				Table table;
-				table.source = SOURCE_ELEMENTS;
-				table.key = tag;
-				table.row_count = counts[tag];
-				tables.push_back(table);
-			}
-		}
-		return tables;
-	}
-	// YAML (a module, so called by name): with several documents, a table edit would encode the first document
-	// only and the others would be lost.
-	if (p_resource->has_method(SNAME("get_document_count")) && int(const_cast<Resource *>(p_resource)->call(SNAME("get_document_count"))) > 1) {
-		return tables;
-	}
-	// JSON, YAML, TOML: an array of dictionaries at the root or under a top-level key (TOML arrays of tables).
-	if (_is_records(file_data)) {
+	for (const EditorDataTable::Location &location : EditorDataTable::find_tables(Ref<Resource>(const_cast<Resource *>(p_resource)))) {
 		Table table;
-		table.source = SOURCE_RECORDS;
-		table.row_count = Array(file_data).size();
-		tables.push_back(table);
-	} else if (file_data.get_type() == Variant::DICTIONARY) {
-		const Dictionary root = file_data;
-		for (const KeyValue<Variant, Variant> &kv : root) {
-			if (_is_records(kv.value)) {
-				Table table;
-				table.source = SOURCE_RECORDS;
-				table.key = kv.key;
-				table.row_count = Array(kv.value).size();
-				tables.push_back(table);
-			}
+		table.key = location.key;
+		table.row_count = location.row_count;
+		if (location.kind == SNAME("csv")) {
+			table.source = SOURCE_CSV;
+		} else if (location.kind == SNAME("records")) {
+			table.source = SOURCE_RECORDS;
+		} else if (location.kind == SNAME("sections") && location.key.get_type() == Variant::NIL) {
+			table.source = SOURCE_SECTIONS;
+		} else if (location.kind == SNAME("elements") && location.key.get_type() == Variant::STRING && _dataset_editor_has_attributes(p_resource, location.key)) {
+			table.source = SOURCE_ELEMENTS;
+		} else {
+			continue;
 		}
+		tables.push_back(table);
 	}
 	return tables;
 }
@@ -320,26 +241,7 @@ bool DatasetEditor::can_edit(const Object *p_object) {
 
 bool DatasetEditor::can_open_automatically(const Object *p_object) {
 	const Resource *resource = Object::cast_to<Resource>(p_object);
-	if (!resource || Object::cast_to<INI>(resource)) {
-		return false;
-	}
-	const String path = resource->get_path();
-	if (path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE) {
-		return false;
-	}
-	if (const CSV *data_csv = Object::cast_to<CSV>(resource)) {
-		return !CSVTableEditor::is_translation_csv(data_csv);
-	}
-	const Variant file_data = _get_resource_data(resource);
-	for (const Table &table : find_tables(resource)) {
-		if (table.source == SOURCE_ELEMENTS && table.row_count >= 2) {
-			return true;
-		}
-		if (table.source == SOURCE_RECORDS && _has_shared_key(table.key.get_type() == Variant::NIL ? Array(file_data) : Array(Dictionary(file_data).get(table.key, Array())))) {
-			return true;
-		}
-	}
-	return false;
+	return resource && EditorDataTable::can_open_automatically(Ref<Resource>(const_cast<Resource *>(resource))) && (!Object::cast_to<XML>(resource) || !find_tables(resource).is_empty());
 }
 
 bool DatasetEditor::has_empty_table(Source p_source, const Variant &p_key, const Variant &p_file_data) {
