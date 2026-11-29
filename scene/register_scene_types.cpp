@@ -105,6 +105,7 @@
 #include "scene/gui/virtual_joystick.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/cutscene_player.h"
 #include "scene/main/http_request.h"
 #include "scene/main/http_response.h"
 #include "scene/main/input_icon_server.h"
@@ -547,6 +548,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(LoadRequest);
 	LoadRequest::initialize();
 	GDREGISTER_CLASS(LoadRequestObserver);
+	GDREGISTER_CLASS(Cutscene); // Fork: cutscenes (#486).
+	GDREGISTER_CLASS(CutscenePlayer);
 	GDREGISTER_CLASS(TransitionScreen);
 	GDREGISTER_CLASS(LoadingScreen);
 	GDREGISTER_CLASS(SplashScreen);
