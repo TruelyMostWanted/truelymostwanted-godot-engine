@@ -1,10 +1,33 @@
-# Godot Engine
+# Truely's Godot Engine (based on 4.8-RC1)
 
 <p align="center">
   <a href="https://godotengine.org">
     <img src="misc/logo/logo_outlined.svg" width="400" alt="Godot Engine logo">
   </a>
 </p>
+
+Hey! Welcome to my personal playground of the Godot Game Engine
+My Name is Lars or "TruelyMostWanted" and i'd like to bring my vision of features for Godot Engine into life without having to wait ages to see PRs getting merged.
+
+So this is my personal **learning place and development playground** for development a Custom Version of the Godot Engine.
+
+While working with Godot since the 4.0 release in March 2023, i noticed that many features that become a part of the engine feel incomplete in some way
+At the same features i expected to be in the engine arent at all.
+And my list grew bigger over the years.
+
+While i once experimented with a Proposal and PR on the official repository myself, i noticed it always creates larger a disucssion under Issues/PRs
+
+Now about 3 1/2 years later, in midst the era of AI, i thought its time to take this 1 step further:
+Turn all the ideas into actual features myself and with the help of Claude Code.
+
+And you are invited to see, experience and playtest how far this can be pushed.
+Since i'm still a fan of the Godot Game Engine itsself, i didnt want to rename it entirely.
+Instead i added the prefix upfront "Truely" so you know that its my version
+
+**Releases** offers in-development playtest builds (anything below a real 1.0.0 release is considered in-development, experimental)
+**Wiki** offers you a well structured How-To Guides for my features along with a ClassRef documentation to see the new APIs (similar to Godot Documentation)
+
+---
 
 ## 2D and 3D cross-platform game engine
 
