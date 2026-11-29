@@ -40,11 +40,13 @@ class InputEvent;
 class TileMapLayer;
 
 // truely-godot-engine: TileMap editor toolbar toggle that overlays a TileMapPathGraph on the edited layer:
-// blocked cells, cost shading and a path preview between two Alt+clicked cells.
+// blocked cells, cost shading and a path preview between two Alt+clicked cells. In the Neighbors mode it draws
+// the exits of each cell as arrows and a click toggles one (#512).
 class TileMapPathGraphEditor : public HBoxContainer {
 	GDCLASS(TileMapPathGraphEditor, HBoxContainer);
 
 	Button *toggle_button = nullptr;
+	Button *neighbors_button = nullptr;
 	EditorResourcePicker *options_picker = nullptr;
 	Ref<TileMapPathGraphOptions> options;
 	Ref<TileMapPathGraph> graph;
@@ -54,13 +56,15 @@ class TileMapPathGraphEditor : public HBoxContainer {
 
 	void _toggled(bool p_pressed);
 	void _options_picked(const Ref<Resource> &p_options);
+	int _get_edges(const Vector2i &p_cell, Vector2i *r_neighbor_cells, int *r_bits) const;
+	bool _toggle_exit(TileMapLayer *p_layer, const Vector2 &p_local, bool p_both_sides);
 
 protected:
 	void _notification(int p_what);
 
 public:
 	void queue_rebuild();
-	bool forward_canvas_gui_input(const TileMapLayer *p_layer, const Ref<InputEvent> &p_event);
+	bool forward_canvas_gui_input(TileMapLayer *p_layer, const Ref<InputEvent> &p_event);
 	void draw(Control *p_overlay, TileMapLayer *p_layer, const Transform2D &p_xform);
 
 	TileMapPathGraphEditor();

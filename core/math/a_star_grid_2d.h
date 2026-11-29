@@ -33,6 +33,7 @@
 #include "core/object/gdvirtual.gen.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/local_vector.h"
+#include "core/variant/binder_common.h"
 
 class AStarGrid2D : public RefCounted {
 	GDCLASS(AStarGrid2D, RefCounted);
@@ -61,6 +62,19 @@ public:
 		CELL_SHAPE_MAX,
 	};
 
+	// truely-godot-engine: the neighbors a point can be left towards, clockwise from the right (#512).
+	enum Neighbors {
+		NEIGHBOR_RIGHT = 1 << 0,
+		NEIGHBOR_BOTTOM_RIGHT = 1 << 1,
+		NEIGHBOR_BOTTOM = 1 << 2,
+		NEIGHBOR_BOTTOM_LEFT = 1 << 3,
+		NEIGHBOR_LEFT = 1 << 4,
+		NEIGHBOR_TOP_LEFT = 1 << 5,
+		NEIGHBOR_TOP = 1 << 6,
+		NEIGHBOR_TOP_RIGHT = 1 << 7,
+		NEIGHBORS_ALL = 0xFF,
+	};
+
 private:
 	Rect2i region;
 	Vector2 offset;
@@ -78,6 +92,7 @@ private:
 
 		Vector2 pos;
 		real_t weight_scale = 1.0;
+		uint8_t neighbors = NEIGHBORS_ALL; // Fits into the padding after weight_scale.
 
 		// Used for pathfinding.
 		Point *prev_point = nullptr;
@@ -215,6 +230,9 @@ public:
 	void set_point_weight_scale(const Vector2i &p_id, real_t p_weight_scale);
 	real_t get_point_weight_scale(const Vector2i &p_id) const;
 
+	void set_point_neighbors(const Vector2i &p_id, BitField<Neighbors> p_neighbors);
+	BitField<Neighbors> get_point_neighbors(const Vector2i &p_id) const;
+
 	void fill_solid_region(const Rect2i &p_region, bool p_solid = true);
 	void fill_weight_scale_region(const Rect2i &p_region, real_t p_weight_scale);
 
@@ -229,3 +247,4 @@ public:
 VARIANT_ENUM_CAST(AStarGrid2D::DiagonalMode);
 VARIANT_ENUM_CAST(AStarGrid2D::Heuristic);
 VARIANT_ENUM_CAST(AStarGrid2D::CellShape)
+VARIANT_BITFIELD_CAST(AStarGrid2D::Neighbors);
