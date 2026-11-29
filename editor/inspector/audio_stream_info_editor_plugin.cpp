@@ -40,7 +40,9 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_property_name_processor.h"
+#include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/label.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 
@@ -156,6 +158,11 @@ void EditorInspectorPluginAudioStreamInfo::parse_begin(Object *p_object) {
 	view->editors.clear();
 	current = view;
 	current_path = path;
+	// The Inspector marks imported resources as read-only; say which fields are still editable.
+	Label *note = memnew(Label(TTR("The track information can be edited. Changes are saved as import options of this file on Save and kept on reimport.")));
+	note->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	note->set_custom_minimum_size(Size2(100 * EDSCALE, 0));
+	add_custom_control(note);
 }
 
 bool EditorInspectorPluginAudioStreamInfo::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
