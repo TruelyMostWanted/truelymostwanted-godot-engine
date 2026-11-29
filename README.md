@@ -43,7 +43,8 @@ Every release has a name like this:
 - **`Godot4.8`**: the official Godot version it's built on.
 - **`rc1`**: the status of that Godot version (`beta`, `rc` or `stable`). When Godot moves on, I pull the update in.
 - **`d083ce9`**: the commit the build comes from.
-- **`windows-x86_64`**: the platform (`linux-…`, `macos-universal`, `export-templates`, …). A `_dotnet` at the end means the version with C#.
+- **`windows-x86_64`**: the platform (`linux-…`, `macos-universal`, `export-templates`, …).
+- **`_dotnet`** (optional, at the end): the version with C#. Without it, it's the standard version (GDScript and GDExtension).
 
 In the editor you see both versions: in the About dialog, the window title and the project manager.
 
