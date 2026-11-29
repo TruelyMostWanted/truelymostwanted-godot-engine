@@ -40,6 +40,7 @@
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
 #include "editor/data/csv_table_editor.h"
 #include "editor/data/dataset_editor.h"
+#include "editor/data/editor_data_table_sources.h"
 #include "editor/data/ini_editor.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
@@ -213,6 +214,14 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorFeatureProfile);
 	GDREGISTER_CLASS(EditorSpinSlider);
 	GDREGISTER_INTERNAL_CLASS(EditorDataGrid); // Fork: DataGrid with Inspector cell editors (#479).
+	// Fork: the tables of the data files (#480).
+	GDREGISTER_INTERNAL_CLASS(EditorDataTable);
+	GDREGISTER_INTERNAL_CLASS(CSVDataTable);
+	GDREGISTER_INTERNAL_CLASS(CSVReaderDataTable);
+	GDREGISTER_INTERNAL_CLASS(RecordsDataTable);
+	GDREGISTER_INTERNAL_CLASS(INISectionsDataTable);
+	GDREGISTER_INTERNAL_CLASS(XMLElementsDataTable);
+	GDREGISTER_INTERNAL_CLASS(LocalizationCatalogDataTable);
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);

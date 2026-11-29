@@ -45,7 +45,7 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/string/localization_catalog.h"
 #include "editor/data/csv_table_editor.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/data/dataset_editor.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/data/ini_editor.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
@@ -223,18 +223,18 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 	}
 
 	// The dock that opens with each file instead (EditorPlugin::handles()).
-	CHECK(DatasetEditor::can_open_automatically(data_csv.ptr()));
+	CHECK(EditorDataTable::can_open_automatically(data_csv));
 	CHECK_FALSE(CSVTableEditor::can_edit(data_csv.ptr()));
 	CHECK(CSVTableEditor::can_edit(translation_csv.ptr()));
-	CHECK_FALSE(DatasetEditor::can_open_automatically(translation_csv.ptr()));
-	CHECK(DatasetEditor::can_open_automatically(xml.ptr()));
-	CHECK(DatasetEditor::can_open_automatically(json.ptr()));
+	CHECK_FALSE(EditorDataTable::can_open_automatically(translation_csv));
+	CHECK(EditorDataTable::can_open_automatically(xml));
+	CHECK(EditorDataTable::can_open_automatically(json));
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
 	CHECK(CSVTableEditor::can_edit(catalog.ptr()));
 
 	// INI: the INI dock for every INI file with a recognized path, never the Dataset dock.
-	CHECK_FALSE(DatasetEditor::can_open_automatically(ini.ptr()));
+	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
 	CHECK_FALSE_MESSAGE(INIEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
 	CHECK(INIEditor::can_edit(ini.ptr()));
@@ -244,7 +244,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 }
 
 TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
-	// The Dataset dock looks for the file's tables when the file opens (DatasetEditor::find_tables()).
+	// The Dataset dock looks for the file's tables when the file opens (EditorDataTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
@@ -253,7 +253,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	csv.instantiate();
 	REQUIRE(csv->parse(csv_text) == OK);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(csv.ptr()).size() == 1);
+	CHECK(EditorDataTable::find_tables(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	Array records;
@@ -267,7 +267,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	json.instantiate();
 	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(json.ptr()).size() == 1);
+	CHECK(EditorDataTable::find_tables(json).size() == 1);
 	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	String xml_text = "<units>";
@@ -279,7 +279,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	xml.instantiate();
 	REQUIRE(xml->parse(xml_text) == OK);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(xml.ptr()).size() == 1);
+	CHECK(EditorDataTable::find_tables(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
 	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
 }
