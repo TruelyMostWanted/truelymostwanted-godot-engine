@@ -37,10 +37,10 @@
 #include "editor/inspector/editor_inspector.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
-#include "main/timer.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/main/timer.h"
 #include "scene/scene_string_names.h"
 
 bool EditorDataGrid::_get(const StringName &p_name, Variant &r_ret) const {
