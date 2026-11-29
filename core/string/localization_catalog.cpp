@@ -1866,7 +1866,8 @@ StringName ResourceLocalizationCatalog::get_row_channel(int p_row) const {
 		_split_id(get_id_cells().get(p_row), key, context);
 		type = ResourceLoader::get_resource_type(key); // Once per key and key table, like add_translation_remaps().
 	}
-	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("AudioStream"))) {
+	// Videos carry the voice too (#486): they follow the voice language.
+	if (!type.is_empty() && (ClassDB::is_parent_class(type, SNAME("AudioStream")) || ClassDB::is_parent_class(type, SNAME("VideoStream")))) {
 		return SNAME("audio");
 	}
 	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("Subtitle"))) {
