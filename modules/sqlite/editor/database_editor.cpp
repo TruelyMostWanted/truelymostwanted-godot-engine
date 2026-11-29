@@ -469,14 +469,8 @@ void DatabaseEditor::_set_null() {
 
 void DatabaseEditor::_undo_redo(bool p_redo) {
 	OpenDatabase *entry = _get_selected();
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (entry == nullptr || !undo_redo->has_history(entry->history_id)) {
-		return;
-	}
-	if (p_redo) {
-		undo_redo->redo_history(entry->history_id);
-	} else {
-		undo_redo->undo_history(entry->history_id);
+	if (entry) {
+		DataTableActions::step_history(entry->history_id, p_redo);
 	}
 	_queue_refresh();
 }

@@ -75,6 +75,9 @@ public:
 	static int acquire_history(const Ref<Resource> &p_resource);
 	// Ends one use of the history; true when it was the last one (then the dock discards the history).
 	static bool release_history(int p_history_id);
+	// Undoes or redoes one step of a dock's history; returns the action's name, empty when there was nothing to
+	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
+	static String step_history(int p_history_id, bool p_redo);
 	// Catalogs and SQLite add rows at their end only.
 	static bool appends_rows_only(const Ref<EditorDataTable> &p_table);
 

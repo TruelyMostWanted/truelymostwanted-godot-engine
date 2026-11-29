@@ -140,6 +140,20 @@ bool DataTableActions::release_history(int p_history_id) {
 	return true;
 }
 
+String DataTableActions::step_history(int p_history_id, bool p_redo) {
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	if (!undo_redo->has_history(p_history_id)) {
+		return String();
+	}
+	UndoRedo *history = undo_redo->get_history_undo_redo(p_history_id);
+	if (p_redo ? !history->has_redo() : !history->has_undo()) {
+		return String();
+	}
+	const String action = p_redo ? history->get_action_name(history->get_current_action() + 1) : history->get_current_action_name();
+	const bool done = p_redo ? undo_redo->redo_history(p_history_id) : undo_redo->undo_history(p_history_id);
+	return done ? action : String();
+}
+
 bool DataTableActions::run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
 	ERR_FAIL_COND_V(p_table.is_null(), false);
 	const Variant before = p_table->get_undo_snapshot();

@@ -493,13 +493,8 @@ void DataTablesEditor::_undo_redo(bool p_redo) {
 	if (!file) {
 		return;
 	}
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (!undo_redo->has_history(file->history_id)) {
-		return;
-	}
-	UndoRedo *history = undo_redo->get_history_undo_redo(file->history_id);
-	const String action = p_redo ? (history->has_redo() ? history->get_action_name(history->get_current_action() + 1) : String()) : history->get_current_action_name();
-	if (p_redo ? undo_redo->redo_history(file->history_id) : undo_redo->undo_history(file->history_id)) {
+	const String action = DataTableActions::step_history(file->history_id, p_redo);
+	if (!action.is_empty()) {
 		message = vformat(p_redo ? TTR("Redo: %s") : TTR("Undo: %s"), action);
 	}
 	_queue_update();
