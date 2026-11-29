@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/resource.h"
+#include "core/templates/hash_map.h"
 #include "core/variant/binder_common.h"
 
 // A thin descriptor of a linear, skippable sequence: an animation in the current scene, an animation of a scene
@@ -58,6 +59,8 @@ private:
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
+	static HashMap<StringName, double> _read_scene_animations(const String &p_scene_path, StringName &r_autoplay);
 
 public:
 	void set_scene_path(const String &p_path);
