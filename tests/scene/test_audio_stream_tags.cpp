@@ -415,7 +415,7 @@ TEST_CASE("[Audio][AudioStreamTags] WAV LIST/INFO strings end at the NUL termina
 	CHECK(stream->get_title() == "Odd");
 	CHECK(stream->get_artist() == "Even Artist");
 
-	Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_buffer(file);
+	Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_buffer(file, Dictionary());
 	REQUIRE(loaded.is_valid());
 	CHECK(String(loaded->get_tags()["title"]) == "Odd");
 	CHECK(String(loaded->get_tags()["artist"]) == "Even Artist");
