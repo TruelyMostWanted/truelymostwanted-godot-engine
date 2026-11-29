@@ -225,14 +225,16 @@ void SQLiteDataTable::_set_value(int p_row, int p_column, const Variant &p_value
 	ERR_FAIL_COND_MSG(view, "A view is read only.");
 	const int offset = _get_offset(p_row);
 	if (offset < 0) {
-		Dictionary(inserts[p_row - (stored_rows - (int)deleted.size())])[sql_names[p_column]] = p_value;
+		Dictionary inserted = inserts[p_row - (stored_rows - (int)deleted.size())];
+		inserted[sql_names[p_column]] = p_value;
 		return;
 	}
 	const Array key = _get_key(offset);
 	if (!updates.has(key)) {
 		updates[key] = Dictionary();
 	}
-	Dictionary(updates[key])[sql_names[p_column]] = p_value;
+	Dictionary updated = updates[key];
+	updated[sql_names[p_column]] = p_value;
 }
 
 void SQLiteDataTable::_insert_rows(int p_row, int p_count) {

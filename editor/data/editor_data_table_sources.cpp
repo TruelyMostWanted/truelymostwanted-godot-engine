@@ -929,7 +929,9 @@ void XMLElementsDataTable::_rename_column(int p_column, const StringName &p_name
 		}
 		const int child = _find_child(row, names[p_column]);
 		if (child >= 0) {
-			Dictionary(Array(row[XML::KEY_CHILDREN])[child])[XML::KEY_NAME] = new_name;
+			const Array children = row[XML::KEY_CHILDREN];
+			Dictionary element = children[child];
+			element[XML::KEY_NAME] = new_name;
 		}
 	}
 	names[p_column] = new_name;
