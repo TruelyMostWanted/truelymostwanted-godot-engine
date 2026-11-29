@@ -1,4 +1,4 @@
-# Truely's Godot Engine (based on 4.8-RC1)
+# Truely's Godot Engine (based on Godot 4.8 RC1)
 
 <p align="center">
   <a href="https://godotengine.org">
@@ -6,27 +6,32 @@
   </a>
 </p>
 
-Hey! Welcome to my personal playground of the Godot Game Engine.
+Hey, welcome to my personal playground for the Godot Engine! 👋
 
-My Name is Lars or "TruelyMostWanted" and i'd like to bring my vision of features for Godot Engine into life without having to wait ages to see PRs getting merged.
+I'm Lars, aka **TruelyMostWanted**. This repository is my own version of Godot: the place where I build the features I always wanted in the engine, without waiting years for proposals and PRs to get merged.
 
-So this is my personal **learning place and development playground** for development a Custom Version of the Godot Engine.
+## Why this exists
 
-While working with Godot since the 4.0 release in March 2023, i noticed that many features that become a part of the engine feel incomplete in some way
-At the same features i expected to be in the engine arent at all.
-And my list grew bigger over the years.
+I've been working with Godot since the 4.0 release in March 2023. Over the years I noticed two things:
 
-While i once experimented with a Proposal and PR on the official repository myself, i noticed it always creates larger a disucssion under Issues/PRs
+- Many features that made it into the engine felt **incomplete** in some way.
+- Many features I **expected** to be there simply weren't.
 
-Now about 3 1/2 years later, in midst the era of AI, i thought its time to take this 1 step further:
-Turn all the ideas into actual features myself and with the help of Claude Code.
+My list kept growing. I once tried the official way myself, with a proposal and a PR, and learned that every change starts a long discussion first. That's how open source works, and that's fine. But it's slow.
 
-And you are invited to see, experience and playtest how far this can be pushed.
-Since i'm still a fan of the Godot Game Engine itsself, i didnt want to rename it entirely.
-Instead i added the prefix upfront "Truely" so you know that its my version
+So about 3½ years later, in the middle of the AI era, I decided to take it one step further: **turn my ideas into real features myself**, together with [Claude Code](https://claude.com/claude-code).
 
-**Releases** offers in-development playtest builds (anything below a real 1.0.0 release is considered in-development, experimental)
-**Wiki** offers you a well structured How-To Guides for my features along with a ClassRef documentation to see the new APIs (similar to Godot Documentation)
+## What you'll find here
+
+- **The engine:** Godot 4.8 with everything Godot has, plus my features on top. Godot's own API stays as it is, so your projects keep working.
+- **[Releases](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/releases):** playtest builds of the editor (standard and .NET) and export templates. Everything below version 1.0.0 is in development and experimental.
+- **[Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki):** a guide for every feature, a class reference for the new APIs (like the Godot docs), and how-tos if you want to build or change the engine yourself.
+
+You're invited to look around, try it out and playtest how far this can be pushed. 🚀
+
+## Why "Truely"?
+
+I'm still a big fan of Godot, so I didn't want to rename it. The prefix **Truely** just tells you that it's my version.
 
 ---
 
