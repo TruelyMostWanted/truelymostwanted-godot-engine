@@ -110,7 +110,7 @@ Each feature picks the right kind for each part. Something that is played or run
 | `Resource` | Data and assets: edit in the inspector, save as a file, share | `Animation`, `AudioStream`, `TileSet` | `FlowGraph`, `Subtitle`, `SpriteSheet` |
 | `RefCounted` (Playback) | Runtime state of one use | `AudioStreamPlayback`, `Tween` | `FlowGraphPlayback` |
 | `Node` | Thin link to the scene | `AudioStreamPlayer`, `AnimationPlayer` | `FlowGraphPlayer`, `SubtitlePlayer` |
-| Server (singleton) | Shared state across scenes | `AudioServer`, `TextServer` | `PathPrefixServer`, settings server |
+| Server (singleton) | Shared state across scenes | `AudioServer`, `DisplayServer` | `PathPrefixServer`, settings server |
 | Registry | Exchangeable implementations | `TextServerManager`, `ResourceLoader` | `ResourceTextSerializer::register_format` |
 | Editor plugin, dock | Operation in the editor | `EditorInspectorPlugin`, `AnimationPlayerEditor` | Catalog, CSV, flow and sprite sheet editors |
 
