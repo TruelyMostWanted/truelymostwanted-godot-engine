@@ -350,6 +350,9 @@ void DatabaseEditor::_queue_refresh() {
 void DatabaseEditor::_refresh() {
 	// After an edit, undo or redo: the (*) marks, the actions and the count of pending rows.
 	refresh_queued = false;
+	for (int column = 0; shown.is_valid() && column < shown->get_column_count(); column++) {
+		grid->set_column_editable(column, !shown->is_column_read_only(column)); // Lost when the table reloads.
+	}
 	_update_side_bar();
 }
 
