@@ -110,6 +110,7 @@
 #include "scene/main/input_icon_server.h"
 #include "scene/main/instance_placeholder.h"
 #include "scene/main/load_request.h"
+#include "scene/main/load_request_observer.h"
 #include "scene/main/missing_node.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/progress_bar_server.h"
@@ -545,6 +546,7 @@ void register_scene_types() {
 	// Scene transitions (#399).
 	GDREGISTER_CLASS(LoadRequest);
 	LoadRequest::initialize();
+	GDREGISTER_CLASS(LoadRequestObserver);
 	GDREGISTER_CLASS(TransitionScreen);
 	GDREGISTER_CLASS(LoadingScreen);
 	GDREGISTER_CLASS(SplashScreen);
