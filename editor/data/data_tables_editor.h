@@ -219,12 +219,14 @@ public:
 	~DataTablesEditor();
 };
 
-// "Open as Text" and "Open in Data Tables Dock" in the context menu of a data file in the FileSystem dock (#420).
+// "Open as Text", "Open in Data Tables Dock" and "Open in Data Tree Dock" in the context menu of a data file in the
+// FileSystem dock (#420, #456).
 class EditorContextMenuPluginDataTables : public EditorContextMenuPlugin {
 	GDCLASS(EditorContextMenuPluginDataTables, EditorContextMenuPlugin);
 
 	void _open_text(const Dictionary &p_data);
 	void _open_data_tables(const Dictionary &p_data);
+	void _open_data_tree(const Dictionary &p_data);
 
 public:
 	using EditorContextMenuPlugin::get_options;

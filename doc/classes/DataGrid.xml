@@ -191,7 +191,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Selects the cell at [param row] and [param column] and scrolls to it. In [constant SELECT_MODE_ROW] and [constant SELECT_MODE_ROWS], its row becomes the only selected row. Emits [signal selection_changed].
+				Selects the cell at [param row] and [param column] and scrolls to it. In [constant SELECT_MODE_ROW] and [constant SELECT_MODE_ROWS], its row becomes the only selected row. Emits [signal selection_changed]. Does nothing while the table has no columns.
 			</description>
 		</method>
 		<method name="select_row">

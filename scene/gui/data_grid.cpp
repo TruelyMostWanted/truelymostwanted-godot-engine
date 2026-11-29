@@ -1243,6 +1243,9 @@ void DataGrid::_move_cursor_column(int p_column, bool p_extend) {
 
 void DataGrid::select_cell(int p_row, int p_column) {
 	ERR_FAIL_COND(table.is_null());
+	if (column_views.is_empty()) {
+		return; // A table without columns (a new or empty file): no cell to select.
+	}
 	ERR_FAIL_INDEX(p_row, table->get_row_count());
 	ERR_FAIL_INDEX(p_column, int(column_views.size()));
 	const int view_row = get_view_row(p_row);

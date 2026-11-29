@@ -43,6 +43,7 @@
 #include "core/object/undo_redo.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_table_actions.h"
+#include "editor/data/data_tree_editor.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
@@ -492,13 +493,8 @@ void DataTablesEditor::_undo_redo(bool p_redo) {
 	if (!file) {
 		return;
 	}
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (!undo_redo->has_history(file->history_id)) {
-		return;
-	}
-	UndoRedo *history = undo_redo->get_history_undo_redo(file->history_id);
-	const String action = p_redo ? (history->has_redo() ? history->get_action_name(history->get_current_action() + 1) : String()) : history->get_current_action_name();
-	if (p_redo ? undo_redo->redo_history(file->history_id) : undo_redo->undo_history(file->history_id)) {
+	const String action = DataTableActions::step_history(file->history_id, p_redo);
+	if (!action.is_empty()) {
 		message = vformat(p_redo ? TTR("Redo: %s") : TTR("Undo: %s"), action);
 	}
 	_queue_update();
@@ -607,8 +603,8 @@ void DataTablesEditor::_close_file(int p_index) {
 		file.table->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	if (undo_redo->has_history(file.history_id)) {
-		undo_redo->discard_history(file.history_id);
+	if (DataTableActions::release_history(file.history_id) && undo_redo->has_history(file.history_id)) {
+		undo_redo->discard_history(file.history_id); // No other dock has the file open.
 	}
 	open_files.remove_at(p_index);
 	if (p_index < current || current >= (int)open_files.size()) {
@@ -624,7 +620,8 @@ void DataTablesEditor::_request_close(const Vector<int> &p_indices) {
 	for (int index : p_indices) {
 		ERR_CONTINUE(index < 0 || index >= (int)open_files.size());
 		pending_close.push_back(open_files[index].resource);
-		if (_is_unsaved(open_files[index])) {
+		// Only the last dock with the file asks: in another dock the file stays open with its edits.
+		if (_is_unsaved(open_files[index]) && DataTableActions::get_history_users(open_files[index].history_id) <= 1) {
 			unsaved.push_back(open_files[index].resource->get_path().get_file());
 		}
 	}
@@ -1048,7 +1045,7 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 		open_files.push_back(OpenFile());
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
-		file.history_id = DataTableActions::create_history_id();
+		file.history_id = DataTableActions::acquire_history(p_resource);
 		const Ref<TextFile> text_file = p_resource;
 		if (text_file.is_valid()) {
 			// Translation CSVs open as TextFile: parsed with the delimiter of their import settings.
@@ -1329,6 +1326,19 @@ void EditorContextMenuPluginDataTables::_open_data_tables(const Dictionary &p_da
 	EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
 }
 
+void EditorContextMenuPluginDataTables::_open_data_tree(const Dictionary &p_data) {
+	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
+	ERR_FAIL_COND(selected.size() != 1);
+	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
+	DataTreeEditor *data_tree_editor = DataTreeEditor::get_singleton();
+	if (data_tree_editor && DataTreeEditor::can_edit(resource.ptr())) {
+		data_tree_editor->edit(resource);
+		data_tree_editor->make_visible();
+		return;
+	}
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" has no data tree (a CSV needs the header Path,Key,Value)."), selected[0].get_file()), EditorToaster::SEVERITY_WARNING);
+}
+
 void EditorContextMenuPluginDataTables::get_options(const OptionsData &p_data) {
 	EditorContextMenuPlugin::get_options(p_data);
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
@@ -1343,6 +1353,7 @@ void EditorContextMenuPluginDataTables::get_options(const OptionsData &p_data) {
 	Control *gui_base = EditorNode::get_singleton()->get_gui_base();
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTables::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));
 	add_context_menu_item(TTR("Open in Data Tables Dock"), callable_mp(this, &EditorContextMenuPluginDataTables::_open_data_tables), gui_base->get_editor_theme_icon(SNAME("Grid")));
+	add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTables::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
 }
 
 void DataTablesEditorPlugin::edit(Object *p_object) {

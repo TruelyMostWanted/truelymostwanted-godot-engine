@@ -30,6 +30,7 @@
 
 #include "script_editor_base.h"
 
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
@@ -615,7 +616,14 @@ void TextEditorBase::set_edited_resource(const Ref<Resource> &p_res) {
 
 	Ref<JSON> json_file = edited_res;
 	if (json_file.is_valid()) {
+		// Truely (#456): no kept text (set_data(), a new or reloaded JSON): show the data, else the live parse of
+		// the Script tab parses "" and the resource reports "The text is empty".
 		text = json_file->get_parsed_text();
+		if (text.is_empty() && json_file->get_data().get_type() != Variant::NIL) {
+			text = JSON::stringify(json_file->get_data(), "\t", false, true);
+		} else if (text.is_empty() && FileAccess::exists(json_file->get_path())) {
+			text = FileAccess::get_file_as_string(json_file->get_path()); // A new JSON, saved as "{}".
+		}
 	}
 
 	// Plain data files (INI, CSV, XML, TOML, YAML): the kept text, or the data as text if it was changed.

@@ -262,8 +262,8 @@ class Script : public Resource {
 `INI`, `XML`, `TOML`, `YAML`: `parse()` mit behaltenem Text, Fehler mit Zeile/Spalte, `options`, `load()`/`save()`,
 `validate()`, Endungen, `changed`. `data` ist pro Klasse typisiert; bearbeitet wird über die API der Klasse
 (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`). Die Inspector-Plugins
-sind pro Format (#435, Abschnitt 6.2). Docks nach Gebrauch: das INI-Dock für ein Format, das Data-Tables-Dock gemeinsam für alle Formate mit einer Tabelle (auch Übersetzungs-CSVs
-und Kataloge).
+sind pro Format (#435, Abschnitt 6.2). Docks nach Gebrauch: das Data-Tree-Dock für den Baum jedes Formats (#456), das Data-Tables-Dock gemeinsam für alle Formate mit einer Tabelle (auch Übersetzungs-CSVs
+und Kataloge); beide teilen sich pro Datei eine Undo-Historie.
 
 ```cpp
 class TextDataFormat : public Resource {
