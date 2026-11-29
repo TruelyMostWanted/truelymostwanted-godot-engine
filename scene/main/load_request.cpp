@@ -825,14 +825,14 @@ bool LoadRequest::_build_slice() {
 		return false;
 	}
 	const uint64_t budget_usec = uint64_t(MAX(int(GLOBAL_GET("application/run/load_request_frame_budget_msec")), 0)) * 1000;
-	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
+	const uint64_t slice_start = OS::get_singleton()->get_ticks_usec();
 	reg->in_build = true; // Steps started by user code in this slice wait for the next one.
 	while (!reg->building.is_empty()) {
 		const Ref<LoadRequest> request = reg->building[0];
 		if (!request->_build_one()) {
 			reg->building.remove_at(0); // Steps queued meanwhile are appended: the index stays valid.
 		}
-		if (OS::get_singleton()->get_ticks_usec() - start_usec >= budget_usec) {
+		if (OS::get_singleton()->get_ticks_usec() - slice_start >= budget_usec) {
 			break;
 		}
 	}
