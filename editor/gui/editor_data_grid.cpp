@@ -152,6 +152,15 @@ String EditorDataGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 
+Vector2i EditorDataGrid::get_cell_at_position(const Point2 &p_position) const {
+	int view_row = -1;
+	int column = -1;
+	if (!_get_cell_at(p_position, view_row, column) || view_row < 0 || column < 0) {
+		return Vector2i(-1, -1);
+	}
+	return Vector2i(column, get_table_row(view_row));
+}
+
 void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	const StringName tree = SNAME("Tree");
 	const StringName grid = SNAME("DataGrid");

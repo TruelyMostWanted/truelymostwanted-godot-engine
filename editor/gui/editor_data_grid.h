@@ -59,6 +59,9 @@ protected:
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 
 public:
+	// The column and table row at a position of the grid (like get_selected_cell()), or (-1, -1): for drops.
+	Vector2i get_cell_at_position(const Point2 &p_position) const;
+
 	// Defines the DataGrid theme items in the editor theme from its Tree items, so every data dock looks like the
 	// other editor trees and themes can still style DataGrid.
 	static void populate_editor_theme(const Ref<Theme> &p_theme);

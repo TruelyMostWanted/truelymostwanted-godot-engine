@@ -189,7 +189,6 @@ private:
 	int _get_columns_width() const;
 	Rect2 _get_content_rect() const;
 	Rect2 _get_view_cell_rect(int p_view_row, int p_column) const;
-	bool _get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const;
 	int _get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const;
 	void _draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color);
 
@@ -225,6 +224,8 @@ private:
 	void _editor_lines_changed();
 
 protected:
+	// The view row and column at a position of the grid (for drops in editor docks).
+	bool _get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const;
 	void _notification(int p_what);
 	static void _bind_methods();
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
