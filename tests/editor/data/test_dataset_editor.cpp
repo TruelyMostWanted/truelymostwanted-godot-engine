@@ -187,7 +187,8 @@ TEST_CASE("[DatasetEditor] INI sections and XML elements") {
 	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
 	CHECK(EditorDataTable::find_tables(xml).size() == 1);
-	CHECK_FALSE(DatasetEditor::can_open_automatically(xml.ptr()));
+	// A table with two rows opens the Dataset dock on selection, like elements with attributes.
+	CHECK(DatasetEditor::can_open_automatically(xml.ptr()));
 }
 
 [[maybe_unused]] static Ref<TextDataFormat> make_format(const StringName &p_class, const String &p_text) {

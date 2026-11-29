@@ -59,7 +59,7 @@ TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
 	CHECK_FALSE(DataTableActions::appends_rows_only(table));
 
 	// One action per edit, applied right away.
-	DataTableActions::set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), varray("90"));
+	DataTableActions::set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ "90" });
 	CHECK(table->get_cell(1, 1) == Variant("90"));
 	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
 	CHECK(table->get_row_count() == 3);
@@ -104,7 +104,7 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 	REQUIRE(table.is_valid());
 	CHECK(table->get_undo_snapshot().get_type() == Variant::STRING);
 
-	DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), varray(120.0));
+	DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
 	CHECK(table->get_cell(0, 1) == Variant(120.0));
 	DataTableActions::insert_row(0, table, 2);
 	CHECK(table->get_row_count() == 3);

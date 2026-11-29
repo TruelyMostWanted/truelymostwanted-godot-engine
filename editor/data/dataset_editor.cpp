@@ -70,6 +70,7 @@
 #include "scene/gui/split_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
+#include "servers/display/display_server.h"
 
 Vector<EditorDataTable::Location> DatasetEditor::_find_tables(const Ref<Resource> &p_resource) {
 	// Catalogs open in the Localization Table, databases in the Database dock.
@@ -158,7 +159,7 @@ void DatasetEditor::_cell_edited(int p_row, int p_column, const Variant &p_value
 		_update_status();
 		return;
 	}
-	DataTableActions::set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), varray(p_value));
+	DataTableActions::set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
 }
 
 void DatasetEditor::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {

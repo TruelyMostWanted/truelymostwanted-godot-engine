@@ -47,6 +47,7 @@
 #include "editor/script/data_schema_lookup.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/settings/editor_command_palette.h"
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/translations/editor_locale_dialog.h"
 #include "scene/gui/box_container.h"
@@ -102,7 +103,7 @@ bool CSVTableEditor::_can_edit() {
 		_sync_from_text_file();
 	} else {
 		// Takes over text typed since the text editor's last idle parse, so the table edits the current text.
-		DataTableActions::take_over_text(csv);
+		(void)DataTableActions::take_over_text(csv);
 	}
 	if (!csv->get_error_message().is_empty()) {
 		_set_message(vformat(TTR("Fix the CSV text first: %s"), csv->get_error_message()));
@@ -119,7 +120,7 @@ void CSVTableEditor::_cell_edited(int p_row, int p_column, const Variant &p_valu
 		_set_message(TTR("Set the key of the new row first."));
 		return;
 	}
-	DataTableActions::set_cells(history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), varray(p_value));
+	DataTableActions::set_cells(history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
 }
 
 void CSVTableEditor::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
@@ -340,7 +341,7 @@ void CSVTableEditor::_drop_resource(const Point2 &p_point, const Variant &p_data
 		return;
 	}
 	const Vector2i cell = grid->get_cell_at_position(p_point);
-	DataTableActions::set_cells(history_id, table, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), varray(path), TTR("Drop Resource Path"));
+	DataTableActions::set_cells(history_id, table, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), Array{ path }, TTR("Drop Resource Path"));
 }
 
 void CSVTableEditor::_filesystem_changed() {

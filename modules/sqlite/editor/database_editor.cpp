@@ -402,7 +402,7 @@ void DatabaseEditor::_select_table(const String &p_database, const String &p_tab
 void DatabaseEditor::_cell_edited(int p_row, int p_column, const Variant &p_value) {
 	OpenDatabase *entry = _get_selected();
 	if (entry && shown.is_valid() && !shown->is_column_read_only(p_column)) {
-		DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), varray(p_value), TTR("Edit Cell"));
+		DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value }, TTR("Edit Cell"));
 	}
 }
 
@@ -459,7 +459,7 @@ void DatabaseEditor::_set_null() {
 	OpenDatabase *entry = _get_selected();
 	const Vector2i cell = grid->get_selected_cell();
 	if (entry && shown.is_valid() && cell.x >= 0 && cell.y >= 0 && cell.y < shown->get_row_count() && !shown->is_column_read_only(cell.x)) {
-		DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), varray(Variant()), TTR("Set NULL"));
+		DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), Array{ Variant() }, TTR("Set NULL"));
 	}
 }
 
