@@ -291,3 +291,8 @@ Gemergt (2026-11-24, nach dem Limit-Reset): #87, #17, #70, #83, #89, #78, #51 (+
 - **Offen (Besitzer):** alter Post `truely-v0.2.1-godot4.8-rc1` steht noch (Löschen per Auto-Mode verweigert). Notes sagen „replaces 0.2.1“ → Post löschen (Tag behalten) oder stehen lassen. Archiv der 0.2.1-Notes: `gh release view truely-v0.2.1-godot4.8-rc1`.
 - **CI-Fallen:** `cxxflags=-fno-sanitize=…` wirkt nicht (detect.py hängt Sanitizer-Flags danach an) → Sanitizer-Job mit `optimize=debug` (#449). TSan-Race beim Lade-Fortschritt (Upstream) unterdrückt. Einzelner Workflow testbar: `gh workflow run linux_builds.yml --ref <branch>`.
 - **#419:** Agent `ab1d0c15aa0d36a3b` macht Dry-Run + Smoke-Check; danach Merge und Zusatz-Builds per `truely_release_update.yml` an den 0.2.2-Post.
+
+### Übergabe (2026-11-29, 06:11) — 0.2.3, Wochenlimit 96 %
+- Bericht: [`reports/Report-2026-11-29-06.11.md`](reports/Report-2026-11-29-06.11.md) (gemergt, offen, Entscheidungen, Betrieb).
+- **Als Nächstes:** #488 (3 Review-Risiken, dann Merge), #487 (1 Bug + 5 Risiken), #497 (bauen, Tests, Playtest, Review), #512 (bauen, Playtest, Testprojekt auf `origin/main`, Review), dann #466. Keine neuen Issues vor Wochen-Reset.
+- **Regeln neu:** gemergt = Worktree sofort abbauen (`teardown.sh`); Playtest-Szenario je Datei (`pt_install.py`); grün = 0 FAIL + saubere Konsole + Screenshots; Agents bauen selbst mit Build-/Playtest-Sperre (`P:/wt/build-rules.md`); Testprojekt-Worktrees von `origin/main`.
