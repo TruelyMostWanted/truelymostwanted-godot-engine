@@ -117,9 +117,11 @@ protected:
 	bool _has_default_process_waiting() const override { return advance_mode == ADVANCE_MODE_AFTER_VOICE; }
 
 public:
-	// Translates `p_text` in the domain `p_channel` (plural form for `p_count` >= 0) and fills its `{name}`
-	// placeholders from the blackboard variables first, then from TextInsertionServer. Also used for options.
-	static String translate_text(const String &p_text, const StringName &p_context, const StringName &p_channel, const Ref<FlowBlackboard> &p_blackboard, const StringName &p_count_variable = StringName());
+	// Translates `p_text` in the domain `p_channel` (plural form from `p_count_variable`) and fills its `{name}`
+	// placeholders from the blackboard variables first, then from TextInsertionServer. A message the channel does
+	// not know is looked up in the main domain (project translations) for the channel's locale. Also used for
+	// options. `p_spoken`: placeholder values are not escaped (text to speech).
+	static String translate_text(const String &p_text, const StringName &p_context, const StringName &p_channel, const Ref<FlowBlackboard> &p_blackboard, const StringName &p_count_variable = StringName(), bool p_spoken = false);
 
 	void set_speaker(const StringName &p_speaker);
 	StringName get_speaker() const { return speaker; }
@@ -144,7 +146,7 @@ public:
 	Ref<AudioStream> load_voice() const;
 	String get_translated_text(const Ref<FlowBlackboard> &p_blackboard = Ref<FlowBlackboard>()) const;
 	String get_translated_speaker_name() const;
-	Ref<Subtitle> to_subtitle(double p_duration, const Ref<FlowBlackboard> &p_blackboard = Ref<FlowBlackboard>()) const;
+	Ref<Subtitle> to_subtitle(double p_duration = -1.0) const;
 };
 
 // A choice between options. One flow output per option; waits until the UI calls FlowGraphPlayback.choose().

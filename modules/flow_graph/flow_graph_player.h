@@ -33,12 +33,13 @@
 #include "flow_graph.h"
 
 #include "scene/main/node.h"
+#include "scene/resources/audio/audio_stream.h"
 
 class DialogueLineNode;
 
 // Plays a FlowGraph in the scene tree: a thin front end for a FlowGraphPlayback (owner exception like AnimationPlayer).
 // Processing is on only while the current node waits through _process_waiting().
-// With a voice_player, waiting DialogueLineNodes are voiced by their voice source (stream or TTS).
+// Waiting DialogueLineNodes are voiced by their voice source: streams on voice_player, TTS through TTSServer.
 class FlowGraphPlayer : public Node {
 	GDCLASS(FlowGraphPlayer, Node);
 
@@ -62,9 +63,11 @@ private:
 	bool voicing = false;
 	ObjectID voice_node;
 	int64_t voice_utterance = -1;
+	Ref<AudioStream> voice_stream; // The stream set on the voice player, released when the voice is over.
 
 	void _voice_line(const DialogueLineNode *p_line);
 	void _voice_finished();
+	void _release_stream(Node *p_node);
 	void _utterance_ended(int64_t p_id);
 	void _stop_voice();
 
@@ -89,6 +92,7 @@ public:
 	void set_voice_player(const NodePath &p_path);
 	NodePath get_voice_player() const { return voice_player; }
 	bool is_voicing() const { return voicing; }
+	void process(double p_delta);
 
 	Error play(int p_from_id = FlowGraphPlayback::START_NODE_DEFAULT);
 	void stop();

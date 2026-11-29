@@ -39,17 +39,21 @@
 
 void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
 	_stop_voice();
-	if (p_line == nullptr || voice_player.is_empty() || Engine::get_singleton()->is_editor_hint()) {
+	if (p_line == nullptr || Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
 	switch (p_line->get_voice_source()) {
 		case DialogueLineNode::VOICE_SOURCE_STREAM: {
+			if (voice_player.is_empty()) {
+				return; // Recorded voices need a player; the game plays them itself.
+			}
 			// AudioStreamPlayer, 2D and 3D share these members; no dependency on 3D.
 			Node *node = get_node_or_null(voice_player);
 			ERR_FAIL_COND_MSG(node == nullptr || !node->has_signal(SNAME("finished")), vformat("FlowGraphPlayer: voice_player \"%s\" is not an audio stream player.", voice_player));
 			const Ref<AudioStream> stream = p_line->load_voice();
 			ERR_FAIL_COND_MSG(stream.is_null(), vformat("FlowGraphPlayer: can't load the voice \"%s\".", p_line->get_voice_path()));
 			node->set(SNAME("stream"), stream);
+			voice_stream = stream;
 			node->connect(SNAME("finished"), callable_mp(this, &FlowGraphPlayer::_voice_finished), CONNECT_ONE_SHOT);
 			voice_node = node->get_instance_id();
 			voicing = true;
@@ -58,7 +62,8 @@ void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
 		case DialogueLineNode::VOICE_SOURCE_TTS: {
 			// Without a speech engine the line stays text only.
 			TTSServer *tts = TTSServer::get_singleton();
-			const String spoken = p_line->get_translated_text(playback->get_blackboard());
+			// Placeholder values are spoken as they are (no BBCode escaping).
+			const String spoken = DialogueLineNode::translate_text(p_line->get_text(), p_line->get_translation_context(), SNAME(DialogueLineNode::TEXT_CHANNEL), playback->get_blackboard(), p_line->get_count_variable(), true);
 			if (tts == nullptr || !tts->is_available() || spoken.is_empty()) {
 				return;
 			}
@@ -75,8 +80,17 @@ void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
 	}
 }
 
+void FlowGraphPlayer::_release_stream(Node *p_node) {
+	// The voice is loaded per line: release it once it is over, if the player still holds it.
+	if (p_node != nullptr && voice_stream.is_valid() && Ref<AudioStream>(p_node->get(SNAME("stream"))) == voice_stream) {
+		p_node->set(SNAME("stream"), Ref<AudioStream>());
+	}
+	voice_stream.unref();
+}
+
 void FlowGraphPlayer::_voice_finished() {
 	voicing = false;
+	_release_stream(ObjectDB::get_instance<Node>(voice_node));
 	voice_node = ObjectID();
 }
 
@@ -94,7 +108,11 @@ void FlowGraphPlayer::_stop_voice() {
 	voicing = false;
 	if (voice_utterance >= 0) {
 		voice_utterance = -1;
-		TTSServer::get_singleton()->stop();
+		// TTSServer has no stop per utterance: this also ends other queued speech.
+		TTSServer *tts = TTSServer::get_singleton();
+		if (tts != nullptr) {
+			tts->stop();
+		}
 	}
 	Node *node = ObjectDB::get_instance<Node>(voice_node);
 	voice_node = ObjectID();
@@ -105,6 +123,7 @@ void FlowGraphPlayer::_stop_voice() {
 		}
 		node->call(SNAME("stop"));
 	}
+	_release_stream(node);
 }
 
 void FlowGraphPlayer::_update_processing() {
@@ -146,14 +165,10 @@ void FlowGraphPlayer::_notification(int p_what) {
 			_stop_voice();
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			if (!voicing) {
-				playback->process(get_process_delta_time());
-			}
+			process(get_process_delta_time());
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-			if (!voicing) {
-				playback->process(get_physics_process_delta_time());
-			}
+			process(get_physics_process_delta_time());
 		} break;
 	}
 }
@@ -194,6 +209,13 @@ void FlowGraphPlayer::stop() {
 	playback->stop();
 }
 
+void FlowGraphPlayer::process(double p_delta) {
+	// The time stands still while the line is voiced, so the AFTER_VOICE delay starts at the end of the voice.
+	if (!voicing) {
+		playback->process(p_delta);
+	}
+}
+
 bool FlowGraphPlayer::is_playing() const {
 	return playback->is_playing();
 }
@@ -217,6 +239,7 @@ void FlowGraphPlayer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("play", "from_id"), &FlowGraphPlayer::play, DEFVAL(FlowGraphPlayback::START_NODE_DEFAULT));
 	ClassDB::bind_method(D_METHOD("stop"), &FlowGraphPlayer::stop);
+	ClassDB::bind_method(D_METHOD("process", "delta"), &FlowGraphPlayer::process);
 	ClassDB::bind_method(D_METHOD("is_playing"), &FlowGraphPlayer::is_playing);
 	ClassDB::bind_method(D_METHOD("get_playback"), &FlowGraphPlayer::get_playback);
 

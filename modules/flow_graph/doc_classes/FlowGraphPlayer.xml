@@ -5,8 +5,8 @@
 	</brief_description>
 	<description>
 		A [FlowGraphPlayer] is a thin node around a [FlowGraphPlayback] (like [AnimationPlayer] around its animations): it plays [member graph], optionally when it is ready ([member autostart]), drives waiting nodes from the scene tree and repeats all signals of the playback. Use [method get_playback] for everything else (choices, travel, variables, save and restore).
-		[b]Processing.[/b] The player processes only while the current node waits through [method FlowNode._process_waiting] (for example a [FlowWaitNode]); an idle player, or one that waits for the game (a dialog line, a signal), costs nothing per frame. [member callback_mode_process] chooses the physics or the idle frame; in [constant CALLBACK_MODE_PROCESS_MANUAL], call [method FlowGraphPlayback.process] yourself. Pausing follows [member Node.process_mode].
-		[b]Voices.[/b] With [member voice_player] set, the player voices every waiting [DialogueLineNode] by its [method DialogueLineNode.get_voice_source]: the recorded stream on the voice player, or text to speech with the speaker's persona. The voice stops when the line is left. Without a voice player, the game voices lines itself on [signal node_waiting].
+		[b]Processing.[/b] The player processes only while the current node waits through [method FlowNode._process_waiting] (for example a [FlowWaitNode]); an idle player, or one that waits for the game (a dialog line, a signal), costs nothing per frame. [member callback_mode_process] chooses the physics or the idle frame; in [constant CALLBACK_MODE_PROCESS_MANUAL], call [method process] yourself. Pausing follows [member Node.process_mode].
+		[b]Voices.[/b] The player voices every waiting [DialogueLineNode] by its [method DialogueLineNode.get_voice_source]: the recorded stream on [member voice_player], or text to speech with the speaker's persona. The voice stops when the line is left. Without a voice player, recorded voices are left to the game ([signal node_waiting]).
 		[codeblocks]
 		[gdscript]
 		@onready var player: FlowGraphPlayer = $FlowGraphPlayer
@@ -57,6 +57,13 @@
 				Starts [member graph] at [param from_id], or at its start node for [code]-1[/code]. See [method FlowGraphPlayback.start]. Returns [constant ERR_UNCONFIGURED] without a graph.
 			</description>
 		</method>
+		<method name="process">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Processes the waiting node by [param delta] seconds, like [method FlowGraphPlayback.process], but holds the time back while the line is voiced (see [method is_voicing]), so a [constant DialogueLineNode.ADVANCE_MODE_AFTER_VOICE] line waits for the end of its voice. Called by the player itself, except in [constant CALLBACK_MODE_PROCESS_MANUAL].
+			</description>
+		</method>
 		<method name="stop">
 			<return type="void" />
 			<description>
@@ -78,10 +85,10 @@
 			The graph to play.
 		</member>
 		<member name="voice_player" type="NodePath" setter="set_voice_player" getter="get_voice_player" default="NodePath(&quot;&quot;)">
-			An [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] for the voices of dialogue lines. If set, a waiting [DialogueLineNode] is voiced before [signal node_waiting] is emitted:
-			- [constant DialogueLineNode.VOICE_SOURCE_STREAM]: [method DialogueLineNode.load_voice] is played on this player.
-			- [constant DialogueLineNode.VOICE_SOURCE_TTS]: [method TTSServer.speak_with_persona] speaks [method DialogueLineNode.get_translated_text] with the speaker's persona (this player is not used). Without a speech engine the line stays text only.
-			The voice stops when the line is left ([method FlowGraphPlayback.advance], a choice, travel or [method stop]); text to speech stops with [method TTSServer.stop]. For [constant DialogueLineNode.ADVANCE_MODE_AFTER_VOICE] the [member DialogueLineNode.advance_delay] counts from the real end of the voice. If empty, nothing is voiced.
+			An [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] for the recorded voices of dialogue lines. A waiting [DialogueLineNode] is voiced before [signal node_waiting] is emitted:
+			- [constant DialogueLineNode.VOICE_SOURCE_STREAM]: [method DialogueLineNode.load_voice] is played on this player. If [member voice_player] is empty, the line is not voiced. The stream is released when the voice ends or the line is left.
+			- [constant DialogueLineNode.VOICE_SOURCE_TTS]: [method TTSServer.speak_with_persona] speaks [method DialogueLineNode.get_translated_text] with the speaker's persona, with or without [member voice_player]. Without a speech engine the line stays text only.
+			The voice stops when the line is left ([method FlowGraphPlayback.advance], a choice, travel or [method stop]) or the player leaves the tree. Text to speech stops with [method TTSServer.stop], which also ends other speech of the game. For [constant DialogueLineNode.ADVANCE_MODE_AFTER_VOICE] the [member DialogueLineNode.advance_delay] counts from the real end of the voice. On the Web, audio starts only after the first user input: before it a recorded voice may never finish, and an [constant DialogueLineNode.ADVANCE_MODE_AFTER_VOICE] line waits for [method FlowGraphPlayback.advance].
 		</member>
 	</members>
 	<signals>
@@ -145,7 +152,7 @@
 			Process waiting nodes during process frames ([constant Node.NOTIFICATION_INTERNAL_PROCESS]).
 		</constant>
 		<constant name="CALLBACK_MODE_PROCESS_MANUAL" value="2" enum="CallbackModeProcess">
-			Do not process; call [method FlowGraphPlayback.process] yourself.
+			Do not process; call [method process] yourself.
 		</constant>
 		<constant name="CALLBACK_MODE_PROCESS_MAX" value="3" enum="CallbackModeProcess">
 			Represents the size of the [enum CallbackModeProcess] enum.

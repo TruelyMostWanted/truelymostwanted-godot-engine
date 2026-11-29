@@ -31,6 +31,7 @@
 #include "dialogue_nodes.h"
 
 #include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/text_insertion_server.h"
@@ -113,7 +114,7 @@ void DialogueOption::_bind_methods() {
 
 // DialogueLineNode.
 
-String DialogueLineNode::translate_text(const String &p_text, const StringName &p_context, const StringName &p_channel, const Ref<FlowBlackboard> &p_blackboard, const StringName &p_count_variable) {
+String DialogueLineNode::translate_text(const String &p_text, const StringName &p_context, const StringName &p_channel, const Ref<FlowBlackboard> &p_blackboard, const StringName &p_count_variable, bool p_spoken) {
 	if (p_text.is_empty()) {
 		return String();
 	}
@@ -123,8 +124,8 @@ String DialogueLineNode::translate_text(const String &p_text, const StringName &
 	int count = -1;
 	if (p_count_variable != StringName()) {
 		Variant value = args.get(p_count_variable, Variant());
-		if (value.get_type() == Variant::NIL && insertion != nullptr) {
-			insertion->resolve_value(p_count_variable, Dictionary(), value);
+		if (insertion != nullptr) {
+			insertion->resolve_value(p_count_variable, args, value);
 		}
 		if (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT) {
 			count = (int)(int64_t)value;
@@ -134,10 +135,27 @@ String DialogueLineNode::translate_text(const String &p_text, const StringName &
 	TranslationServer *translation_server = TranslationServer::get_singleton();
 	if (translation_server != nullptr) {
 		// The domain answers Godot's Translations and the TextLocalizationServer catalogs of the channel.
-		const Ref<TranslationDomain> domain = p_channel == SNAME("interface") ? translation_server->get_main_domain() : translation_server->get_or_add_domain(p_channel);
+		const Ref<TranslationDomain> main_domain = translation_server->get_main_domain();
+		const bool main_channel = p_channel == SNAME("interface");
+		const Ref<TranslationDomain> domain = main_channel ? main_domain : translation_server->get_or_add_domain(p_channel);
 		raw = count >= 0 ? String(domain->translate_plural(p_text, p_text, count, p_context)) : String(domain->translate(p_text, p_context));
+		if (!main_channel && raw == p_text && main_domain->is_enabled()) {
+			// Not in the channel: the project translations (Project Settings > Localization, the POT/PO workflow) are
+			// loaded into the main domain. They are read for the channel's locale, then the fallback locale.
+			const String channel_locale = domain->get_locale_override().is_empty() ? translation_server->get_locale() : domain->get_locale_override();
+			for (const String &locale : { channel_locale, translation_server->get_fallback_locale() }) {
+				const StringName message = count >= 0 ? main_domain->get_message_from_translations(locale, p_text, p_text, count, p_context) : main_domain->get_message_from_translations(locale, p_text, p_context);
+				if (message != StringName()) {
+					raw = message;
+					break;
+				}
+			}
+		}
 	}
-	return insertion != nullptr ? insertion->insert(raw, args) : raw;
+	if (insertion == nullptr) {
+		return raw;
+	}
+	return insertion->insert(raw, args, p_spoken ? TextInsertionServer::ESCAPE_NONE : TextInsertionServer::ESCAPE_DEFAULT);
 }
 
 TypedArray<FlowPort> DialogueLineNode::_create_input_ports() const {
@@ -157,6 +175,9 @@ PackedStringArray DialogueLineNode::_get_default_configuration_warnings() const 
 	if (text.strip_edges().is_empty()) {
 		warnings.push_back(RTR("The line has no text."));
 	}
+	if (advance_mode == ADVANCE_MODE_AFTER_VOICE && advance_delay <= 0.0 && get_voice_source() == VOICE_SOURCE_NONE) {
+		warnings.push_back(RTR("The line has no voice and no advance delay: it continues after one frame."));
+	}
 	return warnings;
 }
 
@@ -169,12 +190,15 @@ TypedArray<PackedStringArray> DialogueLineNode::_get_default_translatable_string
 			comment.push_back("Speaker: " + String(speaker));
 		}
 		if (!voice_path.is_empty()) {
-			comment.push_back("Voice: " + voice_path);
+			// A readable path, not uid:// (an unknown uid stays as it is).
+			const String voice = ResourceUID::ensure_path_nocheck(voice_path);
+			comment.push_back("Voice: " + (voice.is_empty() ? voice_path : voice));
 		}
 		if (count_variable != StringName()) {
 			comment.push_back("Plural by: " + String(count_variable));
 		}
-		strings.push_back(PackedStringArray({ text, translation_context, String(), String("\n").join(comment) }));
+		// A plural line gets its text as plural id, so a PO made from the POT has msgid_plural and plural forms.
+		strings.push_back(PackedStringArray({ text, translation_context, count_variable != StringName() ? text : String(), String("\n").join(comment) }));
 	}
 	return strings;
 }
@@ -254,7 +278,7 @@ Ref<AudioStream> DialogueLineNode::load_voice() const {
 }
 
 String DialogueLineNode::get_translated_text(const Ref<FlowBlackboard> &p_blackboard) const {
-	return translate_text(text, translation_context, TEXT_CHANNEL, p_blackboard, count_variable);
+	return translate_text(text, translation_context, SNAME(TEXT_CHANNEL), p_blackboard, count_variable);
 }
 
 String DialogueLineNode::get_translated_speaker_name() const {
@@ -262,22 +286,26 @@ String DialogueLineNode::get_translated_speaker_name() const {
 	return known.is_valid() ? known->get_translated_name() : String(speaker);
 }
 
-Ref<Subtitle> DialogueLineNode::to_subtitle(double p_duration, const Ref<FlowBlackboard> &p_blackboard) const {
+Ref<Subtitle> DialogueLineNode::to_subtitle(double p_duration) const {
+	// The raw key or sentence with auto_translate on: SubtitleServer translates it in the subtitles channel when it is
+	// shown, and a saved subtitle file keeps the source text. A negative duration is the voice length, if known.
+	double duration = p_duration;
+	if (duration < 0.0) {
+		const Ref<AudioStream> voice = load_voice();
+		duration = voice.is_valid() ? voice->get_length() : 0.0;
+	}
 	Ref<SubtitleSegment> segment;
 	segment.instantiate();
 	segment->set_start_time(0.0);
-	segment->set_end_time(MAX(p_duration, 0.0));
-	segment->set_text(get_translated_text(p_blackboard));
+	segment->set_end_time(duration);
+	segment->set_text(text);
 	segment->set_kind(SubtitleSegment::KIND_DIALOG);
 	segment->set_speaker(speaker);
 	segment->set_translation_context(translation_context);
 	Ref<Subtitle> subtitle;
 	subtitle.instantiate();
 	subtitle->add_segment(segment);
-	if (TranslationServer::get_singleton() != nullptr) {
-		subtitle->set_language(TranslationServer::get_singleton()->get_locale_for(TEXT_CHANNEL));
-	}
-	subtitle->set_auto_translate(false); // Already translated, with plural and placeholders.
+	subtitle->set_auto_translate(true);
 	return subtitle;
 }
 
@@ -310,7 +338,7 @@ void DialogueLineNode::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load_voice"), &DialogueLineNode::load_voice);
 	ClassDB::bind_method(D_METHOD("get_translated_text", "blackboard"), &DialogueLineNode::get_translated_text, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("get_translated_speaker_name"), &DialogueLineNode::get_translated_speaker_name);
-	ClassDB::bind_method(D_METHOD("to_subtitle", "duration", "blackboard"), &DialogueLineNode::to_subtitle, DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("to_subtitle", "duration"), &DialogueLineNode::to_subtitle, DEFVAL(-1.0));
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "speaker"), "set_speaker", "get_speaker");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "text", PROPERTY_HINT_MULTILINE_TEXT), "set_text", "get_text");

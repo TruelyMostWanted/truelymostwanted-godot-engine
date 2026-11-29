@@ -34,6 +34,7 @@
 #include "../flow_graph_player.h"
 
 #include "core/io/resource_saver.h"
+#include "core/io/resource_uid.h"
 #include "core/string/text_insertion_server.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
@@ -241,7 +242,7 @@ TEST_CASE("[FlowGraphDialogue] Translatable strings") {
 	CHECK(ids.has("Bye"));
 }
 
-TEST_CASE("[FlowGraphDialogue] Voice source, lazy voice and portrait") {
+TEST_CASE("[Audio][FlowGraphDialogue] Voice source, lazy voice and portrait") {
 	Ref<DialogueLineNode> line;
 	line.instantiate();
 	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
@@ -275,6 +276,9 @@ TEST_CASE("[FlowGraphDialogue] Voice source, lazy voice and portrait") {
 	line->set_voice_path(save_voice("dialogue_voice.tres"));
 	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_STREAM);
 	CHECK(line->load_voice().is_valid());
+	// A negative duration is the voice length (4410 samples at 44100 Hz).
+	const Ref<SubtitleSegment> segment = line->to_subtitle()->get_segments()[0];
+	CHECK(segment->get_end_time() == doctest::Approx(0.1));
 	SubtitleServer::get_singleton()->set_speakers(Ref<DialogueSpeakers>());
 }
 
@@ -306,13 +310,19 @@ TEST_CASE("[FlowGraphDialogue] Placeholders, plurals and the subtitles channel")
 	CHECK(line->get_translated_text(blackboard) == "You found 1 coin.");
 	CHECK(line->get_translated_text() == "You found 99 coins."); // The count from TextInsertionServer.
 
-	const Ref<Subtitle> subtitle = line->to_subtitle(2.5, blackboard);
+	// The subtitle keeps the raw key and is translated when it is shown.
+	line->set_speaker("anna");
+	line->set_translation_context("shop");
+	const Ref<Subtitle> subtitle = line->to_subtitle(2.5);
 	REQUIRE(subtitle->get_segments().size() == 1);
 	const Ref<SubtitleSegment> segment = subtitle->get_segments()[0];
-	CHECK(segment->get_text() == "You found 1 coin.");
+	CHECK(segment->get_text() == "DLG_COINS");
+	CHECK(segment->get_speaker() == StringName("anna"));
+	CHECK(segment->get_translation_context() == StringName("shop"));
 	CHECK(segment->get_end_time() == doctest::Approx(2.5));
 	CHECK(segment->get_kind() == SubtitleSegment::KIND_DIALOG);
-	CHECK_FALSE(subtitle->is_auto_translate());
+	CHECK(subtitle->is_auto_translate());
+	CHECK(line->to_subtitle()->get_segments().size() == 1); // No voice: a zero-length segment.
 
 	subtitles->remove_translation(translation);
 	TranslationServer::get_singleton()->set_locale(old_locale);
@@ -411,7 +421,22 @@ TEST_CASE("[SceneTree][Audio][FlowGraphDialogue] FlowGraphPlayer voices lines") 
 	CHECK_FALSE(player->is_voicing());
 	CHECK_FALSE(voice->is_playing());
 
-	// Without a voice player nothing is voiced.
+	// The voice is released when it is over.
+	CHECK(voice->get_stream().is_null());
+
+	// Manual processing: FlowGraphPlayer.process() holds the time back while the line is voiced.
+	player->set_callback_mode_process(FlowGraphPlayer::CALLBACK_MODE_PROCESS_MANUAL);
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	player->process(1.0);
+	CHECK(player->get_playback()->get_current_node_id() == first_id);
+	voice->emit_signal(SNAME("finished"));
+	CHECK(voice->get_stream().is_null());
+	player->process(0.0);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+	player->stop();
+
+	// Without a voice player recorded voices are not played.
 	player->set_voice_player(NodePath());
 	CHECK(player->play() == OK);
 	CHECK_FALSE(player->is_voicing());
@@ -430,7 +455,52 @@ TEST_CASE("[FlowGraphDialogue] Translator comments name the speaker, voice and p
 	REQUIRE(strings.size() == 1);
 	const PackedStringArray entry = strings[0];
 	CHECK(entry[0] == "DLG_COINS");
+	CHECK(entry[2] == "DLG_COINS"); // The plural id: the PO gets msgid_plural.
 	CHECK(entry[3] == "Speaker: anna\nVoice: res://voice/coins.ogg\nPlural by: coins");
+
+	// The inspector saves the voice as uid://: translators see the path.
+	ResourceUID *uids = ResourceUID::get_singleton();
+	const ResourceUID::ID id = uids->create_id();
+	uids->add_id(id, "res://voice/hello.ogg");
+	line->set_voice_path(uids->id_to_text(id));
+	line->set_count_variable(StringName());
+	const PackedStringArray uid_entry = line->get_translatable_strings()[0];
+	CHECK(uid_entry[2].is_empty());
+	CHECK(uid_entry[3] == "Speaker: anna\nVoice: res://voice/hello.ogg");
+	uids->remove_id(id);
+}
+
+TEST_CASE("[FlowGraphDialogue] Line texts fall back to the project translations") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("DLG_FALLBACK");
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String old_locale = translation_server->get_locale();
+	translation_server->set_locale("en");
+	Ref<Translation> project;
+	project.instantiate();
+	project->set_locale("de");
+	project->add_message("DLG_FALLBACK", "Hallo aus dem Projekt");
+	translation_server->get_main_domain()->add_translation(project);
+	CHECK(line->get_translated_text() == "DLG_FALLBACK"); // The subtitles locale is "en".
+
+	// The main domain is read for the locale of the subtitles channel.
+	translation_server->set_locale_for("subtitles", "de");
+	const Ref<TranslationDomain> subtitles = translation_server->get_or_add_domain("subtitles");
+	CHECK(line->get_translated_text() == "Hallo aus dem Projekt");
+
+	// A translation of the channel wins.
+	Ref<Translation> own;
+	own.instantiate();
+	own->set_locale("de");
+	own->add_message("DLG_FALLBACK", "Hallo aus dem Kanal");
+	subtitles->add_translation(own);
+	CHECK(line->get_translated_text() == "Hallo aus dem Kanal");
+
+	subtitles->remove_translation(own);
+	translation_server->clear_locale_for("subtitles");
+	translation_server->get_main_domain()->remove_translation(project);
+	translation_server->set_locale(old_locale);
 }
 
 #ifdef TOOLS_ENABLED
