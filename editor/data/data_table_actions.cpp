@@ -108,7 +108,7 @@ void DataTableActions::_retype_column(const Ref<EditorDataTable> &p_table, int p
 	p_table->set_column_type(p_column, Variant::Type(p_type));
 }
 
-void DataTableActions::_commit(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
+void DataTableActions::run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
 	ERR_FAIL_COND(p_table.is_null());
 	const Variant before = p_table->get_undo_snapshot();
 	p_do.call();
@@ -158,7 +158,7 @@ void DataTableActions::set_cells(int p_history_id, const Ref<EditorDataTable> &p
 		old_values.push_back(p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant());
 	}
 	const String name = p_name.is_empty() ? (p_rows.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name;
-	_commit(p_history_id, name, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, p_values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, old_values));
+	run(p_history_id, name, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, p_values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, old_values));
 }
 
 int DataTableActions::insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row) {
@@ -167,7 +167,7 @@ int DataTableActions::insert_row(int p_history_id, const Ref<EditorDataTable> &p
 	const PackedInt32Array rows = { row };
 	Array values;
 	values.push_back(Dictionary());
-	_commit(p_history_id, TTR("Insert Row"), p_table, callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values), callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows));
+	run(p_history_id, TTR("Insert Row"), p_table, callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values), callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows));
 	return row;
 }
 
@@ -187,20 +187,20 @@ void DataTableActions::remove_rows(int p_history_id, const Ref<EditorDataTable> 
 	for (int row : rows) {
 		values.push_back(p_table->get_row(row));
 	}
-	_commit(p_history_id, rows.size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows), callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values));
+	run(p_history_id, rows.size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows), callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values));
 }
 
 void DataTableActions::add_column(int p_history_id, const Ref<EditorDataTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND(p_table.is_null() || p_name.is_empty());
 	const int at = p_at < 0 ? p_table->get_column_count() : MIN(p_at, p_table->get_column_count());
-	_commit(p_history_id, TTR("Add Column"), p_table, callable_mp_static(&DataTableActions::_add_column).bind(p_table, p_name, int(p_type), at, Array()), callable_mp_static(&DataTableActions::_remove_column).bind(p_table, at));
+	run(p_history_id, TTR("Add Column"), p_table, callable_mp_static(&DataTableActions::_add_column).bind(p_table, p_name, int(p_type), at, Array()), callable_mp_static(&DataTableActions::_remove_column).bind(p_table, at));
 }
 
 void DataTableActions::remove_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column) {
 	ERR_FAIL_COND(p_table.is_null());
 	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
 	const Array values = _get_column_values(p_table, p_column);
-	_commit(p_history_id, TTR("Remove Column"), p_table, callable_mp_static(&DataTableActions::_remove_column).bind(p_table, p_column), callable_mp_static(&DataTableActions::_add_column).bind(p_table, p_table->get_column_name(p_column), int(p_table->get_column_type(p_column)), p_column, values));
+	run(p_history_id, TTR("Remove Column"), p_table, callable_mp_static(&DataTableActions::_remove_column).bind(p_table, p_column), callable_mp_static(&DataTableActions::_add_column).bind(p_table, p_table->get_column_name(p_column), int(p_table->get_column_type(p_column)), p_column, values));
 }
 
 void DataTableActions::rename_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name) {
@@ -209,7 +209,7 @@ void DataTableActions::rename_column(int p_history_id, const Ref<EditorDataTable
 	if (p_name.is_empty() || p_name == p_table->get_column_name(p_column)) {
 		return;
 	}
-	_commit(p_history_id, TTR("Rename Column"), p_table, callable_mp_static(&DataTableActions::_rename_column).bind(p_table, p_column, p_name), callable_mp_static(&DataTableActions::_rename_column).bind(p_table, p_column, p_table->get_column_name(p_column)));
+	run(p_history_id, TTR("Rename Column"), p_table, callable_mp_static(&DataTableActions::_rename_column).bind(p_table, p_column, p_name), callable_mp_static(&DataTableActions::_rename_column).bind(p_table, p_column, p_table->get_column_name(p_column)));
 }
 
 void DataTableActions::retype_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, Variant::Type p_type) {
@@ -218,7 +218,7 @@ void DataTableActions::retype_column(int p_history_id, const Ref<EditorDataTable
 	if (p_type == p_table->get_column_type(p_column)) {
 		return;
 	}
-	_commit(p_history_id, TTR("Change Column Type"), p_table, callable_mp_static(&DataTableActions::_retype_column).bind(p_table, p_column, int(p_type)), callable_mp_static(&DataTableActions::_retype_column).bind(p_table, p_column, int(p_table->get_column_type(p_column))));
+	run(p_history_id, TTR("Change Column Type"), p_table, callable_mp_static(&DataTableActions::_retype_column).bind(p_table, p_column, int(p_type)), callable_mp_static(&DataTableActions::_retype_column).bind(p_table, p_column, int(p_table->get_column_type(p_column))));
 }
 
 String DataTableActions::get_text(const Resource *p_resource) {

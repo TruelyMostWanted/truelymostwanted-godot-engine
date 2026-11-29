@@ -32,6 +32,7 @@
 
 #include "../sqlite_column.h"
 #include "../sqlite_database.h"
+#include "sqlite_data_table.h"
 
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
@@ -41,6 +42,7 @@ class AcceptDialog;
 class Button;
 class ConfirmationDialog;
 class DatabaseTableDialog;
+class EditorDataGrid;
 class EditorFileDialog;
 class Label;
 class LineEdit;
@@ -48,11 +50,11 @@ class MenuButton;
 class TextEdit;
 class Tree;
 class TreeItem;
-class UndoRedo;
 
 // Edits the tables of SQLite database files in a bottom dock (#437): a side bar of the open databases with their
-// tables and views, the rows of the selected table one page at a time, and the schema actions of the Table menu.
-// Row edits stay pending (per table, with an undo history per database) until Save writes them in one transaction.
+// tables and views, the rows of the selected table in an EditorDataGrid (SQLiteDataTable, #481), and the schema
+// actions of the Table menu. Row edits stay pending per table (shown in the accent color, with one undo history per
+// database in EditorUndoRedoManager) until Save writes the edits of all tables in one transaction.
 class DatabaseEditor : public EditorDock {
 	GDCLASS(DatabaseEditor, EditorDock);
 
@@ -79,50 +81,35 @@ class DatabaseEditor : public EditorDock {
 	// One open database file.
 	struct OpenDatabase {
 		String path; // The path as opened (res://, user:// or absolute), shown in the side bar.
-		Dictionary pending; // Table name -> [updates, deletes, inserts] in the format of apply_changes().
-		UndoRedo *undo_redo = nullptr; // The history of the pending edits.
-		int id = 0; // Stable across moves: the undo history refers to it, not to the path.
-		uint64_t read_time = 0; // Modified time of the file when the dock last read or wrote it.
+		Ref<SQLiteDatabase> resource; // Has the globalized path as its path: the tables read the file through it.
+		HashMap<String, Ref<SQLiteDataTable>> tables; // The tables opened so far, with their pending edits.
+		int history_id = 0; // The undo history of the pending edits.
 		bool missing = false; // The file was not found; kept until closed, so pending edits are not lost.
-	};
-
-	struct Column {
-		String name;
-		String declared_type;
-		SQLiteColumn::Affinity affinity = SQLiteColumn::AFFINITY_BLOB;
 	};
 
 	HashMap<String, OpenDatabase> databases; // Keyed by the globalized path: the module's file system treats res:// as read-only.
 	String database; // Globalized path of the selected database, or empty.
 	String table; // Selected table or view, or empty.
 	bool view = false; // The selected table is a view: rows are read-only.
-	LocalVector<Column> columns;
-	Vector<String> key_columns; // The primary key columns, or a rowid alias; empty for views.
-	Vector<Array> rows; // The current page: key values, column values (NULL for BLOBs), then BLOB sizes (NULL for other values).
-	Vector<Variant> row_ids; // Per tree item: the key Array, or the index in inserts.
-	int page = 0;
-	int page_count = 1;
-	int sort_column = -1;
-	bool sort_descending = false;
-	Variant failed_row; // The key Array or insert index of the row that failed to save.
+	Ref<SQLiteDataTable> shown; // The selected table.
 	bool updating_side_bar = false;
 	bool side_bar_outdated = false; // The file system changed while the dock was hidden.
-	int next_id = 1;
+	bool refresh_queued = false;
 	String closing_database; // Asked about in close_prompt.
 
 	MenuButton *table_menu = nullptr;
 	MenuButton *values_menu = nullptr;
 	Button *query_button = nullptr;
-	LineEdit *filter_edit = nullptr;
+	Button *add_button = nullptr;
+	Button *remove_button = nullptr;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
 	Button *revert_button = nullptr;
 	Button *save_button = nullptr;
 	Tree *side_bar = nullptr;
-	Tree *tree = nullptr;
+	EditorDataGrid *grid = nullptr;
 	Label *empty_label = nullptr;
 	Label *status_label = nullptr;
-	Button *previous_button = nullptr;
-	Label *page_label = nullptr;
-	Button *next_button = nullptr;
 
 	ConfirmationDialog *close_prompt = nullptr; // Save, Discard or Cancel when closing a database with pending edits.
 	ConfirmationDialog *sql_dialog = nullptr;
@@ -140,17 +127,14 @@ class DatabaseEditor : public EditorDock {
 
 	Ref<SQLiteDatabase> _open(const String &p_database, SQLiteDatabase::OpenMode p_mode, Label *p_status);
 	OpenDatabase *_get_selected();
-	String _get_path_of(int p_id) const;
-	Array _get_changes() const;
+	static bool _has_changes(const OpenDatabase &p_entry);
 	bool _has_pending(const String &p_table) const;
+	void _reset_history(OpenDatabase *p_entry);
 	void _update_side_bar();
 	void _update_actions();
+	void _queue_refresh();
+	void _refresh();
 	void _select_table(const String &p_database, const String &p_table);
-	void _load_page();
-	void _render();
-	void _set_pending(int p_id, const Dictionary &p_pending, const String &p_table);
-	void _commit(const String &p_action, const Array &p_changes);
-	void _set_cell(const Variant &p_row, int p_column, const Variant &p_value);
 	Error _save_database(const String &p_database);
 	void _close_database(const String &p_database);
 	void _report_written(const String &p_database, const String &p_message);
@@ -158,7 +142,9 @@ class DatabaseEditor : public EditorDock {
 
 	void _side_bar_selected();
 	void _side_bar_button_clicked(TreeItem *p_item, int p_column, int p_id, MouseButton p_button);
-	void _cell_edited();
+	void _cell_edited(int p_row, int p_column, const Variant &p_value);
+	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _table_menu_pressed(int p_id);
 	void _values_menu_pressed(int p_id);
 	void _insert_row();
@@ -176,10 +162,7 @@ class DatabaseEditor : public EditorDock {
 	void _open_file_selected(const String &p_path);
 	void _open_query();
 	void _run_query();
-	void _filter_changed(const String &p_text);
-	void _change_page(int p_delta);
-	void _sort(int p_column, int p_mouse_button);
-	void _tree_gui_input(const Ref<InputEvent> &p_event);
+	void _grid_gui_input(const Ref<InputEvent> &p_event);
 	void _file_removed(const String &p_file);
 	void _files_moved(const String &p_old_file, const String &p_new_file);
 	void _folder_moved(const String &p_old_folder, const String &p_new_folder);

@@ -54,8 +54,6 @@ class DataTableActions {
 	static void _rename_column(const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name);
 	static void _retype_column(const Ref<EditorDataTable> &p_table, int p_column, int p_type);
 
-	// Runs `p_do` and records it as one action: with snapshots when the source has them, else with `p_undo`.
-	static void _commit(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo);
 	static Array _get_column_values(const Ref<EditorDataTable> &p_table, int p_column);
 
 public:
@@ -66,6 +64,10 @@ public:
 	static int create_history_id() { return next_history_id--; }
 	// Catalogs and SQLite add rows at their end only.
 	static bool appends_rows_only(const Ref<EditorDataTable> &p_table);
+
+	// Runs `p_do` on the table and records it as one action of the history: with snapshots when the source has them,
+	// else with `p_undo`. The other actions use it; a dock can run its own operations (SQLite: discard the edits).
+	static void run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo);
 
 	// A value of Variant() erases the cell (absent).
 	static void set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());

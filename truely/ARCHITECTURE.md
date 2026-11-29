@@ -740,10 +740,13 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/csv_table_editor.h`
+**Truely** · `editor/data/dataset_editor.cpp` (#481): die Daten-Docks (Dataset, Localization Table, Database) zeigen
+ihre Tabellen ohne Seiten in einem `EditorDataGrid`; die Quelle (`EditorDataTable`) liest die Zeilen der Datei selbst,
+SQLite in Blöcken von 500 Zeilen.
 
 ```cpp
-	static constexpr int PAGE_SIZE = 500;
+	grid = memnew(EditorDataGrid);
+	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 ```
 
 ### 7.6 Größen mit `EDSCALE`, Mindestgrößen setzen
