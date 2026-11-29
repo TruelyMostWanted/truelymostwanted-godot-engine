@@ -830,12 +830,13 @@ void XMLElementsDataTable::_set_cell(int p_row, int p_column, const Variant &p_v
 	if (attributes.has(names[p_column]) || (child < 0 && !element_columns[p_column])) {
 		attributes[names[p_column]] = text;
 	} else if (child >= 0) {
-		Dictionary(children[child])[XML::KEY_TEXT] = text;
+		// The text is a child of the element too: XMLElement replaces both.
+		XMLElement::create_view(children[child], ObjectID())->set_text(text);
 	} else {
 		Dictionary element;
 		element[XML::KEY_NAME] = names[p_column];
 		element[XML::KEY_ATTRIBUTES] = Dictionary();
-		element[XML::KEY_CHILDREN] = Array();
+		element[XML::KEY_CHILDREN] = text.is_empty() ? Array() : Array({ text });
 		element[XML::KEY_TEXT] = text;
 		children.push_back(element);
 	}
