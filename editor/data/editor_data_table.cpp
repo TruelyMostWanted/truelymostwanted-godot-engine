@@ -273,7 +273,15 @@ void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues, bool p_emp
 		if (row < 0 || row >= get_row_count() || column < 0 || column >= get_column_count()) {
 			continue;
 		}
-		String &message = issue_messages[_editor_data_table_cell_key(row, column)];
+		const int64_t key = _editor_data_table_cell_key(row, column);
+		String &message = issue_messages[key];
+		// A cell is a gap only while all its issues are gaps.
+		const bool missing = p_empty_as_missing && p_issues->get_issue_kind(i) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED;
+		if (missing && (message.is_empty() || missing_cells.has(key))) {
+			missing_cells.insert(key);
+		} else {
+			missing_cells.erase(key);
+		}
 		message += (message.is_empty() ? "" : "\n") + p_issues->get_issue_message(i);
 	}
 	emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());

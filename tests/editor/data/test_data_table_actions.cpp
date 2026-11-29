@@ -87,7 +87,7 @@ TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
 	}
 	CHECK(table->get_row_count() == 1);
 	CHECK(table->get_column_count() == 1);
-	CHECK(table->get_cell(0, 0) == Variant());
+	CHECK_FALSE(table->has_cell(0, 0));
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);

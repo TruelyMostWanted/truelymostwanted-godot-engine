@@ -239,8 +239,8 @@ void DatabaseEditor::_reset_history(OpenDatabase *p_entry) {
 			unchanged.push_back(E.key);
 		}
 	}
-	for (const String &name : unchanged) {
-		p_entry->tables.erase(name);
+	for (const String &table_name : unchanged) {
+		p_entry->tables.erase(table_name);
 	}
 }
 

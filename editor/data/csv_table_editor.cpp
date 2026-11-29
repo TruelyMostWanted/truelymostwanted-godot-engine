@@ -190,12 +190,12 @@ void CSVTableEditor::_undo_redo(bool p_redo) {
 
 void CSVTableEditor::_add_catalog_note(const String &p_name) {
 	// A translator note column; the `_` is optional. Locales come from the locale dialog.
-	const String name = p_name.strip_edges().trim_prefix("_");
-	if (catalog.is_null() || name.is_empty()) {
+	const String note = p_name.strip_edges().trim_prefix("_");
+	if (catalog.is_null() || note.is_empty()) {
 		return;
 	}
-	if (catalog->get_note_columns().has(name) || name == "key" || name == "context" || name == "plural" || name == "type") {
-		_set_message(vformat(TTR("\"%s\" is a note column or a reserved name already."), name));
+	if (catalog->get_note_columns().has(note) || note == "key" || note == "context" || note == "plural" || note == "type") {
+		_set_message(vformat(TTR("\"%s\" is a note column or a reserved name already."), note));
 		return;
 	}
 	// Note columns exist through the notes of keys: added with an empty note of the first key.
@@ -206,7 +206,7 @@ void CSVTableEditor::_add_catalog_note(const String &p_name) {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action_for_history(TTR("Add Note Column"), history_id);
 	undo_redo->force_fixed_history();
-	undo_redo->add_do_method(catalog.ptr(), "set_note", catalog->get_key(0), String(), catalog->get_key_context(0), name);
+	undo_redo->add_do_method(catalog.ptr(), "set_note", catalog->get_key(0), String(), catalog->get_key_context(0), note);
 	undo_redo->add_undo_property(catalog.ptr(), "data", catalog->get("data"));
 	undo_redo->commit_action();
 }
@@ -293,19 +293,19 @@ void CSVTableEditor::_header_menu_id_pressed(int p_id) {
 }
 
 void CSVTableEditor::_name_dialog_confirmed() {
-	const String name = name_edit->get_text().strip_edges();
-	if (name.is_empty()) {
+	const String entered = name_edit->get_text().strip_edges();
+	if (entered.is_empty()) {
 		return;
 	}
 	if (name_dialog_action == HEADER_ADD_NOTE) {
-		_add_catalog_note(name);
+		_add_catalog_note(entered);
 	} else if (_can_edit()) {
-		if (table->find_column(name) >= 0) {
-			_set_message(vformat(TTR("The table has a column \"%s\" already."), name));
+		if (table->find_column(entered) >= 0) {
+			_set_message(vformat(TTR("The table has a column \"%s\" already."), entered));
 		} else if (name_dialog_action == HEADER_RENAME_COLUMN) {
-			DataTableActions::rename_column(history_id, table, menu_column, name);
+			DataTableActions::rename_column(history_id, table, menu_column, entered);
 		} else {
-			DataTableActions::add_column(history_id, table, name, Variant::STRING, menu_column + 1);
+			DataTableActions::add_column(history_id, table, entered, Variant::STRING, menu_column + 1);
 		}
 	}
 }

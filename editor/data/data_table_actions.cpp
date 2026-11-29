@@ -157,8 +157,8 @@ void DataTableActions::set_cells(int p_history_id, const Ref<EditorDataTable> &p
 	for (int i = 0; i < p_rows.size(); i++) {
 		old_values.push_back(p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant());
 	}
-	const String name = p_name.is_empty() ? (p_rows.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name;
-	run(p_history_id, name, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, p_values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, old_values));
+	const String action = p_name.is_empty() ? (p_rows.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name;
+	run(p_history_id, action, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, p_values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, old_values));
 }
 
 int DataTableActions::insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row) {

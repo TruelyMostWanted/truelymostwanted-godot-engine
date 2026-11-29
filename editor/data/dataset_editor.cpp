@@ -268,25 +268,25 @@ void DatasetEditor::_column_menu_id_pressed(int p_id) {
 }
 
 void DatasetEditor::_column_dialog_confirmed() {
-	const String name = column_name_edit->get_text().strip_edges();
-	if (name.is_empty() || !_can_edit()) {
+	const String column_name = column_name_edit->get_text().strip_edges();
+	if (column_name.is_empty() || !_can_edit()) {
 		return;
 	}
 	OpenFile *file = _get_current_file();
 	const Ref<EditorDataTable> table = file->table;
-	if (table->find_column(name) >= 0) {
-		message = vformat(TTR("The table has a column \"%s\" already."), name);
+	if (table->find_column(column_name) >= 0) {
+		message = vformat(TTR("The table has a column \"%s\" already."), column_name);
 		_update_status();
 		return;
 	}
 	if (renaming_column) {
-		DataTableActions::rename_column(file->history_id, table, menu_column, name);
+		DataTableActions::rename_column(file->history_id, table, menu_column, column_name);
 		return;
 	}
 	// CSV cells and XML attributes are text; the other formats take any value.
 	const StringName kind = table->get_location().kind;
 	const Variant::Type type = kind == SNAME("csv") || kind == SNAME("elements") ? Variant::STRING : Variant::NIL;
-	DataTableActions::add_column(file->history_id, table, name, type, menu_column);
+	DataTableActions::add_column(file->history_id, table, column_name, type, menu_column);
 }
 
 void DatasetEditor::_undo_redo(bool p_redo) {
