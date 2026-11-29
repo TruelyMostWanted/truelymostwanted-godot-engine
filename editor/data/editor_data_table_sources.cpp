@@ -1114,8 +1114,16 @@ void LocalizationCatalogDataTable::_set_cell(int p_row, int p_column, const Vari
 }
 
 void LocalizationCatalogDataTable::_erase_cell(int p_row, int p_column) {
-	ERR_FAIL_COND_MSG(kinds[p_column] == COLUMN_KEY, "A catalog entry needs a key.");
-	_set_cell(p_row, p_column, String());
+	if (kinds[p_column] != COLUMN_KEY) {
+		_set_cell(p_row, p_column, String());
+		return;
+	}
+	// Undo of the key of a new row: the last key becomes a row without a key again, in the same place.
+	ERR_FAIL_COND_MSG(_is_new_row(p_row) || p_row != catalog->get_key_count() - 1, "A catalog entry needs a key.");
+	writing = true;
+	catalog->remove_key(catalog->get_key(p_row), catalog->get_key_context(p_row));
+	new_rows++;
+	writing = false;
 }
 
 void LocalizationCatalogDataTable::_insert_rows(int p_row, int p_count) {

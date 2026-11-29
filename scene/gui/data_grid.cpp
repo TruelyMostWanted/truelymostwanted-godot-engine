@@ -311,7 +311,8 @@ void DataGrid::_set_rows_hidden(const LocalVector<uint8_t> &p_hidden) {
 		cursor_row = -1;
 		anchor_row = -1;
 		selection_changed = true;
-	} else if (is_hidden(anchor_row)) {
+	} else if (is_hidden(anchor_row) || (select_mode == SELECT_MODE_CELLS && anchor_row != cursor_row)) {
+		// A cell rectangle spans view rows, which now are other rows: it shrinks to the cursor cell.
 		anchor_row = cursor_row;
 		anchor_column = cursor_column;
 		selection_changed = true;

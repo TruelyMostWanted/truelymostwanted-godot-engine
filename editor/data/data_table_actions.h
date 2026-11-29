@@ -67,10 +67,12 @@ public:
 
 	// Runs `p_do` on the table and records it as one action of the history: with snapshots when the source has them,
 	// else with `p_undo`. The other actions use it; a dock can run its own operations (SQLite: discard the edits).
-	static void run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo);
+	// Records nothing and returns false when a snapshot shows that nothing changed.
+	static bool run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo);
 
-	// A value of Variant() erases the cell (absent).
-	static void set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; returns false
+	// (and records nothing) when there are none, so the dock can tell the user.
+	static bool set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
 	// Inserts an empty row before `p_row` (at the end for appends_rows_only()); returns the row added.
 	static int insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row);
 	static void remove_rows(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows);

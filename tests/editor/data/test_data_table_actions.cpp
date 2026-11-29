@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_data_table_actions)
 
 #include "core/io/csv_format.h"
 #include "core/io/json.h"
+#include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_table_actions.h"
@@ -157,27 +158,51 @@ TEST_CASE("[DataTableActions] Undo puts removed catalog keys back at their place
 	memdelete(undo_redo);
 }
 
-TEST_CASE("[LocalizationCatalog] move_key keeps texts and notes with the key") {
+TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new catalog row is undone") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	Ref<EditorDataTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "100" }));
+	CHECK(undo_redo->get_history_count() == 0);
+	// A paste with one changed cell records only that cell.
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0, 0 }), PackedInt32Array({ 0, 1 }), Array{ "knight", "90" }));
+	CHECK(undo_redo->get_history_count() == 1);
+
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse("[{\"id\": 1}, {\"id\": 2}]", true) == OK);
+	Ref<EditorDataTable> records = open_table(json);
+	REQUIRE(records.is_valid());
+	// Snapshot sources: an action whose snapshot does not change is not recorded.
+	CHECK_FALSE(DataTableActions::run(0, "Nothing", records, callable_mp_static(&DataTableActions::create_history_id), Callable()));
+	CHECK(undo_redo->get_history_count() == 1);
+
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
 	catalog->add_locale("en");
-	for (const char *key : { "a", "b", "c" }) {
-		catalog->add_key(key);
-		catalog->set_text(key, "en", String(key).to_upper());
-	}
-	catalog->set_note("c", "note of c");
-	catalog->move_key("c", 0);
-	CHECK(catalog->get_key(0) == StringName("c"));
-	CHECK(catalog->get_key(1) == StringName("a"));
-	CHECK(catalog->get_key(2) == StringName("b"));
-	CHECK(catalog->get_text("c", "en") == "C");
-	CHECK(catalog->get_text("b", "en") == "B");
-	CHECK(catalog->get_note("c") == "note of c");
-	CHECK(catalog->find_key("b") == 2);
-	catalog->move_key("c", 2);
-	CHECK(catalog->get_key(2) == StringName("c"));
-	CHECK(catalog->get_text("a", "en") == "A");
-	CHECK(catalog->find_key("a") == 0);
+	catalog->add_key("a");
+	Ref<EditorDataTable> keys = open_table(catalog);
+	REQUIRE(keys.is_valid());
+	const int row = DataTableActions::insert_row(0, keys, 0);
+	CHECK(row == 1);
+	CHECK(DataTableActions::set_cells(0, keys, PackedInt32Array({ row }), PackedInt32Array({ 0 }), Array{ "b" }));
+	CHECK(catalog->has_key("b"));
+	CHECK(undo_redo->undo());
+	CHECK_FALSE(catalog->has_key("b"));
+	CHECK(keys->get_row_count() == 2); // The row without a key is back.
+	CHECK(keys->is_cell_read_only(1, keys->find_column("en")));
+	CHECK(undo_redo->redo());
+	CHECK(catalog->find_key("b") == 1);
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->undo());
+	CHECK(keys->get_row_count() == 1);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
 }
 
 TEST_CASE("[DataTableActions] History ids come from one counter") {

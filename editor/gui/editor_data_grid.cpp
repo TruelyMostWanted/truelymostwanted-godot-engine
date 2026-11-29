@@ -189,7 +189,19 @@ void EditorDataGrid::_apply_filter() {
 		}
 	}
 	LocalVector<uint8_t> hidden;
-	if (!needle.is_empty()) {
+	const EditorDataTable *editor_table = _get_editor_table();
+	PackedInt32Array found;
+	if (!needle.is_empty() && editor_table && editor_table->find_rows(needle, scope, found)) {
+		hidden.resize(source->get_row_count());
+		for (uint8_t &flag : hidden) {
+			flag = 1;
+		}
+		for (int row : found) {
+			if (row >= 0 && row < int(hidden.size())) {
+				hidden[row] = 0;
+			}
+		}
+	} else if (!needle.is_empty()) {
 		const int rows = source->get_row_count();
 		const int columns = source->get_column_count();
 		hidden.resize_initialized(rows);
@@ -219,6 +231,15 @@ void EditorDataGrid::set_table(const Ref<DataTable> &p_table) {
 	if (old_table.is_valid() && old_table != p_table) {
 		old_table->disconnect(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter));
 	}
+	if (old_table != p_table) {
+		// Another file or table: its rows are not filtered by the text typed for the last one.
+		filter_text = String();
+		search_timer->stop();
+		LineEdit *field = Object::cast_to<LineEdit>(ObjectDB::get_instance(search_field_id));
+		if (field) {
+			field->set_text(String());
+		}
+	}
 	DataGrid::set_table(p_table);
 	// A reload or a column change: filter again (after DataGrid's own handler, connected first).
 	if (p_table.is_valid() && !p_table->is_connected(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter))) {
@@ -238,6 +259,9 @@ void EditorDataGrid::_update_count() {
 		const Ref<DataTable> source = get_table();
 		count->set_visible(source.is_valid() && !filter_text.strip_edges().is_empty());
 		count->set_text(count->is_visible() ? vformat(TTR("%d / %d rows"), get_shown_row_count(), source->get_row_count()) : String());
+	}
+	if (no_match_label) {
+		no_match_label->set_visible(get_table().is_valid() && !filter_text.strip_edges().is_empty() && get_shown_row_count() == 0);
 	}
 }
 
@@ -328,6 +352,15 @@ void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 
 EditorDataGrid::EditorDataGrid() {
 	find_shortcut = ED_SHORTCUT("data_grid/find", TTRC("Filter Rows"), KeyModifierMask::CMD_OR_CTRL | Key::F);
+	no_match_label = memnew(Label(TTR("No rows match")));
+	no_match_label->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
+	no_match_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	no_match_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	no_match_label->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	no_match_label->set_theme_type_variation("HeaderSmall");
+	no_match_label->hide();
+	add_child(no_match_label, false, INTERNAL_MODE_FRONT);
+
 	search_timer = memnew(Timer);
 	search_timer->set_one_shot(true);
 	search_timer->set_wait_time(0.2);

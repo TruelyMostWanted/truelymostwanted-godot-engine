@@ -140,6 +140,10 @@ public:
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells (a catalog row without a key).
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }
+	// The search of EditorDataGrid: the rows (ascending) with a cell of `p_column` (-1: any column) that contains
+	// `p_text`, case-insensitive. False when the source has no own search: the grid then reads the cells. SQLite
+	// answers with a LIKE query instead of reading every row.
+	virtual bool find_rows(const String &p_text, int p_column, PackedInt32Array &r_rows) const { return false; }
 	virtual CellState get_cell_state(int p_row, int p_column) const;
 	virtual String get_cell_message(int p_row, int p_column) const;
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).

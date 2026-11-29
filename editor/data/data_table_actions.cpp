@@ -114,10 +114,14 @@ void DataTableActions::_retype_column(const Ref<EditorDataTable> &p_table, int p
 	p_table->set_column_type(p_column, Variant::Type(p_type));
 }
 
-void DataTableActions::run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
-	ERR_FAIL_COND(p_table.is_null());
+bool DataTableActions::run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
+	ERR_FAIL_COND_V(p_table.is_null(), false);
 	const Variant before = p_table->get_undo_snapshot();
 	p_do.call();
+	const Variant after = before.get_type() != Variant::NIL ? p_table->get_undo_snapshot() : Variant();
+	if (before.get_type() != Variant::NIL && after == before) {
+		return false; // Nothing changed: no action in the history.
+	}
 	// Each file has its own history: undo in a dock never undoes an edit of another file or of the scene.
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	UndoRedo *history = test_undo_redo;
@@ -126,12 +130,12 @@ void DataTableActions::run(int p_history_id, const String &p_name, const Ref<Edi
 		undo_redo->force_fixed_history();
 		history = undo_redo->get_history_undo_redo(p_history_id);
 	} else {
-		ERR_FAIL_NULL(history);
+		ERR_FAIL_NULL_V(history, false);
 		history->create_action(p_name);
 	}
 	// The bound Ref keeps the table alive while the history refers to it.
 	if (before.get_type() != Variant::NIL) {
-		history->add_do_method(callable_mp_static(&DataTableActions::_restore).bind(p_table, _pack(p_table->get_undo_snapshot())));
+		history->add_do_method(callable_mp_static(&DataTableActions::_restore).bind(p_table, _pack(after)));
 		history->add_undo_method(callable_mp_static(&DataTableActions::_restore).bind(p_table, _pack(before)));
 	} else {
 		history->add_do_method(p_do);
@@ -142,6 +146,7 @@ void DataTableActions::run(int p_history_id, const String &p_name, const Ref<Edi
 	} else {
 		history->commit_action(false);
 	}
+	return true;
 }
 
 Array DataTableActions::_get_column_values(const Ref<EditorDataTable> &p_table, int p_column) {
@@ -157,14 +162,27 @@ bool DataTableActions::appends_rows_only(const Ref<EditorDataTable> &p_table) {
 	return kind == SNAME("catalog") || kind == SNAME("sqlite");
 }
 
-void DataTableActions::set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
-	ERR_FAIL_COND(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size());
+bool DataTableActions::set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
+	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
+	// Only the cells whose value (or type) changes.
+	PackedInt32Array rows;
+	PackedInt32Array columns;
+	Array values;
 	Array old_values;
 	for (int i = 0; i < p_rows.size(); i++) {
-		old_values.push_back(p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant());
+		const Variant old_value = p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
+		if (old_value.get_type() != p_values[i].get_type() || old_value != p_values[i]) {
+			rows.push_back(p_rows[i]);
+			columns.push_back(p_columns[i]);
+			values.push_back(p_values[i]);
+			old_values.push_back(old_value);
+		}
 	}
-	const String action = p_name.is_empty() ? (p_rows.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name;
-	run(p_history_id, action, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, p_values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, p_rows, p_columns, old_values));
+	if (rows.is_empty()) {
+		return false;
+	}
+	const String action = p_name.is_empty() ? (rows.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name;
+	return run(p_history_id, action, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, rows, columns, values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, rows, columns, old_values));
 }
 
 int DataTableActions::insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row) {

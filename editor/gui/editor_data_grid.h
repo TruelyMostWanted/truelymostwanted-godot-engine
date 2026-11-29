@@ -36,6 +36,7 @@
 class EditorDataTable;
 class EditorProperty;
 class HBoxContainer;
+class Label;
 class LineEdit;
 class Timer;
 
@@ -44,7 +45,8 @@ class Timer;
 // the cells show its EditorDataTable::get_cell_state(): invalid cells in the error color, missing translations in
 // the warning color, pending SQLite edits in the accent color, each with its message as tooltip.
 // The search (Ctrl+F) shows only the rows with a cell that contains the filter text (case-insensitive); "column: text"
-// searches one column. Rows inserted or edited later stay shown until the filter text changes, and every edit,
+// searches one column; "No rows match" shows when none does. Sources with an own search answer it
+// (EditorDataTable::find_rows(), SQLite). Rows inserted or edited later stay shown until the filter text changes, and every edit,
 // paste and undo still works on the table rows (DataGrid keeps the view row -> table row mapping).
 class EditorDataGrid : public DataGrid {
 	GDCLASS(EditorDataGrid, DataGrid);
@@ -54,6 +56,7 @@ class EditorDataGrid : public DataGrid {
 	String filter_text;
 	Ref<Shortcut> find_shortcut;
 	Timer *search_timer = nullptr;
+	Label *no_match_label = nullptr; // Over the grid while the filter hides every row.
 	// Owned by the dock's toolbar (create_search_bar()), so held by ID.
 	ObjectID search_field_id;
 	ObjectID match_label_id;
@@ -80,7 +83,7 @@ protected:
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 
 public:
-	// Shadows DataGrid::set_table(): the filter text stays and applies to the new table.
+	// Shadows DataGrid::set_table(): another table clears the filter text (a reload of the same table keeps it).
 	void set_table(const Ref<DataTable> &p_table);
 	// Applies at once (the search field waits a moment while typing); empty shows all rows.
 	void set_filter_text(const String &p_text);

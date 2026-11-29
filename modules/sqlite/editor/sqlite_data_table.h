@@ -74,6 +74,7 @@ class SQLiteDataTable : public EditorDataTable {
 	bool _get_value(int p_row, int p_column, Variant &r_value) const;
 	void _set_value(int p_row, int p_column, const Variant &p_value);
 	void _clear_changes();
+	LocalVector<int> _get_visible_rows() const;
 
 protected:
 	virtual void _load() override;
@@ -105,6 +106,7 @@ public:
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override;
 
 	virtual bool is_outdated() const override;
+	virtual bool find_rows(const String &p_text, int p_column, PackedInt32Array &r_rows) const override;
 	virtual bool is_column_read_only(int p_column) const override;
 	virtual CellState get_cell_state(int p_row, int p_column) const override;
 	virtual String get_cell_message(int p_row, int p_column) const override;
