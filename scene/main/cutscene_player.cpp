@@ -59,16 +59,30 @@ void CutscenePlayer::_drop_request() {
 	request.unref();
 	scene_step.unref();
 	prepared.unref();
+	prepared_path = String();
 	play_queued = false;
+	skip_queued = false;
+}
+
+String CutscenePlayer::_get_load_path(const Ref<Cutscene> &p_cutscene) {
+	switch (p_cutscene->get_source()) {
+		case Cutscene::SOURCE_SCENE:
+			return p_cutscene->get_scene_path();
+		case Cutscene::SOURCE_VIDEO:
+			return p_cutscene->get_video_path();
+		default:
+			return String();
+	}
 }
 
 void CutscenePlayer::prepare() {
 	ERR_FAIL_COND_MSG(cutscene.is_null(), "CutscenePlayer: no cutscene to prepare.");
-	if (prepared == cutscene) {
-		return;
+	if (prepared == cutscene && prepared_path == _get_load_path(cutscene)) {
+		return; // Prepared already (and its path was not edited since).
 	}
 	_drop_request();
 	prepared = cutscene;
+	prepared_path = _get_load_path(cutscene);
 	const Cutscene::Source source = cutscene->get_source();
 	if (source != Cutscene::SOURCE_SCENE && source != Cutscene::SOURCE_VIDEO) {
 		return; // Nothing to load: the animation is in the current scene.
@@ -105,8 +119,10 @@ void CutscenePlayer::play() {
 	}
 	stop();
 	prepare();
-	if (request.is_valid() && !request->is_finished() && request->get_state() != LoadRequest::STATE_FAILED) {
+	if (request.is_valid() && request->is_running()) {
+		// Waits for the load; the skip action already counts (a skip is remembered).
 		play_queued = true;
+		set_process_unhandled_input(prepared->is_skippable());
 		return;
 	}
 	_start();
@@ -128,42 +144,46 @@ void CutscenePlayer::_start() {
 		VideoStreamPlayer *video = Object::cast_to<VideoStreamPlayer>(get_node_or_null(video_player));
 		const Ref<VideoStream> stream = ResourceLoader::load(active->get_video_path(), "VideoStream"); // From the cache after prepare().
 		if (video == nullptr || stream.is_null()) {
-			_fail(vformat("CutscenePlayer: can't play the video \"%s\" (video_player \"%s\").", active->get_video_path(), video_player));
+			_fail(vformat("CutscenePlayer: can't play the cutscene \"%s\": %s.", active->get_path(), video == nullptr ? vformat("no VideoStreamPlayer at video_player \"%s\"", video_player) : vformat("the video \"%s\" does not load", active->get_video_path())));
 			return;
 		}
 		video->set_stream(stream);
-		const int track = active->get_video_audio_track();
-		if (track >= 0) {
-			video->set_audio_track(track);
-		}
+		video->set_audio_track(MAX(active->get_video_audio_track(), 0)); // Not the track of the previous cutscene.
 		video->connect(SceneStringName(finished), callable_mp(this, &CutscenePlayer::_video_finished), CONNECT_ONE_SHOT);
 		clock_node = video;
 	} else {
 		AnimationPlayer *player = nullptr;
+		StringName autoplay_name;
 		if (source == Cutscene::SOURCE_SCENE) {
 			Node *root = scene_step.is_valid() ? scene_step->get_node() : nullptr;
 			if (root == nullptr) {
-				_fail(vformat("CutscenePlayer: can't load the scene \"%s\".", active->get_scene_path()));
+				_fail(vformat("CutscenePlayer: can't play the cutscene \"%s\": the scene \"%s\" does not load.", active->get_path(), active->get_scene_path()));
 				return;
 			}
 			Node *parent = scene_parent.is_empty() ? this : get_node_or_null(scene_parent);
 			if (parent == nullptr) {
-				_fail(vformat("CutscenePlayer: scene_parent \"%s\" not found.", scene_parent));
+				_fail(vformat("CutscenePlayer: can't play the cutscene \"%s\": scene_parent \"%s\" not found.", active->get_path(), scene_parent));
 				return;
 			}
-			scene_root = root->get_instance_id();
-			parent->add_child(root);
 			player = Object::cast_to<AnimationPlayer>(root);
 			if (player == nullptr) {
 				const TypedArray<Node> players = root->find_children("*", "AnimationPlayer", true, false);
 				player = players.is_empty() ? nullptr : Object::cast_to<AnimationPlayer>(players.front().get_validated_object());
 			}
+			// The scene is still outside the tree: its autoplay must not start before the subtitles follow it.
+			autoplay_name = player != nullptr ? player->get_autoplay() : StringName();
+			if (player != nullptr) {
+				player->set_autoplay(StringName());
+			}
+			scene_root = root->get_instance_id();
+			parent->add_child(root);
 		} else {
 			player = Object::cast_to<AnimationPlayer>(get_node_or_null(animation_player));
+			autoplay_name = player != nullptr ? player->get_autoplay() : StringName();
 		}
-		const StringName anim_name = (active->get_animation() == StringName() && player != nullptr) ? player->get_autoplay() : active->get_animation();
+		const StringName anim_name = active->get_animation() == StringName() ? autoplay_name : active->get_animation();
 		if (player == nullptr || !player->has_animation(anim_name)) {
-			_fail(vformat("CutscenePlayer: no AnimationPlayer with the animation \"%s\".", anim_name));
+			_fail(vformat("CutscenePlayer: can't play the cutscene \"%s\": no AnimationPlayer with the animation \"%s\".", active->get_path(), anim_name));
 			return;
 		}
 		player->connect(SceneStringName(animation_finished), callable_mp(this, &CutscenePlayer::_animation_finished));
@@ -180,12 +200,17 @@ void CutscenePlayer::_start() {
 		subtitles->set_sync_node(subtitles->get_path_to(clock_node));
 	}
 	playing = true;
+	const bool skip_now = skip_queued;
+	skip_queued = false;
 	set_process_unhandled_input(active->is_skippable());
 	emit_signal(SNAME("started"));
 	if (source == Cutscene::SOURCE_VIDEO) {
 		Object::cast_to<VideoStreamPlayer>(clock_node)->play();
 	} else {
 		Object::cast_to<AnimationPlayer>(clock_node)->play(clock_animation);
+	}
+	if (skip_now) {
+		skip(); // Skipped while loading: the end state at once, in the same frame (nothing is drawn in between).
 	}
 }
 
@@ -243,9 +268,7 @@ void CutscenePlayer::_end(bool p_skipped) {
 void CutscenePlayer::skip() {
 	if (play_queued) {
 		if (prepared.is_valid() && prepared->is_skippable()) {
-			_drop_request(); // Skipped while loading: nothing played.
-			emit_signal(SNAME("skipped"));
-			emit_signal(SceneStringName(finished));
+			skip_queued = true; // Remembered: the cutscene jumps to its end once it is loaded.
 		}
 		return;
 	}
@@ -258,7 +281,11 @@ void CutscenePlayer::skip() {
 		player->disconnect(SceneStringName(animation_finished), callable_mp(this, &CutscenePlayer::_animation_finished));
 		// An external seek with update: value tracks get their end values, each method track calls its last key
 		// at or before the end once, keys in between are not called. stop() then stops the audio keys.
+		// The last method keys run before `skipped`/`finished`, so a waiting flow graph sees their effect.
+		const AnimationMixer::AnimationCallbackModeMethod method_mode = player->get_callback_mode_method();
+		player->set_callback_mode_method(AnimationMixer::ANIMATION_CALLBACK_MODE_METHOD_IMMEDIATE);
 		player->seek(player->get_current_animation_length(), true);
+		player->set_callback_mode_method(method_mode);
 		player->stop(true);
 	}
 	VideoStreamPlayer *video = Object::cast_to<VideoStreamPlayer>(clock_object);
@@ -271,6 +298,8 @@ void CutscenePlayer::skip() {
 void CutscenePlayer::stop() {
 	if (play_queued) {
 		_drop_request();
+		set_process_unhandled_input(false);
+		_set_holding(false);
 		return;
 	}
 	if (!playing) {
@@ -300,12 +329,12 @@ void CutscenePlayer::_set_holding(bool p_holding) {
 }
 
 void CutscenePlayer::unhandled_input(const Ref<InputEvent> &p_event) {
-	if (!playing || skip_action == StringName() || !InputMap::get_singleton()->has_action(skip_action)) {
+	if ((!playing && !play_queued) || skip_action == StringName() || !InputMap::get_singleton()->has_action(skip_action)) {
 		return;
 	}
 	if (p_event->is_action_pressed(skip_action)) {
 		get_viewport()->set_input_as_handled();
-		if (active->get_skip_hold_time() <= 0.0) {
+		if (_get_current()->get_skip_hold_time() <= 0.0) {
 			skip();
 		} else {
 			_set_holding(true);
@@ -318,11 +347,11 @@ void CutscenePlayer::unhandled_input(const Ref<InputEvent> &p_event) {
 void CutscenePlayer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			if (!holding || !playing) {
+			if (!holding || (!playing && !play_queued)) {
 				return;
 			}
 			hold_time += get_process_delta_time();
-			const double ratio = MIN(hold_time / active->get_skip_hold_time(), 1.0);
+			const double ratio = MIN(hold_time / _get_current()->get_skip_hold_time(), 1.0);
 			emit_signal(SNAME("skip_progress"), ratio);
 			if (ratio >= 1.0) {
 				skip();

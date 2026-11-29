@@ -54,7 +54,9 @@ class CutscenePlayer : public Node {
 	Ref<LoadRequest> request;
 	Ref<LoadRequest> scene_step;
 	Ref<Cutscene> prepared;
+	String prepared_path; // The scene or video path of `prepared` when it was prepared.
 	bool play_queued = false; // play() waits for the request.
+	bool skip_queued = false; // Skipped while loading: jumps to the end once loaded.
 
 	// While playing.
 	Ref<Cutscene> active;
@@ -78,6 +80,8 @@ class CutscenePlayer : public Node {
 	void _release(); // Disconnects the clock, restores the subtitle player, frees the scene.
 	void _end(bool p_skipped);
 	void _set_holding(bool p_holding);
+	Ref<Cutscene> _get_current() const { return playing ? active : prepared; }
+	static String _get_load_path(const Ref<Cutscene> &p_cutscene);
 
 protected:
 	static void _bind_methods();

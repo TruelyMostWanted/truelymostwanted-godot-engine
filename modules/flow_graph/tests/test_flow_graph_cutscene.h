@@ -47,7 +47,7 @@ static Ref<FlowGraph> _make_graph(const Ref<FlowNode> &p_node, int &r_id) {
 	Ref<FlowGraph> graph;
 	graph.instantiate();
 	const int start = graph->add_node(memnew(FlowStartNode));
-	r_id = graph->add_node(p_node);
+	r_id = graph->add_node(p_node->is_in_graph() ? Ref<FlowNode>(p_node->duplicate()) : p_node); // A node belongs to one graph.
 	const int end = graph->add_node(memnew(FlowEndNode));
 	CHECK(graph->connect_nodes(start, "out", r_id, "in") == OK);
 	CHECK(graph->connect_nodes(r_id, "out", end, "in") == OK);
@@ -130,6 +130,14 @@ TEST_CASE("[SceneTree][FlowGraphCutscene] FlowGraphPlayer plays animations and c
 	CHECK(animation_player->get_current_animation() == StringName("door"));
 	animation_player->advance(1.5);
 	CHECK_FALSE(player->is_playing()); // animation_finished advanced the graph to its end.
+
+	// wait_until_finished off: the animation starts on node_entered and the graph goes on at once.
+	door->set_wait_until_finished(false);
+	CHECK(player->play() == OK);
+	CHECK_FALSE(player->is_playing());
+	CHECK(animation_player->is_playing());
+	CHECK(animation_player->get_current_animation() == StringName("door"));
+	animation_player->stop();
 
 	// FlowCutsceneNode: plays on the cutscene player; skipping finishes it and the graph goes on.
 	Ref<Cutscene> cutscene;

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		A small building block for gameplay animations that are not cutscenes: a door, a puzzle, the game's own state machines. It is not skippable and does not take over the screen; use a [FlowCutsceneNode] for that.
-		With [member FlowGraphPlayer.animation_player] set, [FlowGraphPlayer] plays [member animation] on it and continues through [code]"out"[/code] when [signal AnimationMixer.animation_finished] reports it (a looping animation never ends). Leaving the node early, for example with [method FlowGraphPlayback.advance], lets the animation run on. Without an animation player, the node waits and the game handles [signal FlowGraphPlayer.node_waiting]. Restoring a [FlowGraphState] plays the animation again from its start.
+		With [member FlowGraphPlayer.animation_player] set, [FlowGraphPlayer] plays [member animation] on it and continues through [code]"out"[/code] when [signal AnimationMixer.animation_finished] reports it (a looping animation never ends, and neither does an animation the game stops or replaces: the graph then waits until [method FlowGraphPlayback.advance]). Leaving the node early, for example with [method FlowGraphPlayback.advance], lets the animation run on. Without an animation player, the node waits and the game handles [signal FlowGraphPlayer.node_waiting]. Restoring a [FlowGraphState] plays the animation again from its start.
 	</description>
 	<tutorials>
 	</tutorials>

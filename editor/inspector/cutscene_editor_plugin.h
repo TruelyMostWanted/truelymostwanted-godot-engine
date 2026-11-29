@@ -42,6 +42,10 @@ class CutscenePreview : public VBoxContainer {
 	GDCLASS(CutscenePreview, VBoxContainer);
 
 	Ref<Cutscene> cutscene;
+	// get_length() and the subtitle path load the scene or video: only again when the source changes.
+	String cached_key;
+	double cached_length = -1.0;
+	String cached_subtitles;
 	Label *details = nullptr;
 	Label *warning = nullptr;
 

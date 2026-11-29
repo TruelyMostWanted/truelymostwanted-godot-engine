@@ -44,6 +44,17 @@ void CutscenePreview::_update() {
 		return;
 	}
 	warning->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+	const String key = vformat("%d|%s|%s|%s", cutscene->get_source(), cutscene->get_scene_path(), cutscene->get_video_path(), cutscene->get_animation());
+	if (key != cached_key) {
+		cached_key = key;
+		cached_length = cutscene->get_length();
+		cached_subtitles = String();
+		if (cutscene->get_source() == Cutscene::SOURCE_VIDEO) {
+			const Ref<Resource> stream = ResourceLoader::load(cutscene->get_video_path(), "VideoStream");
+			const String path = stream.is_valid() ? SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) : String();
+			cached_subtitles = stream.is_null() ? TTR("the video does not load") : (path.is_empty() ? TTR("none") : path.get_file());
+		}
+	}
 	PackedStringArray lines;
 	String subtitles;
 	switch (cutscene->get_source()) {
@@ -58,15 +69,13 @@ void CutscenePreview::_update() {
 		} break;
 		case Cutscene::SOURCE_VIDEO: {
 			lines.push_back(vformat(TTR("Source: video %s"), cutscene->get_video_path().get_file()));
-			const Ref<Resource> stream = ResourceLoader::load(cutscene->get_video_path(), "VideoStream");
-			const String path = SubtitlePlayer::get_stream_subtitle_path(stream.ptr());
-			subtitles = path.is_empty() ? TTR("none") : path.get_file();
+			subtitles = cached_subtitles;
 		} break;
 		default: {
 			lines.push_back(TTR("Source: none"));
 		} break;
 	}
-	const double length = cutscene->get_length();
+	const double length = cached_length;
 	lines.push_back(vformat(TTR("Length: %s"), length >= 0.0 ? vformat(TTR("%.2f s"), length) : TTR("known when played")));
 	if (!subtitles.is_empty()) {
 		lines.push_back(vformat(TTR("Subtitles: %s"), subtitles));
