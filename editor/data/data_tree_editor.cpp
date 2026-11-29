@@ -296,8 +296,8 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 	ERR_FAIL_NULL(file);
 	const PackedStringArray path = p_item->get_metadata(0);
 	p_item->clear_children();
-	if (file->table.is_valid() && file->table->get_container_path() == path) {
-		p_item->select(0);
+	if (path.is_empty() && file->table.is_valid() && file->table->get_container_path().is_empty()) {
+		p_item->select(0); // The root; the other items are selected by their parent.
 	}
 	const bool named = file->adapter->get_kind(path) == DataTreeAdapter::NODE_KIND_NAMED;
 	LocalVector<DataTreeAdapter::Entry> entries;
@@ -315,6 +315,9 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
 		child->set_metadata(0, child_path);
 		child->set_editable(0, named); // List items have no name to change.
+		if (file->table.is_valid() && file->table->get_container_path() == child_path) {
+			child->select(0); // Also when it is collapsed (a container that was just added).
+		}
 		if (file->expanded.has(DataTreeAdapter::join_path(child_path))) {
 			_fill_item(child);
 			child->set_collapsed(false);
@@ -386,7 +389,7 @@ void DataTreeEditor::_tree_item_activated() {
 }
 
 void DataTreeEditor::_tree_item_edited() {
-	TreeItem *item = tree->get_edited();
+	TreeItem *item = tree->get_edited() ? tree->get_edited() : tree->get_selected(); // Selected: emitted by a script.
 	if (building || !item) {
 		return;
 	}
