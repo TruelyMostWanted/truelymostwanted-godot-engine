@@ -40,7 +40,6 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/pair.h"
-#include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
 
 // Keeps resources in memory with strong references and finds them again by path, key, type
@@ -67,8 +66,6 @@ class ResourceDatabase : public Object {
 		// Key -> path, applied after all paths are loaded.
 		LocalVector<Pair<String, String>> keys;
 		Error error = OK;
-		// Paths loaded so far (written by the worker thread, read on the main thread).
-		SafeNumeric<uint32_t> loaded_count;
 		// A plain thread, not a WorkerThreadPool task: `ResourceLoader::load()` inside a pool task
 		// spawns its own sub-task and keeps its load task registered (resources leak at exit).
 		Thread *thread = nullptr;
@@ -114,7 +111,7 @@ protected:
 public:
 	static ResourceDatabase *get_singleton();
 
-	// A preload split into steps of one file, for loaders that run the files themselves (`LoadRequest`, `TransitionScreen`).
+	// A preload split into steps of one file, for loaders that run the files themselves (`LoadRequest`).
 	// `begin_preload_steps()` collects the files once (type hints included), `step_preload()` loads the next one.
 	struct PreloadSteps {
 		Ref<Preloads> preloads;
@@ -133,9 +130,6 @@ public:
 	Error store_preloaded(const String &p_requested, const Ref<Resource> &p_resource);
 	// After the last file stored with `store_preloaded()`: applies the keys and emits `preload_finished` (deferred).
 	void finish_preload(const Ref<Preloads> &p_preloads, const LocalVector<Pair<String, String>> &p_keys, Error p_error);
-	// Number of files of the running preload of `p_preloads` (0 if none runs), and the files loaded so far.
-	int get_preload_total(const Ref<Preloads> &p_preloads) const;
-	int get_preload_loaded(const Ref<Preloads> &p_preloads) const;
 
 	// Loads everything the preloads name. With `p_use_threads` (and threads available), the paths load
 	// on a worker thread and the call returns at once; otherwise it returns when all paths are loaded.

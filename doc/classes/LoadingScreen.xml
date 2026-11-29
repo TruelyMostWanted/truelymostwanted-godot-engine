@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="LoadingScreen" inherits="TransitionScreen" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		A [TransitionScreen] that shows the load progress in a progress bar and rotates tips.
+		A [TransitionScreen] that rotates tips while the next scene loads.
 	</brief_description>
 	<description>
-		A loading screen is a [TransitionScreen] with two optional helpers: it writes the load progress into the [Range] at [member progress_bar] (for example a [ProgressBar] or [TextureProgressBar]) and shows [member tips] one after another in the node at [member tip_label] (any node with a [code]text[/code] property: [Label], [RichTextLabel], [Button]).
+		A loading screen is a [TransitionScreen] that shows [member tips] one after another in the node at [member tip_label] (any node with a [code]text[/code] property: [Label], [RichTextLabel], [Button]).
+		The load progress is shown by [LoadRequestObserver] nodes with [member LoadRequestObserver.source] set to [constant LoadRequestObserver.SOURCE_RUNNING_TRANSITION]: one under a [ProgressBar] or [TextureProgressBar] fills the bar, one under a [Label] writes "3 / 12" ([member LoadRequestObserver.text_format]). They show [method TransitionScreen.get_load_progress] and need no code. [method TransitionScreen.create_template] (Project &gt; Tools &gt; Create Loading Screen Scene) builds a loading screen with both.
 		Design the loading screen as a scene with a [LoadingScreen] root, then start it with [method SceneTree.change_scene_with_transition]:
 		[codeblocks]
 		[gdscript]
@@ -26,15 +27,6 @@
 		</method>
 	</methods>
 	<members>
-		<member name="count_format" type="String" setter="set_count_format" getter="get_count_format" default="&quot;%d / %d&quot;">
-			Format of the text written to [member count_label]: the number of loaded files and the total, for example [code]"%d / %d loaded"[/code]. An empty format clears the text. The text stays empty until the total is known, so [code]"0 / 0"[/code] never shows.
-		</member>
-		<member name="count_label" type="NodePath" setter="set_count_label" getter="get_count_label" default="NodePath(&quot;&quot;)">
-			Path to the node that shows how many files are loaded ("3 / 12"): any node with a [code]text[/code] property. The counts come from [method TransitionScreen.get_load_progress]: [member TransitionScreen.next_scene] counts as one file next to the files of [member TransitionScreen.preload_assets].
-		</member>
-		<member name="progress_bar" type="NodePath" setter="set_progress_bar" getter="get_progress_bar" default="NodePath(&quot;&quot;)">
-			Path to a [Range] (for example a [ProgressBar]) that shows the load progress. It is set through [member Range.ratio], so any [member Range.min_value] and [member Range.max_value] work.
-		</member>
 		<member name="tip_interval" type="float" setter="set_tip_interval" getter="get_tip_interval" default="5.0">
 			Seconds each tip is shown before the next one. [code]0.0[/code] keeps the first tip.
 		</member>

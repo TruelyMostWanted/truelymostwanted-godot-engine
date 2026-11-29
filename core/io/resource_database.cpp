@@ -351,7 +351,6 @@ void ResourceDatabase::_run_job(Job *p_job) {
 		if (err != OK && p_job->error == OK) {
 			p_job->error = err;
 		}
-		p_job->loaded_count.increment();
 	}
 	_apply_keys(p_job->keys);
 }
@@ -451,26 +450,6 @@ bool ResourceDatabase::step_preload(PreloadSteps &r_steps) {
 void ResourceDatabase::finish_preload(const Ref<Preloads> &p_preloads, const LocalVector<Pair<String, String>> &p_keys, Error p_error) {
 	_apply_keys(p_keys);
 	callable_mp(this, &ResourceDatabase::_emit_preload_finished).call_deferred(p_preloads, int(p_error));
-}
-
-int ResourceDatabase::get_preload_loaded(const Ref<Preloads> &p_preloads) const {
-	MutexLock jobs_lock(jobs_mutex);
-	for (const KeyValue<uint64_t, Job *> &job : jobs) {
-		if (job.value->preloads == p_preloads) {
-			return int(job.value->loaded_count.get());
-		}
-	}
-	return 0;
-}
-
-int ResourceDatabase::get_preload_total(const Ref<Preloads> &p_preloads) const {
-	MutexLock jobs_lock(jobs_mutex);
-	for (const KeyValue<uint64_t, Job *> &job : jobs) {
-		if (job.value->preloads == p_preloads) {
-			return int(job.value->paths.size());
-		}
-	}
-	return 0;
 }
 
 Error ResourceDatabase::preload_from(const Ref<Preloads> &p_preloads, bool p_use_threads) {

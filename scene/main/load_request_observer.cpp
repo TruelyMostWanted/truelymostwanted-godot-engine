@@ -124,25 +124,7 @@ void LoadRequestObserver::_resolve_transition() {
 	for (Node *node = get_parent(); node && !screen; node = node->get_parent()) {
 		screen = Object::cast_to<TransitionScreen>(node);
 	}
-	const ObjectID id = screen ? screen->get_instance_id() : ObjectID();
-	if (id != transition_screen) {
-		const Callable on_progress = callable_mp(this, &LoadRequestObserver::_transition_progress_changed);
-		TransitionScreen *old_screen = ObjectDB::get_instance<TransitionScreen>(transition_screen);
-		if (old_screen) {
-			old_screen->disconnect(SNAME("progress_changed"), on_progress);
-		}
-		transition_screen = id;
-		if (screen) {
-			screen->connect(SNAME("progress_changed"), on_progress);
-		}
-	}
-	_set_request(screen ? screen->get_load_progress() : Ref<LoadRequest>());
-}
-
-void LoadRequestObserver::_transition_progress_changed(float) {
-	// `get_load_progress()` is a snapshot until the screen keeps a live request (#491): take the new one.
-	_resolve_transition();
-	_request_changed();
+	_set_request(screen ? screen->get_load_progress() : Ref<LoadRequest>()); // Live: the same request for the whole transition.
 }
 
 void LoadRequestObserver::_request_changed() {
@@ -377,11 +359,6 @@ PackedStringArray LoadRequestObserver::get_configuration_warnings() const {
 void LoadRequestObserver::set_source(Source p_source) {
 	ERR_FAIL_INDEX(int(p_source), int(SOURCE_MAX));
 	if (source == SOURCE_RUNNING_TRANSITION && p_source == SOURCE_PROPERTY) {
-		TransitionScreen *screen = ObjectDB::get_instance<TransitionScreen>(transition_screen);
-		if (screen) {
-			screen->disconnect(SNAME("progress_changed"), callable_mp(this, &LoadRequestObserver::_transition_progress_changed));
-		}
-		transition_screen = ObjectID();
 		_set_request(Ref<LoadRequest>()); // The request of the screen is not observed any more.
 	}
 	source = p_source;
