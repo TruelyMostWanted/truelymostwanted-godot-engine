@@ -41,6 +41,7 @@
 #include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_property_name_processor.h"
 #include "scene/gui/box_container.h"
+#include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 
 Variant AudioStreamInfoOverrides::get_override(const StringName &p_field) const {
@@ -193,8 +194,13 @@ PackedStringArray EditorInspectorPluginAudioStreamInfo::get_unsaved_paths() cons
 	return paths;
 }
 
+void EditorInspectorPluginAudioStreamInfo::_reimport() {
+	const Vector<String> paths = reimport_paths;
+	reimport_paths.clear();
+	EditorFileSystem::get_singleton()->reimport_files(paths);
+}
+
 void EditorInspectorPluginAudioStreamInfo::save_pending() {
-	Vector<String> paths;
 	for (KeyValue<String, AudioStreamInfoOverrides *> &E : views) {
 		AudioStreamInfoOverrides *view = E.value;
 		if (view->pending.is_empty()) {
@@ -208,15 +214,18 @@ void EditorInspectorPluginAudioStreamInfo::save_pending() {
 				config->set_value("params", "info/" + String(F.key), F.value); // "" or 0 removes the override.
 				view->saved[F.key] = F.value;
 			}
-			if (config->save(import_path) == OK) {
-				paths.push_back(E.key);
+			if (config->save(import_path) == OK && !reimport_paths.has(E.key)) {
+				reimport_paths.push_back(E.key);
 			}
 		}
 		view->pending.clear();
 	}
-	if (!paths.is_empty()) {
-		// One reimport of all changed files, after the save has finished.
-		callable_mp(EditorFileSystem::get_singleton(), &EditorFileSystem::reimport_files).call_deferred(paths);
+	// One reimport of all changed files on the next frame: the save may run from a deferred call, where the progress
+	// dialog of the reimport can't be used.
+	SceneTree *tree = SceneTree::get_singleton();
+	const Callable reimport = callable_mp(this, &EditorInspectorPluginAudioStreamInfo::_reimport);
+	if (!reimport_paths.is_empty() && tree && !tree->is_connected(SNAME("process_frame"), reimport)) {
+		tree->connect(SNAME("process_frame"), reimport, Object::CONNECT_ONE_SHOT);
 	}
 }
 

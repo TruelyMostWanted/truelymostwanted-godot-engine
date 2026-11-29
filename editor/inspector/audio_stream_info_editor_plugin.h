@@ -65,9 +65,11 @@ class EditorInspectorPluginAudioStreamInfo : public EditorInspectorPlugin {
 	AudioStreamInfoOverrides *current = nullptr;
 	String current_path;
 	bool committing = false;
+	Vector<String> reimport_paths; // Saved files, reimported together on the next frame.
 
 	void _property_changed(const String &p_property, const Variant &p_value, const String &p_field, bool p_changing, const String &p_path);
 	void _set_pending(const String &p_path, const String &p_field, const Variant &p_value);
+	void _reimport();
 
 protected:
 	static void _bind_methods();

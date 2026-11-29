@@ -382,6 +382,45 @@ TEST_CASE("[Audio][AudioStreamTags] WAV LIST/INFO and id3 chunk") {
 	CHECK(stream->get_album() == U"Älbum ✓");
 }
 
+TEST_CASE("[Audio][AudioStreamTags] WAV LIST/INFO strings end at the NUL terminator and pad byte") {
+	Bytes fmt;
+	add_bytes(fmt, { 1, 0, 1, 0 }); // PCM, mono.
+	add_le32(fmt, 8000);
+	add_le32(fmt, 16000);
+	add_bytes(fmt, { 2, 0, 16, 0 });
+	Bytes data;
+	data.resize(16);
+	memset(data.ptrw(), 0, data.size());
+	Bytes title;
+	add(title, "Odd", true); // 4 bytes with terminator.
+	add(title, "x"); // 5 bytes: odd size, followed by a pad byte.
+	Bytes artist;
+	add(artist, "Even Artist", true); // 12 bytes.
+	Bytes info;
+	add(info, "INFO");
+	add(info, riff_chunk("INAM", title));
+	add(info, riff_chunk("IART", artist));
+	Bytes riff;
+	add(riff, "WAVE");
+	add(riff, riff_chunk("fmt ", fmt));
+	add(riff, riff_chunk("LIST", info));
+	add(riff, riff_chunk("data", data));
+	Bytes file;
+	add(file, "RIFF");
+	add_le32(file, uint32_t(riff.size()));
+	add(file, riff);
+
+	Ref<AudioStreamWAV> stream = new_stream();
+	AudioStreamTags::read_riff(stream.ptr(), file.ptr(), file.size());
+	CHECK(stream->get_title() == "Odd");
+	CHECK(stream->get_artist() == "Even Artist");
+
+	Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_buffer(file);
+	REQUIRE(loaded.is_valid());
+	CHECK(String(loaded->get_tags()["title"]) == "Odd");
+	CHECK(String(loaded->get_tags()["artist"]) == "Even Artist");
+}
+
 TEST_CASE("[Audio][AudioStreamTags] Vorbis comments with picture") {
 	Dictionary comments;
 	comments["title"] = U"Ögg Title";

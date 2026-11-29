@@ -931,8 +931,14 @@ Ref<AudioStreamWAV> AudioStreamWAV::load_from_buffer(const Vector<uint8_t> &p_st
 					String tag;
 					tag.append_utf8(&info_id[0], 4);
 
+					// The text is NUL-terminated; a missing terminator is tolerated.
+					uint32_t text_length = 0;
+					while (text_length < text_size && text[text_length] != 0) {
+						text_length++;
+					}
+
 					String tag_value;
-					tag_value.append_utf8(&text[0], text_size);
+					tag_value.append_utf8(&text[0], text_length);
 
 					tag_map[tag] = tag_value;
 				}
