@@ -43,11 +43,19 @@ TEST_FORCE_LINK(test_subtitles_dock)
 #include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/subtitle_player.h"
 #include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "scene/resources/cutscene.h"
 #include "scene/scene_string_names.h"
 #include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For flow_graph.
+
+#ifdef MODULE_FLOW_GRAPH_ENABLED
+#include "modules/flow_graph/dialogue/dialogue_nodes.h"
+#endif
 
 namespace TestSubtitlesDock {
 
@@ -275,6 +283,62 @@ TEST_CASE("[SubtitlesDock][SceneTree] Animation dock strip caches each key strea
 
 	memdelete(control);
 }
+
+TEST_CASE("[SubtitlesDock] Video cutscenes are timing sources, scene cutscenes are not") {
+	Ref<Cutscene> cutscene;
+	cutscene.instantiate();
+	CHECK_FALSE(SubtitlesDock::is_timing_source(cutscene.ptr())); // SOURCE_NONE.
+	cutscene->set_scene_path("res://door.tscn");
+	CHECK_FALSE(SubtitlesDock::is_timing_source(cutscene.ptr())); // Its subtitles are the audio keys.
+	CHECK_FALSE(SubtitlesDock::can_edit(cutscene.ptr()));
+	cutscene->set_scene_path(String());
+	cutscene->set_video_path("res://ending.ogv");
+	CHECK(SubtitlesDock::is_timing_source(cutscene.ptr()));
+	CHECK(SubtitlesDock::can_edit(cutscene.ptr()));
+	CHECK_FALSE(SubtitlesDock::is_timing_source(nullptr));
+
+	// A video starts from an empty subtitle: its segments are spotted against the picture.
+	const Ref<Subtitle> empty = SubtitlesDock::make_source_subtitle(cutscene.ptr(), Ref<Resource>());
+	REQUIRE(empty.is_valid());
+	CHECK(empty->get_segment_count() == 0);
+	cutscene->set_video_path(String());
+	CHECK(SubtitlesDock::load_source_media(cutscene.ptr()).is_null());
+}
+
+#ifdef MODULE_FLOW_GRAPH_ENABLED
+TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_speaker("anna");
+	line->set_text("Ready?");
+	CHECK_FALSE(SubtitlesDock::is_timing_source(line.ptr())); // No voice: nothing to time against.
+
+	Ref<AudioStreamWAV> voice;
+	voice.instantiate();
+	const String voice_path = TestUtils::get_temp_path("subtitles_dock_line_voice.tres");
+	REQUIRE(ResourceSaver::save(voice, voice_path) == OK);
+	line->set_voice_path(voice_path);
+	CHECK(SubtitlesDock::is_timing_source(line.ptr()));
+	CHECK(SubtitlesDock::can_edit(line.ptr()));
+	const Ref<AudioStream> media = SubtitlesDock::load_source_media(line.ptr());
+	REQUIRE(media.is_valid());
+	CHECK(media->get_path() == voice_path);
+	// Saved next to the voice, where SubtitlePlayer finds it.
+	CHECK(SubtitlePlayer::get_stream_sidecar_path(media.ptr()) == voice_path.get_basename() + ".srt");
+
+	// One segment with speaker and text; an empty voice has no length, so the reading time is used (at least 1 s).
+	const Ref<Subtitle> subtitle = SubtitlesDock::make_source_subtitle(line.ptr(), media);
+	REQUIRE(subtitle.is_valid());
+	REQUIRE(subtitle->get_segment_count() == 1);
+	const Ref<SubtitleSegment> segment = subtitle->get_segment(0);
+	CHECK(segment->get_text() == "Ready?");
+	CHECK(segment->get_speaker() == StringName("anna"));
+	CHECK(segment->get_start_time() == 0.0);
+	CHECK(segment->get_end_time() == doctest::Approx(1.0));
+	line->set_text(String("Long line. ").repeat(4)); // 44 characters at 15 per second.
+	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), media)->get_segment(0)->get_end_time() == doctest::Approx(44.0 / 15.0));
+}
+#endif // MODULE_FLOW_GRAPH_ENABLED
 
 } // namespace TestSubtitlesDock
 

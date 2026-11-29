@@ -62,7 +62,8 @@ class VideoStreamPlayer;
 // stream (or the picture of a video stream), where segments are moved and trimmed with the mouse, snapped to
 // silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments.
 // A side panel shows the selected segment with all its fields (SubtitleSegmentPanel) and the validation problems. Opened for a Subtitle resource, or from the Inspector of an AudioStream
-// with a subtitle file; the Inspector table is the quick path.
+// with a subtitle file; the Inspector table is the quick path. A DialogueLineNode with a voice or a video Cutscene
+// opens the subtitle of its voice or video, or a new one started from the line text and saved next to the media.
 class EditorSpeakerPicker;
 
 class SubtitlesDock : public EditorDock {
@@ -123,6 +124,11 @@ class SubtitlesDock : public EditorDock {
 	Ref<Subtitle> subtitle;
 	Ref<AudioStream> stream;
 	Ref<VideoStream> video;
+	// A dialogue line or video cutscene the subtitle is timed for (#487); null for a plain Subtitle.
+	Ref<Resource> source;
+	String new_subtitle_path; // Where a subtitle that has no file yet is saved on the first save.
+	String tts_text; // The line text a TTS line speaks on Play (it has no timed file).
+	StringName tts_persona;
 	int selected = -1;
 	HashMap<int, PackedStringArray> problems; // Of the last update: segment index -> messages.
 	Vector<Ref<SubtitleSegment>> shown_segments; // The segments the table rows were built for.
@@ -271,6 +277,7 @@ class SubtitlesDock : public EditorDock {
 	void _tree_mouse_selected(const Vector2 &p_position, MouseButton p_button);
 	void _file_removed(const String &p_file);
 	void _resources_reloaded(const Vector<String> &p_files);
+	void _inspector_object_changed();
 
 protected:
 	static void _bind_methods();
@@ -279,8 +286,16 @@ protected:
 
 public:
 	static SubtitlesDock *get_singleton() { return singleton; }
-	// A Subtitle resource (audio streams open through the Inspector button).
-	static bool can_edit(const Object *p_object);
+	// A Subtitle resource, or a timing source (audio streams open through the Inspector button).
+	static bool can_edit(Object *p_object);
+	// A DialogueLineNode with a recorded or TTS voice, or a Cutscene with a video: its subtitle is timed against the
+	// voice or the video. Lines are read through their bound API, so the editor does not depend on the module.
+	static bool is_timing_source(Object *p_object);
+	// The voice (AudioStream) of a line or the video (VideoStream) of a cutscene; null for a TTS line.
+	static Ref<Resource> load_source_media(Object *p_source);
+	// The subtitle a source starts from when its media has none yet: the line text as one segment over the voice
+	// (DialogueLineNode.to_subtitle()), or an empty subtitle for a video.
+	static Ref<Subtitle> make_source_subtitle(Object *p_source, const Ref<Resource> &p_media);
 	// An audio file with the base name of `p_subtitle_path` (voice.srt -> voice.wav, .ogg, ...), else a video
 	// file (intro.srt -> intro.ogv), or empty.
 	static String find_sidecar_stream(const String &p_subtitle_path);
@@ -293,8 +308,9 @@ public:
 	// Reads a time with an optional sign ("-1.5", "+0:02.000") as seconds.
 	static bool parse_signed_time(const String &p_text, double &r_seconds);
 
-	// Edits a Subtitle (finding a sidecar audio or video stream) or an AudioStream or VideoStream (loading its
-	// subtitle file).
+	// Edits a Subtitle (finding a sidecar audio or video stream), an AudioStream or VideoStream (loading its
+	// subtitle file), or a timing source (its media and the media's subtitle, else make_source_subtitle(), saved as
+	// SubtitlePlayer::get_stream_sidecar_path() on the first save).
 	// The same subtitle again keeps selection, zoom, playhead and stream.
 	void edit(const Ref<Resource> &p_resource);
 	Ref<Subtitle> get_subtitle() const { return subtitle; }
