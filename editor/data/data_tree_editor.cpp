@@ -85,6 +85,7 @@ Error DataTreeValuesTable::take_last_error() {
 void DataTreeValuesTable::_read() {
 	segments.clear();
 	keys.clear();
+	types.clear();
 	values.clear();
 	list = adapter.is_valid() && adapter->get_kind(path) == DataTreeAdapter::NODE_KIND_INDEXED;
 	if (adapter.is_null()) {
@@ -98,6 +99,7 @@ void DataTreeValuesTable::_read() {
 		}
 		segments.push_back(entry.segment);
 		keys.push_back(entry.key);
+		types.push_back(entry.type);
 		PackedStringArray child = path;
 		child.push_back(entry.segment);
 		values.push_back(adapter->get_value(child));
@@ -141,7 +143,7 @@ Variant DataTreeValuesTable::_get_cell(int p_row, int p_column) const {
 		case COLUMN_KEY:
 			return keys[p_row];
 		case COLUMN_TYPE:
-			return Variant::get_type_name(values[p_row].get_type());
+			return types[p_row];
 		default:
 			return values[p_row];
 	}

@@ -46,7 +46,7 @@ class Tree;
 class TreeItem;
 
 // The values of one container of a data tree (#456) as a table source: one row per child that is a value (the
-// containers are in the dock's tree), columns Key, Type and Value. Every edit goes through the adapter
+// containers are in the dock's tree), columns Key, Type (as the format names it, read-only) and Value. Every edit goes through the adapter
 // (DataTreeAdapter::set_value(), rename(), add_value(), remove()), so it lands in the format resource at once.
 // Undone with the text of the file (get_undo_snapshot()), like the other text sources. New rows are appended.
 class DataTreeValuesTable : public EditorDataTable {
@@ -56,6 +56,7 @@ class DataTreeValuesTable : public EditorDataTable {
 	PackedStringArray path; // The container.
 	PackedStringArray segments; // Path segment of each row.
 	PackedStringArray keys; // Shown key of each row.
+	PackedStringArray types; // Type of each row in the terms of the format ("int", "Attribute").
 	Array values;
 	bool list = false; // An INDEXED container: the keys are indices, not editable.
 	Error last_error = OK;
