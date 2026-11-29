@@ -2513,6 +2513,9 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 		if (ps.is_valid()) {
 			continue; // Do not save PackedScenes, this will mess up the editor.
 		}
+		if (FileAccess::exists(E + ".import") && !_is_data_source_file(res.ptr())) {
+			continue; // Imported resources can't be saved; saving would overwrite the source file.
+		}
 		if (!script_was_saved) {
 			Ref<Script> scr = res;
 			script_was_saved = scr.is_valid();
