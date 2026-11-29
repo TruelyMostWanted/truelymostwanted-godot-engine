@@ -70,38 +70,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
+#include "scene/main/subtitle_player.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/video_stream.h"
 #include "scene/scene_string_names.h"
 
 // Static helpers
-
-String SubtitlesDock::get_stream_subtitle_path(const Resource *p_stream) {
-	String path;
-	if (const AudioStream *audio = Object::cast_to<AudioStream>(p_stream)) {
-		path = audio->get_subtitle_path();
-	} else if (const VideoStream *video_stream = Object::cast_to<VideoStream>(p_stream)) {
-		path = video_stream->get_subtitle_path();
-	} else {
-		return String();
-	}
-	if (!path.is_empty()) {
-		return path;
-	}
-	// The same sidecar rule as SubtitlePlayer.
-	const String file = p_stream->get_path();
-	if (!file.is_resource_file()) {
-		return String();
-	}
-	static const char *const sidecar_extensions[] = { ".srt", ".vtt" };
-	for (const char *extension : sidecar_extensions) {
-		const String sidecar = file.get_basename() + extension;
-		if (ResourceLoader::exists(sidecar, "Subtitle")) {
-			return sidecar;
-		}
-	}
-	return String();
-}
 
 String SubtitlesDock::find_sidecar_stream(const String &p_subtitle_path) {
 	if (!p_subtitle_path.is_resource_file()) {
@@ -1617,7 +1591,7 @@ void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 		new_stream = p_resource;
 	}
 	if (new_stream.is_valid()) {
-		const String path = get_stream_subtitle_path(new_stream.ptr());
+		const String path = SubtitlePlayer::get_stream_subtitle_path(new_stream.ptr());
 		new_subtitle = path.is_empty() ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
 	}
 	if (new_subtitle.is_valid() && new_subtitle == subtitle) {
