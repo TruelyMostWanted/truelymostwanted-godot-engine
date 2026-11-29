@@ -40,9 +40,13 @@
 #include "core/templates/pair.h"
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
+#include "scene/resources/packed_scene.h"
+
+class SceneInstantiation;
 
 // One request for everything that loads: resources (with their dependencies), the files of a
-// `FilesManifest`, `Preloads` and custom steps of the game. A step is again a `LoadRequest`.
+// `FilesManifest`, `Preloads`, scenes built in slices, spawned nodes and custom steps of the game. A step is again a
+// `LoadRequest`.
 // Event-driven: the counts change only when a file, a load step inside a file or a custom unit
 // completes; the signals are emitted on the main thread, at most once per request and flush.
 class LoadRequest : public RefCounted {
@@ -55,6 +59,8 @@ public:
 		KIND_MANIFEST,
 		KIND_PRELOADS,
 		KIND_CUSTOM,
+		KIND_SCENE,
+		KIND_SPAWN,
 		KIND_MAX,
 	};
 
@@ -135,6 +141,18 @@ private:
 	int completed_units = 0;
 	int total_units = 0;
 
+	// Scene and spawn steps: built on the main thread, in slices of the frame budget.
+	Ref<PackedScene> scene;
+	ObjectID target; // The parent of the built nodes.
+	Callable setup;
+	SceneInstantiation *instantiation = nullptr;
+	ObjectID built_root; // The root of a built scene.
+	int built_count = 0; // Nodes of a scene, instances of a spawn.
+	int build_total = 0;
+	uint64_t build_usec = 0; // Time spent on the units so far: sizes the batches and the last unit of a scene.
+	bool built = false;
+	Error build_error = OK;
+
 	static void _load_task_notify(const String &p_local_path, int p_step, int p_steps, Error p_error, bool p_finished);
 	static void _push_units(ObjectID p_request, int p_units);
 	static void _collect_task(void *p_userdata);
@@ -145,6 +163,16 @@ private:
 	static void _schedule_step();
 	static bool _step_one();
 #endif
+	enum BuildResult {
+		BUILD_DONE,
+		BUILD_MORE,
+		BUILD_NEXT_SLICE, // The next unit does not fit into this slice.
+	};
+
+	static void _schedule_build();
+	static void _build_frame();
+	static bool _build_slice();
+	static void _drop_builds();
 
 	Ref<LoadRequest> _add_step(const Ref<LoadRequest> &p_step, const StringName &p_name, const String &p_fallback_name);
 	StringName _unique_name(const String &p_base) const;
@@ -159,6 +187,10 @@ private:
 	float _get_uncapped_ratio() const; // Like get_ratio(), without the cap below 1.0 while running.
 	void _finish_file(uint32_t p_file, Error p_error, const Ref<Resource> &p_resource = Ref<Resource>());
 	void _unwait(uint32_t p_file);
+	void _start_build();
+	BuildResult _build_units(uint64_t p_left_usec, bool p_first);
+	bool _add_built(Node *p_node);
+	void _end_build(Error p_error);
 	void _mark_dirty();
 	void _update_state();
 	void _load_profile();
@@ -179,6 +211,8 @@ public:
 	Ref<LoadRequest> add_resource(const String &p_path, const String &p_type_hint = String(), const StringName &p_name = StringName());
 	Ref<LoadRequest> add_manifest(const Ref<FilesManifest> &p_manifest, const StringName &p_name = StringName());
 	Ref<LoadRequest> add_preloads(const Ref<Preloads> &p_preloads, const StringName &p_name = StringName());
+	Ref<LoadRequest> add_scene(const String &p_path, Node *p_parent = nullptr, const StringName &p_name = StringName());
+	Ref<LoadRequest> add_spawn(const Ref<PackedScene> &p_scene, int p_count, Node *p_parent, const Callable &p_setup = Callable(), const StringName &p_name = StringName());
 	Ref<LoadRequest> add_custom(const StringName &p_name, int p_total = 1);
 	Ref<LoadRequest> add_request(const Ref<LoadRequest> &p_request, const StringName &p_name = StringName());
 
@@ -221,6 +255,7 @@ public:
 	String get_current_status_text() const;
 	Ref<Resource> get_resource(const String &p_path) const;
 	Dictionary get_resources() const;
+	Node *get_node() const;
 
 	~LoadRequest();
 };
