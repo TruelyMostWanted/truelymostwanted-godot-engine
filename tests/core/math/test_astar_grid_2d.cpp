@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_astar_grid_2d)
 
 #include "core/math/a_star_grid_2d.h"
+#include "core/variant/typed_array.h"
 
 namespace TestAStarGrid2D {
 
