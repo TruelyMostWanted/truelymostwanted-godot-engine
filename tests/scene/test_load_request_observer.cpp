@@ -314,7 +314,14 @@ TEST_CASE("[SceneTree][LoadRequestObserver] Running transition: the request of t
 	bar->add_child(observer);
 	CHECK(observer->get_progress().is_null()); // Not in the tree yet.
 	root->add_child(screen); // Not processed in this test: the transition does not start.
-	CHECK(observer->get_progress().is_valid());
+	CHECK(observer->get_progress() == screen->get_load_progress()); // The live request of the screen, no snapshot.
+	// The bar follows the events of that request directly.
+	const Ref<LoadRequest> custom = screen->get_load_progress()->add_custom(SNAME("server"), 2);
+	screen->get_load_progress()->start();
+	custom->complete_unit();
+	MessageQueue::get_singleton()->flush();
+	CHECK(bar->get_value() == doctest::Approx(50.0));
+	CHECK(observer->get_progress() == screen->get_load_progress());
 	observer->set_source(LoadRequestObserver::SOURCE_PROPERTY);
 	CHECK(observer->get_progress().is_null()); // The request of the screen is not observed any more.
 
