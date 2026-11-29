@@ -246,12 +246,12 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 			p_source->connect_changed(callable);
 		}
 	};
-	// The segments of the previous build by the segment they were shifted from.
-	HashMap<ObjectID, LocalVector<Ref<SubtitleSegment>>> previous;
-	for (const ComposedSegment &entry : composed_segments) {
-		previous[entry.origin].push_back(entry.segment);
+	// The segments of the previous build by text (a reloaded subtitle has new segment objects).
+	HashMap<String, LocalVector<Ref<SubtitleSegment>>> previous;
+	for (const Ref<SubtitleSegment> &segment : composed_segments) {
+		previous[segment->get_text()].push_back(segment);
 	}
-	LocalVector<ComposedSegment> segments;
+	LocalVector<Ref<SubtitleSegment>> segments;
 	bool auto_translate = false;
 	if (animation.is_valid()) {
 		watch(animation);
@@ -287,22 +287,21 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 					if (end <= start) {
 						continue;
 					}
-					ComposedSegment entry;
-					entry.origin = segment->get_instance_id();
-					LocalVector<Ref<SubtitleSegment>> *candidates = previous.getptr(entry.origin);
+					Ref<SubtitleSegment> shifted;
+					LocalVector<Ref<SubtitleSegment>> *candidates = previous.getptr(segment->get_text());
 					for (uint32_t idx = 0; candidates != nullptr && idx < candidates->size(); idx++) {
 						if (_is_shifted_segment((*candidates)[idx], segment, start, end)) {
-							entry.segment = (*candidates)[idx];
+							shifted = (*candidates)[idx];
 							candidates->remove_at_unordered(idx);
 							break;
 						}
 					}
-					if (entry.segment.is_null()) {
-						entry.segment = segment->duplicate();
-						entry.segment->set_start_time(start);
-						entry.segment->set_end_time(end);
+					if (shifted.is_null()) {
+						shifted = segment->duplicate();
+						shifted->set_start_time(start);
+						shifted->set_end_time(end);
 					}
-					segments.push_back(entry);
+					segments.push_back(shifted);
 				}
 			}
 		}
@@ -310,7 +309,7 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 	// Unchanged: keep the subtitle as it is, so nothing flickers or ends.
 	bool unchanged = composed.is_valid() && composed->is_auto_translate() == auto_translate && segments.size() == composed_segments.size();
 	for (uint32_t idx = 0; unchanged && idx < segments.size(); idx++) {
-		unchanged = segments[idx].segment == composed_segments[idx].segment;
+		unchanged = segments[idx] == composed_segments[idx];
 	}
 	if (unchanged) {
 		return;
@@ -328,8 +327,8 @@ void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
 	// Changed in place: the playback keeps the segments that are still there active.
 	composed->set_auto_translate(auto_translate);
 	composed->clear_segments();
-	for (const ComposedSegment &entry : composed_segments) {
-		composed->add_segment(entry.segment);
+	for (const Ref<SubtitleSegment> &segment : composed_segments) {
+		composed->add_segment(segment);
 	}
 	playback->set_subtitle(composed);
 }

@@ -60,9 +60,12 @@ class AnimationSubtitleStrip : public RefCounted {
 	void _watch(const Ref<Resource> &p_resource);
 	void _clear();
 	void _changed();
+	Entry *_resolve(const Ref<Animation> &p_animation, const Ref<AudioStream> &p_stream);
 
 public:
 	// `p_rect` is the visible part of the key, `p_key_x` the x of the stream time `p_start_offset`.
 	void draw_key(Control *p_control, const Ref<Animation> &p_animation, const Ref<AudioStream> &p_stream, double p_start_offset, double p_audible_length, const Rect2 &p_rect, float p_key_x, float p_pixels_sec);
+	// The subtitle of a key stream, from the cache (resolved and watched on first use).
+	Ref<Subtitle> get_key_subtitle(const Ref<Animation> &p_animation, const Ref<AudioStream> &p_stream);
 	bool is_cached(const Ref<AudioStream> &p_stream) const; // For the tests.
 };

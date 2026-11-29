@@ -252,29 +252,24 @@ TEST_CASE("[SubtitlesDock][SceneTree] Animation dock strip caches each key strea
 	Ref<AnimationSubtitleStrip> strip;
 	strip.instantiate();
 
-	ERR_PRINT_OFF; // Drawing outside of `draw` is refused; the cache is filled anyway.
-	strip->draw_key(control, animation, stream, 0.0, 10.0, Rect2(0, 0, 100, 20), 0.0, 10.0);
-	strip->draw_key(control, animation, hidden, 0.0, 10.0, Rect2(0, 0, 0, 20), 0.0, 10.0); // Not visible.
-	ERR_PRINT_ON;
+	CHECK(strip->get_key_subtitle(animation, stream).is_valid());
+	strip->draw_key(control, animation, hidden, 0.0, 10.0, Rect2(0, 0, 0, 20), 0.0, 10.0); // Not visible: returns before drawing.
 	CHECK(strip->is_cached(stream));
 	CHECK_FALSE(strip->is_cached(hidden)); // Culled before its subtitle is looked up.
 
 	// An edit of the subtitle (the instance the strip loaded) drops the cache.
+	CHECK(strip->get_key_subtitle(animation, stream)->get_segment(0)->get_text() == "Hi");
 	const Ref<Subtitle> loaded = ResourceLoader::load(path, "Subtitle");
 	REQUIRE(loaded.is_valid());
 	loaded->get_segment(0)->set_text("Hello");
 	CHECK_FALSE(strip->is_cached(stream));
 
 	// So does an edit of the animation or of the stream.
-	ERR_PRINT_OFF;
-	strip->draw_key(control, animation, stream, 0.0, 10.0, Rect2(0, 0, 100, 20), 0.0, 10.0);
-	ERR_PRINT_ON;
+	strip->get_key_subtitle(animation, stream);
 	CHECK(strip->is_cached(stream));
 	animation->set_length(2.0);
 	CHECK_FALSE(strip->is_cached(stream));
-	ERR_PRINT_OFF;
-	strip->draw_key(control, animation, stream, 0.0, 10.0, Rect2(0, 0, 100, 20), 0.0, 10.0);
-	ERR_PRINT_ON;
+	strip->get_key_subtitle(animation, stream);
 	stream->emit_changed();
 	CHECK_FALSE(strip->is_cached(stream));
 

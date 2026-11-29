@@ -60,14 +60,10 @@ class SubtitlePlayer : public Node {
 	// The animation, key streams and subtitles the built subtitle of an AnimationPlayer comes from (watched for `changed`).
 	LocalVector<Ref<Resource>> composed_sources;
 	bool compose_dirty = false;
-	// The built subtitle, changed in place, and its segments in build order with the segment each was shifted from:
-	// a rebuild keeps unchanged segments, so the active ones stay active.
-	struct ComposedSegment {
-		ObjectID origin;
-		Ref<SubtitleSegment> segment;
-	};
+	// The built subtitle, changed in place, and its segments in build order: a rebuild keeps unchanged segments,
+	// so the active ones stay active.
 	Ref<Subtitle> composed;
-	LocalVector<ComposedSegment> composed_segments;
+	LocalVector<Ref<SubtitleSegment>> composed_segments;
 
 	Node *_get_sync_node();
 	void _connect_sync(bool p_connect);
