@@ -51,9 +51,11 @@ static int64_t _editor_data_table_cell_key(int p_row, int p_column) {
 }
 
 void EditorDataTable::_register_builtin_sources() {
-	if (factory_count > 0) {
+	static bool registered = false;
+	if (registered) {
 		return;
 	}
+	registered = true;
 	register_source("csv", &CSVDataTable::find, &_editor_data_table_create<CSVDataTable>);
 	register_source("csv_reader", nullptr, &_editor_data_table_create<CSVReaderDataTable>);
 	register_source("records", &RecordsDataTable::find, &_editor_data_table_create<RecordsDataTable>);
@@ -64,18 +66,25 @@ void EditorDataTable::_register_builtin_sources() {
 
 void EditorDataTable::register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create) {
 	ERR_FAIL_NULL(p_create);
-	if (factory_count == 0 && String(p_kind) != "csv") {
-		_register_builtin_sources(); // The built-in sources come first.
-	}
-	for (int i = 0; i < factory_count; i++) {
-		if (String(factories[i].kind) == p_kind) {
-			factories[i].find = p_find;
-			factories[i].create = p_create;
+	_register_builtin_sources(); // The built-in sources come first.
+	for (Factory &factory : factories) {
+		if (String(factory.kind) == p_kind) {
+			factory.find = p_find;
+			factory.create = p_create;
 			return;
 		}
 	}
-	ERR_FAIL_COND_MSG(factory_count >= MAX_FACTORIES, "Too many data table sources.");
-	factories[factory_count++] = { p_kind, p_find, p_create };
+	factories.push_back({ p_kind, p_find, p_create });
+}
+
+Variant EditorDataTable::_get_resource_data(const Ref<Resource> &p_resource) {
+	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
+		return json->get_data();
+	}
+	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource.ptr())) {
+		return format->get_data();
+	}
+	return Variant();
 }
 
 Vector<EditorDataTable::Location> EditorDataTable::find_tables(const Ref<Resource> &p_resource) {
@@ -84,9 +93,9 @@ Vector<EditorDataTable::Location> EditorDataTable::find_tables(const Ref<Resourc
 	if (p_resource.is_null()) {
 		return locations;
 	}
-	for (int i = 0; i < factory_count; i++) {
-		if (factories[i].find) {
-			factories[i].find(p_resource, locations);
+	for (const Factory &factory : factories) {
+		if (factory.find) {
+			factory.find(p_resource, locations);
 		}
 	}
 	return locations;
@@ -95,9 +104,9 @@ Vector<EditorDataTable::Location> EditorDataTable::find_tables(const Ref<Resourc
 Ref<EditorDataTable> EditorDataTable::create_for(const Ref<Resource> &p_resource, const Location &p_location) {
 	_register_builtin_sources();
 	ERR_FAIL_COND_V(p_resource.is_null(), Ref<EditorDataTable>());
-	for (int i = 0; i < factory_count; i++) {
-		if (p_location.kind == StringName(factories[i].kind)) {
-			Ref<EditorDataTable> table = factories[i].create();
+	for (const Factory &factory : factories) {
+		if (p_location.kind == StringName(factory.kind)) {
+			Ref<EditorDataTable> table = factory.create();
 			table->setup(p_resource, p_location);
 			return table;
 		}
@@ -122,7 +131,7 @@ bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
 			return true;
 		}
 		if (table.kind == SNAME("records")) {
-			const Variant data = Object::cast_to<JSON>(p_resource.ptr()) ? Ref<JSON>(p_resource)->get_data() : Ref<TextDataFormat>(p_resource)->get_data();
+			const Variant data = _get_resource_data(p_resource);
 			if (RecordsDataTable::has_shared_key(table.key.get_type() == Variant::NIL ? Array(data) : Array(Dictionary(data).get(table.key, Array())))) {
 				return true;
 			}
@@ -141,17 +150,29 @@ void EditorDataTable::setup(const Ref<Resource> &p_resource, const Location &p_l
 	if (resource.is_valid()) {
 		resource->connect_changed(callable);
 	}
+	const Callable flush = callable_mp(this, &EditorDataTable::_flush);
+	if (!is_connected(CoreStringName(changed), flush)) {
+		connect_changed(flush); // Before the views connect: they see the committed resource.
+	}
 	reload();
 }
 
 void EditorDataTable::reload() {
 	issue_messages.clear();
+	dirty = false;
 	loading = true;
 	_load();
 	loading = false;
 	// Again with the rows: listeners of the signals inside _set_columns() saw no rows.
 	emit_signal(SNAME("columns_changed"));
 	emit_changed();
+}
+
+void EditorDataTable::_flush() {
+	if (dirty && !loading) {
+		dirty = false;
+		_commit();
+	}
 }
 
 void EditorDataTable::_resource_changed() {
@@ -220,8 +241,7 @@ bool EditorDataTable::_set_text(const String &p_text) {
 		err = json->parse(p_text, true);
 		json->emit_changed();
 	} else if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
-		err = format->parse(p_text, true);
-		format->emit_changed();
+		err = format->parse(p_text, true); // Emits `changed`.
 	}
 	writing = false;
 	reload();
@@ -252,13 +272,4 @@ void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues) {
 		message += (message.is_empty() ? "" : "\n") + p_issues->get_issue_message(i);
 	}
 	emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());
-}
-
-EditorDataTable::~EditorDataTable() {
-	if (resource.is_valid()) {
-		const Callable callable = callable_mp(this, &EditorDataTable::_resource_changed);
-		if (resource->is_connected(CoreStringName(changed), callable)) {
-			resource->disconnect_changed(callable);
-		}
-	}
 }

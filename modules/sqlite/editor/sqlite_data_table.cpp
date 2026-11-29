@@ -98,11 +98,15 @@ Ref<SQLiteDatabase> SQLiteDataTable::_open(const String &p_path, SQLiteDatabase:
 }
 
 void SQLiteDataTable::_load() {
-	path = _get_path(resource);
+	// The pending edits stay across reloads (a hint schema, `changed`) while the file is unchanged.
+	const String new_path = _get_path(resource);
+	if (new_path != path || String(location.key) != table || is_outdated()) {
+		_clear_changes();
+	}
+	path = new_path;
 	table = String(location.key);
 	blocks.clear();
 	block_order.clear();
-	discard_changes();
 	key_columns.clear();
 	sql_names.clear();
 	stored_columns.clear();
@@ -135,14 +139,19 @@ int SQLiteDataTable::_get_offset(int p_row) const {
 	if (p_row >= stored_rows - (int)deleted.size()) {
 		return -1;
 	}
-	int offset = p_row;
-	for (int removed : deleted) {
-		if (removed > offset) {
-			break;
+	// The number of deleted offsets before the row's offset: the first `j` with deleted[j] - j > p_row (the
+	// stored rows before deleted[j] that are not deleted).
+	int low = 0;
+	int high = (int)deleted.size();
+	while (low < high) {
+		const int mid = (low + high) / 2;
+		if (deleted[mid] - mid > p_row) {
+			high = mid;
+		} else {
+			low = mid + 1;
 		}
-		offset++;
 	}
-	return offset;
+	return p_row + low;
 }
 
 Array SQLiteDataTable::_get_stored_row(int p_offset) const {
@@ -164,7 +173,10 @@ Array SQLiteDataTable::_get_stored_row(int p_offset) const {
 			for (const String &column_name : sql_names) {
 				select.push_back(_sqlite_data_table_quote(column_name));
 			}
-			// The keys order the rows, so blocks neither repeat nor skip rows.
+			// The keys order the rows, so blocks neither repeat nor skip rows; a view by all its columns.
+			for (int i = 0; order.is_empty() && i < (int)sql_names.size(); i++) {
+				order.push_back(itos(i + 1));
+			}
 			const String order_sql = order.is_empty() ? String() : " ORDER BY " + String(", ").join(order);
 			Ref<SQLiteStatement> statement = connection->prepare(vformat("SELECT %s FROM %s%s LIMIT ?1 OFFSET ?2;", String(", ").join(select), _sqlite_data_table_quote(table), order_sql));
 			if (statement.is_valid() && statement->bind_values(varray(BLOCK_ROWS, int64_t(block) * BLOCK_ROWS)) == OK) {
@@ -223,6 +235,7 @@ bool SQLiteDataTable::_has_cell(int p_row, int p_column) const {
 
 void SQLiteDataTable::_set_value(int p_row, int p_column, const Variant &p_value) {
 	ERR_FAIL_COND_MSG(view, "A view is read only.");
+	ERR_FAIL_COND_MSG(stored_columns[p_column] < 0, "The column is not in the database: add it with SQL.");
 	const int offset = _get_offset(p_row);
 	if (offset < 0) {
 		Dictionary inserted = inserts[p_row - (stored_rows - (int)deleted.size())];
@@ -239,26 +252,40 @@ void SQLiteDataTable::_set_value(int p_row, int p_column, const Variant &p_value
 
 void SQLiteDataTable::_insert_rows(int p_row, int p_count) {
 	ERR_FAIL_COND_MSG(view, "A view is read only.");
+	// After the stored rows: the database orders the rows by key.
+	ERR_FAIL_COND_MSG(p_row != _get_source_row_count(), "New rows of a database table are added at its end only.");
 	for (int i = 0; i < p_count; i++) {
-		inserts.push_back(Dictionary()); // After the stored rows: the database orders the rows by key.
+		inserts.push_back(Dictionary());
 	}
 }
 
 void SQLiteDataTable::_remove_rows(int p_row, int p_count) {
 	ERR_FAIL_COND_MSG(view, "A view is read only.");
-	for (int row = p_row + p_count - 1; row >= p_row; row--) {
-		const int offset = _get_offset(row);
-		if (offset < 0) {
-			inserts.remove_at(row - (stored_rows - (int)deleted.size()));
-			continue;
-		}
-		updates.erase(_get_key(offset));
-		uint32_t at = 0;
-		while (at < deleted.size() && deleted[at] < offset) {
-			at++;
-		}
-		deleted.insert(at, offset);
+	const int visible = stored_rows - (int)deleted.size();
+	// New rows: they follow the stored rows.
+	for (int row = MAX(p_row, visible); row < p_row + p_count; row++) {
+		inserts.remove_at(MAX(p_row, visible) - visible);
 	}
+	// Stored rows: their offsets ascend, merged into `deleted` once.
+	LocalVector<int> removed;
+	for (int row = p_row; row < MIN(p_row + p_count, visible); row++) {
+		removed.push_back(_get_offset(row));
+		if (!updates.is_empty()) {
+			updates.erase(_get_key(removed[removed.size() - 1]));
+		}
+	}
+	if (removed.is_empty()) {
+		return;
+	}
+	LocalVector<int> merged;
+	merged.reserve(deleted.size() + removed.size());
+	uint32_t from_deleted = 0;
+	uint32_t from_removed = 0;
+	while (from_deleted < deleted.size() || from_removed < removed.size()) {
+		const bool take_deleted = from_removed >= removed.size() || (from_deleted < deleted.size() && deleted[from_deleted] < removed[from_removed]);
+		merged.push_back(take_deleted ? deleted[from_deleted++] : removed[from_removed++]);
+	}
+	deleted = merged;
 }
 
 void SQLiteDataTable::_insert_column(int p_column) {
@@ -283,28 +310,36 @@ void SQLiteDataTable::_rename_column(int p_column, const StringName &p_name) {
 }
 
 PackedInt32Array SQLiteDataTable::_get_sorted_rows(int p_column, SortOrder p_order) const {
-	// ORDER BY in the database: the stored rows in the order of the column (NULL last), then the new rows.
+	// ORDER BY in the database: the stored rows in the order of the column (NULL last), then the new rows. Not
+	// for views (no key orders their rows) and not when pending edits change the column.
+	bool edited = false;
+	for (const KeyValue<Variant, Variant> &kv : updates) {
+		edited = edited || Dictionary(kv.value).has(sql_names[p_column]);
+	}
 	PackedInt32Array order;
-	const Ref<SQLiteDatabase> connection = stored_columns[p_column] < 0 ? Ref<SQLiteDatabase>() : _open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
+	const Ref<SQLiteDatabase> connection = stored_columns[p_column] < 0 || key_columns.is_empty() || edited ? Ref<SQLiteDatabase>() : _open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
 	if (connection.is_valid()) {
 		PackedStringArray keys;
 		for (const String &key : key_columns) {
 			keys.push_back(_sqlite_data_table_quote(key));
 		}
-		const String over = keys.is_empty() ? String() : "ORDER BY " + String(", ").join(keys);
+		const String over = "ORDER BY " + String(", ").join(keys);
 		const String column_sql = _sqlite_data_table_quote(sql_names[p_column]);
 		const TypedArray<Dictionary> rows = connection->query(vformat("SELECT n FROM (SELECT row_number() OVER (%s) - 1 AS n, %s AS v FROM %s) ORDER BY v IS NULL, v %s, n;", over, column_sql, _sqlite_data_table_quote(table), p_order == SORT_ORDER_DESCENDING ? "DESC" : "ASC"));
 		connection->close();
+		// The visible row of each stored offset (-1: deleted), with one pass over `deleted`.
+		LocalVector<int> visible_rows;
+		visible_rows.resize(stored_rows);
+		uint32_t next_deleted = 0;
+		for (int offset = 0; offset < stored_rows; offset++) {
+			const bool removed = next_deleted < deleted.size() && deleted[next_deleted] == offset;
+			visible_rows[offset] = removed ? -1 : offset - (int)next_deleted;
+			next_deleted += removed ? 1 : 0;
+		}
 		for (int i = 0; i < rows.size(); i++) {
 			const int offset = Dictionary(rows[i])["n"];
-			int before = 0;
-			bool removed = false;
-			for (int deleted_offset : deleted) {
-				removed = removed || deleted_offset == offset;
-				before += deleted_offset < offset ? 1 : 0;
-			}
-			if (!removed) {
-				order.push_back(offset - before);
+			if (offset >= 0 && offset < stored_rows && visible_rows[offset] >= 0) {
+				order.push_back(visible_rows[offset]);
 			}
 		}
 		for (int i = 0; i < inserts.size(); i++) {
@@ -341,16 +376,47 @@ Error SQLiteDataTable::save_changes(String &r_message) {
 		emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());
 		return err;
 	}
+	_clear_changes();
 	reload();
 	return OK;
 }
 
-void SQLiteDataTable::discard_changes() {
+void SQLiteDataTable::_clear_changes() {
 	updates.clear();
 	deleted.clear();
 	inserts = Array();
 	failed_row = Variant();
 	failed_message = String();
+}
+
+void SQLiteDataTable::discard_changes() {
+	_clear_changes();
+	reload();
+}
+
+Variant SQLiteDataTable::get_undo_snapshot() const {
+	PackedInt32Array deleted_offsets;
+	for (int offset : deleted) {
+		deleted_offsets.push_back(offset);
+	}
+	Array snapshot;
+	snapshot.push_back(updates.duplicate(true));
+	snapshot.push_back(deleted_offsets);
+	snapshot.push_back(inserts.duplicate(true));
+	return snapshot;
+}
+
+bool SQLiteDataTable::restore_undo_snapshot(const Variant &p_snapshot) {
+	const Array snapshot = p_snapshot;
+	ERR_FAIL_COND_V(snapshot.size() != 3, false);
+	_clear_changes();
+	updates = Dictionary(snapshot[0]).duplicate(true);
+	for (int offset : PackedInt32Array(snapshot[1])) {
+		deleted.push_back(offset);
+	}
+	inserts = Array(snapshot[2]).duplicate(true);
+	reload();
+	return true;
 }
 
 bool SQLiteDataTable::is_outdated() const {

@@ -332,8 +332,11 @@ void DataTable::_rename_column(int p_column, const StringName &p_name) {
 }
 
 bool DataTable::_retype_column(int p_column, Variant::Type p_type) {
+	// In place only for a script that keeps the cells itself: the default storage holds them by type.
 	bool ret = false;
-	GDVIRTUAL_CALL(_retype_column, p_column, int(p_type), ret);
+	if (GDVIRTUAL_IS_OVERRIDDEN(_get_cell)) {
+		GDVIRTUAL_CALL(_retype_column, p_column, int(p_type), ret);
+	}
 	return ret;
 }
 
@@ -358,7 +361,7 @@ void DataTable::_schema_changed() {
 	}
 	const Ref<DataValidation> validation = _sync_columns();
 	if (!validation->is_valid()) {
-		WARN_PRINT(vformat("%d cells of the table do not convert to the new type of their column; they are absent now.", validation->get_issue_count()));
+		WARN_PRINT(vformat("%d cells of the table do not convert to the new type of their column.", validation->get_issue_count()));
 	}
 }
 
@@ -461,7 +464,16 @@ Ref<DataValidation> DataTable::_sync_columns() {
 				continue;
 			}
 			if (_retype_column(i, field_type)) {
+				// The storage keeps the cells that do not convert as they are: report them.
 				columns[i].type = field_type;
+				const int rows = get_row_count();
+				for (int row = 0; row < rows; row++) {
+					Variant typed;
+					const Variant value = _has_cell(row, i) ? _get_cell(row, i) : Variant();
+					if (value.get_type() != Variant::NIL && !_data_table_convert(field_type, value, typed)) {
+						validation->add_issue(DataValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataField::value_to_text(value), Variant::get_type_name(field_type)), get_column_name(i), String(), row, i);
+					}
+				}
 				retyped = true;
 				continue;
 			}
@@ -581,6 +593,9 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 	ERR_FAIL_COND_MSG(columns[p_column].field.is_null(), "The column has no field in the schema.");
 	const int existing = find_column(p_name);
 	ERR_FAIL_COND_MSG(existing != -1 && existing != p_column, vformat("The table already has a column \"%s\".", p_name));
+	if (existing == p_column) {
+		return;
+	}
 	_rename_column(p_column, p_name);
 	updating_schema = true;
 	columns[p_column].field->set_field_name(p_name);
@@ -632,7 +647,11 @@ void DataTable::add_row(const Dictionary &p_values) {
 
 void DataTable::insert_row(int p_row, const Dictionary &p_values) {
 	ERR_FAIL_INDEX(p_row, get_row_count() + 1);
+	const int rows = get_row_count();
 	_insert_rows(p_row, 1);
+	if (get_row_count() != rows + 1) {
+		return; // The source refused the row (it printed why), for example a row that is not at its end.
+	}
 	_write_row(p_row, p_values, false);
 	emit_signal(SNAME("rows_inserted"), p_row, 1);
 	emit_changed();

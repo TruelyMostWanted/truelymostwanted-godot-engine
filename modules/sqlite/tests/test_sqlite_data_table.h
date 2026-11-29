@@ -108,6 +108,32 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 	CHECK(table->has_changes());
 	CHECK(query_value(path, "SELECT weight FROM items WHERE id = 2;").get_type() == Variant::NIL);
 
+	// New rows only at the end: another row is refused and changes nothing.
+	ERR_PRINT_OFF;
+	table->insert_row(0, Dictionary{ { "name", "first" } });
+	ERR_PRINT_ON;
+	CHECK(table->get_row_count() == 600);
+	CHECK(table->get_cell(0, 1) == Variant("sword"));
+	CHECK(table->get_cell_state(0, 1) == EditorDataTable::CELL_STATE_NONE);
+
+	// Undo restores the pending edits: the removed bow comes back as a stored row.
+	const Variant before_remove = table->get_undo_snapshot();
+	table->remove_rows(1, 2);
+	CHECK(table->get_row_count() == 598);
+	CHECK(table->get_cell(1, 1) == Variant("item5"));
+	CHECK(table->restore_undo_snapshot(before_remove));
+	CHECK(table->get_row_count() == 600);
+	CHECK(table->get_cell(1, 2) == Variant(7.5));
+	CHECK(table->get_cell(2, 1) == Variant("item4"));
+
+	// A pending edit sorts by its value; a hint schema keeps the pending edits.
+	CHECK(table->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING)[0] == 1);
+	Ref<DataSchema> hints;
+	hints.instantiate();
+	table->set_hint_schema(hints);
+	CHECK(table->has_changes());
+	CHECK(table->get_cell(599, 1) == Variant("axe"));
+
 	// One transaction on Save.
 	String message;
 	REQUIRE(table->save_changes(message) == OK);

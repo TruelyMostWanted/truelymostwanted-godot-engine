@@ -38,7 +38,8 @@
 // by affinity (NUMERIC: Variant); NULL is an absent cell; the primary key and views are read only. Rows are read
 // in blocks of BLOCK_ROWS in key order through an own connection that is closed right after, so the file stays
 // unlocked. Edits stay pending (shown as CELL_STATE_MODIFIED) until save_changes() writes them in one transaction;
-// new rows follow the stored rows until then. Columns are added, renamed and removed with SQL, not here.
+// new rows are added at the end only and follow the stored rows until then. Columns are added, renamed and removed
+// with SQL, not here: a column added to the table stays empty and takes no values.
 class SQLiteDataTable : public EditorDataTable {
 	GDCLASS(SQLiteDataTable, EditorDataTable);
 
@@ -72,6 +73,7 @@ class SQLiteDataTable : public EditorDataTable {
 	Array _get_key(int p_offset) const;
 	bool _get_value(int p_row, int p_column, Variant &r_value) const;
 	void _set_value(int p_row, int p_column, const Variant &p_value);
+	void _clear_changes();
 
 protected:
 	virtual void _load() override;
@@ -95,8 +97,11 @@ public:
 	// Writes the pending edits in one transaction and reloads. On an error nothing is written, the failing row
 	// shows as invalid and `r_message` is SQLite's message.
 	Error save_changes(String &r_message);
-	// Drops the pending edits.
+	// Drops the pending edits and reloads.
 	void discard_changes();
+	// The pending edits: undo restores them (a deleted stored row comes back as it was, not as a new row).
+	virtual Variant get_undo_snapshot() const override;
+	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override;
 
 	virtual bool is_outdated() const override;
 	virtual bool is_column_read_only(int p_column) const override;

@@ -134,6 +134,15 @@ TEST_CASE("[EditorDataTable] CSV") {
 	CHECK(csv->get_parsed_text() == text);
 	CHECK(table->get_undo_snapshot().get_type() == Variant::NIL); // Undone with inverse operations.
 
+	// The inverse of setting an absent cell erases it: the short row is as before, byte for byte.
+	const String encoded = csv->encode_to_text();
+	table->set_cell(1, 1, "Archer");
+	CHECK(csv->get_row(1).size() == 2);
+	table->erase_cell(1, 1);
+	CHECK_FALSE(table->has_cell(1, 1));
+	CHECK(csv->get_row(1) == PackedStringArray({ "2" }));
+	CHECK(csv->encode_to_text() == encoded);
+
 	table->set_cell(1, 1, "Archer");
 	CHECK(csv->get_cell(1, 1) == "Archer");
 	table->add_column("hp", Variant::STRING);
@@ -152,7 +161,15 @@ TEST_CASE("[EditorDataTable] CSV") {
 	csv->set_cell(0, 0, "x");
 	CHECK(table->get_cell_state(0, 0) == EditorDataTable::CELL_STATE_INVALID);
 	CHECK_FALSE(table->get_cell_message(0, 0).is_empty());
+	CHECK(table->get_cell(0, 0) == Variant("x")); // The file's text.
 	CHECK(table->get_cell_state(0, 1) == EditorDataTable::CELL_STATE_NONE);
+
+	// In place: the cells that do not convert are reported and stay in the file.
+	const Ref<DataValidation> validation = table->set_column_type(1, Variant::INT);
+	REQUIRE(validation.is_valid());
+	CHECK(validation->get_issue_count() == 1);
+	CHECK(validation->get_issue_row(0) == 0);
+	CHECK(csv->get_cell(0, 1) == "Archer");
 }
 
 TEST_CASE("[EditorDataTable] Large CSV read on demand") {
@@ -329,6 +346,19 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	CHECK_FALSE(table->is_cell_read_only(2, en));
 	table->remove_rows(2);
 	CHECK_FALSE(catalog->has_key("bye"));
+
+	// New rows only at the end: another row is refused and changes nothing.
+	ERR_PRINT_OFF;
+	table->insert_row(0, Dictionary{ { "key", "first" } });
+	ERR_PRINT_ON;
+	CHECK(table->get_row_count() == 2);
+	CHECK(catalog->has_key("hi"));
+	CHECK_FALSE(catalog->has_key("first"));
+	// A row without a key stays when the catalog reloads.
+	table->add_row();
+	catalog->emit_changed();
+	CHECK(table->get_row_count() == 3);
+	table->remove_rows(2);
 
 	table->add_column("fr");
 	CHECK(catalog->has_locale("fr"));

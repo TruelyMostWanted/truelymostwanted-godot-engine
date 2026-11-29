@@ -37,14 +37,18 @@ class CSVReader;
 class LocalizationCatalog;
 
 // The rows of a CSV (kind "csv"): the header is the columns, typed by the hint schema, else String. Cells past
-// the end of a short row, and empty cells of other types than String, are absent. Writes through CSV.
+// the end of a short row, and empty cells of other types than String, are absent; erasing the last cell of a row
+// shortens it again. Writes into the rows of the CSV.
 class CSVDataTable : public EditorDataTable {
 	GDCLASS(CSVDataTable, EditorDataTable);
 
 	Ref<CSV> csv;
 
+	Array _rows() const; // The rows of the CSV (shared with it).
+
 protected:
 	virtual void _load() override;
+	virtual void _commit() override;
 	virtual int _get_source_row_count() const override;
 	virtual Variant _get_cell(int p_row, int p_column) const override;
 	virtual bool _has_cell(int p_row, int p_column) const override;
@@ -74,7 +78,7 @@ class CSVReaderDataTable : public EditorDataTable {
 	mutable Ref<CSVReader> reader;
 	int rows = 0;
 	mutable HashMap<int, Array> blocks; // Block index -> rows (PackedStringArray).
-	mutable LocalVector<int> block_order; // Least recently read first.
+	mutable LocalVector<int> block_order; // First read first (the oldest block goes).
 
 	PackedStringArray _get_row(int p_row) const;
 
@@ -84,11 +88,12 @@ protected:
 	virtual Variant _get_cell(int p_row, int p_column) const override;
 	virtual bool _has_cell(int p_row, int p_column) const override;
 	virtual void _set_cell(int p_row, int p_column, const Variant &p_value) override;
-	virtual void _erase_cell(int p_row, int p_column) override {}
+	virtual void _erase_cell(int p_row, int p_column) override { _set_cell(p_row, p_column, Variant()); }
 	virtual void _insert_rows(int p_row, int p_count) override;
 	virtual void _remove_rows(int p_row, int p_count) override;
 	virtual void _insert_column(int p_column) override;
 	virtual void _remove_column(int p_column) override;
+	virtual bool _retype_column(int p_column, Variant::Type p_type) override { return true; } // Cells are text.
 
 public:
 	virtual bool is_column_read_only(int p_column) const override { return true; }
@@ -106,10 +111,10 @@ class RecordsDataTable : public EditorDataTable {
 
 	static bool _is_records(const Variant &p_value);
 	Dictionary _record(int p_row) const { return records[p_row]; }
-	void _commit() { _commit_data(data); }
 
 protected:
 	virtual void _load() override;
+	virtual void _commit() override { _commit_data(data); }
 	virtual int _get_source_row_count() const override { return records.size(); }
 	virtual Variant _get_cell(int p_row, int p_column) const override;
 	virtual bool _has_cell(int p_row, int p_column) const override;
@@ -145,10 +150,10 @@ class INISectionsDataTable : public EditorDataTable {
 	bool _is_section_column(int p_column) const { return keys[p_column].get_type() == Variant::NIL; }
 	Dictionary _row(int p_row) const { return rows[p_row]; }
 	String _new_section_name() const;
-	void _commit();
 
 protected:
 	virtual void _load() override;
+	virtual void _commit() override;
 	virtual int _get_source_row_count() const override { return rows.size(); }
 	virtual Variant _get_cell(int p_row, int p_column) const override;
 	virtual bool _has_cell(int p_row, int p_column) const override;
@@ -185,10 +190,10 @@ class XMLElementsDataTable : public EditorDataTable {
 	static int _find_child(const Dictionary &p_element, const String &p_tag);
 	static void _find_in(const Dictionary &p_element, const PackedInt32Array &p_path, const String &p_tags, Vector<Location> &r_locations);
 	Dictionary _row(int p_row) const { return rows[p_row]; }
-	void _commit();
 
 protected:
 	virtual void _load() override;
+	virtual void _commit() override;
 	virtual int _get_source_row_count() const override { return rows.size(); }
 	virtual Variant _get_cell(int p_row, int p_column) const override;
 	virtual bool _has_cell(int p_row, int p_column) const override;
@@ -199,7 +204,7 @@ protected:
 	virtual void _insert_column(int p_column) override;
 	virtual void _remove_column(int p_column) override;
 	virtual void _rename_column(int p_column, const StringName &p_name) override;
-	virtual bool _retype_column(int p_column, Variant::Type p_type) override { return p_type == Variant::STRING; }
+	virtual bool _retype_column(int p_column, Variant::Type p_type) override { return true; } // Cells are text.
 
 public:
 	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
@@ -209,8 +214,8 @@ public:
 
 // A localization catalog (kind "catalog"): key, context, plural key (text catalogs) or expected type (resource
 // catalogs), one column per locale and one per note column. One row per key; the plural forms of a key are one
-// PackedStringArray cell. New rows have no key yet: they stay at the end and are read only except for the key
-// until it is set. Writes through LocalizationCatalog; the file is written on Save.
+// PackedStringArray cell. New rows are added at the end only and have no key yet: they are read only except for
+// the key until it is set, and stay across reloads. Writes through LocalizationCatalog; the file is written on Save.
 class LocalizationCatalogDataTable : public EditorDataTable {
 	GDCLASS(LocalizationCatalogDataTable, EditorDataTable);
 

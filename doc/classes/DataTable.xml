@@ -122,7 +122,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="type" type="int" />
 			<description>
-				Storage: the type of the column at [param column] changes to [param type] (a [enum Variant.Type] value), through [method set_column_type], [member schema] or its field. [method get_column_type] still returns the old type. Return [code]true[/code] if the storage converted its cells itself, so that a column of a file keeps its place; the cells are then read with [method _get_cell] as values of the new type. Return [code]false[/code] (the default) to have the table take the cells out, call [method _remove_column] and [method _insert_column], and put the cells back converted.
+				Storage: the type of the column at [param column] changes to [param type] (a [enum Variant.Type] value), through [method set_column_type], [member schema] or its field. [method get_column_type] still returns the old type. Return [code]true[/code] if the storage converted its cells itself, so that a column of a file keeps its place; the cells are then read with [method _get_cell] as values of the new type, and the ones that do not convert are reported by [method set_column_type]. A script's [code]true[/code] counts only if it also overrides [method _get_cell], as the in-memory cells are stored by type. Return [code]false[/code] (the default) to have the table take the cells out, call [method _remove_column] and [method _insert_column], and put the cells back converted.
 			</description>
 		</method>
 		<method name="_set_cell" qualifiers="virtual">
@@ -260,7 +260,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="values" type="Dictionary" default="{}" />
 			<description>
-				Inserts a row at [param row] (up to [method get_row_count]) with the cells in [param values], like [method add_row]. The rows at and after [param row] move down.
+				Inserts a row at [param row] (up to [method get_row_count]) with the cells in [param values], like [method add_row]. The rows at and after [param row] move down. A source that adds rows only at its end (a localization catalog, a database table in the editor) refuses other rows and changes nothing.
 			</description>
 		</method>
 		<method name="remove_column">
@@ -300,7 +300,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="type" type="int" enum="Variant.Type" />
 			<description>
-				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataValidation] lists them as [constant DataValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
+				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent (a source that retypes in place, see [method _retype_column], keeps them as they are); the returned [DataValidation] lists them as [constant DataValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
 			</description>
 		</method>
 		<method name="set_row">

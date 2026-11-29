@@ -196,9 +196,24 @@ bool DatasetEditor::text_to_value(const String &p_text, Variant::Type p_type, bo
 	}
 }
 
+// Until #481 the dock reads attributes only: a tag whose rows have only child elements would show no columns.
+static bool _dataset_editor_has_attributes(const Resource *p_resource, const String &p_tag) {
+	const XML *xml = Object::cast_to<XML>(p_resource);
+	const Dictionary root = xml && xml->get_data().get_type() == Variant::DICTIONARY ? Dictionary(xml->get_data()) : Dictionary();
+	for (const Variant &child : Array(root.get(XML::KEY_CHILDREN, Array()))) {
+		if (child.get_type() == Variant::DICTIONARY && String(Dictionary(child).get(XML::KEY_NAME, String())) == p_tag && !Dictionary(Dictionary(child).get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
+			return true;
+		}
+	}
+	return false;
+}
+
 Vector<DatasetEditor::Table> DatasetEditor::find_tables(const Resource *p_resource) {
 	// The tables of the sources (#480) this dock shows: no INI lists, no nested XML elements, no catalogs.
 	Vector<Table> tables;
+	if (!Object::cast_to<JSON>(p_resource) && !Object::cast_to<TextDataFormat>(p_resource)) {
+		return tables; // No database is opened for a dock that does not show it.
+	}
 	for (const EditorDataTable::Location &location : EditorDataTable::find_tables(Ref<Resource>(const_cast<Resource *>(p_resource)))) {
 		Table table;
 		table.key = location.key;
@@ -209,7 +224,7 @@ Vector<DatasetEditor::Table> DatasetEditor::find_tables(const Resource *p_resour
 			table.source = SOURCE_RECORDS;
 		} else if (location.kind == SNAME("sections") && location.key.get_type() == Variant::NIL) {
 			table.source = SOURCE_SECTIONS;
-		} else if (location.kind == SNAME("elements") && location.key.get_type() == Variant::STRING) {
+		} else if (location.kind == SNAME("elements") && location.key.get_type() == Variant::STRING && _dataset_editor_has_attributes(p_resource, location.key)) {
 			table.source = SOURCE_ELEMENTS;
 		} else {
 			continue;
@@ -226,7 +241,7 @@ bool DatasetEditor::can_edit(const Object *p_object) {
 
 bool DatasetEditor::can_open_automatically(const Object *p_object) {
 	const Resource *resource = Object::cast_to<Resource>(p_object);
-	return resource && EditorDataTable::can_open_automatically(Ref<Resource>(const_cast<Resource *>(resource)));
+	return resource && EditorDataTable::can_open_automatically(Ref<Resource>(const_cast<Resource *>(resource))) && (!Object::cast_to<XML>(resource) || !find_tables(resource).is_empty());
 }
 
 bool DatasetEditor::has_empty_table(Source p_source, const Variant &p_key, const Variant &p_file_data) {

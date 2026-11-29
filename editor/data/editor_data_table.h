@@ -33,10 +33,12 @@
 #include "core/io/data_table.h"
 #include "core/io/data_validation.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 
 // A table of a data file in the editor (#480): the subclasses read and write the file's own data through the
 // storage virtuals of DataTable, so nothing is copied and every edit lands in the format resource right away
-// (written to disk on Save). Each source rebuilds itself after its resource emits `changed`.
+// (written to disk on Save). Each source rebuilds itself after its resource emits `changed`. Edits of one
+// operation (a cell, a sort, a row) are committed to the resource once, when the table emits `changed`.
 //
 // The columns are the table's own schema, built from the file. A source never takes a user schema as its own,
 // so the file's structure never changes: set_hint_schema() copies type, hint and required of matching fields.
@@ -73,14 +75,13 @@ private:
 		FindFunc find = nullptr; // Null: created by kind only (CSVReader).
 		CreateFunc create = nullptr;
 	};
-	static constexpr int MAX_FACTORIES = 12;
-	static inline Factory factories[MAX_FACTORIES];
-	static inline int factory_count = 0;
+	static inline LocalVector<Factory> factories;
 	static void _register_builtin_sources();
 
 	HashMap<int64_t, String> issue_messages; // (row << 32) | column -> messages of set_issues().
 
 	void _resource_changed();
+	void _flush();
 
 protected:
 	Ref<Resource> resource;
@@ -88,9 +89,15 @@ protected:
 	Ref<DataSchema> hint_schema;
 	bool loading = false; // reload() runs: the storage virtuals must not touch the data.
 	bool writing = false; // The table writes to the resource: its `changed` is no external change.
+	bool dirty = false; // The storage virtuals changed the data: _commit() runs when the table emits `changed`.
+
+	// The data of a JSON or TextDataFormat resource.
+	static Variant _get_resource_data(const Ref<Resource> &p_resource);
 
 	// Reads the resource and calls _set_columns(). get_row_count() is 0 until it returns.
 	virtual void _load() {}
+	// Writes the edits marked `dirty` to the resource.
+	virtual void _commit() {}
 	// The number of rows of the source (_get_row_count() is 0 while loading).
 	virtual int _get_source_row_count() const { return 0; }
 	virtual int _get_row_count() const override final { return loading ? 0 : _get_source_row_count(); }
@@ -136,10 +143,8 @@ public:
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).
 	void set_issues(const Ref<DataValidation> &p_issues);
 
-	// Text sources (records, INI, XML) return the file text and restore it; the others return null and are
-	// undone with inverse operations.
+	// Text sources (records, INI, XML) return the file text and restore it, SQLite its pending edits; the
+	// others return null and are undone with inverse operations.
 	virtual Variant get_undo_snapshot() const { return Variant(); }
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) { return false; }
-
-	~EditorDataTable();
 };

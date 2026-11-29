@@ -69,14 +69,10 @@ static Dictionary _editor_data_table_rename_key(const Dictionary &p_fields, cons
 	return renamed;
 }
 
-static Variant _editor_data_table_get_data(const Ref<Resource> &p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
-		return json->get_data();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource.ptr())) {
-		return format->get_data();
-	}
-	return Variant();
+// The same value of the same type: writing it would change nothing in the file.
+static bool _editor_data_table_same(const Dictionary &p_fields, const Variant &p_key, const Variant &p_value) {
+	const Variant *value = p_fields.getptr(p_key);
+	return value && value->get_type() == p_value.get_type() && *value == p_value;
 }
 
 // CSVDataTable
@@ -105,13 +101,20 @@ void CSVDataTable::_load() {
 	_set_columns(fields);
 }
 
+Array CSVDataTable::_rows() const {
+	return csv->get_data();
+}
+
+void CSVDataTable::_commit() {
+	_commit_data(_rows());
+}
+
 int CSVDataTable::_get_source_row_count() const {
 	return csv.is_valid() ? csv->get_row_count() : 0;
 }
 
 Variant CSVDataTable::_get_cell(int p_row, int p_column) const {
-	Variant typed;
-	return DataField::coerce(get_column_type(p_column), csv->get_cell(p_row, p_column), typed) ? typed : Variant();
+	return _editor_data_table_typed(get_column_type(p_column), csv->get_cell(p_row, p_column));
 }
 
 bool CSVDataTable::_has_cell(int p_row, int p_column) const {
@@ -124,31 +127,53 @@ bool CSVDataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void CSVDataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
-	writing = true;
-	csv->set_cell(p_row, p_column, DataField::value_to_text(p_value));
-	writing = false;
+	const String text = DataField::value_to_text(p_value);
+	Array rows = _rows();
+	PackedStringArray cells = rows[p_row];
+	if (p_column < cells.size() && cells[p_column] == text) {
+		return;
+	}
+	if (p_column >= cells.size()) {
+		cells.resize(p_column + 1);
+	}
+	cells.set(p_column, text);
+	rows[p_row] = cells;
+	dirty = true;
 }
 
 void CSVDataTable::_erase_cell(int p_row, int p_column) {
-	writing = true;
-	csv->set_cell(p_row, p_column, String());
-	writing = false;
+	Array rows = _rows();
+	PackedStringArray cells = rows[p_row];
+	if (p_column >= cells.size()) {
+		return;
+	}
+	cells.set(p_column, String());
+	// The last cell goes with the empty cells before it: the row is as short as before the cell was set.
+	if (p_column == cells.size() - 1) {
+		int size = cells.size();
+		while (size > 1 && cells[size - 1].is_empty()) {
+			size--;
+		}
+		cells.resize(size);
+	}
+	rows[p_row] = cells;
+	dirty = true;
 }
 
 void CSVDataTable::_insert_rows(int p_row, int p_count) {
-	writing = true;
+	Array rows = _rows();
 	for (int i = 0; i < p_count; i++) {
-		csv->insert_row(p_row, PackedStringArray());
+		rows.insert(p_row, PackedStringArray());
 	}
-	writing = false;
+	dirty = true;
 }
 
 void CSVDataTable::_remove_rows(int p_row, int p_count) {
-	writing = true;
+	Array rows = _rows();
 	for (int i = 0; i < p_count; i++) {
-		csv->remove_row(p_row);
+		rows.remove_at(p_row);
 	}
-	writing = false;
+	dirty = true;
 }
 
 void CSVDataTable::_insert_column(int p_column) {
@@ -172,14 +197,10 @@ void CSVDataTable::_remove_column(int p_column) {
 
 void CSVDataTable::_rename_column(int p_column, const StringName &p_name) {
 	PackedStringArray header = csv->get_header();
-	if (header.is_empty()) {
-		for (int column = 0; column < get_column_count(); column++) {
-			header.push_back(get_column_name(column));
-		}
+	if (p_column >= header.size()) {
+		return; // Only the title: a CSV without a header stays without one.
 	}
-	if (p_column < header.size()) {
-		header.set(p_column, p_name);
-	}
+	header.set(p_column, p_name);
 	writing = true;
 	csv->set_header(header);
 	writing = false;
@@ -311,7 +332,7 @@ void RecordsDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r
 		return;
 	}
 	// An array of dictionaries at the root or under a top-level key (TOML arrays of tables).
-	const Variant file_data = _editor_data_table_get_data(p_resource);
+	const Variant file_data = _get_resource_data(p_resource);
 	if (_is_records(file_data)) {
 		Location table;
 		table.kind = SNAME("records");
@@ -333,7 +354,7 @@ void RecordsDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r
 }
 
 void RecordsDataTable::_load() {
-	data = _editor_data_table_get_data(resource);
+	data = _get_resource_data(resource);
 	records = Array();
 	if (location.key.get_type() == Variant::NIL) {
 		if (data.get_type() == Variant::ARRAY) {
@@ -367,28 +388,31 @@ bool RecordsDataTable::_has_cell(int p_row, int p_column) const {
 
 void RecordsDataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 	Dictionary record = _record(p_row);
+	if (_editor_data_table_same(record, keys[p_column], p_value)) {
+		return;
+	}
 	record[keys[p_column]] = p_value;
-	_commit();
+	dirty = true;
 }
 
 void RecordsDataTable::_erase_cell(int p_row, int p_column) {
 	Dictionary record = _record(p_row);
 	record.erase(keys[p_column]);
-	_commit();
+	dirty = true;
 }
 
 void RecordsDataTable::_insert_rows(int p_row, int p_count) {
 	for (int i = 0; i < p_count; i++) {
 		records.insert(p_row, Dictionary());
 	}
-	_commit();
+	dirty = true;
 }
 
 void RecordsDataTable::_remove_rows(int p_row, int p_count) {
 	for (int i = 0; i < p_count; i++) {
 		records.remove_at(p_row);
 	}
-	_commit();
+	dirty = true;
 }
 
 void RecordsDataTable::_insert_column(int p_column) {
@@ -405,7 +429,7 @@ void RecordsDataTable::_remove_column(int p_column) {
 		Dictionary(record).erase(keys[p_column]);
 	}
 	keys.remove_at(p_column);
-	_commit();
+	dirty = true;
 }
 
 void RecordsDataTable::_rename_column(int p_column, const StringName &p_name) {
@@ -416,7 +440,7 @@ void RecordsDataTable::_rename_column(int p_column, const StringName &p_name) {
 		}
 	}
 	keys[p_column] = new_key;
-	_commit();
+	dirty = true;
 }
 
 bool RecordsDataTable::_retype_column(int p_column, Variant::Type p_type) {
@@ -427,7 +451,7 @@ bool RecordsDataTable::_retype_column(int p_column, Variant::Type p_type) {
 			fields[keys[p_column]] = _editor_data_table_typed(p_type, fields[keys[p_column]]);
 		}
 	}
-	_commit();
+	dirty = true;
 	return true;
 }
 
@@ -576,16 +600,19 @@ void INISectionsDataTable::_set_cell(int p_row, int p_column, const Variant &p_v
 		names.set(p_row, section);
 	} else {
 		Dictionary row = _row(p_row);
+		if (_editor_data_table_same(row, keys[p_column], p_value)) {
+			return;
+		}
 		row[keys[p_column]] = p_value;
 	}
-	_commit();
+	dirty = true;
 }
 
 void INISectionsDataTable::_erase_cell(int p_row, int p_column) {
 	ERR_FAIL_COND_MSG(_is_section_column(p_column), "A section needs a name.");
 	Dictionary row = _row(p_row);
 	row.erase(keys[p_column]);
-	_commit();
+	dirty = true;
 }
 
 void INISectionsDataTable::_insert_rows(int p_row, int p_count) {
@@ -593,7 +620,7 @@ void INISectionsDataTable::_insert_rows(int p_row, int p_count) {
 		names.insert(p_row + i, _is_list() ? String() : _new_section_name()); // List items are renumbered.
 		rows.insert(p_row + i, Dictionary());
 	}
-	_commit();
+	dirty = true;
 }
 
 void INISectionsDataTable::_remove_rows(int p_row, int p_count) {
@@ -601,7 +628,7 @@ void INISectionsDataTable::_remove_rows(int p_row, int p_count) {
 		names.remove_at(p_row);
 		rows.remove_at(p_row);
 	}
-	_commit();
+	dirty = true;
 }
 
 void INISectionsDataTable::_insert_column(int p_column) {
@@ -620,7 +647,7 @@ void INISectionsDataTable::_remove_column(int p_column) {
 		}
 	}
 	keys.remove_at(p_column);
-	_commit();
+	dirty = true;
 }
 
 void INISectionsDataTable::_rename_column(int p_column, const StringName &p_name) {
@@ -634,7 +661,7 @@ void INISectionsDataTable::_rename_column(int p_column, const StringName &p_name
 		}
 	}
 	keys[p_column] = new_key;
-	_commit();
+	dirty = true;
 }
 
 bool INISectionsDataTable::_retype_column(int p_column, Variant::Type p_type) {
@@ -647,7 +674,7 @@ bool INISectionsDataTable::_retype_column(int p_column, Variant::Type p_type) {
 			values[keys[p_column]] = _editor_data_table_typed(p_type, values[keys[p_column]]);
 		}
 	}
-	_commit();
+	dirty = true;
 	return true;
 }
 
@@ -747,9 +774,13 @@ void XMLElementsDataTable::_load() {
 	} else {
 		tag = String(location.key);
 	}
-	for (int index : path) {
+	// The tags of the path too (the table's name): rows inserted further up move the indices.
+	const PackedStringArray tags = location.name.split("/");
+	for (int step = 0; step < path.size(); step++) {
 		const Array children = parent.get(XML::KEY_CHILDREN, Array());
-		parent = index < children.size() && children[index].get_type() == Variant::DICTIONARY ? Dictionary(children[index]) : Dictionary();
+		const int index = path[step];
+		const bool found = index < children.size() && children[index].get_type() == Variant::DICTIONARY && step < tags.size() && String(Dictionary(children[index]).get(XML::KEY_NAME, String())) == tags[step];
+		parent = found ? Dictionary(children[index]) : Dictionary();
 	}
 	rows = Array();
 	for (const Variant &child : Array(parent.get(XML::KEY_CHILDREN, Array()))) {
@@ -840,7 +871,7 @@ void XMLElementsDataTable::_set_cell(int p_row, int p_column, const Variant &p_v
 		element[XML::KEY_TEXT] = text;
 		children.push_back(element);
 	}
-	_commit();
+	dirty = true;
 }
 
 void XMLElementsDataTable::_erase_cell(int p_row, int p_column) {
@@ -852,7 +883,7 @@ void XMLElementsDataTable::_erase_cell(int p_row, int p_column) {
 		Array children = row.get(XML::KEY_CHILDREN, Array());
 		children.remove_at(_find_child(row, names[p_column]));
 	}
-	_commit();
+	dirty = true;
 }
 
 void XMLElementsDataTable::_insert_rows(int p_row, int p_count) {
@@ -878,7 +909,7 @@ void XMLElementsDataTable::_insert_rows(int p_row, int p_count) {
 		children.insert(at + i, element);
 		rows.insert(p_row + i, element);
 	}
-	_commit();
+	dirty = true;
 }
 
 void XMLElementsDataTable::_remove_rows(int p_row, int p_count) {
@@ -895,7 +926,7 @@ void XMLElementsDataTable::_remove_rows(int p_row, int p_count) {
 	for (int i = 0; i < p_count; i++) {
 		rows.remove_at(p_row);
 	}
-	_commit();
+	dirty = true;
 }
 
 void XMLElementsDataTable::_insert_column(int p_column) {
@@ -916,7 +947,7 @@ void XMLElementsDataTable::_remove_column(int p_column) {
 	}
 	names.remove_at(p_column);
 	element_columns.remove_at(p_column);
-	_commit();
+	dirty = true;
 }
 
 void XMLElementsDataTable::_rename_column(int p_column, const StringName &p_name) {
@@ -935,7 +966,7 @@ void XMLElementsDataTable::_rename_column(int p_column, const StringName &p_name
 		}
 	}
 	names[p_column] = new_name;
-	_commit();
+	dirty = true;
 }
 
 // LocalizationCatalogDataTable
@@ -959,8 +990,10 @@ bool LocalizationCatalogDataTable::_is_new_row(int p_row) const {
 }
 
 void LocalizationCatalogDataTable::_load() {
+	if (catalog.ptr() != resource.ptr()) {
+		new_rows = 0; // The rows without a key stay across reloads of the same catalog.
+	}
 	catalog = resource;
-	new_rows = 0;
 	kinds.clear();
 	names.clear();
 	TypedArray<DataField> fields;
@@ -1086,7 +1119,8 @@ void LocalizationCatalogDataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void LocalizationCatalogDataTable::_insert_rows(int p_row, int p_count) {
-	new_rows += p_count; // A catalog adds keys at its end.
+	ERR_FAIL_COND_MSG(p_row != _get_source_row_count(), "A catalog adds rows at its end only.");
+	new_rows += p_count;
 }
 
 void LocalizationCatalogDataTable::_remove_rows(int p_row, int p_count) {
