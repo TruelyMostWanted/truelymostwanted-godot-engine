@@ -89,10 +89,15 @@ private:
 	mutable int row_number_width = -1;
 	mutable float layout_width = -1;
 	mutable bool layout_dirty = true;
-	// View row -> table row and back; empty while the view is not sorted (identity).
+	// View row -> table row and back (-1: hidden row); not used while the view is neither sorted nor filtered
+	// (identity).
 	mutable PackedInt32Array view_to_table;
 	mutable LocalVector<int32_t> table_to_view;
+	mutable bool view_mapped = false;
 	mutable bool sort_dirty = false;
+	// Rows hidden by a filter (EditorDataGrid search), in table rows; empty: none. Inserted rows are shown.
+	LocalVector<uint8_t> row_hidden;
+	int hidden_count = 0;
 
 	// Selection in table rows. In SELECT_MODE_CELLS the selection is the rectangle of view cells from the
 	// anchor to the cursor.
@@ -170,7 +175,6 @@ private:
 	void _table_rows_inserted(int p_row, int p_count);
 	void _table_rows_removed(int p_row, int p_count);
 	void _table_columns_changed();
-	void _rows_changed();
 	void _invalidate_text(int p_row, int p_count);
 
 	void _ensure_sorted() const;
@@ -178,7 +182,6 @@ private:
 	void _scroll_changed(double p_value);
 
 	Ref<DataField> _get_field(int p_column) const;
-	String _get_cell_text(int p_row, int p_column) const;
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
@@ -226,6 +229,14 @@ private:
 protected:
 	// The view row and column at a position of the grid (for drops in editor docks).
 	bool _get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const;
+	// Filter hook (EditorDataGrid search): hides the table rows marked in p_hidden (one entry per table row; empty
+	// shows all). Hidden rows leave the selection; the view, copy, paste and keys use only the shown rows.
+	void _set_rows_hidden(const LocalVector<uint8_t> &p_hidden);
+	// Shown rows: the table's rows without the hidden ones.
+	int _get_view_row_count() const;
+	String _get_cell_text(int p_row, int p_column) const;
+	// After rows were inserted, removed or hidden.
+	virtual void _rows_changed();
 	void _notification(int p_what);
 	static void _bind_methods();
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;

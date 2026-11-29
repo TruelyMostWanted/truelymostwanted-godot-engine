@@ -156,7 +156,7 @@
 			<return type="int" />
 			<param index="0" name="row" type="int" />
 			<description>
-				Returns the position at which the grid shows the table row [param row]. Without sorting, both are the same.
+				Returns the position at which the grid shows the table row [param row]. Without sorting, both are the same. Returns [code]-1[/code] for a row hidden by a filter (the search of the editor's data docks).
 			</description>
 		</method>
 		<method name="is_column_editable" qualifiers="const">

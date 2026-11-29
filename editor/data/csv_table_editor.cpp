@@ -781,9 +781,8 @@ CSVTableEditor::CSVTableEditor() {
 	add_locale_button->connect(SceneStringName(pressed), callable_mp(locale_dialog, &EditorLocaleDialog::popup_locale_dialog));
 	toolbar->add_child(add_locale_button);
 
-	Control *spacer = memnew(Control);
-	spacer->set_h_size_flags(SIZE_EXPAND_FILL);
-	toolbar->add_child(spacer);
+	grid = memnew(EditorDataGrid); // Added below the toolbar.
+	toolbar->add_child(grid->create_search_bar());
 	schema_picker = memnew(EditorResourcePicker);
 	schema_picker->set_base_type("DataSchema");
 	schema_picker->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
@@ -791,7 +790,6 @@ CSVTableEditor::CSVTableEditor() {
 	schema_picker->connect("resource_changed", callable_mp(this, &CSVTableEditor::_schema_changed));
 	toolbar->add_child(schema_picker);
 
-	grid = memnew(EditorDataGrid);
 	grid->set_v_size_flags(SIZE_EXPAND_FILL);
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);

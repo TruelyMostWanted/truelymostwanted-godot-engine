@@ -1111,6 +1111,9 @@ DatabaseEditor::DatabaseEditor() {
 	save_button = DataTableActions::make_tool_button(String());
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_save));
 	toolbar->add_child(save_button);
+	toolbar->add_child(memnew(VSeparator));
+	grid = memnew(EditorDataGrid); // Added below the toolbar.
+	toolbar->add_child(grid->create_search_bar());
 
 	HSplitContainer *split = memnew(HSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -1123,7 +1126,6 @@ DatabaseEditor::DatabaseEditor() {
 	side_bar->connect("button_clicked", callable_mp(this, &DatabaseEditor::_side_bar_button_clicked));
 	split->add_child(side_bar);
 
-	grid = memnew(EditorDataGrid);
 	grid->set_h_size_flags(SIZE_EXPAND_FILL);
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the database (DataTableActions).
 	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);

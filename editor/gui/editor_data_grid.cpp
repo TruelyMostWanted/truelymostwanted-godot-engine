@@ -35,7 +35,12 @@
 #include "editor/data/editor_data_table.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_inspector.h"
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "main/timer.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
 #include "scene/scene_string_names.h"
 
 bool EditorDataGrid::_get(const StringName &p_name, Variant &r_ret) const {
@@ -161,6 +166,141 @@ Vector2i EditorDataGrid::get_cell_at_position(const Point2 &p_position) const {
 	return Vector2i(column, get_table_row(view_row));
 }
 
+// Search.
+
+void EditorDataGrid::_apply_filter() {
+	const Ref<DataTable> source = get_table();
+	if (source.is_null()) {
+		_update_count();
+		return;
+	}
+	// "column: text" searches one column when the part before the colon names one; otherwise all columns.
+	String needle = filter_text.strip_edges();
+	int scope = -1;
+	const int colon = needle.find_char(':');
+	if (colon > 0) {
+		const String column_name = needle.substr(0, colon).strip_edges();
+		for (int column = 0; column < source->get_column_count(); column++) {
+			if (String(source->get_column_name(column)).nocasecmp_to(column_name) == 0) {
+				scope = column;
+				needle = needle.substr(colon + 1).strip_edges();
+				break;
+			}
+		}
+	}
+	LocalVector<uint8_t> hidden;
+	if (!needle.is_empty()) {
+		const int rows = source->get_row_count();
+		const int columns = source->get_column_count();
+		hidden.resize_initialized(rows);
+		for (int row = 0; row < rows; row++) {
+			bool found = false;
+			for (int column = scope >= 0 ? scope : 0; column < (scope >= 0 ? scope + 1 : columns) && !found; column++) {
+				found = _get_cell_text(row, column).containsn(needle);
+			}
+			hidden[row] = found ? 0 : 1;
+		}
+	}
+	_set_rows_hidden(hidden);
+}
+
+void EditorDataGrid::set_filter_text(const String &p_text) {
+	filter_text = p_text;
+	search_timer->stop();
+	LineEdit *field = Object::cast_to<LineEdit>(ObjectDB::get_instance(search_field_id));
+	if (field && field->get_text() != p_text) {
+		field->set_text(p_text);
+	}
+	_apply_filter();
+}
+
+void EditorDataGrid::set_table(const Ref<DataTable> &p_table) {
+	const Ref<DataTable> old_table = get_table();
+	if (old_table.is_valid() && old_table != p_table) {
+		old_table->disconnect(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter));
+	}
+	DataGrid::set_table(p_table);
+	// A reload or a column change: filter again (after DataGrid's own handler, connected first).
+	if (p_table.is_valid() && !p_table->is_connected(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter))) {
+		p_table->connect(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter));
+	}
+	_apply_filter();
+}
+
+void EditorDataGrid::_rows_changed() {
+	DataGrid::_rows_changed();
+	_update_count();
+}
+
+void EditorDataGrid::_update_count() {
+	Label *count = Object::cast_to<Label>(ObjectDB::get_instance(match_label_id));
+	if (count) {
+		const Ref<DataTable> source = get_table();
+		count->set_visible(source.is_valid() && !filter_text.strip_edges().is_empty());
+		count->set_text(count->is_visible() ? vformat(TTR("%d / %d rows"), get_shown_row_count(), source->get_row_count()) : String());
+	}
+}
+
+void EditorDataGrid::_search_text_changed(const String &p_text) {
+	filter_text = p_text;
+	search_timer->start(); // Filter once typing pauses: every pass reads all cells.
+}
+
+void EditorDataGrid::_search_gui_input(const Ref<InputEvent> &p_event) {
+	const Ref<InputEventKey> key = p_event;
+	if (key.is_null() || !key->is_pressed() || key->is_echo()) {
+		return;
+	}
+	LineEdit *field = Object::cast_to<LineEdit>(ObjectDB::get_instance(search_field_id));
+	if (key->get_keycode() == Key::ESCAPE) {
+		if (filter_text.is_empty()) {
+			grab_focus(); // A second Escape returns to the table.
+		}
+		set_filter_text(String());
+	} else if (key->get_keycode() == Key::ENTER || key->get_keycode() == Key::KP_ENTER || key->get_keycode() == Key::DOWN) {
+		set_filter_text(filter_text);
+		grab_focus();
+	} else {
+		return;
+	}
+	if (field) {
+		field->accept_event();
+	}
+}
+
+void EditorDataGrid::gui_input(const Ref<InputEvent> &p_event) {
+	const Ref<InputEventKey> key = p_event;
+	LineEdit *field = Object::cast_to<LineEdit>(ObjectDB::get_instance(search_field_id));
+	if (field && key.is_valid() && key->is_pressed() && !key->is_echo() && find_shortcut->matches_event(p_event)) {
+		field->grab_focus();
+		field->select_all();
+		accept_event();
+		return;
+	}
+	DataGrid::gui_input(p_event);
+}
+
+HBoxContainer *EditorDataGrid::create_search_bar() {
+	ERR_FAIL_COND_V_MSG(search_field_id.is_valid(), nullptr, "The search bar of this grid exists already.");
+	HBoxContainer *bar = memnew(HBoxContainer);
+	bar->set_h_size_flags(SIZE_EXPAND_FILL);
+	LineEdit *field = memnew(LineEdit);
+	field->set_placeholder(TTR("Filter rows"));
+	field->set_tooltip_text(vformat(TTR("Shows the rows with a cell that contains the text (%s in the table, Escape clears). \"column: text\" searches one column. Edited and new rows stay shown until the text changes."), find_shortcut->get_as_text()));
+	field->set_clear_button_enabled(true);
+	field->set_h_size_flags(SIZE_EXPAND_FILL);
+	field->set_text(filter_text);
+	field->connect(SceneStringName(text_changed), callable_mp(this, &EditorDataGrid::_search_text_changed));
+	field->connect(SceneStringName(gui_input), callable_mp(this, &EditorDataGrid::_search_gui_input));
+	bar->add_child(field);
+	Label *count = memnew(Label);
+	count->hide();
+	bar->add_child(count);
+	search_field_id = field->get_instance_id();
+	match_label_id = count->get_instance_id();
+	return bar;
+}
+
 void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	const StringName tree = SNAME("Tree");
 	const StringName grid = SNAME("DataGrid");
@@ -184,4 +324,13 @@ void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	for (const char *constant_name : { "h_separation", "v_separation" }) {
 		p_theme->set_constant(constant_name, grid, p_theme->get_constant(constant_name, tree));
 	}
+}
+
+EditorDataGrid::EditorDataGrid() {
+	find_shortcut = ED_SHORTCUT("data_grid/find", TTRC("Filter Rows"), KeyModifierMask::CMD_OR_CTRL | Key::F);
+	search_timer = memnew(Timer);
+	search_timer->set_one_shot(true);
+	search_timer->set_wait_time(0.2);
+	search_timer->connect("timeout", callable_mp(this, &EditorDataGrid::_apply_filter));
+	add_child(search_timer, false, INTERNAL_MODE_FRONT);
 }
