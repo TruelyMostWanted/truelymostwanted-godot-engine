@@ -58,9 +58,9 @@ public:
 		KIND_RESOURCE,
 		KIND_MANIFEST,
 		KIND_PRELOADS,
+		KIND_CUSTOM,
 		KIND_SCENE,
 		KIND_SPAWN,
-		KIND_CUSTOM,
 		KIND_MAX,
 	};
 
@@ -149,6 +149,7 @@ private:
 	ObjectID built_root; // The root of a built scene.
 	int built_count = 0; // Nodes of a scene, instances of a spawn.
 	int build_total = 0;
+	uint64_t build_usec = 0; // Time spent on the units so far: sizes the batches and the last unit of a scene.
 	bool built = false;
 	Error build_error = OK;
 
@@ -162,9 +163,16 @@ private:
 	static void _schedule_step();
 	static bool _step_one();
 #endif
+	enum BuildResult {
+		BUILD_DONE,
+		BUILD_MORE,
+		BUILD_NEXT_SLICE, // The next unit does not fit into this slice.
+	};
+
 	static void _schedule_build();
 	static void _build_frame();
 	static bool _build_slice();
+	static void _drop_builds();
 
 	Ref<LoadRequest> _add_step(const Ref<LoadRequest> &p_step, const StringName &p_name, const String &p_fallback_name);
 	StringName _unique_name(const String &p_base) const;
@@ -180,7 +188,8 @@ private:
 	void _finish_file(uint32_t p_file, Error p_error, const Ref<Resource> &p_resource = Ref<Resource>());
 	void _unwait(uint32_t p_file);
 	void _start_build();
-	bool _build_one();
+	BuildResult _build_units(uint64_t p_left_usec, bool p_first);
+	bool _add_built(Node *p_node);
 	void _end_build(Error p_error);
 	void _mark_dirty();
 	void _update_state();

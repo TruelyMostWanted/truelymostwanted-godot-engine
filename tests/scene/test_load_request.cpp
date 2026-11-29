@@ -44,10 +44,12 @@ TEST_FORCE_LINK(test_load_request)
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "scene/gui/control.h"
 #include "scene/main/load_request.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/resources/theme.h"
 #include "tests/signal_watcher.h"
 
 namespace TestLoadRequest {
@@ -629,29 +631,235 @@ TEST_CASE("[LoadRequest][SceneTree] Spawn step: one instance per frame with budg
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[LoadRequest][SceneTree] instantiate() and the sliced build give the same tree") {
-	const String path = _save_scene("load_request_same", 12);
+static Node *setup_victim = nullptr;
+
+static void _free_parent_in_setup(Node *p_node, int p_index) {
+	if (setup_victim) {
+		memdelete(setup_victim); // User code frees the parent before the instance is added.
+		setup_victim = nullptr;
+	}
+}
+
+#ifdef DEBUG_ENABLED
+static int wrong_setup_calls = 0;
+
+static void _wrong_setup(Node *p_node) {
+	wrong_setup_calls++;
+}
+#endif
+
+TEST_CASE("[LoadRequest][SceneTree] Spawn and scene steps: a setup that frees the parent or does not fit, cancel before the first node") {
+	ProjectSettings::get_singleton()->set_setting(BUDGET_SETTING, 0);
+	const String path = _save_scene("load_request_setup", 1);
 	const Ref<PackedScene> packed = ResourceLoader::load(path);
+	REQUIRE(packed.is_valid());
+	LocalVector<int> counts;
+
+	// The parent is fetched again after the setup: freed, the step fails and the instance is freed.
+	setup_victim = memnew(Node);
+	SceneTree::get_singleton()->get_root()->add_child(setup_victim);
+	Ref<LoadRequest> freed;
+	freed.instantiate();
+	freed->add_spawn(packed, 5, setup_victim, callable_mp_static(&_free_parent_in_setup));
+	freed->start();
+	ERR_PRINT_OFF;
+	REQUIRE(_run_frames(freed, counts));
+	ERR_PRINT_ON;
+	CHECK(freed->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(freed->get_error() == ERR_DOES_NOT_EXIST);
+	CHECK(setup_victim == nullptr);
+
+	Node *parent = memnew(Node);
+	SceneTree::get_singleton()->get_root()->add_child(parent);
+#ifdef DEBUG_ENABLED
+	// A setup with the wrong arguments fails the step at the first instance (argument counts are checked in debug builds).
+	wrong_setup_calls = 0;
+	Ref<LoadRequest> wrong;
+	wrong.instantiate();
+	wrong->add_spawn(packed, 5, parent, callable_mp_static(&_wrong_setup));
+	wrong->start();
+	ERR_PRINT_OFF;
+	REQUIRE(_run_frames(wrong, counts));
+	ERR_PRINT_ON;
+	CHECK(wrong->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(wrong->get_error() == ERR_INVALID_PARAMETER);
+	CHECK(wrong_setup_calls == 0);
+	CHECK(parent->get_child_count() == 0);
+#endif
+
+	// Cancel after the file loaded, before the first node (the root does not exist yet).
+	Ref<LoadRequest> early;
+	early.instantiate();
+	const Ref<LoadRequest> early_step = early->add_scene(path, parent);
+	early->start();
+	for (int frame = 0; frame < 4000 && early_step->get_completed_count() < 1; frame++) {
+		_frame();
+		OS::get_singleton()->delay_usec(200);
+	}
+	CHECK(early_step->get_completed_count() == 1); // The file.
+	early->cancel();
+	_frame();
+	CHECK(early->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(parent->get_child_count() == 0);
+	CHECK(early_step->get_node() == nullptr);
+
+	memdelete(parent);
+	ProjectSettings::get_singleton()->set_setting(BUDGET_SETTING, 8);
+	DirAccess::remove_absolute(path);
+}
+
+// Writes a node, its groups, stored properties and persistent connections, then its children, as text; nodes and
+// resources are written by their path from the root, so two instances of a scene give the same text.
+static void _dump(Node *p_root, Node *p_node, HashMap<Object *, String> &r_seen, String &r_out) {
+	const String node_path = String(p_root->get_path_to(p_node));
+	r_out += vformat("node %s %s owner=%s file=%s\n", node_path, p_node->get_class(), p_node->get_owner() ? String(p_root->get_path_to(p_node->get_owner())) : String("-"), p_node->get_scene_file_path());
+	List<Node::GroupInfo> groups;
+	p_node->get_groups(&groups);
+	for (const Node::GroupInfo &group : groups) {
+		r_out += vformat("  group %s %s\n", group.name, group.persistent);
+	}
+	List<PropertyInfo> properties;
+	p_node->get_property_list(&properties);
+	for (const PropertyInfo &property : properties) {
+		if (!(property.usage & PROPERTY_USAGE_STORAGE)) {
+			continue;
+		}
+		const Variant value = p_node->get(property.name);
+		String text = value.stringify();
+		if (value.get_type() == Variant::OBJECT) {
+			Object *object = value;
+			Node *node = Object::cast_to<Node>(object);
+			Resource *resource = Object::cast_to<Resource>(object);
+			if (node) {
+				text = "node:" + String(p_root->get_path_to(node));
+			} else if (resource) {
+				if (!r_seen.has(resource)) {
+					r_seen[resource] = node_path + ":" + String(property.name);
+				}
+				text = vformat("resource:%s local=%s scene=%s", r_seen[resource], resource->is_local_to_scene(), resource->get_local_scene() ? String(p_root->get_path_to(resource->get_local_scene())) : String("-"));
+			} else {
+				text = object ? object->get_class() : String("null");
+			}
+		}
+		r_out += vformat("  %s=%s\n", property.name, text);
+	}
+	List<MethodInfo> signals;
+	p_node->get_signal_list(&signals);
+	for (const MethodInfo &signal_info : signals) {
+		List<Object::Connection> connections;
+		p_node->get_signal_connection_list(signal_info.name, &connections);
+		for (const Object::Connection &connection : connections) {
+			if (!(connection.flags & Object::CONNECT_PERSIST)) {
+				continue;
+			}
+			Node *target = Object::cast_to<Node>(connection.callable.get_object());
+			r_out += vformat("  signal %s -> %s.%s %s\n", signal_info.name, target ? String(p_root->get_path_to(target)) : String("?"), connection.callable.get_method(), Variant(connection.callable.get_bound_arguments()).stringify());
+		}
+	}
+	for (int idx = 0; idx < p_node->get_child_count(); idx++) {
+		_dump(p_root, p_node->get_child(idx), r_seen, r_out);
+	}
+}
+
+static String _dump_tree(Node *p_root) {
+	HashMap<Object *, String> seen;
+	String out;
+	_dump(p_root, p_root, seen, out);
+	return out;
+}
+
+// Builds the scene at `p_path` with `instantiate()` and in slices (budget 0: one node per frame) and compares the trees.
+static void _check_same_tree(const String &p_path) {
+	const Ref<PackedScene> packed = ResourceLoader::load(p_path);
 	REQUIRE(packed.is_valid());
 	Node *direct = packed->instantiate();
 	REQUIRE(direct != nullptr);
 	Ref<LoadRequest> request;
 	request.instantiate();
-	const Ref<LoadRequest> step = request->add_scene(path);
+	const Ref<LoadRequest> step = request->add_scene(p_path);
 	request->start();
 	LocalVector<int> counts;
 	REQUIRE(_run_frames(request, counts));
 	Node *built = step->get_node();
 	REQUIRE(built != nullptr);
-	CHECK(built->get_child_count() == direct->get_child_count());
-	for (int idx = 0; idx < direct->get_child_count(); idx++) {
-		CHECK(built->get_child(idx)->get_name() == direct->get_child(idx)->get_name());
-		CHECK(built->get_child(idx)->get_owner() == built);
-		CHECK(built->get_child(idx)->is_in_group("built"));
-	}
-	CHECK(built->get_scene_file_path() == direct->get_scene_file_path());
+	const String expected = _dump_tree(direct);
+	CHECK(expected.contains("signal renamed -> Second.set_name"));
+	CHECK(expected.contains("shortcut_context=node:Second"));
+	CHECK(_dump_tree(built) == expected);
+	CHECK(built->get_node_or_null(NodePath("%Second")) != nullptr); // The unique name is registered in the owner.
 	memdelete(direct);
 	memdelete(built);
+}
+
+TEST_CASE("[LoadRequest][SceneTree] instantiate() and the sliced build give the same tree") {
+	ProjectSettings::get_singleton()->set_setting(BUDGET_SETTING, 0);
+	// Connections with binds, node and NodePath properties, a local-to-scene resource shared by two nodes, a unique name.
+	Control *root = memnew(Control);
+	root->set_name("Root");
+	Control *first = memnew(Control);
+	first->set_name("First");
+	root->add_child(first);
+	first->set_owner(root);
+	first->add_to_group("built", true);
+	Control *second = memnew(Control);
+	second->set_name("Second");
+	root->add_child(second);
+	second->set_owner(root);
+	second->set_unique_name_in_owner(true);
+	first->connect("renamed", Callable(second, "set_name").bind("Bound"), Object::CONNECT_PERSIST);
+	first->set_shortcut_context(second); // A node property: resolved after the last node.
+	first->set_focus_neighbor(SIDE_LEFT, NodePath("../Second"));
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_local_to_scene(true);
+	first->set_theme(theme);
+	second->set_theme(theme);
+#ifdef TOOLS_ENABLED
+	// An instanced sub-scene with editable children and a changed child.
+	const String sub_path = _save_scene("load_request_sub", 2);
+	const Ref<PackedScene> sub_packed = ResourceLoader::load(sub_path);
+	REQUIRE(sub_packed.is_valid());
+	Node *sub = sub_packed->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
+	REQUIRE(sub != nullptr);
+	root->add_child(sub);
+	sub->set_owner(root);
+	root->set_editable_instance(sub, true);
+	sub->get_child(0)->set_process_priority(7);
+#endif
+	Ref<PackedScene> packed;
+	packed.instantiate();
+	REQUIRE(packed->pack(root) == OK);
+	memdelete(root);
+	const String path = _dir().path_join("load_request_same.tscn");
+	REQUIRE(ResourceSaver::save(packed, path) == OK);
+	packed.unref();
+	_check_same_tree(path);
+
+#ifdef TOOLS_ENABLED
+	// An inherited scene: the base scene is built as its first node.
+	const Ref<PackedScene> base = ResourceLoader::load(path);
+	REQUIRE(base.is_valid());
+	Node *inherited = base->instantiate(PackedScene::GEN_EDIT_STATE_MAIN_INHERITED);
+	REQUIRE(inherited != nullptr);
+	inherited->set_scene_inherited_state(base->get_state());
+	inherited->set_scene_file_path(String());
+	Node *extra = memnew(Node);
+	extra->set_name("Extra");
+	inherited->add_child(extra);
+	extra->set_owner(inherited);
+	Ref<PackedScene> inherited_packed;
+	inherited_packed.instantiate();
+	REQUIRE(inherited_packed->pack(inherited) == OK);
+	memdelete(inherited);
+	CHECK(inherited_packed->get_state()->get_base_scene_state().is_valid());
+	const String inherited_path = _dir().path_join("load_request_inherited.tscn");
+	REQUIRE(ResourceSaver::save(inherited_packed, inherited_path) == OK);
+	inherited_packed.unref();
+	_check_same_tree(inherited_path);
+	DirAccess::remove_absolute(inherited_path);
+	DirAccess::remove_absolute(sub_path);
+#endif
+	ProjectSettings::get_singleton()->set_setting(BUDGET_SETTING, 8);
 	DirAccess::remove_absolute(path);
 }
 

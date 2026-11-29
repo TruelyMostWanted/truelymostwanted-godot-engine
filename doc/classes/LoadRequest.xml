@@ -89,7 +89,7 @@
 			<param index="1" name="parent" type="Node" default="null" />
 			<param index="2" name="name" type="StringName" default="&amp;&quot;&quot;" />
 			<description>
-				Adds a step that loads the scene at [param path] like [method add_resource] (with its dependencies), then builds its nodes in slices on the main thread, and returns it ([constant KIND_SCENE]). One node of the scene is built at a time; an instanced sub-scene is built whole as one node. Signal connections, groups and node path properties are set up after the last node, exactly as [method PackedScene.instantiate] does. If [param parent] is given, the root is added to it with one [method Node.add_child] when it is built, so [method Node._enter_tree] and [method Node._ready] of all its nodes run in that frame. Without a parent the root stays outside the tree: get it with [method get_node] and add or free it yourself, as with a node from [method PackedScene.instantiate].
+				Adds a step that loads the scene at [param path] like [method add_resource] (with its dependencies), then builds its nodes in slices on the main thread, and returns it ([constant KIND_SCENE]). Each frame builds as many nodes as fit into [member ProjectSettings.application/run/load_request_frame_budget_msec]; an instanced sub-scene, and in an inherited scene the whole base scene, is built in one go as one node. Signal connections, groups and node path properties are set up after the last node, exactly as [method PackedScene.instantiate] does. If [param parent] is given, the root is added to it with one [method Node.add_child] when it is built, so [method Node._enter_tree] and [method Node._ready] of all its nodes run in that frame: this last step gets a frame of its own and takes about as long as building the nodes did. For a large scene, split it into smaller scenes or add its many repeated nodes with [method add_spawn], which adds them to the tree spread over several frames. Without a parent the root stays outside the tree: get it with [method get_node] and add or free it yourself, as with a node from [method PackedScene.instantiate].
 				[method get_completed_count] counts the files loaded and the nodes built; the node count is known once the file is loaded. In [method get_ratio] building is one more unit after the files, filled by the nodes.
 				[codeblocks]
 				[gdscript]
@@ -108,7 +108,7 @@
 				request.Start();
 				[/csharp]
 				[/codeblocks]
-				Fails with [constant ERR_INVALID_DATA] if the file is not a [PackedScene], with [constant ERR_CANT_CREATE] if the scene cannot be built, and with [constant ERR_DOES_NOT_EXIST] if [param parent] was freed before the root was added (the built nodes are freed then). [method cancel] while the nodes are built frees them.
+				Fails with [constant ERR_INVALID_DATA] if the file is not a [PackedScene], with [constant ERR_CANT_CREATE] if the scene cannot be built, and with [constant ERR_DOES_NOT_EXIST] if [param parent] was freed before the root was added (the built nodes are freed then). [method cancel] while the nodes are built frees them at once. When the game quits while nodes are built, they are freed with the [SceneTree].
 			</description>
 		</method>
 		<method name="add_spawn">
@@ -119,7 +119,7 @@
 			<param index="3" name="setup" type="Callable" default="Callable()" />
 			<param index="4" name="name" type="StringName" default="&amp;&quot;&quot;" />
 			<description>
-				Adds a step that instantiates [param scene] [param count] times in slices on the main thread and adds each instance to [param parent], and returns it ([constant KIND_SPAWN]). Each instance is one unit. [param setup] is called as [code]setup(node, index)[/code] before the instance is added, so it can be placed before its [method Node._ready] runs. Use it for many nodes at once, for example units, props or bullets of a pool: unlike [method add_scene], the nodes enter the tree spread over several frames.
+				Adds a step that instantiates [param scene] [param count] times in slices on the main thread and adds each instance to [param parent], and returns it ([constant KIND_SPAWN]). Each instance is one unit. [param setup] is called as [code]setup(node, index)[/code] before the instance is added, so it can be placed before its [method Node._ready] runs; a [param setup] that cannot be called with these two arguments prints one error and fails the step with [constant ERR_INVALID_PARAMETER]. Use it for many nodes at once, for example units, props or bullets of a pool: unlike [method add_scene], the nodes enter the tree spread over several frames.
 				[codeblocks]
 				[gdscript]
 				func _place(node: Node3D, index: int) -&gt; void:
@@ -340,14 +340,14 @@
 		<constant name="KIND_PRELOADS" value="3" enum="Kind">
 			[Preloads] loaded into the [ResourceDatabase], see [method add_preloads].
 		</constant>
-		<constant name="KIND_SCENE" value="4" enum="Kind">
+		<constant name="KIND_CUSTOM" value="4" enum="Kind">
+			Units of game code, see [method add_custom].
+		</constant>
+		<constant name="KIND_SCENE" value="5" enum="Kind">
 			A scene loaded and built in slices, see [method add_scene].
 		</constant>
-		<constant name="KIND_SPAWN" value="5" enum="Kind">
+		<constant name="KIND_SPAWN" value="6" enum="Kind">
 			Instances of a scene added in slices, see [method add_spawn].
-		</constant>
-		<constant name="KIND_CUSTOM" value="6" enum="Kind">
-			Units of game code, see [method add_custom].
 		</constant>
 		<constant name="KIND_MAX" value="7" enum="Kind">
 			Represents the size of the [enum Kind] enum.

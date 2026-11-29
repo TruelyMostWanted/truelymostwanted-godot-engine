@@ -30,30 +30,31 @@
 
 #include "scene_instantiation.h"
 
-#include "scene/main/node.h"
-
 bool SceneInstantiation::start(const Ref<PackedScene> &p_scene) {
 	ERR_FAIL_COND_V(scene.is_valid(), false);
 	ERR_FAIL_COND_V(p_scene.is_null() || p_scene->get_state().is_null(), false);
 	const int count = p_scene->get_state()->get_node_count();
 	ERR_FAIL_COND_V_MSG(count == 0, false, vformat("Failed to instantiate scene \"%s\", node count is 0. Make sure the PackedScene resource is valid.", p_scene->get_path()));
 	scene = p_scene;
+	state = p_scene->get_state();
 	nodes.resize_initialized(count);
 	ret_nodes = nodes.ptr();
 	return true;
 }
 
-bool SceneInstantiation::step() {
+bool SceneInstantiation::step(int p_count) {
 	ERR_FAIL_COND_V(scene.is_null() || failed || finished, false);
+	// A state changed in place (reloaded from its file) no longer matches the nodes built so far.
+	ERR_FAIL_COND_V_MSG(state->get_node_count() != int(nodes.size()), false, vformat("The scene \"%s\" changed while its nodes were built.", scene->get_path()));
 	if (next < int(nodes.size())) {
-		failed = scene->get_state()->_instantiate_nodes(*this, 1) == nullptr;
+		failed = state->_instantiate_nodes(*this, MAX(p_count, 1)) == nullptr;
 	}
 	return !failed;
 }
 
 Node *SceneInstantiation::finish() {
 	ERR_FAIL_COND_V(!is_built() || failed || finished, nullptr);
-	Node *root = scene->get_state()->_instantiate_finish(*this, nullptr);
+	Node *root = state->_instantiate_finish(*this, nullptr);
 	if (!root) {
 		failed = true;
 		return nullptr;

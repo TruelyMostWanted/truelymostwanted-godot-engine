@@ -36,7 +36,7 @@
 #include "scene/resources/packed_scene.h"
 
 // Truely (#489): the loop state of `SceneState::_instantiate()`. `PackedScene.instantiate()` runs all nodes in
-// one go; `LoadRequest.add_scene()` starts it with `start()` and builds one node per `step()` over several
+// one go; `LoadRequest.add_scene()` starts it with `start()` and builds a few nodes per `step()` over several
 // frames. Internal: not bound.
 class SceneInstantiation {
 	friend class SceneState;
@@ -53,14 +53,15 @@ class SceneInstantiation {
 
 	// Stepped only: the built nodes belong to the instantiation until `finish()` returns the root.
 	Ref<PackedScene> scene;
+	Ref<SceneState> state; // The state from `start()`: a scene reloaded meanwhile does not mix two states.
 	LocalVector<Node *> nodes;
 	bool failed = false;
 	bool finished = false;
 
 public:
 	bool start(const Ref<PackedScene> &p_scene);
-	// Builds the next node. Returns false on failure.
-	bool step();
+	// Builds the next `p_count` nodes. Returns false on failure.
+	bool step(int p_count = 1);
 	bool is_built() const { return scene.is_valid() && next >= int(nodes.size()); }
 	// After the last node: resolves node paths and connections, as `PackedScene.instantiate()` does. The caller owns the root.
 	Node *finish();

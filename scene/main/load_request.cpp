@@ -46,6 +46,7 @@
 #include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/scene_instantiation.h"
 
 namespace {
@@ -798,7 +799,7 @@ void LoadRequest::_schedule_build() {
 		return;
 	}
 	SceneTree *tree = SceneTree::get_singleton();
-	if (!tree) {
+	if (!tree || !tree->get_root()) {
 		// No main loop (tools, tests): everything builds now.
 		while (_build_slice()) {
 		}
@@ -807,6 +808,11 @@ void LoadRequest::_schedule_build() {
 	// The connection exists only while something is built.
 	reg->build_scheduled = true;
 	tree->connect(SNAME("process_frame"), callable_mp_static(&LoadRequest::_build_frame), CONNECT_ONE_SHOT);
+	// Partly built nodes are freed when the tree goes away, while their script languages and extensions still exist.
+	const Callable drop = callable_mp_static(&LoadRequest::_drop_builds);
+	if (!tree->get_root()->is_connected(SceneStringName(tree_exiting), drop)) {
+		tree->get_root()->connect(SceneStringName(tree_exiting), drop, CONNECT_ONE_SHOT);
+	}
 }
 
 void LoadRequest::_build_frame() {
@@ -815,6 +821,20 @@ void LoadRequest::_build_frame() {
 	}
 	_build_slice();
 	_schedule_build();
+}
+
+void LoadRequest::_drop_builds() {
+	LoadRequestRegistry *reg = registry;
+	if (!reg) {
+		return;
+	}
+	LocalVector<Ref<LoadRequest>> pending;
+	SWAP(pending, reg->building);
+	for (const Ref<LoadRequest> &request : pending) {
+		if (!request->built) {
+			request->_end_build(ERR_UNAVAILABLE);
+		}
+	}
 }
 
 // One slice: builds units of the queued steps in order until the frame budget is used up (at least one unit).
@@ -826,73 +846,130 @@ bool LoadRequest::_build_slice() {
 	}
 	const uint64_t budget_usec = uint64_t(MAX(int(GLOBAL_GET("application/run/load_request_frame_budget_msec")), 0)) * 1000;
 	const uint64_t slice_start = OS::get_singleton()->get_ticks_usec();
+	uint64_t used_usec = 0;
+	bool first = true;
 	reg->in_build = true; // Steps started by user code in this slice wait for the next one.
-	while (!reg->building.is_empty()) {
+	while (!reg->building.is_empty() && (first || used_usec < budget_usec)) {
 		const Ref<LoadRequest> request = reg->building[0];
-		if (!request->_build_one()) {
-			reg->building.remove_at(0); // Steps queued meanwhile are appended: the index stays valid.
-		}
-		if (OS::get_singleton()->get_ticks_usec() - slice_start >= budget_usec) {
+		const BuildResult result = request->_build_units(budget_usec > used_usec ? budget_usec - used_usec : 0, first);
+		if (result == BUILD_NEXT_SLICE) {
 			break;
 		}
+		if (result == BUILD_DONE) {
+			reg->building.remove_at(0); // Steps queued meanwhile are appended: the index stays valid.
+		}
+		used_usec = OS::get_singleton()->get_ticks_usec() - slice_start;
+		first = false;
 	}
 	reg->in_build = false;
 	return !reg->building.is_empty();
 }
 
-// Builds one unit: the next node of a scene, or the next instance of a spawn. Returns false when the step is done.
-bool LoadRequest::_build_one() {
+// Builds as many units as fit into `p_left_usec` by the average time of the units so far (at least one): the next
+// nodes of a scene, or the next instances of a spawn. The time is checked between batches, not per node.
+LoadRequest::BuildResult LoadRequest::_build_units(uint64_t p_left_usec, bool p_first) {
 	if (built) {
-		return false;
+		return BUILD_DONE;
 	}
 	if (state != STATE_RUNNING) {
 		_end_build(OK); // Canceled (or failed): a partly built scene is freed.
-		return false;
+		return BUILD_DONE;
+	}
+	if (target.is_valid() && !ObjectDB::get_instance<Node>(target)) {
+		ERR_PRINT(vformat("LoadRequest: the parent of step \"%s\" was freed before the nodes were added.", step_name));
+		_end_build(ERR_DOES_NOT_EXIST);
+		return BUILD_DONE;
+	}
+	if (kind == KIND_SCENE && instantiation->is_built()) {
+		// The last unit: connections, node paths and, with a parent, `_enter_tree()` and `_ready()` of every node. It
+		// costs about as much as building the nodes did, so it waits for a fresh slice unless that fits.
+		if (!p_first && build_usec > p_left_usec) {
+			return BUILD_NEXT_SLICE;
+		}
+		Node *root = instantiation->finish();
+		if (!root) {
+			_end_build(ERR_CANT_CREATE);
+			return BUILD_DONE;
+		}
+		built_root = root->get_instance_id();
+		if (_add_built(root)) {
+			_end_build(OK);
+		}
+		return BUILD_DONE;
+	}
+	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
+	int units = 1;
+	if (built_count > 0 && p_left_usec > 0) {
+		// Half of what fits by the average, so that a slower unit does not overshoot much; at most 256 between two checks.
+		const uint64_t unit_usec = MAX(build_usec / uint64_t(built_count), uint64_t(1));
+		units = int(CLAMP(p_left_usec / unit_usec / 2, uint64_t(1), uint64_t(256)));
+	}
+	if (kind == KIND_SCENE) {
+		if (!instantiation->step(units)) {
+			_end_build(ERR_CANT_CREATE);
+			return BUILD_DONE;
+		}
+		built_count = instantiation->get_built_count();
+	} else {
+		for (int unit = 0; unit < units && built_count < build_total && state == STATE_RUNNING; unit++) {
+			Node *node = scene->instantiate();
+			if (!node) {
+				_end_build(ERR_CANT_CREATE);
+				return BUILD_DONE;
+			}
+			if (setup.is_valid()) {
+				// Before `add_child()`: the node can be placed before `_ready()`.
+				const ObjectID node_id = node->get_instance_id();
+				const Variant node_arg = node;
+				const Variant index_arg = built_count;
+				const Variant *args[2] = { &node_arg, &index_arg };
+				Variant ret;
+				Callable::CallError ce;
+				setup.callp(args, 2, ret, ce);
+				if (ce.error != Callable::CallError::CALL_OK) {
+					ERR_PRINT(vformat("LoadRequest: the setup of step \"%s\" failed: %s.", step_name, Variant::get_callable_error_text(setup, args, 2, ce)));
+					if (ObjectDB::get_instance(node_id)) {
+						memdelete(node);
+					}
+					_end_build(ERR_INVALID_PARAMETER);
+					return BUILD_DONE;
+				}
+				if (!ObjectDB::get_instance(node_id)) {
+					built_count++; // Freed by the setup: counted, nothing to add.
+					continue;
+				}
+			}
+			if (!_add_built(node)) {
+				return BUILD_DONE;
+			}
+			built_count++;
+		}
+	}
+	build_usec += OS::get_singleton()->get_ticks_usec() - start_usec;
+	_mark_dirty();
+	if (kind == KIND_SPAWN && (built_count >= build_total || state != STATE_RUNNING)) {
+		_end_build(OK);
+		return BUILD_DONE;
+	}
+	return BUILD_MORE;
+}
+
+// Adds a built node to the parent, fetched again: user code (`_init()`, setters, the setup) may have freed it.
+// Without a parent the node stays with the caller. Returns false (and frees the node) if the parent is gone.
+bool LoadRequest::_add_built(Node *p_node) {
+	if (target.is_null()) {
+		return true;
 	}
 	Node *target_node = ObjectDB::get_instance<Node>(target);
-	if (target.is_valid() && !target_node) {
+	if (!target_node) {
 		ERR_PRINT(vformat("LoadRequest: the parent of step \"%s\" was freed before the nodes were added.", step_name));
+		built_root = ObjectID();
+		memdelete(p_node);
 		_end_build(ERR_DOES_NOT_EXIST);
 		return false;
 	}
-	if (kind == KIND_SPAWN) {
-		Node *node = scene->instantiate();
-		if (!node) {
-			_end_build(ERR_CANT_CREATE);
-			return false;
-		}
-		if (setup.is_valid()) {
-			setup.call(node, built_count); // Before `add_child()`: the node can be placed before `_ready()`.
-		}
-		target_node->add_child(node);
-		built_count++;
-		_mark_dirty();
-		if (built_count < build_total) {
-			return true;
-		}
-		_end_build(OK);
-		return false;
-	}
-	if (!instantiation->step()) {
-		_end_build(ERR_CANT_CREATE);
-		return false;
-	}
-	built_count = instantiation->get_built_count();
-	_mark_dirty();
-	if (!instantiation->is_built()) {
-		return true;
-	}
-	Node *root = instantiation->finish();
-	if (!root) {
-		_end_build(ERR_CANT_CREATE);
-		return false;
-	}
-	built_root = root->get_instance_id();
-	if (target_node) {
-		target_node->add_child(root); // `_enter_tree()` and `_ready()` of the whole scene run now.
-	}
-	_end_build(OK);
-	return false;
+	target_node->add_child(p_node);
+	return true;
 }
 
 void LoadRequest::_end_build(Error p_error) {
@@ -900,6 +977,8 @@ void LoadRequest::_end_build(Error p_error) {
 		memdelete(instantiation); // Frees the nodes unless the scene was finished.
 		instantiation = nullptr;
 	}
+	scene.unref(); // `files[0]` still holds a loaded scene for `get_resource()`.
+	setup = Callable();
 	built = true;
 	build_error = p_error;
 	_mark_dirty();
@@ -983,8 +1062,14 @@ void LoadRequest::cancel() {
 	}
 	if (state == STATE_IDLE || state == STATE_RUNNING) {
 		// Files that already load finish in the background and are released then.
+		const bool was_running = state == STATE_RUNNING;
 		state = STATE_CANCELED;
 		_mark_dirty();
+		// A queued build frees its nodes now; the one being built (cancel() from its setup) stops after this unit.
+		LoadRequestRegistry *reg = registry;
+		if (was_running && (kind == KIND_SCENE || kind == KIND_SPAWN) && !built && reg && !(reg->in_build && !reg->building.is_empty() && reg->building[0] == this)) {
+			_end_build(OK);
+		}
 	}
 }
 
@@ -1505,9 +1590,9 @@ void LoadRequest::_bind_methods() {
 	BIND_ENUM_CONSTANT(KIND_RESOURCE);
 	BIND_ENUM_CONSTANT(KIND_MANIFEST);
 	BIND_ENUM_CONSTANT(KIND_PRELOADS);
+	BIND_ENUM_CONSTANT(KIND_CUSTOM);
 	BIND_ENUM_CONSTANT(KIND_SCENE);
 	BIND_ENUM_CONSTANT(KIND_SPAWN);
-	BIND_ENUM_CONSTANT(KIND_CUSTOM);
 	BIND_ENUM_CONSTANT(KIND_MAX);
 
 	BIND_ENUM_CONSTANT(STATE_IDLE);
