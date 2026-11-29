@@ -311,14 +311,14 @@ void RecordsDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r
 		return;
 	}
 	// An array of dictionaries at the root or under a top-level key (TOML arrays of tables).
-	const Variant data = _editor_data_table_get_data(p_resource);
-	if (_is_records(data)) {
+	const Variant file_data = _editor_data_table_get_data(p_resource);
+	if (_is_records(file_data)) {
 		Location table;
 		table.kind = SNAME("records");
-		table.row_count = Array(data).size();
+		table.row_count = Array(file_data).size();
 		r_locations.push_back(table);
-	} else if (data.get_type() == Variant::DICTIONARY) {
-		const Dictionary root = data;
+	} else if (file_data.get_type() == Variant::DICTIONARY) {
+		const Dictionary root = file_data;
 		for (const KeyValue<Variant, Variant> &kv : root) {
 			if (_is_records(kv.value)) {
 				Location table;
@@ -938,11 +938,11 @@ void XMLElementsDataTable::_rename_column(int p_column, const StringName &p_name
 // LocalizationCatalogDataTable
 
 void LocalizationCatalogDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
-	const Ref<LocalizationCatalog> catalog = p_resource;
-	if (catalog.is_valid()) {
+	const Ref<LocalizationCatalog> found_catalog = p_resource;
+	if (found_catalog.is_valid()) {
 		Location table;
 		table.kind = SNAME("catalog");
-		table.row_count = catalog->get_key_count();
+		table.row_count = found_catalog->get_key_count();
 		r_locations.push_back(table);
 	}
 }

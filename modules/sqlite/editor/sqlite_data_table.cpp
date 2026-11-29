@@ -67,14 +67,14 @@ void SQLiteDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_
 	}
 	PackedStringArray names = connection->get_table_names();
 	names.append_array(DatabaseEditor::get_view_names(connection));
-	for (const String &name : names) {
-		Location location;
-		location.kind = SNAME("sqlite");
-		location.key = name;
-		location.name = name;
-		const TypedArray<Dictionary> count = connection->query("SELECT COUNT(*) AS n FROM " + _sqlite_data_table_quote(name) + ";");
-		location.row_count = count.is_empty() ? 0 : int(Dictionary(count[0])["n"]);
-		r_locations.push_back(location);
+	for (const String &table_name : names) {
+		Location found;
+		found.kind = SNAME("sqlite");
+		found.key = table_name;
+		found.name = table_name;
+		const TypedArray<Dictionary> count = connection->query("SELECT COUNT(*) AS n FROM " + _sqlite_data_table_quote(table_name) + ";");
+		found.row_count = count.is_empty() ? 0 : int(Dictionary(count[0])["n"]);
+		r_locations.push_back(found);
 	}
 	connection->close();
 }
@@ -161,8 +161,8 @@ Array SQLiteDataTable::_get_stored_row(int p_offset) const {
 				select.push_back(_sqlite_data_table_quote(key));
 				order.push_back(_sqlite_data_table_quote(key));
 			}
-			for (const String &name : sql_names) {
-				select.push_back(_sqlite_data_table_quote(name));
+			for (const String &column_name : sql_names) {
+				select.push_back(_sqlite_data_table_quote(column_name));
 			}
 			// The keys order the rows, so blocks neither repeat nor skip rows.
 			const String order_sql = order.is_empty() ? String() : " ORDER BY " + String(", ").join(order);
@@ -189,18 +189,18 @@ Array SQLiteDataTable::_get_stored_row(int p_offset) const {
 
 Array SQLiteDataTable::_get_key(int p_offset) const {
 	const Array row = _get_stored_row(p_offset);
-	return row.slice(0, MIN(row.size(), key_columns.size()));
+	return row.slice(0, MIN(row.size(), (int)key_columns.size()));
 }
 
 bool SQLiteDataTable::_get_value(int p_row, int p_column, Variant &r_value) const {
 	const int offset = _get_offset(p_row);
-	const String &name = sql_names[p_column];
+	const String &column_name = sql_names[p_column];
 	if (offset < 0) {
-		r_value = Dictionary(inserts[p_row - (stored_rows - (int)deleted.size())]).get(name, Variant());
+		r_value = Dictionary(inserts[p_row - (stored_rows - (int)deleted.size())]).get(column_name, Variant());
 	} else {
 		const Variant *pending = updates.getptr(_get_key(offset));
-		if (pending && Dictionary(*pending).has(name)) {
-			r_value = Dictionary(*pending)[name];
+		if (pending && Dictionary(*pending).has(column_name)) {
+			r_value = Dictionary(*pending)[column_name];
 		} else {
 			const Array row = _get_stored_row(offset);
 			const int index = key_columns.size() + stored_columns[p_column];
