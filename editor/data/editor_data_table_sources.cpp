@@ -47,7 +47,7 @@ static Variant _editor_data_table_typed(Variant::Type p_type, const Variant &p_v
 }
 
 // Adds the keys of `p_fields` to the columns: first-seen order, a type when all values agree, else Variant.
-static void _editor_data_table_collect_keys(const Dictionary &p_fields, LocalVector<Variant> &r_keys, LocalVector<Variant::Type> &r_types, HashMap<Variant, int, VariantHasher, VariantComparator> &r_index) {
+static void _editor_data_table_collect_keys(const Dictionary &p_fields, LocalVector<Variant> &r_keys, LocalVector<Variant::Type> &r_types, HashMap<Variant, int> &r_index) {
 	for (const KeyValue<Variant, Variant> &kv : p_fields) {
 		const int *column = r_index.getptr(kv.key);
 		if (column == nullptr) {
@@ -344,7 +344,7 @@ void RecordsDataTable::_load() {
 	}
 	keys.clear();
 	LocalVector<Variant::Type> types;
-	HashMap<Variant, int, VariantHasher, VariantComparator> index;
+	HashMap<Variant, int> index;
 	for (const Variant &record : records) {
 		if (record.get_type() == Variant::DICTIONARY) {
 			_editor_data_table_collect_keys(record, keys, types, index);
@@ -496,7 +496,7 @@ void INISectionsDataTable::_load() {
 	}
 	keys.clear();
 	LocalVector<Variant::Type> types;
-	HashMap<Variant, int, VariantHasher, VariantComparator> index;
+	HashMap<Variant, int> index;
 	TypedArray<DataField> fields;
 	if (!_is_list()) {
 		keys.push_back(Variant()); // The Section column.
