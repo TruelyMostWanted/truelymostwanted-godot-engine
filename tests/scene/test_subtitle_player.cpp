@@ -336,4 +336,95 @@ TEST_CASE("[SceneTree][Audio][SubtitlePlayer] Track change, crossfade, sidecar, 
 	memdelete(log);
 }
 
+TEST_CASE("[SceneTree][Audio][SubtitlePlayer] Subtitles of the audio keys of the current animation") {
+	// Track 0: A at 1 s (0-1 "A1", 2-10 "A2", the stream is 10 s). Track 1: B at 5 s, playing stream time 0.5-5.
+	const Ref<AudioStreamWAV> stream_a = make_stream(save_subtitle("subtitle_player_key_a.srt", "A"));
+	const Ref<AudioStreamWAV> stream_b = make_stream(save_subtitle("subtitle_player_key_b.srt", "B"));
+	Ref<Animation> animation;
+	animation.instantiate();
+	animation->set_length(20.0);
+	animation->add_track(Animation::TYPE_AUDIO);
+	animation->track_set_path(0, NodePath("VoiceA"));
+	animation->audio_track_insert_key(0, 1.0, stream_a);
+	animation->add_track(Animation::TYPE_AUDIO);
+	animation->track_set_path(1, NodePath("VoiceB"));
+	animation->audio_track_insert_key(1, 5.0, stream_b, 0.5, 5.0);
+	Ref<Animation> silent;
+	silent.instantiate();
+	silent->set_length(5.0);
+	Ref<AnimationLibrary> library;
+	library.instantiate();
+	library->add_animation("cutscene", animation);
+	library->add_animation("silent", silent);
+
+	Node *root = SceneTree::get_singleton()->get_root();
+	AudioStreamPlayer *voice_a = memnew(AudioStreamPlayer);
+	voice_a->set_name("VoiceA");
+	root->add_child(voice_a);
+	AudioStreamPlayer *voice_b = memnew(AudioStreamPlayer);
+	voice_b->set_name("VoiceB");
+	root->add_child(voice_b);
+	AnimationPlayer *animation_player = memnew(AnimationPlayer);
+	animation_player->set_name("AnimationPlayer");
+	animation_player->add_animation_library("", library);
+	root->add_child(animation_player);
+	SubtitlePlayer *player = memnew(SubtitlePlayer);
+	ChangeLog *log = memnew(ChangeLog);
+	player->connect("segment_changed", callable_mp(log, &ChangeLog::on_changed));
+	root->add_child(player);
+	player->set_sync_node(player->get_path_to(animation_player));
+	SceneTree::get_singleton()->process(0.0); // Resolves the sync node.
+
+	// Built when the animation starts: shifted to the key times and cut to the part that plays.
+	animation_player->play("cutscene");
+	Ref<Subtitle> built = player->get_playback()->get_subtitle();
+	REQUIRE(built.is_valid());
+	REQUIRE(built->get_segment_count() == 4);
+	const char *const texts[] = { "A1", "A2", "B1", "B2" };
+	const double times[][2] = { { 1.0, 2.0 }, { 3.0, 11.0 }, { 5.0, 5.5 }, { 6.5, 9.5 } };
+	for (int idx = 0; idx < 4; idx++) {
+		CHECK(built->get_segment(idx)->get_text() == texts[idx]);
+		CHECK(built->get_segment(idx)->get_start_time() == doctest::Approx(times[idx][0]));
+		CHECK(built->get_segment(idx)->get_end_time() == doctest::Approx(times[idx][1]));
+	}
+
+	// Seek: two keys overlap, the later one is the current segment.
+	animation_player->seek(7.0, true);
+	SceneTree::get_singleton()->process(0.0);
+	CHECK(player->get_playback()->get_active_segments().size() == 2);
+	CHECK(log->take() == "B2");
+	animation_player->seek(1.5, true); // Backwards.
+	SceneTree::get_singleton()->process(0.0);
+	CHECK(log->take() == "A1");
+
+	// Speed: the position is read every frame.
+	animation_player->set_speed_scale(2.0);
+	SceneTree::get_singleton()->process(1.0);
+	CHECK(player->get_playback_position() == doctest::Approx(3.5));
+	CHECK(log->take() == "A2");
+
+	// An edit of the animation builds the subtitle again in the next frame.
+	animation->track_set_enabled(1, false);
+	SceneTree::get_singleton()->process(0.0);
+	built = player->get_playback()->get_subtitle();
+	REQUIRE(built.is_valid());
+	CHECK(built->get_segment_count() == 2);
+
+	// An animation without subtitled audio keys has no subtitle.
+	animation_player->play("silent");
+	CHECK(player->get_playback()->get_subtitle().is_null());
+
+	// An explicit subtitle wins and plays at the animation position.
+	const Ref<Subtitle> explicit_subtitle = make_subtitle();
+	player->set_subtitle(explicit_subtitle);
+	animation_player->play("cutscene");
+	CHECK(player->get_playback()->get_subtitle() == explicit_subtitle);
+
+	memdelete(player);
+	memdelete(animation_player);
+	memdelete(voice_b);
+	memdelete(voice_a);
+	memdelete(log);
+}
+
 } // namespace TestSubtitlePlayer

@@ -34,11 +34,36 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/animation/animation_player.h"
+#include "scene/resources/audio/audio_stream.h"
 
 // A String property of `p_object`, empty when it has none (`AnimationPlayer` has no `subtitle_path`).
 static String _get_string_property(const Object *p_object, const StringName &p_property) {
 	const Variant value = p_object->get(p_property);
 	return value.get_type() == Variant::STRING ? String(value) : String();
+}
+
+// The stream's `subtitle_path`, else a sidecar `.srt`/`.vtt` next to the stream file, else empty.
+static String _get_stream_subtitle_path(const Resource *p_stream) {
+	const String path = _get_string_property(p_stream, SNAME("subtitle_path"));
+	if (!path.is_empty()) {
+		return path;
+	}
+	String file = _get_string_property(p_stream, SNAME("file")); // Video streams.
+	if (file.is_empty() && !p_stream->is_built_in()) {
+		file = p_stream->get_path();
+	}
+	if (file.is_empty()) {
+		return String();
+	}
+	static const char *const sidecar_extensions[] = { ".srt", ".vtt" };
+	for (const char *extension : sidecar_extensions) {
+		const String sidecar = file.get_basename() + extension;
+		if (ResourceLoader::exists(sidecar, "Subtitle")) {
+			return sidecar;
+		}
+	}
+	return String();
 }
 
 Node *SubtitlePlayer::_get_sync_node() {
@@ -76,14 +101,14 @@ Node *SubtitlePlayer::_get_sync_node() {
 }
 
 void SubtitlePlayer::_connect_sync(bool p_connect) {
-	Node *node = sync_signals ? ObjectDB::get_instance<Node>(sync_id) : nullptr;
+	Node *node = ObjectDB::get_instance<Node>(sync_id);
 	if (node == nullptr) {
 		return;
 	}
-	static const char *const signals[] = { "playing_changed", "stream_changed", "track_changed" };
-	const Callable callables[] = { callable_mp(this, &SubtitlePlayer::_sync_playing_changed), callable_mp(this, &SubtitlePlayer::_sync_stream_changed), callable_mp(this, &SubtitlePlayer::_sync_track_changed) };
-	for (int i = 0; i < 3; i++) {
-		// VideoStreamPlayer has no `track_changed`: is_connected() would report a nonexistent signal.
+	static const char *const signals[] = { "playing_changed", "stream_changed", "track_changed", "current_animation_changed", "animation_libraries_updated" };
+	const Callable callables[] = { callable_mp(this, &SubtitlePlayer::_sync_playing_changed), callable_mp(this, &SubtitlePlayer::_sync_stream_changed), callable_mp(this, &SubtitlePlayer::_sync_track_changed), callable_mp(this, &SubtitlePlayer::_sync_animation_changed), callable_mp(this, &SubtitlePlayer::_queue_compose) };
+	for (int i = 0; i < 5; i++) {
+		// Each sync node has only some of them: is_connected() would report a nonexistent signal.
 		if (!node->has_signal(signals[i])) {
 			continue;
 		}
@@ -97,6 +122,7 @@ void SubtitlePlayer::_connect_sync(bool p_connect) {
 
 void SubtitlePlayer::_release_sync() {
 	_connect_sync(false);
+	_release_composed();
 	sync_id = ObjectID();
 	if (is_ready() && !Engine::get_singleton()->is_editor_hint()) {
 		set_process_internal(true); // Resolves the sync node again in the next frame.
@@ -106,6 +132,10 @@ void SubtitlePlayer::_release_sync() {
 void SubtitlePlayer::_update_source(const Ref<Resource> &p_stream) {
 	Node *node = subtitle.is_null() && sync_id.is_valid() ? ObjectDB::get_instance<Node>(sync_id) : nullptr;
 	if (node == nullptr) {
+		return;
+	}
+	if (const AnimationPlayer *animation_player = Object::cast_to<AnimationPlayer>(node)) {
+		_compose_animation(animation_player);
 		return;
 	}
 	// The player's override, else the current stream (or playlist track), else a sidecar file next to the stream file.
@@ -119,21 +149,7 @@ void SubtitlePlayer::_update_source(const Ref<Resource> &p_stream) {
 			stream = node->get(SNAME("stream"));
 		}
 		if (stream.is_valid()) {
-			path = _get_string_property(stream.ptr(), SNAME("subtitle_path"));
-			if (path.is_empty()) {
-				String file = _get_string_property(stream.ptr(), SNAME("file")); // Video streams.
-				if (file.is_empty() && !stream->is_built_in()) {
-					file = stream->get_path();
-				}
-				static const char *const sidecar_extensions[] = { ".srt", ".vtt" };
-				for (const char *extension : sidecar_extensions) {
-					const String sidecar = file.get_basename() + extension;
-					if (!file.is_empty() && ResourceLoader::exists(sidecar, "Subtitle")) {
-						path = sidecar;
-						break;
-					}
-				}
-			}
+			path = _get_stream_subtitle_path(stream.ptr());
 		}
 	}
 	if (path == source_path) {
@@ -183,6 +199,84 @@ void SubtitlePlayer::_sync_track_changed(int p_index, const Ref<Resource> &p_str
 	_update_source(p_stream);
 }
 
+void SubtitlePlayer::_sync_animation_changed(const StringName &p_name) {
+	// Also emitted with an empty name when the animation stops or finishes: the assigned animation decides.
+	_update_source();
+}
+
+void SubtitlePlayer::_queue_compose() {
+	compose_dirty = true; // Built once in the next frame, however many sources changed.
+}
+
+void SubtitlePlayer::_release_composed() {
+	const Callable callable = callable_mp(this, &SubtitlePlayer::_queue_compose);
+	for (const Ref<Resource> &source : composed_sources) {
+		source->disconnect_changed(callable);
+	}
+	composed_sources.clear();
+	compose_dirty = false;
+}
+
+void SubtitlePlayer::_compose_animation(const AnimationPlayer *p_player) {
+	_release_composed();
+	const StringName animation_name = p_player->get_assigned_animation();
+	const Ref<Animation> animation = !animation_name.is_empty() && p_player->has_animation(animation_name) ? p_player->get_animation(animation_name) : Ref<Animation>();
+	Ref<Subtitle> composed;
+	const Callable callable = callable_mp(this, &SubtitlePlayer::_queue_compose);
+	const auto watch = [&](const Ref<Resource> &p_source) {
+		if (!composed_sources.has(p_source)) {
+			composed_sources.push_back(p_source);
+			p_source->connect_changed(callable);
+		}
+	};
+	if (animation.is_valid()) {
+		watch(animation);
+		for (int track = 0; track < animation->get_track_count(); track++) {
+			if (animation->track_get_type(track) != Animation::TYPE_AUDIO || !animation->track_is_enabled(track)) {
+				continue;
+			}
+			for (int key = 0; key < animation->track_get_key_count(track); key++) {
+				const Ref<AudioStream> stream = animation->audio_track_get_key_stream(track, key);
+				if (stream.is_null()) {
+					continue;
+				}
+				watch(stream);
+				const String path = _get_stream_subtitle_path(stream.ptr());
+				// Through the ResourceLoader, so translation remaps apply and loaded subtitles are shared.
+				const Ref<Subtitle> source = path.is_empty() ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
+				if (source.is_null()) {
+					continue;
+				}
+				watch(source);
+				if (composed.is_null()) {
+					composed.instantiate();
+				}
+				composed->set_auto_translate(composed->is_auto_translate() || source->is_auto_translate());
+				// Stream time `t` plays at `key_time + t - start_offset`; only the audible part [start_offset, length - end_offset] shows.
+				const double start_offset = animation->audio_track_get_key_start_offset(track, key);
+				const double length = stream->get_length();
+				const double audible_end = length > 0.0 ? length - animation->audio_track_get_key_end_offset(track, key) : Math::INF;
+				const double shift = animation->track_get_key_time(track, key) - start_offset;
+				for (const Ref<SubtitleSegment> &segment : source->get_segment_list()) {
+					if (segment.is_null()) {
+						continue;
+					}
+					const double start = MAX(segment->get_start_time() + source->get_time_offset(), start_offset);
+					const double end = MIN(segment->get_end_time() + source->get_time_offset(), audible_end);
+					if (end <= start) {
+						continue;
+					}
+					const Ref<SubtitleSegment> shifted = segment->duplicate();
+					shifted->set_start_time(start + shift);
+					shifted->set_end_time(end + shift);
+					composed->add_segment(shifted);
+				}
+			}
+		}
+	}
+	playback->set_subtitle(composed);
+}
+
 void SubtitlePlayer::_advance(double p_delta) {
 	if (sync_node.is_empty()) {
 		if (playing) {
@@ -192,6 +286,9 @@ void SubtitlePlayer::_advance(double p_delta) {
 		return;
 	}
 	Node *node = _get_sync_node();
+	if (compose_dirty) {
+		_update_source();
+	}
 	// A node with `playing_changed` is known to play while this processes; others are asked every frame.
 	if (node != nullptr && ((sync_signals && playing) || (bool(node->call(SNAME("is_playing"))) && !_is_sync_paused(node)))) {
 		playing = true;
@@ -237,6 +334,7 @@ void SubtitlePlayer::_notification(int p_what) {
 void SubtitlePlayer::set_subtitle(const Ref<Subtitle> &p_subtitle) {
 	subtitle = p_subtitle;
 	source_path = String();
+	_release_composed();
 	playback->set_subtitle(subtitle);
 	_update_source();
 }

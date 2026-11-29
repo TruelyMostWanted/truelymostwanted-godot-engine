@@ -33,9 +33,12 @@
 #include "scene/main/node.h"
 #include "servers/subtitle/subtitle_playback.h"
 
+class AnimationPlayer;
+
 // A thin scene front end for `SubtitlePlayback`: it follows an audio, video or animation player
 // (or its own clock), honors `process_mode` and pause, and forwards the segment signals.
-// Without `subtitle` it plays the `subtitle_path` of the synced player or its current stream (or a sidecar file).
+// Without `subtitle` it plays the `subtitle_path` of the synced player or its current stream (or a sidecar file);
+// with an `AnimationPlayer`, the subtitles of the audio keys of its current animation, built into one subtitle.
 class SubtitlePlayer : public Node {
 	GDCLASS(SubtitlePlayer, Node);
 
@@ -54,6 +57,10 @@ class SubtitlePlayer : public Node {
 	bool sync_signals = false; // The sync node has `playing_changed`: process only while it plays.
 	StringName sync_paused_method; // `get_stream_paused` (audio), `is_paused` (video), empty (AnimationPlayer).
 
+	// The animation, key streams and subtitles the built subtitle of an AnimationPlayer comes from (watched for `changed`).
+	LocalVector<Ref<Resource>> composed_sources;
+	bool compose_dirty = false;
+
 	Node *_get_sync_node();
 	void _connect_sync(bool p_connect);
 	void _release_sync();
@@ -63,6 +70,10 @@ class SubtitlePlayer : public Node {
 	void _sync_playing_changed(bool p_playing);
 	void _sync_stream_changed(const Ref<Resource> &p_stream);
 	void _sync_track_changed(int p_index, const Ref<Resource> &p_stream);
+	void _sync_animation_changed(const StringName &p_name);
+	void _queue_compose();
+	void _release_composed();
+	void _compose_animation(const AnimationPlayer *p_player);
 	void _advance(double p_delta);
 	void _segment_changed(const Ref<SubtitleSegment> &p_segment);
 	void _segment_started(const Ref<SubtitleSegment> &p_segment);
