@@ -32,7 +32,7 @@
 			The name of the flow output of the option. If empty, the output is named [code]option_&lt;index&gt;[/code]; set a name to keep connections when options are reordered. Two options with the same port are a configuration warning.
 		</member>
 		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
-			The text of the option, or a translation key. It is translated with the [member DialogueChoiceNode.translation_context] and becomes the label of the [FlowExit].
+			The text of the option, or a translation key. It is translated with the [member DialogueChoiceNode.translation_context] and becomes the label of the [FlowExit]. [code]{name}[/code] placeholders are filled from the blackboard variables first, then from [TextInsertionServer].
 		</member>
 	</members>
 </class>
