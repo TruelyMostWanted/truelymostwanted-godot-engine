@@ -504,7 +504,7 @@ void DatasetEditor::_update() {
 	}
 	table_picker->set_visible(picker_locations.size() > 1);
 
-	if (grid->get_table() != table) {
+	if (grid->get_table().ptr() != table.ptr()) {
 		grid->set_table(table);
 	}
 	const bool editable = table.is_valid() && table->get_location().kind != SNAME("csv_reader");
