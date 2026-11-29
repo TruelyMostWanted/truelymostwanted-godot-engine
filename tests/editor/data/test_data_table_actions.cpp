@@ -37,7 +37,9 @@ TEST_FORCE_LINK(test_data_table_actions)
 #include "core/io/csv_format.h"
 #include "core/io/json.h"
 #include "core/object/undo_redo.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/data_table_actions.h"
+#include "editor/data/editor_data_table_sources.h"
 
 namespace TestDataTableActions {
 
@@ -120,6 +122,62 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] Undo puts removed catalog keys back at their place") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	for (const char *key : { "a", "b", "c", "d" }) {
+		catalog->add_key(key);
+		catalog->set_text(key, "en", String(key).to_upper());
+	}
+	catalog->set_note("b", "note of b");
+	Ref<EditorDataTable> table = open_table(catalog);
+	REQUIRE(Object::cast_to<LocalizationCatalogDataTable>(table.ptr()));
+	CHECK(DataTableActions::appends_rows_only(table));
+	const int en = table->find_column("en");
+	REQUIRE(en >= 0);
+
+	DataTableActions::remove_rows(0, table, PackedInt32Array({ 1, 2 }));
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_key(1) == StringName("d"));
+
+	CHECK(undo_redo->undo());
+	CHECK(table->get_row_count() == 4);
+	for (int row = 0; row < 4; row++) {
+		CHECK(catalog->get_key(row) == StringName(String::chr('a' + row)));
+		CHECK(table->get_cell(row, en) == Variant(String::chr('A' + row)));
+	}
+	CHECK(catalog->get_note("b") == "note of b");
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[LocalizationCatalog] move_key keeps texts and notes with the key") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	for (const char *key : { "a", "b", "c" }) {
+		catalog->add_key(key);
+		catalog->set_text(key, "en", String(key).to_upper());
+	}
+	catalog->set_note("c", "note of c");
+	catalog->move_key("c", 0);
+	CHECK(catalog->get_key(0) == StringName("c"));
+	CHECK(catalog->get_key(1) == StringName("a"));
+	CHECK(catalog->get_key(2) == StringName("b"));
+	CHECK(catalog->get_text("c", "en") == "C");
+	CHECK(catalog->get_text("b", "en") == "B");
+	CHECK(catalog->get_note("c") == "note of c");
+	CHECK(catalog->find_key("b") == 2);
+	catalog->move_key("c", 2);
+	CHECK(catalog->get_key(2) == StringName("c"));
+	CHECK(catalog->get_text("a", "en") == "A");
+	CHECK(catalog->find_key("a") == 0);
 }
 
 TEST_CASE("[DataTableActions] History ids come from one counter") {

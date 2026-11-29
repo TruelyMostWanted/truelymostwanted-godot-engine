@@ -1135,6 +1135,24 @@ void LocalizationCatalogDataTable::_remove_rows(int p_row, int p_count) {
 	writing = false;
 }
 
+int LocalizationCatalogDataTable::get_key_count() const {
+	return catalog.is_valid() ? catalog->get_key_count() : 0;
+}
+
+void LocalizationCatalogDataTable::move_key_row(int p_from, int p_to) {
+	ERR_FAIL_INDEX(p_from, get_key_count());
+	ERR_FAIL_INDEX(p_to, get_key_count());
+	if (p_from == p_to) {
+		return;
+	}
+	writing = true;
+	catalog->move_key(catalog->get_key(p_from), p_to, catalog->get_key_context(p_from));
+	writing = false;
+	emit_signal(SNAME("rows_removed"), p_from, 1);
+	emit_signal(SNAME("rows_inserted"), p_to, 1);
+	emit_changed();
+}
+
 void LocalizationCatalogDataTable::_insert_column(int p_column) {
 	if (loading) {
 		return;

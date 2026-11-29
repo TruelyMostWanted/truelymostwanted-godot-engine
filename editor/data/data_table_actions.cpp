@@ -34,6 +34,7 @@
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
+#include "editor/data/editor_data_table_sources.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
@@ -70,10 +71,15 @@ void DataTableActions::_set_cells(const Ref<EditorDataTable> &p_table, const Pac
 }
 
 void DataTableActions::_insert_rows(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const Array &p_values) {
-	// Ascending: each row goes back to its place.
+	// Ascending: each row goes back to its place. Catalog keys are appended, then moved back.
+	LocalizationCatalogDataTable *catalog_table = Object::cast_to<LocalizationCatalogDataTable>(p_table.ptr());
 	for (int i = 0; i < p_rows.size(); i++) {
 		if (appends_rows_only(p_table)) {
+			const int keys = catalog_table ? catalog_table->get_key_count() : 0;
 			p_table->add_row(p_values[i]);
+			if (catalog_table && catalog_table->get_key_count() > keys) {
+				catalog_table->move_key_row(keys, MIN(int(p_rows[i]), keys));
+			}
 		} else {
 			p_table->insert_row(p_rows[i], p_values[i]);
 		}
