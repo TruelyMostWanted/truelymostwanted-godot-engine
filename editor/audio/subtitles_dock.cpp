@@ -302,7 +302,7 @@ void SubtitlesDock::_update_file_label() {
 		} else if (!new_subtitle_path.is_empty()) {
 			file = vformat(TTR("%s (new)"), new_subtitle_path.get_file());
 		} else {
-			file = source.is_valid() ? TTR("Line Text (Text to Speech)") : TTR("Built-in Subtitle");
+			file = tts_persona != StringName() ? TTR("Line Text (Text to Speech)") : TTR("Built-in Subtitle");
 		}
 		// Set by undo/redo operations on the subtitle, cleared when it is saved (also by Godot's Save).
 		if (subtitle->is_edited()) {
