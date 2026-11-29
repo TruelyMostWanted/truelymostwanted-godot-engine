@@ -6,7 +6,8 @@
   </a>
 </p>
 
-Hey! Welcome to my personal playground of the Godot Game Engine
+Hey! Welcome to my personal playground of the Godot Game Engine.
+
 My Name is Lars or "TruelyMostWanted" and i'd like to bring my vision of features for Godot Engine into life without having to wait ages to see PRs getting merged.
 
 So this is my personal **learning place and development playground** for development a Custom Version of the Godot Engine.
