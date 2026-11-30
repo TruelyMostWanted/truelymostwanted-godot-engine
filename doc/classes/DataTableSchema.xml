@@ -59,6 +59,24 @@
 				Converts [param text] (a CSV cell, an XML attribute) to the type of the field [param column_name]. Empty text gives [member DataTableColumn.default_value]. Returns [code]null[/code] if the text does not convert, and prints an error if the field does not exist.
 			</description>
 		</method>
+		<method name="create_from_class" qualifiers="static">
+			<return type="DataTableSchema" />
+			<param index="0" name="type" type="Variant" />
+			<description>
+				Creates a schema with one [DataTableColumn] per stored property of a class, without an instance. [param type] is a class name (an engine class or a global script class, such as [code]&amp;"Item"[/code]), a [Script], or a typed [Array] whose elements are of the class (also an empty one). The columns follow the declaration order, base classes first: the properties a script exports ([code]@export[/code], [code]@export_storage[/code], [code][Export][/code] in C#) and the stored properties of an engine class. The properties of [Resource] ([code]resource_*[/code]), [code]script[/code] and [code]metadata/*[/code] are left out. An enum property stays an [int] column with the enum hint, a range keeps its range hint, a typed array gets its [member DataTableColumn.element_type], and a resource property becomes a [String] column with [constant PROPERTY_HINT_FILE_PATH] for its path. Properties of other types (such as [Callable]) are left out.
+				[codeblocks]
+				[gdscript]
+				var schema = DataTableSchema.create_from_class(Item) # Or &amp;"Item", or a typed array of Item.
+				var table = DataTable.new()
+				table.schema = schema
+				[/gdscript]
+				[csharp]
+				var schema = DataTableSchema.CreateFromClass("Item");
+				var table = new DataTable { Schema = schema };
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="create_from_dictionary" qualifiers="static">
 			<return type="DataTableSchema" />
 			<param index="0" name="dictionary" type="Dictionary" />
@@ -108,17 +126,20 @@
 		</method>
 	</methods>
 	<members>
+		<member name="columns" type="DataTableColumn[]" setter="set_columns" getter="get_columns" default="[]">
+			The columns, in file order (the column order of a CSV file without header). A [DataTable] that uses this schema has these columns (see [member DataTable.columns]).
+		</member>
 		<member name="extra_column_template" type="DataTableColumn" setter="set_extra_column_template" getter="get_extra_column_template">
 			With [constant EXTRA_COLUMNS_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this field. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
 		</member>
 		<member name="extra_columns" type="int" setter="set_extra_columns" getter="get_extra_columns" enum="DataTableSchema.ExtraColumns" default="0">
 			What happens with keys and columns that are not in [member columns].
 		</member>
-		<member name="columns" type="DataTableColumn[]" setter="set_columns" getter="get_columns" default="[]">
-			The fields, in file order (the column order of a CSV file without header).
-		</member>
 		<member name="file_patterns" type="PackedStringArray" setter="set_file_patterns" getter="get_file_patterns" default="PackedStringArray()">
 			Glob patterns of the files this schema describes (such as [code]"res://data/items_*.csv"[/code]). Used by the editor to find the schema of an open file when this schema is listed in [member ProjectSettings.filesystem/data/schema_files]; not used at runtime, where the schema is passed to [method validate] directly.
+		</member>
+		<member name="key_column" type="StringName" setter="set_key_column" getter="get_key_column" default="&amp;&quot;&quot;">
+			The name of the column that identifies a row, such as [code]id[/code]. [method DataTable.find_row] looks rows up by it. Empty: no key. Set [member DataTableColumn.unique] on the column to have [method validate] report repeated keys.
 		</member>
 	</members>
 	<constants>
