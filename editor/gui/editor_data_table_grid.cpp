@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  editor_data_grid.cpp                                                  */
+/*  editor_data_table_grid.cpp                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "editor_data_grid.h"
+#include "editor_data_table_grid.h"
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -43,7 +43,7 @@
 #include "scene/main/timer.h"
 #include "scene/scene_string_names.h"
 
-bool EditorDataGrid::_get(const StringName &p_name, Variant &r_ret) const {
+bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
 	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
 		return false;
 	}
@@ -51,7 +51,7 @@ bool EditorDataGrid::_get(const StringName &p_name, Variant &r_ret) const {
 	return true;
 }
 
-bool EditorDataGrid::_set(const StringName &p_name, const Variant &p_value) {
+bool EditorDataTableGrid::_set(const StringName &p_name, const Variant &p_value) {
 	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
 		return false;
 	}
@@ -59,7 +59,7 @@ bool EditorDataGrid::_set(const StringName &p_name, const Variant &p_value) {
 	return true;
 }
 
-void EditorDataGrid::_property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing) {
+void EditorDataTableGrid::_property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing) {
 	if (!is_editing()) {
 		return;
 	}
@@ -71,8 +71,8 @@ void EditorDataGrid::_property_changed(const StringName &p_property, const Varia
 	}
 }
 
-Control *EditorDataGrid::_create_cell_editor(int p_row, int p_column) {
-	Control *editor = DataGrid::_create_cell_editor(p_row, p_column);
+Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
+	Control *editor = DataTableGrid::_create_cell_editor(p_row, p_column);
 	if (editor) {
 		return editor;
 	}
@@ -94,12 +94,12 @@ Control *EditorDataGrid::_create_cell_editor(int p_row, int p_column) {
 	property->set_name_split_ratio(0);
 	property->set_selectable(false);
 	property->set_custom_minimum_size(Size2(160, 0) * EDSCALE);
-	property->connect(SNAME("property_changed"), callable_mp(this, &EditorDataGrid::_property_changed));
+	property->connect(SNAME("property_changed"), callable_mp(this, &EditorDataTableGrid::_property_changed));
 	property->update_property();
 	return property;
 }
 
-Ref<Texture2D> EditorDataGrid::_get_column_type_icon(int p_column) const {
+Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	const Ref<DataTable> source = get_table();
 	if (source.is_null()) {
 		return Ref<Texture2D>();
@@ -108,11 +108,11 @@ Ref<Texture2D> EditorDataGrid::_get_column_type_icon(int p_column) const {
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 
-const EditorDataTable *EditorDataGrid::_get_editor_table() const {
+const EditorDataTable *EditorDataTableGrid::_get_editor_table() const {
 	return Object::cast_to<EditorDataTable>(get_table().ptr());
 }
 
-Color EditorDataGrid::_get_state_color(int p_row, int p_column) const {
+Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
 	const EditorDataTable *source = _get_editor_table();
 	if (!source) {
 		return Color(0, 0, 0, 0);
@@ -129,8 +129,8 @@ Color EditorDataGrid::_get_state_color(int p_row, int p_column) const {
 	}
 }
 
-Color EditorDataGrid::_get_cell_background_color(int p_row, int p_column) const {
-	const Color color = DataGrid::_get_cell_background_color(p_row, p_column);
+Color EditorDataTableGrid::_get_cell_background_color(int p_row, int p_column) const {
+	const Color color = DataTableGrid::_get_cell_background_color(p_row, p_column);
 	if (color.a > 0) {
 		return color;
 	}
@@ -138,8 +138,8 @@ Color EditorDataGrid::_get_cell_background_color(int p_row, int p_column) const 
 	return state.a > 0 ? Color(state, 0.18) : state;
 }
 
-Color EditorDataGrid::_get_cell_font_color(int p_row, int p_column) const {
-	const Color color = DataGrid::_get_cell_font_color(p_row, p_column);
+Color EditorDataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
+	const Color color = DataTableGrid::_get_cell_font_color(p_row, p_column);
 	if (color.a > 0) {
 		return color;
 	}
@@ -148,8 +148,8 @@ Color EditorDataGrid::_get_cell_font_color(int p_row, int p_column) const {
 	return source && source->get_cell_state(p_row, p_column) == EditorDataTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
 }
 
-String EditorDataGrid::_get_cell_tooltip(int p_row, int p_column) const {
-	const String tooltip = DataGrid::_get_cell_tooltip(p_row, p_column);
+String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
+	const String tooltip = DataTableGrid::_get_cell_tooltip(p_row, p_column);
 	if (!tooltip.is_empty()) {
 		return tooltip;
 	}
@@ -157,7 +157,7 @@ String EditorDataGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 
-Vector2i EditorDataGrid::get_cell_at_position(const Point2 &p_position) const {
+Vector2i EditorDataTableGrid::get_cell_at_position(const Point2 &p_position) const {
 	int view_row = -1;
 	int column = -1;
 	if (!_get_cell_at(p_position, view_row, column) || view_row < 0 || column < 0) {
@@ -168,7 +168,7 @@ Vector2i EditorDataGrid::get_cell_at_position(const Point2 &p_position) const {
 
 // Search.
 
-void EditorDataGrid::_apply_filter() {
+void EditorDataTableGrid::_apply_filter() {
 	const Ref<DataTable> source = get_table();
 	if (source.is_null()) {
 		_update_count();
@@ -216,7 +216,7 @@ void EditorDataGrid::_apply_filter() {
 	_set_rows_hidden(hidden);
 }
 
-void EditorDataGrid::set_filter_text(const String &p_text) {
+void EditorDataTableGrid::set_filter_text(const String &p_text) {
 	filter_text = p_text;
 	search_timer->stop();
 	LineEdit *field = Object::cast_to<LineEdit>(ObjectDB::get_instance(search_field_id));
@@ -226,10 +226,10 @@ void EditorDataGrid::set_filter_text(const String &p_text) {
 	_apply_filter();
 }
 
-void EditorDataGrid::set_table(const Ref<DataTable> &p_table) {
+void EditorDataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	const Ref<DataTable> old_table = get_table();
 	if (old_table.is_valid() && old_table != p_table) {
-		old_table->disconnect(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter));
+		old_table->disconnect(SNAME("columns_changed"), callable_mp(this, &EditorDataTableGrid::_apply_filter));
 	}
 	if (old_table != p_table) {
 		// Another file or table: its rows are not filtered by the text typed for the last one.
@@ -240,20 +240,20 @@ void EditorDataGrid::set_table(const Ref<DataTable> &p_table) {
 			field->set_text(String());
 		}
 	}
-	DataGrid::set_table(p_table);
-	// A reload or a column change: filter again (after DataGrid's own handler, connected first).
-	if (p_table.is_valid() && !p_table->is_connected(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter))) {
-		p_table->connect(SNAME("columns_changed"), callable_mp(this, &EditorDataGrid::_apply_filter));
+	DataTableGrid::set_table(p_table);
+	// A reload or a column change: filter again (after DataTableGrid's own handler, connected first).
+	if (p_table.is_valid() && !p_table->is_connected(SNAME("columns_changed"), callable_mp(this, &EditorDataTableGrid::_apply_filter))) {
+		p_table->connect(SNAME("columns_changed"), callable_mp(this, &EditorDataTableGrid::_apply_filter));
 	}
 	_apply_filter();
 }
 
-void EditorDataGrid::_rows_changed() {
-	DataGrid::_rows_changed();
+void EditorDataTableGrid::_rows_changed() {
+	DataTableGrid::_rows_changed();
 	_update_count();
 }
 
-void EditorDataGrid::_update_count() {
+void EditorDataTableGrid::_update_count() {
 	Label *count = Object::cast_to<Label>(ObjectDB::get_instance(match_label_id));
 	if (count) {
 		const Ref<DataTable> source = get_table();
@@ -265,12 +265,12 @@ void EditorDataGrid::_update_count() {
 	}
 }
 
-void EditorDataGrid::_search_text_changed(const String &p_text) {
+void EditorDataTableGrid::_search_text_changed(const String &p_text) {
 	filter_text = p_text;
 	search_timer->start(); // Filter once typing pauses: every pass reads all cells.
 }
 
-void EditorDataGrid::_search_gui_input(const Ref<InputEvent> &p_event) {
+void EditorDataTableGrid::_search_gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventKey> key = p_event;
 	if (key.is_null() || !key->is_pressed() || key->is_echo()) {
 		return;
@@ -292,7 +292,7 @@ void EditorDataGrid::_search_gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void EditorDataGrid::gui_input(const Ref<InputEvent> &p_event) {
+void EditorDataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventKey> key = p_event;
 	LineEdit *field = Object::cast_to<LineEdit>(ObjectDB::get_instance(search_field_id));
 	if (field && key.is_valid() && key->is_pressed() && !key->is_echo() && find_shortcut->matches_event(p_event)) {
@@ -301,10 +301,10 @@ void EditorDataGrid::gui_input(const Ref<InputEvent> &p_event) {
 		accept_event();
 		return;
 	}
-	DataGrid::gui_input(p_event);
+	DataTableGrid::gui_input(p_event);
 }
 
-HBoxContainer *EditorDataGrid::create_search_bar() {
+HBoxContainer *EditorDataTableGrid::create_search_bar() {
 	ERR_FAIL_COND_V_MSG(search_field_id.is_valid(), nullptr, "The search bar of this grid exists already.");
 	HBoxContainer *bar = memnew(HBoxContainer);
 	bar->set_h_size_flags(SIZE_EXPAND_FILL);
@@ -314,8 +314,8 @@ HBoxContainer *EditorDataGrid::create_search_bar() {
 	field->set_clear_button_enabled(true);
 	field->set_h_size_flags(SIZE_EXPAND_FILL);
 	field->set_text(filter_text);
-	field->connect(SceneStringName(text_changed), callable_mp(this, &EditorDataGrid::_search_text_changed));
-	field->connect(SceneStringName(gui_input), callable_mp(this, &EditorDataGrid::_search_gui_input));
+	field->connect(SceneStringName(text_changed), callable_mp(this, &EditorDataTableGrid::_search_text_changed));
+	field->connect(SceneStringName(gui_input), callable_mp(this, &EditorDataTableGrid::_search_gui_input));
 	bar->add_child(field);
 	Label *count = memnew(Label);
 	count->hide();
@@ -325,9 +325,9 @@ HBoxContainer *EditorDataGrid::create_search_bar() {
 	return bar;
 }
 
-void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
+void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	const StringName tree = SNAME("Tree");
-	const StringName grid = SNAME("DataGrid");
+	const StringName grid = SNAME("DataTableGrid");
 	for (const char *style_name : { "panel", "focus", "title_button_normal", "hovered", "selected", "selected_focus", "cursor", "cursor_unfocused" }) {
 		p_theme->set_stylebox(style_name, grid, p_theme->get_stylebox(style_name, tree));
 	}
@@ -350,8 +350,8 @@ void EditorDataGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	}
 }
 
-EditorDataGrid::EditorDataGrid() {
-	find_shortcut = ED_SHORTCUT("data_grid/find", TTRC("Filter Rows"), KeyModifierMask::CMD_OR_CTRL | Key::F);
+EditorDataTableGrid::EditorDataTableGrid() {
+	find_shortcut = ED_SHORTCUT("data_table_grid/find", TTRC("Filter Rows"), KeyModifierMask::CMD_OR_CTRL | Key::F);
 	no_match_label = memnew(Label(TTR("No rows match")));
 	no_match_label->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
 	no_match_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
@@ -364,6 +364,6 @@ EditorDataGrid::EditorDataGrid() {
 	search_timer = memnew(Timer);
 	search_timer->set_one_shot(true);
 	search_timer->set_wait_time(0.2);
-	search_timer->connect("timeout", callable_mp(this, &EditorDataGrid::_apply_filter));
+	search_timer->connect("timeout", callable_mp(this, &EditorDataTableGrid::_apply_filter));
 	add_child(search_timer, false, INTERNAL_MODE_FRONT);
 }

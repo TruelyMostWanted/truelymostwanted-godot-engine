@@ -291,7 +291,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="order" type="int" enum="DataTable.SortOrder" default="0" />
 			<description>
-				Returns the row indices in the order of the cells of [param column], without changing the data. The order is the one of [method sort_rows]: stable, absent cells last in both orders. [DataGrid] uses it to sort its view.
+				Returns the row indices in the order of the cells of [param column], without changing the data. The order is the one of [method sort_rows]: stable, absent cells last in both orders. [DataTableGrid] uses it to sort its view.
 			</description>
 		</method>
 		<method name="has_cell" qualifiers="const">

@@ -49,7 +49,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
-#include "editor/gui/editor_data_grid.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
@@ -979,7 +979,7 @@ DataTreeEditor::DataTreeEditor() {
 	toolbar->add_child(save_button);
 	toolbar->add_child(memnew(VSeparator));
 
-	grid = memnew(EditorDataGrid); // Added below the path.
+	grid = memnew(EditorDataTableGrid); // Added below the path.
 	toolbar->add_child(grid->create_search_bar());
 
 	HSplitContainer *content = memnew(HSplitContainer);
@@ -1021,7 +1021,7 @@ DataTreeEditor::DataTreeEditor() {
 
 	grid->set_v_size_flags(SIZE_EXPAND_FILL);
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
-	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; the Value cell picks the type. Insert adds a value, Delete removes the selected values."));

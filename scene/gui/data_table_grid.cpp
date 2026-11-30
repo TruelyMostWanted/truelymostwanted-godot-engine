@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_grid.cpp                                                         */
+/*  data_table_grid.cpp                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "data_grid.h"
+#include "data_table_grid.h"
 
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
@@ -48,12 +48,12 @@
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 
-static uint64_t _data_grid_text_key(int p_row, int p_column) {
+static uint64_t _data_table_grid_text_key(int p_row, int p_column) {
 	return (uint64_t(uint32_t(p_row)) << 32) | uint32_t(p_column);
 }
 
 // The items of an enum hint ("A,B,C" or "A:1,B:4"): names and values. A String column stores the names.
-static bool _data_grid_enum_items(const Ref<DataTableColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
+static bool _data_table_grid_enum_items(const Ref<DataTableColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
 	if (p_field.is_null() || p_field->get_hint() != PROPERTY_HINT_ENUM) {
 		return false;
 	}
@@ -74,7 +74,7 @@ static bool _data_grid_enum_items(const Ref<DataTableColumn> &p_field, PackedStr
 }
 
 // Focuses the editor or its first focusable child.
-static bool _data_grid_focus_editor(Control *p_control) {
+static bool _data_table_grid_focus_editor(Control *p_control) {
 	if (!p_control->is_inside_tree()) {
 		return false;
 	}
@@ -84,26 +84,26 @@ static bool _data_grid_focus_editor(Control *p_control) {
 	}
 	for (int i = 0; i < p_control->get_child_count(); i++) {
 		Control *child = Object::cast_to<Control>(p_control->get_child(i));
-		if (child && child->is_visible() && _data_grid_focus_editor(child)) {
+		if (child && child->is_visible() && _data_table_grid_focus_editor(child)) {
 			return true;
 		}
 	}
 	return false;
 }
 
-static bool _data_grid_is_number(Variant::Type p_type) {
+static bool _data_table_grid_is_number(Variant::Type p_type) {
 	return p_type == Variant::INT || p_type == Variant::FLOAT;
 }
 
 // Table signals.
 
-void DataGrid::_table_cells_changed(int p_row, int p_column, int p_row_count, int p_column_count) {
+void DataTableGrid::_table_cells_changed(int p_row, int p_column, int p_row_count, int p_column_count) {
 	_invalidate_text(p_row, p_row_count);
 	queue_redraw();
 	queue_accessibility_update();
 }
 
-void DataGrid::_table_rows_inserted(int p_row, int p_count) {
+void DataTableGrid::_table_rows_inserted(int p_row, int p_count) {
 	cancel_cell_edit();
 	const int old_count = row_selected.size();
 	row_selected.resize(old_count + p_count);
@@ -127,7 +127,7 @@ void DataGrid::_table_rows_inserted(int p_row, int p_count) {
 	_rows_changed();
 }
 
-void DataGrid::_table_rows_removed(int p_row, int p_count) {
+void DataTableGrid::_table_rows_removed(int p_row, int p_count) {
 	cancel_cell_edit();
 	const int old_count = row_selected.size();
 	const int end = MIN(p_row + p_count, old_count);
@@ -168,7 +168,7 @@ void DataGrid::_table_rows_removed(int p_row, int p_count) {
 }
 
 // Row indices moved: mapping, text, hover, layout (row number width) and accessibility rows are stale.
-void DataGrid::_rows_changed() {
+void DataTableGrid::_rows_changed() {
 	sort_dirty = true;
 	text_cache.clear();
 	hovered_view_row = -1;
@@ -179,7 +179,7 @@ void DataGrid::_rows_changed() {
 	queue_accessibility_update();
 }
 
-void DataGrid::_table_columns_changed() {
+void DataTableGrid::_table_columns_changed() {
 	cancel_cell_edit();
 	LocalVector<ColumnView> old_views(column_views);
 	column_views.clear();
@@ -198,7 +198,7 @@ void DataGrid::_table_columns_changed() {
 		// Field, enum items and type, read once per column change instead of per cell.
 		const Ref<DataTableSchema> schema = table->get_schema();
 		view.field = schema.is_valid() ? schema->get_column(view.name) : Ref<DataTableColumn>();
-		view.has_enum = _data_grid_enum_items(view.field, view.enum_names, view.enum_values);
+		view.has_enum = _data_table_grid_enum_items(view.field, view.enum_names, view.enum_values);
 		column_views.push_back(view);
 	}
 	if (cursor_column >= columns) {
@@ -220,7 +220,7 @@ void DataGrid::_table_columns_changed() {
 		sort_column = SORT_COLUMN_NONE;
 	}
 	if (table.is_valid() && !row_hidden.is_empty() && int(row_hidden.size()) != table->get_row_count()) {
-		row_hidden.clear(); // The table reloaded: the filter applies again (EditorDataGrid).
+		row_hidden.clear(); // The table reloaded: the filter applies again (EditorDataTableGrid).
 		hidden_count = 0;
 	}
 	sort_dirty = true;
@@ -232,7 +232,7 @@ void DataGrid::_table_columns_changed() {
 	queue_accessibility_update();
 }
 
-void DataGrid::_invalidate_text(int p_row, int p_count) {
+void DataTableGrid::_invalidate_text(int p_row, int p_count) {
 	if (text_cache.is_empty()) {
 		return;
 	}
@@ -250,7 +250,7 @@ void DataGrid::_invalidate_text(int p_row, int p_count) {
 
 // View.
 
-void DataGrid::_ensure_sorted() const {
+void DataTableGrid::_ensure_sorted() const {
 	if (!sort_dirty) {
 		return;
 	}
@@ -292,7 +292,7 @@ void DataGrid::_ensure_sorted() const {
 	}
 }
 
-int DataGrid::_get_view_row_count() const {
+int DataTableGrid::_get_view_row_count() const {
 	if (table.is_null()) {
 		return 0;
 	}
@@ -300,7 +300,7 @@ int DataGrid::_get_view_row_count() const {
 	return view_mapped ? int(view_to_table.size()) : table->get_row_count();
 }
 
-void DataGrid::_set_rows_hidden(const LocalVector<uint8_t> &p_hidden) {
+void DataTableGrid::_set_rows_hidden(const LocalVector<uint8_t> &p_hidden) {
 	ERR_FAIL_COND(table.is_null());
 	ERR_FAIL_COND(!p_hidden.is_empty() && int(p_hidden.size()) != table->get_row_count());
 	cancel_cell_edit();
@@ -332,24 +332,24 @@ void DataGrid::_set_rows_hidden(const LocalVector<uint8_t> &p_hidden) {
 	}
 }
 
-int DataGrid::get_view_row(int p_row) const {
+int DataTableGrid::get_view_row(int p_row) const {
 	ERR_FAIL_COND_V(table.is_null(), -1);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), -1);
 	_ensure_sorted();
 	return view_mapped ? int(table_to_view[p_row]) : p_row;
 }
 
-int DataGrid::get_table_row(int p_view_row) const {
+int DataTableGrid::get_table_row(int p_view_row) const {
 	ERR_FAIL_COND_V(table.is_null(), -1);
 	ERR_FAIL_INDEX_V(p_view_row, _get_view_row_count(), -1);
 	return view_mapped ? view_to_table[p_view_row] : p_view_row;
 }
 
-Ref<DataTableColumn> DataGrid::_get_field(int p_column) const {
+Ref<DataTableColumn> DataTableGrid::_get_field(int p_column) const {
 	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataTableColumn>();
 }
 
-String DataGrid::_get_cell_text(int p_row, int p_column) const {
+String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
 	if (!table->has_cell(p_row, p_column)) {
 		return String();
 	}
@@ -366,7 +366,7 @@ String DataGrid::_get_cell_text(int p_row, int p_column) const {
 
 // Layout.
 
-int DataGrid::_get_row_height() const {
+int DataTableGrid::_get_row_height() const {
 	int height = theme_cache.font.is_valid() ? int(Math::ceil(theme_cache.font->get_height(theme_cache.font_size))) : 16;
 	if (theme_cache.checked.is_valid()) {
 		height = MAX(height, theme_cache.checked->get_height());
@@ -374,7 +374,7 @@ int DataGrid::_get_row_height() const {
 	return height + theme_cache.v_separation;
 }
 
-int DataGrid::_get_title_height() const {
+int DataTableGrid::_get_title_height() const {
 	if (!column_titles_visible || theme_cache.title_button_font.is_null()) {
 		return 0;
 	}
@@ -382,7 +382,7 @@ int DataGrid::_get_title_height() const {
 	return int(Math::ceil(theme_cache.title_button_font->get_height(theme_cache.title_button_font_size))) + style_height + theme_cache.v_separation;
 }
 
-int DataGrid::_get_row_number_width() const {
+int DataTableGrid::_get_row_number_width() const {
 	if (row_number_width >= 0) {
 		return row_number_width;
 	}
@@ -394,7 +394,7 @@ int DataGrid::_get_row_number_width() const {
 	return row_number_width;
 }
 
-Rect2 DataGrid::_get_content_rect() const {
+Rect2 DataTableGrid::_get_content_rect() const {
 	Rect2 rect(Point2(), get_size());
 	if (theme_cache.panel_style.is_valid()) {
 		rect.position = theme_cache.panel_style->get_offset();
@@ -409,7 +409,7 @@ Rect2 DataGrid::_get_content_rect() const {
 	return rect;
 }
 
-int DataGrid::get_column_width(int p_column) const {
+int DataTableGrid::get_column_width(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), 0);
 	ColumnView &view = column_views[p_column];
 	if (view.width > 0) {
@@ -438,7 +438,7 @@ int DataGrid::get_column_width(int p_column) const {
 	return view.auto_width;
 }
 
-int DataGrid::_get_columns_width() const {
+int DataTableGrid::_get_columns_width() const {
 	int width = 0;
 	for (uint32_t column = 0; column < column_views.size(); column++) {
 		width += get_column_width(column);
@@ -447,14 +447,14 @@ int DataGrid::_get_columns_width() const {
 }
 
 // Left edge of a column in content coordinates before scrolling; expanding columns share the free width.
-void DataGrid::_queue_layout() {
+void DataTableGrid::_queue_layout() {
 	layout_dirty = true;
 	row_number_width = -1;
 }
 
 // Prefix sums of the column widths in content coordinates before scrolling, after the row numbers; expanding
 // columns share the free width. Rebuilt only when the widths or the content width changed.
-void DataGrid::_update_layout() const {
+void DataTableGrid::_update_layout() const {
 	const float width = _get_content_rect().size.x;
 	if (!layout_dirty && width == layout_width && column_edges.size() == column_views.size() + 1) {
 		return;
@@ -482,13 +482,13 @@ void DataGrid::_update_layout() const {
 	}
 }
 
-int DataGrid::_get_column_x(int p_column) const {
+int DataTableGrid::_get_column_x(int p_column) const {
 	_update_layout();
 	return column_edges[p_column];
 }
 
 // The column under content x `p_x` (scrolling included), by binary search; -1 past the last column.
-int DataGrid::_get_column_at_x(float p_x) const {
+int DataTableGrid::_get_column_at_x(float p_x) const {
 	_update_layout();
 	int low = 0;
 	int high = column_views.size();
@@ -503,7 +503,7 @@ int DataGrid::_get_column_at_x(float p_x) const {
 	return low < int(column_views.size()) ? low : -1;
 }
 
-Rect2 DataGrid::_get_view_cell_rect(int p_view_row, int p_column) const {
+Rect2 DataTableGrid::_get_view_cell_rect(int p_view_row, int p_column) const {
 	const Rect2 content = _get_content_rect();
 	const int x = _get_column_x(p_column);
 	const int width = _get_column_x(p_column + 1) - x;
@@ -511,13 +511,13 @@ Rect2 DataGrid::_get_view_cell_rect(int p_view_row, int p_column) const {
 	return Rect2(content.position.x + x - h_scroll->get_value(), content.position.y + _get_title_height() + p_view_row * row_height - v_scroll->get_value(), width, row_height);
 }
 
-Rect2 DataGrid::get_cell_rect(int p_row, int p_column) const {
+Rect2 DataTableGrid::get_cell_rect(int p_row, int p_column) const {
 	ERR_FAIL_COND_V(table.is_null(), Rect2());
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), Rect2());
 	return _get_view_cell_rect(get_view_row(p_row), p_column);
 }
 
-bool DataGrid::_get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const {
+bool DataTableGrid::_get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const {
 	if (table.is_null()) {
 		return false;
 	}
@@ -539,7 +539,7 @@ bool DataGrid::_get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column)
 	return r_column >= 0;
 }
 
-int DataGrid::_get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const {
+int DataTableGrid::_get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const {
 	r_on_edge = false;
 	const Rect2 content = _get_content_rect();
 	if (table.is_null() || p_pos.y < content.position.y || p_pos.y >= content.position.y + _get_title_height()) {
@@ -557,7 +557,7 @@ int DataGrid::_get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const {
 	return column;
 }
 
-void DataGrid::_update_scrollbars() {
+void DataTableGrid::_update_scrollbars() {
 	if (table.is_null()) {
 		v_scroll->hide();
 		h_scroll->hide();
@@ -599,14 +599,14 @@ void DataGrid::_update_scrollbars() {
 	}
 }
 
-void DataGrid::_scroll_changed(double p_value) {
+void DataTableGrid::_scroll_changed(double p_value) {
 	hovered_view_row = -1;
 	_place_cell_editor();
 	queue_redraw();
 	queue_accessibility_update();
 }
 
-void DataGrid::ensure_cell_visible(int p_row, int p_column) {
+void DataTableGrid::ensure_cell_visible(int p_row, int p_column) {
 	ERR_FAIL_COND(table.is_null());
 	_update_scrollbars();
 	const int view_row = get_view_row(p_row);
@@ -636,7 +636,7 @@ void DataGrid::ensure_cell_visible(int p_row, int p_column) {
 
 // Drawing.
 
-void DataGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color) {
+void DataTableGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color) {
 	const float margin = theme_cache.h_separation;
 	const Color background = _get_cell_background_color(p_row, p_column);
 	if (background.a > 0) {
@@ -669,7 +669,7 @@ void DataGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Co
 	if (text_rect.size.x <= 0) {
 		return;
 	}
-	const uint64_t key = _data_grid_text_key(p_row, p_column);
+	const uint64_t key = _data_table_grid_text_key(p_row, p_column);
 	Ref<TextLine> *cached = text_cache.getptr(key);
 	Ref<TextLine> line;
 	if (cached) {
@@ -678,14 +678,14 @@ void DataGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Co
 		line.instantiate();
 		line->add_string(_get_cell_text(p_row, p_column), theme_cache.font, theme_cache.font_size);
 		line->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		line->set_horizontal_alignment(_data_grid_is_number(type) || _data_grid_is_number(value.get_type()) ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT);
+		line->set_horizontal_alignment(_data_table_grid_is_number(type) || _data_table_grid_is_number(value.get_type()) ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT);
 		text_cache.insert(key, line);
 	}
 	line->set_width(text_rect.size.x);
 	line->draw(get_canvas_item(), Point2(text_rect.position.x, p_rect.position.y + (p_rect.size.y - line->get_size().y) / 2), color);
 }
 
-void DataGrid::_notification(int p_what) {
+void DataTableGrid::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_queue_layout();
@@ -910,7 +910,7 @@ void DataGrid::_notification(int p_what) {
 
 // Accessibility: the grid is a table; only the visible rows have elements (rebuilt on each update).
 
-void DataGrid::_free_accessibility_rows() {
+void DataTableGrid::_free_accessibility_rows() {
 	AccessibilityServer *server = AccessibilityServer::get_singleton();
 	if (server) {
 		for (KeyValue<int32_t, AccessibilityRow> &entry : accessibility_rows) {
@@ -926,7 +926,7 @@ void DataGrid::_free_accessibility_rows() {
 	accessibility_cursor_element = RID();
 }
 
-void DataGrid::_free_accessibility_elements() {
+void DataTableGrid::_free_accessibility_elements() {
 	_free_accessibility_rows();
 	AccessibilityServer *server = AccessibilityServer::get_singleton();
 	if (server) {
@@ -937,16 +937,16 @@ void DataGrid::_free_accessibility_elements() {
 	accessibility_headers.clear();
 }
 
-void DataGrid::_update_accessibility() {
+void DataTableGrid::_update_accessibility() {
 	const RID element = get_accessibility_element();
 	ERR_FAIL_COND(element.is_null());
 	AccessibilityServer *server = AccessibilityServer::get_singleton();
 	server->update_set_role(element, AccessibilityServerEnums::AccessibilityRole::ROLE_TABLE);
-	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_DOWN, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(0, 1)));
-	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_UP, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(0, -1)));
-	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_RIGHT, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(1, 0)));
-	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_LEFT, callable_mp(this, &DataGrid::_accessibility_action_scroll).bind(Vector2i(-1, 0)));
-	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_SCROLL_OFFSET, callable_mp(this, &DataGrid::_accessibility_action_scroll_set));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_DOWN, callable_mp(this, &DataTableGrid::_accessibility_action_scroll).bind(Vector2i(0, 1)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_UP, callable_mp(this, &DataTableGrid::_accessibility_action_scroll).bind(Vector2i(0, -1)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_RIGHT, callable_mp(this, &DataTableGrid::_accessibility_action_scroll).bind(Vector2i(1, 0)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_LEFT, callable_mp(this, &DataTableGrid::_accessibility_action_scroll).bind(Vector2i(-1, 0)));
+	server->update_add_action(element, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_SCROLL_OFFSET, callable_mp(this, &DataTableGrid::_accessibility_action_scroll_set));
 	const int rows = _get_view_row_count();
 	const int columns = column_views.size();
 	server->update_set_table_row_count(element, rows);
@@ -1032,19 +1032,19 @@ void DataGrid::_update_accessibility() {
 			server->update_set_list_item_selected(cell_element, select_mode == SELECT_MODE_CELLS ? _is_view_cell_selected(view_row, column) : is_row_selected(row));
 			server->update_set_flag(cell_element, AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY, !cell_editable);
 			server->update_set_tooltip(cell_element, _get_cell_tooltip(row, column));
-			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS, callable_mp(this, &DataGrid::_accessibility_action_focus).bind(row, column));
-			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_INTO_VIEW, callable_mp(this, &DataGrid::_accessibility_action_scroll_into_view).bind(row, column));
+			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS, callable_mp(this, &DataTableGrid::_accessibility_action_focus).bind(row, column));
+			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_SCROLL_INTO_VIEW, callable_mp(this, &DataTableGrid::_accessibility_action_scroll_into_view).bind(row, column));
 			if (table->get_column_type(column) == Variant::BOOL) {
 				server->update_set_checked(cell_element, table->has_cell(row, column) && table->get_cell(row, column).operator bool());
 				if (cell_editable) {
-					server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_CLICK, callable_mp(this, &DataGrid::_accessibility_action_click).bind(row, column));
+					server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_CLICK, callable_mp(this, &DataTableGrid::_accessibility_action_click).bind(row, column));
 				}
 			} else {
 				const String text = _get_cell_text(row, column);
 				server->update_set_name(cell_element, text);
 				server->update_set_value(cell_element, text);
 				if (cell_editable) {
-					server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, callable_mp(this, &DataGrid::_accessibility_action_set_value).bind(row, column));
+					server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, callable_mp(this, &DataTableGrid::_accessibility_action_set_value).bind(row, column));
 				}
 			}
 			if (row == cursor_row && column == cursor_column) {
@@ -1054,42 +1054,42 @@ void DataGrid::_update_accessibility() {
 	}
 }
 
-RID DataGrid::get_focused_accessibility_element() const {
+RID DataTableGrid::get_focused_accessibility_element() const {
 	return accessibility_cursor_element.is_valid() ? accessibility_cursor_element : get_accessibility_element();
 }
 
-void DataGrid::_accessibility_action_scroll(const Variant &p_data, const Vector2i &p_direction) {
+void DataTableGrid::_accessibility_action_scroll(const Variant &p_data, const Vector2i &p_direction) {
 	const bool by_item = (AccessibilityServerEnums::AccessibilityScrollUnit)p_data.operator int() == AccessibilityServerEnums::SCROLL_UNIT_ITEM;
 	ScrollBar *scroll = p_direction.x != 0 ? static_cast<ScrollBar *>(h_scroll) : static_cast<ScrollBar *>(v_scroll);
 	const double amount = by_item ? (p_direction.x != 0 ? scroll->get_page() / 4 : double(_get_row_height())) : scroll->get_page();
 	scroll->set_value(scroll->get_value() + amount * (p_direction.x + p_direction.y));
 }
 
-void DataGrid::_accessibility_action_scroll_set(const Variant &p_data) {
+void DataTableGrid::_accessibility_action_scroll_set(const Variant &p_data) {
 	const Point2 position = p_data;
 	h_scroll->set_value(position.x);
 	v_scroll->set_value(position.y);
 }
 
-void DataGrid::_accessibility_action_focus(const Variant &p_data, int p_row, int p_column) {
+void DataTableGrid::_accessibility_action_focus(const Variant &p_data, int p_row, int p_column) {
 	if (table.is_valid() && p_row < table->get_row_count() && p_column < int(column_views.size())) {
 		select_cell(p_row, p_column);
 	}
 }
 
-void DataGrid::_accessibility_action_scroll_into_view(const Variant &p_data, int p_row, int p_column) {
+void DataTableGrid::_accessibility_action_scroll_into_view(const Variant &p_data, int p_row, int p_column) {
 	if (table.is_valid() && p_row < table->get_row_count()) {
 		ensure_cell_visible(p_row, p_column);
 	}
 }
 
-void DataGrid::_accessibility_action_click(const Variant &p_data, int p_row, int p_column) {
+void DataTableGrid::_accessibility_action_click(const Variant &p_data, int p_row, int p_column) {
 	if (table.is_valid() && p_row < table->get_row_count() && p_column < int(column_views.size())) {
 		edit_cell(p_row, p_column);
 	}
 }
 
-void DataGrid::_accessibility_action_set_value(const Variant &p_data, int p_row, int p_column) {
+void DataTableGrid::_accessibility_action_set_value(const Variant &p_data, int p_row, int p_column) {
 	if (table.is_null() || p_row >= table->get_row_count() || p_column >= int(column_views.size()) || !editable || !column_views[p_column].editable) {
 		return;
 	}
@@ -1102,7 +1102,7 @@ void DataGrid::_accessibility_action_set_value(const Variant &p_data, int p_row,
 
 // Selection.
 
-bool DataGrid::_is_view_cell_selected(int p_view_row, int p_column) const {
+bool DataTableGrid::_is_view_cell_selected(int p_view_row, int p_column) const {
 	if (cursor_row < 0 || anchor_row < 0 || cursor_column < 0 || anchor_column < 0) {
 		return false;
 	}
@@ -1111,7 +1111,7 @@ bool DataGrid::_is_view_cell_selected(int p_view_row, int p_column) const {
 	return p_view_row >= MIN(view_a, view_b) && p_view_row <= MAX(view_a, view_b) && p_column >= MIN(anchor_column, cursor_column) && p_column <= MAX(anchor_column, cursor_column);
 }
 
-bool DataGrid::is_row_selected(int p_row) const {
+bool DataTableGrid::is_row_selected(int p_row) const {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), false);
 	if (select_mode == SELECT_MODE_CELLS) {
@@ -1126,7 +1126,7 @@ bool DataGrid::is_row_selected(int p_row) const {
 	return p_row < int(row_selected.size()) && row_selected[p_row] != 0;
 }
 
-PackedInt32Array DataGrid::get_selected_rows() const {
+PackedInt32Array DataTableGrid::get_selected_rows() const {
 	PackedInt32Array result;
 	if (table.is_null()) {
 		return result;
@@ -1154,7 +1154,7 @@ PackedInt32Array DataGrid::get_selected_rows() const {
 	return result;
 }
 
-void DataGrid::_set_row_selected(int p_row, bool p_selected) {
+void DataTableGrid::_set_row_selected(int p_row, bool p_selected) {
 	if (p_row < 0 || p_row >= int(row_selected.size()) || (row_selected[p_row] != 0) == p_selected) {
 		return;
 	}
@@ -1163,13 +1163,13 @@ void DataGrid::_set_row_selected(int p_row, bool p_selected) {
 	selection_touched = true;
 }
 
-void DataGrid::_emit_selection_changed() {
+void DataTableGrid::_emit_selection_changed() {
 	queue_redraw();
 	queue_accessibility_update();
 	emit_signal(SNAME("selection_changed"));
 }
 
-void DataGrid::_set_all_rows_selected(bool p_selected) {
+void DataTableGrid::_set_all_rows_selected(bool p_selected) {
 	const int count = p_selected ? int(row_selected.size()) - hidden_count : 0;
 	if (selected_count == count) {
 		return;
@@ -1181,7 +1181,7 @@ void DataGrid::_set_all_rows_selected(bool p_selected) {
 	selection_touched = true;
 }
 
-void DataGrid::_move_cursor(int p_view_row, int p_column, bool p_extend, bool p_toggle) {
+void DataTableGrid::_move_cursor(int p_view_row, int p_column, bool p_extend, bool p_toggle) {
 	const int view_rows = _get_view_row_count();
 	if (view_rows == 0) {
 		return;
@@ -1224,7 +1224,7 @@ void DataGrid::_move_cursor(int p_view_row, int p_column, bool p_extend, bool p_
 }
 
 // Left and Right: in the row modes only the selected cell moves, the selected rows stay.
-void DataGrid::_move_cursor_column(int p_column, bool p_extend) {
+void DataTableGrid::_move_cursor_column(int p_column, bool p_extend) {
 	if (_get_view_row_count() == 0 || column_views.is_empty()) {
 		return;
 	}
@@ -1241,7 +1241,7 @@ void DataGrid::_move_cursor_column(int p_column, bool p_extend) {
 	_emit_selection_changed();
 }
 
-void DataGrid::select_cell(int p_row, int p_column) {
+void DataTableGrid::select_cell(int p_row, int p_column) {
 	ERR_FAIL_COND(table.is_null());
 	if (column_views.is_empty()) {
 		return; // A table without columns (a new or empty file): no cell to select.
@@ -1254,7 +1254,7 @@ void DataGrid::select_cell(int p_row, int p_column) {
 	}
 }
 
-void DataGrid::select_row(int p_row, bool p_single) {
+void DataTableGrid::select_row(int p_row, bool p_single) {
 	ERR_FAIL_COND(table.is_null());
 	ERR_FAIL_INDEX(p_row, table->get_row_count());
 	if (get_view_row(p_row) < 0) {
@@ -1278,7 +1278,7 @@ void DataGrid::select_row(int p_row, bool p_single) {
 	_emit_selection_changed();
 }
 
-void DataGrid::deselect_all() {
+void DataTableGrid::deselect_all() {
 	_set_all_rows_selected(false);
 	cursor_row = -1;
 	cursor_column = -1;
@@ -1290,11 +1290,11 @@ void DataGrid::deselect_all() {
 
 // Editing.
 
-void DataGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
+void DataTableGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
 	Variant value = p_value;
 	const Variant::Type type = table->get_column_type(p_column);
 	if (type != Variant::NIL && !DataTableColumn::coerce(type, p_value, value)) {
-		ERR_FAIL_MSG(vformat("DataGrid: the value \"%s\" does not convert to the type %s of column \"%s\".", p_value, Variant::get_type_name(type), table->get_column_name(p_column)));
+		ERR_FAIL_MSG(vformat("DataTableGrid: the value \"%s\" does not convert to the type %s of column \"%s\".", p_value, Variant::get_type_name(type), table->get_column_name(p_column)));
 	}
 	if (table->has_cell(p_row, p_column) && table->get_cell(p_row, p_column) == value) {
 		return;
@@ -1305,52 +1305,52 @@ void DataGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
 	emit_signal(SNAME("cell_edited"), p_row, p_column, value);
 }
 
-void DataGrid::set_cell_edit_value(const Variant &p_value) {
+void DataTableGrid::set_cell_edit_value(const Variant &p_value) {
 	edit_value = p_value;
 	edit_value_set = true;
 }
 
-Control *DataGrid::_create_cell_editor(int p_row, int p_column) {
+Control *DataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	Control *editor = nullptr;
 	GDVIRTUAL_CALL(_create_cell_editor, p_row, p_column, editor);
 	return editor;
 }
 
-Ref<Texture2D> DataGrid::_get_column_type_icon(int p_column) const {
+Ref<Texture2D> DataTableGrid::_get_column_type_icon(int p_column) const {
 	return Ref<Texture2D>();
 }
 
-Color DataGrid::_get_cell_background_color(int p_row, int p_column) const {
+Color DataTableGrid::_get_cell_background_color(int p_row, int p_column) const {
 	Color color(0, 0, 0, 0);
 	GDVIRTUAL_CALL(_get_cell_background_color, p_row, p_column, color);
 	return color;
 }
 
-Color DataGrid::_get_cell_font_color(int p_row, int p_column) const {
+Color DataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	Color color(0, 0, 0, 0);
 	GDVIRTUAL_CALL(_get_cell_font_color, p_row, p_column, color);
 	return color;
 }
 
-String DataGrid::_get_cell_tooltip(int p_row, int p_column) const {
+String DataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	String tooltip;
 	GDVIRTUAL_CALL(_get_cell_tooltip, p_row, p_column, tooltip);
 	return tooltip;
 }
 
-Control *DataGrid::_create_default_cell_editor(int p_row, int p_column) {
+Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 	const Ref<DataTableColumn> field = _get_field(p_column);
 	const Variant::Type type = table->get_column_type(p_column);
 	PackedStringArray names;
 	Array values;
-	if (_data_grid_enum_items(field, names, values)) {
+	if (_data_table_grid_enum_items(field, names, values)) {
 		OptionButton *option = memnew(OptionButton);
 		for (int i = 0; i < names.size(); i++) {
 			option->add_item(names[i]);
 			option->set_item_metadata(i, values[i]);
 		}
 		option->select(values.find(edit_value));
-		option->connect(SceneStringName(item_selected), callable_mp(this, &DataGrid::_option_selected));
+		option->connect(SceneStringName(item_selected), callable_mp(this, &DataTableGrid::_option_selected));
 		return option;
 	}
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
@@ -1373,44 +1373,44 @@ Control *DataGrid::_create_default_cell_editor(int p_row, int p_column) {
 			spin->set_max(1e15);
 		}
 		spin->set_value(edit_value);
-		spin->connect(SceneStringName(value_changed), callable_mp(this, &DataGrid::set_cell_edit_value));
+		spin->connect(SceneStringName(value_changed), callable_mp(this, &DataTableGrid::set_cell_edit_value));
 		spin->get_line_edit()->select_all();
 		return spin;
 	}
 	if (type == Variant::COLOR) {
 		ColorPickerButton *picker = memnew(ColorPickerButton);
 		picker->set_pick_color(edit_value);
-		picker->connect(SNAME("color_changed"), callable_mp(this, &DataGrid::set_cell_edit_value));
-		picker->connect(SNAME("popup_closed"), callable_mp(this, &DataGrid::_editor_popup_closed));
+		picker->connect(SNAME("color_changed"), callable_mp(this, &DataTableGrid::set_cell_edit_value));
+		picker->connect(SNAME("popup_closed"), callable_mp(this, &DataTableGrid::_editor_popup_closed));
 		return picker;
 	}
 	if (type == Variant::PACKED_STRING_ARRAY || (type == Variant::NIL && edit_value.get_type() == Variant::PACKED_STRING_ARRAY)) {
 		// One line per item (plural forms, tags); Enter adds a line, Ctrl+Enter applies.
 		TextEdit *text = memnew(TextEdit);
 		text->set_text(String("\n").join(edit_value.operator PackedStringArray()));
-		text->connect(SceneStringName(text_changed), callable_mp(this, &DataGrid::_editor_lines_changed));
+		text->connect(SceneStringName(text_changed), callable_mp(this, &DataTableGrid::_editor_lines_changed));
 		return text;
 	}
 	LineEdit *line = memnew(LineEdit);
 	line->set_text(table->has_cell(p_row, p_column) ? DataTableColumn::value_to_text(edit_value) : String());
 	line->select_all();
-	line->connect(SceneStringName(text_changed), callable_mp(this, &DataGrid::_editor_text_changed));
+	line->connect(SceneStringName(text_changed), callable_mp(this, &DataTableGrid::_editor_text_changed));
 	return line;
 }
 
-void DataGrid::_option_selected(int p_index) {
+void DataTableGrid::_option_selected(int p_index) {
 	OptionButton *option = Object::cast_to<OptionButton>(cell_editor);
 	ERR_FAIL_NULL(option);
 	submit_cell_edit(option->get_item_metadata(p_index));
 }
 
-void DataGrid::_editor_popup_closed() {
+void DataTableGrid::_editor_popup_closed() {
 	if (cell_editor && edit_value_set) {
 		submit_cell_edit(edit_value);
 	}
 }
 
-void DataGrid::_editor_text_changed(const String &p_text) {
+void DataTableGrid::_editor_text_changed(const String &p_text) {
 	const Ref<DataTableColumn> field = _get_field(edit_column);
 	const Variant::Type type = table->get_column_type(edit_column);
 	Variant value;
@@ -1423,13 +1423,13 @@ void DataGrid::_editor_text_changed(const String &p_text) {
 	}
 }
 
-void DataGrid::_editor_lines_changed() {
+void DataTableGrid::_editor_lines_changed() {
 	TextEdit *text = Object::cast_to<TextEdit>(cell_editor);
 	ERR_FAIL_NULL(text);
 	set_cell_edit_value(text->get_text().split("\n"));
 }
 
-bool DataGrid::edit_cell(int p_row, int p_column) {
+bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), false);
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
@@ -1480,16 +1480,16 @@ bool DataGrid::edit_cell(int p_row, int p_column) {
 	cell_editor = editor;
 	add_child(cell_editor, false, INTERNAL_MODE_FRONT);
 	_place_cell_editor();
-	_data_grid_focus_editor(cell_editor);
+	_data_table_grid_focus_editor(cell_editor);
 	if (is_inside_tree()) {
-		get_viewport()->connect(SNAME("gui_focus_changed"), callable_mp(this, &DataGrid::_viewport_focus_changed));
+		get_viewport()->connect(SNAME("gui_focus_changed"), callable_mp(this, &DataTableGrid::_viewport_focus_changed));
 	}
 	set_process_input(true);
 	queue_redraw();
 	return true;
 }
 
-void DataGrid::_close_cell_editor() {
+void DataTableGrid::_close_cell_editor() {
 	if (!cell_editor) {
 		return;
 	}
@@ -1500,8 +1500,8 @@ void DataGrid::_close_cell_editor() {
 	edit_value = Variant();
 	edit_value_set = false;
 	set_process_input(false);
-	if (is_inside_tree() && get_viewport()->is_connected(SNAME("gui_focus_changed"), callable_mp(this, &DataGrid::_viewport_focus_changed))) {
-		get_viewport()->disconnect(SNAME("gui_focus_changed"), callable_mp(this, &DataGrid::_viewport_focus_changed));
+	if (is_inside_tree() && get_viewport()->is_connected(SNAME("gui_focus_changed"), callable_mp(this, &DataTableGrid::_viewport_focus_changed))) {
+		get_viewport()->disconnect(SNAME("gui_focus_changed"), callable_mp(this, &DataTableGrid::_viewport_focus_changed));
 	}
 	Control *focus = is_inside_tree() ? get_viewport()->gui_get_focus_owner() : nullptr;
 	const bool had_focus = focus && (focus == editor || editor->is_ancestor_of(focus));
@@ -1517,8 +1517,8 @@ void DataGrid::_close_cell_editor() {
 	queue_redraw();
 }
 
-void DataGrid::submit_cell_edit(const Variant &p_value) {
-	ERR_FAIL_NULL_MSG(cell_editor, "DataGrid: no cell is being edited.");
+void DataTableGrid::submit_cell_edit(const Variant &p_value) {
+	ERR_FAIL_NULL_MSG(cell_editor, "DataTableGrid: no cell is being edited.");
 	// Copied first: p_value may be edit_value, which closing the editor clears.
 	const Variant value = p_value;
 	const int row = edit_row;
@@ -1527,11 +1527,11 @@ void DataGrid::submit_cell_edit(const Variant &p_value) {
 	_write_cell(row, column, value);
 }
 
-void DataGrid::cancel_cell_edit() {
+void DataTableGrid::cancel_cell_edit() {
 	_close_cell_editor();
 }
 
-void DataGrid::_place_cell_editor() {
+void DataTableGrid::_place_cell_editor() {
 	if (!cell_editor || table.is_null()) {
 		return;
 	}
@@ -1546,7 +1546,7 @@ void DataGrid::_place_cell_editor() {
 	cell_editor->set_size(size);
 }
 
-void DataGrid::_viewport_focus_changed(Control *p_control) {
+void DataTableGrid::_viewport_focus_changed(Control *p_control) {
 	if (!cell_editor || (p_control && (p_control == cell_editor || cell_editor->is_ancestor_of(p_control)))) {
 		return;
 	}
@@ -1559,7 +1559,7 @@ void DataGrid::_viewport_focus_changed(Control *p_control) {
 
 // Clipboard: tab-separated text, the format of spreadsheets.
 
-void DataGrid::_copy_selection() const {
+void DataTableGrid::_copy_selection() const {
 	if (table.is_null() || cursor_row < 0) {
 		return;
 	}
@@ -1600,7 +1600,7 @@ void DataGrid::_copy_selection() const {
 	}
 }
 
-void DataGrid::_paste() {
+void DataTableGrid::_paste() {
 	if (table.is_null() || cursor_row < 0 || cursor_column < 0) {
 		return;
 	}
@@ -1659,7 +1659,7 @@ void DataGrid::_paste() {
 
 // Input.
 
-void DataGrid::_cycle_sort(int p_column) {
+void DataTableGrid::_cycle_sort(int p_column) {
 	if (sort_column != p_column) {
 		sort_order = DataTable::SORT_ORDER_ASCENDING;
 		set_sort_column(p_column);
@@ -1670,7 +1670,7 @@ void DataGrid::_cycle_sort(int p_column) {
 	}
 }
 
-void DataGrid::input(const Ref<InputEvent> &p_event) {
+void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	// While a cell editor is open: Enter applies, Escape cancels, Tab applies and edits the next cell. Read
 	// before the editor gets the key, because a LineEdit accepts Enter itself.
 	const Ref<InputEventKey> key = p_event;
@@ -1725,7 +1725,7 @@ void DataGrid::input(const Ref<InputEvent> &p_event) {
 // A press on a cell or a row number: selection, double click edits, bool boxes toggle.
 // A press on a title, a cell, a row number or the empty area: sorting, selection, double click edits, bool
 // boxes toggle. On touch, called on release of a tap.
-bool DataGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
+bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 	const MouseButton index = p_button->get_button_index();
 	const Point2 position = p_button->get_position();
 	bool on_edge = false;
@@ -1783,7 +1783,7 @@ bool DataGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 	return true;
 }
 
-void DataGrid::gui_input(const Ref<InputEvent> &p_event) {
+void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 	if (table.is_null()) {
 		return;
@@ -1964,7 +1964,7 @@ void DataGrid::gui_input(const Ref<InputEvent> &p_event) {
 	accept_event();
 }
 
-String DataGrid::get_tooltip(const Point2 &p_pos) const {
+String DataTableGrid::get_tooltip(const Point2 &p_pos) const {
 	if (table.is_null()) {
 		return Control::get_tooltip(p_pos);
 	}
@@ -1994,7 +1994,7 @@ String DataGrid::get_tooltip(const Point2 &p_pos) const {
 	return Control::get_tooltip(p_pos);
 }
 
-Control::CursorShape DataGrid::get_cursor_shape(const Point2 &p_pos) const {
+Control::CursorShape DataTableGrid::get_cursor_shape(const Point2 &p_pos) const {
 	bool on_edge = false;
 	if (resizing_column >= 0 || (_get_title_column_at(p_pos, on_edge) >= 0 && on_edge)) {
 		return CURSOR_HSIZE;
@@ -2002,7 +2002,7 @@ Control::CursorShape DataGrid::get_cursor_shape(const Point2 &p_pos) const {
 	return Control::get_cursor_shape(p_pos);
 }
 
-Size2 DataGrid::get_minimum_size() const {
+Size2 DataTableGrid::get_minimum_size() const {
 	Size2 size = theme_cache.panel_style.is_valid() ? theme_cache.panel_style->get_minimum_size() : Size2();
 	size.y += _get_title_height() + _get_row_height();
 	return size;
@@ -2010,16 +2010,16 @@ Size2 DataGrid::get_minimum_size() const {
 
 // Properties.
 
-void DataGrid::set_table(const Ref<DataTable> &p_table) {
+void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	if (table == p_table) {
 		return;
 	}
 	cancel_cell_edit();
 	if (table.is_valid()) {
-		table->disconnect(SNAME("cells_changed"), callable_mp(this, &DataGrid::_table_cells_changed));
-		table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataGrid::_table_rows_inserted));
-		table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataGrid::_table_rows_removed));
-		table->disconnect(SNAME("columns_changed"), callable_mp(this, &DataGrid::_table_columns_changed));
+		table->disconnect(SNAME("cells_changed"), callable_mp(this, &DataTableGrid::_table_cells_changed));
+		table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableGrid::_table_rows_inserted));
+		table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableGrid::_table_rows_removed));
+		table->disconnect(SNAME("columns_changed"), callable_mp(this, &DataTableGrid::_table_columns_changed));
 	}
 	table = p_table;
 	column_views.clear();
@@ -2033,10 +2033,10 @@ void DataGrid::set_table(const Ref<DataTable> &p_table) {
 	anchor_column = -1;
 	hovered_view_row = -1;
 	if (table.is_valid()) {
-		table->connect(SNAME("cells_changed"), callable_mp(this, &DataGrid::_table_cells_changed));
-		table->connect(SNAME("rows_inserted"), callable_mp(this, &DataGrid::_table_rows_inserted));
-		table->connect(SNAME("rows_removed"), callable_mp(this, &DataGrid::_table_rows_removed));
-		table->connect(SNAME("columns_changed"), callable_mp(this, &DataGrid::_table_columns_changed));
+		table->connect(SNAME("cells_changed"), callable_mp(this, &DataTableGrid::_table_cells_changed));
+		table->connect(SNAME("rows_inserted"), callable_mp(this, &DataTableGrid::_table_rows_inserted));
+		table->connect(SNAME("rows_removed"), callable_mp(this, &DataTableGrid::_table_rows_removed));
+		table->connect(SNAME("columns_changed"), callable_mp(this, &DataTableGrid::_table_columns_changed));
 		row_selected.resize_initialized(table->get_row_count()); // resize() leaves uint8_t uninitialized.
 	}
 	v_scroll->set_value(0);
@@ -2045,14 +2045,14 @@ void DataGrid::set_table(const Ref<DataTable> &p_table) {
 	update_minimum_size();
 }
 
-void DataGrid::set_editable(bool p_editable) {
+void DataTableGrid::set_editable(bool p_editable) {
 	editable = p_editable;
 	if (!editable) {
 		cancel_cell_edit();
 	}
 }
 
-void DataGrid::set_select_mode(SelectMode p_mode) {
+void DataTableGrid::set_select_mode(SelectMode p_mode) {
 	ERR_FAIL_INDEX(p_mode, SELECT_MODE_CELLS + 1);
 	if (select_mode == p_mode) {
 		return;
@@ -2067,29 +2067,29 @@ void DataGrid::set_select_mode(SelectMode p_mode) {
 	queue_redraw();
 }
 
-void DataGrid::set_commit_edits(bool p_commit) {
+void DataTableGrid::set_commit_edits(bool p_commit) {
 	commit_edits = p_commit;
 }
 
-void DataGrid::set_sortable(bool p_sortable) {
+void DataTableGrid::set_sortable(bool p_sortable) {
 	sortable = p_sortable;
 }
 
-void DataGrid::set_row_numbers_visible(bool p_visible) {
+void DataTableGrid::set_row_numbers_visible(bool p_visible) {
 	row_numbers_visible = p_visible;
 	_queue_layout();
 	_update_scrollbars();
 	queue_redraw();
 }
 
-void DataGrid::set_column_titles_visible(bool p_visible) {
+void DataTableGrid::set_column_titles_visible(bool p_visible) {
 	column_titles_visible = p_visible;
 	_update_scrollbars();
 	update_minimum_size();
 	queue_redraw();
 }
 
-void DataGrid::set_column_types_visible(bool p_visible) {
+void DataTableGrid::set_column_types_visible(bool p_visible) {
 	column_types_visible = p_visible;
 	for (ColumnView &view : column_views) {
 		view.auto_width = -1;
@@ -2099,7 +2099,7 @@ void DataGrid::set_column_types_visible(bool p_visible) {
 	queue_redraw();
 }
 
-void DataGrid::set_sort_column(int p_column) {
+void DataTableGrid::set_sort_column(int p_column) {
 	ERR_FAIL_COND(p_column < SORT_COLUMN_NONE);
 	cancel_cell_edit();
 	sort_column = p_column;
@@ -2109,7 +2109,7 @@ void DataGrid::set_sort_column(int p_column) {
 	queue_redraw();
 }
 
-void DataGrid::set_sort_order(DataTable::SortOrder p_order) {
+void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	ERR_FAIL_INDEX(p_order, DataTable::SORT_ORDER_DESCENDING + 1);
 	cancel_cell_edit();
 	sort_order = p_order;
@@ -2118,7 +2118,7 @@ void DataGrid::set_sort_order(DataTable::SortOrder p_order) {
 	queue_redraw();
 }
 
-void DataGrid::set_column_width(int p_column, int p_width) {
+void DataTableGrid::set_column_width(int p_column, int p_width) {
 	ERR_FAIL_INDEX(p_column, int(column_views.size()));
 	column_views[p_column].width = MAX(0, p_width);
 	_queue_layout();
@@ -2127,7 +2127,7 @@ void DataGrid::set_column_width(int p_column, int p_width) {
 	queue_redraw();
 }
 
-void DataGrid::set_column_expand(int p_column, bool p_expand) {
+void DataTableGrid::set_column_expand(int p_column, bool p_expand) {
 	ERR_FAIL_INDEX(p_column, int(column_views.size()));
 	column_views[p_column].expand = p_expand;
 	_queue_layout();
@@ -2135,12 +2135,12 @@ void DataGrid::set_column_expand(int p_column, bool p_expand) {
 	queue_redraw();
 }
 
-bool DataGrid::is_column_expand(int p_column) const {
+bool DataTableGrid::is_column_expand(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 	return column_views[p_column].expand;
 }
 
-void DataGrid::set_column_editable(int p_column, bool p_editable) {
+void DataTableGrid::set_column_editable(int p_column, bool p_editable) {
 	ERR_FAIL_INDEX(p_column, int(column_views.size()));
 	column_views[p_column].editable = p_editable;
 	if (!p_editable && edit_column == p_column) {
@@ -2148,57 +2148,57 @@ void DataGrid::set_column_editable(int p_column, bool p_editable) {
 	}
 }
 
-bool DataGrid::is_column_editable(int p_column) const {
+bool DataTableGrid::is_column_editable(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 	return column_views[p_column].editable;
 }
 
-void DataGrid::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_table", "table"), &DataGrid::set_table);
-	ClassDB::bind_method(D_METHOD("get_table"), &DataGrid::get_table);
-	ClassDB::bind_method(D_METHOD("set_editable", "editable"), &DataGrid::set_editable);
-	ClassDB::bind_method(D_METHOD("is_editable"), &DataGrid::is_editable);
-	ClassDB::bind_method(D_METHOD("set_select_mode", "mode"), &DataGrid::set_select_mode);
-	ClassDB::bind_method(D_METHOD("get_select_mode"), &DataGrid::get_select_mode);
-	ClassDB::bind_method(D_METHOD("set_commit_edits", "commit"), &DataGrid::set_commit_edits);
-	ClassDB::bind_method(D_METHOD("is_commit_edits"), &DataGrid::is_commit_edits);
-	ClassDB::bind_method(D_METHOD("set_sortable", "sortable"), &DataGrid::set_sortable);
-	ClassDB::bind_method(D_METHOD("is_sortable"), &DataGrid::is_sortable);
-	ClassDB::bind_method(D_METHOD("set_row_numbers_visible", "visible"), &DataGrid::set_row_numbers_visible);
-	ClassDB::bind_method(D_METHOD("is_row_numbers_visible"), &DataGrid::is_row_numbers_visible);
-	ClassDB::bind_method(D_METHOD("set_column_titles_visible", "visible"), &DataGrid::set_column_titles_visible);
-	ClassDB::bind_method(D_METHOD("is_column_titles_visible"), &DataGrid::is_column_titles_visible);
-	ClassDB::bind_method(D_METHOD("set_column_types_visible", "visible"), &DataGrid::set_column_types_visible);
-	ClassDB::bind_method(D_METHOD("is_column_types_visible"), &DataGrid::is_column_types_visible);
-	ClassDB::bind_method(D_METHOD("set_sort_column", "column"), &DataGrid::set_sort_column);
-	ClassDB::bind_method(D_METHOD("get_sort_column"), &DataGrid::get_sort_column);
-	ClassDB::bind_method(D_METHOD("set_sort_order", "order"), &DataGrid::set_sort_order);
-	ClassDB::bind_method(D_METHOD("get_sort_order"), &DataGrid::get_sort_order);
+void DataTableGrid::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_table", "table"), &DataTableGrid::set_table);
+	ClassDB::bind_method(D_METHOD("get_table"), &DataTableGrid::get_table);
+	ClassDB::bind_method(D_METHOD("set_editable", "editable"), &DataTableGrid::set_editable);
+	ClassDB::bind_method(D_METHOD("is_editable"), &DataTableGrid::is_editable);
+	ClassDB::bind_method(D_METHOD("set_select_mode", "mode"), &DataTableGrid::set_select_mode);
+	ClassDB::bind_method(D_METHOD("get_select_mode"), &DataTableGrid::get_select_mode);
+	ClassDB::bind_method(D_METHOD("set_commit_edits", "commit"), &DataTableGrid::set_commit_edits);
+	ClassDB::bind_method(D_METHOD("is_commit_edits"), &DataTableGrid::is_commit_edits);
+	ClassDB::bind_method(D_METHOD("set_sortable", "sortable"), &DataTableGrid::set_sortable);
+	ClassDB::bind_method(D_METHOD("is_sortable"), &DataTableGrid::is_sortable);
+	ClassDB::bind_method(D_METHOD("set_row_numbers_visible", "visible"), &DataTableGrid::set_row_numbers_visible);
+	ClassDB::bind_method(D_METHOD("is_row_numbers_visible"), &DataTableGrid::is_row_numbers_visible);
+	ClassDB::bind_method(D_METHOD("set_column_titles_visible", "visible"), &DataTableGrid::set_column_titles_visible);
+	ClassDB::bind_method(D_METHOD("is_column_titles_visible"), &DataTableGrid::is_column_titles_visible);
+	ClassDB::bind_method(D_METHOD("set_column_types_visible", "visible"), &DataTableGrid::set_column_types_visible);
+	ClassDB::bind_method(D_METHOD("is_column_types_visible"), &DataTableGrid::is_column_types_visible);
+	ClassDB::bind_method(D_METHOD("set_sort_column", "column"), &DataTableGrid::set_sort_column);
+	ClassDB::bind_method(D_METHOD("get_sort_column"), &DataTableGrid::get_sort_column);
+	ClassDB::bind_method(D_METHOD("set_sort_order", "order"), &DataTableGrid::set_sort_order);
+	ClassDB::bind_method(D_METHOD("get_sort_order"), &DataTableGrid::get_sort_order);
 
-	ClassDB::bind_method(D_METHOD("set_column_width", "column", "width"), &DataGrid::set_column_width);
-	ClassDB::bind_method(D_METHOD("get_column_width", "column"), &DataGrid::get_column_width);
-	ClassDB::bind_method(D_METHOD("set_column_expand", "column", "expand"), &DataGrid::set_column_expand);
-	ClassDB::bind_method(D_METHOD("is_column_expand", "column"), &DataGrid::is_column_expand);
-	ClassDB::bind_method(D_METHOD("set_column_editable", "column", "editable"), &DataGrid::set_column_editable);
-	ClassDB::bind_method(D_METHOD("is_column_editable", "column"), &DataGrid::is_column_editable);
+	ClassDB::bind_method(D_METHOD("set_column_width", "column", "width"), &DataTableGrid::set_column_width);
+	ClassDB::bind_method(D_METHOD("get_column_width", "column"), &DataTableGrid::get_column_width);
+	ClassDB::bind_method(D_METHOD("set_column_expand", "column", "expand"), &DataTableGrid::set_column_expand);
+	ClassDB::bind_method(D_METHOD("is_column_expand", "column"), &DataTableGrid::is_column_expand);
+	ClassDB::bind_method(D_METHOD("set_column_editable", "column", "editable"), &DataTableGrid::set_column_editable);
+	ClassDB::bind_method(D_METHOD("is_column_editable", "column"), &DataTableGrid::is_column_editable);
 
-	ClassDB::bind_method(D_METHOD("get_view_row", "row"), &DataGrid::get_view_row);
-	ClassDB::bind_method(D_METHOD("get_table_row", "view_row"), &DataGrid::get_table_row);
-	ClassDB::bind_method(D_METHOD("get_selected_rows"), &DataGrid::get_selected_rows);
-	ClassDB::bind_method(D_METHOD("get_selected_cell"), &DataGrid::get_selected_cell);
-	ClassDB::bind_method(D_METHOD("is_row_selected", "row"), &DataGrid::is_row_selected);
-	ClassDB::bind_method(D_METHOD("select_cell", "row", "column"), &DataGrid::select_cell);
-	ClassDB::bind_method(D_METHOD("select_row", "row", "single"), &DataGrid::select_row, DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("deselect_all"), &DataGrid::deselect_all);
-	ClassDB::bind_method(D_METHOD("ensure_cell_visible", "row", "column"), &DataGrid::ensure_cell_visible);
-	ClassDB::bind_method(D_METHOD("get_cell_rect", "row", "column"), &DataGrid::get_cell_rect);
+	ClassDB::bind_method(D_METHOD("get_view_row", "row"), &DataTableGrid::get_view_row);
+	ClassDB::bind_method(D_METHOD("get_table_row", "view_row"), &DataTableGrid::get_table_row);
+	ClassDB::bind_method(D_METHOD("get_selected_rows"), &DataTableGrid::get_selected_rows);
+	ClassDB::bind_method(D_METHOD("get_selected_cell"), &DataTableGrid::get_selected_cell);
+	ClassDB::bind_method(D_METHOD("is_row_selected", "row"), &DataTableGrid::is_row_selected);
+	ClassDB::bind_method(D_METHOD("select_cell", "row", "column"), &DataTableGrid::select_cell);
+	ClassDB::bind_method(D_METHOD("select_row", "row", "single"), &DataTableGrid::select_row, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("deselect_all"), &DataTableGrid::deselect_all);
+	ClassDB::bind_method(D_METHOD("ensure_cell_visible", "row", "column"), &DataTableGrid::ensure_cell_visible);
+	ClassDB::bind_method(D_METHOD("get_cell_rect", "row", "column"), &DataTableGrid::get_cell_rect);
 
-	ClassDB::bind_method(D_METHOD("edit_cell", "row", "column"), &DataGrid::edit_cell);
-	ClassDB::bind_method(D_METHOD("submit_cell_edit", "value"), &DataGrid::submit_cell_edit);
-	ClassDB::bind_method(D_METHOD("cancel_cell_edit"), &DataGrid::cancel_cell_edit);
-	ClassDB::bind_method(D_METHOD("is_editing"), &DataGrid::is_editing);
-	ClassDB::bind_method(D_METHOD("set_cell_edit_value", "value"), &DataGrid::set_cell_edit_value);
-	ClassDB::bind_method(D_METHOD("get_cell_edit_value"), &DataGrid::get_cell_edit_value);
+	ClassDB::bind_method(D_METHOD("edit_cell", "row", "column"), &DataTableGrid::edit_cell);
+	ClassDB::bind_method(D_METHOD("submit_cell_edit", "value"), &DataTableGrid::submit_cell_edit);
+	ClassDB::bind_method(D_METHOD("cancel_cell_edit"), &DataTableGrid::cancel_cell_edit);
+	ClassDB::bind_method(D_METHOD("is_editing"), &DataTableGrid::is_editing);
+	ClassDB::bind_method(D_METHOD("set_cell_edit_value", "value"), &DataTableGrid::set_cell_edit_value);
+	ClassDB::bind_method(D_METHOD("get_cell_edit_value"), &DataTableGrid::get_cell_edit_value);
 
 	GDVIRTUAL_BIND(_create_cell_editor, "row", "column");
 	GDVIRTUAL_BIND(_get_cell_background_color, "row", "column");
@@ -2231,35 +2231,35 @@ void DataGrid::_bind_methods() {
 	BIND_ENUM_CONSTANT(SELECT_MODE_CELLS);
 	BIND_CONSTANT(SORT_COLUMN_NONE);
 
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, panel_style, "panel");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, focus_style, "focus");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, title_button_style, "title_button_normal");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, hovered_style, "hovered");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, selected_style, "selected");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, selected_focus_style, "selected_focus");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, cursor_style, "cursor");
-	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataGrid, cursor_unfocused_style, "cursor_unfocused");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, panel_style, "panel");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, focus_style, "focus");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, title_button_style, "title_button_normal");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, hovered_style, "hovered");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, selected_style, "selected");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, selected_focus_style, "selected_focus");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, cursor_style, "cursor");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableGrid, cursor_unfocused_style, "cursor_unfocused");
 
-	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataGrid, font);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataGrid, font_size);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataGrid, title_button_font);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataGrid, title_button_font_size);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataGrid, font_color);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataGrid, font_selected_color);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataGrid, font_disabled_color);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataGrid, title_button_color);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataGrid, guide_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataTableGrid, font);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataTableGrid, font_size);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataTableGrid, title_button_font);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataTableGrid, title_button_font_size);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_selected_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_disabled_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_button_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, guide_color);
 
-	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataGrid, checked);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataGrid, unchecked);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataGrid, sort_ascending);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataGrid, sort_descending);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, checked);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, unchecked);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, sort_ascending);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, sort_descending);
 
-	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, DataGrid, h_separation);
-	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, DataGrid, v_separation);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, DataTableGrid, h_separation);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, DataTableGrid, v_separation);
 }
 
-DataGrid::DataGrid() {
+DataTableGrid::DataTableGrid() {
 	set_focus_mode(FOCUS_ALL);
 	set_clip_contents(true);
 	set_default_cursor_shape(CURSOR_ARROW);
@@ -2269,6 +2269,6 @@ DataGrid::DataGrid() {
 	v_scroll->hide();
 	add_child(h_scroll, false, INTERNAL_MODE_FRONT);
 	add_child(v_scroll, false, INTERNAL_MODE_FRONT);
-	h_scroll->connect(SceneStringName(value_changed), callable_mp(this, &DataGrid::_scroll_changed));
-	v_scroll->connect(SceneStringName(value_changed), callable_mp(this, &DataGrid::_scroll_changed));
+	h_scroll->connect(SceneStringName(value_changed), callable_mp(this, &DataTableGrid::_scroll_changed));
+	v_scroll->connect(SceneStringName(value_changed), callable_mp(this, &DataTableGrid::_scroll_changed));
 }

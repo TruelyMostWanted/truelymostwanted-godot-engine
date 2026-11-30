@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="DataGrid" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="DataTableGrid" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		A control that shows and edits the cells of a [DataTable].
 	</brief_description>
 	<description>
-		[DataGrid] draws the cells of its [member table]: column titles with the column type and the sort arrow, row numbers, and one line per row. It draws only the visible rows (all rows have the same height), so a table with 100,000 rows scrolls as fast as one with 100. There is no item per cell; the grid reads the cells from the table while drawing and redraws only when the table emits one of its signals.
+		[DataTableGrid] draws the cells of its [member table]: column titles with the column type and the sort arrow, row numbers, and one line per row. It draws only the visible rows (all rows have the same height), so a table with 100,000 rows scrolls as fast as one with 100. There is no item per cell; the grid reads the cells from the table while drawing and redraws only when the table emits one of its signals.
 		[b]Sorting:[/b] a click on a column title sorts the view by that column (ascending, descending, unsorted). Sorting changes only the order in which the grid shows the rows; the table keeps its order. Row indices in the methods and signals are always table rows; use [method get_view_row] and [method get_table_row] to convert.
 		[b]Selection:[/b] see [member select_mode]. The keyboard moves the selected cell with the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd]; [kbd]Shift[/kbd] extends the selection and [kbd]Ctrl + A[/kbd] selects everything. [kbd]Ctrl + C[/kbd] copies the selected cells as tab-separated text, the format spreadsheets use; [kbd]Ctrl + V[/kbd] pastes such text from the selected cell on and reports it with one [signal cells_pasted].
 		[b]Editing:[/b] if [member editable] is [code]true[/code], [kbd]Enter[/kbd], [kbd]F2[/kbd] or a double click opens an editor over the cell: a [SpinBox] for [int] columns and [float] columns with a range hint, an [OptionButton] for columns with an enum hint, a [ColorPickerButton] for [Color] columns, a [TextEdit] with one line per item for [PackedStringArray] columns (and for [PackedStringArray] cells of columns without a type, such as plural forms) and a [LineEdit] for every other type. [bool] cells are check boxes that toggle with a click or [kbd]Space[/kbd]. [kbd]Enter[/kbd] or [kbd]Tab[/kbd] applies the value, [kbd]Escape[/kbd] cancels. Override [method _create_cell_editor] for other editors, and [method _get_cell_background_color], [method _get_cell_font_color] and [method _get_cell_tooltip] to mark single cells. [kbd]Delete[/kbd] emits [signal rows_removal_requested] and [kbd]Insert[/kbd] emits [signal row_add_requested]; the grid does not remove or add rows itself.
@@ -17,7 +17,7 @@
 		table.add_row({ "name": "Archer", "hp": 40 })
 		table.add_row({ "name": "Knight", "hp": 55 })
 
-		var grid = DataGrid.new()
+		var grid = DataTableGrid.new()
 		grid.table = table
 		grid.sort_column = table.find_column(&amp;"hp")
 		grid.cell_edited.connect(func(row, column, value): print(row, " ", column, " = ", value))
@@ -30,7 +30,7 @@
 		table.AddRow(new Godot.Collections.Dictionary { { "name", "Archer" }, { "hp", 40 } });
 		table.AddRow(new Godot.Collections.Dictionary { { "name", "Knight" }, { "hp", 55 } });
 
-		var grid = new DataGrid();
+		var grid = new DataTableGrid();
 		grid.Table = table;
 		grid.SortColumn = table.FindColumn("hp");
 		grid.CellEdited += (row, column, value) =&gt; GD.Print(row, " ", column, " = ", value);
@@ -259,7 +259,7 @@
 		<member name="row_numbers_visible" type="bool" setter="set_row_numbers_visible" getter="is_row_numbers_visible" default="true">
 			If [code]true[/code], the table row numbers (from 1) are shown left of the rows. A click on a row number selects the row.
 		</member>
-		<member name="select_mode" type="int" setter="set_select_mode" getter="get_select_mode" enum="DataGrid.SelectMode" default="1">
+		<member name="select_mode" type="int" setter="set_select_mode" getter="get_select_mode" enum="DataTableGrid.SelectMode" default="1">
 			How rows and cells are selected.
 		</member>
 		<member name="sort_column" type="int" setter="set_sort_column" getter="get_sort_column" default="-1">

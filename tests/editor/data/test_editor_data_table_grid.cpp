@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_editor_data_grid.cpp                                             */
+/*  test_editor_data_table_grid.cpp                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,14 +30,14 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_editor_data_grid)
+TEST_FORCE_LINK(test_editor_data_table_grid)
 
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
-#include "editor/gui/editor_data_grid.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/line_edit.h"
 #include "scene/main/scene_tree.h"
@@ -45,7 +45,7 @@ TEST_FORCE_LINK(test_editor_data_grid)
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
-namespace TestEditorDataGrid {
+namespace TestEditorDataTableGrid {
 
 // name, hp: Archer 40, Knight 55, Mage 30, Rogue 35, Monk 50.
 static Ref<EditorDataTable> make_table(Ref<CSV> &r_csv) {
@@ -56,18 +56,18 @@ static Ref<EditorDataTable> make_table(Ref<CSV> &r_csv) {
 	return locations.is_empty() ? Ref<EditorDataTable>() : EditorDataTable::create_for(r_csv, locations[0]);
 }
 
-static EditorDataGrid *make_grid(const Ref<DataTable> &p_table) {
-	EditorDataGrid *grid = memnew(EditorDataGrid);
+static EditorDataTableGrid *make_grid(const Ref<DataTable> &p_table) {
+	EditorDataTableGrid *grid = memnew(EditorDataTableGrid);
 	grid->set_size(Size2(400, 300));
 	grid->set_table(p_table);
 	SceneTree::get_singleton()->get_root()->add_child(grid);
 	return grid;
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the table rows") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to the table rows") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
+	EditorDataTableGrid *grid = make_grid(table);
 
 	grid->set_filter_text("K"); // Case-insensitive: Knight, Monk.
 	CHECK_EQ(grid->get_shown_row_count(), 2);
@@ -93,7 +93,7 @@ TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the tab
 	}
 
 	SUBCASE("Selection and paste use the shown rows") {
-		grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 		grid->select_cell(0, 0); // Hidden: no selection.
 		CHECK(grid->get_selected_rows().is_empty());
 		grid->select_cell(1, 0);
@@ -116,12 +116,12 @@ TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the tab
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] Edits and undo in a filtered view hit the table rows") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hit the table rows") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
+	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_filter_text("m"); // Mage, Monk.
 	REQUIRE_EQ(grid->get_shown_row_count(), 2);
 
@@ -153,10 +153,10 @@ TEST_CASE("[SceneTree][EditorDataGrid] Edits and undo in a filtered view hit the
 	memdelete(undo_redo);
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] Search bar: Ctrl+F focuses it, Escape clears") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Escape clears") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
+	EditorDataTableGrid *grid = make_grid(table);
 	HBoxContainer *bar = grid->create_search_bar();
 	REQUIRE(bar != nullptr);
 	SceneTree::get_singleton()->get_root()->add_child(bar);
@@ -178,11 +178,11 @@ TEST_CASE("[SceneTree][EditorDataGrid] Search bar: Ctrl+F focuses it, Escape cle
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] A reload with fewer rows keeps the cursor on a row") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the cursor on a row") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
-	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+	EditorDataTableGrid *grid = make_grid(table);
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 	grid->select_cell(4, 1);
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
 	// The Script tab parses a shorter text: the table reloads without rows_removed.
@@ -193,6 +193,6 @@ TEST_CASE("[SceneTree][EditorDataGrid] A reload with fewer rows keeps the cursor
 	memdelete(grid);
 }
 
-} // namespace TestEditorDataGrid
+} // namespace TestEditorDataTableGrid
 
 #endif // TOOLS_ENABLED

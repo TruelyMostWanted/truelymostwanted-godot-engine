@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  editor_data_grid.h                                                    */
+/*  editor_data_table_grid.h                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/input/shortcut.h"
-#include "scene/gui/data_grid.h"
+#include "scene/gui/data_table_grid.h"
 
 class EditorDataTable;
 class EditorProperty;
@@ -40,16 +40,16 @@ class Label;
 class LineEdit;
 class Timer;
 
-// DataGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
+// DataTableGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
 // titles show Variant type icons, and the look follows the editor theme of Tree. With an EditorDataTable (#481),
 // the cells show its EditorDataTable::get_cell_state(): invalid cells in the error color, missing translations in
 // the warning color, pending SQLite edits in the accent color, each with its message as tooltip.
 // The search (Ctrl+F) shows only the rows with a cell that contains the filter text (case-insensitive); "column: text"
 // searches one column; "No rows match" shows when none does. Sources with an own search answer it
 // (EditorDataTable::find_rows(), SQLite). Rows inserted or edited later stay shown until the filter text changes, and every edit,
-// paste and undo still works on the table rows (DataGrid keeps the view row -> table row mapping).
-class EditorDataGrid : public DataGrid {
-	GDCLASS(EditorDataGrid, DataGrid);
+// paste and undo still works on the table rows (DataTableGrid keeps the view row -> table row mapping).
+class EditorDataTableGrid : public DataTableGrid {
+	GDCLASS(EditorDataTableGrid, DataTableGrid);
 
 	static constexpr const char *CELL_PROPERTY = "cell";
 
@@ -83,7 +83,7 @@ protected:
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 
 public:
-	// Shadows DataGrid::set_table(): another table clears the filter text (a reload of the same table keeps it).
+	// Shadows DataTableGrid::set_table(): another table clears the filter text (a reload of the same table keeps it).
 	void set_table(const Ref<DataTable> &p_table);
 	// Applies at once (the search field waits a moment while typing); empty shows all rows.
 	void set_filter_text(const String &p_text);
@@ -95,9 +95,9 @@ public:
 	// The column and table row at a position of the grid (like get_selected_cell()), or (-1, -1): for drops.
 	Vector2i get_cell_at_position(const Point2 &p_position) const;
 
-	// Defines the DataGrid theme items in the editor theme from its Tree items, so every data dock looks like the
-	// other editor trees and themes can still style DataGrid.
+	// Defines the DataTableGrid theme items in the editor theme from its Tree items, so every data dock looks like the
+	// other editor trees and themes can still style DataTableGrid.
 	static void populate_editor_theme(const Ref<Theme> &p_theme);
 
-	EditorDataGrid();
+	EditorDataTableGrid();
 };

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_grid.h                                                           */
+/*  data_table_grid.h                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -42,8 +42,8 @@ class VScrollBar;
 // Draws the cells of a DataTable. Only the visible rows are drawn (fixed row height, scrolling by pixels), so a
 // table with 100,000 rows costs the same per frame as one with 100. The view can sort the rows (a permutation;
 // the table does not change) and keeps the selection in table rows, so it survives sorting.
-class DataGrid : public Control {
-	GDCLASS(DataGrid, Control);
+class DataTableGrid : public Control {
+	GDCLASS(DataTableGrid, Control);
 
 public:
 	enum SelectMode {
@@ -95,7 +95,7 @@ private:
 	mutable LocalVector<int32_t> table_to_view;
 	mutable bool view_mapped = false;
 	mutable bool sort_dirty = false;
-	// Rows hidden by a filter (EditorDataGrid search), in table rows; empty: none. Inserted rows are shown.
+	// Rows hidden by a filter (EditorDataTableGrid search), in table rows; empty: none. Inserted rows are shown.
 	LocalVector<uint8_t> row_hidden;
 	int hidden_count = 0;
 
@@ -229,7 +229,7 @@ private:
 protected:
 	// The view row and column at a position of the grid (for drops in editor docks).
 	bool _get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const;
-	// Filter hook (EditorDataGrid search): hides the table rows marked in p_hidden (one entry per table row; empty
+	// Filter hook (EditorDataTableGrid search): hides the table rows marked in p_hidden (one entry per table row; empty
 	// shows all). Hidden rows leave the selection; the view, copy, paste and keys use only the shown rows.
 	void _set_rows_hidden(const LocalVector<uint8_t> &p_hidden);
 	// Shown rows: the table's rows without the hidden ones.
@@ -311,7 +311,7 @@ public:
 	virtual Size2 get_minimum_size() const override;
 	virtual RID get_focused_accessibility_element() const override;
 
-	DataGrid();
+	DataTableGrid();
 };
 
-VARIANT_ENUM_CAST(DataGrid::SelectMode);
+VARIANT_ENUM_CAST(DataTableGrid::SelectMode);

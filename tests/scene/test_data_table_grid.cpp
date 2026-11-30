@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_data_grid.cpp                                                    */
+/*  test_data_table_grid.cpp                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,14 +30,14 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_data_grid)
+TEST_FORCE_LINK(test_data_table_grid)
 
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/input/input.h"
 #include "core/io/data_table.h"
 #include "core/object/callable_mp.h"
-#include "scene/gui/data_grid.h"
+#include "scene/gui/data_table_grid.h"
 #include "scene/gui/line_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -46,7 +46,7 @@ TEST_FORCE_LINK(test_data_grid)
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 
-namespace TestDataGrid {
+namespace TestDataTableGrid {
 
 // name (String), hp (int), alive (bool); hp 40, 55, 30, 35, 50.
 static Ref<DataTable> make_table() {
@@ -68,7 +68,7 @@ static Ref<DataTable> make_table() {
 }
 
 // A cell editor that applies its text only when it loses the focus, as EditorSpinSlider does.
-class FocusApplyGrid : public DataGrid {
+class FocusApplyGrid : public DataTableGrid {
 public:
 	LineEdit *line = nullptr;
 
@@ -100,19 +100,19 @@ protected:
 	}
 };
 
-static DataGrid *make_grid(const Ref<DataTable> &p_table) {
-	DataGrid *grid = memnew(DataGrid);
+static DataTableGrid *make_grid(const Ref<DataTable> &p_table) {
+	DataTableGrid *grid = memnew(DataTableGrid);
 	grid->set_size(Size2(400, 300));
 	grid->set_table(p_table);
 	SceneTree::get_singleton()->get_root()->add_child(grid);
 	return grid;
 }
 
-TEST_CASE("[SceneTree][DataGrid] View mapping follows the sort column") {
+TEST_CASE("[SceneTree][DataTableGrid] View mapping follows the sort column") {
 	Ref<DataTable> table = make_table();
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 
-	CHECK_EQ(grid->get_sort_column(), DataGrid::SORT_COLUMN_NONE);
+	CHECK_EQ(grid->get_sort_column(), DataTableGrid::SORT_COLUMN_NONE);
 	CHECK_EQ(grid->get_table_row(2), 2);
 	CHECK_EQ(grid->get_view_row(4), 4);
 
@@ -141,18 +141,18 @@ TEST_CASE("[SceneTree][DataGrid] View mapping follows the sort column") {
 	CHECK_EQ(grid->get_table_row(1), 5);
 	CHECK_EQ(grid->get_view_row(5), 1);
 
-	grid->set_sort_column(DataGrid::SORT_COLUMN_NONE);
+	grid->set_sort_column(DataTableGrid::SORT_COLUMN_NONE);
 	CHECK_EQ(grid->get_table_row(1), 1);
 
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] Selection is kept in table rows") {
+TEST_CASE("[SceneTree][DataTableGrid] Selection is kept in table rows") {
 	Ref<DataTable> table = make_table();
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 
 	SUBCASE("Rows mode") {
-		CHECK_EQ(grid->get_select_mode(), DataGrid::SELECT_MODE_ROWS);
+		CHECK_EQ(grid->get_select_mode(), DataTableGrid::SELECT_MODE_ROWS);
 		grid->select_row(1);
 		grid->select_row(3, false);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 1, 3 }));
@@ -178,14 +178,14 @@ TEST_CASE("[SceneTree][DataGrid] Selection is kept in table rows") {
 	}
 
 	SUBCASE("Row mode keeps one row") {
-		grid->set_select_mode(DataGrid::SELECT_MODE_ROW);
+		grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
 		grid->select_row(1);
 		grid->select_row(3, false);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 3 }));
 	}
 
 	SUBCASE("Cells mode selects the rows of the cells") {
-		grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 		grid->select_cell(2, 1);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
 		grid->select_row(4);
@@ -213,9 +213,9 @@ TEST_CASE("[SceneTree][DataGrid] Selection is kept in table rows") {
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] Cell edits") {
+TEST_CASE("[SceneTree][DataTableGrid] Cell edits") {
 	Ref<DataTable> table = make_table();
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 	SIGNAL_WATCH(grid, "cell_edited");
 
 	SUBCASE("Committed to the table") {
@@ -268,9 +268,9 @@ TEST_CASE("[SceneTree][DataGrid] Cell edits") {
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] Columns follow the table") {
+TEST_CASE("[SceneTree][DataTableGrid] Columns follow the table") {
 	Ref<DataTable> table = make_table();
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 
 	grid->set_column_width(1, 120);
 	grid->set_column_expand(0, true);
@@ -289,15 +289,15 @@ TEST_CASE("[SceneTree][DataGrid] Columns follow the table") {
 	grid->set_sort_column(1);
 	table->remove_column(2);
 	table->remove_column(1);
-	CHECK_EQ(grid->get_sort_column(), DataGrid::SORT_COLUMN_NONE);
+	CHECK_EQ(grid->get_sort_column(), DataTableGrid::SORT_COLUMN_NONE);
 	CHECK_EQ(grid->get_table_row(0), 0);
 
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] Keyboard, clipboard and requests") {
+TEST_CASE("[SceneTree][DataTableGrid] Keyboard, clipboard and requests") {
 	Ref<DataTable> table = make_table();
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 	grid->grab_focus();
 	grid->select_cell(0, 0);
 
@@ -333,7 +333,7 @@ TEST_CASE("[SceneTree][DataGrid] Keyboard, clipboard and requests") {
 	}
 
 	SUBCASE("Copy and paste tab-separated cells") {
-		grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 		grid->select_cell(0, 0);
 		SEND_GUI_KEY_EVENT(Key::RIGHT | KeyModifierMask::SHIFT);
 		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
@@ -444,7 +444,7 @@ TEST_CASE("[SceneTree][DataGrid] Keyboard, clipboard and requests") {
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] Scrolls to a row far down") {
+TEST_CASE("[SceneTree][DataTableGrid] Scrolls to a row far down") {
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("value", Variant::INT);
@@ -453,7 +453,7 @@ TEST_CASE("[SceneTree][DataGrid] Scrolls to a row far down") {
 		row["value"] = i;
 		table->add_row(row);
 	}
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 
 	// The rectangle of a row far down is below the grid until the grid scrolls to it.
 	CHECK_GT(grid->get_cell_rect(9000, 0).position.y, grid->get_size().y);
@@ -465,7 +465,7 @@ TEST_CASE("[SceneTree][DataGrid] Scrolls to a row far down") {
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
+TEST_CASE("[SceneTree][DataTableGrid] A finger drag scrolls, a tap selects") {
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("value", Variant::INT);
@@ -474,7 +474,7 @@ TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
 		row["value"] = i;
 		table->add_row(row);
 	}
-	DataGrid *grid = make_grid(table);
+	DataTableGrid *grid = make_grid(table);
 	Input::get_singleton()->set_emulate_touch_from_mouse(true);
 
 	// Real touch input first, then the mouse events emulated from it.
@@ -520,7 +520,7 @@ TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
 	send_button(true, title);
 	send_motion(title + Vector2(0, 60));
 	send_button(false, title + Vector2(0, 60));
-	CHECK_EQ(grid->get_sort_column(), DataGrid::SORT_COLUMN_NONE);
+	CHECK_EQ(grid->get_sort_column(), DataTableGrid::SORT_COLUMN_NONE);
 	send_button(true, title);
 	send_button(false, title);
 	CHECK_EQ(grid->get_sort_column(), 0);
@@ -529,7 +529,7 @@ TEST_CASE("[SceneTree][DataGrid] A finger drag scrolls, a tap selects") {
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataGrid] Script and focus-applying cell editors, cell hooks, own sorting") {
+TEST_CASE("[SceneTree][DataTableGrid] Script and focus-applying cell editors, cell hooks, own sorting") {
 	SUBCASE("Enter takes the value an editor applies on focus loss") {
 		Ref<DataTable> table = make_table();
 		FocusApplyGrid *grid = memnew(FocusApplyGrid);
@@ -560,13 +560,13 @@ TEST_CASE("[SceneTree][DataGrid] Script and focus-applying cell editors, cell ho
 			table->add_row(row);
 		}
 		CHECK(table->get_sorted_rows(0) == PackedInt32Array({ 3, 2, 1, 0 }));
-		DataGrid *grid = make_grid(table);
+		DataTableGrid *grid = make_grid(table);
 		grid->set_sort_column(0);
 		CHECK_EQ(grid->get_table_row(0), 3);
 		memdelete(grid);
 	}
 }
 
-} // namespace TestDataGrid
+} // namespace TestDataTableGrid
 
 #endif // ADVANCED_GUI_DISABLED

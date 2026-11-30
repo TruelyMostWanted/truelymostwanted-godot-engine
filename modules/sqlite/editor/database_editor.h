@@ -42,7 +42,7 @@ class AcceptDialog;
 class Button;
 class ConfirmationDialog;
 class DatabaseTableDialog;
-class EditorDataGrid;
+class EditorDataTableGrid;
 class EditorFileDialog;
 class Label;
 class LineEdit;
@@ -52,7 +52,7 @@ class Tree;
 class TreeItem;
 
 // Edits the tables of SQLite database files in a bottom dock (#437): a side bar of the open databases with their
-// tables and views, the rows of the selected table in an EditorDataGrid (SQLiteDataTable, #481), and the schema
+// tables and views, the rows of the selected table in an EditorDataTableGrid (SQLiteDataTable, #481), and the schema
 // actions of the Table menu. Row edits stay pending per table (shown in the accent color, with one undo history per
 // database in EditorUndoRedoManager) until Save writes the edits of all tables in one transaction.
 class DatabaseEditor : public EditorDock {
@@ -107,7 +107,7 @@ class DatabaseEditor : public EditorDock {
 	Button *revert_button = nullptr;
 	Button *save_button = nullptr;
 	Tree *side_bar = nullptr;
-	EditorDataGrid *grid = nullptr;
+	EditorDataTableGrid *grid = nullptr;
 	Label *empty_label = nullptr;
 	Label *status_label = nullptr;
 

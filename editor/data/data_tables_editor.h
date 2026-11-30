@@ -40,7 +40,7 @@
 
 class Button;
 class ConfirmationDialog;
-class EditorDataGrid;
+class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
 class EditorResourcePicker;
@@ -54,7 +54,7 @@ class TextFile;
 class Timer;
 
 // The "Data Tables" bottom dock (#420, #481): every table of a file, each shown through its EditorDataTable source
-// in an EditorDataGrid. Data CSVs and the tables of JSON, YAML, TOML, INI and XML files; translation CSVs and
+// in an EditorDataTableGrid. Data CSVs and the tables of JSON, YAML, TOML, INI and XML files; translation CSVs and
 // localization catalogs with their extras (locale and note columns, plural forms as one cell, missing translations
 // as gaps in the warning color, Add Locale). SQLite opens in the Database dock, structures in the Data Tree. A side
 // bar lists the open files; each file has its own undo history (DataTableActions). Every edit lands in the format
@@ -130,7 +130,7 @@ private:
 	Button *add_locale_button = nullptr;
 	OptionButton *table_picker = nullptr;
 	EditorResourcePicker *schema_picker = nullptr;
-	EditorDataGrid *grid = nullptr;
+	EditorDataTableGrid *grid = nullptr;
 	Label *empty_label = nullptr;
 	Label *status_label = nullptr;
 	PopupMenu *column_menu = nullptr;

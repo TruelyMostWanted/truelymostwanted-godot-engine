@@ -37,10 +37,10 @@ class Button;
 class TextEditorBase;
 class UndoRedo;
 
-// The edits of the data docks (#481) as undo actions: each edit of a DataGrid (a cell, a paste, a row added or
+// The edits of the data docks (#481) as undo actions: each edit of a DataTableGrid (a cell, a paste, a row added or
 // removed, a column action) becomes one action in the history of its file or database. Text sources and SQLite
 // are undone with their snapshots (EditorDataTable::get_undo_snapshot(), texts kept as UTF-8), CSV and catalogs
-// with inverse operations. The docks run their grids with DataGrid.commit_edits off, so every edit goes through
+// with inverse operations. The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
 // here. Also keeps the open Script tab of a text file in sync with the table, in both directions.
 class DataTableActions {
 	static inline int next_history_id = -1000; // Below the scene, global, remote and invalid histories.
