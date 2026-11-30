@@ -37,7 +37,7 @@
 
 class Button;
 class ConfirmationDialog;
-class EditorDataGrid;
+class EditorDataTableGrid;
 class ItemList;
 class Label;
 class MenuButton;
@@ -96,7 +96,7 @@ public:
 
 // The "Data Tree" bottom dock (#456): the structure of JSON, YAML, TOML, INI, XML and path CSV files. Left the
 // open files, in the middle the tree of containers (built on expand), right the values of the selected container
-// in an EditorDataGrid (typed cells, type picker, search). Replaces the INI dock (#424). Each file has its own undo
+// in an EditorDataTableGrid (typed cells, type picker, search). Replaces the INI dock (#424). Each file has its own undo
 // history (DataTableActions); every edit lands in the format resource and in an open Script tab right away; Save
 // writes the file. Opens with a file that has a data tree and that Data Tables does not take.
 class DataTreeEditor : public EditorDock {
@@ -148,7 +148,7 @@ class DataTreeEditor : public EditorDock {
 	Tree *tree = nullptr;
 	PopupMenu *tree_menu = nullptr;
 	Label *path_label = nullptr;
-	EditorDataGrid *grid = nullptr;
+	EditorDataTableGrid *grid = nullptr;
 	Label *empty_label = nullptr;
 	Label *status_label = nullptr;
 	ConfirmationDialog *close_dialog = nullptr;

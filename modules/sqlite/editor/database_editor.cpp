@@ -44,7 +44,8 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
-#include "editor/gui/editor_data_grid.h"
+#include "editor/gui/editor_data_filter_bar.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/run/editor_run_bar.h"
@@ -1110,8 +1111,8 @@ DatabaseEditor::DatabaseEditor() {
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_save));
 	toolbar->add_child(save_button);
 	toolbar->add_child(memnew(VSeparator));
-	grid = memnew(EditorDataGrid); // Added below the toolbar.
-	toolbar->add_child(grid->create_search_bar());
+	grid = memnew(EditorDataTableGrid); // Added below the toolbar.
+	toolbar->add_child(memnew(EditorDataFilterBar(grid)));
 
 	HSplitContainer *split = memnew(HSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -1126,7 +1127,7 @@ DatabaseEditor::DatabaseEditor() {
 
 	grid->set_h_size_flags(SIZE_EXPAND_FILL);
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the database (DataTableActions).
-	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 	grid->set_sortable(true);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);

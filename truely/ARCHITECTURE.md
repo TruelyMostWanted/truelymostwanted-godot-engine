@@ -755,9 +755,13 @@ void DataTablesEditor::_file_removed(const String &p_file) {
 
 **Exception: virtualized tables.**
 
-- `DataGrid` (`scene/gui/data_grid.*`, #479) draws only the visible rows (fixed row height, scrolling by pixels). It has no `TreeItem` per cell.
+- `DataTableGrid` (`scene/gui/data_table_grid.*`, #479) draws only the visible rows (fixed row height, scrolling by pixels). It has no `TreeItem` per cell.
 - There, scrolling replaces the pages. The goal of the rule (no huge `Tree`) is still met.
-- New table views use `DataGrid` instead of a `Tree` with pages.
+- New table views use `DataTableGrid` instead of a `Tree` with pages.
+
+**Ausnahme: virtualisierte Tabellen.** `DataTableGrid` (`scene/gui/data_table_grid.*`, #479) zeichnet nur die sichtbaren Zeilen
+(feste Zeilenhöhe, Scrollen nach Pixeln) und hat keinen `TreeItem` pro Zelle; dort ersetzt Scrollen die Seiten. Das Ziel
+der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen `DataTableGrid` statt eines `Tree` mit Seiten.
 
 **Godot** · `editor/inspector/editor_properties_array_dict.cpp`
 
@@ -765,10 +769,10 @@ void DataTablesEditor::_file_removed(const String &p_file) {
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataGrid`. The source (`EditorDataTable`) reads the rows of the file itself, SQLite in blocks of 500 rows.
+**Truely** · `editor/data/data_tables_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`EditorDataTable`) reads the rows of the file itself, SQLite in blocks of 500 rows.
 
 ```cpp
-	grid = memnew(EditorDataGrid);
+	grid = memnew(EditorDataTableGrid);
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 ```
 
