@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/data_validation.h"
+#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -175,6 +175,8 @@ public:
 	int get_key_count() const { return ids.size(); }
 	int add_key(const StringName &p_key, const StringName &p_context = StringName());
 	void remove_key(const StringName &p_key, const StringName &p_context = StringName());
+	// Moves the row with its texts, plural forms and notes; the rows between shift by one.
+	void move_key(const StringName &p_key, int p_to_row, const StringName &p_context = StringName());
 	// Keeps the row (position, texts, notes).
 	void rename_key(const StringName &p_key, const StringName &p_new_key, const StringName &p_context = StringName(), const StringName &p_new_context = StringName());
 	bool has_key(const StringName &p_key, const StringName &p_context = StringName()) const;
@@ -205,7 +207,7 @@ public:
 
 	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that
 	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.
-	Ref<DataValidation> validate(const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
+	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// CSV text without options uses the delimiter (`,`, `;` or tab) found in its header row.
 	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());

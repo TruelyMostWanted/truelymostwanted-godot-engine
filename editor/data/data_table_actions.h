@@ -1,0 +1,115 @@
+/**************************************************************************/
+/*  data_table_actions.h                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/templates/hash_map.h"
+#include "editor/data/editor_data_table.h"
+
+class Button;
+class TextEditorBase;
+class UndoRedo;
+
+// The edits of the data docks (#481) as undo actions: each edit of a DataGrid (a cell, a paste, a row added or
+// removed, a column action) becomes one action in the history of its file or database. Text sources and SQLite
+// are undone with their snapshots (EditorDataTable::get_undo_snapshot(), texts kept as UTF-8), CSV and catalogs
+// with inverse operations. The docks run their grids with DataGrid.commit_edits off, so every edit goes through
+// here. Also keeps the open Script tab of a text file in sync with the table, in both directions.
+class DataTableActions {
+	static inline int next_history_id = -1000; // Below the scene, global, remote and invalid histories.
+
+	struct SharedHistory {
+		int id = 0;
+		int users = 0;
+	};
+	static inline HashMap<uint64_t, SharedHistory> shared_histories; // Resource instance id -> its history.
+
+	static Variant _pack(const Variant &p_snapshot);
+	static void _restore(const Ref<EditorDataTable> &p_table, const Variant &p_snapshot);
+	static void _set_cells(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	static void _insert_rows(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const Array &p_values);
+	static void _remove_rows(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows);
+	static void _add_column(const Ref<EditorDataTable> &p_table, const StringName &p_name, int p_type, int p_at, const Array &p_values);
+	static void _remove_column(const Ref<EditorDataTable> &p_table, int p_column);
+	static void _rename_column(const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name);
+	static void _retype_column(const Ref<EditorDataTable> &p_table, int p_column, int p_type);
+
+	static Array _get_column_values(const Ref<EditorDataTable> &p_table, int p_column);
+
+public:
+	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
+	static inline UndoRedo *test_undo_redo = nullptr;
+
+	// A new history id for a file or database. One counter for all data docks, so their histories never mix.
+	static int create_history_id() { return next_history_id--; }
+	// The history of a file, shared by every dock that has it open (#456): an edit in Data Tables and one in the
+	// Data Tree are steps of one history, so undo, `(*)` and Save agree. Keyed by the resource instance: a moved or
+	// renamed file keeps its history, a new file at the old path gets a new one. Each call is one user; release it
+	// with release_history().
+	static int acquire_history(const Ref<Resource> &p_resource);
+	// Ends one use of the history; true when it was the last one (then the dock discards the history).
+	static bool release_history(int p_history_id);
+	// How many docks have the history open (0 for an unknown id).
+	static int get_history_users(int p_history_id);
+	// Undoes or redoes one step of a dock's history; returns the action's name, empty when there was nothing to
+	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
+	static String step_history(int p_history_id, bool p_redo);
+	// Catalogs and SQLite add rows at their end only.
+	static bool appends_rows_only(const Ref<EditorDataTable> &p_table);
+
+	// Runs `p_do` on the table and records it as one action of the history: with snapshots when the source has them,
+	// else with `p_undo`. The other actions use it; a dock can run its own operations (SQLite: discard the edits).
+	// Records nothing and returns false when a snapshot shows that nothing changed.
+	static bool run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo);
+
+	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; returns false
+	// (and records nothing) when there are none, so the dock can tell the user.
+	static bool set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Inserts an empty row before `p_row` (at the end for appends_rows_only()); returns the row added.
+	static int insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row);
+	static void remove_rows(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows);
+	static void add_column(int p_history_id, const Ref<EditorDataTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
+	static void remove_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column);
+	static void rename_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name);
+	static void retype_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, Variant::Type p_type);
+
+	// The text of a JSON or TextDataFormat resource (CSV included): the kept text, or the encoded data.
+	static String get_text(const Resource *p_resource);
+	static TextEditorBase *get_text_editor(const Ref<Resource> &p_resource);
+	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works
+	// on the current text. Returns the parse error of the resource, or an empty String.
+	static String take_over_text(const Ref<Resource> &p_resource);
+	// After a table edit, an undo or a redo: shows the resource's text in the open Script tab right away.
+	static void push_text(const Ref<Resource> &p_resource);
+
+	// A toolbar button of the data docks, like the Subtitles dock's: flat, an icon (set on theme changes), a tooltip,
+	// no keyboard focus (the keys stay with the table).
+	static Button *make_tool_button(const String &p_tooltip);
+};

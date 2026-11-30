@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/sort_array.h"
 
 // Inserts `p_count` default values at `p_at`.
@@ -120,13 +121,13 @@ static void _data_table_remove_absent(LocalVector<uint64_t> &r_bits, int &r_abse
 	}
 }
 
-// DataField.coerce(), and any data value as text in a String column.
+// DataTableColumn.coerce(), and any data value as text in a String column.
 static bool _data_table_convert(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
-	if (DataField::coerce(p_type, p_value, r_value)) {
+	if (DataTableColumn::coerce(p_type, p_value, r_value)) {
 		return true;
 	}
-	if (p_type == Variant::STRING && DataField::is_data_type(p_value.get_type())) {
-		r_value = DataField::value_to_text(p_value);
+	if (p_type == Variant::STRING && DataTableColumn::is_data_type(p_value.get_type())) {
+		r_value = DataTableColumn::value_to_text(p_value);
 		return true;
 	}
 	return false;
@@ -253,6 +254,7 @@ bool DataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_set_cell, p_row, p_column, p_value)) {
 		return;
 	}
@@ -265,6 +267,7 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 }
 
 void DataTable::_erase_cell(int p_row, int p_column) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_erase_cell, p_row, p_column)) {
 		return;
 	}
@@ -278,6 +281,7 @@ void DataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void DataTable::_insert_rows(int p_row, int p_count) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_insert_rows, p_row, p_count)) {
 		return;
 	}
@@ -289,6 +293,7 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 }
 
 void DataTable::_remove_rows(int p_row, int p_count) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_remove_rows, p_row, p_count)) {
 		return;
 	}
@@ -300,6 +305,7 @@ void DataTable::_remove_rows(int p_row, int p_count) {
 }
 
 void DataTable::_insert_column(int p_column) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_insert_column, p_column)) {
 		return;
 	}
@@ -314,6 +320,7 @@ void DataTable::_insert_column(int p_column) {
 }
 
 void DataTable::_remove_column(int p_column) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_remove_column, p_column)) {
 		return;
 	}
@@ -325,6 +332,20 @@ void DataTable::_remove_column(int p_column) {
 	column.values.clear();
 	column.absent_bits.clear();
 	column.absent_count = 0;
+}
+
+void DataTable::_rename_column(int p_column, const StringName &p_name) {
+	_key_rows_changed();
+	GDVIRTUAL_CALL(_rename_column, p_column, p_name);
+}
+
+bool DataTable::_retype_column(int p_column, Variant::Type p_type) {
+	// In place only for a script that keeps the cells itself: the default storage holds them by type.
+	bool ret = false;
+	if (GDVIRTUAL_IS_OVERRIDDEN(_get_cell)) {
+		GDVIRTUAL_CALL(_retype_column, p_column, int(p_type), ret);
+	}
+	return ret;
 }
 
 Variant DataTable::_build_column(int p_column) const {
@@ -342,17 +363,25 @@ Variant DataTable::_build_column(int p_column) const {
 
 // Columns.
 
-void DataTable::_schema_changed() {
-	if (updating_schema) {
-		return;
-	}
-	const Ref<DataValidation> validation = _sync_columns();
-	if (!validation->is_valid()) {
-		WARN_PRINT(vformat("%d cells of the table do not convert to the new type of their column; they are absent now.", validation->get_issue_count()));
+void DataTable::_key_rows_changed() {
+	if (key_rows_valid) {
+		key_rows_valid = false;
+		key_rows.clear();
 	}
 }
 
-// A field edited directly (in the Inspector, or through DataSchema.get_field()) retypes or renames its column.
+void DataTable::_schema_changed() {
+	_key_rows_changed(); // The key column may have changed.
+	if (updating_schema) {
+		return;
+	}
+	const Ref<DataTableValidation> validation = _sync_columns();
+	if (!validation->is_valid()) {
+		WARN_PRINT(vformat("%d cells of the table do not convert to the new type of their column.", validation->get_issue_count()));
+	}
+}
+
+// A field edited directly (in the Inspector, or through DataTableSchema.get_column()) retypes or renames its column.
 void DataTable::_field_changed() {
 	if (updating_schema) {
 		return;
@@ -366,7 +395,7 @@ void DataTable::_field_changed() {
 	_emit_columns_changed();
 }
 
-void DataTable::_watch_field(const Ref<DataField> &p_field, bool p_watch) {
+void DataTable::_watch_field(const Ref<DataTableColumn> &p_field, bool p_watch) {
 	if (p_field.is_null()) {
 		return;
 	}
@@ -380,23 +409,24 @@ void DataTable::_watch_field(const Ref<DataField> &p_field, bool p_watch) {
 }
 
 void DataTable::_emit_columns_changed() {
+	_key_rows_changed();
 	emit_signal(SNAME("columns_changed"));
 	emit_changed();
 }
 
-void DataTable::_insert_field(int p_column, const Ref<DataField> &p_field) {
+void DataTable::_insert_field(int p_column, const Ref<DataTableColumn> &p_field) {
 	if (schema.is_null()) {
 		// The table's own schema, created with the first column (the property default stays null).
-		Ref<DataSchema> own;
+		Ref<DataTableSchema> own;
 		own.instantiate();
 		updating_schema = true;
 		set_schema(own);
 		updating_schema = false;
 	}
-	TypedArray<DataField> fields = schema->get_fields();
+	TypedArray<DataTableColumn> fields = schema->get_columns();
 	fields.insert(p_column, p_field);
 	updating_schema = true;
-	schema->set_fields(fields);
+	schema->set_columns(fields);
 	updating_schema = false;
 	Column column;
 	column.field = p_field;
@@ -420,34 +450,48 @@ DataTable::ColumnCells DataTable::_take_cells(int p_column) const {
 	return cells;
 }
 
-void DataTable::_restore_cells(int p_column, const ColumnCells &p_cells, DataValidation *r_validation) {
+void DataTable::_restore_cells(int p_column, const ColumnCells &p_cells, DataTableValidation *r_validation) {
 	const Variant::Type column_type = columns[p_column].type;
 	for (uint32_t i = 0; i < p_cells.rows.size(); i++) {
 		Variant typed;
 		if (_data_table_convert(column_type, p_cells.values[i], typed)) {
 			_set_cell(p_cells.rows[i], p_column, typed);
 		} else {
-			r_validation->add_issue(DataValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataField::value_to_text(p_cells.values[i]), Variant::get_type_name(column_type)), p_cells.name, String(), p_cells.rows[i], p_column);
+			r_validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataTableColumn::value_to_text(p_cells.values[i]), Variant::get_type_name(column_type)), p_cells.name, String(), p_cells.rows[i], p_column);
 		}
 	}
 }
 
 // Brings the columns in line with the schema's fields: retypes columns whose field type changed, and rebuilds
 // all columns if fields were added, removed or moved (cells follow their field, or a field of the same name).
-Ref<DataValidation> DataTable::_sync_columns() {
-	Ref<DataValidation> validation;
+Ref<DataTableValidation> DataTable::_sync_columns() {
+	Ref<DataTableValidation> validation;
 	validation.instantiate();
-	const TypedArray<DataField> fields = schema.is_valid() ? schema->get_fields() : TypedArray<DataField>();
+	const TypedArray<DataTableColumn> fields = schema.is_valid() ? schema->get_columns() : TypedArray<DataTableColumn>();
 	bool same_fields = (int)columns.size() == fields.size();
 	for (int i = 0; same_fields && i < fields.size(); i++) {
-		same_fields = columns[i].field == Ref<DataField>(fields[i]);
+		same_fields = columns[i].field == Ref<DataTableColumn>(fields[i]);
 	}
 	if (same_fields) {
 		bool retyped = false;
 		for (int i = 0; i < get_column_count(); i++) {
-			const Ref<DataField> &field = columns[i].field;
+			const Ref<DataTableColumn> &field = columns[i].field;
 			const Variant::Type field_type = field.is_valid() ? field->get_value_type() : Variant::NIL;
 			if (field_type == columns[i].type) {
+				continue;
+			}
+			if (_retype_column(i, field_type)) {
+				// The storage keeps the cells that do not convert as they are: report them.
+				columns[i].type = field_type;
+				const int rows = get_row_count();
+				for (int row = 0; row < rows; row++) {
+					Variant typed;
+					const Variant value = _has_cell(row, i) ? _get_cell(row, i) : Variant();
+					if (value.get_type() != Variant::NIL && !_data_table_convert(field_type, value, typed)) {
+						validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataTableColumn::value_to_text(value), Variant::get_type_name(field_type)), get_column_name(i), String(), row, i);
+					}
+				}
+				retyped = true;
 				continue;
 			}
 			const ColumnCells cells = _take_cells(i);
@@ -488,7 +532,7 @@ Ref<DataValidation> DataTable::_sync_columns() {
 			}
 		}
 		for (ColumnCells &cells : old_cells) {
-			if (source == nullptr && column.field.is_valid() && !cells.restored && cells.name == column.field->get_field_name()) {
+			if (source == nullptr && column.field.is_valid() && !cells.restored && cells.name == column.field->get_column_name()) {
 				source = &cells;
 			}
 		}
@@ -501,7 +545,7 @@ Ref<DataValidation> DataTable::_sync_columns() {
 	return validation;
 }
 
-void DataTable::set_schema(const Ref<DataSchema> &p_schema) {
+void DataTable::set_schema(const Ref<DataTableSchema> &p_schema) {
 	if (p_schema == schema) {
 		return;
 	}
@@ -515,10 +559,42 @@ void DataTable::set_schema(const Ref<DataSchema> &p_schema) {
 	_schema_changed();
 }
 
+void DataTable::set_table_name(const StringName &p_name) {
+	table_name = p_name;
+	emit_changed();
+}
+
+void DataTable::set_row_name(const StringName &p_name) {
+	row_name = p_name;
+	emit_changed();
+}
+
+void DataTable::set_columns(const TypedArray<DataTableColumn> &p_columns) {
+	HashSet<StringName> names;
+	for (int i = 0; i < p_columns.size(); i++) {
+		const Ref<DataTableColumn> column = p_columns[i];
+		ERR_FAIL_COND_MSG(column.is_null(), vformat("The column %d is null.", i));
+		ERR_FAIL_COND_MSG(names.has(column->get_column_name()), vformat("The column name \"%s\" is used twice.", column->get_column_name()));
+		names.insert(column->get_column_name());
+	}
+	if (schema.is_null()) {
+		Ref<DataTableSchema> own;
+		own.instantiate();
+		updating_schema = true;
+		set_schema(own);
+		updating_schema = false;
+	}
+	schema->set_columns(p_columns.duplicate());
+}
+
+TypedArray<DataTableColumn> DataTable::get_columns() const {
+	return schema.is_valid() ? TypedArray<DataTableColumn>(schema->get_columns().duplicate()) : TypedArray<DataTableColumn>();
+}
+
 StringName DataTable::get_column_name(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), StringName());
-	const Ref<DataField> &field = columns[p_column].field;
-	return field.is_valid() ? field->get_field_name() : StringName();
+	const Ref<DataTableColumn> &field = columns[p_column].field;
+	return field.is_valid() ? field->get_column_name() : StringName();
 }
 
 Variant::Type DataTable::get_column_type(int p_column) const {
@@ -538,15 +614,46 @@ int DataTable::find_column(const StringName &p_name) const {
 void DataTable::add_column(const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND_MSG(p_name == StringName(), "A column needs a name.");
 	ERR_FAIL_COND_MSG(find_column(p_name) != -1, vformat("The table already has a column \"%s\".", p_name));
-	ERR_FAIL_COND_MSG(!DataField::is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_MSG(!DataTableColumn::is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	const int at = p_at < 0 ? get_column_count() : p_at;
 	ERR_FAIL_INDEX(at, get_column_count() + 1);
-	Ref<DataField> field;
+	Ref<DataTableColumn> field;
 	field.instantiate();
-	field->set_field_name(p_name);
+	field->set_column_name(p_name);
 	field->set_value_type(p_type);
 	_insert_field(at, field);
 	_emit_columns_changed();
+}
+
+void DataTable::add_columns(const Dictionary &p_columns) {
+	HashSet<StringName> names;
+	for (const KeyValue<Variant, Variant> &entry : p_columns) {
+		ERR_FAIL_COND_MSG(entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME, "The keys of the dictionary must be column names (String).");
+		const StringName column_name = entry.key;
+		ERR_FAIL_COND_MSG(column_name == StringName(), "A column needs a name.");
+		ERR_FAIL_COND_MSG(find_column(column_name) != -1 || names.has(column_name), vformat("The table already has a column \"%s\".", column_name));
+		ERR_FAIL_COND_MSG(entry.value.get_type() != Variant::INT || !DataTableColumn::is_data_type(Variant::Type(int(entry.value))), vformat("The type of column \"%s\" must be a data type of Variant.Type.", column_name));
+		names.insert(column_name);
+	}
+	if (p_columns.is_empty()) {
+		return;
+	}
+	for (const KeyValue<Variant, Variant> &entry : p_columns) {
+		Ref<DataTableColumn> column;
+		column.instantiate();
+		column->set_column_name(entry.key);
+		column->set_value_type(Variant::Type(int(entry.value)));
+		_insert_field(get_column_count(), column);
+	}
+	_emit_columns_changed();
+}
+
+Dictionary DataTable::get_column_types() const {
+	Dictionary types;
+	for (int column = 0; column < get_column_count(); column++) {
+		types[String(get_column_name(column))] = int(columns[column].type);
+	}
+	return types;
 }
 
 void DataTable::remove_column(int p_column) {
@@ -555,7 +662,7 @@ void DataTable::remove_column(int p_column) {
 	_watch_field(columns[p_column].field, false);
 	columns.remove_at(p_column);
 	updating_schema = true;
-	schema->remove_field(p_column);
+	schema->remove_column(p_column);
 	updating_schema = false;
 	_emit_columns_changed();
 }
@@ -566,16 +673,20 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 	ERR_FAIL_COND_MSG(columns[p_column].field.is_null(), "The column has no field in the schema.");
 	const int existing = find_column(p_name);
 	ERR_FAIL_COND_MSG(existing != -1 && existing != p_column, vformat("The table already has a column \"%s\".", p_name));
+	if (existing == p_column) {
+		return;
+	}
+	_rename_column(p_column, p_name);
 	updating_schema = true;
-	columns[p_column].field->set_field_name(p_name);
+	columns[p_column].field->set_column_name(p_name);
 	updating_schema = false;
 	_emit_columns_changed();
 }
 
-Ref<DataValidation> DataTable::set_column_type(int p_column, Variant::Type p_type) {
-	ERR_FAIL_INDEX_V(p_column, get_column_count(), Ref<DataValidation>());
-	ERR_FAIL_COND_V_MSG(columns[p_column].field.is_null(), Ref<DataValidation>(), "The column has no field in the schema.");
-	ERR_FAIL_COND_V_MSG(!DataField::is_data_type(p_type), Ref<DataValidation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+Ref<DataTableValidation> DataTable::set_column_type(int p_column, Variant::Type p_type) {
+	ERR_FAIL_INDEX_V(p_column, get_column_count(), Ref<DataTableValidation>());
+	ERR_FAIL_COND_V_MSG(columns[p_column].field.is_null(), Ref<DataTableValidation>(), "The column has no field in the schema.");
+	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataTableValidation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	updating_schema = true;
 	columns[p_column].field->set_value_type(p_type);
 	updating_schema = false;
@@ -589,8 +700,8 @@ int DataTable::get_row_count() const {
 }
 
 // Sets the cells of the row that `p_values` has (keys are column names); the others are erased if
-// `p_erase_missing` is set.
-void DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_missing) {
+// `p_erase_missing` is set. Returns false if a key is not a column (ignored; the callers report it once).
+bool DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_missing) {
 	int matched = 0;
 	for (int column = 0; column < get_column_count(); column++) {
 		const Variant *value = p_values.getptr(String(get_column_name(column)));
@@ -601,23 +712,55 @@ void DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_m
 				_set_cell(p_row, column, typed);
 				continue;
 			}
-			ERR_PRINT(vformat("The value %s does not convert to the type %s of column \"%s\".", DataField::value_to_text(*value), Variant::get_type_name(columns[column].type), get_column_name(column)));
+			ERR_PRINT(vformat("The value %s does not convert to the type %s of column \"%s\".", DataTableColumn::value_to_text(*value), Variant::get_type_name(columns[column].type), get_column_name(column)));
 		}
 		if (p_erase_missing && _has_cell(p_row, column)) {
 			_erase_cell(p_row, column);
 		}
 	}
-	ERR_FAIL_COND_MSG(matched < p_values.size(), "Some keys of the row are not columns of the table; they were ignored.");
+	return matched == p_values.size();
 }
 
 void DataTable::add_row(const Dictionary &p_values) {
 	insert_row(get_row_count(), p_values);
 }
 
+void DataTable::add_rows(const TypedArray<Dictionary> &p_rows) {
+	insert_rows(get_row_count(), p_rows);
+}
+
+void DataTable::insert_rows(int p_at, const TypedArray<Dictionary> &p_rows) {
+	ERR_FAIL_INDEX(p_at, get_row_count() + 1);
+	const int count = p_rows.size();
+	if (count == 0) {
+		return;
+	}
+	const int rows = get_row_count();
+	_insert_rows(p_at, count);
+	if (get_row_count() != rows + count) {
+		return; // The source refused the rows (it printed why).
+	}
+	int unknown_keys = 0;
+	for (int i = 0; i < count; i++) {
+		unknown_keys += _write_row(p_at + i, p_rows[i], false) ? 0 : 1;
+	}
+	if (unknown_keys > 0) {
+		ERR_PRINT(vformat("%d rows have keys that are not columns of the table; they were ignored.", unknown_keys));
+	}
+	emit_signal(SNAME("rows_inserted"), p_at, count);
+	emit_changed();
+}
+
 void DataTable::insert_row(int p_row, const Dictionary &p_values) {
 	ERR_FAIL_INDEX(p_row, get_row_count() + 1);
+	const int rows = get_row_count();
 	_insert_rows(p_row, 1);
-	_write_row(p_row, p_values, false);
+	if (get_row_count() != rows + 1) {
+		return; // The source refused the row (it printed why), for example a row that is not at its end.
+	}
+	if (!_write_row(p_row, p_values, false)) {
+		ERR_PRINT("Some keys of the row are not columns of the table; they were ignored.");
+	}
 	emit_signal(SNAME("rows_inserted"), p_row, 1);
 	emit_changed();
 }
@@ -633,6 +776,10 @@ void DataTable::remove_rows(int p_row, int p_count) {
 	emit_changed();
 }
 
+void DataTable::clear_rows() {
+	remove_rows(0, get_row_count());
+}
+
 Dictionary DataTable::get_row(int p_row) const {
 	ERR_FAIL_INDEX_V(p_row, get_row_count(), Dictionary());
 	Dictionary row;
@@ -646,9 +793,25 @@ Dictionary DataTable::get_row(int p_row) const {
 
 void DataTable::set_row(int p_row, const Dictionary &p_values) {
 	ERR_FAIL_INDEX(p_row, get_row_count());
-	_write_row(p_row, p_values, true);
+	if (!_write_row(p_row, p_values, true)) {
+		ERR_PRINT("Some keys of the row are not columns of the table; they were ignored.");
+	}
 	emit_signal(SNAME("cells_changed"), p_row, 0, 1, get_column_count());
 	emit_changed();
+}
+
+void DataTable::set_rows(const TypedArray<Dictionary> &p_rows) {
+	clear_rows();
+	add_rows(p_rows);
+}
+
+TypedArray<Dictionary> DataTable::get_rows() const {
+	TypedArray<Dictionary> records;
+	const int rows = get_row_count();
+	for (int row = 0; row < rows; row++) {
+		records.push_back(get_row(row));
+	}
+	return records;
 }
 
 // Cells.
@@ -666,7 +829,7 @@ void DataTable::set_cell(int p_row, int p_column, const Variant &p_value) {
 	ERR_FAIL_INDEX(p_row, get_row_count());
 	ERR_FAIL_INDEX(p_column, get_column_count());
 	Variant typed;
-	ERR_FAIL_COND_MSG(!_data_table_convert(columns[p_column].type, p_value, typed), vformat("The value %s does not convert to the type %s of column \"%s\".", DataField::value_to_text(p_value), Variant::get_type_name(columns[p_column].type), get_column_name(p_column)));
+	ERR_FAIL_COND_MSG(!_data_table_convert(columns[p_column].type, p_value, typed), vformat("The value %s does not convert to the type %s of column \"%s\".", DataTableColumn::value_to_text(p_value), Variant::get_type_name(columns[p_column].type), get_column_name(p_column)));
 	_set_cell(p_row, p_column, typed);
 	emit_signal(SNAME("cells_changed"), p_row, p_column, 1, 1);
 	emit_changed();
@@ -689,7 +852,7 @@ void DataTable::erase_cell(int p_row, int p_column) {
 	emit_changed();
 }
 
-Variant DataTable::get_column(int p_column) const {
+Variant DataTable::get_column_values(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), Variant());
 	// The member storage holds the cells unless a script or a C++ subclass keeps its own rows.
 	if (!GDVIRTUAL_IS_OVERRIDDEN(_get_cell) && _get_row_count() == row_count) {
@@ -712,6 +875,28 @@ PackedInt32Array DataTable::find_rows(int p_column, const Variant &p_value) cons
 		}
 	}
 	return result;
+}
+
+int DataTable::find_row(const Variant &p_key) const {
+	const StringName key_name = schema.is_valid() ? schema->get_key_column() : StringName();
+	ERR_FAIL_COND_V_MSG(key_name == StringName(), -1, "The schema has no key_column.");
+	const int key_column = find_column(key_name);
+	ERR_FAIL_COND_V_MSG(key_column == -1, -1, vformat("The key column \"%s\" is not a column of the table.", key_name));
+	Variant typed;
+	if (!_data_table_convert(columns[key_column].type, p_key, typed)) {
+		return -1;
+	}
+	if (!key_rows_valid) {
+		const int rows = get_row_count();
+		for (int row = rows - 1; row >= 0; row--) {
+			if (_has_cell(row, key_column)) {
+				key_rows[_get_cell(row, key_column)] = row; // Backwards: the first row of a repeated key wins.
+			}
+		}
+		key_rows_valid = true;
+	}
+	const int *row = key_rows.getptr(typed);
+	return row ? *row : -1;
 }
 
 PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
@@ -791,13 +976,13 @@ void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	emit_changed();
 }
 
-Ref<DataValidation> DataTable::validate(const Ref<DataValidationOptions> &p_options) const {
+Ref<DataTableValidation> DataTable::validate(const Ref<DataTableValidationOptions> &p_options) const {
 	if (schema.is_null()) {
-		Ref<DataValidation> result;
+		Ref<DataTableValidation> result;
 		result.instantiate();
 		return result;
 	}
-	return schema->validate(to_records(), p_options);
+	return schema->validate(get_rows(), p_options);
 }
 
 // Conversion.
@@ -816,7 +1001,7 @@ Ref<DataTable> DataTable::create_from_records(const Array &p_records) {
 		for (const KeyValue<Variant, Variant> &entry : values) {
 			const StringName key = String(entry.key);
 			Variant::Type value_type = entry.value.get_type();
-			if (!DataField::is_data_type(value_type)) {
+			if (!DataTableColumn::is_data_type(value_type)) {
 				value_type = Variant::NIL;
 			}
 			const uint32_t *index = indices.getptr(key);
@@ -850,16 +1035,7 @@ Ref<DataTable> DataTable::create_from_records(const Array &p_records) {
 	return table;
 }
 
-Array DataTable::to_records() const {
-	Array records;
-	const int rows = get_row_count();
-	for (int row = 0; row < rows; row++) {
-		records.push_back(get_row(row));
-	}
-	return records;
-}
-
-Ref<DataTable> DataTable::create_from_csv(const Ref<CSV> &p_csv, const Ref<DataSchema> &p_schema) {
+Ref<DataTable> DataTable::create_from_csv(const Ref<CSV> &p_csv, const Ref<DataTableSchema> &p_schema) {
 	ERR_FAIL_COND_V(p_csv.is_null(), Ref<DataTable>());
 	Ref<DataTable> table;
 	table.instantiate();
@@ -867,18 +1043,18 @@ Ref<DataTable> DataTable::create_from_csv(const Ref<CSV> &p_csv, const Ref<DataS
 	const int column_count = MAX((int)header.size(), p_csv->get_column_count());
 	for (int column = 0; column < column_count; column++) {
 		// The matching field of the schema keeps its type and rules; other columns are String columns.
-		const DataField *source = p_schema.is_valid() ? p_schema->get_column_field(header, column) : nullptr;
-		Ref<DataField> field;
+		const DataTableColumn *source = p_schema.is_valid() ? p_schema->get_column_field(header, column) : nullptr;
+		Ref<DataTableColumn> field;
 		if (source) {
 			field = source->duplicate();
 		} else {
 			field.instantiate();
 		}
-		StringName column_name = column < header.size() ? StringName(header[column]) : field->get_field_name();
+		StringName column_name = column < header.size() ? StringName(header[column]) : field->get_column_name();
 		if (column_name == StringName() || table->find_column(column_name) != -1) {
 			column_name = vformat("column_%d", column + 1);
 		}
-		field->set_field_name(column_name);
+		field->set_column_name(column_name);
 		table->_insert_field(column, field);
 	}
 	int failures = 0;
@@ -894,7 +1070,7 @@ Ref<DataTable> DataTable::create_from_csv(const Ref<CSV> &p_csv, const Ref<DataS
 				continue;
 			}
 			Variant value;
-			if (!DataField::text_to_type(column_type, text, value)) {
+			if (!DataTableColumn::text_to_type(column_type, text, value)) {
 				failures++;
 				continue;
 			}
@@ -917,7 +1093,7 @@ Ref<CSV> DataTable::to_csv() const {
 		cells.resize(column_count);
 		for (int column = 0; column < column_count; column++) {
 			if (_has_cell(row, column)) {
-				cells.write[column] = DataField::value_to_text(_get_cell(row, column));
+				cells.write[column] = DataTableColumn::value_to_text(_get_cell(row, column));
 			}
 		}
 		rows.push_back(cells);
@@ -944,7 +1120,7 @@ Array DataTable::_get_data() const {
 			}
 		}
 		data.push_back(get_column_name(column));
-		data.push_back(get_column(column));
+		data.push_back(get_column_values(column));
 		data.push_back(absent);
 	}
 	return data;
@@ -954,6 +1130,7 @@ void DataTable::_set_data(const Array &p_data) {
 	ERR_FAIL_COND_MSG(p_data.is_empty() || (p_data.size() - 1) % 3 != 0, "Invalid DataTable data.");
 	const int rows = p_data[0];
 	ERR_FAIL_COND(rows < 0);
+	_key_rows_changed();
 	if (get_row_count() > 0) {
 		_remove_rows(0, get_row_count());
 	}
@@ -999,44 +1176,61 @@ Ref<Resource> DataTable::_duplicate(const DuplicateParams &p_params) const {
 void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_schema", "schema"), &DataTable::set_schema);
 	ClassDB::bind_method(D_METHOD("get_schema"), &DataTable::get_schema);
+	ClassDB::bind_method(D_METHOD("set_table_name", "name"), &DataTable::set_table_name);
+	ClassDB::bind_method(D_METHOD("get_table_name"), &DataTable::get_table_name);
+	ClassDB::bind_method(D_METHOD("set_row_name", "name"), &DataTable::set_row_name);
+	ClassDB::bind_method(D_METHOD("get_row_name"), &DataTable::get_row_name);
 
+	ClassDB::bind_method(D_METHOD("set_columns", "columns"), &DataTable::set_columns);
+	ClassDB::bind_method(D_METHOD("get_columns"), &DataTable::get_columns);
 	ClassDB::bind_method(D_METHOD("get_column_count"), &DataTable::get_column_count);
 	ClassDB::bind_method(D_METHOD("get_column_name", "column"), &DataTable::get_column_name);
 	ClassDB::bind_method(D_METHOD("get_column_type", "column"), &DataTable::get_column_type);
 	ClassDB::bind_method(D_METHOD("find_column", "name"), &DataTable::find_column);
 	ClassDB::bind_method(D_METHOD("add_column", "name", "type", "at"), &DataTable::add_column, DEFVAL(Variant::NIL), DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_columns", "columns"), &DataTable::add_columns);
+	ClassDB::bind_method(D_METHOD("get_column_types"), &DataTable::get_column_types);
 	ClassDB::bind_method(D_METHOD("remove_column", "column"), &DataTable::remove_column);
 	ClassDB::bind_method(D_METHOD("rename_column", "column", "name"), &DataTable::rename_column);
 	ClassDB::bind_method(D_METHOD("set_column_type", "column", "type"), &DataTable::set_column_type);
 
 	ClassDB::bind_method(D_METHOD("get_row_count"), &DataTable::get_row_count);
 	ClassDB::bind_method(D_METHOD("add_row", "values"), &DataTable::add_row, DEFVAL(Dictionary()));
-	ClassDB::bind_method(D_METHOD("insert_row", "row", "values"), &DataTable::insert_row, DEFVAL(Dictionary()));
-	ClassDB::bind_method(D_METHOD("remove_rows", "row", "count"), &DataTable::remove_rows, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("add_rows", "rows"), &DataTable::add_rows);
+	ClassDB::bind_method(D_METHOD("insert_row", "at", "values"), &DataTable::insert_row, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("insert_rows", "at", "rows"), &DataTable::insert_rows);
+	ClassDB::bind_method(D_METHOD("remove_rows", "at", "count"), &DataTable::remove_rows, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("clear_rows"), &DataTable::clear_rows);
 	ClassDB::bind_method(D_METHOD("get_row", "row"), &DataTable::get_row);
 	ClassDB::bind_method(D_METHOD("set_row", "row", "values"), &DataTable::set_row);
+	ClassDB::bind_method(D_METHOD("set_rows", "rows"), &DataTable::set_rows);
+	ClassDB::bind_method(D_METHOD("get_rows"), &DataTable::get_rows);
 
 	ClassDB::bind_method(D_METHOD("get_cell", "row", "column"), &DataTable::get_cell);
 	ClassDB::bind_method(D_METHOD("set_cell", "row", "column", "value"), &DataTable::set_cell);
 	ClassDB::bind_method(D_METHOD("has_cell", "row", "column"), &DataTable::has_cell);
 	ClassDB::bind_method(D_METHOD("erase_cell", "row", "column"), &DataTable::erase_cell);
-	ClassDB::bind_method(D_METHOD("get_column", "column"), &DataTable::get_column);
+	ClassDB::bind_method(D_METHOD("get_column_values", "column"), &DataTable::get_column_values);
 
 	ClassDB::bind_method(D_METHOD("find_rows", "column", "value"), &DataTable::find_rows);
+	ClassDB::bind_method(D_METHOD("find_row", "key"), &DataTable::find_row);
 	ClassDB::bind_method(D_METHOD("sort_rows", "column", "order"), &DataTable::sort_rows, DEFVAL(SORT_ORDER_ASCENDING));
 	ClassDB::bind_method(D_METHOD("get_sorted_rows", "column", "order"), &DataTable::get_sorted_rows, DEFVAL(SORT_ORDER_ASCENDING));
 	GDVIRTUAL_BIND(_get_sorted_rows, "column", "order");
-	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataValidationOptions>()));
+	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);
-	ClassDB::bind_method(D_METHOD("to_records"), &DataTable::to_records);
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_csv", "csv", "schema"), &DataTable::create_from_csv, DEFVAL(Ref<DataSchema>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_csv", "csv", "schema"), &DataTable::create_from_csv, DEFVAL(Ref<DataTableSchema>()));
 	ClassDB::bind_method(D_METHOD("to_csv"), &DataTable::to_csv);
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);
 	ClassDB::bind_method(D_METHOD("_get_data"), &DataTable::_get_data);
 
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataSchema"), "set_schema", "get_schema");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "table_name"), "set_table_name", "get_table_name");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "row_name"), "set_row_name", "get_row_name");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "columns", PROPERTY_HINT_ARRAY_TYPE, "DataTableColumn", PROPERTY_USAGE_EDITOR), "set_columns", "get_columns");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rows", PROPERTY_HINT_ARRAY_TYPE, "Dictionary", PROPERTY_USAGE_NONE), "set_rows", "get_rows");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");
 
 	ADD_SIGNAL(MethodInfo("cells_changed", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::INT, "row_count"), PropertyInfo(Variant::INT, "column_count")));
@@ -1053,10 +1247,18 @@ void DataTable::_bind_methods() {
 	GDVIRTUAL_BIND(_remove_rows, "row", "count");
 	GDVIRTUAL_BIND(_insert_column, "column");
 	GDVIRTUAL_BIND(_remove_column, "column");
+	GDVIRTUAL_BIND(_rename_column, "column", "name");
+	GDVIRTUAL_BIND(_retype_column, "column", "type");
 
 	BIND_ENUM_CONSTANT(SORT_ORDER_ASCENDING);
 	BIND_ENUM_CONSTANT(SORT_ORDER_DESCENDING);
 }
 
 DataTable::DataTable() {
+	// Every change of rows, cells or columns announces itself through these signals, also from the storage of a subclass.
+	const Callable changed = callable_mp(this, &DataTable::_key_rows_changed);
+	connect(SNAME("cells_changed"), changed.unbind(4));
+	connect(SNAME("rows_inserted"), changed.unbind(2));
+	connect(SNAME("rows_removed"), changed.unbind(2));
+	connect(SNAME("columns_changed"), changed);
 }

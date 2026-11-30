@@ -30,7 +30,7 @@
 
 #include "xml_format.h"
 
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/xml_parser.h"
 #include "core/io/xml_writer.h"
@@ -331,7 +331,7 @@ void XML::_get_extensions(List<String> *r_extensions) const {
 // An element as validation data: attributes and child elements are the keys (repeated children, and children
 // whose field is an Array, become an Array), other text is the key "#text". An element with neither
 // attributes nor children is its text.
-static Variant _xml_validation_value(const Dictionary &p_element, const Ref<DataSchema> &p_schema) {
+static Variant _xml_validation_value(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema) {
 	const Dictionary attributes = p_element.get(XML::KEY_ATTRIBUTES, Dictionary());
 	const Array children = p_element.get(XML::KEY_CHILDREN, Array());
 	Dictionary result = attributes.duplicate();
@@ -344,9 +344,9 @@ static Variant _xml_validation_value(const Dictionary &p_element, const Ref<Data
 		has_elements = true;
 		const Dictionary child_element = child;
 		const String child_name = child_element.get(XML::KEY_NAME, String());
-		const Ref<DataField> field = p_schema.is_valid() ? p_schema->get_field(child_name) : Ref<DataField>();
+		const Ref<DataTableColumn> field = p_schema.is_valid() ? p_schema->get_column(child_name) : Ref<DataTableColumn>();
 		const bool is_list = field.is_valid() && field->get_value_type() == Variant::ARRAY;
-		const Variant value = _xml_validation_value(child_element, field.is_null() ? Ref<DataSchema>() : (is_list ? field->get_element_schema() : field->get_schema()));
+		const Variant value = _xml_validation_value(child_element, field.is_null() ? Ref<DataTableSchema>() : (is_list ? field->get_element_schema() : field->get_schema()));
 		if (lists.has(child_name)) {
 			Array list = result[child_name];
 			list.push_back(value);
@@ -372,7 +372,7 @@ static Variant _xml_validation_value(const Dictionary &p_element, const Ref<Data
 	return result;
 }
 
-Ref<DataValidation> XML::_validate_data(const Ref<DataSchema> &p_schema, const Ref<DataValidationOptions> &p_options) const {
+Ref<DataTableValidation> XML::_validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const {
 	const Dictionary root = get_data();
 	Variant value = root.is_empty() ? Variant(Dictionary()) : _xml_validation_value(root, p_schema);
 	if (value.get_type() != Variant::DICTIONARY) {

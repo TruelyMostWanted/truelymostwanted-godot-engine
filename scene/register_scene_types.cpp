@@ -105,10 +105,13 @@
 #include "scene/gui/virtual_joystick.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/cutscene_player.h"
 #include "scene/main/http_request.h"
 #include "scene/main/http_response.h"
 #include "scene/main/input_icon_server.h"
 #include "scene/main/instance_placeholder.h"
+#include "scene/main/load_request.h"
+#include "scene/main/load_request_observer.h"
 #include "scene/main/missing_node.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/progress_bar_server.h"
@@ -542,6 +545,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
 	// Scene transitions (#399).
+	GDREGISTER_CLASS(LoadRequest);
+	LoadRequest::initialize();
+	GDREGISTER_CLASS(LoadRequestObserver);
+	GDREGISTER_CLASS(Cutscene); // Fork: cutscenes (#486).
+	GDREGISTER_CLASS(CutscenePlayer);
 	GDREGISTER_CLASS(TransitionScreen);
 	GDREGISTER_CLASS(LoadingScreen);
 	GDREGISTER_CLASS(SplashScreen);
@@ -1453,6 +1461,7 @@ void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
 	SceneDebugger::deinitialize();
+	LoadRequest::finalize();
 
 	if (screenshot_server) {
 		memdelete(screenshot_server);

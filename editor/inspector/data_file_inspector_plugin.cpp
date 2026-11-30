@@ -31,7 +31,7 @@
 #include "data_file_inspector_plugin.h"
 
 #include "core/core_string_names.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/json.h"
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
@@ -43,7 +43,7 @@
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
-#include "editor/script/data_schema_lookup.h"
+#include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
@@ -247,7 +247,8 @@ void DataFileInspectorView::_update() {
 	HashSet<String> expanded;
 	String selected = "-"; // Not a path.
 	const real_t scroll = tree->get_scroll().y;
-	if (tree->get_root()) {
+	// Only the tree form has paths and indices (column 1); a CSV table may have a single column (#456).
+	if (adapter.is_valid() && tree->get_root()) {
 		_collect_expanded(tree->get_root(), expanded);
 		if (tree->get_selected()) {
 			selected = _get_item_path(tree->get_selected());
@@ -260,7 +261,7 @@ void DataFileInspectorView::_update() {
 	_update_preview(file_data);
 
 	TreeItem *root = tree->get_root();
-	if (root && root->get_first_child()) {
+	if (adapter.is_valid() && root && root->get_first_child()) {
 		_restore(root, expanded, selected);
 		tree->scroll_to_item(root->get_first_child()); // Updates the scroll bar range to the new items.
 		tree->get_vscroll_bar()->set_value(scroll);
@@ -290,11 +291,11 @@ void DataFileInspectorView::_validate(bool p_force) {
 		return;
 	}
 
-	const Ref<DataSchema> schema = EditorDataSchemaLookup::find_schema(resource->get_path());
+	const Ref<DataTableSchema> schema = EditorDataTableSchemaLookup::find_schema(resource->get_path());
 	status_label->remove_theme_color_override(SceneStringName(font_color));
 	issue_list->hide();
 	if (schema.is_null()) {
-		status_label->set_text(TTR("Parsed. No data schema is listed for this file (project setting filesystem/data/schema_files)."));
+		status_label->set_text(TTR("Parsed. No data table schema is listed for this file (project setting filesystem/data/schema_files)."));
 		return;
 	}
 	const String schema_name = schema->get_path().is_empty() ? schema->get_name() : schema->get_path().get_file();
@@ -304,11 +305,11 @@ void DataFileInspectorView::_validate(bool p_force) {
 		return;
 	}
 
-	Ref<DataValidationOptions> options;
+	Ref<DataTableValidationOptions> options;
 	options.instantiate();
 	options->set_keep_positions(true);
 	options->set_max_issues(MAX_ISSUES);
-	Ref<DataValidation> validation;
+	Ref<DataTableValidation> validation;
 	if (format.is_valid()) {
 		validation = format->validate(schema, options);
 	} else {
@@ -357,8 +358,8 @@ void DataFileInspectorView::_expand_deferred(ObjectID p_item_id) {
 
 void DataFileInspectorView::_item_selected() {
 	TreeItem *item = tree->get_selected();
-	if (item == nullptr) {
-		return;
+	if (item == nullptr || adapter.is_null()) {
+		return; // Nothing, or a row of a CSV table.
 	}
 	const int index = item->get_metadata(1);
 	if (index < PLACEHOLDER_INDEX) {
@@ -417,7 +418,7 @@ DataFileInspectorView::DataFileInspectorView(const Ref<Resource> &p_resource) {
 
 	// No dock buttons: the docks of the file open by themselves when it is edited (#464).
 	Button *validate_button = memnew(Button(TTR("Validate")));
-	validate_button->set_tooltip_text(TTR("Check the data against the data schema listed for this file (project setting filesystem/data/schema_files)."));
+	validate_button->set_tooltip_text(TTR("Check the data against the data table schema listed for this file (project setting filesystem/data/schema_files)."));
 	validate_button->connect(SceneStringName(pressed), callable_mp(this, &DataFileInspectorView::_validate).bind(true));
 	validate_button->set_h_size_flags(SIZE_SHRINK_BEGIN);
 	add_child(validate_button);
@@ -507,48 +508,48 @@ bool EditorInspectorPluginJSON::can_handle(Object *p_object) {
 	return Object::cast_to<JSON>(p_object) != nullptr;
 }
 
-// EditorInspectorPluginDataSchema
+// EditorInspectorPluginDataTableSchema
 
 // A Button created in the inspector cannot be a GDCLASS of its own (unregistered classes have no signals), so the
 // class picker calls a static function bound to the schema.
-static void _generate_data_schema(const Ref<DataSchema> &p_schema, Object *p_dialog) {
+static void _generate_data_table_schema(const Ref<DataTableSchema> &p_schema, Object *p_dialog) {
 	CreateDialog *dialog = Object::cast_to<CreateDialog>(p_dialog);
 	ERR_FAIL_NULL(dialog);
 	Ref<Resource> sample = Object::cast_to<Resource>(dialog->instantiate_selected().get_validated_object());
 	if (sample.is_null()) {
 		return;
 	}
-	const Ref<DataSchema> generated = DataSchema::create_from_resource(sample);
-	if (generated.is_null() || generated->get_fields().is_empty()) {
+	const Ref<DataTableSchema> generated = DataTableSchema::create_from_resource(sample);
+	if (generated.is_null() || generated->get_columns().is_empty()) {
 		EditorNode::get_singleton()->show_warning(vformat(TTR("%s has no stored properties to describe."), dialog->get_selected_type()));
 		return;
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Generate Data Schema from Resource"), UndoRedo::MERGE_DISABLE, p_schema.ptr());
-	undo_redo->add_do_property(p_schema.ptr(), "fields", generated->get_fields());
-	undo_redo->add_undo_property(p_schema.ptr(), "fields", p_schema->get_fields().duplicate());
-	undo_redo->add_do_property(p_schema.ptr(), "extra_fields", generated->get_extra_fields());
-	undo_redo->add_undo_property(p_schema.ptr(), "extra_fields", p_schema->get_extra_fields());
+	undo_redo->create_action(TTR("Generate Data Table Schema from Resource"), UndoRedo::MERGE_DISABLE, p_schema.ptr());
+	undo_redo->add_do_property(p_schema.ptr(), "columns", generated->get_columns());
+	undo_redo->add_undo_property(p_schema.ptr(), "columns", p_schema->get_columns().duplicate());
+	undo_redo->add_do_property(p_schema.ptr(), "extra_columns", generated->get_extra_columns());
+	undo_redo->add_undo_property(p_schema.ptr(), "extra_columns", p_schema->get_extra_columns());
 	undo_redo->commit_action();
 }
 
-static Button *_make_data_schema_generate_button(const Ref<DataSchema> &p_schema) {
+static Button *_make_data_table_schema_generate_button(const Ref<DataTableSchema> &p_schema) {
 	Button *button = memnew(Button(TTR("Generate from Resource...")));
 	button->set_tooltip_text(TTR("Replace the fields with one field per stored property of a Resource class, as the text formats write them."));
 	CreateDialog *dialog = memnew(CreateDialog);
 	dialog->set_base_type("Resource");
-	dialog->connect("create", callable_mp_static(&_generate_data_schema).bind(p_schema, dialog));
+	dialog->connect("create", callable_mp_static(&_generate_data_table_schema).bind(p_schema, dialog));
 	button->add_child(dialog);
 	button->connect(SceneStringName(pressed), callable_mp(dialog, &CreateDialog::popup_create).bind(true, false, String(), String()));
 	return button;
 }
 
-bool EditorInspectorPluginDataSchema::can_handle(Object *p_object) {
-	return Object::cast_to<DataSchema>(p_object) != nullptr;
+bool EditorInspectorPluginDataTableSchema::can_handle(Object *p_object) {
+	return Object::cast_to<DataTableSchema>(p_object) != nullptr;
 }
 
-void EditorInspectorPluginDataSchema::parse_begin(Object *p_object) {
-	add_custom_control(_make_data_schema_generate_button(Ref<DataSchema>(Object::cast_to<DataSchema>(p_object))));
+void EditorInspectorPluginDataTableSchema::parse_begin(Object *p_object) {
+	add_custom_control(_make_data_table_schema_generate_button(Ref<DataTableSchema>(Object::cast_to<DataTableSchema>(p_object))));
 }
 
 // DataFileInspectorEditorPlugin
@@ -566,7 +567,7 @@ DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
 	Ref<EditorInspectorPluginJSON> json_plugin;
 	json_plugin.instantiate();
 	add_inspector_plugin(json_plugin);
-	Ref<EditorInspectorPluginDataSchema> schema_plugin;
+	Ref<EditorInspectorPluginDataTableSchema> schema_plugin;
 	schema_plugin.instantiate();
 	add_inspector_plugin(schema_plugin);
 }

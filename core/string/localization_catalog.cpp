@@ -163,6 +163,41 @@ static void _remove_row(HashMap<uint32_t, T> &r_map, uint32_t p_row) {
 	r_map = result;
 }
 
+// The row a row lands on when the row `p_from` moves to `p_to`.
+static uint32_t _moved_row(uint32_t p_row, uint32_t p_from, uint32_t p_to) {
+	if (p_row == p_from) {
+		return p_to;
+	}
+	if (p_from < p_to && p_row > p_from && p_row <= p_to) {
+		return p_row - 1;
+	}
+	if (p_to < p_from && p_row >= p_to && p_row < p_from) {
+		return p_row + 1;
+	}
+	return p_row;
+}
+
+template <typename T>
+static void _move_row(HashMap<uint32_t, T> &r_map, uint32_t p_from, uint32_t p_to) {
+	HashMap<uint32_t, T> result;
+	for (const KeyValue<uint32_t, T> &E : r_map) {
+		result.insert(_moved_row(E.key, p_from, p_to), E.value);
+	}
+	r_map = result;
+}
+
+static void _move_cell(LocalizationCatalog::Cells &r_cells, uint32_t p_from, uint32_t p_to) {
+	LocalVector<char> cell;
+	cell.resize(r_cells.get_length(p_from));
+	if (!cell.is_empty()) {
+		memcpy(cell.ptr(), r_cells.bytes.ptr() + r_cells.offsets[p_from], cell.size());
+	}
+	r_cells.remove(p_from);
+	const uint32_t at = r_cells.offsets[p_to];
+	r_cells.offsets.insert(p_to, at); // An empty cell at `p_to`.
+	r_cells.set(p_to, cell.ptr(), cell.size());
+}
+
 static void _split_id(const String &p_id, String &r_key, String &r_context) {
 	const int separator = p_id.find_char(0x04);
 	r_key = separator < 0 ? p_id : p_id.substr(separator + 1);
@@ -467,6 +502,27 @@ void LocalizationCatalog::remove_key(const StringName &p_key, const StringName &
 	_remove_row(row_extras, row);
 	for (NoteColumn &note_column : note_columns) {
 		_remove_row(note_column.notes, row);
+	}
+	_rebuild_index();
+	emit_changed();
+}
+
+void LocalizationCatalog::move_key(const StringName &p_key, int p_to_row, const StringName &p_context) {
+	const int row = find_key(p_key, p_context);
+	ERR_FAIL_COND_MSG(row < 0, vformat("The localization catalog has no key \"%s\" with the context \"%s\".", p_key, p_context));
+	ERR_FAIL_INDEX(p_to_row, get_key_count());
+	if (row == p_to_row) {
+		return;
+	}
+	_detach_columns();
+	_move_cell(ids, row, p_to_row);
+	for (LocaleColumn *column : columns) {
+		_move_cell(column->cells, row, p_to_row);
+		_move_row(column->plural_forms, row, p_to_row);
+	}
+	_move_row(row_extras, row, p_to_row);
+	for (NoteColumn &note_column : note_columns) {
+		_move_row(note_column.notes, row, p_to_row);
 	}
 	_rebuild_index();
 	emit_changed();
@@ -799,8 +855,8 @@ LocalVector<int> LocalizationCatalog::_get_csv_key_lines(const String &p_text, c
 	return lines;
 }
 
-Ref<DataValidation> LocalizationCatalog::validate(const Ref<DataValidationOptions> &p_options) const {
-	Ref<DataValidation> result;
+Ref<DataTableValidation> LocalizationCatalog::validate(const Ref<DataTableValidationOptions> &p_options) const {
+	Ref<DataTableValidation> result;
 	result.instantiate();
 	result->apply_options(p_options);
 	const auto entry_name = [this](uint32_t p_row) {
@@ -815,14 +871,14 @@ Ref<DataValidation> LocalizationCatalog::validate(const Ref<DataValidationOption
 		}
 		const int at = duplicate.rfind_char('@');
 		const int row = at < 0 ? find_key(duplicate) : find_key(duplicate.left(at), duplicate.substr(at + 1));
-		const int row_or_none = row < 0 ? DataValidation::POSITION_NONE : row;
-		result->add_issue(DataValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate), StringName(), DataValidation::join_path(String(), duplicate), row_or_none);
+		const int row_or_none = row < 0 ? DataTableValidation::POSITION_NONE : row;
+		result->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate), StringName(), DataTableValidation::join_path(String(), duplicate), row_or_none);
 	}
 	const Vector<String> languages = TranslationServer::get_singleton()->get_all_languages();
 	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
 		const String &locale = columns[i]->locale;
 		if (TranslationServer::get_singleton()->standardize_locale(locale) != locale || !languages.has(locale.get_slicec('_', 0))) {
-			result->add_issue(DataValidation::ISSUE_KIND_INVALID_LOCALE, vformat("\"%s\" is not a known locale code.", locale), locale, locale, DataValidation::POSITION_NONE, i);
+			result->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, vformat("\"%s\" is not a known locale code.", locale), locale, locale, DataTableValidation::POSITION_NONE, i);
 		}
 	}
 	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
@@ -834,7 +890,7 @@ Ref<DataValidation> LocalizationCatalog::validate(const Ref<DataValidationOption
 		for (uint32_t row = 0; row < ids.size() && !result->is_full(); row++) {
 			if (column->cells.get_length(row) == 0) {
 				const String entry = entry_name(row);
-				result->add_issue(DataValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale), column->locale, DataValidation::join_path(String(), entry), row, i);
+				result->add_issue(DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale), column->locale, DataTableValidation::join_path(String(), entry), row, i);
 			}
 		}
 	}
@@ -1060,7 +1116,7 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 	ERR_FAIL_COND_V_MSG(p_rows.is_empty(), ERR_INVALID_DATA, "The CSV text has no header row.");
 	const PackedStringArray header_row = p_rows[0];
 	CSV::TranslationHeader header;
-	Ref<DataValidation> issues;
+	Ref<DataTableValidation> issues;
 	issues.instantiate();
 	CSV::check_translation_header(header_row, header, issues.ptr());
 	// A header with only the key, `?` and `_` columns is an empty catalog, not a data table (#346).
@@ -1484,6 +1540,7 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_key_count"), &LocalizationCatalog::get_key_count);
 	ClassDB::bind_method(D_METHOD("add_key", "key", "context"), &LocalizationCatalog::add_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("remove_key", "key", "context"), &LocalizationCatalog::remove_key, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("move_key", "key", "to_row", "context"), &LocalizationCatalog::move_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("rename_key", "key", "new_key", "context", "new_context"), &LocalizationCatalog::rename_key, DEFVAL(StringName()), DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("has_key", "key", "context"), &LocalizationCatalog::has_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("find_key", "key", "context"), &LocalizationCatalog::find_key, DEFVAL(StringName()));
@@ -1505,7 +1562,7 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_note_columns"), &LocalizationCatalog::get_note_columns);
 	ClassDB::bind_method(D_METHOD("get_entry", "key", "context"), &LocalizationCatalog::get_entry, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("set_entry", "key", "entry", "context"), &LocalizationCatalog::set_entry, DEFVAL(StringName()));
-	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataValidationOptions>()));
+	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "options"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &LocalizationCatalog::to_text, DEFVAL(Ref<SerializerOptions>()));
@@ -1809,7 +1866,8 @@ StringName ResourceLocalizationCatalog::get_row_channel(int p_row) const {
 		_split_id(get_id_cells().get(p_row), key, context);
 		type = ResourceLoader::get_resource_type(key); // Once per key and key table, like add_translation_remaps().
 	}
-	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("AudioStream"))) {
+	// Videos carry the voice too (#486): they follow the voice language.
+	if (!type.is_empty() && (ClassDB::is_parent_class(type, SNAME("AudioStream")) || ClassDB::is_parent_class(type, SNAME("VideoStream")))) {
 		return SNAME("audio");
 	}
 	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("Subtitle"))) {

@@ -32,15 +32,12 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/io/preloads.h"
-#include "core/io/resource_database.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/animation/animation_player.h"
 #include "scene/gui/color_rect.h"
-#include "scene/gui/range.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/animation.h"
@@ -62,9 +59,10 @@ void TransitionScreen::_notification(int p_what) {
 			_process_transition(get_process_delta_time());
 		} break;
 		case NOTIFICATION_PREDELETE: {
-			if (load_requested) {
-				ResourceLoader::load_threaded_get(loading_path); // Releases the load token (waits for a running load).
+			if (load_request->get_state() != LoadRequest::STATE_IDLE) {
+				load_request->cancel(); // Files that already load finish in the background.
 			}
+			_free_unused_scene();
 			if (running_screen == get_instance_id()) {
 				running_screen = ObjectID();
 			}
@@ -130,7 +128,7 @@ void TransitionScreen::_start() {
 		return;
 	}
 #endif
-	// Without threads, `load_threaded_request()` loads on the calling thread: it waits for the opaque screen.
+	// Without threads the files load on the main thread, one per frame: loading waits for the opaque screen.
 	request_pending = true;
 }
 
@@ -163,6 +161,7 @@ void TransitionScreen::_process_transition(double p_delta) {
 		if (request_pending) {
 			return; // This fully visible frame is drawn before loading starts.
 		}
+		_check_loading(); // Loading may have ended during the fade-in; later changes arrive with `changed`.
 	}
 
 	if (state == STATE_LOADING || state == STATE_LOADED) {
@@ -171,8 +170,8 @@ void TransitionScreen::_process_transition(double p_delta) {
 			if (request_pending) {
 				request_pending = false;
 				_request_loading();
+				_check_loading();
 			}
-			_poll_loading();
 		}
 		if (state == STATE_LOADING) {
 			return;
@@ -221,30 +220,6 @@ void TransitionScreen::_set_fade(float p_fade) {
 	}
 }
 
-void TransitionScreen::_set_progress(float p_progress) {
-	if (p_progress == progress) {
-		return;
-	}
-	progress = p_progress;
-	_progress_changed(progress);
-	emit_signal(SNAME("progress_changed"), progress);
-}
-
-void TransitionScreen::_update_progress() {
-	// Every file weighs the same (the scene is one file), so the bar agrees with the counts of `get_load_progress()`.
-	float sum = 0.0f;
-	int files = 0;
-	if (!loading_path.is_empty()) {
-		sum += scene_progress;
-		files++;
-	}
-	if (preload_tracked) {
-		sum += assets_progress * float(assets_total);
-		files += assets_total;
-	}
-	_set_progress(files > 0 ? MIN(sum / float(files), 0.99f) : 0.0f); // 1.0 only when everything is loaded.
-}
-
 double TransitionScreen::_play_animation(const StringName &p_animation) {
 	if (p_animation == StringName()) {
 		return -1.0;
@@ -289,123 +264,71 @@ double TransitionScreen::_get_phase_ratio(double p_duration) const {
 }
 
 void TransitionScreen::_request_loading() {
-	if (preload_assets.is_valid() && ResourceDatabase::get_singleton()) {
-		preload_pending = true;
-		preload_tracked = true;
-		ResourceDatabase *database = ResourceDatabase::get_singleton();
-#ifdef THREADS_ENABLED
-		const Callable on_finished = callable_mp(this, &TransitionScreen::_preload_finished);
-		database->connect(SNAME("preload_finished"), on_finished);
-		database->connect(SNAME("preload_progress"), callable_mp(this, &TransitionScreen::_preload_progress));
-		const Error preload_error = database->preload_from(preload_assets);
-		if (preload_error == ERR_INVALID_PARAMETER || preload_error == ERR_UNAVAILABLE) {
-			// Rejected before starting: `preload_finished` will not be emitted.
-			preload_pending = false;
-			preload_tracked = false;
-			database->disconnect(SNAME("preload_finished"), on_finished);
-			database->disconnect(SNAME("preload_progress"), callable_mp(this, &TransitionScreen::_preload_progress));
-		} else {
-			assets_total = database->get_preload_total(preload_assets); // Known before the first event.
-		}
-#else
-		// Collected once, with the type hints of the manifests; loaded one file per frame (see `_step_assets()`).
-		database->begin_preload_steps(preload_assets, assets_steps);
-		assets_total = assets_steps.paths.size();
-#endif
+	if (!loading_path.is_empty()) {
+		scene_step = load_request->add_scene(loading_path, nullptr, SNAME("scene")); // Built without a parent.
 	}
-	if (loading_path.is_empty()) {
-		return;
+	if (preload_assets.is_valid()) {
+		load_request->add_preloads(preload_assets, SNAME("assets"));
 	}
-	load_error = ResourceLoader::load_threaded_request(loading_path, "PackedScene");
-	load_requested = load_error == OK;
+	if (load_request->get_state() == LoadRequest::STATE_IDLE && !load_request->get_steps().is_empty()) {
+		load_request->start(); // Also starts the custom steps a script added; a request a script canceled stays canceled.
+	}
 }
 
-void TransitionScreen::_poll_loading() {
-	if (load_error != OK) {
-		_fail_loading(load_error);
-		return;
+void TransitionScreen::_load_request_changed() {
+	if (state == STATE_LOADING && !request_pending) {
+		_check_loading();
 	}
-	if (!loading_path.is_empty() && loaded_scene.is_null()) {
-#ifdef THREADS_ENABLED
-		float load_progress = 0.0f;
-		if (ResourceLoader::load_threaded_get_status(loading_path, &load_progress) == ResourceLoader::THREAD_LOAD_IN_PROGRESS) {
-			scene_progress = load_progress;
-			_update_progress();
-			return;
-		}
-#endif
-		Error err = OK;
-		loaded_scene = ResourceLoader::load_threaded_get(loading_path, &err);
-		load_requested = false;
-		scene_progress = 1.0f;
-		if (loaded_scene.is_null()) {
-			_fail_loading(err != OK ? err : ERR_FILE_UNRECOGNIZED);
+}
+
+// Runs when the request changes (and once when the screen becomes fully visible), not every frame. Only the scene
+// decides whether the transition fails. A failed file of the assets or a failed custom step is reported by its own
+// step; the scene changes when no step runs any more.
+void TransitionScreen::_check_loading() {
+	const LoadRequest::State request_state = load_request->get_state();
+	if (scene_step.is_valid()) {
+		const LoadRequest::State scene_state = scene_step->get_state();
+		if (scene_state == LoadRequest::STATE_FAILED || scene_state == LoadRequest::STATE_CANCELED || (scene_state == LoadRequest::STATE_IDLE && request_state != LoadRequest::STATE_RUNNING)) {
+			_fail_loading(scene_step->get_error() != OK ? scene_step->get_error() : ERR_SKIP);
 			return;
 		}
 	}
-#ifndef THREADS_ENABLED
-	if (preload_pending) {
-		_step_assets();
-	}
-#endif
-	if (preload_pending) {
-		_update_progress();
+	if (request_state == LoadRequest::STATE_RUNNING) {
 		return;
 	}
-	_set_progress(1.0f);
+	// A failed group reports its first error at once; the other steps may still run.
+	const TypedArray<LoadRequest> steps = load_request->get_steps();
+	for (const Variant &step : steps) {
+		if (Ref<LoadRequest>(step)->is_running()) {
+			return;
+		}
+	}
 	state = STATE_LOADED;
 	emit_signal(SNAME("loaded"));
+}
+
+// Frees a built scene that never became the current scene (no parent), then drops the step.
+void TransitionScreen::_free_unused_scene() {
+	Node *unused_scene = scene_step.is_valid() ? scene_step->get_node() : nullptr;
+	if (unused_scene && !unused_scene->get_parent()) {
+		memdelete(unused_scene);
+	}
+	scene_step.unref();
 }
 
 void TransitionScreen::_fail_loading(Error p_error) {
 	ERR_PRINT(vformat("TransitionScreen: Can't load the next scene '%s' (error %d). The scene does not change.", loading_path, int(p_error)));
 	load_error = p_error;
 	loading_path = String();
+	_free_unused_scene(); // The step may have been canceled after it built the scene.
 	state = STATE_FADING_OUT;
+	phase_time = 0.0; // Also when the request reports the failure between two frames.
 	emit_signal(SNAME("load_failed"), int(p_error));
 }
 
-void TransitionScreen::_preload_progress(const Ref<Preloads> &p_preloads, const Ref<LoadProgress> &p_progress) {
-	if (p_preloads == preload_assets && p_progress.is_valid()) {
-		assets_progress = p_progress->get_ratio();
-		assets_loaded = p_progress->get_loaded_count();
-		assets_total = p_progress->get_total_count();
-	}
-}
-
-#ifndef THREADS_ENABLED
-// Without threads the assets load one file per frame, so the progress advances while the screen is drawn.
-void TransitionScreen::_step_assets() {
-	const bool more = ResourceDatabase::get_singleton()->step_preload(assets_steps);
-	assets_loaded = int(assets_steps.index);
-	assets_progress = assets_steps.paths.is_empty() ? 1.0f : float(assets_steps.index) / float(assets_steps.paths.size());
-	if (!more) {
-		preload_pending = false; // Failed files were reported by the loader; `preload_finished` carries the first error.
-		assets_progress = 1.0f;
-	}
-}
-#endif
-
-void TransitionScreen::_preload_finished(const Ref<Preloads> &p_preloads, int p_error) {
-	if (p_preloads != preload_assets) {
-		return;
-	}
-	preload_pending = false;
-	assets_progress = 1.0f;
-	assets_loaded = assets_total;
-	ResourceDatabase *database = ResourceDatabase::get_singleton();
-	const Callable on_finished = callable_mp(this, &TransitionScreen::_preload_finished);
-	if (database && database->is_connected(SNAME("preload_finished"), on_finished)) {
-		database->disconnect(SNAME("preload_finished"), on_finished);
-	}
-	const Callable on_progress = callable_mp(this, &TransitionScreen::_preload_progress);
-	if (database && database->is_connected(SNAME("preload_progress"), on_progress)) {
-		database->disconnect(SNAME("preload_progress"), on_progress);
-	}
-}
-
 void TransitionScreen::_change_scene() {
-	if (loaded_scene.is_null()) {
+	Node *scene = scene_step.is_valid() ? scene_step->get_node() : nullptr;
+	if (!scene) {
 		return;
 	}
 	SceneTree *tree = get_tree();
@@ -413,9 +336,11 @@ void TransitionScreen::_change_scene() {
 		// Opened as the current scene (boot splash, `change_scene_to_file()`): stay in the tree for the fade-out.
 		tree->set_current_scene(nullptr);
 	}
-	const Error err = tree->change_scene_to_packed(loaded_scene);
-	loaded_scene.unref();
-	if (err != OK) {
+	const Error err = tree->change_scene_to_node(scene);
+	if (err == OK) {
+		scene_step.unref(); // The tree owns the scene now.
+	} else {
+		_free_unused_scene(); // Only a scene without a parent is still ours.
 		load_error = err;
 		emit_signal(SNAME("load_failed"), int(err));
 	}
@@ -567,22 +492,8 @@ TransitionScreen::State TransitionScreen::get_state() const {
 	return state;
 }
 
-float TransitionScreen::get_progress() const {
-	return progress;
-}
-
-// The scene counts as one file next to the files of the assets.
-void TransitionScreen::_get_load_counts(int &r_loaded, int &r_total) const {
-	const bool has_scene = !loading_path.is_empty() || loaded_scene.is_valid() || scene_progress >= 1.0f;
-	r_total = (has_scene ? 1 : 0) + (preload_tracked ? assets_total : 0);
-	r_loaded = (has_scene && scene_progress >= 1.0f ? 1 : 0) + (preload_tracked ? assets_loaded : 0);
-}
-
-Ref<LoadProgress> TransitionScreen::get_load_progress() const {
-	int loaded = 0;
-	int total = 0;
-	_get_load_counts(loaded, total);
-	return LoadProgress::create(loaded, total, progress);
+Ref<LoadRequest> TransitionScreen::get_load_progress() const {
+	return load_request;
 }
 
 float TransitionScreen::get_fade() const {
@@ -619,7 +530,6 @@ void TransitionScreen::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("finish"), &TransitionScreen::finish);
 	ClassDB::bind_method(D_METHOD("get_state"), &TransitionScreen::get_state);
-	ClassDB::bind_method(D_METHOD("get_progress"), &TransitionScreen::get_progress);
 	ClassDB::bind_method(D_METHOD("get_load_progress"), &TransitionScreen::get_load_progress);
 	ClassDB::bind_method(D_METHOD("get_fade"), &TransitionScreen::get_fade);
 	ClassDB::bind_method(D_METHOD("get_load_error"), &TransitionScreen::get_load_error);
@@ -643,7 +553,6 @@ void TransitionScreen::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "outro_animation"), "set_outro_animation", "get_outro_animation");
 
 	ADD_SIGNAL(MethodInfo("started"));
-	ADD_SIGNAL(MethodInfo("progress_changed", PropertyInfo(Variant::FLOAT, "progress")));
 	ADD_SIGNAL(MethodInfo("loaded"));
 	ADD_SIGNAL(MethodInfo("load_failed", PropertyInfo(Variant::INT, "error", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "Error")));
 	ADD_SIGNAL(MethodInfo("skipped"));
@@ -662,6 +571,9 @@ void TransitionScreen::_bind_methods() {
 }
 
 TransitionScreen::TransitionScreen() {
+	load_request.instantiate();
+	// Event-driven: the screen checks its request when it changes, not every frame.
+	load_request->connect(SNAME("changed"), callable_mp(this, &TransitionScreen::_load_request_changed));
 	set_layer(100); // Above the HUD layers of the scenes it covers.
 	set_process_mode(PROCESS_MODE_ALWAYS); // Also while the tree is paused.
 }
@@ -674,11 +586,9 @@ void LoadingScreen::_notification(int p_what) {
 			if (Engine::get_singleton()->is_editor_hint()) {
 				return;
 			}
-			_progress_changed(0.0f);
 			_show_tip(0);
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			_update_count(); // The total can become known without a change of the ratio.
 			if (tips.size() < 2 || tip_interval <= 0.0) {
 				return;
 			}
@@ -688,35 +598,6 @@ void LoadingScreen::_notification(int p_what) {
 			}
 		} break;
 	}
-}
-
-void LoadingScreen::_progress_changed(float p_progress) {
-	Range *bar = Object::cast_to<Range>(get_node_or_null(progress_bar));
-	if (bar) {
-		bar->set_as_ratio(p_progress);
-	}
-	_update_count();
-}
-
-void LoadingScreen::_update_count() {
-	Node *counter = get_node_or_null(count_label);
-	if (!counter) {
-		return;
-	}
-	int loaded = 0;
-	int total = 0;
-	_get_load_counts(loaded, total);
-	if (loaded == shown_loaded && total == shown_total) {
-		return;
-	}
-	shown_loaded = loaded;
-	shown_total = total;
-	// Hidden (empty) until the total is known, so "0 / 0" never shows.
-	String text;
-	if (!count_format.is_empty() && total > 0) {
-		text = count_format.sprintf(Array({ loaded, total }), nullptr);
-	}
-	counter->set(SNAME("text"), text);
 }
 
 void LoadingScreen::_show_tip(int p_index) {
@@ -731,38 +612,12 @@ void LoadingScreen::_show_tip(int p_index) {
 	}
 }
 
-void LoadingScreen::set_progress_bar(const NodePath &p_path) {
-	progress_bar = p_path;
-}
-
-NodePath LoadingScreen::get_progress_bar() const {
-	return progress_bar;
-}
-
 void LoadingScreen::set_tip_label(const NodePath &p_path) {
 	tip_label = p_path;
 }
 
 NodePath LoadingScreen::get_tip_label() const {
 	return tip_label;
-}
-
-void LoadingScreen::set_count_label(const NodePath &p_path) {
-	count_label = p_path;
-	shown_total = -1;
-}
-
-NodePath LoadingScreen::get_count_label() const {
-	return count_label;
-}
-
-void LoadingScreen::set_count_format(const String &p_format) {
-	count_format = p_format;
-	shown_total = -1;
-}
-
-String LoadingScreen::get_count_format() const {
-	return count_format;
 }
 
 void LoadingScreen::set_tips(const PackedStringArray &p_tips) {
@@ -790,14 +645,8 @@ String LoadingScreen::get_current_tip() const {
 }
 
 void LoadingScreen::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_progress_bar", "path"), &LoadingScreen::set_progress_bar);
-	ClassDB::bind_method(D_METHOD("get_progress_bar"), &LoadingScreen::get_progress_bar);
 	ClassDB::bind_method(D_METHOD("set_tip_label", "path"), &LoadingScreen::set_tip_label);
 	ClassDB::bind_method(D_METHOD("get_tip_label"), &LoadingScreen::get_tip_label);
-	ClassDB::bind_method(D_METHOD("set_count_label", "path"), &LoadingScreen::set_count_label);
-	ClassDB::bind_method(D_METHOD("get_count_label"), &LoadingScreen::get_count_label);
-	ClassDB::bind_method(D_METHOD("set_count_format", "format"), &LoadingScreen::set_count_format);
-	ClassDB::bind_method(D_METHOD("get_count_format"), &LoadingScreen::get_count_format);
 	ClassDB::bind_method(D_METHOD("set_tips", "tips"), &LoadingScreen::set_tips);
 	ClassDB::bind_method(D_METHOD("get_tips"), &LoadingScreen::get_tips);
 	ClassDB::bind_method(D_METHOD("set_tip_interval", "seconds"), &LoadingScreen::set_tip_interval);
@@ -805,10 +654,7 @@ void LoadingScreen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_tip"), &LoadingScreen::get_current_tip);
 
 	ADD_GROUP("Loading", "");
-	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "progress_bar", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Range"), "set_progress_bar", "get_progress_bar");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "tip_label"), "set_tip_label", "get_tip_label");
-	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "count_label"), "set_count_label", "get_count_label");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "count_format"), "set_count_format", "get_count_format");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tips"), "set_tips", "get_tips");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tip_interval", PROPERTY_HINT_RANGE, "0,30,0.1,or_greater,suffix:s"), "set_tip_interval", "get_tip_interval");
 }

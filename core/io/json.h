@@ -103,6 +103,7 @@ public:
 	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 
 	void set_data(const Variant &p_data);
+	virtual void reload_from_file() override; // Truely: keeps the file text and its parse error.
 	_FORCE_INLINE_ Variant get_data() const { return data; }
 
 	_FORCE_INLINE_ int get_error_line() const { return err_line; }

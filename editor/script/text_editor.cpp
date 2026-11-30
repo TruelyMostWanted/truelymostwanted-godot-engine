@@ -34,7 +34,7 @@
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
 #include "core/templates/hash_set.h"
-#include "editor/script/data_schema_lookup.h"
+#include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/scene_string_names.h"
@@ -43,7 +43,7 @@ void TextEditor::_validate_script() {
 	TextEditorBase::_validate_script();
 
 	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
-	// DataSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
+	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
 	Ref<JSON> json_file = edited_res;
 	Ref<TextDataFormat> data_file = edited_res;
 	if (json_file.is_null() && data_file.is_null()) {
@@ -67,10 +67,17 @@ void TextEditor::_validate_script() {
 
 	String error;
 	int error_column = 0;
-	Ref<DataValidation> validation;
-	const Ref<DataSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataSchema>() : EditorDataSchemaLookup::find_schema(edited_res->get_path());
+	Ref<DataTableValidation> validation;
+	const Ref<DataTableSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataTableSchema>() : EditorDataTableSchemaLookup::find_schema(edited_res->get_path());
 	if (json_file.is_valid()) {
-		if (json_file->parse(text, true) != OK) {
+		// Truely (#456): JSON.parse() emits no `changed` (TextDataFormat.parse() does): the data docks and the
+		// Inspector follow the typed text.
+		const bool changed = json_file->get_parsed_text() != text;
+		const Error err = json_file->parse(text, true);
+		if (changed) {
+			json_file->emit_changed();
+		}
+		if (err != OK) {
 			error = json_file->get_error_message();
 			issue_lines.push_back(json_file->get_error_line());
 		} else if (schema.is_valid()) {

@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
@@ -222,8 +222,29 @@ public:
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
 // the first section are top-level values. Values keep their Variant type.
+// While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
+// (the edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (moves) and an
+// INI without kept text write the whole file. Keys with `=`, a leading `#` or a line break and section names with a
+// line break are refused (ERR_INVALID_DATA): they would not read back as written.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
+
+	enum INITextChange {
+		INI_TEXT_SET_VALUE,
+		INI_TEXT_RENAME_KEY,
+		INI_TEXT_REMOVE_KEY,
+		INI_TEXT_ADD_KEY,
+		INI_TEXT_ADD_SECTION,
+		INI_TEXT_RENAME_SECTION,
+		INI_TEXT_REMOVE_SECTION,
+		INI_TEXT_REMOVE_ITEM,
+	};
+
+	// Edits the kept text of section p_section and parses it again; false (nothing done) when the INI has no kept
+	// text or the text has no such line.
+	bool _edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value);
+	// True if p_path is a container under a named container (not a list item): its section can be edited as text.
+	bool _is_named_section(const PackedStringArray &p_path) const;
 
 protected:
 	virtual void _build_flat() const override;
@@ -235,6 +256,8 @@ public:
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
+	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
+	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
 };
 
@@ -276,12 +299,12 @@ class XMLTreeAdapter : public DataTreeAdapter {
 		int position = -1; // Index in the element's children Array (elements), or in its attributes.
 	};
 
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
 	mutable bool schemas_dirty = true;
-	mutable HashMap<const void *, Ref<DataSchema>> element_schemas; // Element Dictionary::id() -> its schema.
+	mutable HashMap<const void *, Ref<DataTableSchema>> element_schemas; // Element Dictionary::id() -> its schema.
 
 	void _resource_changed() { schemas_dirty = true; }
-	void _map_schemas(const Dictionary &p_element, const Ref<DataSchema> &p_schema) const;
+	void _map_schemas(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema) const;
 	// is_list_element() with the schema of p_element.
 	bool _is_list(const Dictionary &p_element) const;
 	void _collect(const Variant &p_node, LocalVector<Child> &r_children) const;
@@ -305,12 +328,12 @@ public:
 	// when the element's tag is its plural (`<units><unit/></units>`: tag + "s", tag + "es", "y" -> "ies";
 	// case-insensitive). So a list keeps its paths ("units/0") down to one item, and `<A><Test>42</Test></A>`
 	// stays a named element.
-	static bool is_list_element(const Dictionary &p_element, const Ref<DataSchema> &p_schema = Ref<DataSchema>());
+	static bool is_list_element(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
 
 	// The schema that decides lists (see is_list_element()). setup() takes the schema listed for the file
 	// (project setting filesystem/data/schema_files).
-	void set_schema(const Ref<DataSchema> &p_schema);
-	Ref<DataSchema> get_schema() const { return schema; }
+	void set_schema(const Ref<DataTableSchema> &p_schema);
+	Ref<DataTableSchema> get_schema() const { return schema; }
 	virtual void setup(const Ref<Resource> &p_resource) override;
 
 	// "This/Is/A/@Test".

@@ -31,10 +31,10 @@
 #include "csv_inspector_plugin.h"
 
 #include "core/io/csv_format.h"
-#include "core/io/data_field.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_column.h"
+#include "core/io/data_table_schema.h"
 #include "editor/editor_string_names.h"
-#include "editor/script/data_schema_lookup.h"
+#include "editor/script/data_table_schema_lookup.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -44,13 +44,13 @@
 
 // CSVInspectorView
 
-String CSVInspectorView::get_column_tooltip(const String &p_column, const Ref<DataSchema> &p_schema) {
+String CSVInspectorView::get_column_tooltip(const String &p_column, const Ref<DataTableSchema> &p_schema) {
 	if (p_schema.is_null()) {
 		return p_column;
 	}
-	const Ref<DataField> field = p_schema->get_field(p_column);
+	const Ref<DataTableColumn> field = p_schema->get_column(p_column);
 	if (field.is_null()) {
-		return vformat(TTR("%s: not in the data schema."), p_column);
+		return vformat(TTR("%s: not in the data table schema."), p_column);
 	}
 	String tooltip = vformat("%s: %s", p_column, Variant::get_type_name(field->get_value_type()));
 	if (field->is_required()) {
@@ -100,7 +100,7 @@ void CSVInspectorView::_update_preview(const Variant &p_data) {
 	const PackedStringArray header = csv->get_header();
 	const PackedInt32Array chars = get_column_chars(header, rows, PREVIEW_ROWS, PREVIEW_COLUMNS, MAX_CELL_CHARS);
 	const int row_count = MIN(rows.size(), PREVIEW_ROWS);
-	const Ref<DataSchema> schema = header.is_empty() ? Ref<DataSchema>() : EditorDataSchemaLookup::find_schema(resource->get_path());
+	const Ref<DataTableSchema> schema = header.is_empty() ? Ref<DataTableSchema>() : EditorDataTableSchemaLookup::find_schema(resource->get_path());
 	tree->clear();
 
 	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Tree"));
