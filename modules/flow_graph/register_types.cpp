@@ -41,6 +41,7 @@
 #include "flow_node.h"
 #include "flow_nodes.h"
 #include "flow_port.h"
+#include "flow_scene_nodes.h"
 
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
@@ -80,6 +81,8 @@ void initialize_flow_graph_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(FlowEmitEventNode);
 	GDREGISTER_CLASS(FlowSubgraphNode);
 	GDREGISTER_CLASS(FlowWaitNode);
+	GDREGISTER_CLASS(FlowAnimationNode);
+	GDREGISTER_CLASS(FlowCutsceneNode);
 	GDREGISTER_CLASS(FlowExit);
 	GDREGISTER_CLASS(FlowGraphState);
 	GDREGISTER_CLASS(FlowGraphPlayback);

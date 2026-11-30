@@ -342,6 +342,21 @@ TEST_CASE("[JSON] Parsing escape sequences") {
 	}
 }
 
+TEST_CASE("[JSON] New data replaces the parse error of the old text") {
+	Ref<JSON> json;
+	json.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(json->parse("", true) == ERR_PARSE_ERROR);
+	ERR_PRINT_ON;
+	CHECK_FALSE(json->get_error_message().is_empty());
+	Dictionary data;
+	data["Name"] = "John";
+	json->set_data(data);
+	CHECK(json->get_error_message().is_empty());
+	CHECK(json->get_error_line() == 0);
+	CHECK(json->get_parsed_text().is_empty());
+}
+
 TEST_CASE("[JSON] Serialization") {
 	JSON json;
 

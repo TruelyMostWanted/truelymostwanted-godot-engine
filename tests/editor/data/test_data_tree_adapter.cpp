@@ -35,7 +35,7 @@ TEST_FORCE_LINK(test_data_tree_adapter)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
-#include "core/io/data_field.h"
+#include "core/io/data_table_column.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
@@ -504,10 +504,10 @@ TEST_CASE("[DataTreeAdapter][XML] A list keeps its paths down to one item") {
 	CHECK(adapter->get_child_count(path_of({ "game", "units" })) == 1);
 }
 
-static Ref<DataField> make_field(const String &p_name, Variant::Type p_type, const Ref<DataSchema> &p_schema = Ref<DataSchema>()) {
-	Ref<DataField> field;
+static Ref<DataTableColumn> make_field(const String &p_name, Variant::Type p_type, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>()) {
+	Ref<DataTableColumn> field;
 	field.instantiate();
-	field->set_field_name(p_name);
+	field->set_column_name(p_name);
 	field->set_value_type(p_type);
 	if (p_schema.is_valid()) {
 		field->set_schema(p_schema);
@@ -515,7 +515,7 @@ static Ref<DataField> make_field(const String &p_name, Variant::Type p_type, con
 	return field;
 }
 
-TEST_CASE("[DataTreeAdapter][XML] A data schema decides lists before the tag rules") {
+TEST_CASE("[DataTreeAdapter][XML] A data table schema decides lists before the tag rules") {
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse("<game><items><thing/></items><units><unit/></units></game>") == OK);
@@ -529,16 +529,16 @@ TEST_CASE("[DataTreeAdapter][XML] A data schema decides lists before the tag rul
 
 	// The schema, mapped as XML validation maps it: `thing` is an Array field of <items>, `unit` a Dictionary field of
 	// <units>.
-	Ref<DataSchema> items_schema;
+	Ref<DataTableSchema> items_schema;
 	items_schema.instantiate();
-	items_schema->add_field(make_field("thing", Variant::ARRAY));
-	Ref<DataSchema> units_schema;
+	items_schema->add_column(make_field("thing", Variant::ARRAY));
+	Ref<DataTableSchema> units_schema;
 	units_schema.instantiate();
-	units_schema->add_field(make_field("unit", Variant::DICTIONARY));
-	Ref<DataSchema> game_schema;
+	units_schema->add_column(make_field("unit", Variant::DICTIONARY));
+	Ref<DataTableSchema> game_schema;
 	game_schema.instantiate();
-	game_schema->add_field(make_field("items", Variant::DICTIONARY, items_schema));
-	game_schema->add_field(make_field("units", Variant::DICTIONARY, units_schema));
+	game_schema->add_column(make_field("items", Variant::DICTIONARY, items_schema));
+	game_schema->add_column(make_field("units", Variant::DICTIONARY, units_schema));
 	xml_adapter->set_schema(game_schema);
 
 	CHECK(adapter->get_kind(path_of({ "game", "items" })) == Adapter::NODE_KIND_INDEXED);

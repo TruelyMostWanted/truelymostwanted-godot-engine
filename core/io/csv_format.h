@@ -56,8 +56,8 @@ protected:
 	virtual void _get_extensions(List<String> *r_extensions) const override;
 	virtual Ref<SerializerOptions> _get_path_options(const String &p_path) const override;
 	virtual void _cleared() override { header = PackedStringArray(); }
-	virtual Ref<DataValidation> _validate_data(const Ref<DataSchema> &p_schema, const Ref<DataValidationOptions> &p_options) const override;
-	virtual void _resolve_issue_lines(const Ref<DataValidation> &p_validation, const String &p_text) const override;
+	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const override;
+	virtual void _resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const override;
 
 public:
 	// Column roles of a translation CSV header, see check_translation_header().
@@ -77,9 +77,9 @@ public:
 
 	// Checks a header row the way ResourceImporterCSVTranslation reads it: column 0 holds the keys,
 	// "?context" and "?plural" columns are special, "_" columns are ignored, all others are locales.
-	static void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, DataValidation *r_validation);
+	static void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, DataTableValidation *r_validation);
 	// Validates `header` and the rows as a translation table (locales, duplicate keys, missing translations).
-	Ref<DataValidation> validate_translation(const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
+	Ref<DataTableValidation> validate_translation(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// On error, r_line is the 1-based line of the problem.
 	static Error parse_text(const String &p_text, const Ref<SerializerOptions> &p_options, Array &r_data, String &r_error, int &r_line);
@@ -114,9 +114,9 @@ public:
 
 	// Typed access through a schema: cells converted to the type of their field (by header name, or by
 	// position without a header); empty or unconvertible cells give the field's default_value.
-	Dictionary get_typed_row(int p_row, const Ref<DataSchema> &p_schema) const;
-	Error append_typed_row(const Dictionary &p_values, const Ref<DataSchema> &p_schema);
-	Variant get_typed_column(int p_column, const Ref<DataSchema> &p_schema) const;
+	Dictionary get_typed_row(int p_row, const Ref<DataTableSchema> &p_schema) const;
+	Error append_typed_row(const Dictionary &p_values, const Ref<DataTableSchema> &p_schema);
+	Variant get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const;
 
 	static Array parse_string(const String &p_text, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	static String stringify(const Array &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());

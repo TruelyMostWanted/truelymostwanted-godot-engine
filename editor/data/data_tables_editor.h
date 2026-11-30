@@ -31,16 +31,16 @@
 #pragma once
 
 #include "core/io/csv_format.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/data_file_table.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 
 class Button;
 class ConfirmationDialog;
-class EditorDataGrid;
+class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
 class EditorResourcePicker;
@@ -53,8 +53,8 @@ class PopupMenu;
 class TextFile;
 class Timer;
 
-// The "Data Tables" bottom dock (#420, #481): every table of a file, each shown through its EditorDataTable source
-// in an EditorDataGrid. Data CSVs and the tables of JSON, YAML, TOML, INI and XML files; translation CSVs and
+// The "Data Tables" bottom dock (#420, #481): every table of a file, each shown through its DataFileTable source
+// in an EditorDataTableGrid. Data CSVs and the tables of JSON, YAML, TOML, INI and XML files; translation CSVs and
 // localization catalogs with their extras (locale and note columns, plural forms as one cell, missing translations
 // as gaps in the warning color, Add Locale). SQLite opens in the Database dock, structures in the Data Tree. A side
 // bar lists the open files; each file has its own undo history (DataTableActions). Every edit lands in the format
@@ -64,12 +64,12 @@ class DataTablesEditor : public EditorDock {
 
 public:
 	// Larger files open as text only on double-click; "Open in Data Tables Dock" opens them anyway (#420).
-	static constexpr int64_t AUTO_OPEN_SIZE = EditorDataTable::AUTO_OPEN_SIZE;
+	static constexpr int64_t AUTO_OPEN_SIZE = DataFileTable::AUTO_OPEN_SIZE;
 
 private:
 	enum TableMenu {
-		TABLE_EXPORT_CSV,
-		TABLE_EXPORT_JSON,
+		TABLE_NEW,
+		TABLE_SAVE_AS,
 	};
 
 	// Also the context menu of the side bar.
@@ -84,14 +84,9 @@ private:
 
 	// The context menu of a column title.
 	enum ColumnMenu {
-		COLUMN_INSERT_LEFT,
-		COLUMN_INSERT_RIGHT,
-		COLUMN_RENAME,
-		COLUMN_REMOVE,
 		COLUMN_ADD_LOCALE,
 		COLUMN_ADD_NOTE,
 		COLUMN_REMOVE_LOCALE,
-		COLUMN_TYPE_FIRST = 100, // + Variant::Type.
 	};
 
 	struct OpenFile {
@@ -101,22 +96,21 @@ private:
 		bool translation = false; // A translation CSV or a catalog: missing translations are gaps.
 		uint64_t modified_time = 0; // Of a catalog file, when loaded or saved by the table.
 		int history_id = 0;
-		Ref<EditorDataTable> table; // The shown table of the file.
-		Ref<DataSchema> schema; // Type hints and checks of the cells (DataSchema lookup or picked).
+		Ref<DataFileTable> table; // The shown table of the file.
+		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
 	};
 
 	static inline DataTablesEditor *singleton = nullptr;
 
 	LocalVector<OpenFile> open_files;
 	int current = -1;
-	Vector<EditorDataTable::Location> picker_locations; // The tables of the current file in the table picker.
+	Vector<DataFileTable::Location> picker_locations; // The tables of the current file in the table picker.
 	Vector<Ref<Resource>> pending_close; // Files to close after the unsaved-changes dialog.
 	bool update_queued = false;
 	String counts; // Issues and missing translations of the last validation.
 	String message; // The result of the last action, shown before the counts in the status line.
 	int menu_column = -1; // The column of the open column menu.
-	int column_dialog_action = COLUMN_INSERT_LEFT; // Insert, rename, or add a note column.
-	int export_format = TABLE_EXPORT_CSV;
+	int export_format = TABLE_SAVE_AS;
 
 	ItemList *side_bar = nullptr;
 	PopupMenu *side_bar_menu = nullptr;
@@ -130,11 +124,9 @@ private:
 	Button *add_locale_button = nullptr;
 	OptionButton *table_picker = nullptr;
 	EditorResourcePicker *schema_picker = nullptr;
-	EditorDataGrid *grid = nullptr;
+	EditorDataTableGrid *grid = nullptr;
 	Label *empty_label = nullptr;
 	Label *status_label = nullptr;
-	PopupMenu *column_menu = nullptr;
-	PopupMenu *type_menu = nullptr;
 	PopupMenu *catalog_column_menu = nullptr;
 	EditorLocaleDialog *locale_dialog = nullptr;
 	Timer *validate_timer = nullptr;
@@ -143,18 +135,18 @@ private:
 	ConfirmationDialog *close_dialog = nullptr;
 	EditorFileDialog *export_dialog = nullptr;
 
-	static Vector<EditorDataTable::Location> _find_tables(const Ref<Resource> &p_resource);
+	static Vector<DataFileTable::Location> _find_tables(const Ref<Resource> &p_resource);
 	static String _get_error(const Resource *p_resource);
 	static Ref<Resource> _get_data(const OpenFile &p_file) { return p_file.text_csv.is_valid() ? Ref<Resource>(p_file.text_csv) : p_file.resource; }
 
 	OpenFile *_get_current_file();
-	Ref<EditorDataTable> _get_table() const;
+	Ref<DataFileTable> _get_table() const;
 	Ref<LocalizationCatalog> _get_catalog() const;
 	void _set_message(const String &p_message);
 	void _sync_from_text_file();
 	bool _is_unsaved(const OpenFile &p_file) const;
 	bool _can_edit();
-	void _open_table(OpenFile &p_file, const EditorDataTable::Location &p_location);
+	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
@@ -162,11 +154,10 @@ private:
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _column_title_clicked(int p_column, const Vector2 &p_position, int p_mouse_button);
 	void _column_menu_id_pressed(int p_id);
+	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
 	void _column_dialog_confirmed();
 	void _add_catalog_locale(const String &p_locale);
 	void _add_catalog_note(const String &p_name);
-	bool _can_drop_resource(const Point2 &p_point, const Variant &p_data) const;
-	void _drop_resource(const Point2 &p_point, const Variant &p_data);
 	void _filesystem_changed();
 	void _add_row();
 	void _remove_rows();
@@ -206,10 +197,10 @@ public:
 	// A CSV imported as translation, or whose header columns after the first are all locales, notes (`_`) or
 	// `?context`/`?plural` with at least one known language: validated as translations, missing ones are gaps.
 	static bool is_translation_csv(const CSV *p_csv);
-	// "Open in Data Tables Dock": any file with a table of EditorDataTable::find_tables() (not databases, which
+	// "Open in Data Tables Dock": any file with a table of DataFileTable::find_tables() (not databases, which
 	// have their own dock), catalogs, INI files and CSVs opened as TextFile included.
 	static bool can_edit(const Object *p_object);
-	// Opened with the file on double-click: EditorDataTable::can_open_automatically() and CSVs opened as TextFile.
+	// Opened with the file on double-click: DataFileTable::can_open_automatically() and CSVs opened as TextFile.
 	static bool can_open_automatically(const Object *p_object);
 
 	// Opens the resource in the side bar (or selects it there) and shows it.
@@ -219,12 +210,14 @@ public:
 	~DataTablesEditor();
 };
 
-// "Open as Text" and "Open in Data Tables Dock" in the context menu of a data file in the FileSystem dock (#420).
+// "Open as Text", "Open in Data Tables Dock" and "Open in Data Tree Dock" in the context menu of a data file in the
+// FileSystem dock (#420, #456).
 class EditorContextMenuPluginDataTables : public EditorContextMenuPlugin {
 	GDCLASS(EditorContextMenuPluginDataTables, EditorContextMenuPlugin);
 
 	void _open_text(const Dictionary &p_data);
 	void _open_data_tables(const Dictionary &p_data);
+	void _open_data_tree(const Dictionary &p_data);
 
 public:
 	using EditorContextMenuPlugin::get_options;

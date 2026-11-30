@@ -39,15 +39,15 @@ TEST_FORCE_LINK(test_data_table_actions)
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
+#include "editor/data/data_file_table.h"
 #include "editor/data/data_table_actions.h"
-#include "editor/data/editor_data_table_sources.h"
 
 namespace TestDataTableActions {
 
-static Ref<EditorDataTable> open_table(const Ref<Resource> &p_resource) {
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(p_resource);
+static Ref<DataFileTable> open_table(const Ref<Resource> &p_resource) {
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(p_resource);
 	CHECK_FALSE(locations.is_empty());
-	return locations.is_empty() ? Ref<EditorDataTable>() : EditorDataTable::create_for(p_resource, locations[0]);
+	return locations.is_empty() ? Ref<DataFileTable>() : DataFileTable::create_for(p_resource, locations[0]);
 }
 
 TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
@@ -56,17 +56,17 @@ TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
-	Ref<EditorDataTable> table = open_table(csv);
+	Ref<DataFileTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_undo_snapshot().get_type() == Variant::NIL);
-	CHECK_FALSE(DataTableActions::appends_rows_only(table));
 
 	// One action per edit, applied right away.
 	DataTableActions::set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ "90" });
 	CHECK(table->get_cell(1, 1) == Variant("90"));
 	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
 	CHECK(table->get_row_count() == 3);
-	CHECK(table->get_cell(1, 0) == Variant(String())); // Empty cells, so the row is no blank line.
+	CHECK_FALSE(table->has_cell(1, 0));
+	CHECK(csv->get_row(1).size() == 2); // Empty cells, so the row is no blank line.
 	DataTableActions::remove_rows(0, table, PackedInt32Array({ 2, 0, 2 }));
 	CHECK(table->get_row_count() == 1);
 	DataTableActions::rename_column(0, table, 1, "health");
@@ -90,7 +90,7 @@ TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
 	}
 	CHECK(table->get_row_count() == 1);
 	CHECK(table->get_column_count() == 1);
-	CHECK(table->get_cell(0, 0) == Variant(String()));
+	CHECK_FALSE(table->has_cell(0, 0));
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -103,7 +103,7 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 	json.instantiate();
 	const String original = "[\n\t{ \"name\": \"knight\", \"hp\": 100 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n";
 	REQUIRE(json->parse(original, true) == OK);
-	Ref<EditorDataTable> table = open_table(json);
+	Ref<DataFileTable> table = open_table(json);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_undo_snapshot().get_type() == Variant::STRING);
 
@@ -136,9 +136,7 @@ TEST_CASE("[DataTableActions] Undo puts removed catalog keys back at their place
 		catalog->set_text(key, "en", String(key).to_upper());
 	}
 	catalog->set_note("b", "note of b");
-	Ref<EditorDataTable> table = open_table(catalog);
-	REQUIRE(Object::cast_to<LocalizationCatalogDataTable>(table.ptr()));
-	CHECK(DataTableActions::appends_rows_only(table));
+	Ref<DataFileTable> table = open_table(catalog);
 	const int en = table->find_column("en");
 	REQUIRE(en >= 0);
 
@@ -164,7 +162,7 @@ TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new c
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
-	Ref<EditorDataTable> table = open_table(csv);
+	Ref<DataFileTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "100" }));
 	CHECK(undo_redo->get_history_count() == 0);
@@ -175,7 +173,7 @@ TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new c
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("[{\"id\": 1}, {\"id\": 2}]", true) == OK);
-	Ref<EditorDataTable> records = open_table(json);
+	Ref<DataFileTable> records = open_table(json);
 	REQUIRE(records.is_valid());
 	// Snapshot sources: an action whose snapshot does not change is not recorded.
 	CHECK_FALSE(DataTableActions::run(0, "Nothing", records, callable_mp_static(&DataTableActions::create_history_id), Callable()));
@@ -185,16 +183,15 @@ TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new c
 	catalog.instantiate();
 	catalog->add_locale("en");
 	catalog->add_key("a");
-	Ref<EditorDataTable> keys = open_table(catalog);
+	Ref<DataFileTable> keys = open_table(catalog);
 	REQUIRE(keys.is_valid());
-	const int row = DataTableActions::insert_row(0, keys, 0);
+	const int row = DataTableActions::insert_row(0, keys, 1);
 	CHECK(row == 1);
 	CHECK(DataTableActions::set_cells(0, keys, PackedInt32Array({ row }), PackedInt32Array({ 0 }), Array{ "b" }));
 	CHECK(catalog->has_key("b"));
 	CHECK(undo_redo->undo());
 	CHECK_FALSE(catalog->has_key("b"));
 	CHECK(keys->get_row_count() == 2); // The row without a key is back.
-	CHECK(keys->is_cell_read_only(1, keys->find_column("en")));
 	CHECK(undo_redo->redo());
 	CHECK(catalog->find_key("b") == 1);
 	CHECK(undo_redo->undo());
@@ -211,7 +208,7 @@ TEST_CASE("[DataTableActions] A row inserted into a CSV survives parsing its tex
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
-	Ref<EditorDataTable> table = open_table(csv);
+	Ref<DataFileTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
 	const String text = DataTableActions::get_text(csv.ptr());
