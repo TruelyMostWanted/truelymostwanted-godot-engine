@@ -246,9 +246,9 @@ Variant DataTable::Column::get_data() const {
 		}
 		case Variant::STRING_NAME: {
 			Array result;
-			result.resize(texts.size());
+			result.reserve(texts.size());
 			for (uint32_t i = 0; i < texts.size(); i++) {
-				result[i] = StringName(texts.get(i));
+				result.push_back(StringName(texts.get(i)));
 			}
 			return result;
 		}
@@ -400,10 +400,11 @@ Variant DataTable::_build_column(int p_column) const {
 	return column.get_data();
 }
 
-// Text columns written out of row order hold unused bytes and an end per row: back to one exact block.
+// Text columns written out of row order hold unused bytes and an end per row, appended ones spare capacity: back to
+// one exact block.
 void DataTable::_compact_texts() {
 	for (Column &column : columns) {
-		if (!column.texts.is_compact()) {
+		if (column.texts.needs_compaction()) {
 			column.texts.compact();
 		}
 	}
@@ -787,6 +788,11 @@ void DataTable::insert_rows(int p_at, const TypedArray<Dictionary> &p_rows) {
 	_insert_rows(p_at, count);
 	if (get_row_count() != rows + count) {
 		return; // The source refused the rows (it printed why).
+	}
+	for (Column &column : columns) {
+		if (rows > 0) {
+			column.texts.reserve_bytes((uint32_t)MIN(uint64_t(column.texts.get_byte_count()) / rows * count, uint64_t(INT32_MAX)));
+		}
 	}
 	int unknown_keys = 0;
 	for (int i = 0; i < count; i++) {

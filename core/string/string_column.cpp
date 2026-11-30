@@ -30,6 +30,28 @@
 
 #include "string_column.h"
 
+// Calls `p_use(utf8, length)` with the UTF-8 bytes of a non-empty text; short ASCII texts need no temporary String.
+template <typename F>
+static void _string_column_with_utf8(const String &p_text, F p_use) {
+	constexpr int STACK_LENGTH = 512;
+	const int length = p_text.length();
+	if (length <= STACK_LENGTH) {
+		char buffer[STACK_LENGTH];
+		const char32_t *chars = p_text.ptr();
+		bool ascii = true;
+		for (int i = 0; i < length; i++) {
+			ascii = ascii && chars[i] < 0x80;
+			buffer[i] = (char)chars[i];
+		}
+		if (ascii) {
+			p_use(buffer, (uint32_t)length);
+			return;
+		}
+	}
+	const CharString utf8 = p_text.utf8();
+	p_use(utf8.get_data(), (uint32_t)utf8.length());
+}
+
 // Inserts `p_count` entries of `p_value` at `p_at`.
 static void _string_column_insert(LocalVector<uint32_t> &r_values, uint32_t p_at, uint32_t p_count, uint32_t p_value) {
 	const uint32_t old_size = r_values.size();
@@ -75,7 +97,15 @@ void StringColumn::_add_waste(uint32_t p_bytes) {
 
 String StringColumn::get(uint32_t p_row) const {
 	const uint32_t length = get_length(p_row);
-	return length == 0 ? String() : String::utf8(get_ptr(p_row), (int)length);
+	if (length == 0) {
+		return String();
+	}
+	const char *text = get_ptr(p_row);
+	uint8_t ascii = 0;
+	for (uint32_t i = 0; i < length; i++) {
+		ascii |= (uint8_t)text[i];
+	}
+	return ascii < 0x80 ? String::latin1(Span(text, length)) : String::utf8(text, (int)length);
 }
 
 bool StringColumn::equals(uint32_t p_row, const char *p_utf8, uint32_t p_length) const {
@@ -83,6 +113,13 @@ bool StringColumn::equals(uint32_t p_row, const char *p_utf8, uint32_t p_length)
 }
 
 void StringColumn::set(uint32_t p_row, const char *p_utf8, uint32_t p_length) {
+	if (p_length > 0 && p_utf8 >= bytes.ptr() && p_utf8 < bytes.ptr() + bytes.size()) {
+		LocalVector<char> copy;
+		copy.resize(p_length);
+		memcpy(copy.ptr(), p_utf8, p_length);
+		set(p_row, copy.ptr(), p_length);
+		return;
+	}
 	const uint32_t start = offsets[p_row];
 	const uint32_t old_length = get_length(p_row);
 	if (p_length <= old_length && (p_length == old_length || !ends.is_empty())) {
@@ -126,14 +163,19 @@ void StringColumn::set(uint32_t p_row, const String &p_text) {
 		set(p_row, nullptr, 0);
 		return;
 	}
-	const CharString utf8 = p_text.utf8();
-	set(p_row, utf8.get_data(), (uint32_t)utf8.length());
+	_string_column_with_utf8(p_text, [&](const char *p_utf8, uint32_t p_length) { set(p_row, p_utf8, p_length); });
 }
 
-void StringColumn::append(const char *p_utf8, uint32_t p_length) {
+bool StringColumn::append(const char *p_utf8, uint32_t p_length) {
+	if (p_length > 0 && p_utf8 >= bytes.ptr() && p_utf8 < bytes.ptr() + bytes.size()) {
+		LocalVector<char> copy;
+		copy.resize(p_length);
+		memcpy(copy.ptr(), p_utf8, p_length);
+		return append(copy.ptr(), p_length);
+	}
 	const uint32_t start = bytes.size();
 	if (!_append_bytes(p_utf8, p_length)) {
-		return;
+		return false;
 	}
 	if (ends.is_empty()) {
 		offsets.push_back(bytes.size());
@@ -142,15 +184,16 @@ void StringColumn::append(const char *p_utf8, uint32_t p_length) {
 		offsets.push_back(0);
 		ends.push_back(bytes.size());
 	}
+	return true;
 }
 
-void StringColumn::append(const String &p_text) {
+bool StringColumn::append(const String &p_text) {
 	if (p_text.is_empty()) {
-		append(nullptr, 0);
-		return;
+		return append(nullptr, 0);
 	}
-	const CharString utf8 = p_text.utf8();
-	append(utf8.get_data(), (uint32_t)utf8.length());
+	bool added = false;
+	_string_column_with_utf8(p_text, [&](const char *p_utf8, uint32_t p_length) { added = append(p_utf8, p_length); });
+	return added;
 }
 
 void StringColumn::insert_rows(uint32_t p_at, uint32_t p_count) {
@@ -170,6 +213,10 @@ void StringColumn::remove_rows(uint32_t p_at, uint32_t p_count) {
 		return;
 	}
 	if (p_at + p_count == size() && ends.is_empty()) {
+		if (p_at == 0) {
+			clear();
+			return;
+		}
 		bytes.resize(offsets[p_at]);
 		offsets.resize(p_at + 1);
 		return;
@@ -235,14 +282,48 @@ uint64_t StringColumn::get_memory_usage() const {
 	return uint64_t(offsets.get_capacity() + ends.get_capacity()) * sizeof(uint32_t) + bytes.get_capacity();
 }
 
-const LocalVector<uint32_t> &StringColumn::get_offsets() {
-	compact();
-	return offsets;
+void StringColumn::reserve_bytes(uint32_t p_bytes) {
+	bytes.reserve(bytes.size() + p_bytes);
 }
 
-const LocalVector<char> &StringColumn::get_bytes() {
-	compact();
-	return bytes;
+void StringColumn::write_to(const Ref<FileAccess> &p_file) const {
+	if (ends.is_empty()) {
+		p_file->store_buffer((const uint8_t *)offsets.ptr(), offsets.size() * sizeof(uint32_t));
+		if (bytes.size() > 0) {
+			p_file->store_buffer((const uint8_t *)bytes.ptr(), bytes.size());
+		}
+		return;
+	}
+	const uint32_t rows = size();
+	LocalVector<uint32_t> compact_offsets;
+	compact_offsets.resize(rows + 1);
+	uint32_t at = 0;
+	for (uint32_t row = 0; row < rows; row++) {
+		compact_offsets[row] = at;
+		at += get_length(row);
+	}
+	compact_offsets[rows] = at;
+	p_file->store_buffer((const uint8_t *)compact_offsets.ptr(), compact_offsets.size() * sizeof(uint32_t));
+	constexpr uint32_t CHUNK = 65536;
+	LocalVector<uint8_t> chunk;
+	chunk.reserve(CHUNK);
+	for (uint32_t row = 0; row < rows; row++) {
+		const uint32_t length = get_length(row);
+		if (chunk.size() + length > CHUNK && !chunk.is_empty()) {
+			p_file->store_buffer(chunk.ptr(), chunk.size());
+			chunk.clear();
+		}
+		if (length > CHUNK) {
+			p_file->store_buffer((const uint8_t *)get_ptr(row), length);
+		} else if (length > 0) {
+			const uint32_t old_size = chunk.size();
+			chunk.resize(old_size + length);
+			memcpy(chunk.ptr() + old_size, get_ptr(row), length);
+		}
+	}
+	if (!chunk.is_empty()) {
+		p_file->store_buffer(chunk.ptr(), chunk.size());
+	}
 }
 
 bool StringColumn::set_compact_data(LocalVector<uint32_t> &&p_offsets, LocalVector<char> &&p_bytes) {

@@ -74,15 +74,6 @@ static String _read_cells(const Ref<FileAccess> &p_file, uint32_t p_rows, String
 	return String();
 }
 
-static void _write_cells(const Ref<FileAccess> &p_file, StringColumn &p_cells) {
-	const LocalVector<uint32_t> &offsets = p_cells.get_offsets();
-	const LocalVector<char> &bytes = p_cells.get_bytes();
-	p_file->store_buffer((const uint8_t *)offsets.ptr(), offsets.size() * sizeof(uint32_t));
-	if (bytes.size() > 0) {
-		p_file->store_buffer((const uint8_t *)bytes.ptr(), bytes.size());
-	}
-}
-
 static String _read_plural_forms(const Ref<FileAccess> &p_file, uint32_t p_rows, HashMap<uint32_t, Vector<String>> &r_forms) {
 	const uint32_t count = p_file->get_32();
 	for (uint32_t i = 0; i < count && !p_file->eof_reached(); i++) {
@@ -341,12 +332,13 @@ LocalizationCatalog::LocaleColumn *LocalizationCatalog::_get_or_add_column(const
 
 void LocalizationCatalog::_set_cell(LocaleColumn *p_column, uint32_t p_row, const String &p_value) {
 	ERR_FAIL_NULL(p_column);
-	const CharString utf8 = p_value.utf8();
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size()); // A failed add_key() gives row -1.
 	const bool had_text = p_column->cells.get_length(p_row) > 0;
-	p_column->cells.set(p_row, utf8.get_data(), utf8.length());
-	if (had_text && utf8.length() == 0) {
+	p_column->cells.set(p_row, p_value);
+	const bool has_text = p_column->cells.get_length(p_row) > 0;
+	if (had_text && !has_text) {
 		p_column->translated--;
-	} else if (!had_text && utf8.length() > 0) {
+	} else if (!had_text && has_text) {
 		p_column->translated++;
 	}
 	p_column->block_offset = 0; // Changed: no longer the block of the file.
@@ -354,6 +346,7 @@ void LocalizationCatalog::_set_cell(LocaleColumn *p_column, uint32_t p_row, cons
 
 void LocalizationCatalog::_set_plural_forms(LocaleColumn *p_column, uint32_t p_row, const PackedStringArray &p_forms) {
 	ERR_FAIL_NULL(p_column);
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size());
 	_set_cell(p_column, p_row, p_forms.is_empty() ? String() : p_forms[0]);
 	if (p_forms.size() > 1) {
 		p_column->plural_forms[p_row] = p_forms;
@@ -363,6 +356,7 @@ void LocalizationCatalog::_set_plural_forms(LocaleColumn *p_column, uint32_t p_r
 }
 
 void LocalizationCatalog::_set_row_extra(uint32_t p_row, const String &p_value) {
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size());
 	if (p_value.is_empty()) {
 		row_extras.erase(p_row);
 	} else {
@@ -422,9 +416,21 @@ int LocalizationCatalog::add_key(const StringName &p_key, const StringName &p_co
 	}
 	_detach_columns();
 	row = ids.size();
-	ids.append(id.get_data(), id.length());
+	bool added = ids.append(id.get_data(), id.length());
 	for (LocaleColumn *column : columns) {
-		column->cells.append(nullptr, 0);
+		added = added && column->cells.append(nullptr, 0);
+	}
+	if (!added) {
+		// The column is full: undo the rows that were added.
+		for (LocaleColumn *column : columns) {
+			if (column->cells.size() > (uint32_t)row) {
+				column->cells.remove_rows(row, 1);
+			}
+		}
+		if (ids.size() > (uint32_t)row) {
+			ids.remove_rows(row, 1);
+		}
+		return -1;
 	}
 	_index_insert(row);
 	emit_changed();
@@ -613,6 +619,7 @@ LocalizationCatalog::NoteColumn *LocalizationCatalog::_get_note_column(const Str
 }
 
 void LocalizationCatalog::_set_note(uint32_t p_row, NoteColumn *p_column, const String &p_note) {
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size());
 	if (p_note.is_empty()) {
 		p_column->notes.erase(p_row);
 	} else {
@@ -1319,7 +1326,7 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 		ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
 		_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
 	}
-	// Built by appending: drop the spare capacity.
+	// Built by appending (here and in _set_data()): drop the spare capacity. The catalog is not shared yet.
 	ids.compact();
 	for (LocaleColumn *column : columns) {
 		column->cells.compact();
@@ -1393,7 +1400,7 @@ Error LocalizationCatalog::_write_binary(const Ref<FileAccess> &p_file) {
 	p_file->store_pascal_string(channel);
 	p_file->store_32(ids.size());
 	p_file->store_32(columns.size());
-	_write_cells(p_file, ids);
+	ids.write_to(p_file);
 	p_file->store_32(row_extras.size());
 	for (const KeyValue<uint32_t, String> &E : row_extras) {
 		p_file->store_32(E.key);
@@ -1413,7 +1420,7 @@ Error LocalizationCatalog::_write_binary(const Ref<FileAccess> &p_file) {
 	store_table();
 	for (uint32_t i = 0; i < columns.size(); i++) {
 		block_offsets[i] = p_file->get_position();
-		_write_cells(p_file, columns[i]->cells);
+		columns[i]->cells.write_to(p_file);
 		p_file->store_32(columns[i]->plural_forms.size());
 		for (const KeyValue<uint32_t, Vector<String>> &E : columns[i]->plural_forms) {
 			p_file->store_32(E.key);

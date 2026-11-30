@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/file_access.h"
 #include "core/string/ustring.h"
 #include "core/templates/local_vector.h"
 
@@ -60,10 +61,12 @@ public:
 	String get(uint32_t p_row) const;
 	bool equals(uint32_t p_row, const char *p_utf8, uint32_t p_length) const;
 
+	// `p_utf8` may point into this column (it is copied first).
 	void set(uint32_t p_row, const char *p_utf8, uint32_t p_length);
 	void set(uint32_t p_row, const String &p_text);
-	void append(const char *p_utf8, uint32_t p_length);
-	void append(const String &p_text);
+	// False (nothing added) if the column would exceed 4 GiB.
+	bool append(const char *p_utf8, uint32_t p_length);
+	bool append(const String &p_text);
 	// Empty rows.
 	void insert_rows(uint32_t p_at, uint32_t p_count);
 	void remove_rows(uint32_t p_at, uint32_t p_count);
@@ -72,6 +75,10 @@ public:
 	void clear();
 	// Drops the unused bytes and the per-row ends: the compact layout, with no spare capacity.
 	void compact();
+	// Makes room for `p_bytes` more bytes without further reallocation.
+	void reserve_bytes(uint32_t p_bytes);
+	// True if compact() would free the per-row ends, unused bytes or more than 1/8 spare capacity.
+	bool needs_compaction() const { return !ends.is_empty() || bytes.get_capacity() > bytes.size() + bytes.size() / 8; }
 
 	bool is_compact() const { return ends.is_empty(); }
 	uint32_t get_byte_count() const { return bytes.size(); }
@@ -79,9 +86,8 @@ public:
 	// Heap bytes held (capacity of the buffers).
 	uint64_t get_memory_usage() const;
 
-	// Raw compact layout for binary files (`offsets` has size() + 1 entries). The getters compact first.
-	const LocalVector<uint32_t> &get_offsets();
-	const LocalVector<char> &get_bytes();
+	// Writes the compact layout (size() + 1 `uint32` offsets, then the bytes) without changing the column.
+	void write_to(const Ref<FileAccess> &p_file) const;
 	// Takes a compact layout; false (and an empty column) if the offsets are not ascending from 0 to the byte count.
 	bool set_compact_data(LocalVector<uint32_t> &&p_offsets, LocalVector<char> &&p_bytes);
 };
