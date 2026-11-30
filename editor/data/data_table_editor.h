@@ -46,7 +46,7 @@ class DataTableEditor;
 class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
-class EditorResourcePicker;
+class EditorDataSchemaPicker;
 class LineEdit;
 class MenuButton;
 class PopupMenu;
@@ -149,7 +149,7 @@ private:
 	TabContainer *tabs = nullptr;
 	DataTableContainer *container = nullptr;
 	EditorDataTableGrid *grid = nullptr;
-	EditorResourcePicker *schema_picker = nullptr;
+	EditorDataSchemaPicker *schema_picker = nullptr;
 	PopupMenu *catalog_column_menu = nullptr;
 	EditorLocaleDialog *locale_dialog = nullptr;
 	Timer *validate_timer = nullptr;
@@ -174,6 +174,7 @@ private:
 	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
+	void _cell_activated(int p_row, int p_column);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	void _row_add_requested(int p_row);
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
@@ -233,8 +234,10 @@ public:
 	// Opened with the file on double-click: DataFileTable::can_open_automatically() and CSVs opened as TextFile.
 	static bool can_open_automatically(const Object *p_object);
 
-	// Opens the resource in the side bar (or selects it there) and shows it.
-	void edit(const Ref<Resource> &p_resource);
+	// Opens the resource in the side bar (or selects it there) and shows it. With `p_document_key` (a path of the
+	// data tree, see DataTreeAdapter::join_path(); empty for the top level) it shows that container as a table, also
+	// when the file has no table-shaped data (the Data Tree's "Open as Table").
+	void edit(const Ref<Resource> &p_resource, const Variant &p_document_key = Variant());
 
 	// For the extensions of modules.
 	HBoxContainer *get_toolbar() const;

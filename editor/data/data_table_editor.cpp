@@ -43,6 +43,7 @@
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/templates/hash_map.h"
+#include "editor/data/data_schema_picker.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -55,7 +56,6 @@
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
-#include "editor/inspector/editor_resource_picker.h"
 #include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
@@ -285,6 +285,20 @@ void DataTableEditor::_cell_edited(int p_row, int p_column, const Variant &p_val
 	}
 	if (!DataTableActions::set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
 		_set_message(TTR("Nothing changed: the cell has this value already."));
+	}
+}
+
+// A nested Array or Dictionary is no value of the row: the Data Tree shows it.
+void DataTableEditor::_cell_activated(int p_row, int p_column) {
+	const OpenFile *file = _get_current_file();
+	DataTreeEditor *data_tree_editor = DataTreeEditor::get_singleton();
+	if (!file || file->table.is_null() || !data_tree_editor || p_row >= file->table->get_row_count() || p_column >= file->table->get_column_count()) {
+		return;
+	}
+	const PackedStringArray path = file->table->get_cell_path(p_row, p_column);
+	if (!path.is_empty()) {
+		data_tree_editor->edit(_get_data(*file), DataTreeAdapter::join_path(path));
+		data_tree_editor->make_visible();
 	}
 }
 
@@ -888,6 +902,7 @@ void DataTableEditor::_update() {
 	table_menu->set_disabled(table.is_null());
 	schema_picker->set_visible(table.is_valid() && editable && !file->translation);
 	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
+	schema_picker->set_source(table, file ? file->resource->get_path() : String());
 	// The modules show their tabs and menus for the files they handle.
 	for (DataTableEditorExtension *extension : extensions) {
 		extension->file_changed(file && extension->handles(file->resource) ? file->resource : Ref<Resource>(), table);
@@ -1176,10 +1191,11 @@ void DataTableEditor::_restore_focus(ObjectID p_focus_owner) {
 	}
 }
 
-void DataTableEditor::edit(const Ref<Resource> &p_resource) {
+void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_document_key) {
 	if (p_resource.is_null()) {
 		return;
 	}
+	const bool has_key = p_document_key.get_type() != Variant::NIL;
 	const Viewport *viewport = is_inside_tree() ? get_viewport() : nullptr;
 	const Control *focus_owner = viewport ? viewport->gui_get_focus_owner() : nullptr;
 	if (focus_owner && !is_ancestor_of(focus_owner)) {
@@ -1199,7 +1215,7 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource) {
 	const String path = p_resource->get_path();
 	const bool large = path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
 	if (index < 0) {
-		if (!can_edit(p_resource.ptr())) {
+		if (!can_edit(p_resource.ptr()) && !(has_key && DataTreeEditor::can_edit(p_resource.ptr()))) {
 			return;
 		}
 		open_files.push_back(OpenFile());
@@ -1231,15 +1247,32 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource) {
 			file.schema = EditorDataTableSchemaLookup::find_schema(path);
 		}
 		file.locations = DataFileTable::find_tables(file_data);
-		if (file.locations.is_empty()) {
+		if (file.locations.is_empty() && !has_key) {
 			open_files.remove_at(open_files.size() - 1);
 			return;
 		}
-		_open_table(file, file.locations[0]);
+		if (!file.locations.is_empty()) {
+			_open_table(file, file.locations[0]);
+		}
 		file_data->connect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
 		index = open_files.size() - 1;
 	}
 	current = index;
+	if (has_key) {
+		// Any container of the file: the shape rule makes a table of it, also when find_tables() lists none.
+		OpenFile &file = open_files[index];
+		DataFileTable::Location target;
+		target.kind = SNAME("document");
+		target.key = p_document_key;
+		target.name = String(p_document_key);
+		for (const DataFileTable::Location &location : file.locations) {
+			if (location.kind == target.kind && String(location.key) == String(p_document_key)) {
+				target = location;
+				break;
+			}
+		}
+		_open_table(file, target);
+	}
 	message = String();
 	if (large && !_get_extension(p_resource)) {
 		message = vformat(TTR("Large file (%s): each edit keeps a copy of the text for undo."), String::humanize_size(FileAccess::get_size(path)));
@@ -1330,10 +1363,7 @@ DataTableEditor::DataTableEditor() {
 	add_locale_button->connect(SceneStringName(pressed), callable_mp(locale_dialog, &EditorLocaleDialog::popup_locale_dialog));
 	toolbar->add_child(add_locale_button);
 
-	schema_picker = memnew(EditorResourcePicker);
-	schema_picker->set_base_type("DataTableSchema");
-	schema_picker->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
-	schema_picker->set_tooltip_text(TTR("Schema: types the cells and checks them. Found by the schema's file patterns in the project setting \"filesystem/data/schema_files\"; a schema picked here is not saved."));
+	schema_picker = memnew(EditorDataSchemaPicker);
 	schema_picker->connect("resource_changed", callable_mp(this, &DataTableEditor::_schema_changed));
 	toolbar->add_child(schema_picker);
 
@@ -1344,6 +1374,7 @@ DataTableEditor::DataTableEditor() {
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (plural forms: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Double-click a column title to rename it, click its type to change it, right-click it for the column actions."));
 	grid->connect("cell_edited", callable_mp(this, &DataTableEditor::_cell_edited));
+	grid->connect("cell_activated", callable_mp(this, &DataTableEditor::_cell_activated));
 	grid->connect("cells_pasted", callable_mp(this, &DataTableEditor::_cells_pasted));
 	grid->connect("row_add_requested", callable_mp(this, &DataTableEditor::_row_add_requested));
 	grid->connect("rows_removal_requested", callable_mp(this, &DataTableEditor::_rows_removal_requested));

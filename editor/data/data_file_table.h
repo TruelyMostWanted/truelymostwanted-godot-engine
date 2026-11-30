@@ -165,10 +165,16 @@ public:
 	// Type, hint and required of the columns whose names match a field; reloads.
 	void set_hint_schema(const Ref<DataTableSchema> &p_schema);
 	Ref<DataTableSchema> get_hint_schema() const { return hint_schema; }
+	// A new schema with one column (name and type) per column of the table and the path of the file as its file
+	// pattern, so the schema is found for the file once it is listed in `filesystem/data/schema_files`.
+	Ref<DataTableSchema> create_schema(const String &p_file_path) const;
 
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells.
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }
+	// The data tree path of the container in a cell (a "document" cell with an Array or Dictionary), else empty. The
+	// cell is read-only: a nested container is edited as a table of its own.
+	virtual PackedStringArray get_cell_path(int p_row, int p_column) const { return PackedStringArray(); }
 	virtual CellState get_cell_state(int p_row, int p_column) const;
 	virtual String get_cell_message(int p_row, int p_column) const;
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).

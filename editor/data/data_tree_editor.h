@@ -37,19 +37,23 @@
 
 class Button;
 class ConfirmationDialog;
+class DataTableContainer;
+class EditorDataSchemaPicker;
 class EditorDataTableGrid;
 class ItemList;
-class Label;
 class MenuButton;
 class PopupMenu;
 class Tree;
 class TreeItem;
 
-// The "Data Tree" bottom dock (#456): the structure of JSON, YAML, TOML, INI, XML and path CSV files. Left the
-// open files, in the middle the tree of containers (built on expand), right the values of the selected container
-// in an EditorDataTableGrid (typed cells, type picker, search). Replaces the INI dock (#424). Each file has its own undo
+// The "Data Tree" bottom dock (#456, #481): the structure of JSON, YAML, TOML, INI, XML and path CSV files. Left the
+// open files, in the middle the tree of containers (built on expand, labeled "Name (n rows)"), right the selected
+// container as a table in a DataTableContainer (typed cells, search, schema). The table follows the shape rule of
+// DataTableRecords::as_records(): an Array is one row per element, a Dictionary one row per entry with the column
+// `Key`. A nested container is a read-only cell (`{3 keys}`, `[4 items]`) that a double-click selects in the tree;
+// "Open as Table" shows the container in the Data Table dock. Replaces the INI dock (#424). Each file has its own undo
 // history (DataTableActions); every edit lands in the format resource and in an open Script tab right away; Save
-// writes the file. Opens with a file that has a data tree and that Data Tables does not take.
+// writes the file. Opens with a file that has a data tree and that Data Table does not take.
 class DataTreeEditor : public EditorDock {
 	GDCLASS(DataTreeEditor, EditorDock);
 
@@ -67,6 +71,7 @@ class DataTreeEditor : public EditorDock {
 		TREE_ADD_LIST,
 		TREE_RENAME,
 		TREE_REMOVE,
+		TREE_OPEN_AS_TABLE,
 	};
 
 	struct OpenFile {
@@ -75,6 +80,7 @@ class DataTreeEditor : public EditorDock {
 		int history_id = 0;
 		Ref<DataFileTable> table; // The selected container as a document table (kind "document").
 		PackedStringArray expanded; // join_path() of the expanded containers.
+		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
 	};
 
 	static inline DataTreeEditor *singleton = nullptr;
@@ -91,17 +97,13 @@ class DataTreeEditor : public EditorDock {
 	ItemList *side_bar = nullptr;
 	PopupMenu *side_bar_menu = nullptr;
 	MenuButton *file_menu = nullptr;
-	Button *add_button = nullptr;
-	Button *remove_button = nullptr;
-	Button *undo_button = nullptr;
-	Button *redo_button = nullptr;
+	Button *open_table_button = nullptr;
 	Button *save_button = nullptr;
 	Tree *tree = nullptr;
 	PopupMenu *tree_menu = nullptr;
-	Label *path_label = nullptr;
+	DataTableContainer *container = nullptr;
 	EditorDataTableGrid *grid = nullptr;
-	Label *empty_label = nullptr;
-	Label *status_label = nullptr;
+	EditorDataSchemaPicker *schema_picker = nullptr;
 	ConfirmationDialog *close_dialog = nullptr;
 
 	static String _get_error(const Resource *p_resource);
@@ -124,12 +126,16 @@ class DataTreeEditor : public EditorDock {
 	void _apply_tree_edit(int p_edit, const PackedStringArray &p_path, const String &p_key);
 	bool _run_tree_edit(const String &p_action, int p_edit, const PackedStringArray &p_path, const String &p_key);
 
+	void _open_as_table();
+	void _schema_changed(const Ref<Resource> &p_schema);
+	void _cell_activated(int p_row, int p_column);
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	void _add_row();
-	void _remove_rows();
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _undo_redo(bool p_redo);
+	void _undo_requested() { _undo_redo(false); }
+	void _redo_requested() { _undo_redo(true); }
 	void _save();
 	void _close_file(int p_index);
 	void _request_close(const Vector<int> &p_indices);
@@ -154,13 +160,16 @@ protected:
 
 public:
 	static DataTreeEditor *get_singleton() { return singleton; }
+	// The label after the name of a container in the tree: " (5 rows)".
+	static String get_rows_suffix(int p_count);
 	// "Open in Data Tree Dock": a resource with a data tree adapter (an INI file only with a recognized path).
 	static bool can_edit(const Object *p_object);
 	// Opened with the file on selection: can_edit(), not taken by Data Tables, not above AUTO_OPEN_SIZE.
 	static bool can_open_automatically(const Object *p_object);
 
-	// Opens the resource in the side bar (or selects it there) and shows it.
-	void edit(const Ref<Resource> &p_resource);
+	// Opens the resource in the side bar (or selects it there) and shows it. With `p_document_key` (a path of the data
+	// tree, see DataTreeAdapter::join_path()) the container of that path is selected.
+	void edit(const Ref<Resource> &p_resource, const Variant &p_document_key = Variant());
 
 	DataTreeEditor();
 	~DataTreeEditor();

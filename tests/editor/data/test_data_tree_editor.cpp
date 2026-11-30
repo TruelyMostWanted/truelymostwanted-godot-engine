@@ -41,6 +41,9 @@ TEST_FORCE_LINK(test_data_tree_editor)
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
+#include "editor/gui/editor_data_table_grid.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 
 namespace TestDataTreeEditor {
 
@@ -308,6 +311,105 @@ TEST_CASE("[DataTreeEditor] The dock that opens with a file") {
 	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
 	CHECK(DataTreeEditor::can_edit(json.ptr()));
 	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
+}
+
+static String path_text(const PackedStringArray &p_path) {
+	return String("/").join(p_path);
+}
+
+// The grid with the text of a cell as the dock shows it.
+class TextGrid : public EditorDataTableGrid {
+public:
+	String get_text(int p_row, int p_column) const { return _get_cell_text(p_row, p_column); }
+};
+
+TEST_CASE("[SceneTree][DataTreeEditor] Nested containers are read-only cells that name their container") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"name": "knight", "tags": ["a", "b"], "units": [{"n": "a", "loot": [{"id": 1}], "stats": {"hp": 1, "mp": 2}}, {"n": "b"}], "shop": {"sword": {"price": 5, "perks": [{"id": 2}]}}})", true) == OK);
+
+	// A plain Array element is the container itself: the path has no column.
+	Ref<DataFileTable> root = open_values(json, PackedStringArray());
+	REQUIRE(root->get_row_count() == 4);
+	const int value_column = root->find_column("value");
+	REQUIRE(value_column >= 0);
+	CHECK(root->get_cell(0, value_column) == Variant("knight"));
+	CHECK_FALSE(root->is_cell_read_only(0, value_column));
+	CHECK(root->get_cell_path(0, value_column).is_empty());
+	// An Array of scalars is one value: editable, no container.
+	CHECK_FALSE(root->is_cell_read_only(1, value_column));
+	CHECK(root->get_cell_path(1, value_column).is_empty());
+	CHECK(root->is_cell_read_only(2, value_column));
+	CHECK(path_text(root->get_cell_path(2, value_column)) == "units");
+	// A record of a dictionary: the column is the key of the nested container.
+	const int sword_column = root->find_column("sword");
+	REQUIRE(sword_column >= 0);
+	CHECK(root->is_cell_read_only(3, sword_column));
+	CHECK(path_text(root->get_cell_path(3, sword_column)) == "shop/sword");
+
+	// The records of an array: row index, then column.
+	Ref<DataFileTable> units = open_values(json, PackedStringArray({ "units" }));
+	REQUIRE(units->get_row_count() == 2);
+	CHECK(path_text(units->get_cell_path(0, units->find_column("loot"))) == "units/0/loot");
+	CHECK(path_text(units->get_cell_path(0, units->find_column("stats"))) == "units/0/stats");
+	CHECK(units->is_cell_read_only(0, units->find_column("stats")));
+	CHECK_FALSE(units->is_cell_read_only(0, units->find_column("n")));
+	CHECK_FALSE(units->is_cell_read_only(1, units->find_column("loot"))); // No cell: it can be typed.
+	CHECK(units->get_cell_path(1, units->find_column("loot")).is_empty());
+	// The container of the path is a table of its own.
+	Ref<DataFileTable> stats = open_values(json, units->get_cell_path(0, units->find_column("stats")));
+	REQUIRE(stats->get_row_count() == 2);
+	CHECK(stats->get_column_name(0) == StringName("Key"));
+	CHECK(stats->get_cell(1, 0) == Variant("mp"));
+
+	// Editing a value keeps the nested containers.
+	Ref<DataFileTable> shop = open_values(json, PackedStringArray({ "shop" }));
+	REQUIRE(shop->get_column_name(0) == StringName("Key"));
+	CHECK(path_text(shop->get_cell_path(0, shop->find_column("perks"))) == "shop/sword/perks");
+	shop->get_table()->set_cell(0, shop->find_column("price"), 9);
+	shop->flush();
+	const Dictionary sword = Dictionary(Dictionary(json->get_data())["shop"])["sword"];
+	CHECK(double(sword["price"]) == 9.0);
+	CHECK(Array(sword["perks"]).size() == 1);
+
+	// The grid shows a summary, does not edit the cell and activates it instead.
+	TextGrid *grid = memnew(TextGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(units->get_table());
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	grid->set_source(units);
+	CHECK(grid->get_text(0, units->find_column("loot")) == "[1 item]");
+	CHECK(grid->get_text(0, units->find_column("stats")) == "{2 keys}");
+	CHECK_FALSE(grid->edit_cell(0, units->find_column("stats")));
+	CHECK(grid->edit_cell(0, units->find_column("n")));
+	grid->cancel_cell_edit();
+	memdelete(grid);
+}
+
+TEST_CASE("[DataTreeEditor] The tree label counts the rows") {
+	CHECK(DataTreeEditor::get_rows_suffix(1) == " (1 row)");
+	CHECK(DataTreeEditor::get_rows_suffix(5) == " (5 rows)");
+}
+
+TEST_CASE("[DataTreeEditor] A schema made from a table names its columns and its file") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"([{"name": "knight", "hp": 100, "armor": true}, {"name": "archer", "hp": 40}])", true) == OK);
+	Ref<DataFileTable> table = open_values(json, PackedStringArray());
+	const Ref<DataTableSchema> schema = table->create_schema("res://data/units.json");
+	REQUIRE(schema.is_valid());
+	CHECK(path_text(schema->get_file_patterns()) == "res://data/units.json");
+	REQUIRE(schema->get_columns().size() == 3);
+	CHECK(schema->find_column("name") == 0);
+	CHECK(schema->get_column("name")->get_value_type() == Variant::STRING);
+	CHECK(schema->get_column("hp")->get_value_type() == Variant::FLOAT); // JSON numbers.
+	CHECK(schema->get_column("armor")->get_value_type() == Variant::BOOL);
+
+	// The schema as a hint: a column takes its type when every cell converts, and the file is found by its pattern.
+	schema->get_column("hp")->set_value_type(Variant::INT);
+	table->set_hint_schema(schema);
+	CHECK(table->get_column_type(table->find_column("hp")) == Variant::INT);
+	CHECK(Variant(100) == table->get_cell(0, table->find_column("hp")));
 }
 
 } // namespace TestDataTreeEditor

@@ -40,6 +40,7 @@
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/variant/typed_array.h"
+#include "editor/data/data_schema_picker.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_table_editor.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -50,6 +51,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_data_table_grid.h"
+#include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
@@ -57,10 +59,9 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/item_list.h"
-#include "scene/gui/label.h"
-#include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
@@ -134,6 +135,9 @@ void DataTreeEditor::_select_container(OpenFile &p_file, const PackedStringArray
 	location.key = DataTreeAdapter::join_path(p_path);
 	location.name = p_file.adapter->format_path(p_path);
 	p_file.table = DataFileTable::create_for(p_file.resource, location);
+	if (p_file.table.is_valid() && p_file.schema.is_valid()) {
+		p_file.table->set_hint_schema(p_file.schema);
+	}
 	// The parents stay open, so the container shows in the tree.
 	for (int i = 0; i < p_path.size(); i++) {
 		const String parent = DataTreeAdapter::join_path(p_path.slice(0, i));
@@ -167,6 +171,10 @@ void DataTreeEditor::_show_error(Error p_error) {
 	}
 }
 
+String DataTreeEditor::get_rows_suffix(int p_count) {
+	return vformat(TTRN(" (%d row)", " (%d rows)", p_count), p_count);
+}
+
 void DataTreeEditor::_fill_item(TreeItem *p_item) {
 	OpenFile *file = _get_current_file();
 	ERR_FAIL_NULL(file);
@@ -186,7 +194,7 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		child_path.push_back(entry.segment);
 		TreeItem *child = tree->create_item(p_item);
 		child->set_text(0, entry.key);
-		child->set_text(1, entry.type);
+		child->set_suffix(0, get_rows_suffix(entry.child_count));
 		child->set_icon(0, get_editor_theme_icon(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("Array") : SNAME("Dictionary")));
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
 		child->set_metadata(0, child_path);
@@ -214,6 +222,7 @@ void DataTreeEditor::_build_tree() {
 		TreeItem *root = tree->create_item();
 		const String path = file->resource->get_path();
 		root->set_text(0, path.is_empty() ? vformat(TTR("[unsaved %s]"), file->resource->get_class()) : path.get_file());
+		root->set_suffix(0, get_rows_suffix(file->adapter->get_child_count(PackedStringArray())));
 		root->set_icon(0, EditorNode::get_singleton()->get_object_icon(file->resource.ptr(), "File"));
 		root->set_tooltip_text(0, path);
 		root->set_metadata(0, PackedStringArray());
@@ -284,6 +293,7 @@ void DataTreeEditor::_tree_item_mouse_selected(const Vector2 &p_position, int p_
 	}
 	const bool root = item == tree->get_root();
 	tree_menu->set_item_disabled(tree_menu->get_item_index(TREE_RENAME), !item->is_editable(0));
+	tree_menu->set_item_disabled(tree_menu->get_item_index(TREE_OPEN_AS_TABLE), _get_current_file() == nullptr || _get_current_file()->table.is_null());
 	tree_menu->set_item_disabled(tree_menu->get_item_index(TREE_REMOVE), root);
 	tree_menu->set_position(tree->get_screen_position() + p_position);
 	tree_menu->reset_size();
@@ -319,6 +329,9 @@ void DataTreeEditor::_tree_menu_id_pressed(int p_id) {
 		} break;
 		case TREE_RENAME:
 			tree->edit_selected(true);
+			break;
+		case TREE_OPEN_AS_TABLE:
+			_open_as_table();
 			break;
 		case TREE_REMOVE:
 			if (!path.is_empty() && _run_tree_edit(TTR("Remove"), TREE_REMOVE, path, String())) {
@@ -364,6 +377,42 @@ bool DataTreeEditor::_run_tree_edit(const String &p_action, int p_edit, const Pa
 	tree_dirty = true;
 	_queue_update();
 	return tree_error == OK;
+}
+
+void DataTreeEditor::_open_as_table() {
+	const OpenFile *file = _get_current_file();
+	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
+	if (!file || file->table.is_null() || !data_table_editor) {
+		return;
+	}
+	data_table_editor->edit(file->resource, file->table->get_location().key);
+	data_table_editor->make_visible();
+}
+
+void DataTreeEditor::_schema_changed(const Ref<Resource> &p_schema) {
+	OpenFile *file = _get_current_file();
+	if (file) {
+		file->schema = p_schema;
+		if (file->table.is_valid()) {
+			file->table->set_hint_schema(file->schema);
+		}
+		_queue_update();
+	}
+}
+
+// A nested container is no value of the row: it is selected in the tree, where it is a table of its own.
+void DataTreeEditor::_cell_activated(int p_row, int p_column) {
+	OpenFile *file = _get_current_file();
+	if (!file || file->table.is_null() || p_row >= file->table->get_row_count() || p_column >= file->table->get_column_count()) {
+		return;
+	}
+	const PackedStringArray path = file->table->get_cell_path(p_row, p_column);
+	if (!path.is_empty()) {
+		_select_container(*file, path);
+		message = String();
+		tree_dirty = true;
+		_queue_update();
+	}
 }
 
 void DataTreeEditor::_cell_edited(int p_row, int p_column, const Variant &p_value) {
@@ -416,15 +465,6 @@ void DataTreeEditor::_add_row() {
 		grid->select_cell(row, 0);
 		grid->ensure_cell_visible(row, 0);
 	}
-}
-
-void DataTreeEditor::_remove_rows() {
-	const PackedInt32Array rows = grid->get_selected_rows();
-	if (rows.is_empty()) {
-		_set_message(TTR("Select the values to remove first."));
-		return;
-	}
-	_rows_removal_requested(rows);
 }
 
 void DataTreeEditor::_rows_removal_requested(const PackedInt32Array &p_rows) {
@@ -546,9 +586,11 @@ void DataTreeEditor::_update_status() {
 		parts.push_back(file->resource->get_path().get_file() + (_is_unsaved(*file) ? "(*)" : ""));
 	}
 	if (file && file->table.is_valid()) {
-		parts.push_back(vformat(TTR("%d values"), file->table->get_row_count()));
+		const String key = file->table->get_location().key;
+		parts.push_back(key.is_empty() ? TTR("Top level") : file->adapter->format_path(DataTreeAdapter::split_path(key)));
 	}
-	status_label->set_text(String("  |  ").join(parts));
+	container->set_status_message(String("  |  ").join(parts));
+	container->update_status();
 }
 
 void DataTreeEditor::_resource_changed() {
@@ -580,39 +622,35 @@ void DataTreeEditor::_update() {
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 	const String error = file ? _get_error(file->resource.ptr()) : String();
 	const bool editable = table.is_valid() && error.is_empty();
-	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
-		grid->set_source(table);
+	const Ref<DataFileTable> shown = editable ? table : Ref<DataFileTable>();
+	if (grid->get_table() != (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
+		container->set_table(shown.is_valid() ? shown->get_table() : Ref<DataTable>());
+		grid->set_source(shown);
 	}
-	grid->set_editable(editable);
-	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
-		grid->set_column_editable(column, !table->is_column_read_only(column));
-		grid->set_column_expand(column, column == table->get_column_count() - 1); // The last column uses the free width.
+	container->set_editable(editable);
+	for (int column = 0; shown.is_valid() && column < shown->get_column_count(); column++) {
+		grid->set_column_editable(column, !shown->is_column_read_only(column));
+		grid->set_column_expand(column, column == shown->get_column_count() - 1); // The last column uses the free width.
 	}
-	grid->set_visible(editable);
 	tree->set_visible(file != nullptr);
-	empty_label->set_visible(!editable);
 	if (!file) {
-		empty_label->set_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
-		empty_label->set_text(vformat(TTR("The text can't be parsed: %s"), error));
+		container->set_empty_text(vformat(TTR("The text can't be parsed: %s"), error));
+	} else {
+		container->set_empty_text(String());
 	}
-	String location;
-	if (table.is_valid()) {
-		location = file->adapter->format_path(DataTreeAdapter::split_path(String(table->get_location().key)));
-		if (String(table->get_location().key).is_empty()) {
-			location = TTR("Top level");
-		}
-	}
-	path_label->set_text(location);
 
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const UndoRedo *history = file && undo_redo->has_history(file->history_id) ? undo_redo->get_history_undo_redo(file->history_id) : nullptr;
-	add_button->set_disabled(!editable);
-	remove_button->set_disabled(!editable);
-	undo_button->set_disabled(!history || !history->has_undo());
-	redo_button->set_disabled(!history || !history->has_redo());
+	container->set_undo_enabled(history && history->has_undo());
+	container->set_redo_enabled(history && history->has_redo());
+	open_table_button->set_disabled(!editable);
 	save_button->set_disabled(!file);
 	file_menu->set_disabled(!file);
+	schema_picker->set_visible(editable);
+	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
+	schema_picker->set_source(shown, file ? file->resource->get_path() : String());
 	_update_status();
 }
 
@@ -736,17 +774,14 @@ void DataTreeEditor::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY) {
 		EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &DataTreeEditor::_resource_saved));
 	} else if (p_what == NOTIFICATION_THEME_CHANGED) {
-		add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
-		remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
-		undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
-		redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
+		open_table_button->set_button_icon(get_editor_theme_icon(SNAME("Grid")));
 		save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
 		tree_dirty = true; // The item icons.
 		_queue_update();
 	}
 }
 
-void DataTreeEditor::edit(const Ref<Resource> &p_resource) {
+void DataTreeEditor::edit(const Ref<Resource> &p_resource, const Variant &p_document_key) {
 	if (p_resource.is_null()) {
 		return;
 	}
@@ -776,11 +811,20 @@ void DataTreeEditor::edit(const Ref<Resource> &p_resource) {
 		file.resource = p_resource;
 		file.adapter = adapter;
 		file.history_id = DataTableActions::acquire_history(p_resource);
+		file.schema = EditorDataTableSchemaLookup::find_schema(p_resource->get_path());
 		_select_container(file, PackedStringArray());
 		p_resource->connect_changed(callable_mp(this, &DataTreeEditor::_resource_changed));
 		index = open_files.size() - 1;
 	}
 	current = index;
+	if (p_document_key.get_type() != Variant::NIL) {
+		OpenFile &file = open_files[index];
+		const PackedStringArray path = DataTreeAdapter::split_path(String(p_document_key));
+		DataTreeAdapter::Entry entry;
+		if (file.adapter->get_entry(path, entry) && entry.kind != DataTreeAdapter::NODE_KIND_VALUE) {
+			_select_container(file, path);
+		}
+	}
 	message = String();
 	tree_dirty = true;
 	_queue_update();
@@ -807,14 +851,44 @@ DataTreeEditor::DataTreeEditor() {
 	side_bar->connect("item_clicked", callable_mp(this, &DataTreeEditor::_file_clicked));
 	split->add_child(side_bar);
 
-	VBoxContainer *main_vbox = memnew(VBoxContainer);
-	main_vbox->set_h_size_flags(SIZE_EXPAND_FILL);
-	split->add_child(main_vbox);
+	HSplitContainer *content = memnew(HSplitContainer);
+	content->set_h_size_flags(SIZE_EXPAND_FILL);
+	split->add_child(content);
 
-	// The toolbar of the data docks: the File menu, then the value, history and save buttons, then the search.
-	HBoxContainer *toolbar = memnew(HBoxContainer);
-	main_vbox->add_child(toolbar);
+	tree = memnew(Tree);
+	tree->set_custom_minimum_size(Size2(220, 0) * EDSCALE);
+	tree->set_allow_rmb_select(true);
+	tree->set_tooltip_text(TTR("The containers of the file, each with its number of rows. Select one to edit it as a table. Double-click renames, right-click adds or removes containers."));
+	tree->connect("item_collapsed", callable_mp(this, &DataTreeEditor::_item_collapsed));
+	tree->connect(SceneStringName(item_selected), callable_mp(this, &DataTreeEditor::_tree_item_selected));
+	tree->connect("item_activated", callable_mp(this, &DataTreeEditor::_tree_item_activated));
+	tree->connect("item_edited", callable_mp(this, &DataTreeEditor::_tree_item_edited));
+	tree->connect("item_mouse_selected", callable_mp(this, &DataTreeEditor::_tree_item_mouse_selected));
+	tree->connect(SceneStringName(gui_input), callable_mp(this, &DataTreeEditor::_dock_gui_input));
+	content->add_child(tree);
 
+	tree_menu = memnew(PopupMenu);
+	tree_menu->add_item(TTR("Open as Table"), TREE_OPEN_AS_TABLE);
+	tree_menu->add_separator();
+	tree_menu->add_item(TTR("Add Container"), TREE_ADD_CONTAINER);
+	tree_menu->add_item(TTR("Add List"), TREE_ADD_LIST);
+	tree_menu->add_separator();
+	tree_menu->add_item(TTR("Rename"), TREE_RENAME);
+	tree_menu->add_item(TTR("Remove"), TREE_REMOVE);
+	tree_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DataTreeEditor::_tree_menu_id_pressed));
+	add_child(tree_menu);
+
+	// The selected container: the same grid, toolbar, search and status as the Data Table dock.
+	grid = memnew(EditorDataTableGrid);
+	container = memnew(DataTableContainer(grid));
+	container->set_h_size_flags(SIZE_EXPAND_FILL);
+	container->set_toolbar_buttons(DataTableContainer::TOOLBAR_ADD_ROW | DataTableContainer::TOOLBAR_REMOVE_ROWS | DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO);
+	container->connect("undo_requested", callable_mp(this, &DataTreeEditor::_undo_requested));
+	container->connect("redo_requested", callable_mp(this, &DataTreeEditor::_redo_requested));
+	content->add_child(container);
+
+	// The toolbar of the container (add, remove, undo, redo) gets the File menu in front and the file actions after.
+	HBoxContainer *toolbar = container->get_toolbar();
 	file_menu = memnew(MenuButton);
 	file_menu->set_text(TTR("File"));
 	file_menu->set_flat(false);
@@ -832,99 +906,33 @@ DataTreeEditor::DataTreeEditor() {
 		popup->connect(SceneStringName(id_pressed), callable_mp(this, &DataTreeEditor::_file_menu_id_pressed));
 	}
 	toolbar->add_child(file_menu);
+	toolbar->move_child(file_menu, 0);
 
 	toolbar->add_child(memnew(VSeparator));
-	add_button = DataTableActions::make_tool_button(TTR("Add a value to the selected container (Insert). Right-click the tree to add containers."));
-	add_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_add_row));
-	toolbar->add_child(add_button);
-	remove_button = DataTableActions::make_tool_button(TTR("Remove the values of the selected cells (Delete)."));
-	remove_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_remove_rows));
-	toolbar->add_child(remove_button);
-	toolbar->add_child(memnew(VSeparator));
-	undo_button = DataTableActions::make_tool_button(TTR("Undo the last edit of this file (Ctrl+Z in the dock)."));
-	undo_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_undo_redo).bind(false));
-	toolbar->add_child(undo_button);
-	redo_button = DataTableActions::make_tool_button(TTR("Redo (Ctrl+Shift+Z in the dock)."));
-	redo_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_undo_redo).bind(true));
-	toolbar->add_child(redo_button);
+	open_table_button = DataTableActions::make_tool_button(TTR("Show this container in the Data Table dock."));
+	open_table_button->set_text(TTR("Open as Table"));
+	open_table_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_open_as_table));
+	toolbar->add_child(open_table_button);
 	save_button = DataTableActions::make_tool_button(TTR("Save the file (Ctrl+S in the dock)."));
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_save));
 	toolbar->add_child(save_button);
 	toolbar->add_child(memnew(VSeparator));
 
-	grid = memnew(EditorDataTableGrid); // Added below the path.
-	// A plain search field until the Data Tree uses DataTableContainer (#481): the filter text of the grid.
-	LineEdit *search_edit = memnew(LineEdit);
-	search_edit->set_placeholder(TTR("Filter rows"));
-	search_edit->set_clear_button_enabled(true);
-	search_edit->set_h_size_flags(SIZE_EXPAND_FILL);
-	search_edit->connect(SceneStringName(text_changed), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::set_filter_text));
-	toolbar->add_child(search_edit);
+	schema_picker = memnew(EditorDataSchemaPicker);
+	schema_picker->connect("resource_changed", callable_mp(this, &DataTreeEditor::_schema_changed));
+	toolbar->add_child(schema_picker);
 
-	HSplitContainer *content = memnew(HSplitContainer);
-	content->set_v_size_flags(SIZE_EXPAND_FILL);
-	main_vbox->add_child(content);
-
-	tree = memnew(Tree);
-	tree->set_custom_minimum_size(Size2(220, 0) * EDSCALE);
-	tree->set_columns(2);
-	tree->set_column_expand(1, false);
-	tree->set_column_custom_minimum_width(1, 110 * EDSCALE); // "Dictionary" fits.
-	tree->set_allow_rmb_select(true);
-	tree->set_tooltip_text(TTR("The containers of the file. Select one to edit its values. Double-click renames, right-click adds or removes containers."));
-	tree->connect("item_collapsed", callable_mp(this, &DataTreeEditor::_item_collapsed));
-	tree->connect(SceneStringName(item_selected), callable_mp(this, &DataTreeEditor::_tree_item_selected));
-	tree->connect("item_activated", callable_mp(this, &DataTreeEditor::_tree_item_activated));
-	tree->connect("item_edited", callable_mp(this, &DataTreeEditor::_tree_item_edited));
-	tree->connect("item_mouse_selected", callable_mp(this, &DataTreeEditor::_tree_item_mouse_selected));
-	tree->connect(SceneStringName(gui_input), callable_mp(this, &DataTreeEditor::_dock_gui_input));
-	content->add_child(tree);
-
-	tree_menu = memnew(PopupMenu);
-	tree_menu->add_item(TTR("Add Container"), TREE_ADD_CONTAINER);
-	tree_menu->add_item(TTR("Add List"), TREE_ADD_LIST);
-	tree_menu->add_separator();
-	tree_menu->add_item(TTR("Rename"), TREE_RENAME);
-	tree_menu->add_item(TTR("Remove"), TREE_REMOVE);
-	tree_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DataTreeEditor::_tree_menu_id_pressed));
-	add_child(tree_menu);
-
-	VBoxContainer *values_vbox = memnew(VBoxContainer);
-	values_vbox->set_h_size_flags(SIZE_EXPAND_FILL);
-	content->add_child(values_vbox);
-
-	path_label = memnew(Label);
-	path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	path_label->set_theme_type_variation("HeaderSmall");
-	values_vbox->add_child(path_label);
-
-	grid->set_v_size_flags(SIZE_EXPAND_FILL);
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);
-	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; the Value cell picks the type. Insert adds a value, Delete removes the selected values."));
+	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; a nested container is read-only, double-click selects it in the tree. Insert adds a row, Delete removes the selected rows."));
 	grid->connect("cell_edited", callable_mp(this, &DataTreeEditor::_cell_edited));
+	grid->connect("cell_activated", callable_mp(this, &DataTreeEditor::_cell_activated));
 	grid->connect("cells_pasted", callable_mp(this, &DataTreeEditor::_cells_pasted));
 	grid->connect("row_add_requested", callable_mp(this, &DataTreeEditor::_add_row).unbind(1));
 	grid->connect("rows_removal_requested", callable_mp(this, &DataTreeEditor::_rows_removal_requested));
 	grid->connect(SceneStringName(gui_input), callable_mp(this, &DataTreeEditor::_dock_gui_input));
-	grid->hide();
-	values_vbox->add_child(grid);
-
-	empty_label = memnew(Label);
-	empty_label->set_v_size_flags(SIZE_EXPAND_FILL);
-	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	empty_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-	empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	empty_label->set_custom_minimum_size(Size2(200, 0) * EDSCALE);
-	empty_label->set_theme_type_variation("HeaderSmall");
-	values_vbox->add_child(empty_label);
-
-	status_label = memnew(Label);
-	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	status_label->set_h_size_flags(SIZE_EXPAND_FILL);
-	main_vbox->add_child(status_label);
 
 	// Like the script editor: unsaved changes are saved, discarded or the close is canceled.
 	close_dialog = memnew(ConfirmationDialog);

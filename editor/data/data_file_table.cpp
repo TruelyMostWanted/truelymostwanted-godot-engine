@@ -389,6 +389,39 @@ public:
 		}
 	}
 
+	// A Dictionary, or an Array that holds a container, is a node of the data tree (an Array of scalars is one value).
+	static bool _is_nested(const Variant &p_value) {
+		if (p_value.get_type() == Variant::ARRAY) {
+			for (const Variant &item : Array(p_value)) {
+				if (item.get_type() == Variant::DICTIONARY || item.get_type() == Variant::ARRAY) {
+					return true;
+				}
+			}
+			return false;
+		}
+		return p_value.get_type() == Variant::DICTIONARY;
+	}
+
+	// A nested container is no value of the row: it is a table of its own, opened from the tree.
+	virtual PackedStringArray get_cell_path(int p_row, int p_column) const override {
+		if (adapter.is_null() || !table->has_cell(p_row, p_column) || !_is_nested(table->get_cell(p_row, p_column))) {
+			return PackedStringArray();
+		}
+		PackedStringArray cell_path = path;
+		cell_path.push_back(keyed ? DataTableColumn::value_to_text(table->get_cell(p_row, 0)) : itos(p_row));
+		if (p_row >= (int)plain.size() || !plain[p_row]) {
+			cell_path.push_back(String(table->get_column_name(p_column))); // A plain element is the container itself.
+		}
+		DataTreeAdapter::Entry entry;
+		if (!adapter->get_entry(cell_path, entry) || entry.kind == DataTreeAdapter::NODE_KIND_VALUE) {
+			return PackedStringArray();
+		}
+		return cell_path;
+	}
+	virtual bool is_cell_read_only(int p_row, int p_column) const override {
+		return is_column_read_only(p_column) || (table->has_cell(p_row, p_column) && _is_nested(table->get_cell(p_row, p_column)));
+	}
+
 	virtual Variant get_undo_snapshot() override {
 		flush();
 		return _get_text();
@@ -641,6 +674,20 @@ void DataFileTable::_reload_keeping_edits() {
 		table->emit_changed();
 		loading = false;
 	}
+}
+
+Ref<DataTableSchema> DataFileTable::create_schema(const String &p_file_path) const {
+	Ref<DataTableSchema> schema;
+	schema.instantiate();
+	for (int column = 0; column < table->get_column_count(); column++) {
+		Ref<DataTableColumn> field;
+		field.instantiate();
+		field->set_column_name(table->get_column_name(column));
+		field->set_value_type(table->get_column_type(column));
+		schema->add_column(field);
+	}
+	schema->set_file_patterns(PackedStringArray({ p_file_path }));
+	return schema;
 }
 
 Ref<DataTableColumn> DataFileTable::_make_field(const StringName &p_name, Variant::Type p_type) const {

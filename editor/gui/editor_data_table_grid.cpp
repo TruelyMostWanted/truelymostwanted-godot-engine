@@ -102,6 +102,24 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	return property;
 }
 
+bool EditorDataTableGrid::_is_cell_editable(int p_row, int p_column) const {
+	return file.is_null() || !file->is_cell_read_only(p_row, p_column);
+}
+
+String EditorDataTableGrid::_get_cell_text(int p_row, int p_column) const {
+	const Ref<DataTable> source = get_table();
+	if (source.is_valid() && file.is_valid() && source->has_cell(p_row, p_column) && file->is_cell_read_only(p_row, p_column)) {
+		const Variant value = source->get_cell(p_row, p_column);
+		if (value.get_type() == Variant::DICTIONARY) {
+			return vformat(TTRN("{%d key}", "{%d keys}", Dictionary(value).size()), Dictionary(value).size());
+		}
+		if (value.get_type() == Variant::ARRAY) {
+			return vformat(TTRN("[%d item]", "[%d items]", Array(value).size()), Array(value).size());
+		}
+	}
+	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
 Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	const Ref<DataTable> source = get_table();
 	if (source.is_null()) {
@@ -153,6 +171,9 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 		return tooltip;
 	}
 	const DataFileTable *source = file.ptr();
+	if (source && !source->get_cell_path(p_row, p_column).is_empty()) {
+		return TTR("Nested data, read-only. Double-click selects it in the Data Tree.");
+	}
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 

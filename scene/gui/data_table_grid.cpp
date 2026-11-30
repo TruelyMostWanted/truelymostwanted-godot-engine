@@ -1600,7 +1600,7 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), false);
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
-	if (!editable || !column_views[p_column].editable || get_view_row(p_row) < 0) {
+	if (!editable || !column_views[p_column].editable || get_view_row(p_row) < 0 || !_is_cell_editable(p_row, p_column)) {
 		return false;
 	}
 	if (cell_editor) {
