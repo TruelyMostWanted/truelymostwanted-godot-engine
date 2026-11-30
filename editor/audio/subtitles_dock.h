@@ -41,7 +41,9 @@ class AspectRatioContainer;
 class Button;
 class ConfirmationDialog;
 class EditorResourcePicker;
+class EditorZoomWidget;
 class HScrollBar;
+class HSplitContainer;
 class ItemList;
 class Label;
 class LineEdit;
@@ -49,6 +51,8 @@ class MenuButton;
 class OptionButton;
 class PopupMenu;
 class SpinBox;
+class SubtitleSegmentPanel;
+class TabContainer;
 class Tree;
 class TreeItem;
 class VideoStream;
@@ -56,9 +60,11 @@ class VideoStreamPlayer;
 
 // Edits the segments of a `Subtitle` in a bottom dock: a table and a timeline with the waveform of the audio
 // stream (or the picture of a video stream), where segments are moved and trimmed with the mouse, snapped to
-// silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments;
-// a list shows the validation problems. Opened for a Subtitle resource, or from the Inspector of an AudioStream
+// silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments.
+// A side panel shows the selected segment with all its fields (SubtitleSegmentPanel) and the validation problems. Opened for a Subtitle resource, or from the Inspector of an AudioStream
 // with a subtitle file; the Inspector table is the quick path.
+class EditorSpeakerPicker;
+
 class SubtitlesDock : public EditorDock {
 	GDCLASS(SubtitlesDock, EditorDock);
 
@@ -86,6 +92,11 @@ class SubtitlesDock : public EditorDock {
 		TIMING_INSPECT,
 	};
 
+	enum SideTab {
+		SIDE_TAB_SEGMENT,
+		SIDE_TAB_PROBLEMS,
+	};
+
 	enum ShiftScope {
 		SHIFT_ALL,
 		SHIFT_SELECTED,
@@ -104,6 +115,8 @@ class SubtitlesDock : public EditorDock {
 	static constexpr double NEW_DURATION = 2.0;
 	static constexpr double LEVEL_WINDOW = 0.01; // Seconds per entry of `levels`.
 	static constexpr real_t DRAG_SNAP_RADIUS = 8; // Pixels, for dragged edges.
+	static constexpr double MIN_PIXELS_PER_SECOND = 0.01; // Times EDSCALE: a whole day still fits on a screen.
+	static constexpr double MAX_PIXELS_PER_SECOND = 2000.0; // Times EDSCALE.
 	static constexpr uint64_t VIDEO_SCRUB_MSEC = 80; // At most one video seek per this time while scrubbing.
 	static inline SubtitlesDock *singleton = nullptr;
 
@@ -120,6 +133,7 @@ class SubtitlesDock : public EditorDock {
 	// Timeline view, in stream seconds (segment times plus the time offset).
 	double view_start = 0.0;
 	double pixels_per_second = 100.0;
+	double custom_length = 0.0; // The timeline length set in the dock without a stream; 0 for the automatic one.
 	bool fit_pending = false; // Zoom out to the whole stream once the timeline has a size.
 	double playhead = 0.0;
 	bool playing = false;
@@ -146,6 +160,8 @@ class SubtitlesDock : public EditorDock {
 	Label *stream_label = nullptr;
 	Button *play_button = nullptr;
 	Label *time_label = nullptr;
+	SpinBox *length_spin = nullptr;
+	EditorZoomWidget *zoom_widget = nullptr;
 	Button *add_button = nullptr;
 	Button *remove_button = nullptr;
 	Button *spot_start_button = nullptr;
@@ -154,14 +170,16 @@ class SubtitlesDock : public EditorDock {
 	Label *status_label = nullptr;
 	Button *split_button = nullptr;
 	Button *merge_button = nullptr;
-	Button *problems_button = nullptr;
+	Button *side_panel_button = nullptr;
 	MenuButton *timing_menu = nullptr;
 	PopupMenu *context_menu = nullptr;
 	Control *video_box = nullptr;
 	AspectRatioContainer *video_panel = nullptr;
 	VideoStreamPlayer *video_player = nullptr;
 	Label *video_text_label = nullptr;
-	Control *problem_box = nullptr;
+	HSplitContainer *side_split = nullptr;
+	TabContainer *side_tabs = nullptr;
+	SubtitleSegmentPanel *segment_panel = nullptr;
 	Label *problem_header = nullptr;
 	ItemList *problem_view = nullptr;
 	ConfirmationDialog *shift_dialog = nullptr;
@@ -175,6 +193,8 @@ class SubtitlesDock : public EditorDock {
 	Control *timeline = nullptr;
 	HScrollBar *timeline_scroll = nullptr;
 	Tree *tree = nullptr;
+	EditorSpeakerPicker *speaker_picker = nullptr;
+	int speaker_picker_row = -1;
 	AudioStreamPlayer *player = nullptr;
 
 	static real_t _get_ruler_height();
@@ -194,13 +214,21 @@ class SubtitlesDock : public EditorDock {
 	void _watch_segments(bool p_watch);
 	void _update_scroll();
 	void _update_time_label();
+	void _update_length_field();
+	void _length_changed(double p_length);
+	String _get_length_key() const;
+	void _set_custom_length(const String &p_key, double p_length);
+	void _set_zoom(double p_pixels_per_second, double p_anchor_x);
+	void _zoom_changed(float p_zoom);
 	void _subtitle_changed();
 	void _segment_changed(int p_index);
 	void _select(int p_index, bool p_scroll_tree = true);
 	void _jump_to(int p_index);
 	void _update_problem_view();
 	void _problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button);
-	void _toggle_problems(bool p_visible);
+	void _toggle_side_panel(bool p_visible);
+	void _side_split_drag_ended();
+	void _update_segment_panel();
 	void _update_video_text();
 
 	void _commit_segments(const String &p_action, const TypedArray<SubtitleSegment> &p_segments, int p_select);
@@ -237,12 +265,15 @@ class SubtitlesDock : public EditorDock {
 	void _scroll_changed(double p_value);
 	void _tree_selected();
 	void _tree_edited();
+	void _tree_button_clicked(TreeItem *p_item, int p_column, int p_id, MouseButton p_button);
+	void _speaker_picked(const StringName &p_id);
 	void _tree_activated();
 	void _tree_mouse_selected(const Vector2 &p_position, MouseButton p_button);
 	void _file_removed(const String &p_file);
 	void _resources_reloaded(const Vector<String> &p_files);
 
 protected:
+	static void _bind_methods();
 	void _notification(int p_what);
 	virtual void input(const Ref<InputEvent> &p_event) override;
 
@@ -250,15 +281,15 @@ public:
 	static SubtitlesDock *get_singleton() { return singleton; }
 	// A Subtitle resource (audio streams open through the Inspector button).
 	static bool can_edit(const Object *p_object);
-	// The subtitle file of an AudioStream or VideoStream: its `subtitle_path`, else an .srt or .vtt next to the
-	// stream file.
-	static String get_stream_subtitle_path(const Resource *p_stream);
 	// An audio file with the base name of `p_subtitle_path` (voice.srt -> voice.wav, .ogg, ...), else a video
 	// file (intro.srt -> intro.ogv), or empty.
 	static String find_sidecar_stream(const String &p_subtitle_path);
 	// The time of the silence edge nearest to `p_time` within `p_radius`: where `p_levels` (one loudness value
 	// per `p_window` seconds) rises above `p_threshold` (`p_onset`, the start of speech) or falls below it.
 	static bool find_silence_edge(const Vector<float> &p_levels, double p_window, double p_time, double p_radius, bool p_onset, float p_threshold, double &r_time);
+	// The timeline length of a subtitle without a stream and without a length set in the dock: the segments and
+	// some room to spot new ones, at least 30 seconds.
+	static double get_auto_length(const Ref<Subtitle> &p_subtitle);
 	// Reads a time with an optional sign ("-1.5", "+0:02.000") as seconds.
 	static bool parse_signed_time(const String &p_text, double &r_seconds);
 

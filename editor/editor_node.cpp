@@ -2513,6 +2513,11 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 		if (ps.is_valid()) {
 			continue; // Do not save PackedScenes, this will mess up the editor.
 		}
+		// Truely (#505): an imported audio stream gets edited (section unfolding, track information) but must not be
+		// saved: the fork's WAV saver would overwrite the source file. Track information is saved to the `.import` file.
+		if (Object::cast_to<AudioStream>(res.ptr()) && FileAccess::exists(E + ".import")) {
+			continue;
+		}
 		if (!script_was_saved) {
 			Ref<Script> scr = res;
 			script_was_saved = scr.is_valid();

@@ -38,10 +38,13 @@
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
+#include "editor/data/data_table_actions.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/editor_string_names.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_data_grid.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/run/editor_run_bar.h"
@@ -55,6 +58,7 @@
 #include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
@@ -62,8 +66,6 @@
 #include "scene/scene_string_names.h"
 #include "servers/display/display_server.h"
 
-// Rows per page of the table (ARCHITECTURE.md 7.5).
-static constexpr int DATABASE_EDITOR_PAGE_SIZE = 200;
 // Rows shown by Query...: a SELECT without LIMIT can return a whole table.
 static constexpr int DATABASE_EDITOR_QUERY_ROW_LIMIT = 1000;
 
@@ -85,47 +87,6 @@ static String _database_editor_cell_text(const Variant &p_value) {
 		default:
 			return p_value;
 	}
-}
-
-// Typed by the column affinity; anything else is stored as text, as SQLite does.
-static Variant _database_editor_parse_cell(const String &p_text, SQLiteColumn::Affinity p_affinity) {
-	if (p_text.is_empty() && (p_affinity == SQLiteColumn::AFFINITY_INTEGER || p_affinity == SQLiteColumn::AFFINITY_REAL || p_affinity == SQLiteColumn::AFFINITY_NUMERIC)) {
-		return Variant(); // An empty number is NULL, not an empty text.
-	}
-	switch (p_affinity) {
-		case SQLiteColumn::AFFINITY_INTEGER:
-		case SQLiteColumn::AFFINITY_NUMERIC:
-			if (p_text.is_valid_int()) {
-				return p_text.to_int();
-			}
-			[[fallthrough]];
-		case SQLiteColumn::AFFINITY_REAL:
-			if (p_text.is_valid_float()) {
-				return p_text.to_float();
-			}
-			break;
-		default:
-			break;
-	}
-	return p_text;
-}
-
-// The filter text matches anywhere; % and _ typed by the user match themselves (LIKE ... ESCAPE with a backslash).
-static String _database_editor_like_pattern(const String &p_text) {
-	return "%" + p_text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-}
-
-static bool _database_editor_is_empty(const Array &p_changes) {
-	return Dictionary(p_changes[0]).is_empty() && Dictionary(p_changes[1]).is_empty() && Array(p_changes[2]).is_empty();
-}
-
-static int64_t _database_editor_count_rows(const Dictionary &p_pending) {
-	int64_t count = 0;
-	for (const KeyValue<Variant, Variant> &E : p_pending) {
-		const Array changes = E.value;
-		count += Dictionary(changes[0]).size() + Dictionary(changes[1]).size() + Array(changes[2]).size();
-	}
-	return count;
 }
 
 Error DatabaseEditor::apply_changes(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<String> &p_key_columns, const Array &p_changes, Variant &r_failed_row, String &r_message) {
@@ -249,26 +210,38 @@ DatabaseEditor::OpenDatabase *DatabaseEditor::_get_selected() {
 	return database.is_empty() ? nullptr : databases.getptr(database);
 }
 
-String DatabaseEditor::_get_path_of(int p_id) const {
-	for (const KeyValue<String, OpenDatabase> &E : databases) {
-		if (E.value.id == p_id) {
-			return E.key;
+bool DatabaseEditor::_has_changes(const OpenDatabase &p_entry) {
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : p_entry.tables) {
+		if (E.value->has_changes()) {
+			return true;
 		}
 	}
-	return String();
-}
-
-Array DatabaseEditor::_get_changes() const {
-	const OpenDatabase *entry = database.is_empty() ? nullptr : databases.getptr(database);
-	if (entry && entry->pending.has(table)) {
-		return Array(entry->pending[table]).duplicate(true);
-	}
-	return Array{ Dictionary(), Dictionary(), Array() };
+	return false;
 }
 
 bool DatabaseEditor::_has_pending(const String &p_table) const {
 	const OpenDatabase *entry = database.is_empty() ? nullptr : databases.getptr(database);
-	return entry && entry->pending.has(p_table);
+	const Ref<SQLiteDataTable> *found = entry ? entry->tables.getptr(p_table) : nullptr;
+	return found && (*found)->has_changes();
+}
+
+void DatabaseEditor::_reset_history(OpenDatabase *p_entry) {
+	ERR_FAIL_NULL(p_entry);
+	// The schema may have changed under the history: its edits would point at rows and columns that changed.
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	if (undo_redo->has_history(p_entry->history_id)) {
+		undo_redo->clear_history(p_entry->history_id);
+	}
+	// Tables without pending edits are read again; the pending edits of other tables stay until Save or Revert.
+	Vector<String> unchanged;
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : p_entry->tables) {
+		if (!E.value->has_changes()) {
+			unchanged.push_back(E.key);
+		}
+	}
+	for (const String &table_name : unchanged) {
+		p_entry->tables.erase(table_name);
+	}
 }
 
 void DatabaseEditor::_update_side_bar() {
@@ -287,7 +260,7 @@ void DatabaseEditor::_update_side_bar() {
 	const Ref<Texture2D> close_icon = get_editor_theme_icon(SNAME("Close"));
 	for (const KeyValue<String, OpenDatabase> &E : databases) {
 		TreeItem *database_item = side_bar->create_item(root);
-		database_item->set_text(0, E.value.path.get_file() + (E.value.pending.is_empty() ? "" : " (*)"));
+		database_item->set_text(0, E.value.path.get_file() + (_has_changes(E.value) ? "(*)" : ""));
 		database_item->set_tooltip_text(0, E.value.path);
 		database_item->set_icon(0, database_icon);
 		database_item->set_metadata(0, E.key);
@@ -311,7 +284,8 @@ void DatabaseEditor::_update_side_bar() {
 		for (int is_view = 0; is_view < 2; is_view++) {
 			for (const String &table_name : is_view ? view_names : table_names) {
 				TreeItem *item = side_bar->create_item(database_item);
-				item->set_text(0, table_name + (E.value.pending.has(table_name) ? " (*)" : ""));
+				const Ref<SQLiteDataTable> *opened = E.value.tables.getptr(table_name);
+				item->set_text(0, table_name + (opened && (*opened)->has_changes() ? "(*)" : ""));
 				item->set_tooltip_text(0, is_view ? TTR("View: its rows are read-only.") : TTR("Table"));
 				item->set_icon(0, is_view ? view_icon : table_icon);
 				item->set_metadata(0, table_name);
@@ -327,8 +301,10 @@ void DatabaseEditor::_update_side_bar() {
 
 void DatabaseEditor::_update_actions() {
 	const OpenDatabase *entry = _get_selected();
-	const bool editable = !key_columns.is_empty();
-	const bool has_pending = entry && !entry->pending.is_empty();
+	const bool editable = shown.is_valid() && !view;
+	const bool has_pending = entry && _has_changes(*entry);
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const UndoRedo *history = entry && undo_redo->has_history(entry->history_id) ? undo_redo->get_history_undo_redo(entry->history_id) : nullptr;
 
 	PopupMenu *popup = table_menu->get_popup();
 	popup->set_item_disabled(popup->get_item_index(TABLE_MENU_CREATE), entry == nullptr);
@@ -341,324 +317,167 @@ void DatabaseEditor::_update_actions() {
 	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_INSERT_ROW), !editable);
 	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_DELETE_ROWS), !editable);
 	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_SET_NULL), !editable);
-	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_UNDO), !(entry && entry->undo_redo->has_undo()));
-	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_REDO), !(entry && entry->undo_redo->has_redo()));
+	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_UNDO), !(history && history->has_undo()));
+	popup->set_item_disabled(popup->get_item_index(VALUES_MENU_REDO), !(history && history->has_redo()));
+	add_button->set_disabled(!editable);
+	remove_button->set_disabled(!editable);
+	undo_button->set_disabled(!(history && history->has_undo()));
+	redo_button->set_disabled(!(history && history->has_redo()));
 	query_button->set_disabled(entry == nullptr);
-	filter_edit->set_editable(!table.is_empty());
 	revert_button->set_disabled(!has_pending);
 	save_button->set_disabled(!has_pending);
 
 	if (databases.is_empty()) {
-		empty_label->set_text(TTR("Double-click a database file (.db, .sqlite, .sqlite3, .db3) in the FileSystem dock, or use \"Open in Database\" in the Inspector."));
+		empty_label->set_text(TTR("Double-click a database file (.db, .sqlite, .sqlite3, .db3) in the FileSystem dock to open it here."));
 	} else if (table.is_empty()) {
 		empty_label->set_text(TTR("Select a table or view in the side bar, or create one with Table > Create with SQL."));
-	} else if (rows.is_empty() && _database_editor_is_empty(_get_changes())) {
-		empty_label->set_text(filter_edit->get_text().is_empty() ? TTR("No rows. Add one with Values > Insert Row.") : TTR("No rows match the filter."));
+	} else if (shown.is_valid() && shown->get_row_count() == 0) {
+		empty_label->set_text(view ? TTR("No rows.") : TTR("No rows. Add one with Insert (or Ctrl+N) in the table."));
 	} else {
 		empty_label->set_text(String());
 	}
 	empty_label->set_visible(!empty_label->get_text().is_empty());
+	grid->set_column_titles_visible(shown.is_valid());
+}
+
+void DatabaseEditor::_queue_refresh() {
+	if (!refresh_queued) {
+		refresh_queued = true;
+		callable_mp(this, &DatabaseEditor::_refresh).call_deferred();
+	}
+}
+
+void DatabaseEditor::_refresh() {
+	// After an edit, undo or redo: the (*) marks, the actions and the count of pending rows.
+	refresh_queued = false;
+	for (int column = 0; shown.is_valid() && column < shown->get_column_count(); column++) {
+		grid->set_column_editable(column, !shown->is_column_read_only(column)); // Lost when the table reloads.
+	}
+	_update_side_bar();
 }
 
 void DatabaseEditor::_select_table(const String &p_database, const String &p_table) {
 	database = p_database;
 	table = p_table;
 	view = false;
-	columns.clear();
-	key_columns.clear();
-	failed_row = Variant();
-	page = 0;
-	sort_column = -1;
-	sort_descending = false;
-	filter_edit->set_text(String());
-
-	Ref<SQLiteDatabase> connection = (database.is_empty() || table.is_empty()) ? Ref<SQLiteDatabase>() : _open(database, SQLiteDatabase::OPEN_MODE_READ_ONLY, status_label);
-	if (connection.is_valid()) {
-		view = get_view_names(connection).has(table);
-		// pragma_table_info() lists the columns of views too.
-		const TypedArray<Dictionary> info = connection->query("SELECT name, type FROM pragma_table_info(?) ORDER BY cid;", varray(table));
-		for (int i = 0; i < info.size(); i++) {
-			const Dictionary row = info[i];
-			Column column;
-			column.name = String(row["name"]);
-			column.declared_type = String(row["type"]);
-			column.affinity = SQLiteColumn::get_affinity_for_type(column.declared_type);
-			columns.push_back(column);
+	shown.unref();
+	OpenDatabase *entry = _get_selected();
+	if (entry && !table.is_empty()) {
+		const Ref<SQLiteDataTable> *opened = entry->tables.getptr(table);
+		if (opened && (*opened)->is_outdated() && !(*opened)->has_changes()) {
+			(*opened)->reload(); // Changed outside the dock.
 		}
-		if (!view) {
-			key_columns = get_key_columns(connection, table);
-		}
-		connection->close();
-	}
-	if (columns.is_empty()) {
-		table = String(); // Removed outside the dock.
-	}
-
-	const int column_count = int(columns.size());
-	tree->set_columns(MAX(1, column_count));
-	tree->set_column_titles_visible(column_count > 0);
-	for (int c = 0; c < column_count; c++) {
-		tree->set_column_title(c, columns[c].name);
-		tree->set_column_title_tooltip_text(c, columns[c].declared_type.is_empty() ? TTR("No declared type.") : columns[c].declared_type);
-		tree->set_column_clip_content(c, true);
-		tree->set_column_custom_minimum_width(c, 80 * EDSCALE);
-	}
-	_load_page();
-}
-
-void DatabaseEditor::_load_page() {
-	rows.clear();
-	page_count = 1;
-	Ref<SQLiteDatabase> connection = columns.is_empty() ? Ref<SQLiteDatabase>() : _open(database, SQLiteDatabase::OPEN_MODE_READ_ONLY, status_label);
-	if (connection.is_valid()) {
-		const String table_sql = _database_editor_quote(table);
-		String where;
-		Array params;
-		if (!filter_edit->get_text().is_empty()) {
-			for (const Column &column : columns) {
-				where += (where.is_empty() ? " WHERE " : " OR ") + _database_editor_quote(column.name) + " LIKE ?1 ESCAPE '\\'";
-			}
-			params.push_back(_database_editor_like_pattern(filter_edit->get_text()));
-		}
-		const TypedArray<Dictionary> count = connection->query("SELECT COUNT(*) AS n FROM " + table_sql + where + ";", params);
-		const int64_t total = count.is_empty() ? 0 : int64_t(Dictionary(count[0])["n"]);
-		page_count = MAX(1, int((total + DATABASE_EDITOR_PAGE_SIZE - 1) / DATABASE_EDITOR_PAGE_SIZE));
-		page = CLAMP(page, 0, page_count - 1);
-		page_label->set_text(vformat(TTR("Page %d of %d, %d rows"), page + 1, page_count, total));
-
-		// Keys, then the values with BLOBs left out, then the BLOB sizes: a page never loads BLOB data.
-		PackedStringArray select;
-		for (const String &key : key_columns) {
-			select.push_back(_database_editor_quote(key));
-		}
-		for (const Column &column : columns) {
-			const String column_sql = _database_editor_quote(column.name);
-			select.push_back(vformat("CASE WHEN typeof(%s) = 'blob' THEN NULL ELSE %s END", column_sql, column_sql));
-		}
-		for (const Column &column : columns) {
-			const String column_sql = _database_editor_quote(column.name);
-			select.push_back(vformat("CASE WHEN typeof(%s) = 'blob' THEN length(%s) END", column_sql, column_sql));
-		}
-		// The keys break ties, so OFFSET pages neither repeat nor skip rows.
-		PackedStringArray order_terms;
-		if (sort_column >= 0) {
-			order_terms.push_back(_database_editor_quote(columns[sort_column].name) + (sort_descending ? " DESC" : " ASC"));
-		}
-		for (const String &key : key_columns) {
-			order_terms.push_back(_database_editor_quote(key));
-		}
-		const String order = order_terms.is_empty() ? String() : " ORDER BY " + String(", ").join(order_terms);
-		const int limit_index = params.size() + 1;
-		params.push_back(DATABASE_EDITOR_PAGE_SIZE);
-		params.push_back(int64_t(page) * DATABASE_EDITOR_PAGE_SIZE);
-		Ref<SQLiteStatement> statement = connection->prepare(vformat("SELECT %s FROM %s%s%s LIMIT ?%d OFFSET ?%d;", String(", ").join(select), table_sql, where, order, limit_index, limit_index + 1));
-		if (statement.is_valid() && statement->bind_values(params) == OK) {
-			while (statement->step() == SQLiteStatement::STEP_RESULT_ROW) {
-				Array row;
-				for (int i = 0; i < statement->get_column_count(); i++) {
-					row.push_back(statement->get_column_value(i));
+		if (opened) {
+			shown = *opened;
+		} else {
+			Vector<EditorDataTable::Location> locations;
+			SQLiteDataTable::find(entry->resource, locations);
+			for (const EditorDataTable::Location &location : locations) {
+				if (String(location.key) == table) {
+					shown.instantiate();
+					shown->setup(entry->resource, location);
+					shown->connect_changed(callable_mp(this, &DatabaseEditor::_queue_refresh));
+					entry->tables.insert(table, shown);
+					break;
 				}
-				rows.push_back(row);
 			}
 		}
-		if (connection->get_last_error() != OK) {
-			status_label->set_text(connection->get_last_error_message());
+		const Ref<SQLiteDatabase> connection = shown.is_valid() ? _open(database, SQLiteDatabase::OPEN_MODE_READ_ONLY, status_label) : Ref<SQLiteDatabase>();
+		if (connection.is_valid()) {
+			view = get_view_names(connection).has(table);
+			connection->close();
 		}
-		statement.unref();
-		connection->close();
-		databases[database].read_time = FileAccess::get_modified_time(database);
-	} else {
-		page_label->set_text(String());
+		if (shown.is_null()) {
+			table = String(); // Removed outside the dock.
+		}
 	}
-	previous_button->set_disabled(page == 0);
-	next_button->set_disabled(page >= page_count - 1);
-	_render();
-}
-
-void DatabaseEditor::_render() {
-	tree->clear();
-	row_ids.clear();
-	TreeItem *root = tree->create_item();
-	const Color dim_color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
-	const Color added_color = get_theme_color(SNAME("success_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.2);
-	const Color changed_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.2);
-	const Color error_color = get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-	const Ref<Font> null_font = get_theme_font(SNAME("doc_italic"), EditorStringName(EditorFonts));
-	const bool editable = !key_columns.is_empty();
-	const int key_count = key_columns.size();
-	const int column_count = int(columns.size());
-	const Array changes = _get_changes();
-	const Dictionary updates = changes[0];
-	const Dictionary deletes = changes[1];
-	const Array inserts = changes[2];
-
-	// New rows first, then the page.
-	for (int i = 0; i < inserts.size() + rows.size(); i++) {
-		const bool inserted = i < inserts.size();
-		const Variant row_id = inserted ? Variant(i) : Variant(rows[i - inserts.size()].slice(0, key_count));
-		const Dictionary changed = inserted ? Dictionary(inserts[i]) : Dictionary(updates.get(row_id, Dictionary()));
-		const bool deleted = !inserted && deletes.has(row_id);
-		const bool failed = row_id == failed_row;
-		row_ids.push_back(row_id);
-
-		TreeItem *item = tree->create_item(root);
-		for (int c = 0; c < column_count; c++) {
-			const String &column_name = columns[c].name;
-			const bool has_change = changed.has(column_name);
-			const bool is_default = inserted && !has_change;
-			const Variant value = has_change ? changed[column_name] : (inserted ? Variant() : rows[i - inserts.size()][key_count + c]);
-			const Variant blob_size = (has_change || inserted) ? Variant() : rows[i - inserts.size()][key_count + column_count + c];
-			const bool is_blob = blob_size.get_type() != Variant::NIL;
-			const String text = is_default ? String("DEFAULT") : (is_blob ? vformat("[BLOB: %d bytes]", int64_t(blob_size)) : _database_editor_cell_text(value));
-			item->set_text(c, text);
-			item->set_metadata(c, text);
-			item->set_editable(c, editable && !deleted && !is_blob);
-			if (is_default || (!is_blob && value.get_type() == Variant::NIL)) {
-				// Dimmed and in italics: a text "NULL" looks different.
-				item->set_custom_color(c, dim_color);
-				item->set_custom_font(c, null_font);
-			}
-			if (failed) {
-				item->set_custom_bg_color(c, error_color * Color(1, 1, 1, 0.4));
-				item->set_tooltip_text(c, status_label->get_text());
-			} else if (deleted) {
-				item->set_custom_bg_color(c, error_color * Color(1, 1, 1, 0.2));
-				item->set_tooltip_text(c, TTR("Deleted on Save."));
-			} else if (inserted) {
-				item->set_custom_bg_color(c, added_color);
-			} else if (has_change) {
-				item->set_custom_bg_color(c, changed_color);
-			}
-		}
-		if (failed) {
-			tree->scroll_to_item(item);
-		}
+	grid->set_table(shown);
+	grid->set_editable(shown.is_valid() && !view);
+	for (int column = 0; shown.is_valid() && column < shown->get_column_count(); column++) {
+		grid->set_column_editable(column, !shown->is_column_read_only(column));
 	}
 	_update_actions();
 }
 
-void DatabaseEditor::_set_pending(int p_id, const Dictionary &p_pending, const String &p_table) {
-	const String path = _get_path_of(p_id); // The file may have moved since the action.
-	OpenDatabase *entry = databases.getptr(path);
-	ERR_FAIL_NULL(entry);
-	entry->pending = p_pending.duplicate(true);
-	if (path != database || p_table != table) {
-		_select_table(path, p_table); // Undo and redo show the table they change.
-	} else {
-		failed_row = Variant();
-		_render();
-	}
-	_update_side_bar(); // The (*) markers.
-	const int64_t count = _database_editor_count_rows(entry->pending);
-	status_label->set_text(count > 0 ? vformat(TTR("%d rows with unsaved changes."), count) : String());
-}
-
-void DatabaseEditor::_commit(const String &p_action, const Array &p_changes) {
+void DatabaseEditor::_cell_edited(int p_row, int p_column, const Variant &p_value) {
 	OpenDatabase *entry = _get_selected();
-	ERR_FAIL_NULL(entry);
-	Dictionary next = entry->pending.duplicate(true);
-	if (_database_editor_is_empty(p_changes)) {
-		next.erase(table);
-	} else {
-		next[table] = p_changes;
+	if (entry && shown.is_valid() && !shown->is_column_read_only(p_column)) {
+		if (!DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value }, TTR("Edit Cell"))) {
+			status_label->set_text(TTR("Nothing changed: the cell has this value already."));
+		}
 	}
-	entry->undo_redo->create_action(p_action);
-	entry->undo_redo->add_do_method(callable_mp(this, &DatabaseEditor::_set_pending).bind(entry->id, next, table));
-	entry->undo_redo->add_undo_method(callable_mp(this, &DatabaseEditor::_set_pending).bind(entry->id, entry->pending.duplicate(true), table));
-	entry->undo_redo->commit_action();
 }
 
-void DatabaseEditor::_set_cell(const Variant &p_row, int p_column, const Variant &p_value) {
-	ERR_FAIL_INDEX(p_column, int(columns.size()));
-	const Array changes = _get_changes();
-	const String &column_name = columns[p_column].name;
-	if (p_row.get_type() == Variant::INT) {
-		Dictionary values = Array(changes[2])[int(p_row)];
-		values[column_name] = p_value;
-	} else {
-		Dictionary changed_rows = changes[0];
-		Dictionary values = changed_rows.get(p_row, Dictionary());
-		values[column_name] = p_value;
-		changed_rows[p_row] = values;
+void DatabaseEditor::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	OpenDatabase *entry = _get_selected();
+	if (!entry || shown.is_null()) {
+		return;
 	}
-	_commit(TTR("Edit Cell"), changes);
+	PackedInt32Array rows;
+	PackedInt32Array columns;
+	Array values;
+	for (int i = 0; i < p_rows.size(); i++) {
+		if (!shown->is_column_read_only(p_columns[i])) {
+			rows.push_back(p_rows[i]);
+			columns.push_back(p_columns[i]);
+			values.push_back(p_values[i]);
+		}
+	}
+	if (rows.is_empty() || !DataTableActions::set_cells(entry->history_id, shown, rows, columns, values, TTR("Paste Cells"))) {
+		status_label->set_text(TTR("Nothing changed: the cells have these values already, or are read-only."));
+	}
 }
 
-void DatabaseEditor::_cell_edited() {
-	TreeItem *item = tree->get_edited();
-	const int column = tree->get_edited_column();
-	ERR_FAIL_NULL(item);
-	ERR_FAIL_INDEX(column, int(columns.size()));
-	const String text = item->get_text(column);
-	if (text == String(item->get_metadata(column))) {
-		return; // Unchanged; keeps NULL and DEFAULT cells as they are.
+void DatabaseEditor::_rows_removal_requested(const PackedInt32Array &p_rows) {
+	OpenDatabase *entry = _get_selected();
+	if (entry && shown.is_valid() && !view) {
+		DataTableActions::remove_rows(entry->history_id, shown, p_rows);
 	}
-	// Deferred: the tree is rebuilt, and it is still inside its own signal.
-	callable_mp(this, &DatabaseEditor::_set_cell).call_deferred(row_ids[item->get_index()], column, _database_editor_parse_cell(text, columns[column].affinity));
 }
 
 void DatabaseEditor::_insert_row() {
-	if (key_columns.is_empty()) {
+	OpenDatabase *entry = _get_selected();
+	if (!entry || shown.is_null() || view) {
 		return;
 	}
-	const Array changes = _get_changes();
-	Array(changes[2]).push_back(Dictionary());
-	_commit(TTR("Insert Row"), changes);
+	// New rows follow the stored rows until Save.
+	const int row = DataTableActions::insert_row(entry->history_id, shown, shown->get_row_count());
+	if (row >= 0 && row < shown->get_row_count()) {
+		grid->select_cell(row, 0);
+		grid->ensure_cell_visible(row, 0);
+	}
 }
 
 void DatabaseEditor::_delete_rows() {
-	if (key_columns.is_empty()) {
-		return;
-	}
-	const Array changes = _get_changes();
-	Dictionary deleted_rows = changes[1];
-	Array new_rows = changes[2];
-	Vector<int> removed_inserts;
-	bool any_selected = false;
-	for (TreeItem *item = tree->get_next_selected(nullptr); item; item = tree->get_next_selected(item)) {
-		const Variant row_id = row_ids[item->get_index()];
-		any_selected = true;
-		if (row_id.get_type() == Variant::INT) {
-			removed_inserts.push_back(int(row_id));
-		} else if (!deleted_rows.erase(row_id)) {
-			deleted_rows[row_id] = true; // Deleting a marked row again unmarks it.
-		}
-	}
-	if (!any_selected) {
+	const PackedInt32Array rows = grid->get_selected_rows();
+	if (rows.is_empty()) {
 		status_label->set_text(TTR("Select the rows to delete first."));
 		return;
 	}
-	removed_inserts.sort();
-	for (int i = removed_inserts.size() - 1; i >= 0; i--) {
-		new_rows.remove_at(removed_inserts[i]);
-	}
-	_commit(TTR("Delete Rows"), changes);
+	_rows_removal_requested(rows);
 }
 
 void DatabaseEditor::_set_null() {
-	TreeItem *item = tree->get_selected();
-	const int column = tree->get_selected_column();
-	if (item && column >= 0 && column < int(columns.size()) && item->is_editable(column)) {
-		_set_cell(row_ids[item->get_index()], column, Variant());
+	OpenDatabase *entry = _get_selected();
+	const Vector2i cell = grid->get_selected_cell();
+	if (entry && shown.is_valid() && cell.x >= 0 && cell.y >= 0 && cell.y < shown->get_row_count() && !shown->is_column_read_only(cell.x)) {
+		if (!DataTableActions::set_cells(entry->history_id, shown, PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), Array{ Variant() }, TTR("Set NULL"))) {
+			status_label->set_text(TTR("Nothing changed: the cell is NULL already."));
+		}
 	}
 }
 
 void DatabaseEditor::_undo_redo(bool p_redo) {
 	OpenDatabase *entry = _get_selected();
-	if (entry == nullptr) {
-		return;
+	if (entry) {
+		(void)DataTableActions::step_history(entry->history_id, p_redo); // The grid shows the result.
 	}
-	if (p_redo) {
-		entry->undo_redo->redo();
-	} else {
-		entry->undo_redo->undo();
-	}
-	_update_actions();
+	_queue_refresh();
 }
 
 Error DatabaseEditor::_save_database(const String &p_database) {
 	OpenDatabase *entry = databases.getptr(p_database);
-	if (entry == nullptr || entry->pending.is_empty()) {
+	if (entry == nullptr || !_has_changes(*entry)) {
 		return OK;
 	}
 	Ref<SQLiteDatabase> connection = _open(p_database, SQLiteDatabase::OPEN_MODE_READ_WRITE, status_label);
@@ -666,8 +485,10 @@ Error DatabaseEditor::_save_database(const String &p_database) {
 		return ERR_CANT_OPEN;
 	}
 	// All tables in one transaction: a failing row leaves the file as it was.
-	const bool changed_outside = entry->read_time != 0 && FileAccess::get_modified_time(p_database) != entry->read_time;
-	Variant failed;
+	bool changed_outside = false;
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+		changed_outside = changed_outside || (E.value->has_changes() && E.value->is_outdated());
+	}
 	String message;
 	String failed_table;
 	Error err = connection->begin_transaction();
@@ -675,14 +496,13 @@ Error DatabaseEditor::_save_database(const String &p_database) {
 		// Foreign keys are checked at COMMIT: the tables are written in any order.
 		err = connection->execute("PRAGMA defer_foreign_keys = ON;");
 	}
-	for (const KeyValue<Variant, Variant> &E : entry->pending) {
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
 		if (err != OK) {
 			break;
 		}
-		const String table_name = E.key;
-		err = apply_changes(connection, table_name, get_key_columns(connection, table_name), E.value, failed, message);
-		if (err != OK) {
-			failed_table = table_name;
+		if (E.value->has_changes()) {
+			err = E.value->save_changes(message, connection);
+			failed_table = err != OK ? E.key : failed_table;
 		}
 	}
 	if (err == OK) {
@@ -699,30 +519,29 @@ Error DatabaseEditor::_save_database(const String &p_database) {
 	connection->close();
 
 	if (err != OK) {
-		// Nothing was written; the edits stay pending so they can be fixed.
+		// Nothing was written; the edits stay pending so they can be fixed. The failed row shows as invalid.
 		if (!failed_table.is_empty() && (p_database != database || failed_table != table)) {
 			_select_table(p_database, failed_table);
 			_update_side_bar();
 		}
 		status_label->set_text(vformat(TTR("Not saved: %s"), message));
-		failed_row = failed;
-		_render();
 		return err;
 	}
-	entry->pending.clear();
-	entry->undo_redo->clear_history();
-	if (p_database == database) {
-		_load_page();
+	// Written: the tables read their rows again. The history is cleared, its edits were relative to the old rows.
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+		if (E.value->has_changes()) {
+			E.value->discard_changes();
+		}
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	if (undo_redo->has_history(entry->history_id)) {
+		undo_redo->clear_history(entry->history_id);
 	}
 	_report_written(p_database, changed_outside ? TTR("Saved. The file was changed outside the editor since the dock read it: check the rows.") : TTR("Saved."));
 	return OK;
 }
 
 void DatabaseEditor::_report_written(const String &p_database, const String &p_message) {
-	OpenDatabase *entry = databases.getptr(p_database);
-	if (entry) {
-		entry->read_time = FileAccess::get_modified_time(p_database);
-	}
 	_update_side_bar();
 	// The module uses no file locks: a running game reads res:// databases as unchanging files.
 	status_label->set_text(EditorRunBar::get_singleton()->is_playing() ? p_message + " " + TTR("Restart the running game: it may still read the old data.") : p_message);
@@ -739,7 +558,13 @@ void DatabaseEditor::_close_database(const String &p_database) {
 	if (entry == nullptr) {
 		return;
 	}
-	memdelete(entry->undo_redo);
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	if (undo_redo->has_history(entry->history_id)) {
+		undo_redo->discard_history(entry->history_id);
+	}
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+		E.value->disconnect_changed(callable_mp(this, &DatabaseEditor::_queue_refresh));
+	}
 	databases.erase(p_database);
 	if (p_database == database) {
 		_select_table(String(), String());
@@ -765,7 +590,7 @@ void DatabaseEditor::_side_bar_button_clicked(TreeItem *p_item, int p_column, in
 	}
 	const String path = p_item->get_metadata(0);
 	const OpenDatabase *entry = databases.getptr(path);
-	if (entry && !entry->pending.is_empty()) {
+	if (entry && _has_changes(*entry)) {
 		closing_database = path;
 		close_prompt->set_text(vformat(TTR("\"%s\" has edits that are not saved. Save them before closing?"), entry->path));
 		close_prompt->popup_centered();
@@ -859,20 +684,23 @@ void DatabaseEditor::_save() {
 
 void DatabaseEditor::_revert() {
 	OpenDatabase *entry = _get_selected();
-	if (entry == nullptr || entry->pending.is_empty()) {
+	if (entry == nullptr || !_has_changes(*entry)) {
 		return;
 	}
-	entry->undo_redo->create_action(TTR("Revert Edits"));
-	entry->undo_redo->add_do_method(callable_mp(this, &DatabaseEditor::_set_pending).bind(entry->id, Dictionary(), table));
-	entry->undo_redo->add_undo_method(callable_mp(this, &DatabaseEditor::_set_pending).bind(entry->id, entry->pending.duplicate(true), table));
-	entry->undo_redo->commit_action();
+	// One action per table with edits; undo brings the edits back.
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+		if (E.value->has_changes()) {
+			DataTableActions::run(entry->history_id, TTR("Revert Edits"), E.value, callable_mp(E.value.ptr(), &SQLiteDataTable::discard_changes), Callable());
+		}
+	}
+	_queue_refresh();
 }
 
 void DatabaseEditor::_create_confirmed() {
 	OpenDatabase *entry = _get_selected();
 	ERR_FAIL_NULL(entry);
 	// The SQL may drop or change any table: pending edits would point at rows that are gone.
-	if (!entry->pending.is_empty()) {
+	if (_has_changes(*entry)) {
 		sql_status->set_text(TTR("Save or revert the pending edits of this database first."));
 		return;
 	}
@@ -911,7 +739,7 @@ void DatabaseEditor::_create_confirmed() {
 	if (err != OK && !ended) {
 		return; // Nothing changed; the dialog stays open with SQLite's message.
 	}
-	entry->undo_redo->clear_history(); // The schema may have changed under the history.
+	_reset_history(entry);
 	_select_table(database, created.is_empty() ? table : created);
 	if (err != OK) {
 		_report_written(database, TTR("The SQL failed after it ended the transaction itself."));
@@ -939,7 +767,8 @@ void DatabaseEditor::_rename_confirmed() {
 		return;
 	}
 	// The history holds edits under the old name.
-	_get_selected()->undo_redo->clear_history();
+	_get_selected()->tables.erase(table);
+	_reset_history(_get_selected());
 	_select_table(database, new_name);
 	_report_written(database, vformat(TTR("Renamed to \"%s\"."), new_name));
 }
@@ -957,7 +786,8 @@ void DatabaseEditor::_delete_confirmed() {
 		return;
 	}
 	const String deleted = table;
-	_get_selected()->undo_redo->clear_history();
+	_get_selected()->tables.erase(table);
+	_reset_history(_get_selected());
 	_select_table(database, String());
 	_report_written(database, vformat(TTR("Deleted \"%s\"."), deleted));
 }
@@ -965,7 +795,8 @@ void DatabaseEditor::_delete_confirmed() {
 void DatabaseEditor::_table_dialog_applied(const String &p_message) {
 	OpenDatabase *entry = _get_selected();
 	ERR_FAIL_NULL(entry);
-	entry->undo_redo->clear_history(); // The history may hold edits of columns that changed.
+	entry->tables.erase(table); // The history may hold edits of columns that changed.
+	_reset_history(entry);
 	_select_table(database, table);
 	_report_written(database, p_message);
 }
@@ -1046,51 +877,24 @@ void DatabaseEditor::_query_gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void DatabaseEditor::_filter_changed(const String &p_text) {
-	page = 0;
-	_load_page();
-}
-
-void DatabaseEditor::_change_page(int p_delta) {
-	page += p_delta;
-	_load_page();
-}
-
-void DatabaseEditor::_sort(int p_column, int p_mouse_button) {
-	if (p_mouse_button != int(MouseButton::LEFT) || p_column >= int(columns.size())) {
-		return;
-	}
-	sort_descending = p_column == sort_column && !sort_descending;
-	if (sort_column >= 0) {
-		tree->set_column_title(sort_column, columns[sort_column].name);
-	}
-	sort_column = p_column;
-	tree->set_column_title(p_column, columns[p_column].name + String::utf8(sort_descending ? " ▼" : " ▲"));
-	_load_page();
-}
-
-void DatabaseEditor::_tree_gui_input(const Ref<InputEvent> &p_event) {
+void DatabaseEditor::_grid_gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventKey> key_event = p_event;
 	if (key_event.is_null() || !key_event->is_pressed() || key_event->is_echo()) {
 		return; // Shortcuts match released keys too: Ctrl+S would save twice.
 	}
 	if (ED_IS_SHORTCUT("editor/save_scene", p_event)) {
 		_save();
-	} else if (ED_IS_SHORTCUT("ui_undo", p_event)) {
-		_undo_redo(false);
-	} else if (ED_IS_SHORTCUT("ui_redo", p_event)) {
+	} else if (p_event->is_action_pressed(SNAME("ui_redo"), false, true)) {
+		// Before ui_undo: Ctrl+Shift+Z also matches Ctrl+Z without exact matching.
 		_undo_redo(true);
-	} else if (key_event->get_keycode() == Key::KEY_DELETE) {
-		_delete_rows();
-	} else if (key_event->is_command_or_control_pressed() && key_event->get_keycode() == Key::F) {
-		filter_edit->grab_focus();
-		filter_edit->select_all();
+	} else if (p_event->is_action_pressed(SNAME("ui_undo"), false, true)) {
+		_undo_redo(false);
 	} else if (key_event->is_command_or_control_pressed() && key_event->get_keycode() == Key::N) {
 		_insert_row();
 	} else {
 		return;
 	}
-	tree->accept_event();
+	grid->accept_event();
 }
 
 void DatabaseEditor::_file_removed(const String &p_file) {
@@ -1103,11 +907,17 @@ void DatabaseEditor::_move_database(const String &p_old_path, const String &p_ne
 	if (entry == nullptr) {
 		return;
 	}
-	// The undo history refers to the stable id, so it keeps working after the move.
+	// The history refers to the tables, so it keeps working after the move; the tables keep their pending edits.
 	OpenDatabase moved = *entry;
 	moved.path = p_new_file;
 	databases.erase(p_old_path);
 	const String new_path = ProjectSettings::get_singleton()->globalize_path(p_new_file);
+	moved.resource->set_path_cache(new_path);
+	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : moved.tables) {
+		const Variant pending = E.value->get_undo_snapshot();
+		E.value->reload(); // Reads the new path, which drops the pending edits.
+		E.value->restore_undo_snapshot(pending);
+	}
 	databases.insert(new_path, moved);
 	if (database == p_old_path) {
 		database = new_path;
@@ -1172,6 +982,12 @@ void DatabaseEditor::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_side_bar(); // The icons.
+			add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
+			remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
+			undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
+			redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
+			revert_button->set_button_icon(get_editor_theme_icon(SNAME("Reload")));
+			save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
 		} break;
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			if (side_bar_outdated && is_visible_in_tree()) {
@@ -1186,8 +1002,9 @@ void DatabaseEditor::edit(const String &p_path, const String &p_table) {
 	if (!databases.has(global_path)) {
 		OpenDatabase entry;
 		entry.path = p_path;
-		entry.undo_redo = memnew(UndoRedo);
-		entry.id = next_id++;
+		entry.resource.instantiate();
+		entry.resource->set_path_cache(global_path);
+		entry.history_id = DataTableActions::create_history_id();
 		databases.insert(global_path, entry);
 	}
 	// Inspecting the open database again keeps the shown table.
@@ -1200,7 +1017,7 @@ void DatabaseEditor::edit(const String &p_path, const String &p_table) {
 PackedStringArray DatabaseEditor::get_unsaved_paths() const {
 	PackedStringArray paths;
 	for (const KeyValue<String, OpenDatabase> &E : databases) {
-		if (!E.value.pending.is_empty()) {
+		if (_has_changes(E.value)) {
 			paths.push_back(E.value.path);
 		}
 	}
@@ -1271,21 +1088,30 @@ DatabaseEditor::DatabaseEditor() {
 	query_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_open_query));
 	toolbar->add_child(query_button);
 
-	filter_edit = memnew(LineEdit);
-	filter_edit->set_placeholder(TTR("Filter rows"));
-	filter_edit->set_tooltip_text(TTR("Rows where any column contains the text (Ctrl+F in the table)."));
-	filter_edit->set_clear_button_enabled(true);
-	filter_edit->set_h_size_flags(SIZE_EXPAND_FILL);
-	filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &DatabaseEditor::_filter_changed));
-	toolbar->add_child(filter_edit);
-
-	revert_button = memnew(Button(TTR("Revert")));
-	revert_button->set_tooltip_text(TTR("Discard the pending edits of the database (can be undone)."));
+	// The toolbar of all data docks: menus, then the row, history and save buttons.
+	toolbar->add_child(memnew(VSeparator));
+	add_button = DataTableActions::make_tool_button(TTR("Insert a row at the end (Insert or Ctrl+N in the table)."));
+	add_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_insert_row));
+	toolbar->add_child(add_button);
+	remove_button = DataTableActions::make_tool_button(TTR("Delete the selected rows (Delete)."));
+	remove_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_delete_rows));
+	toolbar->add_child(remove_button);
+	toolbar->add_child(memnew(VSeparator));
+	undo_button = DataTableActions::make_tool_button(TTR("Undo the last edit of this database (Ctrl+Z in the table)."));
+	undo_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_undo_redo).bind(false));
+	toolbar->add_child(undo_button);
+	redo_button = DataTableActions::make_tool_button(TTR("Redo (Ctrl+Shift+Z in the table)."));
+	redo_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_undo_redo).bind(true));
+	toolbar->add_child(redo_button);
+	revert_button = DataTableActions::make_tool_button(TTR("Discard the pending edits of the database (can be undone)."));
 	revert_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_revert));
 	toolbar->add_child(revert_button);
-	save_button = memnew(Button(TTR("Save")));
+	save_button = DataTableActions::make_tool_button(String());
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_save));
 	toolbar->add_child(save_button);
+	toolbar->add_child(memnew(VSeparator));
+	grid = memnew(EditorDataGrid); // Added below the toolbar.
+	toolbar->add_child(grid->create_search_bar());
 
 	HSplitContainer *split = memnew(HSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -1298,14 +1124,19 @@ DatabaseEditor::DatabaseEditor() {
 	side_bar->connect("button_clicked", callable_mp(this, &DatabaseEditor::_side_bar_button_clicked));
 	split->add_child(side_bar);
 
-	tree = memnew(Tree);
-	tree->set_h_size_flags(SIZE_EXPAND_FILL);
-	tree->set_hide_root(true);
-	tree->set_select_mode(Tree::SELECT_MULTI);
-	tree->connect("item_edited", callable_mp(this, &DatabaseEditor::_cell_edited));
-	tree->connect("column_title_clicked", callable_mp(this, &DatabaseEditor::_sort));
-	tree->connect(SceneStringName(gui_input), callable_mp(this, &DatabaseEditor::_tree_gui_input));
-	split->add_child(tree);
+	grid->set_h_size_flags(SIZE_EXPAND_FILL);
+	grid->set_commit_edits(false); // Every edit becomes an undo action of the database (DataTableActions).
+	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+	grid->set_sortable(true);
+	grid->set_row_numbers_visible(true);
+	grid->set_column_types_visible(true);
+	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; edits stay pending (marked) until Save. Click a column title to sort."));
+	grid->connect("cell_edited", callable_mp(this, &DatabaseEditor::_cell_edited));
+	grid->connect("cells_pasted", callable_mp(this, &DatabaseEditor::_cells_pasted));
+	grid->connect("row_add_requested", callable_mp(this, &DatabaseEditor::_insert_row).unbind(1));
+	grid->connect("rows_removal_requested", callable_mp(this, &DatabaseEditor::_rows_removal_requested));
+	grid->connect(SceneStringName(gui_input), callable_mp(this, &DatabaseEditor::_grid_gui_input));
+	split->add_child(grid);
 	// Shown on the empty table.
 	empty_label = memnew(Label);
 	empty_label->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
@@ -1313,22 +1144,13 @@ DatabaseEditor::DatabaseEditor() {
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	empty_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	tree->add_child(empty_label);
+	empty_label->set_theme_type_variation("HeaderSmall");
+	grid->add_child(empty_label);
 
-	HBoxContainer *footer = memnew(HBoxContainer);
-	main_vbox->add_child(footer);
 	status_label = memnew(Label);
 	status_label->set_h_size_flags(SIZE_EXPAND_FILL);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	footer->add_child(status_label);
-	previous_button = memnew(Button(TTR("Previous")));
-	previous_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_change_page).bind(-1));
-	footer->add_child(previous_button);
-	page_label = memnew(Label);
-	footer->add_child(page_label);
-	next_button = memnew(Button(TTR("Next")));
-	next_button->connect(SceneStringName(pressed), callable_mp(this, &DatabaseEditor::_change_page).bind(1));
-	footer->add_child(next_button);
+	main_vbox->add_child(status_label);
 
 	close_prompt = memnew(ConfirmationDialog);
 	close_prompt->set_title(TTR("Unsaved Edits"));
@@ -1402,9 +1224,6 @@ DatabaseEditor::DatabaseEditor() {
 }
 
 DatabaseEditor::~DatabaseEditor() {
-	for (KeyValue<String, OpenDatabase> &E : databases) {
-		memdelete(E.value.undo_redo);
-	}
 	if (singleton == this) {
 		singleton = nullptr;
 	}

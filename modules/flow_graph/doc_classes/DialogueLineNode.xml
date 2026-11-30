@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="DialogueLineNode" inherits="FlowNode" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
-		A line of dialogue in a [FlowGraph]: who speaks and what.
+		A line of dialogue in a [FlowGraph]: who speaks, what, and how it is voiced.
 	</brief_description>
 	<description>
-		A dialogue line node holds one line of a dialogue: the [member speaker], the [member text] and optionally a [member voice] recording and a [member subtitle]. It has the flow input [code]in[/code] and the flow output [code]out[/code].
-		At runtime the node waits ([constant FlowGraphPlayback.ENTER_RESULT_WAIT]). The game's dialogue UI shows the line when [signal FlowGraphPlayback.node_waiting] reports it and calls [method FlowGraphPlayback.advance] when the player continues. The engine has no dialogue UI node; the game builds its own. Because the waiting state lives in the playback, [method FlowGraphPlayback.set_state] shows the same line again after loading a savegame.
-		[b]Translation.[/b] [member text] is either the sentence itself or a translation key such as [code]SHOP_HELLO[/code] for a CSV translation. [method get_translated_text] translates it with [method Object.tr] and [member translation_context]. The texts of a graph saved as [code].tres[/code], [code].res[/code] or [code].mmd[/code] are collected by the POT generation of the project settings (Localization &gt; POT Generation). Text with variables is formatted by the UI, for example with [method String.format] and the blackboard variables.
+		A dialogue line node holds one line of a dialogue: the [member speaker] (an id of [member SubtitleServer.speakers]), the [member text] and optionally a recorded voice ([member voice_path]) and a portrait for this line ([member portrait_path]). It has the flow input [code]in[/code] and the flow output [code]out[/code].
+		At runtime the node waits ([constant FlowGraphPlayback.ENTER_RESULT_WAIT]). The game's dialogue UI shows the line when [signal FlowGraphPlayback.node_waiting] reports it and calls [method FlowGraphPlayback.advance] when the player continues. With [constant ADVANCE_MODE_AFTER_VOICE] the line continues by itself. Because the waiting state lives in the playback, [method FlowGraphPlayback.set_state] shows the same line again after loading a savegame.
+		[b]Voice.[/b] [method get_voice_source] tells how the line is voiced: the recorded [AudioStream] of [member voice_path], else the [member DialogueSpeaker.tts_persona] of the speaker, else text only. Recorded audio always wins. The voice is a path and is loaded only when the line is shown ([method load_voice]), so a graph with many voiced lines stays small. A [FlowGraphPlayer] voices waiting lines by itself: recorded voices on its [member FlowGraphPlayer.voice_player], text to speech through [TTSServer]. Without a [FlowGraphPlayer], the game voices lines on [signal FlowGraphPlayback.node_waiting].
+		[b]Translation.[/b] [member text] is either the sentence itself or a translation key. [method get_translated_text] translates it in the [code]subtitles[/code] locale channel (see [method TranslationServer.set_locale_for]), picks the plural form by [member count_variable] and fills [code]{name}[/code] placeholders from the blackboard and [TextInsertionServer]. Project translations (Project Settings &gt; Localization) are used too, for the [code]subtitles[/code] locale. The texts of a graph saved as [code].tres[/code], [code].res[/code] or [code].mmd[/code] are collected by the POT generation of the project settings (Localization &gt; POT Generation), with a comment for translators that names the speaker, the voice file and the plural variable; a line with [member count_variable] gets its text as plural id, so translators can write plural forms.
 		[codeblocks]
 		[gdscript]
 		func _on_node_waiting(node_id: int, node: FlowNode) -&gt; void:
 			if node is DialogueLineNode:
 				name_label.text = node.get_translated_speaker_name()
-				text_label.text = node.get_translated_text().format(playback.get_blackboard().variables)
-				if node.voice:
-					voice_player.stream = node.voice
-					voice_player.play()
+				if not node.portrait_path.is_empty():
+					portrait.texture = load(node.portrait_path)
+				text_label.text = node.get_translated_text(flow_player.get_playback().get_blackboard())
 
 		func _on_continue_pressed() -&gt; void:
-			playback.advance()
+			flow_player.get_playback().advance()
 		[/gdscript]
 		[csharp]
 		private void OnNodeWaiting(long nodeId, FlowNode node)
@@ -26,13 +26,13 @@
 			if (node is DialogueLineNode line)
 			{
 				_nameLabel.Text = line.GetTranslatedSpeakerName();
-				_textLabel.Text = line.GetTranslatedText();
+				_textLabel.Text = line.GetTranslatedText(_flowPlayer.GetPlayback().GetBlackboard());
 			}
 		}
 
 		private void OnContinuePressed()
 		{
-			_playback.Advance();
+			_flowPlayer.GetPlayback().Advance();
 		}
 		[/csharp]
 		[/codeblocks]
@@ -43,34 +43,98 @@
 		<method name="get_translated_speaker_name" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns [member speaker_name] translated with [member translation_context], or [member speaker] if [member speaker_name] is empty.
+				Returns [method DialogueSpeaker.get_translated_name] of the speaker with the id [member speaker] in [member SubtitleServer.speakers], or [member speaker] itself if there is none.
 			</description>
 		</method>
 		<method name="get_translated_text" qualifiers="const">
 			<return type="String" />
+			<param index="0" name="blackboard" type="FlowBlackboard" default="null" />
 			<description>
-				Returns [member text] translated with [member translation_context] through [method Object.tr]. Returns [member text] unchanged if there is no translation for the current locale.
+				Returns [member text] translated with [member translation_context] in the [code]subtitles[/code] locale channel: Godot's [Translation]s of the domain [code]subtitles[/code] and the [TextLocalizationServer] catalogs of that channel. If they have no message for it, the project translations of the main domain (Project Settings &gt; Localization, for example PO files made from the POT) are read for the [code]subtitles[/code] locale, then for the fallback locale. If [member count_variable] is set, the plural form for its value is used. [code]{name}[/code] placeholders are filled from the variables of [param blackboard] first, then from [TextInsertionServer]. Returns [member text] with its placeholders filled if there is no translation.
+				[codeblocks]
+				[gdscript]
+				# Catalog key "DLG_COINS": "You found {coins} coin." / "You found {coins} coins."
+				line.text = "DLG_COINS"
+				line.count_variable = &amp;"coins"
+				blackboard.set_variable(&amp;"coins", 3)
+				print(line.get_translated_text(blackboard)) # You found 3 coins.
+				[/gdscript]
+				[csharp]
+				line.Text = "DLG_COINS";
+				line.CountVariable = "coins";
+				blackboard.SetVariable("coins", 3);
+				GD.Print(line.GetTranslatedText(blackboard)); // You found 3 coins.
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="get_voice_source" qualifiers="const">
+			<return type="int" enum="DialogueLineNode.VoiceSource" />
+			<description>
+				Returns how the line is voiced, in this order: [constant VOICE_SOURCE_STREAM] if [member voice_path] is set, [constant VOICE_SOURCE_TTS] if the speaker in [member SubtitleServer.speakers] has a [member DialogueSpeaker.tts_persona], otherwise [constant VOICE_SOURCE_NONE].
+			</description>
+		</method>
+		<method name="load_voice" qualifiers="const">
+			<return type="AudioStream" />
+			<description>
+				Loads the [AudioStream] of [member voice_path], or returns [code]null[/code] if it is empty. The file of the [code]audio[/code] locale is loaded when a [ResourceLocalizationServer] catalog lists one for the path.
+			</description>
+		</method>
+		<method name="to_subtitle" qualifiers="const">
+			<return type="Subtitle" />
+			<param index="0" name="duration" type="float" default="-1.0" />
+			<description>
+				Returns a new [Subtitle] with one [constant SubtitleSegment.KIND_DIALOG] segment from [code]0[/code] to [param duration] seconds, with [member text], [member translation_context] and [member speaker]. A negative [param duration] is the length of the voice ([method load_voice]), or [code]0[/code] without one. The text is the raw key or sentence and [member Subtitle.auto_translate] is enabled: [SubtitleServer] translates it in the [code]subtitles[/code] channel when it is shown, and a saved subtitle file keeps the source text. Placeholders and plural forms are not applied; use [method get_translated_text] for them. Use it to show a text-to-speech line, which has no timed subtitle file, in a [SubtitleLabel].
 			</description>
 		</method>
 	</methods>
 	<members>
+		<member name="advance_delay" type="float" setter="set_advance_delay" getter="get_advance_delay" default="0.0">
+			Seconds to wait after the voice ends before the line continues, with [constant ADVANCE_MODE_AFTER_VOICE]. A line without voice waits only this long. Not negative.
+		</member>
+		<member name="advance_mode" type="int" setter="set_advance_mode" getter="get_advance_mode" enum="DialogueLineNode.AdvanceMode" default="0">
+			How the line continues. See [enum AdvanceMode].
+		</member>
+		<member name="count_variable" type="StringName" setter="set_count_variable" getter="get_count_variable" default="&amp;&quot;&quot;">
+			The blackboard variable whose value picks the plural form of [member text] (a key with plural forms in a [TextLocalizationCatalog], or a plural message of a [Translation]). If the blackboard has no such variable, the value of the [TextInsertionServer] placeholder of that name is used. Empty means no plural.
+		</member>
+		<member name="portrait_path" type="String" setter="set_portrait_path" getter="get_portrait_path" default="&quot;&quot;">
+			The portrait ([Texture2D]) for this line, for example a facial expression. Empty means the speaker's [member DialogueSpeaker.portrait_path]. A path, so portraits are loaded only when shown.
+		</member>
 		<member name="speaker" type="StringName" setter="set_speaker" getter="get_speaker" default="&amp;&quot;&quot;">
-			The id of the speaker for the game, for example to pick a portrait, a color or a voice bus. Not shown to the player; see [member speaker_name].
-		</member>
-		<member name="speaker_name" type="String" setter="set_speaker_name" getter="get_speaker_name" default="&quot;&quot;">
-			The name of the speaker as shown to the player. Translatable, see [method get_translated_speaker_name].
-		</member>
-		<member name="subtitle" type="Subtitle" setter="set_subtitle" getter="get_subtitle">
-			Optional subtitles for [member voice], for example to show the line in sync with the recording.
+			The id of a [DialogueSpeaker] in [member SubtitleServer.speakers]: it gives the name, color, portrait and text-to-speech voice of the line. The Inspector suggests these ids.
 		</member>
 		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
-			The text of the line, or a translation key. An empty text is a configuration warning.
+			The text of the line, or a translation key. May contain [code]{name}[/code] placeholders. An empty text is a configuration warning.
 		</member>
 		<member name="translation_context" type="StringName" setter="set_translation_context" getter="get_translation_context" default="&amp;&quot;&quot;">
-			The translation context of [member text] and [member speaker_name], for texts that are the same in the source language but need different translations.
+			The translation context of [member text], for texts that are the same in the source language but need different translations.
 		</member>
-		<member name="voice" type="AudioStream" setter="set_voice" getter="get_voice">
-			Optional voice recording of the line. The node does not play it; the dialogue UI does.
+		<member name="voice_path" type="String" setter="set_voice_path" getter="get_voice_path" default="&quot;&quot;">
+			The recorded voice of the line (an [AudioStream] file, saved as [code]uid://[/code]). Loaded when the line is shown, see [method load_voice]. Its subtitles come from [member AudioStream.subtitle_path] or a sidecar file. Empty means text-to-speech or text only, see [method get_voice_source].
 		</member>
 	</members>
+	<constants>
+		<constant name="VOICE_SOURCE_NONE" value="0" enum="VoiceSource">
+			The line has no voice: text only.
+		</constant>
+		<constant name="VOICE_SOURCE_STREAM" value="1" enum="VoiceSource">
+			The recorded [AudioStream] of [member voice_path].
+		</constant>
+		<constant name="VOICE_SOURCE_TTS" value="2" enum="VoiceSource">
+			Text to speech with the speaker's persona: [method TTSServer.speak_with_persona] with the speaker id. Without a speech engine on the platform the line stays text only.
+		</constant>
+		<constant name="VOICE_SOURCE_MAX" value="3" enum="VoiceSource">
+			Represents the size of the [enum VoiceSource] enum.
+		</constant>
+		<constant name="ADVANCE_MODE_INPUT" value="0" enum="AdvanceMode">
+			The line waits until the game calls [method FlowGraphPlayback.advance].
+		</constant>
+		<constant name="ADVANCE_MODE_AFTER_VOICE" value="1" enum="AdvanceMode">
+			The line continues by itself [member advance_delay] seconds after its voice ends (the stream's [code]finished[/code] signal or [signal TTSServer.utterance_ended]); a line without voice waits [member advance_delay]. The end of the voice is known only when a [FlowGraphPlayer] voices the line; otherwise only [member advance_delay] counts. A line without voice and with a delay of [code]0[/code] continues on the next frame (the node shows a configuration warning). A looping voice never ends: the line then waits for [method FlowGraphPlayback.advance]. [method FlowGraphPlayback.advance] still continues at once.
+		</constant>
+		<constant name="ADVANCE_MODE_MAX" value="2" enum="AdvanceMode">
+			Represents the size of the [enum AdvanceMode] enum.
+		</constant>
+	</constants>
 </class>

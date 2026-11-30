@@ -829,6 +829,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 	thread_load_mutex.unlock();
 
+	// Truely: tell LoadRequest (#488) that the file finished, before the token can release the task.
+	if (load_task_notify) {
+		load_task_notify(load_task.local_path, 0, 0, load_task.error, true);
+	}
+
 	// It's safe now to let the task go in case no one else was grabbing the token.
 	load_task.load_token->unreference();
 
@@ -1179,6 +1184,13 @@ void ResourceLoader::set_is_import_thread(bool p_import_thread) {
 void ResourceLoader::notify_load_error(const String &p_err) {
 	if (err_notify) {
 		MessageQueue::get_main_singleton()->push_callable(callable_mp_static(err_notify).bind(p_err));
+	}
+}
+
+// Truely (#488): the task of the current thread reports a load step to LoadRequest.
+void ResourceLoader::notify_load_step(int p_step, int p_steps) {
+	if (load_task_notify && curr_load_task) {
+		load_task_notify(curr_load_task->local_path, p_step, p_steps, OK, false);
 	}
 }
 
@@ -1976,6 +1988,7 @@ void ResourceLoader::finalize() {}
 
 ResourceLoadErrorNotify ResourceLoader::err_notify = nullptr;
 DependencyErrorNotify ResourceLoader::dep_err_notify = nullptr;
+LoadTaskNotify ResourceLoader::load_task_notify = nullptr; // Truely (#488).
 
 bool ResourceLoader::create_missing_resources_if_class_unavailable = false;
 bool ResourceLoader::abort_on_missing_resource = true;

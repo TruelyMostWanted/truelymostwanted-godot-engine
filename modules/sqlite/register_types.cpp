@@ -41,6 +41,7 @@
 #include "editor/database_editor.h"
 #include "editor/database_table_dialog.h"
 #include "editor/plugins/editor_plugin.h"
+#include "editor/sqlite_data_table.h"
 #include "editor/sqlite_editor_plugin.h"
 #endif
 
@@ -53,6 +54,8 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 		// Internal: no class reference, no scripting API; ClassDB knows their signals (the dialog connects to its own "confirmed").
 		GDREGISTER_INTERNAL_CLASS(DatabaseEditor);
 		GDREGISTER_INTERNAL_CLASS(DatabaseTableDialog);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDataTable);
+		EditorDataTable::register_source("sqlite", &SQLiteDataTable::find, []() -> Ref<EditorDataTable> { return memnew(SQLiteDataTable); });
 		EditorPlugins::add_by_type<SQLiteEditorPlugin>();
 	}
 #endif

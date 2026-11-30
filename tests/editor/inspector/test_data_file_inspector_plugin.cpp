@@ -42,12 +42,18 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/string/localization_catalog.h"
+#include "editor/data/data_tables_editor.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/data/dataset_editor.h"
+#include "editor/data/data_tree_editor.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
 
@@ -136,6 +142,19 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Summary of a value") {
 	memdelete(view);
 }
 
+TEST_CASE("[SceneTree][CSVInspectorView] A table of one column updates without errors") {
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name\nknight\n") == OK);
+	CSVInspectorView *view = memnew(CSVInspectorView(csv));
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	// An update reads the expanded and selected items of the last preview: only a tree has them (#456).
+	ErrorDetector errors;
+	view->notification(Control::NOTIFICATION_THEME_CHANGED);
+	CHECK_FALSE(errors.has_error);
+	memdelete(view);
+}
+
 TEST_CASE("[SceneTree][INIInspectorView] Sections and keys") {
 	Ref<INI> ini;
 	ini.instantiate();
@@ -175,8 +194,76 @@ TEST_CASE("[SceneTree][XMLInspectorView] Root element") {
 	memdelete(view);
 }
 
-TEST_CASE("[DataFileInspectorView] Dataset button cost on large files") {
-	// The view looks for the file's tables once per change of the data (DatasetEditor::find_tables()).
+// The texts of the buttons anywhere below `p_node`.
+static void collect_button_texts(const Node *p_node, PackedStringArray &r_texts) {
+	for (int child_index = 0; child_index < p_node->get_child_count(); child_index++) {
+		const Node *child = p_node->get_child(child_index);
+		const Button *button = Object::cast_to<Button>(child);
+		if (button && !button->is_toggle_mode()) { // Toggles such as "Raw Properties" are view options, not actions.
+			r_texts.push_back(button->get_text());
+		}
+		collect_button_texts(child, r_texts);
+	}
+}
+
+TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open with the file") {
+	Ref<CSV> data_csv;
+	data_csv.instantiate();
+	REQUIRE(data_csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
+	Ref<CSV> translation_csv;
+	translation_csv.instantiate();
+	REQUIRE(translation_csv->parse("keys,en,de\nHELLO,Hello,Hallo\n") == OK);
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("[player]\nhp=100\n\n[enemy]\nhp=50\n") == OK);
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
+
+	// Every view is a read-only preview: Validate is its only button, also for files with a table or a dock.
+	DataFileInspectorView *views[] = {
+		memnew(CSVInspectorView(data_csv)),
+		memnew(CSVInspectorView(translation_csv)),
+		memnew(INIInspectorView(ini)),
+		memnew(XMLInspectorView(xml)),
+		memnew(DataFileInspectorView(json)),
+	};
+	for (DataFileInspectorView *view : views) {
+		PackedStringArray texts;
+		collect_button_texts(view, texts);
+		CHECK_MESSAGE(texts == PackedStringArray({ "Validate" }), vformat("%s: %s", view->get_class(), String(", ").join(texts)));
+		memdelete(view);
+	}
+
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
+	CHECK(EditorDataTable::can_open_automatically(data_csv));
+	CHECK(DataTablesEditor::can_edit(data_csv.ptr()));
+	CHECK(DataTablesEditor::can_edit(translation_csv.ptr()));
+	CHECK(EditorDataTable::can_open_automatically(translation_csv));
+	CHECK(EditorDataTable::can_open_automatically(xml));
+	CHECK(EditorDataTable::can_open_automatically(json));
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
+
+	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
+	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
+	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	ini->set_path_cache("res://game.ini");
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
+	ini->set_path_cache("res://override.cfg");
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	// JSON: a tree too, but table-shaped data opens in Data Tables.
+	CHECK(DataTreeEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
+}
+
+TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
+	// The Data Tables dock looks for the file's tables when the file opens (EditorDataTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
@@ -185,7 +272,7 @@ TEST_CASE("[DataFileInspectorView] Dataset button cost on large files") {
 	csv.instantiate();
 	REQUIRE(csv->parse(csv_text) == OK);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(csv.ptr()).size() == 1);
+	CHECK(EditorDataTable::find_tables(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	Array records;
@@ -199,7 +286,7 @@ TEST_CASE("[DataFileInspectorView] Dataset button cost on large files") {
 	json.instantiate();
 	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(json.ptr()).size() == 1);
+	CHECK(EditorDataTable::find_tables(json).size() == 1);
 	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	String xml_text = "<units>";
@@ -211,7 +298,7 @@ TEST_CASE("[DataFileInspectorView] Dataset button cost on large files") {
 	xml.instantiate();
 	REQUIRE(xml->parse(xml_text) == OK);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(xml.ptr()).size() == 1);
+	CHECK(EditorDataTable::find_tables(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
 	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
 }

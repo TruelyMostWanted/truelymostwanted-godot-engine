@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  load_progress.cpp                                                     */
+/*  dialogue_speaker_editor_plugin.h                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,42 +28,53 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "load_progress.h"
+#pragma once
 
-#include "core/object/class_db.h"
+#include "editor/inspector/editor_inspector.h"
+#include "scene/gui/box_container.h"
 
-int LoadProgress::get_loaded_count() const {
-	return loaded_count;
-}
+class ColorRect;
+class Label;
+class TextureRect;
 
-int LoadProgress::get_total_count() const {
-	return total_count;
-}
+// Read-only preview at the top of the Inspector, without buttons. A DialogueSpeaker: portrait, name (theme font
+// color) with a color swatch, id and TTS persona, a warning without an id. A DialogueSpeakers: whether it is the
+// project's list and its validation. Follows `changed` of the resource. Also the speaker row of the Subtitles dock's
+// segment panel.
+class DialogueSpeakerPreview : public HBoxContainer {
+	GDCLASS(DialogueSpeakerPreview, HBoxContainer);
 
-float LoadProgress::get_ratio() const {
-	return ratio;
-}
+	Ref<Resource> resource;
+	TextureRect *portrait = nullptr;
+	ColorRect *swatch = nullptr;
+	Label *title = nullptr;
+	Label *details = nullptr;
+	Label *warning = nullptr;
 
-bool LoadProgress::is_finished() const {
-	return loaded_count >= total_count;
-}
+	void _update();
 
-Ref<LoadProgress> LoadProgress::create(int p_loaded_count, int p_total_count, float p_ratio) {
-	Ref<LoadProgress> progress;
-	progress.instantiate();
-	progress->loaded_count = p_loaded_count;
-	progress->total_count = p_total_count;
-	progress->ratio = CLAMP(p_ratio, 0.0f, 1.0f);
-	return progress;
-}
+protected:
+	void _notification(int p_what);
 
-Ref<LoadProgress> LoadProgress::create_counted(int p_loaded_count, int p_total_count) {
-	return create(p_loaded_count, p_total_count, p_total_count > 0 ? float(p_loaded_count) / float(p_total_count) : 1.0f);
-}
+public:
+	void set_resource(const Ref<Resource> &p_resource);
 
-void LoadProgress::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("get_loaded_count"), &LoadProgress::get_loaded_count);
-	ClassDB::bind_method(D_METHOD("get_total_count"), &LoadProgress::get_total_count);
-	ClassDB::bind_method(D_METHOD("get_ratio"), &LoadProgress::get_ratio);
-	ClassDB::bind_method(D_METHOD("is_finished"), &LoadProgress::is_finished);
-}
+	DialogueSpeakerPreview(const Ref<Resource> &p_resource = Ref<Resource>());
+};
+
+// Previews of speaker resources and the speaker id editor. Also refreshes the speaker id suggestions of the inspected object when the project's speakers change.
+class EditorInspectorPluginDialogueSpeaker : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginDialogueSpeaker, EditorInspectorPlugin);
+
+	bool refresh_queued = false;
+	void _speakers_changed(const Ref<Resource> &p_speakers);
+	void _refresh_id_hints();
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+	virtual void parse_begin(Object *p_object) override;
+	// Speaker ids (SubtitleSegment.speaker, DialogueLineNode.speaker): a text field with a "Pick a speaker" button.
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
+
+	EditorInspectorPluginDialogueSpeaker();
+};

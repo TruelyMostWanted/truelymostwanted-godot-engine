@@ -163,6 +163,41 @@ static void _remove_row(HashMap<uint32_t, T> &r_map, uint32_t p_row) {
 	r_map = result;
 }
 
+// The row a row lands on when the row `p_from` moves to `p_to`.
+static uint32_t _moved_row(uint32_t p_row, uint32_t p_from, uint32_t p_to) {
+	if (p_row == p_from) {
+		return p_to;
+	}
+	if (p_from < p_to && p_row > p_from && p_row <= p_to) {
+		return p_row - 1;
+	}
+	if (p_to < p_from && p_row >= p_to && p_row < p_from) {
+		return p_row + 1;
+	}
+	return p_row;
+}
+
+template <typename T>
+static void _move_row(HashMap<uint32_t, T> &r_map, uint32_t p_from, uint32_t p_to) {
+	HashMap<uint32_t, T> result;
+	for (const KeyValue<uint32_t, T> &E : r_map) {
+		result.insert(_moved_row(E.key, p_from, p_to), E.value);
+	}
+	r_map = result;
+}
+
+static void _move_cell(LocalizationCatalog::Cells &r_cells, uint32_t p_from, uint32_t p_to) {
+	LocalVector<char> cell;
+	cell.resize(r_cells.get_length(p_from));
+	if (!cell.is_empty()) {
+		memcpy(cell.ptr(), r_cells.bytes.ptr() + r_cells.offsets[p_from], cell.size());
+	}
+	r_cells.remove(p_from);
+	const uint32_t at = r_cells.offsets[p_to];
+	r_cells.offsets.insert(p_to, at); // An empty cell at `p_to`.
+	r_cells.set(p_to, cell.ptr(), cell.size());
+}
+
 static void _split_id(const String &p_id, String &r_key, String &r_context) {
 	const int separator = p_id.find_char(0x04);
 	r_key = separator < 0 ? p_id : p_id.substr(separator + 1);
@@ -467,6 +502,27 @@ void LocalizationCatalog::remove_key(const StringName &p_key, const StringName &
 	_remove_row(row_extras, row);
 	for (NoteColumn &note_column : note_columns) {
 		_remove_row(note_column.notes, row);
+	}
+	_rebuild_index();
+	emit_changed();
+}
+
+void LocalizationCatalog::move_key(const StringName &p_key, int p_to_row, const StringName &p_context) {
+	const int row = find_key(p_key, p_context);
+	ERR_FAIL_COND_MSG(row < 0, vformat("The localization catalog has no key \"%s\" with the context \"%s\".", p_key, p_context));
+	ERR_FAIL_INDEX(p_to_row, get_key_count());
+	if (row == p_to_row) {
+		return;
+	}
+	_detach_columns();
+	_move_cell(ids, row, p_to_row);
+	for (LocaleColumn *column : columns) {
+		_move_cell(column->cells, row, p_to_row);
+		_move_row(column->plural_forms, row, p_to_row);
+	}
+	_move_row(row_extras, row, p_to_row);
+	for (NoteColumn &note_column : note_columns) {
+		_move_row(note_column.notes, row, p_to_row);
 	}
 	_rebuild_index();
 	emit_changed();
@@ -1484,6 +1540,7 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_key_count"), &LocalizationCatalog::get_key_count);
 	ClassDB::bind_method(D_METHOD("add_key", "key", "context"), &LocalizationCatalog::add_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("remove_key", "key", "context"), &LocalizationCatalog::remove_key, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("move_key", "key", "to_row", "context"), &LocalizationCatalog::move_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("rename_key", "key", "new_key", "context", "new_context"), &LocalizationCatalog::rename_key, DEFVAL(StringName()), DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("has_key", "key", "context"), &LocalizationCatalog::has_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("find_key", "key", "context"), &LocalizationCatalog::find_key, DEFVAL(StringName()));
@@ -1809,7 +1866,8 @@ StringName ResourceLocalizationCatalog::get_row_channel(int p_row) const {
 		_split_id(get_id_cells().get(p_row), key, context);
 		type = ResourceLoader::get_resource_type(key); // Once per key and key table, like add_translation_remaps().
 	}
-	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("AudioStream"))) {
+	// Videos carry the voice too (#486): they follow the voice language.
+	if (!type.is_empty() && (ClassDB::is_parent_class(type, SNAME("AudioStream")) || ClassDB::is_parent_class(type, SNAME("VideoStream")))) {
 		return SNAME("audio");
 	}
 	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("Subtitle"))) {

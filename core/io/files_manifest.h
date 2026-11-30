@@ -30,7 +30,6 @@
 
 #pragma once
 
-#include "core/io/load_progress.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader_constants.h"
 #include "core/templates/hash_map.h"
@@ -56,10 +55,7 @@ class FilesManifest : public Resource {
 	mutable bool load_paths_cached = false;
 	mutable bool load_active = false; // Between a request and the result.
 #ifndef THREADS_ENABLED
-	// Without threads the status calls load one file each; their results wait here for `load_threaded_get_resources()`.
-	mutable HashMap<String, Ref<Resource>> loaded_without_threads;
-	mutable int load_step = 0;
-	mutable bool load_use_sub_threads = false;
+	// Without threads the request loads nothing; `load_threaded_get_resources()` loads the files.
 	mutable ResourceLoaderConstants::CacheMode load_cache_mode = ResourceLoaderConstants::CACHE_MODE_REUSE;
 #endif
 
@@ -120,13 +116,7 @@ public:
 	Dictionary load_resources(ResourceLoaderConstants::CacheMode p_cache_mode = ResourceLoaderConstants::CACHE_MODE_REUSE, Error *r_error = nullptr) const;
 	// Starts a threaded load for every path, see `ResourceLoader::load_threaded_request()`.
 	Error load_threaded_request_resources(bool p_use_sub_threads = false, ResourceLoaderConstants::CacheMode p_cache_mode = ResourceLoaderConstants::CACHE_MODE_REUSE) const;
-	// Progress of the threaded load: files loaded, total, and the ratio including the files still loading. A pure
-	// query on every build. Main thread only (the manifest keeps the resolved paths of the request).
-	Ref<LoadProgress> load_threaded_get_status_resources() const;
-	// Advances the load. With threads it does nothing (the workers load) and returns the status. Without threads
-	// (Web) the request loaded nothing: each call loads one more requested file (one blocking step) and returns the
-	// status, so calling it every frame advances the load step by step.
-	Ref<LoadProgress> load_threaded_step_resources() const;
+	// Progress of a manifest load: `LoadRequest.add_manifest()`.
 	// Returns path -> Resource of the requested files (waits for those still loading); paths that fail are left out.
 	Dictionary load_threaded_get_resources() const;
 };

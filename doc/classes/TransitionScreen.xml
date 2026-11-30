@@ -5,16 +5,16 @@
 	</brief_description>
 	<description>
 		A transition screen is the root node of a scene you design like any other (a [ColorRect] background, a logo, a [ProgressBar]). Added to the [SceneTree], it runs one transition and frees itself:
-		1. On its first frame it emits [signal started] and starts loading [member next_scene] in the background with [method ResourceLoader.load_threaded_request] (and [member preload_assets] with [method ResourceDatabase.preload_from]).
+		1. On its first frame it emits [signal started] and starts its [LoadRequest] (see [method get_load_progress]): the step [code]scene[/code] loads [member next_scene] in the background and builds it in slices, the step [code]assets[/code] loads [member preload_assets] into the [ResourceDatabase].
 		2. It fades in over the current scene for [member fade_in_duration] seconds.
-		3. While fully visible it emits [signal progress_changed] and, when everything is loaded, [signal loaded] (or [signal load_failed], then it fades out without changing the scene). It waits at least [member min_duration] seconds (or until [method finish] is called, or a key, mouse button, touch or joypad button is pressed if [member skippable] is [code]true[/code]).
-		4. It changes the scene with [method SceneTree.change_scene_to_packed] while it is fully visible, so the old scene is never seen again.
+		3. While fully visible it waits until every step of the request is done, then emits [signal loaded] (or [signal load_failed], then it fades out without changing the scene). It waits at least [member min_duration] seconds (or until [method finish] is called, or a key, mouse button, touch or joypad button is pressed if [member skippable] is [code]true[/code]).
+		4. It changes the scene to the built scene with [method SceneTree.change_scene_to_node] while it is fully visible, so the old scene is never seen again.
 		5. It fades out over the new scene for [member fade_out_duration] seconds, emits [signal finished] and frees itself.
 		The easiest way to start a transition is [method SceneTree.change_scene_with_transition]. A transition screen can also be the current scene (opened with [method SceneTree.change_scene_to_file], or the boot splash): it detaches itself from [member SceneTree.current_scene] before the change and stays for the fade-out. A screen added inside the current scene moves itself to the tree root before it starts, so it is not removed with the old scene. With an empty [member next_scene] it only fades in, waits and fades out, as an overlay.
 		Only one transition runs at a time: [method SceneTree.change_scene_with_transition] returns [constant ERR_BUSY] while one runs, and a second screen added to the tree prints an error and frees itself without doing anything. From the start of the fade-in until the scene has changed, the screen marks every input event as handled in [method Node._input], so the covered scene (and the screen's own [Control]s) receive no input; skip inputs still work.
 		The fade modulates the whole layer (all children together, their own [member CanvasItem.modulate] stays untouched). Override [method _update_fade] for code-driven animations, or set [member animation_player], [member intro_animation] and [member outro_animation] to play an [AnimationPlayer] animation instead of the fade (each of the two phases separately; the built-in fade stays the default). In the editor the screen is shown fully visible and does nothing. It runs while the tree is paused ([member Node.process_mode] is [constant Node.PROCESS_MODE_ALWAYS]). Durations are in scaled time: with an [member Engine.time_scale] of [code]0.0[/code] the transition does not advance.
-		See [LoadingScreen] for a progress bar and tips, and [SplashScreen] for the boot splash.
-		[b]Note:[/b] Without threads (the default Web export) [method ResourceLoader.load_threaded_request] loads on the main thread. The screen therefore starts loading only on the frame after it became fully visible, and the whole load is one blocking step: the game shows the screen's last frame (animations, tips and the progress bar stop) until the scene is loaded, and [method get_progress] jumps from [code]0.0[/code] to [code]1.0[/code]. For a boot splash this means the splash is drawn first, then the main scene loads, then [member min_duration] runs.
+		To show the progress, add a [LoadRequestObserver] with [member LoadRequestObserver.source] set to [constant LoadRequestObserver.SOURCE_RUNNING_TRANSITION] under a [ProgressBar] or [Label] of the screen; it needs no code. See [LoadingScreen] for tips, and [SplashScreen] for the boot splash.
+		[b]Note:[/b] Without threads (the default Web export) the files load on the main thread, one per frame. The screen therefore starts loading only on the frame after it became fully visible; the bar then moves per file, and a single big file is one frame in which the screen does not move. For a boot splash this means the splash is drawn first, then the main scene loads, then [member min_duration] runs.
 		[b]Note:[/b] A [CanvasModulate] inside the screen replaces the fade, as both set the modulate of the layer's canvas.
 	</description>
 	<tutorials>
@@ -44,7 +44,7 @@
 			<return type="PackedScene" />
 			<param index="0" name="template" type="int" enum="TransitionScreen.Template" />
 			<description>
-				Returns a ready-made screen scene to start from, or [code]null[/code] if it cannot be built. All nodes are owned by the root, so it saves as a normal scene. It reads the project settings [code]application/boot_splash/bg_color[/code], [code]application/boot_splash/image[/code], [code]application/config/icon[/code] and [code]application/config/name[/code]; the text color follows the brightness of the background. The scene has a [ColorRect] [code]Background[/code] in the color of [code]application/boot_splash/bg_color[/code], the project logo ([code]application/boot_splash/image[/code], else [code]application/config/icon[/code], else the project name as a [Label]), and an [AnimationPlayer] with the animations [code]intro[/code] and [code]outro[/code] set as [member intro_animation] and [member outro_animation] (the background and the content fade).
+				Returns a ready-made screen scene to start from, or [code]null[/code] if it cannot be built. All nodes are owned by the root, so it saves as a normal scene. It reads the project settings [code]application/boot_splash/bg_color[/code], [code]application/boot_splash/image[/code], [code]application/config/icon[/code] and [code]application/config/name[/code]; the text color follows the brightness of the background. The scene has a [ColorRect] [code]Background[/code] in the color of [code]application/boot_splash/bg_color[/code], the project logo ([code]application/boot_splash/image[/code], else [code]application/config/icon[/code], else the project name as a [Label]), and an [AnimationPlayer] with the animations [code]intro[/code] and [code]outro[/code] set as [member intro_animation] and [member outro_animation] (the background and the content fade). The loading template adds a [ProgressBar] and a count [Label], each with a [LoadRequestObserver] child ([constant LoadRequestObserver.SOURCE_RUNNING_TRANSITION]); in the editor the observers fill them with their preview.
 				[constant TEMPLATE_SPLASH] has a [SplashScreen] root. [constant TEMPLATE_LOADING] has a [LoadingScreen] root with a tip label, a [ProgressBar] and a count label, all set up.
 				In the editor, [b]Project &gt; Tools &gt; Create Splash Screen Scene...[/b] and [b]Create Loading Screen Scene...[/b] save these scenes to a file you choose and open them; a splash scene can be set as [member ProjectSettings.application/boot_splash/scene] right away.
 				[codeblocks]
@@ -78,15 +78,29 @@
 			</description>
 		</method>
 		<method name="get_load_progress" qualifiers="const">
-			<return type="LoadProgress" />
+			<return type="LoadRequest" />
 			<description>
-				Returns the files loaded and the total as a [LoadProgress], the same model as [signal ResourceDatabase.preload_progress]: [member next_scene] counts as one file next to the files of [member preload_assets] (its [member Preloads.paths] and the files of its [member Preloads.manifests]). The ratio is [method get_progress].
-			</description>
-		</method>
-		<method name="get_progress" qualifiers="const">
-			<return type="float" />
-			<description>
-				Returns the load progress from [code]0.0[/code] to [code]1.0[/code]: the progress of all files together, each file weighing the same ([member next_scene] is one file next to the files of [member preload_assets]), so it agrees with the counts of [method get_load_progress]. It is [code]1.0[/code] only when everything is loaded.
+				Returns the screen's live [LoadRequest]: the same object from the moment the screen is created until it is freed. When loading starts, the screen adds the step [code]scene[/code] ([method LoadRequest.add_scene] of [member next_scene], built without a parent) and the step [code]assets[/code] ([method LoadRequest.add_preloads] of [member preload_assets]); each only if set. Show it with a [LoadRequestObserver] ([constant LoadRequestObserver.SOURCE_RUNNING_TRANSITION]), or read [method LoadRequest.get_ratio], [method LoadRequest.get_completed_count] and [method LoadRequest.get_total_count].
+				A script on the screen can add its own steps before the transition starts, for example in [method Node._ready]. The scene changes only when they are done too:
+				[codeblocks]
+				[gdscript]
+				extends LoadingScreen
+
+				func _ready():
+				    var server = get_load_progress().add_custom(&amp;"server")
+				    server.status_text = "Connecting"
+				    Network.connected.connect(server.complete_unit.bind(1))
+				[/gdscript]
+				[csharp]
+				public override void _Ready()
+				{
+				    LoadRequest server = GetLoadProgress().AddCustom("server");
+				    server.StatusText = "Connecting";
+				    Network.Connected += () =&gt; server.CompleteUnit(1);
+				}
+				[/csharp]
+				[/codeblocks]
+				Only the [code]scene[/code] step decides whether the transition fails ([signal load_failed]). A failed file of the assets or a failed custom step is reported by its own step; the scene still changes when no step runs any more (each one finished or failed). The screen reacts to [signal LoadRequest.changed] of the request, so it does not poll it. A request that a script canceled is not started again; without a built scene the transition then fails. The request is canceled when the screen is freed before it finished.
 			</description>
 		</method>
 		<method name="get_state" qualifiers="const">
@@ -126,7 +140,7 @@
 			Name of the animation of [member animation_player] that replaces the built-in fade-out, played after the scene has changed. It must uncover the new scene (slide away, dissolve). The screen is freed when the animation has played ([member fade_out_duration] is ignored); [method get_fade] runs from [code]1.0[/code] to [code]0.0[/code] with it. If empty, or not found, the built-in fade runs (starting opaque, also after an animated intro).
 		</member>
 		<member name="preload_assets" type="Preloads" setter="set_preload_assets" getter="get_preload_assets">
-			Optional assets that are loaded into the [ResourceDatabase] with [method ResourceDatabase.preload_from] while the screen loads [member next_scene]. The scene changes only after [signal ResourceDatabase.preload_finished] for these [Preloads]. Their progress ([signal ResourceDatabase.preload_progress]) counts into [method get_progress] with the same weight as the scene. Without thread support the files load one per frame while the screen is drawn.
+			Optional assets that are loaded into the [ResourceDatabase] with [method ResourceDatabase.preload_from] while the screen loads [member next_scene]. The scene changes only after [signal ResourceDatabase.preload_finished] for these [Preloads]. They are the step [code]assets[/code] of [method get_load_progress]. Without thread support the files load one per frame while the screen is drawn.
 		</member>
 		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
 		<member name="skippable" type="bool" setter="set_skippable" getter="is_skippable" default="false">
@@ -142,18 +156,12 @@
 		<signal name="load_failed">
 			<param index="0" name="error" type="int" enum="Error" />
 			<description>
-				Emitted instead of [signal loaded] when [member next_scene] cannot be loaded, or after [signal loaded] when the loaded scene cannot be instantiated. The scene does not change and the screen fades out over the current scene. With [member free_current_scene_before_loading] the old scene is already freed, so no scene is left: connect to this signal to change to a fallback scene. See [method get_load_error].
+				Emitted instead of [signal loaded] when [member next_scene] cannot be loaded or built (the step [code]scene[/code] of [method get_load_progress] failed or was canceled), or after [signal loaded] when the scene cannot be changed. The scene does not change and the screen fades out over the current scene. With [member free_current_scene_before_loading] the old scene is already freed, so no scene is left: connect to this signal to change to a fallback scene. See [method get_load_error].
 			</description>
 		</signal>
 		<signal name="loaded">
 			<description>
-				Emitted once when [member next_scene] and [member preload_assets] are loaded. Not emitted when loading fails (see [signal load_failed]).
-			</description>
-		</signal>
-		<signal name="progress_changed">
-			<param index="0" name="progress" type="float" />
-			<description>
-				Emitted when the load progress changes, with a value from [code]0.0[/code] to [code]1.0[/code]. See [method get_progress].
+				Emitted once when every step of [method get_load_progress] is done: [member next_scene] is built, [member preload_assets] are loaded and the custom steps are complete. Not emitted when loading fails (see [signal load_failed]).
 			</description>
 		</signal>
 		<signal name="skipped">
@@ -190,7 +198,7 @@
 			A splash screen: [SplashScreen] root with the project logo.
 		</constant>
 		<constant name="TEMPLATE_LOADING" value="1" enum="Template">
-			A loading screen: [LoadingScreen] root with the logo, tips, a progress bar and a count label.
+			A loading screen: [LoadingScreen] root with the logo, tips, and a progress bar and a count label shown by [LoadRequestObserver] nodes.
 		</constant>
 		<constant name="TEMPLATE_MAX" value="2" enum="Template">
 			Represents the size of the [enum Template] enum.
