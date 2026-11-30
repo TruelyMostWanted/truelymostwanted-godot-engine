@@ -93,7 +93,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Returns the text drawn in the cell. It is also the text a [LineEdit] editor starts with. The default is the value as text (the name of the item for an enum column). Override it to show a value in another format, such as seconds as [code]1:05.250[/code], and override [method _parse_cell_text] to read that format back. Called for every drawn cell, so keep it fast.
+				Returns the text of the cell: it is drawn, matched by the filter and measured for the column width, it is the text a [LineEdit] editor starts with, and it is copied. The default is the value as text (the name of the item for an enum column). Override it to show a value in another format, such as seconds as [code]1:05.250[/code], and override [method _parse_cell_text] to read that format back. Sorting still uses the values of the table, not this text. Called for every drawn cell, so keep it fast.
 			</description>
 		</method>
 		<method name="_get_cell_tooltip" qualifiers="virtual const">
@@ -126,7 +126,7 @@
 			<param index="1" name="column" type="int" />
 			<param index="2" name="text" type="String" />
 			<description>
-				Returns the value for [param text] typed in a [LineEdit] editor of the cell, read in the format of [method _get_cell_text], or [code]null[/code] if the text is not valid in that format. With the default ([code]null[/code]) the text is converted by the type of the column.
+				Returns the value for [param text] typed in a [LineEdit] editor of the cell or pasted into it, read in the format of [method _get_cell_text], or [code]null[/code] if the text is not valid in that format. With the default ([code]null[/code]) the text is converted by the type of the column.
 			</description>
 		</method>
 		<method name="apply_column_edit">

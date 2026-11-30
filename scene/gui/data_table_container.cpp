@@ -592,6 +592,9 @@ void DataTableContainer::_bind_methods() {
 	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, DataTableContainer, panel_style, "panel");
 }
 
+DataTableContainer::DataTableContainer() :
+		DataTableContainer(memnew(DataTableGrid)) {}
+
 DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	toolbar = memnew(HBoxContainer);
 	add_child(toolbar, false, INTERNAL_MODE_FRONT);
@@ -614,7 +617,7 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	search->connect(SceneStringName(text_changed), callable_mp(this, &DataTableContainer::_search_changed));
 	add_child(search, false, INTERNAL_MODE_FRONT);
 
-	grid = p_grid ? p_grid : memnew(DataTableGrid);
+	grid = p_grid;
 	add_child(grid, false, INTERNAL_MODE_FRONT);
 	grid->connect(SNAME("selection_changed"), callable_mp(this, &DataTableContainer::_update_status));
 	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_update_status));

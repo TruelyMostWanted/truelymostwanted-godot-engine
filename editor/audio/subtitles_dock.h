@@ -74,7 +74,7 @@ class SubtitlesTableGrid : public DataTableGrid {
 protected:
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override;
-	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
+	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 
 public:
@@ -143,7 +143,7 @@ class SubtitlesDock : public EditorDock {
 	HashSet<int> changed_rows; // Rows whose segment changed since the last update.
 	bool update_queued = false;
 	Ref<DataTable> table; // The rows of the segment table, one per segment (Subtitle::to_data_table()).
-	bool updating_tree = false;
+	bool updating_table = false;
 
 	// Timeline view, in stream seconds (segment times plus the time offset).
 	double view_start = 0.0;
@@ -236,7 +236,7 @@ class SubtitlesDock : public EditorDock {
 	void _zoom_changed(float p_zoom);
 	void _subtitle_changed();
 	void _segment_changed(int p_index);
-	void _select(int p_index, bool p_scroll_tree = true);
+	void _select(int p_index, bool p_scroll_table = true);
 	void _jump_to(int p_index);
 	void _update_problem_view();
 	void _problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button);
@@ -281,6 +281,10 @@ class SubtitlesDock : public EditorDock {
 	void _table_cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _table_cell_clicked(int p_row, int p_column, const Vector2 &p_position, int p_button);
 	void _pick_speaker();
+	void _remove_segments(const PackedInt32Array &p_rows);
+	void _table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	int _get_history_id() const;
+	void _set_column_widths();
 	void _speaker_picked(const StringName &p_id);
 	void _table_row_add_requested(int p_row);
 	void _table_rows_removal_requested(const PackedInt32Array &p_rows);

@@ -291,6 +291,7 @@ private:
 	void _editor_popup_closed();
 	void _editor_text_changed(const String &p_text);
 	void _editor_lines_changed();
+	bool _text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const;
 
 protected:
 	// The view row and column at a position of the grid (for drops in editor docks).
@@ -324,7 +325,7 @@ protected:
 	virtual Color _get_cell_background_color(int p_row, int p_column) const;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const;
-	// The text drawn in a cell, also the text a text editor starts with; the default is the value as text (the
+	// The text drawn in a cell, also the text of a text editor, of the filter, the column width, copy and paste; the default is the value as text (the
 	// name of an enum item for an enum column). A subclass shows times or ids in its own format here.
 	virtual String _get_cell_text(int p_row, int p_column) const;
 	// The value for the text typed in a cell, read in the format of _get_cell_text(); null parses the text by the

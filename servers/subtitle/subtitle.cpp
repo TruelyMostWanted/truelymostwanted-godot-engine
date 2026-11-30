@@ -645,6 +645,19 @@ Error Subtitle::save_to_file(const String &p_path) const {
 	return file->get_error() == OK ? OK : ERR_FILE_CANT_WRITE;
 }
 
+// "Name:value" items of a segment enum, in the order of its values: "KIND_ON_SCREEN_TEXT" is "On Screen Text".
+static String _get_segment_enum_hint(const StringName &p_enum, const String &p_prefix) {
+	List<StringName> constants;
+	ClassDB::get_enum_constants(SubtitleSegment::get_class_static(), p_enum, &constants);
+	Vector<String> items;
+	for (const StringName &constant : constants) {
+		if (!String(constant).ends_with("_MAX")) {
+			items.push_back(vformat("%s:%d", String(constant).trim_prefix(p_prefix).replace("_", " ").capitalize(), ClassDB::get_integer_constant(SubtitleSegment::get_class_static(), constant)));
+		}
+	}
+	return String(",").join(items);
+}
+
 Dictionary Subtitle::get_segment_row(const Ref<SubtitleSegment> &p_segment) {
 	Dictionary row;
 	if (p_segment.is_null()) {
@@ -676,7 +689,7 @@ Ref<DataTable> Subtitle::to_data_table() const {
 	table->add_column(SNAME("translation_context"), Variant::STRING);
 	const TypedArray<DataTableColumn> columns = table->get_columns();
 	const char *const enum_columns[2] = { "kind", "placement" };
-	const char *const enum_hints[2] = { "Dialog:0,Narration:1,Sound:2,Reaction:3,Music:4,Lyrics:5,On-Screen Text:6", "Auto:0,Bottom:1,Top:2" };
+	const String enum_hints[2] = { _get_segment_enum_hint("Kind", "KIND_"), _get_segment_enum_hint("Placement", "PLACEMENT_") };
 	for (int idx = 0; idx < 2; idx++) {
 		Ref<DataTableColumn> field = columns[table->find_column(enum_columns[idx])];
 		field->set_hint(PROPERTY_HINT_ENUM);
@@ -703,6 +716,14 @@ Error Subtitle::set_from_data_table(const Ref<DataTable> &p_table) {
 	Vector<Ref<SubtitleSegment>> result;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
 		Ref<SubtitleSegment> segment;
+		bool has_cells = false;
+		for (int column = 0; column < p_table->get_column_count() && !has_cells; column++) {
+			has_cells = p_table->has_cell(row, column);
+		}
+		if (!has_cells) {
+			result.push_back(segment); // An empty row is an empty slot.
+			continue;
+		}
 		segment.instantiate();
 		if (start_column >= 0 && p_table->has_cell(row, start_column)) {
 			segment->set_start_time(p_table->get_cell(row, start_column));

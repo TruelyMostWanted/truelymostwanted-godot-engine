@@ -2122,7 +2122,7 @@ void DataTableGrid::_copy_selection() const {
 		const int row = get_table_row(view_row);
 		PackedStringArray cells;
 		for (int column = first_column; column <= last_column; column++) {
-			cells.push_back(table->has_cell(row, column) ? DataTableColumn::value_to_text(table->get_cell(row, column)) : String());
+			cells.push_back(_get_cell_text(row, column));
 		}
 		csv_rows.push_back(cells);
 	}
@@ -2135,6 +2135,23 @@ void DataTableGrid::_copy_selection() const {
 	if (CSV::write_text(csv_rows, options, text, error) == OK) {
 		DisplayServer::get_singleton()->clipboard_set(text);
 	}
+}
+
+// The text of a copied cell as a value: in the format of _get_cell_text() (also the name of an enum item).
+bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const {
+	r_value = _parse_cell_text(p_row, p_column, p_text);
+	if (r_value.get_type() != Variant::NIL) {
+		return true;
+	}
+	const ColumnView &view = column_views[p_column];
+	if (view.has_enum) {
+		const int index = view.enum_names.find(p_text);
+		if (index >= 0) {
+			r_value = view.enum_values[index];
+			return true;
+		}
+	}
+	return view.field.is_valid() ? view.field->convert_text(p_text, r_value) : DataTableColumn::text_to_type(table->get_column_type(p_column), p_text, r_value);
 }
 
 void DataTableGrid::_paste() {
@@ -2170,9 +2187,8 @@ void DataTableGrid::_paste() {
 			if (!column_views[column].editable) {
 				continue;
 			}
-			const Ref<DataTableColumn> field = _get_field(column);
 			Variant value;
-			if (!(field.is_valid() ? field->convert_text(cells[j], value) : DataTableColumn::text_to_type(table->get_column_type(column), cells[j], value))) {
+			if (!_text_to_cell_value(row, column, cells[j], value)) {
 				continue;
 			}
 			if (table->has_cell(row, column) && table->get_cell(row, column) == value) {

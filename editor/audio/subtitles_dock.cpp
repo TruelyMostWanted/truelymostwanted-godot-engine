@@ -98,9 +98,9 @@ Variant SubtitlesTableGrid::_parse_cell_text(int p_row, int p_column, const Stri
 	return Variant();
 }
 
-Color SubtitlesTableGrid::_get_cell_font_color(int p_row, int p_column) const {
+Color SubtitlesTableGrid::_get_cell_background_color(int p_row, int p_column) const {
 	if (dock != nullptr && dock->problems.has(p_row)) {
-		return get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
+		return get_theme_color(SNAME("warning_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.3); // Stays readable on a selected row.
 	}
 	return Color(0, 0, 0, 0);
 }
@@ -354,8 +354,19 @@ void SubtitlesDock::_update() {
 	timeline->queue_redraw();
 }
 
+void SubtitlesDock::_set_column_widths() {
+	if (table.is_null()) {
+		return;
+	}
+	DataTableGrid *grid = table_view->get_grid();
+	const int widths[] = { 120, 120, 360, 100, 130, 120, 110, 170 }; // In the order of the columns.
+	for (int column = 0; column < table->get_column_count() && column < 8; column++) {
+		grid->set_column_width(column, int(widths[column] * EDSCALE));
+	}
+}
+
 void SubtitlesDock::_update_table() {
-	updating_tree = true;
+	updating_table = true;
 	const HashMap<int, PackedStringArray> old_problems(problems);
 	problems = subtitle.is_valid() ? SubtitleEditorHelper::get_problems(subtitle) : HashMap<int, PackedStringArray>();
 	const bool same_segments = subtitle.is_valid() && table.is_valid() && shown_segments == subtitle->get_segment_list();
@@ -384,6 +395,7 @@ void SubtitlesDock::_update_table() {
 			if (table.is_null()) {
 				table = subtitle->to_data_table();
 				table_view->set_table(table);
+				callable_mp(this, &SubtitlesDock::_set_column_widths).call_deferred(); // The grid builds its columns first.
 			} else {
 				TypedArray<Dictionary> rows;
 				for (const Ref<SubtitleSegment> &segment : shown_segments) {
@@ -398,20 +410,27 @@ void SubtitlesDock::_update_table() {
 	if (selected >= 0 && table.is_valid() && selected < table->get_row_count() && !grid->is_row_selected(selected)) {
 		grid->select_row(selected);
 	}
-	updating_tree = false;
+	updating_table = false;
 	if (problems_changed) {
 		grid->queue_redraw();
 		_update_problem_view();
 	}
 }
 
-void SubtitlesDock::_update_history_buttons() {
+int SubtitlesDock::_get_history_id() const {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = subtitle.is_valid() ? undo_redo->get_history_id_for_object(subtitle.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
-	UndoRedo *history_undo_redo = undo_redo->has_history(history) ? undo_redo->get_history_undo_redo(history) : nullptr;
+	return undo_redo->has_history(history) ? history : int(EditorUndoRedoManager::INVALID_HISTORY);
+}
+
+void SubtitlesDock::_update_history_buttons() {
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const int history = _get_history_id();
+	UndoRedo *history_undo_redo = history != int(EditorUndoRedoManager::INVALID_HISTORY) ? undo_redo->get_history_undo_redo(history) : nullptr;
 	table_view->set_undo_enabled(history_undo_redo && history_undo_redo->has_undo());
 	table_view->set_redo_enabled(history_undo_redo && history_undo_redo->has_redo());
 }
+
 void SubtitlesDock::_update_problem_view() {
 	problem_view->clear();
 	LocalVector<int> indices;
@@ -579,21 +598,21 @@ void SubtitlesDock::_zoom_changed(float p_zoom) {
 	_set_zoom(p_zoom * 100.0, timeline->get_size().width / 2.0);
 }
 
-void SubtitlesDock::_select(int p_index, bool p_scroll_tree) {
+void SubtitlesDock::_select(int p_index, bool p_scroll_table) {
 	selected = p_index;
 	for (Button *button : { remove_button, spot_end_button, split_button, merge_button }) {
 		button->set_disabled(selected < 0);
 	}
-	if (p_scroll_tree) {
+	if (p_scroll_table) {
 		DataTableGrid *grid = table_view->get_grid();
-		updating_tree = true;
+		updating_table = true;
 		if (table.is_valid() && selected >= 0 && selected < table->get_row_count()) {
 			grid->select_row(selected);
 			grid->ensure_cell_visible(selected, 0);
 		} else {
 			grid->deselect_all();
 		}
-		updating_tree = false;
+		updating_table = false;
 	}
 	_update_segment_panel();
 	timeline->queue_redraw();
@@ -635,13 +654,27 @@ void SubtitlesDock::_add_segment() {
 }
 
 void SubtitlesDock::_remove_segment() {
-	segment_panel->commit_pending(); // So undo brings the segment back as typed.
-	if (subtitle.is_null() || selected < 0 || selected >= subtitle->get_segment_count()) {
+	_remove_segments(PackedInt32Array({ selected }));
+}
+
+void SubtitlesDock::_remove_segments(const PackedInt32Array &p_rows) {
+	segment_panel->commit_pending(); // So undo brings the segments back as typed.
+	if (subtitle.is_null()) {
 		return;
 	}
+	PackedInt32Array rows = p_rows;
+	rows.sort();
 	TypedArray<SubtitleSegment> segments = subtitle->get_segments();
-	segments.remove_at(selected);
-	_commit_segments(TTR("Remove Subtitle Segment"), segments, MIN(selected, segments.size() - 1));
+	int first = -1;
+	for (int idx = rows.size() - 1; idx >= 0; idx--) {
+		if (rows[idx] >= 0 && rows[idx] < segments.size()) {
+			segments.remove_at(rows[idx]);
+			first = rows[idx];
+		}
+	}
+	if (first >= 0) {
+		_commit_segments(rows.size() > 1 ? TTR("Remove Subtitle Segments") : TTR("Remove Subtitle Segment"), segments, MIN(first, segments.size() - 1));
+	}
 }
 
 void SubtitlesDock::_spot(bool p_end) {
@@ -1322,7 +1355,7 @@ void SubtitlesDock::_scroll_changed(double p_value) {
 // Table
 
 void SubtitlesDock::_table_selection_changed() {
-	if (updating_tree) {
+	if (updating_table) {
 		return;
 	}
 	const PackedInt32Array rows = table_view->get_grid()->get_selected_rows();
@@ -1408,27 +1441,32 @@ void SubtitlesDock::_table_row_add_requested(int p_row) {
 }
 
 void SubtitlesDock::_table_rows_removal_requested(const PackedInt32Array &p_rows) {
-	if (!p_rows.is_empty()) {
-		_select(p_rows[0], false);
-		_remove_segment();
+	_remove_segments(p_rows);
+}
+
+// A paste writes every cell through the edit path of the grid, so each one is an undo step of the subtitle.
+void SubtitlesDock::_table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	for (int idx = 0; idx < p_rows.size(); idx++) {
+		_table_cell_edited(p_rows[idx], p_columns[idx], p_values[idx]);
 	}
 }
 
 void SubtitlesDock::_undo_requested() {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	const int history = subtitle.is_valid() ? undo_redo->get_history_id_for_object(subtitle.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
-	if (undo_redo->has_history(history) && undo_redo->get_history_undo_redo(history)->has_undo()) {
+	const int history = _get_history_id();
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_undo()) {
 		undo_redo->undo_history(history);
 	}
 }
 
 void SubtitlesDock::_redo_requested() {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	const int history = subtitle.is_valid() ? undo_redo->get_history_id_for_object(subtitle.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
-	if (undo_redo->has_history(history) && undo_redo->get_history_undo_redo(history)->has_redo()) {
+	const int history = _get_history_id();
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_redo()) {
 		undo_redo->redo_history(history);
 	}
 }
+
 void SubtitlesDock::_file_removed(const String &p_file) {
 	if (subtitle.is_valid() && subtitle->get_path() == p_file) {
 		// Save would write the deleted file again.
@@ -1841,6 +1879,7 @@ SubtitlesDock::SubtitlesDock() {
 	grid->connect("cell_clicked", callable_mp(this, &SubtitlesDock::_table_cell_clicked));
 	grid->connect("row_add_requested", callable_mp(this, &SubtitlesDock::_table_row_add_requested));
 	grid->connect("rows_removal_requested", callable_mp(this, &SubtitlesDock::_table_rows_removal_requested));
+	grid->connect("cells_pasted", callable_mp(this, &SubtitlesDock::_table_cells_pasted));
 	context_menu = memnew(PopupMenu);
 	context_menu->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/add_segment"), TIMING_ADD);
 	context_menu->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/remove_segment"), TIMING_REMOVE);

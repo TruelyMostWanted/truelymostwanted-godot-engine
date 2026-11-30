@@ -137,7 +137,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="table" type="DataTable" />
 			<description>
-				Replaces [member segments] with new [SubtitleSegment]s read from the rows of [param table], the inverse of [method to_data_table]. Columns are found by name; a missing column, or a cell a row does not have, leaves the default of the property. A [code]kind[/code] or [code]placement[/code] out of range is clamped. Emits [signal Resource.changed]. [member time_offset], [member language] and [member auto_translate] are not changed. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code].
+				Replaces [member segments] with new [SubtitleSegment]s read from the rows of [param table], the inverse of [method to_data_table]. Columns are found by name; a missing column, or a cell a row does not have, leaves the default of the property. A [code]kind[/code] or [code]placement[/code] out of range is clamped. A row without any cell is an empty slot of [member segments] ([code]null[/code]), as [method to_data_table] writes it. Emits [signal Resource.changed]. [member time_offset], [member language] and [member auto_translate] are not changed. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code].
 			</description>
 		</method>
 		<method name="shift_times">
