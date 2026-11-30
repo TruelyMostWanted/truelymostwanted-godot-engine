@@ -50,7 +50,8 @@
 		[b]Signals:[/b] every change emits one of [signal cells_changed], [signal rows_inserted], [signal rows_removed] or [signal columns_changed], and then [signal Resource.changed]. A view connects to the specific signals to update only what changed.
 		[b]Columns and schema:[/b] a new table has no [member schema] ([code]null[/code]); the first column ([method add_column], [method add_columns] or [member columns]) creates the table's own schema. Assign a saved [DataTableSchema] to share the columns between tables. Changing the columns (through [member columns] or the schema: adding, removing or retyping a [DataTableColumn]) updates the table: cells follow their column, or a column of the same name.
 		[b]Other storage:[/b] by default the cells live in memory. A script, a GDExtension or an engine subclass can override [method _get_row_count], [method _get_cell], [method _has_cell], [method _set_cell], [method _erase_cell], [method _insert_rows], [method _remove_rows], [method _insert_column] and [method _remove_column] to expose the data of another source, such as a file or a database, without copying it. Override all of them; the columns still come from [member schema]. A source that can rename or retype a column in place (a column of a file) also overrides [method _rename_column] and [method _retype_column].
-		[b]Conversion:[/b] [method create_from_records] and [member rows] convert from and to an [Array] of [Dictionary] records (JSON, YAML, TOML), [method create_from_csv] and [method to_csv] from and to a [CSV] resource.
+		[b]Conversion:[/b] [method create_from_records] and [member rows] convert from and to an [Array] of [Dictionary] records.
+		[b]Formats:[/b] [method to_text], [method to_bytes], [method save] and [method create_from_text], [method create_from_bytes], [method load], [method load_table] write and read the table as JSON, CSV, INI, XML, YAML, TOML and SQLite, one codec per format (YAML, TOML and SQLite come from their modules). [method get_format_issue] tells whether a table fits a format.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -185,13 +186,14 @@
 				Removes every row and keeps the columns. Emits [signal rows_removed] if the table had rows.
 			</description>
 		</method>
-		<method name="create_from_csv" qualifiers="static">
+		<method name="create_from_bytes" qualifiers="static">
 			<return type="DataTable" />
-			<param index="0" name="csv" type="CSV" />
-			<param index="1" name="schema" type="DataTableSchema" default="null" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="format" type="int" enum="DataTable.Format" />
+			<param index="2" name="schema" type="DataTableSchema" default="null" />
+			<param index="3" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Creates a table from the rows of [param csv]. The columns are named after [member CSV.header] (or [code]column_1[/code], [code]column_2[/code], … without one). The matching column of [param schema] (by header name, or by position without a header) is copied into the table's schema with its type and rules; other columns are [String] columns.
-				Cells are converted from text to the column type. An empty cell of a typed column, and a cell that does not convert, is absent; a warning reports the number of cells that do not convert.
+				Like [method create_from_text], from bytes: the database image for [constant FORMAT_SQLITE], UTF-8 text for the text formats.
 			</description>
 		</method>
 		<method name="create_from_records" qualifiers="static">
@@ -199,6 +201,28 @@
 			<param index="0" name="records" type="Array" />
 			<description>
 				Creates a table from an [Array] of [Dictionary] records, such as a parsed JSON, YAML or TOML array. The columns are the keys of all records, in the order they first appear. A column gets the type of its values if they all have the same type; otherwise (also for [int] and [float] values together) it holds any [Variant], so every value keeps its type. Keys that are not [String]s (YAML and TOML can have [int] keys) become [String] column names. A key that a record does not have is an absent cell, so [member rows] gives back the same records.
+			</description>
+		</method>
+		<method name="create_from_text" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="format" type="int" enum="DataTable.Format" />
+			<param index="2" name="schema" type="DataTableSchema" default="null" />
+			<param index="3" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Creates a table from [param text] in [param format], or returns [code]null[/code] and prints the error. The columns are those of the file, in order; [member table_name] and [member row_name] are the names found in the file.
+				A column of [param schema] with the same name is copied into the table's schema with its type and rules, and the cells are converted to its type. Other columns get the type of their cells: one type, or [float] for [int] and [float] cells. Text cells (CSV, INI, XML) count as the type of their literal (with [member SerializerOptions.infer_types]); JSON numbers that are all whole become an [int] column. A cell that does not convert is absent; a warning reports how many.
+				A dictionary of records ([code]{"sword": {...}}[/code]) gives a first column [code]Key[/code] with the dictionary keys, which becomes the schema's [member DataTableSchema.key_column]. Records can be at the root or under one key ([code]{"Items": [...]}[/code]); INI sections can be [code][Items.0][/code] or [code][Items/0][/code]; XML cells can be child elements or attributes.
+				[codeblocks]
+				[gdscript]
+				var table = DataTable.create_from_text("[{\"Id\": 1, \"Name\": \"Sword\"}]", DataTable.FORMAT_JSON)
+				print(table.get_cell(0, 1)) # Sword
+				[/gdscript]
+				[csharp]
+				var table = DataTable.CreateFromText("[{\"Id\": 1, \"Name\": \"Sword\"}]", DataTable.Format.Json);
+				GD.Print(table.GetCell(0, 1)); // Sword
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="erase_cell">
@@ -274,6 +298,13 @@
 				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy. For a table with its own storage (see [method _get_cell]) the array is built from the cells.
 			</description>
 		</method>
+		<method name="get_format_issue" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="int" enum="DataTable.Format" />
+			<description>
+				Returns an empty [String] if the table fits [param format]; otherwise why not: the format has no codec in this build, or a column is nested ([Array], [Dictionary]) and the format is flat (CSV, XML, SQLite store such cells as text), e.g. [code]column 'stats' is nested, CSV is flat[/code].
+			</description>
+		</method>
 		<method name="get_row" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="row" type="int" />
@@ -319,6 +350,23 @@
 				Inserts one row per [Dictionary] of [param rows] at [param at] (up to [method get_row_count]), like [method insert_row], and emits [signal rows_inserted] once. The rows at and after [param at] move down.
 			</description>
 		</method>
+		<method name="load">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Replaces the columns and rows with the table of the file at [param path], in the format of its extension ([code].json[/code], [code].csv[/code], [code].tsv[/code], [code].ini[/code], [code].cfg[/code], [code].xml[/code], [code].yaml[/code], [code].yml[/code], [code].toml[/code], [code].db[/code], [code].sqlite[/code]). The current [member schema] gives the types of the columns with the same name, as in [method create_from_text]; the table then has its own schema. [member table_name] selects the table of a file with several (SQLite). On an error the table stays unchanged.
+			</description>
+		</method>
+		<method name="load_table" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="schema" type="DataTableSchema" default="null" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Returns a new table loaded with [method load] from [param path], with the types of [param schema], or [code]null[/code] on an error. [code]load(path, "DataTable")[/code] does the same through the [ResourceLoader] for files that another loader owns (a [code].csv[/code] without the hint is a [CSV]).
+			</description>
+		</method>
 		<method name="remove_column">
 			<return type="void" />
 			<param index="0" name="column" type="int" />
@@ -340,6 +388,14 @@
 			<param index="1" name="name" type="StringName" />
 			<description>
 				Renames the column (its column in [member schema]). Prints an error if the name is empty or used by another column.
+			</description>
+		</method>
+		<method name="save" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Writes the table to [param path] in the format of its extension, as [method to_text] or [method to_bytes]. A [code].tsv[/code] file uses tabs. SQLite writes into the database at [param path]: [member SerializerOptions.sqlite_mode] replaces the table [member table_name] or appends to it; other tables stay. [method ResourceSaver.save] does the same for these extensions.
 			</description>
 		</method>
 		<method name="set_cell">
@@ -376,10 +432,33 @@
 				This changes the data. To show the rows in another order without changing them, use [method get_sorted_rows].
 			</description>
 		</method>
-		<method name="to_csv" qualifiers="const">
-			<return type="CSV" />
+		<method name="to_bytes" qualifiers="const">
+			<return type="PackedByteArray" />
+			<param index="0" name="format" type="int" enum="DataTable.Format" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Returns the table as a [CSV] resource: the column names as [member CSV.header] and one row of text per table row. Absent cells are empty; numbers, [bool]s and text are written plainly, other values with [method @GlobalScope.var_to_str].
+				Returns the table in [param format] as bytes: the database image for [constant FORMAT_SQLITE], the text of [method to_text] as UTF-8 for the text formats.
+			</description>
+		</method>
+		<method name="to_text" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="int" enum="DataTable.Format" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Returns the table in [param format]. The text is canonical: no comments, the order and indent of [param options]. Absent cells are left out (an empty CSV field, [code]NULL[/code] in SQLite); an empty text in CSV is [code]""[/code]. Cells of other types than [bool], [int], [float], [String], [Array] and [Dictionary] are written as Godot Variant text (e.g. [code]Vector2(1, 2)[/code]); read back with a schema, every format restores the table exactly.
+				The shapes: JSON a list of records (under [member table_name] with [member SerializerOptions.json_root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member SerializerOptions.ini_list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member SerializerOptions.xml_cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table whose first column is [code]Key[/code] and the schema's key column is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]). Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
+				[codeblocks]
+				[gdscript]
+				var table = DataTable.load_table("res://data/items.yaml")
+				table.save("user://items.toml")
+				print(table.to_text(DataTable.FORMAT_CSV))
+				[/gdscript]
+				[csharp]
+				var table = DataTable.LoadTable("res://data/items.yaml");
+				table.Save("user://items.toml");
+				GD.Print(table.ToText(DataTable.Format.Csv));
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
@@ -402,7 +481,7 @@
 			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]; it is not atomic: if a row has a value that does not convert, an error is printed and that cell stays absent, and a row key that is not a column is ignored. For scripts: the cells are stored per column, so reading this property builds every record.
 		</member>
 		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
-			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_csv]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
+			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_text]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
 		</member>
 		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
 			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element or a database table. Empty: the format's default.
@@ -444,6 +523,33 @@
 		</constant>
 		<constant name="SORT_ORDER_DESCENDING" value="1" enum="SortOrder">
 			Largest value first.
+		</constant>
+		<constant name="FORMAT_JSON" value="0" enum="Format">
+			JSON: a list of records.
+		</constant>
+		<constant name="FORMAT_CSV" value="1" enum="Format">
+			CSV: a header line and one line per row ([code].csv[/code], [code].tsv[/code]).
+		</constant>
+		<constant name="FORMAT_INI" value="2" enum="Format">
+			INI: one section per row ([code].ini[/code], [code].cfg[/code]).
+		</constant>
+		<constant name="FORMAT_XML" value="3" enum="Format">
+			XML: a root element with one element per row.
+		</constant>
+		<constant name="FORMAT_YAML" value="4" enum="Format">
+			YAML: the table name with a list of records (module [code]yaml[/code]).
+		</constant>
+		<constant name="FORMAT_TOML" value="5" enum="Format">
+			TOML: an array of tables (module [code]toml[/code]).
+		</constant>
+		<constant name="FORMAT_BINARY" value="6" enum="Format">
+			Binary table file. Has no codec yet.
+		</constant>
+		<constant name="FORMAT_SQLITE" value="7" enum="Format">
+			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).
+		</constant>
+		<constant name="FORMAT_MAX" value="8" enum="Format">
+			The number of formats.
 		</constant>
 	</constants>
 </class>

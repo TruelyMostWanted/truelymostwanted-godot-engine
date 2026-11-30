@@ -218,6 +218,7 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "csv_headers"), "set_csv_headers", "is_csv_headers");
 	ADD_GROUP("INI", "ini_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "ini_value_style", PROPERTY_HINT_ENUM, "Plain,Godot Variant"), "set_ini_value_style", "get_ini_value_style");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "ini_list_separator"), "set_ini_list_separator", "get_ini_list_separator");
 	ADD_GROUP("XML", "xml_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "xml_declaration"), "set_xml_declaration", "is_xml_declaration");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "xml_cell_style", PROPERTY_HINT_ENUM, "Elements,Attributes"), "set_xml_cell_style", "get_xml_cell_style");

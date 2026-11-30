@@ -98,7 +98,7 @@ TEST_CASE("[DataTable][Formats] Written shapes") {
 	const String ini = items->to_text(DataTable::FORMAT_INI);
 	CHECK(ini.contains("[Items.0]"));
 	CHECK(ini.contains("[Items.2]"));
-	CHECK_FALSE(ini.contains("Price=", ini.find("[Items.2]")));
+	CHECK_FALSE(ini.substr(ini.find("[Items.2]")).contains("Price="));
 	const String xml = items->to_text(DataTable::FORMAT_XML);
 	CHECK(xml.contains("<Items>"));
 	CHECK(xml.contains("<Item>"));
