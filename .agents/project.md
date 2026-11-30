@@ -40,6 +40,10 @@ USE_CAVEMAN='true'
 ```
 
 Änderungen:
+- 2026-11-30: Besitzer: **Log im Haupt-Issue (Tracker #470):** jede Regression, jeder Bugfix, jedes Balancing, jede Performance-Änderung und jedes Folge-Issue chronologisch mit Datum, Art und Links (Issue + PR) im Abschnitt `Log`, sofort beim Merge oder Anlegen.
+- 2026-11-30: Besitzer: **Issue-/PR-Kommentare kurz und menschlich**: max. ~15–25 Zeilen, Stichpunkte mit kurzen Sätzen, Unterlisten für Details, Tabelle/Mermaid nur wenn hilfreich; keine Datei:Zeile-Listen, keine Interna. Veraltete Kommentare löschen statt stapeln. **Messungen immer in Issue UND PR** (kurze Tabelle, Rechner + Build-Typ). Chat knapp (Caveman).
+- 2026-11-30: Besitzer: **eigene Features dürfen brechen** (noch keine aktiven Nutzer). Keine Rücksicht auf alte eigene APIs, keine Aliase; wir entscheiden den Standard. Godot-APIs weiter nicht ändern. Modelle und Effort je Aufgabe (Opus nur für Kern-API/Entscheidungen, sonst Sonnet, Doku/Inventur Haiku), API-Budget sparen.
+- 2026-11-30: Playtests: nur eigene Szenarien, vorher `--check-only`, `run.ps1 -Fresh`, `plugin.gd` nie ändern, höchstens ein Wiederholungsversuch; nie ohne `bin/GodotSharp` starten (`P:/wt/build-rules.md`).
 - 2026-11-26 (Abend): Besitzer: **voll autonom über Nacht**, ohne Rückfragen, mehrere Blickwinkel, erst prüfen was es gibt. Ablauf je Issue: Planen → Implementieren → Testen → Iterieren → Wiki (Guide + Screenshots, ClassRef) → Push (ohne Pipeline) → Merge. **Pipeline nur etwa alle 8–10 gemergten Features** (Fast-forward `truely-godot-engine-releases` per `release.ps1` bzw. `gh workflow run`). Modelle nach Aufgabe, Kontexte klein, token-sparsam. GLOSSARY.md (#267) mit Datei-Index vorziehen. Wenn alles durch: Release `Truely0.1.0` (neue Benennung, #265) + alten Release/Changelog aktualisieren.
 - 2026-11-26: Besitzer (#273): volle CI nur auf `truely-godot-engine-releases`; Feature-Branches nur lokal (Windows, Mono, GDScript+C#).
 - 2026-11-24 (ca. 01:30): Besitzer, **voll autonom ohne Rückfragen**: alle Issues (Konzept, Design, Code, Wiki, Tests, Merge) selbst abarbeiten. Vorgaben: (1) Namen von Features/APIs aussagekräftig machen, Parameter und Typen nutzen (Enums statt Strings, typisierte Options-Klassen statt Dictionary, z. B. `ResourceTextSerializer`); was im Inspector bearbeitbar sein soll → `Resource`, Rest Backend/Server. (2) **Wiki zuerst**: Guides kurz, direkt, verständlich; Home/Sidebar nach Themen gruppiert (Text-Serialisierung, Settings, File I/O, Laden & Speichern von Ressourcen, Packs, Audio, Performance …), Klassenreferenz alphabetisch. (3) Neu: `HttpRequestTarget`-Resource für `HTTPRequest`; Input-Settings (#19) einfach für Spiele; Laufzeit-Loader/-Saver für typische Assets (Bilder, Audio, Video …), **je Ressource ein eigenes Issue und Branch**. (4) Session-Limit: auf automatische Fortsetzung warten. Caveman, sparsam.
@@ -291,6 +295,11 @@ Gemergt (2026-11-24, nach dem Limit-Reset): #87, #17, #70, #83, #89, #78, #51 (+
 - **Offen (Besitzer):** alter Post `truely-v0.2.1-godot4.8-rc1` steht noch (Löschen per Auto-Mode verweigert). Notes sagen „replaces 0.2.1“ → Post löschen (Tag behalten) oder stehen lassen. Archiv der 0.2.1-Notes: `gh release view truely-v0.2.1-godot4.8-rc1`.
 - **CI-Fallen:** `cxxflags=-fno-sanitize=…` wirkt nicht (detect.py hängt Sanitizer-Flags danach an) → Sanitizer-Job mit `optimize=debug` (#449). TSan-Race beim Lade-Fortschritt (Upstream) unterdrückt. Einzelner Workflow testbar: `gh workflow run linux_builds.yml --ref <branch>`.
 - **#419:** Agent `ab1d0c15aa0d36a3b` macht Dry-Run + Smoke-Check; danach Merge und Zusatz-Builds per `truely_release_update.yml` an den 0.2.2-Post.
+
+### Übergabe (2026-11-30, 22:09) — DataTable-Kette (#471)
+- Bericht: [`reports/Report-2026-11-30-22.09.md`](reports/Report-2026-11-30-22.09.md) (gemergt, Reihenfolge, Regeln, Betrieb).
+- **Als Nächstes:** #531 → #481 (mit #466) → #528 → #534 → #537 → #540. Budget knapp: ein Issue nach dem anderen, nur nach Freigabe des Besitzers.
+- Stand `truely-godot-engine` = `744ac027f6`.
 
 ### Übergabe (2026-11-29, 06:11) — 0.2.3, Wochenlimit 96 %
 - Bericht: [`reports/Report-2026-11-29-06.11.md`](reports/Report-2026-11-29-06.11.md) (gemergt, offen, Entscheidungen, Betrieb).
