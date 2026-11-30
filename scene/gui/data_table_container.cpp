@@ -32,6 +32,7 @@
 
 #include "core/input/input_event.h"
 #include "core/io/data_table.h"
+#include "core/io/data_table_column.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -54,6 +55,17 @@ UndoRedo *DataTableContainer::_get_undo_redo() const {
 // grid's signals itself.
 bool DataTableContainer::_applies_edits() const {
 	return _get_undo_redo() || grid->is_commit_edits();
+}
+
+// The history was freed before it was removed: give commit_edits back. True if that happened now, so the caller
+// applies the edit the grid only reported.
+bool DataTableContainer::_sync_commit() {
+	if (took_commit && !_get_undo_redo()) {
+		grid->set_commit_edits(true);
+		took_commit = false;
+		return true;
+	}
+	return false;
 }
 
 // Parts.
@@ -95,6 +107,10 @@ void DataTableContainer::_update_history_buttons() {
 		undo_button->set_disabled(!undo_redo->has_undo());
 		redo_button->set_disabled(!undo_redo->has_redo());
 	}
+}
+
+void DataTableContainer::update_status() {
+	_update_status();
 }
 
 void DataTableContainer::_search_changed(const String &p_text) {
@@ -156,9 +172,14 @@ void DataTableContainer::_remove_pressed() {
 }
 
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
+	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
 	const Ref<DataTable> table = grid->get_table();
-	if (!undo_redo || table.is_null()) {
+	if (table.is_null() || (!undo_redo && !synced)) {
+		return;
+	}
+	if (!undo_redo) {
+		table->set_cell(p_row, p_column, p_value);
 		return;
 	}
 	undo_redo->create_action(RTR("Edit Cell"));
@@ -172,9 +193,16 @@ void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_
 }
 
 void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
 	const Ref<DataTable> table = grid->get_table();
-	if (!undo_redo || table.is_null()) {
+	if (table.is_null() || (!undo_redo && !synced)) {
+		return;
+	}
+	if (!undo_redo) {
+		for (int idx = 0; idx < p_rows.size(); idx++) {
+			table->set_cell(p_rows[idx], p_columns[idx], p_values[idx]);
+		}
 		return;
 	}
 	undo_redo->create_action(RTR("Paste Cells"));
@@ -192,6 +220,7 @@ void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 }
 
 void DataTableContainer::_row_add_requested(int p_row) {
+	_sync_commit();
 	const Ref<DataTable> table = grid->get_table();
 	if (table.is_null() || !_applies_edits()) {
 		return;
@@ -208,12 +237,18 @@ void DataTableContainer::_row_add_requested(int p_row) {
 }
 
 void DataTableContainer::_rows_removal_requested(const PackedInt32Array &p_rows) {
+	_sync_commit();
 	const Ref<DataTable> table = grid->get_table();
 	if (table.is_null() || !_applies_edits()) {
 		return;
 	}
 	PackedInt32Array rows = p_rows;
 	rows.sort();
+	for (int idx = rows.size() - 1; idx > 0; idx--) {
+		if (rows[idx] == rows[idx - 1]) {
+			rows.remove_at(idx);
+		}
+	}
 	UndoRedo *undo_redo = _get_undo_redo();
 	if (undo_redo) {
 		undo_redo->create_action(RTR("Remove Rows"));
@@ -239,32 +274,54 @@ void DataTableContainer::_rows_removal_requested(const PackedInt32Array &p_rows)
 	}
 }
 
-// Puts a column back as it was: its type and cells (and, when it was removed, its place and name).
-void DataTableContainer::_restore_column(int p_column, const StringName &p_name, int p_type, const Dictionary &p_cells, bool p_recreate) {
-	const Ref<DataTable> table = grid->get_table();
-	ERR_FAIL_COND(table.is_null());
-	if (p_recreate) {
-		table->add_column(p_name, Variant::Type(p_type), p_column);
+// Puts a column back as it was: its type and cells (and, when it was removed, its place, name and settings).
+static void restore_column(const Ref<DataTable> &p_table, int p_column, const StringName &p_name, int p_type, const Dictionary &p_cells, const Ref<DataTableColumn> &p_settings) {
+	ERR_FAIL_COND(p_table.is_null());
+	if (p_settings.is_valid()) {
+		p_table->add_column(p_name, Variant::Type(p_type), p_column);
+		const Ref<DataTableColumn> live = Array(p_table->get_columns())[p_column];
+		for (const char *property : { "hint", "hint_string", "required", "unique", "allow_empty", "default_value", "pattern", "description", "schema", "element_schema", "element_type" }) {
+			live->set(property, p_settings->get(property));
+		}
 	} else {
-		table->set_column_type(p_column, Variant::Type(p_type));
+		p_table->set_column_type(p_column, Variant::Type(p_type));
 	}
-	for (int row = 0; row < table->get_row_count(); row++) {
+	for (int row = 0; row < p_table->get_row_count(); row++) {
 		if (p_cells.has(row)) {
-			table->set_cell(row, p_column, p_cells[row]);
-		} else if (table->has_cell(row, p_column)) {
-			table->erase_cell(row, p_column);
+			p_table->set_cell(row, p_column, p_cells[row]);
+		} else if (p_table->has_cell(row, p_column)) {
+			p_table->erase_cell(row, p_column);
 		}
 	}
 }
 
 void DataTableContainer::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
+	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
 	const Ref<DataTable> table = grid->get_table();
-	if (!undo_redo || table.is_null()) {
+	if (table.is_null() || (!undo_redo && !synced)) {
+		return;
+	}
+	if (!undo_redo) {
+		switch (p_action) {
+			case DataTableGrid::COLUMN_ACTION_RENAME: {
+				table->rename_column(p_column, StringName(p_value));
+			} break;
+			case DataTableGrid::COLUMN_ACTION_RETYPE: {
+				table->set_column_type(p_column, Variant::Type(int(p_value)));
+			} break;
+			case DataTableGrid::COLUMN_ACTION_INSERT: {
+				const Dictionary column = p_value;
+				table->add_column(column["name"], Variant::Type(int(column["type"])), p_column);
+			} break;
+			case DataTableGrid::COLUMN_ACTION_REMOVE: {
+				table->remove_column(p_column);
+			} break;
+		}
 		return;
 	}
 	Dictionary cells;
-	if (p_action != DataTableGrid::COLUMN_ACTION_INSERT) {
+	if (p_action == DataTableGrid::COLUMN_ACTION_RETYPE || p_action == DataTableGrid::COLUMN_ACTION_REMOVE) {
 		for (int row = 0; row < table->get_row_count(); row++) {
 			if (table->has_cell(row, p_column)) {
 				cells[row] = table->get_cell(row, p_column);
@@ -280,7 +337,7 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 		case DataTableGrid::COLUMN_ACTION_RETYPE: {
 			undo_redo->create_action(RTR("Change Column Type"));
 			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::set_column_type).bind(p_column, int(p_value)));
-			undo_redo->add_undo_method(callable_mp(this, &DataTableContainer::_restore_column).bind(p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, false));
+			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, Ref<DataTableColumn>()));
 		} break;
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			const Dictionary column = p_value;
@@ -289,9 +346,11 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 			undo_redo->add_undo_method(callable_mp(table.ptr(), &DataTable::remove_column).bind(p_column));
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE: {
+			const Ref<DataTableColumn> live = Array(table->get_columns())[p_column];
+			const Ref<DataTableColumn> settings = Ref<Resource>(live->duplicate());
 			undo_redo->create_action(RTR("Remove Column"));
 			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::remove_column).bind(p_column));
-			undo_redo->add_undo_method(callable_mp(this, &DataTableContainer::_restore_column).bind(p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, true));
+			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, settings));
 		} break;
 		default: {
 			return;
@@ -302,25 +361,24 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 
 void DataTableContainer::shortcut_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventKey> key = p_event;
-	if (key.is_null() || !key->is_pressed() || key->is_echo() || !key->is_command_or_control_pressed() || key->is_alt_pressed() || !is_visible_in_tree()) {
+	if (key.is_null() || !key->is_pressed() || key->is_echo() || !is_visible_in_tree()) {
 		return;
 	}
 	const Control *focus = get_viewport()->gui_get_focus_owner();
 	if (!focus || !is_ancestor_of(focus)) {
 		return;
 	}
-	const Key code = key->get_keycode();
-	if (code == Key::F && search_visible) {
+	const bool in_text = Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus);
+	const bool plain_command = key->is_command_or_control_pressed() && !key->is_alt_pressed() && !key->is_shift_pressed() && !in_text;
+	if (p_event->is_action("ui_undo", true) && !in_text) {
+		_undo();
+	} else if (p_event->is_action("ui_redo", true) && !in_text) {
+		_redo();
+	} else if (plain_command && key->get_keycode() == Key::F && search_visible) {
 		search->grab_focus();
 		search->select_all();
-	} else if (code == Key::G && grid->get_table().is_valid()) {
+	} else if (plain_command && key->get_keycode() == Key::G && grid->get_table().is_valid()) {
 		_show_goto();
-	} else if ((code == Key::Z || code == Key::Y) && !Object::cast_to<LineEdit>(focus) && !Object::cast_to<TextEdit>(focus)) {
-		if (code == Key::Y || key->is_shift_pressed()) {
-			_redo();
-		} else {
-			_undo();
-		}
 	} else {
 		return;
 	}
@@ -335,8 +393,12 @@ void DataTableContainer::_notification(int p_what) {
 			set_process_shortcut_input(true);
 		} break;
 
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_update_status();
+		} break;
+
 		case NOTIFICATION_THEME_CHANGED: {
-			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 8, 0));
+			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 10, 0));
 			update_minimum_size();
 			queue_sort();
 			queue_redraw();
@@ -399,6 +461,9 @@ void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 	if (old_table.is_valid()) {
 		old_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
 		old_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+	}
+	if (UndoRedo *undo_redo = _get_undo_redo()) {
+		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
 	if (p_table.is_valid()) {
@@ -499,6 +564,7 @@ void DataTableContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_grid"), &DataTableContainer::get_grid);
 	ClassDB::bind_method(D_METHOD("get_toolbar"), &DataTableContainer::get_toolbar);
 	ClassDB::bind_method(D_METHOD("get_status_bar"), &DataTableContainer::get_status_bar);
+	ClassDB::bind_method(D_METHOD("update_status"), &DataTableContainer::update_status);
 	ClassDB::bind_method(D_METHOD("set_status_message", "text"), &DataTableContainer::set_status_message);
 	ClassDB::bind_method(D_METHOD("set_empty_text", "text"), &DataTableContainer::set_empty_text);
 	ClassDB::bind_method(D_METHOD("set_undo_enabled", "enabled"), &DataTableContainer::set_undo_enabled);
@@ -532,6 +598,7 @@ DataTableContainer::DataTableContainer() {
 	const auto add_toolbar_button = [&](const String &p_text, void (DataTableContainer::*p_method)()) {
 		Button *button = memnew(Button);
 		button->set_text(p_text);
+		button->set_focus_mode(FOCUS_ACCESSIBILITY);
 		button->connect(SceneStringName(pressed), callable_mp(this, p_method));
 		toolbar->add_child(button);
 		return button;

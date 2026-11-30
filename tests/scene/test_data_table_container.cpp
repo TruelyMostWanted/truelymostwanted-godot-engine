@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/io/data_table.h"
+#include "core/io/data_table_column.h"
 #include "core/object/undo_redo.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -273,8 +274,65 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 		CHECK(box->get_grid()->is_commit_edits());
 	}
 
+	SUBCASE("Column settings survive retype and removal") {
+		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		const Ref<DataTableColumn> hp = Array(table->get_columns())[1];
+		hp->set_pattern("^[0-9]+$");
+		hp->set_required(true);
+		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
+		undo_redo->undo();
+		CHECK(table->get_column_type(1) == Variant::INT);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		const Ref<DataTableColumn> after_retype = Array(table->get_columns())[1];
+		CHECK(after_retype->get_pattern() == "^[0-9]+$");
+		CHECK(after_retype->is_required());
+
+		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_REMOVE));
+		CHECK(table->get_column_count() == 1);
+		undo_redo->undo();
+		CHECK(table->get_column_count() == 2);
+		const Ref<DataTableColumn> restored = Array(table->get_columns())[1];
+		CHECK(restored->get_pattern() == "^[0-9]+$");
+		CHECK(restored->is_required());
+		CHECK(table->get_cell(1, 1) == Variant(55));
+	}
+
+	SUBCASE("Pasted cells are undone") {
+		box->get_grid()->emit_signal("cells_pasted", PackedInt32Array({ 0, 1 }), PackedInt32Array({ 1, 1 }), Array({ 1, 2 }));
+		CHECK(table->get_cell(0, 1) == Variant(1));
+		CHECK(table->get_cell(1, 1) == Variant(2));
+		undo_redo->undo();
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		CHECK(table->get_cell(1, 1) == Variant(55));
+	}
+
+	SUBCASE("Duplicate row indices remove a row once") {
+		box->get_grid()->emit_signal("rows_removal_requested", PackedInt32Array({ 1, 1 }));
+		CHECK(table->get_row_count() == 2);
+	}
+
+	SUBCASE("A new table clears the history") {
+		box->get_grid()->emit_signal("row_add_requested", 0);
+		CHECK(undo_redo->has_undo());
+		box->set_table(make_table());
+		CHECK_FALSE(undo_redo->has_undo());
+	}
+
+	SUBCASE("A history freed first does not leave the grid read-only") {
+		memdelete(undo_redo);
+		undo_redo = nullptr;
+		CHECK(box->get_undo_redo() == nullptr);
+		box->get_grid()->emit_signal("cell_edited", 0, 1, 77);
+		CHECK(box->get_grid()->is_commit_edits());
+		CHECK(table->get_cell(0, 1) == Variant(77));
+		box->get_grid()->emit_signal("row_add_requested", 0);
+		CHECK(table->get_row_count() == 4);
+	}
+
 	memdelete(box);
-	memdelete(undo_redo);
+	if (undo_redo) {
+		memdelete(undo_redo);
+	}
 }
 
 } // namespace TestDataTableContainer

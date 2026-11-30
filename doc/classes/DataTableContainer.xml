@@ -6,7 +6,7 @@
 	<description>
 		[DataTableContainer] lays out the parts a table usually needs around a [DataTableGrid]: a toolbar (add row, remove rows, undo, redo and your own buttons), a search field that filters the grid, the grid, a status bar ("12 / 340 rows, 2 selected" and a message) and a text that is shown while the table has no rows. The parts are internal children (not saved in scenes); use [method get_grid], [method get_toolbar] and [method get_status_bar] to reach them.
 		[b]Editing:[/b] the container applies edits itself unless the grid's [member DataTableGrid.commit_edits] is [code]false[/code]. Without [member undo_redo] the grid writes cells and columns and the container adds and removes rows. With [member undo_redo] the container records every cell, paste, row and column edit as one undo step and turns [member DataTableGrid.commit_edits] off while the history is set. Without a history and with [member DataTableGrid.commit_edits] turned off, nothing is changed: the container only emits [signal undo_requested] and [signal redo_requested], and the owner (for example a dock with its own history) answers the grid's signals ([signal DataTableGrid.row_add_requested], [signal DataTableGrid.rows_removal_requested], [signal DataTableGrid.column_edit_requested]).
-		[b]Keys:[/b] [kbd]Ctrl + F[/kbd] focuses the search field, [kbd]Ctrl + G[/kbd] asks for a row number and selects that row (as shown in the grid), [kbd]Ctrl + Z[/kbd] undoes and [kbd]Ctrl + Shift + Z[/kbd] (or [kbd]Ctrl + Y[/kbd]) redoes. The keys work while the focus is inside the container; undo and redo are left to a text field that has the focus.
+		[b]Keys:[/b] [kbd]Ctrl + F[/kbd] focuses the search field, [kbd]Ctrl + G[/kbd] asks for a row number and selects that row (as shown in the grid), [kbd]Ctrl + Z[/kbd] undoes and [kbd]Ctrl + Shift + Z[/kbd] (or [kbd]Ctrl + Y[/kbd]) redoes. Undo and redo use the [code]ui_undo[/code] and [code]ui_redo[/code] input actions. The keys work while the focus is inside the container; all of them are left to a text field that has the focus. Controls you add as children of the container are not laid out; add them to [method get_toolbar] or [method get_status_bar].
 		[codeblocks]
 		[gdscript]
 		var table = DataTable.new()
@@ -14,12 +14,17 @@
 		table.add_column(&amp;"hp", TYPE_INT)
 		table.add_row({ "name": "Archer", "hp": 40 })
 
+		var history = UndoRedo.new() # The box does not own it.
 		var box = DataTableContainer.new()
 		box.table = table
-		box.undo_redo = UndoRedo.new()
+		box.undo_redo = history
 		box.toolbar_buttons = DataTableContainer.TOOLBAR_ADD_ROW | DataTableContainer.TOOLBAR_REMOVE_ROWS | DataTableContainer.TOOLBAR_UNDO | DataTableContainer.TOOLBAR_REDO
 		box.get_toolbar().add_child(Button.new())
 		add_child(box)
+
+		# Later, when the box is no longer used:
+		box.undo_redo = null
+		history.free()
 		[/gdscript]
 		[csharp]
 		var table = new DataTable();
@@ -27,12 +32,17 @@
 		table.AddColumn("hp", Variant.Type.Int);
 		table.AddRow(new Godot.Collections.Dictionary { { "name", "Archer" }, { "hp", 40 } });
 
+		var history = new UndoRedo(); // The box does not own it.
 		var box = new DataTableContainer();
 		box.Table = table;
-		box.UndoRedo = new UndoRedo();
+		box.UndoRedo = history;
 		box.ToolbarButtons = DataTableContainer.ToolbarButton.AddRow | DataTableContainer.ToolbarButton.RemoveRows | DataTableContainer.ToolbarButton.Undo | DataTableContainer.ToolbarButton.Redo;
 		box.GetToolbar().AddChild(new Button());
 		AddChild(box);
+
+		// Later, when the box is no longer used:
+		box.UndoRedo = null;
+		history.Dispose();
 		[/csharp]
 		[/codeblocks]
 	</description>
@@ -91,6 +101,12 @@
 				Enables or disables the undo button. For owners with their own history (no [member undo_redo]); with an [member undo_redo] the button follows its history.
 			</description>
 		</method>
+		<method name="update_status">
+			<return type="void" />
+			<description>
+				Rebuilds the status text now (calls [method _get_status_text] again). Call it when a custom status text depends on something the container does not watch, such as cell edits.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
@@ -112,7 +128,7 @@
 			If [code]true[/code], the toolbar is shown.
 		</member>
 		<member name="undo_redo" type="UndoRedo" setter="set_undo_redo" getter="get_undo_redo">
-			The history that records the edits, or [code]null[/code] for none (the default). While it is set, the container applies all edits of the grid ([member DataTableGrid.commit_edits] is turned off) and records them as undo steps; setting [code]null[/code] gives [member DataTableGrid.commit_edits] back. The container does not own the history. Undoing a column removal or a column retype restores the cells; settings of a [DataTableColumn] resource of the column are not restored.
+			The history that records the edits, or [code]null[/code] for none (the default). While it is set, the container applies all edits of the grid ([member DataTableGrid.commit_edits] is turned off) and records them as undo steps; setting [code]null[/code] gives [member DataTableGrid.commit_edits] back. The container does not own the history: set [code]null[/code] first, then free it yourself (if it is freed first, the container gives [member DataTableGrid.commit_edits] back on the next edit). Setting a new [member table] clears the history. Undoing a column removal or a column retype restores the cells, and a removed column gets its [DataTableColumn] settings back. Do not set [member DataTableGrid.commit_edits] to [code]true[/code] yourself while the history is set; edits would be applied twice.
 		</member>
 	</members>
 	<signals>

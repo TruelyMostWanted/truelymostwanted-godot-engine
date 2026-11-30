@@ -83,6 +83,7 @@ private:
 
 	UndoRedo *_get_undo_redo() const;
 	bool _applies_edits() const;
+	bool _sync_commit();
 	void _update_parts();
 	void _update_status();
 	void _table_rows_changed(int p_row, int p_count);
@@ -102,7 +103,6 @@ private:
 	void _row_add_requested(int p_row);
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
-	void _restore_column(int p_column, const StringName &p_name, int p_type, const Dictionary &p_cells, bool p_recreate);
 
 protected:
 	void _notification(int p_what);
@@ -132,6 +132,7 @@ public:
 	DataTableGrid *get_grid() const { return grid; }
 	HBoxContainer *get_toolbar() const { return toolbar; }
 	HBoxContainer *get_status_bar() const { return status_bar; }
+	void update_status();
 	void set_status_message(const String &p_text);
 	void set_empty_text(const String &p_text);
 	void set_undo_enabled(bool p_enabled);
