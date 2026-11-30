@@ -33,6 +33,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/object/gdvirtual.gen.h"
+#include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
@@ -40,7 +41,8 @@
 class CSV;
 
 // A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
-// packed array for int, float, String and bool columns, a Variant array for every other type. A cell that a
+// packed array for int, float and bool columns, one UTF-8 buffer plus offsets (StringColumn) for String and
+// StringName columns, a Variant array for every other type. A cell that a
 // row does not have is absent (not null); a column marks absent cells with one bit per row, allocated with its
 // first absent cell. The protected virtuals are the storage: scripts, GDExtensions and C++
 // subclasses override them to expose the data of another source (a file, a database) without copying it.
@@ -59,7 +61,7 @@ private:
 		Variant::Type type = Variant::NIL;
 		Vector<int64_t> ints;
 		Vector<double> floats;
-		Vector<String> strings;
+		StringColumn texts; // STRING and STRING_NAME.
 		Vector<uint8_t> bools;
 		Vector<Variant> values;
 		LocalVector<uint64_t> absent_bits;
@@ -76,7 +78,8 @@ private:
 					p_function(floats);
 					break;
 				case Variant::STRING:
-					p_function(strings);
+				case Variant::STRING_NAME:
+					p_function(texts);
 					break;
 				case Variant::BOOL:
 					p_function(bools);

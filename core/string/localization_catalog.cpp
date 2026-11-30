@@ -51,87 +51,35 @@ static constexpr uint32_t LCAT_MAGIC = 0x5441434c; // "LCAT".
 static constexpr uint32_t LCAT_VERSION = 2; // 2: the channel after the kind (#357).
 static constexpr const char *CATALOG_ENTRY = "?catalog";
 
-/////////////////////////////////////////////////////////////////////////////
-// Cells.
-
-String LocalizationCatalog::Cells::get(uint32_t p_row) const {
-	const uint32_t length = get_length(p_row);
-	return length == 0 ? String() : String::utf8(bytes.ptr() + offsets[p_row], (int)length);
-}
-
-bool LocalizationCatalog::Cells::equals(uint32_t p_row, const CharString &p_utf8) const {
-	const uint32_t length = get_length(p_row);
-	return length == (uint32_t)p_utf8.length() && (length == 0 || memcmp(bytes.ptr() + offsets[p_row], p_utf8.get_data(), length) == 0);
-}
-
-void LocalizationCatalog::Cells::set(uint32_t p_row, const char *p_utf8, uint32_t p_length) {
-	const uint32_t start = offsets[p_row];
-	const uint32_t end = offsets[p_row + 1];
-	const uint32_t tail = bytes.size() - end;
-	const int64_t delta = int64_t(p_length) - int64_t(end - start);
-	if (delta > 0) {
-		bytes.resize(bytes.size() + uint32_t(delta));
-	}
-	if (delta != 0 && tail > 0) {
-		memmove(bytes.ptr() + start + p_length, bytes.ptr() + end, tail);
-	}
-	if (delta < 0) {
-		bytes.resize(bytes.size() - uint32_t(-delta));
-	}
-	if (p_length > 0) {
-		memcpy(bytes.ptr() + start, p_utf8, p_length);
-	}
-	if (delta != 0) {
-		for (uint32_t i = p_row + 1; i < offsets.size(); i++) {
-			offsets[i] = uint32_t(int64_t(offsets[i]) + delta);
-		}
-	}
-}
-
-void LocalizationCatalog::Cells::append(const char *p_utf8, uint32_t p_length) {
-	const uint32_t start = bytes.size();
-	if (p_length > 0) {
-		bytes.resize(start + p_length);
-		memcpy(bytes.ptr() + start, p_utf8, p_length);
-	}
-	offsets.push_back(bytes.size());
-}
-
-void LocalizationCatalog::Cells::remove(uint32_t p_row) {
-	set(p_row, nullptr, 0);
-	offsets.remove_at(p_row + 1);
-}
-
-static String _read_cells(const Ref<FileAccess> &p_file, uint32_t p_rows, LocalizationCatalog::Cells &r_cells) {
+static String _read_cells(const Ref<FileAccess> &p_file, uint32_t p_rows, StringColumn &r_cells) {
 	const uint64_t offsets_size = uint64_t(p_rows + 1) * sizeof(uint32_t);
 	if (p_rows == UINT32_MAX || p_file->get_position() + offsets_size > p_file->get_length()) {
 		return "Unexpected end of file.";
 	}
-	r_cells.offsets.resize(p_rows + 1);
-	p_file->get_buffer((uint8_t *)r_cells.offsets.ptr(), offsets_size);
-	if (r_cells.offsets[0] != 0) {
-		return "Invalid cell offsets.";
-	}
-	for (uint32_t i = 1; i <= p_rows; i++) {
-		if (r_cells.offsets[i] < r_cells.offsets[i - 1]) {
-			return "Invalid cell offsets.";
-		}
-	}
-	const uint32_t total = r_cells.offsets[p_rows];
+	LocalVector<uint32_t> offsets;
+	offsets.resize(p_rows + 1);
+	p_file->get_buffer((uint8_t *)offsets.ptr(), offsets_size);
+	const uint32_t total = offsets[p_rows];
 	if (p_file->get_position() + total > p_file->get_length()) {
 		return "Unexpected end of file.";
 	}
-	r_cells.bytes.resize(total);
+	LocalVector<char> bytes;
+	bytes.resize(total);
 	if (total > 0) {
-		p_file->get_buffer((uint8_t *)r_cells.bytes.ptr(), total);
+		p_file->get_buffer((uint8_t *)bytes.ptr(), total);
+	}
+	if (!r_cells.set_compact_data(std::move(offsets), std::move(bytes))) {
+		return "Invalid cell offsets.";
 	}
 	return String();
 }
 
-static void _write_cells(const Ref<FileAccess> &p_file, const LocalizationCatalog::Cells &p_cells) {
-	p_file->store_buffer((const uint8_t *)p_cells.offsets.ptr(), p_cells.offsets.size() * sizeof(uint32_t));
-	if (p_cells.bytes.size() > 0) {
-		p_file->store_buffer((const uint8_t *)p_cells.bytes.ptr(), p_cells.bytes.size());
+static void _write_cells(const Ref<FileAccess> &p_file, StringColumn &p_cells) {
+	const LocalVector<uint32_t> &offsets = p_cells.get_offsets();
+	const LocalVector<char> &bytes = p_cells.get_bytes();
+	p_file->store_buffer((const uint8_t *)offsets.ptr(), offsets.size() * sizeof(uint32_t));
+	if (bytes.size() > 0) {
+		p_file->store_buffer((const uint8_t *)bytes.ptr(), bytes.size());
 	}
 }
 
@@ -186,15 +134,14 @@ static void _move_row(HashMap<uint32_t, T> &r_map, uint32_t p_from, uint32_t p_t
 	r_map = result;
 }
 
-static void _move_cell(LocalizationCatalog::Cells &r_cells, uint32_t p_from, uint32_t p_to) {
+static void _move_cell(StringColumn &r_cells, uint32_t p_from, uint32_t p_to) {
 	LocalVector<char> cell;
 	cell.resize(r_cells.get_length(p_from));
 	if (!cell.is_empty()) {
-		memcpy(cell.ptr(), r_cells.bytes.ptr() + r_cells.offsets[p_from], cell.size());
+		memcpy(cell.ptr(), r_cells.get_ptr(p_from), cell.size());
 	}
-	r_cells.remove(p_from);
-	const uint32_t at = r_cells.offsets[p_to];
-	r_cells.offsets.insert(p_to, at); // An empty cell at `p_to`.
+	r_cells.remove_rows(p_from, 1);
+	r_cells.insert_rows(p_to, 1);
 	r_cells.set(p_to, cell.ptr(), cell.size());
 }
 
@@ -277,7 +224,7 @@ void LocalizationCatalog::_index_insert(uint32_t p_row) {
 		return;
 	}
 	const uint32_t mask = index.size() - 1;
-	uint32_t slot = hash_murmur3_buffer(ids.bytes.ptr() + ids.offsets[p_row], ids.get_length(p_row)) & mask;
+	uint32_t slot = hash_murmur3_buffer(ids.get_ptr(p_row), ids.get_length(p_row)) & mask;
 	while (index[slot] != 0) {
 		slot = (slot + 1) & mask;
 	}
@@ -303,7 +250,7 @@ int LocalizationCatalog::_find_row(const CharString &p_id) const {
 	const uint32_t mask = index.size() - 1;
 	uint32_t slot = hash_murmur3_buffer(p_id.get_data(), p_id.length()) & mask;
 	while (index[slot] != 0) {
-		if (ids.equals(index[slot] - 1, p_id)) {
+		if (ids.equals(index[slot] - 1, p_id.get_data(), (uint32_t)p_id.length())) {
 			return index[slot] - 1;
 		}
 		slot = (slot + 1) & mask;
@@ -320,7 +267,7 @@ Error LocalizationCatalog::_load_column(uint32_t p_column) const {
 		}
 	}
 	// Read outside of the lock (no printing under a lock); a concurrent load of the same column only wastes time.
-	Cells cells;
+	StringColumn cells;
 	HashMap<uint32_t, Vector<String>> plural_forms;
 	String error;
 	Ref<FileAccess> file = FileAccess::open(source_path, FileAccess::READ);
@@ -339,8 +286,7 @@ Error LocalizationCatalog::_load_column(uint32_t p_column) const {
 		if (column->loaded) {
 			return OK;
 		}
-		column->cells.offsets = std::move(cells.offsets);
-		column->cells.bytes = std::move(cells.bytes);
+		column->cells = std::move(cells);
 		column->plural_forms = std::move(plural_forms);
 		column->loaded = true;
 	}
@@ -387,7 +333,7 @@ LocalizationCatalog::LocaleColumn *LocalizationCatalog::_get_or_add_column(const
 	ERR_FAIL_COND_V(find_locale(p_locale) >= 0, nullptr); // Exists but failed to load.
 	column = memnew(LocaleColumn);
 	column->locale = p_locale;
-	column->cells.offsets.resize_initialized(ids.size() + 1);
+	column->cells.resize(ids.size());
 	columns.push_back(column);
 	emit_changed();
 	return column;
@@ -491,12 +437,12 @@ void LocalizationCatalog::remove_key(const StringName &p_key, const StringName &
 		return;
 	}
 	_detach_columns();
-	ids.remove(row);
+	ids.remove_rows(row, 1);
 	for (LocaleColumn *column : columns) {
 		if (column->cells.get_length(row) > 0) {
 			column->translated--;
 		}
-		column->cells.remove(row);
+		column->cells.remove_rows(row, 1);
 		_remove_row(column->plural_forms, row);
 	}
 	_remove_row(row_extras, row);
@@ -606,7 +552,7 @@ void LocalizationCatalog::unload_locale(const String &p_locale) {
 	LocaleColumn *column = columns[index_of_column];
 	ERR_FAIL_COND_MSG(source_path.is_empty() || column->block_offset == 0, vformat("Locale '%s' can't be unloaded: it was changed or not loaded from a .lcat file.", p_locale));
 	MutexLock lock(load_mutex);
-	column->cells = Cells();
+	column->cells.clear();
 	column->plural_forms.clear();
 	column->loaded = false;
 }
@@ -634,7 +580,7 @@ PackedInt32Array LocalizationCatalog::get_missing_rows(const String &p_locale) c
 }
 
 void LocalizationCatalog::clear() {
-	ids = Cells();
+	ids.clear();
 	index.clear();
 	for (LocaleColumn *column : columns) {
 		memdelete(column);
@@ -1229,7 +1175,7 @@ Array LocalizationCatalog::_get_rows() const {
 	bool has_extra = !row_extras.is_empty();
 	bool has_rules = false;
 	for (uint32_t row = 0; row < ids.size() && !has_context; row++) {
-		has_context = ids.get_length(row) > 0 && memchr(ids.bytes.ptr() + ids.offsets[row], 0x04, ids.get_length(row)) != nullptr;
+		has_context = ids.get_length(row) > 0 && memchr(ids.get_ptr(row), 0x04, ids.get_length(row)) != nullptr;
 	}
 	for (const LocaleColumn *column : columns) {
 		has_extra = has_extra || (_get_kind() == KIND_TEXT && !column->plural_forms.is_empty());
@@ -1368,11 +1314,17 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 	}
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (line %d): %s", line, error));
 	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		return _load_rows(data);
+		err = _load_rows(data);
+	} else {
+		ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
+		_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
 	}
-	ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
-	_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
-	return OK;
+	// Built by appending: drop the spare capacity.
+	ids.compact();
+	for (LocaleColumn *column : columns) {
+		column->cells.compact();
+	}
+	return err;
 }
 
 String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) const {

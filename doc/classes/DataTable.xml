@@ -5,7 +5,8 @@
 	</brief_description>
 	<description>
 		A [DataTable] holds rows and columns of data, for example the items of a game, the rows of a [CSV] file or the records of a JSON array. Each column is a [DataTableColumn] of [member schema]: its name, its [enum Variant.Type] and its rules. Cells are converted to the column type when they are set: text and numbers convert, as [code]"42"[/code] or [code]42.0[/code] in an [int] column, and any value becomes text in a [String] column.
-		Cells are stored per column (Structure of Arrays): an [int], [float], [String] or [bool] column is one packed array, any other type (and a column without a fixed type, [constant TYPE_NIL]) is an [Array]. [method get_column_values] returns a packed column without copying it, for fast reads in games.
+		Cells are stored per column (Structure of Arrays): an [int], [float] or [bool] column is one packed array, a [String] or [StringName] column is one block of UTF-8 text plus a 4-byte offset per row (the storage of [LocalizationCatalog]), any other type (and a column without a fixed type, [constant TYPE_NIL]) is an [Array]. [method get_column_values] returns a numeric column without copying it, for fast reads in games.
+		[b]Performance:[/b] a text cell costs its UTF-8 bytes plus 4 bytes instead of a [String] of 4 bytes per character with its own allocation (about a quarter of the memory for 40 characters of Latin text). Reading a text cell decodes it into a new [String]; reading a [StringName] cell also interns it, so read a [StringName] column once and keep the values when you look them up often.
 		A row does not need to have every cell. A cell that is not set is absent: [method has_cell] returns [code]false[/code], [method get_cell] returns [code]null[/code], and [method get_row] and [member rows] leave its key out. So records with optional keys keep their shape in a round trip, and [code]null[/code] stays a value of its own in a column without a fixed type.
 		[codeblocks]
 		[gdscript]
@@ -270,7 +271,7 @@
 			<param index="0" name="column" type="int" />
 			<description>
 				Returns the cells of [param column] as one array: a [PackedInt64Array] for an [int] column, a [PackedFloat64Array] for a [float] column, a [PackedStringArray] for a [String] column, a [PackedByteArray] of [code]0[/code] and [code]1[/code] for a [bool] column, and an [Array] for any other column. Absent cells hold the default value of the type ([code]0[/code], [code]""[/code], [code]null[/code]).
-				For a table in memory, a packed column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. An [Array] column is always a copy. For a table with its own storage (see [method _get_cell]) the array is built from the cells.
+				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy. For a table with its own storage (see [method _get_cell]) the array is built from the cells.
 			</description>
 		</method>
 		<method name="get_row" qualifiers="const">
