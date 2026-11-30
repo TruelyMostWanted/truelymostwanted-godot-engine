@@ -1258,20 +1258,27 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 		index = open_files.size() - 1;
 	}
 	current = index;
+	OpenFile &opened_file = open_files[index];
+	if (opened_file.schema.is_null() && !opened_file.translation) {
+		// Listed since the file was opened (a schema made in the other dock).
+		opened_file.schema = EditorDataTableSchemaLookup::find_schema(path);
+		if (opened_file.schema.is_valid() && opened_file.table.is_valid()) {
+			opened_file.table->set_hint_schema(opened_file.schema);
+		}
+	}
 	if (has_key) {
 		// Any container of the file: the shape rule makes a table of it, also when find_tables() lists none.
-		OpenFile &file = open_files[index];
 		DataFileTable::Location target;
 		target.kind = SNAME("document");
 		target.key = p_document_key;
 		target.name = String(p_document_key);
-		for (const DataFileTable::Location &location : file.locations) {
+		for (const DataFileTable::Location &location : opened_file.locations) {
 			if (location.kind == target.kind && String(location.key) == String(p_document_key)) {
 				target = location;
 				break;
 			}
 		}
-		_open_table(file, target);
+		_open_table(opened_file, target);
 	}
 	message = String();
 	if (large && !_get_extension(p_resource)) {

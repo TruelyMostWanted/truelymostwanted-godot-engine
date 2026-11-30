@@ -67,6 +67,13 @@ void EditorDataSchemaPicker::_new_schema_path_selected(const String &p_path) {
 	EditorNode::get_singleton()->edit_resource(schema);
 }
 
+void EditorDataSchemaPicker::_notification(int p_what) {
+	if (p_what == NOTIFICATION_POSTINITIALIZE) {
+		// Not in the constructor: the signals of the class are known after it.
+		connect("resource_selected", callable_mp(this, &EditorDataSchemaPicker::_resource_selected));
+	}
+}
+
 void EditorDataSchemaPicker::set_create_options(Object *p_menu_node) {
 	PopupMenu *menu = Object::cast_to<PopupMenu>(p_menu_node);
 	if (!menu) {
@@ -98,7 +105,6 @@ EditorDataSchemaPicker::EditorDataSchemaPicker() {
 	set_base_type("DataTableSchema");
 	set_custom_minimum_size(Size2(200, 0) * EDSCALE);
 	set_tooltip_text(TTR("Schema: types the cells and checks them. Click it to open the schema in the Inspector. Found by the schema's file patterns in the project setting \"filesystem/data/schema_files\"; use New DataTableSchema to make one from this table."));
-	connect("resource_selected", callable_mp(this, &EditorDataSchemaPicker::_resource_selected));
 
 	dialog = memnew(EditorFileDialog);
 	dialog->set_title(TTR("New DataTableSchema"));

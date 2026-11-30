@@ -51,6 +51,7 @@ class EditorDataTableGrid : public DataTableGrid {
 
 	void _property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing);
 	Color _get_state_color(int p_row, int p_column) const;
+	bool _has_source() const;
 
 protected:
 	bool _get(const StringName &p_name, Variant &r_ret) const;

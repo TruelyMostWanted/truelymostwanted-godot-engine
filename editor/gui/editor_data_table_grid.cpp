@@ -102,13 +102,18 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	return property;
 }
 
+// The source is the one of the shown table (not between the table and the source being set).
+bool EditorDataTableGrid::_has_source() const {
+	return file.is_valid() && file->get_table() == get_table();
+}
+
 bool EditorDataTableGrid::_is_cell_editable(int p_row, int p_column) const {
-	return file.is_null() || !file->is_cell_read_only(p_row, p_column);
+	return !_has_source() || !file->is_cell_read_only(p_row, p_column);
 }
 
 String EditorDataTableGrid::_get_cell_text(int p_row, int p_column) const {
 	const Ref<DataTable> source = get_table();
-	if (source.is_valid() && file.is_valid() && source->has_cell(p_row, p_column) && file->is_cell_read_only(p_row, p_column)) {
+	if (source.is_valid() && _has_source() && source->has_cell(p_row, p_column) && file->is_cell_read_only(p_row, p_column)) {
 		const Variant value = source->get_cell(p_row, p_column);
 		if (value.get_type() == Variant::DICTIONARY) {
 			return vformat(TTRN("{%d key}", "{%d keys}", Dictionary(value).size()), Dictionary(value).size());

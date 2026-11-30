@@ -54,6 +54,9 @@ class EditorDataSchemaPicker : public EditorResourcePicker {
 	void _resource_selected(const Ref<Resource> &p_resource, bool p_inspect);
 	void _new_schema_path_selected(const String &p_path);
 
+protected:
+	void _notification(int p_what);
+
 public:
 	// Lists a schema file in `filesystem/data/schema_files` (once) and saves the project settings.
 	static void add_schema_file(const String &p_path);

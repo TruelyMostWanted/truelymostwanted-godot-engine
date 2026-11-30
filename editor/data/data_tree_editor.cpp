@@ -817,6 +817,14 @@ void DataTreeEditor::edit(const Ref<Resource> &p_resource, const Variant &p_docu
 		index = open_files.size() - 1;
 	}
 	current = index;
+	OpenFile &opened_file = open_files[index];
+	if (opened_file.schema.is_null()) {
+		// Listed since the file was opened (a schema made in the other dock).
+		opened_file.schema = EditorDataTableSchemaLookup::find_schema(p_resource->get_path());
+		if (opened_file.schema.is_valid() && opened_file.table.is_valid()) {
+			opened_file.table->set_hint_schema(opened_file.schema);
+		}
+	}
 	if (p_document_key.get_type() != Variant::NIL) {
 		OpenFile &file = open_files[index];
 		const PackedStringArray path = DataTreeAdapter::split_path(String(p_document_key));
