@@ -230,6 +230,8 @@ ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 ```
 
+**Truely** · `core/io/data_table_codec.h` (#526): `DataTable` is the hub of table data and knows no file format. A `DataTableCodec` per `DataTable::Format` (function pointers for text, bytes, file) reads into a `DataTableRowSink` and writes from a `DataTableRowSource`; the core registers JSON, CSV, INI and XML, modules register theirs next to their own code (`register_yaml_data_table_codec()`). A table keeps its own cells (no storage virtuals): editors hold a plain `DataTable` and write it back through the codec rules. A data file whose extension another `ResourceFormatLoader` owns is read with `DataTable.load_table()`, not through the `ResourceLoader`: the loader cache is keyed by path only, so a table and a `CSV` of one path would replace each other.
+
 ### 2.6 Editor plugin: operation only
 
 - Inspector plugins, docks and importers operate on resources and servers.
@@ -769,7 +771,7 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`EditorDataTable`) reads the rows of the file itself, SQLite in blocks of 500 rows.
+**Truely** · `editor/data/data_tables_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`DataFileTable`, #526) holds a plain `DataTable` filled from the file; SQLite loads every row (the status line shows the count).
 
 ```cpp
 	grid = memnew(EditorDataTableGrid);

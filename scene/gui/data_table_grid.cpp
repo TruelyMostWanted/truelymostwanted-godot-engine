@@ -232,7 +232,7 @@ void DataTableGrid::_table_columns_changed() {
 		anchor_column = columns - 1;
 	}
 	// A reload can drop rows without rows_removed: the cursor and the anchor stay on rows of the table. Not
-	// while a source loads (no rows yet; EditorDataTable emits columns_changed again with its rows).
+	// while a source loads (no rows yet; DataFileTable emits columns_changed again with its rows).
 	const int rows = table.is_valid() ? table->get_row_count() : 0;
 	if (rows > 0 && cursor_row >= rows) {
 		cursor_row = rows - 1;

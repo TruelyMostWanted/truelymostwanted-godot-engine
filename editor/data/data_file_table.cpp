@@ -32,6 +32,7 @@
 
 #include "core/core_string_names.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
@@ -232,17 +233,21 @@ class RecordsFile : public DataFileTable {
 
 	Array records; // The records of the resource at the last load or write.
 	HashMap<String, Variant> key_of; // The dictionary key of each column (YAML keys need not be Strings).
+	bool keyed = false; // A dictionary of records (the codecs' shape): the dictionary keys are the column `Key`.
+
+	static Variant _table_value(const Variant &p_data, const Variant &p_key) {
+		return p_key.get_type() == Variant::NIL ? p_data : (p_data.get_type() == Variant::DICTIONARY ? Dictionary(p_data).get(p_key, Variant()) : Variant());
+	}
 
 protected:
 	virtual void _load() override {
-		const Variant data = _get_resource_data(resource);
+		const Variant value = _table_value(_get_resource_data(resource), location.key);
 		records = Array();
-		if (location.key.get_type() == Variant::NIL) {
-			if (data.get_type() == Variant::ARRAY) {
-				records = Array(data);
-			}
-		} else if (data.get_type() == Variant::DICTIONARY && Dictionary(data).get(location.key, Variant()).get_type() == Variant::ARRAY) {
-			records = Array(Dictionary(data)[location.key]);
+		keyed = value.get_type() == Variant::DICTIONARY && DataTableRecords::is_record_map(value);
+		if (value.get_type() == Variant::ARRAY) {
+			records = Array(value);
+		} else if (keyed) {
+			records = DataTableRecords::to_list(value);
 		}
 		LocalVector<StringName> names;
 		LocalVector<Variant::Type> types;
@@ -262,12 +267,18 @@ protected:
 		for (int column = 0; column < table->get_column_count(); column++) {
 			key_of[String(table->get_column_name(column))] = String(table->get_column_name(column));
 		}
+		Variant value = next;
+		if (keyed) {
+			int dropped = 0;
+			value = DataTableRecords::to_map(next, &dropped);
+			reload_after_commit = reload_after_commit || dropped > 0; // A row without a unique Key cannot be stored.
+		}
 		Variant data = _get_resource_data(resource);
 		if (location.key.get_type() == Variant::NIL) {
-			data = next;
+			data = value;
 		} else {
 			Dictionary root = data;
-			root[location.key] = next;
+			root[location.key] = value;
 		}
 		_commit_data(data);
 	}
@@ -283,7 +294,8 @@ public:
 		if (res->has_method(SNAME("get_document_count")) && int(res->call(SNAME("get_document_count"))) > 1) {
 			return;
 		}
-		// An array of dictionaries at the root or under a top-level key (TOML arrays of tables).
+		// An array of dictionaries or a dictionary of records (key column `Key`) at the root or under a top-level key
+		// (TOML arrays of tables).
 		const Variant file_data = _get_resource_data(p_resource);
 		if (_data_file_table_is_records(file_data)) {
 			Location found;
@@ -291,15 +303,24 @@ public:
 			found.row_count = Array(file_data).size();
 			r_locations.push_back(found);
 		} else if (file_data.get_type() == Variant::DICTIONARY) {
+			const int first = r_locations.size();
 			for (const KeyValue<Variant, Variant> &kv : Dictionary(file_data)) {
-				if (_data_file_table_is_records(kv.value)) {
+				const bool list = _data_file_table_is_records(kv.value);
+				if (list || (kv.value.get_type() == Variant::DICTIONARY && DataTableRecords::is_record_map(kv.value))) {
 					Location found;
 					found.kind = SNAME("records");
 					found.key = kv.key;
 					found.name = String(kv.key);
-					found.row_count = Array(kv.value).size();
+					found.row_count = list ? Array(kv.value).size() : Dictionary(kv.value).size();
 					r_locations.push_back(found);
 				}
+			}
+			// The root itself, when no key holds a table.
+			if (r_locations.size() == first && DataTableRecords::is_record_map(file_data)) {
+				Location found;
+				found.kind = SNAME("records");
+				found.row_count = Dictionary(file_data).size();
+				r_locations.push_back(found);
 			}
 		}
 	}
@@ -320,6 +341,18 @@ class INISectionsFile : public DataFileTable {
 	Dictionary sections; // The INI data: section name -> keys.
 	Array records; // The keys of each row at the last load or write.
 	HashMap<String, Variant> key_of;
+	char32_t separator = '/'; // Of the list items: [Name/0] or [Name.0] (the codec writes '.').
+
+	// The list and the separator of an item section ([Name/0], [Name.0]); false for other names.
+	static bool _split_item(const String &p_section, String &r_list, char32_t &r_separator) {
+		const int at = MAX(p_section.rfind_char('/'), p_section.rfind_char('.'));
+		if (at <= 0 || !p_section.substr(at + 1).is_valid_int()) {
+			return false;
+		}
+		r_list = p_section.left(at);
+		r_separator = p_section[at];
+		return true;
+	}
 
 	bool _is_list() const { return location.key.get_type() != Variant::NIL; }
 	String _new_section_name(const HashSet<String> &p_used) const {
@@ -338,8 +371,9 @@ protected:
 		records = Array();
 		if (_is_list()) {
 			const String list = location.key;
-			for (int i = 0; sections.has(list + "/" + itos(i)); i++) {
-				names.push_back(list + "/" + itos(i));
+			separator = sections.has(list + ".0") ? '.' : '/';
+			for (int i = 0; sections.has(list + separator + itos(i)); i++) {
+				names.push_back(list + separator + itos(i));
 				records.push_back(sections[names[i]]);
 			}
 		} else {
@@ -367,7 +401,7 @@ protected:
 
 	virtual void _commit() override {
 		const int section_column = _is_list() ? -1 : table->find_column(SECTION_COLUMN);
-		const String prefix = String(location.key) + "/";
+		const String prefix = String(location.key) + separator;
 		Array next_records;
 		PackedStringArray next_names;
 		HashSet<String> used;
@@ -429,17 +463,18 @@ public:
 		found.kind = SNAME("sections");
 		found.row_count = data.size();
 		r_locations.push_back(found);
-		// Lists (#463): the sections [Name/0] .. [Name/n-1], all of them.
+		// Lists (#463): the sections [Name/0] .. [Name/n-1] or [Name.0] .. [Name.n-1] (the codec's form), all of them.
 		HashMap<String, int> items;
+		HashMap<String, char32_t> separators;
 		Vector<String> lists;
 		for (const KeyValue<Variant, Variant> &kv : data) {
-			const String section = kv.key;
-			const int slash = section.rfind_char('/');
-			if (slash > 0 && section.substr(slash + 1).is_valid_int()) {
-				const String list = section.left(slash);
+			String list;
+			char32_t item_separator = 0;
+			if (_split_item(kv.key, list, item_separator)) {
 				if (!items.has(list)) {
 					lists.push_back(list);
 					items[list] = 0;
+					separators[list] = item_separator;
 				}
 				items[list]++;
 			}
@@ -447,7 +482,7 @@ public:
 		for (const String &list : lists) {
 			bool complete = true;
 			for (int i = 0; i < items[list] && complete; i++) {
-				complete = data.has(list + "/" + itos(i));
+				complete = data.has(list + separators[list] + itos(i));
 			}
 			if (complete) {
 				Location list_table;
@@ -1203,15 +1238,18 @@ void DataFileTable::flush() {
 
 void DataFileTable::_resource_changed() {
 	if (!writing && !loading) {
-		reload();
+		_reload_keeping_edits();
 	}
 }
 
 void DataFileTable::set_hint_schema(const Ref<DataTableSchema> &p_schema) {
 	hint_schema = p_schema;
-	if (resource.is_null()) {
-		return;
+	if (resource.is_valid()) {
+		_reload_keeping_edits();
 	}
+}
+
+void DataFileTable::_reload_keeping_edits() {
 	// A table with edits that are not written yet (keep_origin) keeps its rows over the reload.
 	const Array rows = keep_origin ? table->get_rows() : Array();
 	const LocalVector<int> old_origin(origin);

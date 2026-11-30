@@ -32,6 +32,7 @@
 
 #include "core/core_string_names.h"
 #include "core/io/file_access.h"
+#include "core/io/xml_writer.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -1076,17 +1077,23 @@ public:
 	}
 };
 
+// The type of a cell text: only a text that writes back unchanged is a number or a bool (`007`, `+5`, `-0`, `TRUE` and
+// texts with spaces stay STRING).
 static Variant::Type _data_table_literal_type(const String &p_text) {
-	if (p_text.is_valid_int()) {
-		return Variant::INT;
-	}
-	if (p_text.is_valid_float()) {
-		return Variant::FLOAT;
-	}
-	if (p_text.nocasecmp_to("true") == 0 || p_text.nocasecmp_to("false") == 0) {
+	if (p_text == "true" || p_text == "false") {
 		return Variant::BOOL;
 	}
-	return Variant::STRING;
+	if (p_text.is_empty() || p_text != p_text.strip_edges() || p_text[0] == '+') {
+		return Variant::STRING;
+	}
+	const int digits = p_text[0] == '-' ? 1 : 0;
+	if (p_text.length() > digits + 1 && p_text[digits] == '0' && is_digit(p_text[digits + 1])) {
+		return Variant::STRING;
+	}
+	if (p_text.is_valid_int()) {
+		return String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
+	}
+	return p_text.is_valid_float() ? Variant::FLOAT : Variant::STRING;
 }
 
 // The type of a column from its cells: one type, or FLOAT for INT and FLOAT. Text cells count as the type of their literal
@@ -1200,6 +1207,9 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	}
 	if (failures > 0) {
 		WARN_PRINT(vformat("%d cells do not convert to the type of their column; they are absent in the table.", failures));
+	}
+	if (!p_context.warning.is_empty()) {
+		WARN_PRINT(p_context.warning);
 	}
 	_emit_columns_changed();
 }
@@ -1340,6 +1350,12 @@ String DataTable::get_format_issue(Format p_format) const {
 	if (codec == nullptr) {
 		return vformat("%s has no codec in this build.", get_format_name(p_format));
 	}
+	if (codec->keyed) {
+		const String issue = DataTableRecords::get_key_issue(RowSource(*this), _data_table_write_context(*this, _make_context(Ref<SerializerOptions>())));
+		if (!issue.is_empty()) {
+			return issue;
+		}
+	}
 	if (!codec->flat) {
 		return String();
 	}
@@ -1355,6 +1371,9 @@ String DataTable::get_format_issue(Format p_format) const {
 		}
 		if (nested) {
 			return vformat("column '%s' is nested, %s is flat", get_column_name(column), get_format_name(p_format));
+		}
+		if (p_format == FORMAT_XML && !XMLWriter::is_valid_name(get_column_name(column))) {
+			return vformat("column '%s' is no XML name, its invalid characters are written as _xHHHH_", get_column_name(column));
 		}
 	}
 	return String();

@@ -87,6 +87,7 @@ private:
 	HashSet<int64_t> missing_cells; // Keys of `issue_messages` that are gaps (missing translations), not errors.
 
 	void _resource_changed();
+	void _reload_keeping_edits();
 	void _table_changed();
 	void _rows_inserted(int p_row, int p_count);
 	void _rows_removed(int p_row, int p_count);

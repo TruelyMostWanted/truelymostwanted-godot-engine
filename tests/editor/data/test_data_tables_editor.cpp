@@ -93,6 +93,22 @@ TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 	CHECK_FALSE(DataTablesEditor::can_edit(json.ptr()));
 }
 
+TEST_CASE("[DataTablesEditor] A dictionary of records has the column Key") {
+	const Ref<JSON> json = make_json(R"({"sword": {"dmg": 5}, "axe": {"dmg": 7}})");
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
+	REQUIRE(tables.size() == 1);
+	CHECK(tables[0].kind == StringName("records"));
+	CHECK(tables[0].row_count == 2);
+	const Ref<DataFileTable> file = DataFileTable::create_for(json, tables[0]);
+	REQUIRE(file.is_valid());
+	CHECK(file->get_column_name(0) == StringName("Key"));
+	CHECK(file->get_cell(1, 0) == Variant("axe"));
+	file->get_table()->set_cell(1, 1, 9);
+	file->flush();
+	CHECK(Dictionary(json->get_data())["axe"] == Variant(Dictionary{ { "dmg", 9.0 } })); // JSON numbers are floats.
+	CHECK(Dictionary(json->get_data()).size() == 2);
+}
+
 TEST_CASE("[DataTablesEditor] Data CSVs and translation CSVs") {
 	Ref<CSV> csv;
 	csv.instantiate();
@@ -174,6 +190,18 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	CHECK(DataTablesEditor::can_edit(ini.ptr()));
 	// The Data Tree opens INI files; the Data Tables dock only with "Open in Data Tables Dock".
 	CHECK_FALSE(DataTablesEditor::can_open_automatically(ini.ptr()));
+
+	// The list the codec writes: [Items.0] .. [Items.n-1].
+	ini->parse("[Items.0]\nId=1\n[Items.1]\nId=2\n");
+	tables = DataFileTable::find_tables(ini);
+	REQUIRE(tables.size() == 2);
+	CHECK(tables[1].key == Variant("Items"));
+	CHECK(tables[1].row_count == 2);
+	const Ref<DataFileTable> list = DataFileTable::create_for(ini, tables[1]);
+	REQUIRE(list.is_valid());
+	list->get_table()->add_row(Dictionary{ { "Id", 3 } });
+	list->flush();
+	CHECK(Dictionary(ini->get_data()).has("Items.2"));
 
 	Ref<XML> xml;
 	xml.instantiate();

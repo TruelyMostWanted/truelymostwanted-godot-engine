@@ -32,10 +32,11 @@
 
 TEST_FORCE_LINK(test_data_table_formats)
 
+#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_saver.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml, sqlite.
 
@@ -164,7 +165,7 @@ TEST_CASE("[DataTable][Formats] A dictionary of records has the column Key") {
 	}
 }
 
-TEST_CASE("[DataTable][Formats] Load and save by extension, and the ResourceLoader type hint") {
+TEST_CASE("[DataTable][Formats] Load and save by extension") {
 	const Ref<DataTable> items = make_items();
 	for (const String extension : { "json", "csv", "tsv", "ini", "xml" }) {
 		INFO(extension);
@@ -175,12 +176,10 @@ TEST_CASE("[DataTable][Formats] Load and save by extension, and the ResourceLoad
 		loaded->set_schema(items->get_schema());
 		REQUIRE(loaded->load(path) == OK);
 		check_same(loaded, items);
-		const Ref<DataTable> hinted = ResourceLoader::load(path, "DataTable", ResourceFormatLoader::CACHE_MODE_IGNORE);
-		CHECK(hinted.is_valid());
 		DirAccess::remove_absolute(path);
 	}
 	const String tsv = "user://test_data_table_formats_saver.tsv";
-	REQUIRE(ResourceSaver::save(items, tsv) == OK);
+	REQUIRE(items->save(tsv) == OK);
 	CHECK(FileAccess::get_file_as_string(tsv).begins_with("Id\tName\t"));
 	DirAccess::remove_absolute(tsv);
 	ERR_PRINT_OFF;
@@ -189,8 +188,176 @@ TEST_CASE("[DataTable][Formats] Load and save by extension, and the ResourceLoad
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[DataTable][Formats] Reading a table does not change what the ResourceLoader returns for the file") {
+	const String csv_path = "user://test_data_table_cache.csv";
+	const String json_path = "user://test_data_table_cache.json";
+	{
+		Ref<FileAccess> file = FileAccess::open(csv_path, FileAccess::WRITE);
+		file->store_string("a,b\n1,2\n");
+		file = FileAccess::open(json_path, FileAccess::WRITE);
+		file->store_string("[{\"a\": 1}]");
+	}
+	// The default cache mode, both orders: the table is read without the ResourceLoader and its cache.
+	const Ref<DataTable> before = DataTable::load_table(csv_path);
+	REQUIRE(before.is_valid());
+	CHECK(ResourceLoader::load(csv_path).is_valid());
+	CHECK(ResourceLoader::load(csv_path)->is_class("CSV"));
+	CHECK(ResourceLoader::load(json_path)->is_class("JSON"));
+	const Ref<DataTable> after = DataTable::load_table(json_path);
+	REQUIRE(after.is_valid());
+	CHECK(after->get_cell(0, 0) == Variant(1));
+	CHECK(DataTable::load_table(csv_path).is_valid());
+	CHECK(ResourceLoader::load(csv_path)->is_class("CSV"));
+	CHECK(ResourceLoader::load(json_path)->is_class("JSON"));
+	CHECK(ResourceLoader::load(json_path, "JSON").is_valid());
+	DirAccess::remove_absolute(csv_path);
+	DirAccess::remove_absolute(json_path);
+}
+
+static Ref<DataTable> make_floats() {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Value", Variant::FLOAT);
+	for (const double value : { 0.1 + 0.2, 1.0 / 3.0, 1e-300, 1.7976931348623157e308, 2.5e-200, 123456789.12345678, -2.5, 0.0 }) {
+		table->add_row(Dictionary{ { "Value", value } });
+	}
+	return table;
+}
+
+static void check_floats(DataTable::Format p_format) {
+	const Ref<DataTable> floats = make_floats();
+	const Ref<DataTable> back = DataTable::create_from_text(floats->to_text(p_format), p_format, floats->get_schema());
+	REQUIRE(back.is_valid());
+	REQUIRE(back->get_row_count() == floats->get_row_count());
+	for (int row = 0; row < floats->get_row_count(); row++) {
+		INFO(row);
+		CHECK((double)back->get_cell(row, 0) == (double)floats->get_cell(row, 0));
+	}
+}
+
+TEST_CASE("[DataTable][Formats] Floats read back as the same number") {
+	for (DataTable::Format format : { DataTable::FORMAT_JSON, DataTable::FORMAT_CSV, DataTable::FORMAT_INI, DataTable::FORMAT_XML }) {
+		INFO(DataTable::get_format_name(format));
+		check_floats(format);
+	}
+	// -0, infinity and NaN: the text formats keep them (with a schema); JSON writes -0 as 0 and NaN as null.
+	Ref<DataTable> special;
+	special.instantiate();
+	special->add_column("Value", Variant::FLOAT);
+	for (const double value : { -0.0, Math::INF, -Math::INF, Math::NaN }) {
+		special->add_row(Dictionary{ { "Value", value } });
+	}
+	for (DataTable::Format format : { DataTable::FORMAT_CSV, DataTable::FORMAT_INI, DataTable::FORMAT_XML }) {
+		INFO(DataTable::get_format_name(format));
+		const Ref<DataTable> back = DataTable::create_from_text(special->to_text(format), format, special->get_schema());
+		REQUIRE(back.is_valid());
+		CHECK(Math::is_zero_approx((double)back->get_cell(0, 0)));
+		CHECK((format == DataTable::FORMAT_INI) != std::signbit((double)back->get_cell(0, 0)));
+		CHECK((double)back->get_cell(1, 0) == Math::INF);
+		CHECK((double)back->get_cell(2, 0) == -Math::INF);
+		CHECK(Math::is_nan((double)back->get_cell(3, 0)));
+	}
+	ERR_PRINT_OFF;
+	const Ref<DataTable> json = DataTable::create_from_text(special->to_text(DataTable::FORMAT_JSON), DataTable::FORMAT_JSON, special->get_schema());
+	ERR_PRINT_ON;
+	REQUIRE(json.is_valid());
+	CHECK((double)json->get_cell(0, 0) == 0.0);
+	CHECK((double)json->get_cell(1, 0) == Math::INF);
+	CHECK((double)json->get_cell(2, 0) == -Math::INF);
+	CHECK_FALSE(json->has_cell(3, 0));
+}
+
+TEST_CASE("[DataTable][Formats] Types are inferred only from text that writes back unchanged") {
+	const Ref<DataTable> table = DataTable::create_from_text("Zip,Plus,Neg,Flag,Mixed,Num\n01234,+5,-0,TRUE,007,1.5\n00501,+6,-1,true,8,2\n", DataTable::FORMAT_CSV);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_type(0) == Variant::STRING);
+	CHECK(table->get_cell(0, 0) == Variant("01234"));
+	CHECK(table->get_column_type(1) == Variant::STRING);
+	CHECK(table->get_column_type(2) == Variant::STRING);
+	CHECK(table->get_column_type(3) == Variant::STRING);
+	CHECK(table->get_column_type(4) == Variant::STRING);
+	CHECK(table->get_column_type(5) == Variant::FLOAT);
+	CHECK(table->to_text(DataTable::FORMAT_CSV).begins_with("Zip,Plus,Neg,Flag,Mixed,Num\n01234,+5,-0,TRUE,007,1.5\n"));
+}
+
+TEST_CASE("[DataTable][Formats] CSV details") {
+	// Repeated and empty headers are numbered, with a warning.
+	ERR_PRINT_OFF;
+	const Ref<DataTable> duplicates = DataTable::create_from_text("name,name,,name\n1,2,3,4\n", DataTable::FORMAT_CSV);
+	ERR_PRINT_ON;
+	REQUIRE(duplicates.is_valid());
+	REQUIRE(duplicates->get_column_count() == 4);
+	CHECK(duplicates->get_column_name(0) == StringName("name"));
+	CHECK(duplicates->get_column_name(1) == StringName("name_2"));
+	CHECK(duplicates->get_column_name(2) == StringName("column_3"));
+	CHECK(duplicates->get_column_name(3) == StringName("name_3"));
+	CHECK(duplicates->get_cell(0, 1) == Variant(2));
+	// Quotes, delimiters and line breaks inside a value, and CRLF.
+	const Ref<DataTable> quoted = DataTable::create_from_text("a,b\r\n\"x, \"\"y\"\"\nz\",2\r\n", DataTable::FORMAT_CSV);
+	REQUIRE(quoted.is_valid());
+	CHECK(quoted->get_row_count() == 1);
+	CHECK(quoted->get_cell(0, 0) == Variant("x, \"y\"\nz"));
+	// A row without a cell stays in a table of one column.
+	Ref<DataTable> one;
+	one.instantiate();
+	one->add_column("A", Variant::INT);
+	one->add_row(Dictionary{ { "A", 1 } });
+	one->add_row();
+	one->add_row(Dictionary{ { "A", 3 } });
+	const Ref<DataTable> back = DataTable::create_from_text(one->to_text(DataTable::FORMAT_CSV), DataTable::FORMAT_CSV, one->get_schema());
+	REQUIRE(back.is_valid());
+	REQUIRE(back->get_row_count() == 3);
+	CHECK_FALSE(back->has_cell(1, 0));
+	CHECK(back->get_cell(2, 0) == Variant(3));
+}
+
+TEST_CASE("[DataTable][Formats] A dictionary of records needs a Key per row") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Key", Variant::STRING);
+	table->add_column("Id", Variant::INT);
+	table->get_schema()->set_key_column("Key");
+	table->add_row(Dictionary{ { "Key", "a" }, { "Id", 1 } });
+	table->add_row(Dictionary{ { "Key", "a" }, { "Id", 2 } });
+	CHECK(table->get_format_issue(DataTable::FORMAT_JSON).contains("\"a\" of row 1 is repeated"));
+	CHECK(table->get_format_issue(DataTable::FORMAT_CSV).is_empty());
+	ERR_PRINT_OFF;
+	CHECK(table->to_text(DataTable::FORMAT_JSON).is_empty());
+	ERR_PRINT_ON;
+	table->set_cell(1, 0, "b");
+	CHECK(table->get_format_issue(DataTable::FORMAT_JSON).is_empty());
+	table->add_row(Dictionary{ { "Id", 3 } });
+	CHECK(table->get_format_issue(DataTable::FORMAT_JSON).contains("row 2 has no Key"));
+	table->remove_rows(2);
+	CHECK(table->to_text(DataTable::FORMAT_JSON).contains("\"b\""));
+	// An INI section name cannot hold the list separator.
+	table->set_cell(1, 0, "b.c");
+	ERR_PRINT_OFF;
+	CHECK(table->to_text(DataTable::FORMAT_INI).is_empty());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[DataTable][Formats] XML names") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Max HP", Variant::INT);
+	table->add_column("a_xb", Variant::STRING);
+	table->add_column("1st", Variant::STRING);
+	table->add_row(Dictionary{ { "Max HP", 5 }, { "a_xb", "x" }, { "1st", "y" } });
+	CHECK(table->get_format_issue(DataTable::FORMAT_XML).contains("Max HP"));
+	for (const int style : { 0, 1 }) {
+		Ref<SerializerOptions> options;
+		options.instantiate();
+		options->set_xml_cell_style(style == 0 ? SerializerOptions::XML_CELL_STYLE_ELEMENTS : SerializerOptions::XML_CELL_STYLE_ATTRIBUTES);
+		const String xml = table->to_text(DataTable::FORMAT_XML, options);
+		CHECK(xml.contains("Max_x0020_HP"));
+		check_same(DataTable::create_from_text(xml, DataTable::FORMAT_XML, table->get_schema()), table);
+	}
+}
+
 #ifdef MODULE_YAML_ENABLED
 TEST_CASE("[DataTable][Formats] YAML") {
+	check_floats(DataTable::FORMAT_YAML);
 	check_round_trip(DataTable::FORMAT_YAML);
 	const String yaml = make_items()->to_text(DataTable::FORMAT_YAML);
 	CHECK(yaml.begins_with("Items:"));
@@ -203,6 +370,7 @@ TEST_CASE("[DataTable][Formats] YAML") {
 #ifdef MODULE_TOML_ENABLED
 TEST_CASE("[DataTable][Formats] TOML") {
 	check_round_trip(DataTable::FORMAT_TOML);
+	check_floats(DataTable::FORMAT_TOML);
 	CHECK(make_items()->to_text(DataTable::FORMAT_TOML).contains("[[Items]]"));
 }
 #endif
@@ -210,6 +378,17 @@ TEST_CASE("[DataTable][Formats] TOML") {
 #ifdef MODULE_SQLITE_ENABLED
 TEST_CASE("[DataTable][Formats] SQLite") {
 	check_round_trip(DataTable::FORMAT_SQLITE);
+	check_floats(DataTable::FORMAT_SQLITE);
+	// Only CREATE TABLE, INSERT and SELECT run in SQL text; packed arrays keep their type.
+	ERR_PRINT_OFF;
+	CHECK(DataTable::create_from_text("ATTACH DATABASE 'user://test_data_table_attached.db' AS x; CREATE TABLE t (a);", DataTable::FORMAT_SQLITE).is_null());
+	CHECK(DataTable::create_from_text("PRAGMA user_version = 3; CREATE TABLE t (a);", DataTable::FORMAT_SQLITE).is_null());
+	ERR_PRINT_ON;
+	CHECK_FALSE(FileAccess::exists("user://test_data_table_attached.db"));
+	const Ref<DataTable> inserted = DataTable::create_from_text("CREATE TABLE t (a INTEGER, b PackedInt32Array); INSERT INTO t VALUES (1, 'PackedInt32Array(1, 2)');", DataTable::FORMAT_SQLITE);
+	REQUIRE(inserted.is_valid());
+	CHECK(inserted->get_column_type(1) == Variant::PACKED_INT32_ARRAY);
+	CHECK(inserted->get_cell(0, 1) == Variant(PackedInt32Array({ 1, 2 })));
 	Ref<DataTable> items = make_items();
 	items->get_schema()->set_key_column("Id");
 	const String sql = items->to_text(DataTable::FORMAT_SQLITE);

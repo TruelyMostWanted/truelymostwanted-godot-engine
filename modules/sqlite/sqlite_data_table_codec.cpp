@@ -69,6 +69,12 @@ static Variant::Type _sqlite_type_of_declared(const String &p_declared) {
 	if (declared.is_empty()) {
 		return Variant::NIL;
 	}
+	// The Godot type names first: `PackedInt32Array` contains "INT".
+	for (int type = 0; type < Variant::VARIANT_MAX; type++) {
+		if (DataTableColumn::is_data_type(Variant::Type(type)) && Variant::get_type_name(Variant::Type(type)) == p_declared) {
+			return Variant::Type(type);
+		}
+	}
 	if (declared.begins_with("BOOL")) {
 		return Variant::BOOL;
 	}
@@ -80,11 +86,6 @@ static Variant::Type _sqlite_type_of_declared(const String &p_declared) {
 	}
 	if (declared.contains("TEXT") || declared.contains("CHAR") || declared.contains("CLOB")) {
 		return Variant::STRING;
-	}
-	for (int type = 0; type < Variant::VARIANT_MAX; type++) {
-		if (Variant::get_type_name(Variant::Type(type)) == p_declared) {
-			return Variant::Type(type);
-		}
 	}
 	return Variant::NIL;
 }
@@ -114,6 +115,10 @@ static Error _sqlite_fail(sqlite3 *p_db, DataTableCodecContext &r_context) {
 }
 
 static Error _sqlite_write_rows(sqlite3 *p_db, const DataTableRowSource &p_source, DataTableCodecContext &r_context, bool p_replace) {
+	if (p_source.get_column_count() == 0) {
+		r_context.error = "A table without columns cannot be written as SQLite.";
+		return ERR_INVALID_DATA;
+	}
 	const String table = _sqlite_name(r_context.get_table_name_or_default());
 	String sql = "BEGIN;";
 	if (p_replace) {
@@ -184,7 +189,10 @@ static Error _sqlite_read_rows(sqlite3 *p_db, DataTableCodecContext &r_context, 
 	// The table `table_name`, else the first table of the database.
 	String table = r_context.table_name;
 	sqlite3_stmt *statement = nullptr;
-	sqlite3_prepare_v2(p_db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY (name = ?) DESC, rowid LIMIT 1", -1, &statement, nullptr);
+	if (sqlite3_prepare_v2(p_db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY (name = ?) DESC, rowid LIMIT 1", -1, &statement, nullptr) != SQLITE_OK) {
+		r_context.error = String::utf8(sqlite3_errmsg(p_db));
+		return ERR_DATABASE_CANT_READ;
+	}
 	const CharString wanted = table.utf8();
 	sqlite3_bind_text(statement, 1, wanted.get_data(), wanted.length(), SQLITE_TRANSIENT);
 	if (sqlite3_step(statement) != SQLITE_ROW) {
@@ -292,13 +300,32 @@ static Error _sqlite_write_bytes(const DataTableRowSource &p_source, DataTableCo
 	return OK;
 }
 
+static int _sqlite_authorize(void *, int p_action, const char *p_table, const char *, const char *, const char *) {
+	switch (p_action) {
+		case SQLITE_UPDATE: // CREATE TABLE updates the schema table.
+			return p_table && String(p_table).begins_with("sqlite_") ? SQLITE_OK : SQLITE_DENY;
+		case SQLITE_CREATE_TABLE:
+		case SQLITE_CREATE_INDEX:
+		case SQLITE_INSERT:
+		case SQLITE_SELECT:
+		case SQLITE_READ:
+			return SQLITE_OK;
+		default:
+			return SQLITE_DENY;
+	}
+}
+
 static Error _sqlite_read_text(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
 	const Ref<SQLiteDatabase> database = _sqlite_open(":memory:", SQLiteDatabase::OPEN_MODE_CREATE, r_context);
 	if (database.is_null()) {
 		return ERR_CANT_OPEN;
 	}
-	if (sqlite3_exec(database->get_handle(), p_text.utf8().get_data(), nullptr, nullptr, nullptr) != SQLITE_OK) {
-		r_context.error = String::utf8(sqlite3_errmsg(database->get_handle()));
+	// Text from a file or a download is no trusted script: only CREATE TABLE, INSERT and SELECT run (no ATTACH, PRAGMA, ...).
+	sqlite3_set_authorizer(database->get_handle(), &_sqlite_authorize, nullptr);
+	const int result = sqlite3_exec(database->get_handle(), p_text.utf8().get_data(), nullptr, nullptr, nullptr);
+	sqlite3_set_authorizer(database->get_handle(), nullptr, nullptr);
+	if (result != SQLITE_OK) {
+		r_context.error = result == SQLITE_AUTH ? String("The SQL text may only hold CREATE TABLE, INSERT and SELECT statements.") : String::utf8(sqlite3_errmsg(database->get_handle()));
 		return ERR_PARSE_ERROR;
 	}
 	return _sqlite_read_rows(database->get_handle(), r_context, r_sink);
@@ -315,9 +342,16 @@ static void _sqlite_literal(StringBuilder &r_sql, const Variant &p_value) {
 		case Variant::INT:
 			r_sql += itos(p_value);
 			break;
-		case Variant::FLOAT:
-			r_sql += String::num_scientific((double)p_value);
-			break;
+		case Variant::FLOAT: {
+			const double number = p_value;
+			if (Math::is_nan(number)) {
+				r_sql += "NULL";
+			} else if (Math::is_inf(number)) {
+				r_sql += number > 0 ? "9e999" : "-9e999";
+			} else {
+				r_sql += String::num_scientific(number);
+			}
+		} break;
 		default:
 			r_sql += "'" + DataTableColumn::value_to_text(p_value).replace("'", "''") + "'";
 			break;
@@ -327,6 +361,10 @@ static void _sqlite_literal(StringBuilder &r_sql, const Variant &p_value) {
 static Error _sqlite_write_text(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
 	const String table = _sqlite_name(r_context.get_table_name_or_default());
 	const int column_count = p_source.get_column_count();
+	if (column_count == 0) {
+		r_context.error = "A table without columns cannot be written as SQLite.";
+		return ERR_INVALID_DATA;
+	}
 	StringBuilder sql;
 	sql += _sqlite_create_statement(p_source, r_context, false) + ";\n";
 	Variant value;

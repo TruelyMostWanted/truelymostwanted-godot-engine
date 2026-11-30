@@ -196,9 +196,19 @@ String DataTableColumn::value_to_text(const Variant &p_value) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
 			return String();
+		case Variant::FLOAT: {
+			// The shortest text that reads back as the same double.
+			const double number = p_value;
+			if (Math::is_nan(number)) {
+				return "nan";
+			}
+			if (Math::is_inf(number)) {
+				return number > 0 ? "inf" : "-inf";
+			}
+			return String::num_scientific(number);
+		}
 		case Variant::BOOL:
 		case Variant::INT:
-		case Variant::FLOAT:
 		case Variant::STRING:
 		case Variant::STRING_NAME:
 		case Variant::NODE_PATH:
@@ -270,6 +280,14 @@ bool DataTableColumn::text_to_type(Variant::Type p_type, const String &p_text, V
 		case Variant::FLOAT:
 			if (text.is_valid_float()) {
 				r_value = text.to_float();
+				return true;
+			}
+			if (text == "inf" || text == "-inf") {
+				r_value = text == "inf" ? Math::INF : -Math::INF;
+				return true;
+			}
+			if (text == "nan") {
+				r_value = Math::NaN;
 				return true;
 			}
 			return false;

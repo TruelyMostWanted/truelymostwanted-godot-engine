@@ -70,6 +70,8 @@ struct DataTableCodecContext {
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
 	String extension;
 	String error;
+	// Readers set it when they changed or dropped something of the file; DataTable prints it after reading.
+	String warning;
 
 	static constexpr const char *KEY_COLUMN = "Key";
 	static constexpr const char *DEFAULT_TABLE_NAME = "Rows";
@@ -93,6 +95,8 @@ struct DataTableCodec {
 	bool float_numbers = false;
 	// Flat formats store nested cells (Array, Dictionary) as text; get_format_issue() names such columns.
 	bool flat = false;
+	// Writes a first column `Key` as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
+	bool keyed = false;
 
 	Error (*read_text)(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_text)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) = nullptr;
@@ -107,8 +111,17 @@ namespace DataTableRecords {
 // A cell as a value of a JSON-like tree: bool, int, float, String, Array and Dictionary stay, other types become their
 // text (Godot Variant syntax), null for nothing.
 Variant to_tree_value(const Variant &p_value);
-// The rows as an Array of records, or a Dictionary of records when the table is keyed.
-Variant write(const DataTableRowSource &p_source, const DataTableCodecContext &p_context, bool p_skip_null = false);
+// The rows as an Array of records, or a Dictionary of records when the table is keyed. A keyed table whose Key is absent or
+// repeated is an error (ERR_INVALID_DATA, `r_context.error`).
+Error write(const DataTableRowSource &p_source, DataTableCodecContext &r_context, Variant &r_data, bool p_skip_null = false);
+// What stops a keyed table from being written as a dictionary of records (an absent or repeated Key), or an empty string.
+String get_key_issue(const DataTableRowSource &p_source, const DataTableCodecContext &p_context);
+// A non-empty dictionary whose values are all records (Dictionary): the shape of a dictionary of records.
+bool is_record_map(const Dictionary &p_dictionary);
+// A dictionary of records as a list of records, each with its key as the first field `Key`, and back. to_map() leaves out
+// records without a `Key` or with a repeated one and counts them in `r_dropped`.
+Array to_list(const Dictionary &p_map);
+Dictionary to_map(const Array &p_list, int *r_dropped = nullptr);
 // Finds the records in a parsed document: an Array at the root, a dictionary of records at the root, or either under one
 // root key (that key, or `table_name` if set, becomes the table name). Then reads them into the sink.
 Error read(const Variant &p_document, DataTableCodecContext &r_context, DataTableRowSink &r_sink);

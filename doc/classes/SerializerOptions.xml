@@ -53,7 +53,7 @@
 			JSON and XML: the indentation of one level. An empty string writes JSON on one line and XML without line breaks. INI, CSV and TOML ignore it.
 		</member>
 		<member name="infer_types" type="bool" setter="set_infer_types" getter="is_infer_types" default="true">
-			If [code]true[/code], [method DataTable.create_from_text] gives the text cells of CSV, INI and XML columns without a schema the type of their literals: [int], [float], [bool], else [String]. If [code]false[/code], such columns are [String] columns.
+			If [code]true[/code], [method DataTable.create_from_text] gives the text cells of CSV, INI and XML columns without a schema the type of their literals: [int], [float], [bool], else [String]. Only a text that writes back unchanged counts as a number or [bool]; [code]01234[/code], [code]+5[/code] and [code]TRUE[/code] stay [String]s. If [code]false[/code], such columns are [String] columns.
 		</member>
 		<member name="ini_list_separator" type="String" setter="set_ini_list_separator" getter="get_ini_list_separator" default="&quot;.&quot;">
 			The separator between the table name and the row in the INI sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code].

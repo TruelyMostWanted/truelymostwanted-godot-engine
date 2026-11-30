@@ -36,8 +36,10 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
+#include "core/io/xml_writer.h"
 #include "core/string/string_builder.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
 bool DataTableCodecContext::is_keyed(const DataTableRowSource &p_source) const {
@@ -63,10 +65,34 @@ Variant DataTableRecords::to_tree_value(const Variant &p_value) {
 	}
 }
 
-Variant DataTableRecords::write(const DataTableRowSource &p_source, const DataTableCodecContext &p_context, bool p_skip_null) {
+String DataTableRecords::get_key_issue(const DataTableRowSource &p_source, const DataTableCodecContext &p_context) {
+	if (!p_context.is_keyed(p_source)) {
+		return String();
+	}
+	HashSet<String> keys;
+	Variant value;
+	for (int row = 0; row < p_source.get_row_count(); row++) {
+		if (!p_source.get_cell(row, 0, value)) {
+			return vformat("row %d has no Key, a dictionary of records needs one", row);
+		}
+		const String key = DataTableColumn::value_to_text(value);
+		if (keys.has(key)) {
+			return vformat("the Key \"%s\" of row %d is repeated, a dictionary of records needs unique keys", key, row);
+		}
+		keys.insert(key);
+	}
+	return String();
+}
+
+Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodecContext &r_context, Variant &r_data, bool p_skip_null) {
+	const String issue = get_key_issue(p_source, r_context);
+	if (!issue.is_empty()) {
+		r_context.error = issue;
+		return ERR_INVALID_DATA;
+	}
 	const int column_count = p_source.get_column_count();
 	const int row_count = p_source.get_row_count();
-	const bool keyed = p_context.is_keyed(p_source);
+	const bool keyed = r_context.is_keyed(p_source);
 	LocalVector<Variant> names;
 	names.resize(column_count);
 	for (int column = 0; column < column_count; column++) {
@@ -92,17 +118,20 @@ Variant DataTableRecords::write(const DataTableRowSource &p_source, const DataTa
 		}
 		if (!keyed) {
 			list[row] = record;
-		} else if (p_source.get_cell(row, 0, value)) {
-			map[String(value)] = record;
+		} else {
+			p_source.get_cell(row, 0, value);
+			map[DataTableColumn::value_to_text(value)] = record;
 		}
 	}
 	if (keyed) {
-		return map;
+		r_data = map;
+	} else {
+		r_data = list;
 	}
-	return list;
+	return OK;
 }
 
-static bool _data_table_is_record_map(const Dictionary &p_dictionary) {
+bool DataTableRecords::is_record_map(const Dictionary &p_dictionary) {
 	if (p_dictionary.is_empty()) {
 		return false;
 	}
@@ -112,6 +141,36 @@ static bool _data_table_is_record_map(const Dictionary &p_dictionary) {
 		}
 	}
 	return true;
+}
+
+Array DataTableRecords::to_list(const Dictionary &p_map) {
+	Array list;
+	for (const KeyValue<Variant, Variant> &entry : p_map) {
+		Dictionary record;
+		record[DataTableCodecContext::KEY_COLUMN] = entry.key;
+		record.merge(entry.value, true);
+		list.push_back(record);
+	}
+	return list;
+}
+
+Dictionary DataTableRecords::to_map(const Array &p_list, int *r_dropped) {
+	Dictionary map;
+	int dropped = 0;
+	for (const Variant &element : p_list) {
+		Dictionary record = Dictionary(element).duplicate(false);
+		const Variant key = record.get(DataTableCodecContext::KEY_COLUMN, Variant());
+		record.erase(DataTableCodecContext::KEY_COLUMN);
+		if (key.get_type() == Variant::NIL || map.has(key)) {
+			dropped++;
+			continue;
+		}
+		map[key] = record;
+	}
+	if (r_dropped) {
+		*r_dropped = dropped;
+	}
+	return map;
 }
 
 // Column lookups by the key of a record: records of one file mostly have the same keys in the same order, so the column of
@@ -191,19 +250,19 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 	const Dictionary document = p_document;
 	if (r_context.table_name != StringName()) {
 		const Variant named = document.get(String(r_context.table_name), Variant());
-		if (named.get_type() == Variant::ARRAY || (named.get_type() == Variant::DICTIONARY && _data_table_is_record_map(named))) {
+		if (named.get_type() == Variant::ARRAY || (named.get_type() == Variant::DICTIONARY && DataTableRecords::is_record_map(named))) {
 			return read_records(named, r_context, r_sink);
 		}
 	}
 	if (document.size() == 1) {
 		const Variant key = document.keys()[0];
 		const Variant value = document[key];
-		if (value.get_type() == Variant::ARRAY || (value.get_type() == Variant::DICTIONARY && _data_table_is_record_map(value))) {
+		if (value.get_type() == Variant::ARRAY || (value.get_type() == Variant::DICTIONARY && DataTableRecords::is_record_map(value))) {
 			r_context.table_name = String(key);
 			return read_records(value, r_context, r_sink);
 		}
 	}
-	if (_data_table_is_record_map(document)) {
+	if (DataTableRecords::is_record_map(document)) {
 		return read_records(document, r_context, r_sink);
 	}
 	r_context.error = "The document holds no list of records: expected a list, a dictionary of records, or one of them under one key.";
@@ -224,13 +283,18 @@ static Error _data_table_read_json(const String &p_text, DataTableCodecContext &
 }
 
 static Error _data_table_write_json(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
-	Variant data = DataTableRecords::write(p_source, r_context);
+	Variant data;
+	const Error err = DataTableRecords::write(p_source, r_context, data);
+	if (err != OK) {
+		return err;
+	}
 	if (r_context.options->is_json_root_key()) {
 		Dictionary root;
 		root[String(r_context.get_table_name_or_default())] = data;
 		data = root;
 	}
-	r_text = JSON::stringify(data, r_context.options->get_indent(), false, r_context.options->is_full_precision_floats());
+	// Full precision: a float reads back as the same number (`JSON::stringify` writes -0.0 as 0.0 and NaN as null).
+	r_text = JSON::stringify(data, r_context.options->get_indent(), r_context.options->is_sort_keys(), true);
 	return OK;
 }
 
@@ -252,6 +316,23 @@ static Error _data_table_read_csv(const String &p_text, DataTableCodecContext &r
 	LocalVector<int> columns;
 	LocalVector<String> fields;
 	LocalVector<bool> quoted;
+	// Distinct column names: an empty header is `column_N`, a repeated one `name_2`, `name_3`, ...
+	HashSet<String> used;
+	String duplicates;
+	auto unique_name = [&](const String &p_header, uint32_t p_index) {
+		String name = p_header.is_empty() ? vformat("column_%d", p_index + 1) : p_header;
+		if (used.has(name)) {
+			if (!p_header.is_empty()) {
+				duplicates += (duplicates.is_empty() ? "" : ", ") + vformat("\"%s\"", p_header);
+			}
+			const String base = name;
+			for (int count = 2; used.has(name); count++) {
+				name = vformat("%s_%d", base, count);
+			}
+		}
+		used.insert(name);
+		return StringName(name);
+	};
 	int pos = 0;
 	int line = 1;
 	bool header_read = !headers;
@@ -313,30 +394,30 @@ static Error _data_table_read_csv(const String &p_text, DataTableCodecContext &r
 			pos++;
 		}
 		line++;
-		if (fields.size() == 1 && fields[0].is_empty() && !quoted[0]) {
-			continue; // A blank line.
+		// A blank line is no row, except in a table of one column: there it is a row without a cell.
+		if (fields.size() == 1 && fields[0].is_empty() && !quoted[0] && !(header_read && columns.size() == 1)) {
+			continue;
 		}
 		if (!header_read) {
 			header_read = true;
 			for (uint32_t i = 0; i < fields.size(); i++) {
-				StringName name = fields[i];
-				if (name == StringName()) {
-					name = vformat("column_%d", i + 1);
-				}
-				columns.push_back(r_sink.add_column(name));
+				columns.push_back(r_sink.add_column(unique_name(fields[i], i)));
 			}
 			continue;
 		}
 		r_sink.add_row();
 		for (uint32_t i = 0; i < fields.size(); i++) {
 			if (i >= columns.size()) {
-				columns.push_back(r_sink.add_column(vformat("column_%d", i + 1)));
+				columns.push_back(r_sink.add_column(unique_name(String(), i)));
 			}
 			if (fields[i].is_empty() && !quoted[i]) {
 				continue;
 			}
 			r_sink.set_cell(columns[i], fields[i]);
 		}
+	}
+	if (!duplicates.is_empty()) {
+		r_context.warning = vformat("Repeated column names %s were numbered (name_2, name_3, ...).", duplicates);
 	}
 	return OK;
 }
@@ -481,11 +562,20 @@ static Error _data_table_read_ini(const String &p_text, DataTableCodecContext &r
 static Error _data_table_write_ini(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
 	const String prefix = String(r_context.get_table_name_or_default()) + r_context.options->get_ini_list_separator();
 	const bool keyed = r_context.is_keyed(p_source);
-	const Variant records = DataTableRecords::write(p_source, r_context);
+	Variant records;
+	const Error err = DataTableRecords::write(p_source, r_context, records);
+	if (err != OK) {
+		return err;
+	}
 	Dictionary sections;
 	if (keyed) {
 		for (const KeyValue<Variant, Variant> &entry : records.operator Dictionary()) {
-			sections[prefix + String(entry.key)] = entry.value;
+			const String key = entry.key;
+			if (key.is_empty() || key.contains_char('.') || key.contains_char('/')) {
+				r_context.error = vformat("The Key \"%s\" cannot be a section name: it is empty or holds '.' or '/'.", key);
+				return ERR_INVALID_DATA;
+			}
+			sections[prefix + key] = entry.value;
 		}
 	} else {
 		const Array list = records;
@@ -497,6 +587,46 @@ static Error _data_table_write_ini(const DataTableRowSource &p_source, DataTable
 }
 
 // XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`xml_cell_style`). Readers accept both.
+// A name that is no XML name is written with `_xHHHH_` for each character that is not allowed (`Max HP` is `Max_x0020_HP`);
+// readers undo it.
+
+static String _data_table_xml_name(const String &p_name) {
+	if (XMLWriter::is_valid_name(p_name) && !p_name.contains("_x")) {
+		return p_name;
+	}
+	if (p_name.is_empty()) {
+		return "_";
+	}
+	String name;
+	for (int i = 0; i < p_name.length(); i++) {
+		const String single = p_name.substr(i, 1);
+		const bool escaped_start = p_name[i] == '_' && i + 1 < p_name.length() && p_name[i + 1] == 'x';
+		if (escaped_start || !XMLWriter::is_valid_name(i == 0 ? single : "a" + single)) {
+			name += vformat("_x%04X_", (uint32_t)p_name[i]);
+		} else {
+			name += single;
+		}
+	}
+	return name;
+}
+
+static StringName _data_table_xml_unescape(const String &p_name) {
+	if (!p_name.contains("_x")) {
+		return p_name;
+	}
+	String name;
+	int i = 0;
+	while (i < p_name.length()) {
+		if (p_name[i] == '_' && i + 7 <= p_name.length() && p_name[i + 1] == 'x' && p_name[i + 6] == '_' && p_name.substr(i + 2, 4).is_valid_hex_number(false)) {
+			name += String::chr(p_name.substr(i + 2, 4).hex_to_int());
+			i += 7;
+		} else {
+			name += p_name[i];
+			i++;
+		}
+	}
+	return name;
+}
 
 static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
 	Dictionary root;
@@ -516,7 +646,7 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 			}
 		}
 	}
-	r_context.table_name = String(container.get(XML::KEY_NAME, String()));
+	r_context.table_name = _data_table_xml_unescape(container.get(XML::KEY_NAME, String()));
 	const Array rows = container.get(XML::KEY_CHILDREN, Array());
 	DataTableRecordColumns columns(r_sink);
 	for (const Variant &row_variant : rows) {
@@ -525,13 +655,13 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 		}
 		const Dictionary row = row_variant;
 		if (r_context.row_name == StringName()) {
-			r_context.row_name = String(row.get(XML::KEY_NAME, String()));
+			r_context.row_name = _data_table_xml_unescape(row.get(XML::KEY_NAME, String()));
 		}
 		r_sink.add_row();
 		uint32_t position = 0;
 		const Dictionary attributes = row.get(XML::KEY_ATTRIBUTES, Dictionary());
 		for (const KeyValue<Variant, Variant> &entry : attributes) {
-			r_sink.set_cell(columns.get(position++, entry.key), entry.value);
+			r_sink.set_cell(columns.get(position++, _data_table_xml_unescape(entry.key)), entry.value);
 		}
 		const Array cells = row.get(XML::KEY_CHILDREN, Array());
 		for (const Variant &cell_variant : cells) {
@@ -539,7 +669,7 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 				continue;
 			}
 			const Dictionary cell = cell_variant;
-			r_sink.set_cell(columns.get(position++, cell.get(XML::KEY_NAME, String())), cell.get(XML::KEY_TEXT, String()));
+			r_sink.set_cell(columns.get(position++, _data_table_xml_unescape(cell.get(XML::KEY_NAME, String()))), cell.get(XML::KEY_TEXT, String()));
 		}
 	}
 	return OK;
@@ -547,12 +677,12 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 
 static Error _data_table_write_xml(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
 	const bool attributes = r_context.options->get_xml_cell_style() == SerializerOptions::XML_CELL_STYLE_ATTRIBUTES;
-	const String row_name = r_context.get_row_name_or_default();
+	const String row_name = _data_table_xml_name(r_context.get_row_name_or_default());
 	const int column_count = p_source.get_column_count();
 	const int row_count = p_source.get_row_count();
 	LocalVector<String> names;
 	for (int column = 0; column < column_count; column++) {
-		names.push_back(p_source.get_column_name(column));
+		names.push_back(_data_table_xml_name(p_source.get_column_name(column)));
 	}
 	Array rows;
 	rows.resize(row_count);
@@ -582,7 +712,7 @@ static Error _data_table_write_xml(const DataTableRowSource &p_source, DataTable
 		rows[row] = element;
 	}
 	Dictionary root;
-	root[XML::KEY_NAME] = String(r_context.get_table_name_or_default());
+	root[XML::KEY_NAME] = _data_table_xml_name(r_context.get_table_name_or_default());
 	root[XML::KEY_ATTRIBUTES] = Dictionary();
 	root[XML::KEY_CHILDREN] = rows;
 	return XML::write_text(root, r_context.options, r_text, r_context.error);
@@ -592,6 +722,7 @@ void DataTable::_register_core_codecs() {
 	DataTableCodec json;
 	json.extensions = "json";
 	json.float_numbers = true;
+	json.keyed = true;
 	json.read_text = &_data_table_read_json;
 	json.write_text = &_data_table_write_json;
 	register_codec(FORMAT_JSON, json);
@@ -607,6 +738,7 @@ void DataTable::_register_core_codecs() {
 	DataTableCodec ini;
 	ini.extensions = "ini,cfg";
 	ini.text_cells = true;
+	ini.keyed = true;
 	ini.read_text = &_data_table_read_ini;
 	ini.write_text = &_data_table_write_ini;
 	register_codec(FORMAT_INI, ini);

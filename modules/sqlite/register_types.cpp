@@ -46,8 +46,7 @@
 #include "editor/sqlite_table_file.h"
 #endif
 
-static Ref<ResourceFormatLoaderSQLite>
-		resource_loader_sqlite;
+static Ref<ResourceFormatLoaderSQLite> resource_loader_sqlite;
 static Ref<ResourceFormatSaverSQLite> resource_saver_sqlite;
 
 void initialize_sqlite_module(ModuleInitializationLevel p_level) {
