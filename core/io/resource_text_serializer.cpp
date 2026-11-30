@@ -2161,6 +2161,9 @@ char32_t ResourceTextSerializer::get_csv_delimiter(const Options &p_options) {
 
 String ResourceTextSerializer::write_csv_row(const Vector<String> &p_cells, char32_t p_delimiter) {
 	String line;
+	if (p_cells.size() == 1 && p_cells[0].is_empty()) {
+		return "\"\"\n"; // An empty line is no row when reading.
+	}
 	for (int i = 0; i < p_cells.size(); i++) {
 		if (i > 0) {
 			line += p_delimiter;

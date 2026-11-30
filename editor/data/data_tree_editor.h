@@ -30,8 +30,8 @@
 
 #pragma once
 
+#include "editor/data/data_file_table.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/data/editor_data_table.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
 
@@ -46,11 +46,12 @@ class Tree;
 class TreeItem;
 
 // The values of one container of a data tree (#456) as a table source: one row per child that is a value (the
-// containers are in the dock's tree), columns Key, Type (as the format names it, read-only) and Value. Every edit goes through the adapter
-// (DataTreeAdapter::set_value(), rename(), add_value(), remove()), so it lands in the format resource at once.
-// Undone with the text of the file (get_undo_snapshot()), like the other text sources. New rows are appended.
-class DataTreeValuesTable : public EditorDataTable {
-	GDCLASS(DataTreeValuesTable, EditorDataTable);
+// containers are in the dock's tree), columns Key, Type (as the format names it, read-only) and Value. An edit
+// of the table goes through the adapter (DataTreeAdapter::set_value(), rename(), add_value(), remove()) when it is
+// flushed, so it lands in the format resource at the end of the action. Undone with the text of the file
+// (get_undo_snapshot()), like the other text sources. New rows are appended.
+class DataTreeValuesFile : public DataFileTable {
+	GDCLASS(DataTreeValuesFile, DataFileTable);
 
 	Ref<DataTreeAdapter> adapter;
 	PackedStringArray path; // The container.
@@ -64,17 +65,11 @@ class DataTreeValuesTable : public EditorDataTable {
 	void _read();
 	PackedStringArray _row_path(int p_row) const;
 	String _new_key() const;
-	void _apply(Error p_error);
+	void _note(Error p_error);
 
 protected:
 	virtual void _load() override;
-	virtual int _get_source_row_count() const override { return segments.size(); }
-	virtual Variant _get_cell(int p_row, int p_column) const override;
-	virtual bool _has_cell(int p_row, int p_column) const override { return true; }
-	virtual void _set_cell(int p_row, int p_column, const Variant &p_value) override;
-	virtual void _erase_cell(int p_row, int p_column) override;
-	virtual void _insert_rows(int p_row, int p_count) override;
-	virtual void _remove_rows(int p_row, int p_count) override;
+	virtual void _commit() override;
 
 public:
 	enum Column {
@@ -90,7 +85,10 @@ public:
 	Error take_last_error();
 
 	virtual bool is_column_read_only(int p_column) const override { return p_column == COLUMN_TYPE || (p_column == COLUMN_KEY && list); }
-	virtual Variant get_undo_snapshot() const override { return _get_text(); }
+	virtual Variant get_undo_snapshot() override {
+		flush();
+		return _get_text();
+	}
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override { return _set_text(p_snapshot); }
 };
 
@@ -122,7 +120,7 @@ class DataTreeEditor : public EditorDock {
 		Ref<Resource> resource;
 		Ref<DataTreeAdapter> adapter;
 		int history_id = 0;
-		Ref<DataTreeValuesTable> table; // The values of the selected container.
+		Ref<DataTreeValuesFile> table; // The values of the selected container.
 		PackedStringArray expanded; // join_path() of the expanded containers.
 	};
 

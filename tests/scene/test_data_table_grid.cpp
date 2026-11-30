@@ -91,18 +91,6 @@ protected:
 	}
 };
 
-// A source that sorts itself: reversed table order.
-class ReversedSortTable : public DataTable {
-protected:
-	PackedInt32Array _get_sorted_rows(int p_column, SortOrder p_order) const override {
-		PackedInt32Array order;
-		for (int row = get_row_count() - 1; row >= 0; row--) {
-			order.push_back(row);
-		}
-		return order;
-	}
-};
-
 static DataTableGrid *make_grid(const Ref<DataTable> &p_table) {
 	DataTableGrid *grid = memnew(DataTableGrid);
 	grid->set_size(Size2(400, 300));
@@ -550,22 +538,6 @@ TEST_CASE("[SceneTree][DataTableGrid] Script and focus-applying cell editors, ce
 		// The tooltip hook wins over the cell text.
 		CHECK(grid->get_tooltip(grid->get_cell_rect(2, 1).get_center()) == "hp of row 2");
 		CHECK(grid->get_tooltip(grid->get_cell_rect(2, 0).get_center()) == "Mage");
-		memdelete(grid);
-	}
-
-	SUBCASE("A table that sorts itself") {
-		Ref<ReversedSortTable> table;
-		table.instantiate();
-		table->add_column("value", Variant::INT);
-		for (int i = 0; i < 4; i++) {
-			Dictionary row;
-			row["value"] = i;
-			table->add_row(row);
-		}
-		CHECK(table->get_sorted_rows(0) == PackedInt32Array({ 3, 2, 1, 0 }));
-		DataTableGrid *grid = make_grid(table);
-		grid->set_sort_column(0);
-		CHECK_EQ(grid->get_table_row(0), 3);
 		memdelete(grid);
 	}
 }
@@ -1035,6 +1007,30 @@ TEST_CASE("[SceneTree][DataTableGrid] An enum column edits with a list of names 
 	CHECK_FALSE(grid->is_editing());
 	CHECK(table->get_cell(0, 4) == Variant(5));
 	CHECK(grid->get_tooltip(cell) == "Narrative");
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] Plural forms are text, never PackedStringArray(...)") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("key", Variant::STRING);
+	table->add_column("en", Variant::NIL);
+	table->add_row(Dictionary{ { "key", "apple" }, { "en", PackedStringArray({ "apple", "apples" }) } });
+	DataTableGrid *grid = make_grid(table);
+	grid->set_size(Size2(600, 300));
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 1).get_center()) == "apple\napples");
+
+	grid->grab_focus();
+	grid->select_cell(0, 1);
+	SEND_GUI_KEY_EVENT(Key::C | KeyModifierMask::CMD_OR_CTRL);
+	const String copied = DisplayServer::get_singleton()->clipboard_get();
+	CHECK_FALSE(copied.contains("PackedStringArray"));
+	CHECK(copied.replace("\r\n", "\n").strip_edges() == "\"apple\napples\"");
+
+	DisplayServer::get_singleton()->clipboard_set("\"one\ntwo\ntwos\"");
+	SEND_GUI_KEY_EVENT(Key::V | KeyModifierMask::CMD_OR_CTRL);
+	CHECK(table->get_cell(0, 1) == Variant(PackedStringArray({ "one", "two", "twos" })));
 	memdelete(grid);
 }
 

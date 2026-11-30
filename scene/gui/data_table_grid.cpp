@@ -232,7 +232,7 @@ void DataTableGrid::_table_columns_changed() {
 		anchor_column = columns - 1;
 	}
 	// A reload can drop rows without rows_removed: the cursor and the anchor stay on rows of the table. Not
-	// while a source loads (no rows yet; EditorDataTable emits columns_changed again with its rows).
+	// while a source loads (no rows yet; DataFileTable emits columns_changed again with its rows).
 	const int rows = table.is_valid() ? table->get_row_count() : 0;
 	if (rows > 0 && cursor_row >= rows) {
 		cursor_row = rows - 1;
@@ -469,7 +469,14 @@ String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
 			return view.enum_names[index];
 		}
 	}
+	if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
+		return String(" | ").join(value.operator PackedStringArray()); // One line in the cell, one per item in tooltip and copy.
+	}
 	return DataTableColumn::value_to_text(value);
+}
+
+static String _data_table_grid_value_lines(const Variant &p_value) {
+	return p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String("\n").join(p_value.operator PackedStringArray()) : DataTableColumn::value_to_text(p_value);
 }
 
 // Layout.
@@ -2122,7 +2129,9 @@ void DataTableGrid::_copy_selection() const {
 		const int row = get_table_row(view_row);
 		PackedStringArray cells;
 		for (int column = first_column; column <= last_column; column++) {
-			cells.push_back(_get_cell_text(row, column));
+			// Plural forms copy as one line per form, unless `_get_cell_text()` is overridden.
+			const Variant cell = table->has_cell(row, column) ? table->get_cell(row, column) : Variant();
+			cells.push_back(cell.get_type() == Variant::PACKED_STRING_ARRAY && !GDVIRTUAL_IS_OVERRIDDEN(_get_cell_text) ? _data_table_grid_value_lines(cell) : _get_cell_text(row, column));
 		}
 		csv_rows.push_back(cells);
 	}
@@ -2141,6 +2150,10 @@ void DataTableGrid::_copy_selection() const {
 bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const {
 	r_value = _parse_cell_text(p_row, p_column, p_text);
 	if (r_value.get_type() != Variant::NIL) {
+		return true;
+	}
+	if (table->get_column_type(p_column) == Variant::NIL && table->has_cell(p_row, p_column) && table->get_cell(p_row, p_column).get_type() == Variant::PACKED_STRING_ARRAY) {
+		r_value = p_text.split("\n"); // Plural forms: one line per form.
 		return true;
 	}
 	const ColumnView &view = column_views[p_column];
@@ -2589,7 +2602,8 @@ String DataTableGrid::get_tooltip(const Point2 &p_pos) const {
 		if (!custom.is_empty()) {
 			return custom;
 		}
-		const String text = _get_cell_text(row, column);
+		const Variant value = table->has_cell(row, column) ? table->get_cell(row, column) : Variant();
+		const String text = value.get_type() == Variant::PACKED_STRING_ARRAY ? _data_table_grid_value_lines(value) : _get_cell_text(row, column);
 		if (!text.is_empty()) {
 			return text;
 		}

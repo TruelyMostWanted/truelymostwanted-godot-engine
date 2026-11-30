@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "sqlite_data_table_codec.h"
 #include "sqlite_database.h"
 #include "sqlite_statement.h"
 #include "sqlite_vfs.h"
@@ -41,8 +42,8 @@
 #include "editor/database_editor.h"
 #include "editor/database_table_dialog.h"
 #include "editor/plugins/editor_plugin.h"
-#include "editor/sqlite_data_table.h"
 #include "editor/sqlite_editor_plugin.h"
+#include "editor/sqlite_table_file.h"
 #endif
 
 static Ref<ResourceFormatLoaderSQLite> resource_loader_sqlite;
@@ -54,8 +55,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 		// Internal: no class reference, no scripting API; ClassDB knows their signals (the dialog connects to its own "confirmed").
 		GDREGISTER_INTERNAL_CLASS(DatabaseEditor);
 		GDREGISTER_INTERNAL_CLASS(DatabaseTableDialog);
-		GDREGISTER_INTERNAL_CLASS(SQLiteDataTable);
-		EditorDataTable::register_source("sqlite", &SQLiteDataTable::find, []() -> Ref<EditorDataTable> { return memnew(SQLiteDataTable); });
+		DataFileTable::register_source("sqlite", &SQLiteTableFile::find, []() -> Ref<DataFileTable> { return memnew(SQLiteTableFile); });
 		EditorPlugins::add_by_type<SQLiteEditorPlugin>();
 	}
 #endif
@@ -76,6 +76,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 	ResourceLoader::add_resource_format_loader(resource_loader_sqlite);
 	resource_saver_sqlite.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_sqlite);
+	register_sqlite_data_table_codec();
 }
 
 void uninitialize_sqlite_module(ModuleInitializationLevel p_level) {
@@ -83,6 +84,7 @@ void uninitialize_sqlite_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	unregister_sqlite_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_sqlite);
 	resource_loader_sqlite.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_sqlite);

@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/templates/hash_map.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/data_file_table.h"
 
 class Button;
 class TextEditorBase;
@@ -39,7 +39,7 @@ class UndoRedo;
 
 // The edits of the data docks (#481) as undo actions: each edit of a DataTableGrid (a cell, a paste, a row added or
 // removed, a column action) becomes one action in the history of its file or database. Text sources and SQLite
-// are undone with their snapshots (EditorDataTable::get_undo_snapshot(), texts kept as UTF-8), CSV and catalogs
+// are undone with their snapshots (DataFileTable::get_undo_snapshot(), texts kept as UTF-8), CSV and catalogs
 // with inverse operations. The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
 // here. Also keeps the open Script tab of a text file in sync with the table, in both directions.
 class DataTableActions {
@@ -52,16 +52,17 @@ class DataTableActions {
 	static inline HashMap<uint64_t, SharedHistory> shared_histories; // Resource instance id -> its history.
 
 	static Variant _pack(const Variant &p_snapshot);
-	static void _restore(const Ref<EditorDataTable> &p_table, const Variant &p_snapshot);
-	static void _set_cells(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
-	static void _insert_rows(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const Array &p_values);
-	static void _remove_rows(const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows);
-	static void _add_column(const Ref<EditorDataTable> &p_table, const StringName &p_name, int p_type, int p_at, const Array &p_values);
-	static void _remove_column(const Ref<EditorDataTable> &p_table, int p_column);
-	static void _rename_column(const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name);
-	static void _retype_column(const Ref<EditorDataTable> &p_table, int p_column, int p_type);
+	static void _restore(const Ref<DataFileTable> &p_table, const Variant &p_snapshot);
+	static void _set_cells(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	static void _insert_rows(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const Array &p_values);
+	static void _remove_rows(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
+	static void _add_column(const Ref<DataFileTable> &p_table, const StringName &p_name, int p_type, int p_at, const Array &p_values);
+	static void _remove_column(const Ref<DataFileTable> &p_table, int p_column);
+	static void _rename_column(const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
+	static void _retype_column(const Ref<DataFileTable> &p_table, int p_column, int p_type);
 
-	static Array _get_column_values(const Ref<EditorDataTable> &p_table, int p_column);
+	static void _call(const Ref<DataFileTable> &p_table, const Callable &p_callable);
+	static Array _get_column_values(const Ref<DataFileTable> &p_table, int p_column);
 
 public:
 	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
@@ -81,24 +82,21 @@ public:
 	// Undoes or redoes one step of a dock's history; returns the action's name, empty when there was nothing to
 	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
 	static String step_history(int p_history_id, bool p_redo);
-	// Catalogs and SQLite add rows at their end only.
-	static bool appends_rows_only(const Ref<EditorDataTable> &p_table);
-
 	// Runs `p_do` on the table and records it as one action of the history: with snapshots when the source has them,
 	// else with `p_undo`. The other actions use it; a dock can run its own operations (SQLite: discard the edits).
 	// Records nothing and returns false when a snapshot shows that nothing changed.
-	static bool run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo);
+	static bool run(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Callable &p_do, const Callable &p_undo);
 
 	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; returns false
 	// (and records nothing) when there are none, so the dock can tell the user.
-	static bool set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
-	// Inserts an empty row before `p_row` (at the end for appends_rows_only()); returns the row added.
-	static int insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row);
-	static void remove_rows(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows);
-	static void add_column(int p_history_id, const Ref<EditorDataTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
-	static void remove_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column);
-	static void rename_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name);
-	static void retype_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, Variant::Type p_type);
+	static bool set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Inserts an empty row before `p_row`; returns the row added.
+	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row);
+	static void remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
+	static void add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
+	static void remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);
+	static void rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
+	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type);
 
 	// The text of a JSON or TextDataFormat resource (CSV included): the kept text, or the encoded data.
 	static String get_text(const Resource *p_resource);

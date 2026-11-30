@@ -32,7 +32,6 @@
 
 TEST_FORCE_LINK(test_data_table)
 
-#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
@@ -351,19 +350,12 @@ TEST_CASE("[DataTable] Records round trip") {
 }
 
 TEST_CASE("[DataTable] CSV conversion") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	Array rows;
-	rows.push_back(PackedStringArray{ "1", "Archer", "40" });
-	rows.push_back(PackedStringArray{ "2", "Knight", "" });
-	rows.push_back(PackedStringArray{ "3", "", "lots" });
-	csv->set_data(rows);
-	csv->set_header(PackedStringArray{ "id", "name", "hp" });
-
+	const String text = "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",lots\n";
 	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
 	ERR_PRINT_OFF;
-	Ref<DataTable> table = DataTable::create_from_csv(csv, schema);
+	Ref<DataTable> table = DataTable::create_from_text(text, DataTable::FORMAT_CSV, schema);
 	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
 	CHECK(table->get_column_count() == 3);
 	CHECK(table->get_column_type(0) == Variant::INT);
 	CHECK(table->get_column_type(1) == Variant::STRING);
@@ -375,18 +367,12 @@ TEST_CASE("[DataTable] CSV conversion") {
 	CHECK(table->get_schema() != schema);
 	CHECK(table->get_schema()->get_column("id")->is_required());
 
-	Ref<CSV> written = table->to_csv();
-	CHECK(written->get_header() == PackedStringArray{ "id", "name", "hp" });
-	CHECK(written->get_row_count() == 3);
-	CHECK(written->get_row(0) == PackedStringArray{ "1", "Archer", "40" });
-	CHECK(written->get_row(1) == PackedStringArray{ "2", "Knight", "" });
+	CHECK(table->to_text(DataTable::FORMAT_CSV) == "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",\n");
 
-	Ref<CSV> plain;
-	plain.instantiate();
-	Array plain_rows;
-	plain_rows.push_back(PackedStringArray{ "a", "b" });
-	plain->set_data(plain_rows);
-	Ref<DataTable> unnamed = DataTable::create_from_csv(plain);
+	Ref<SerializerOptions> no_headers;
+	no_headers.instantiate();
+	no_headers->set_csv_headers(false);
+	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), no_headers);
 	CHECK(unnamed->get_column_name(1) == StringName("column_2"));
 	CHECK(unnamed->get_cell(0, 1) == Variant("b"));
 }
@@ -488,128 +474,6 @@ TEST_CASE("[DataTable] Absent cells across many rows") {
 	table->erase_cell(1, 1);
 	CHECK_FALSE(table->has_cell(1, 1));
 	CHECK(table->has_cell(3, 1));
-}
-
-// A table whose cells live row by row in its own storage, as a source of another format would keep them.
-class RowStorageTable : public DataTable {
-	struct Cell {
-		Variant value;
-		bool present = false;
-	};
-	LocalVector<Vector<Cell>> cell_rows;
-	int storage_columns = 0;
-
-public:
-	int row_edits = 0;
-
-protected:
-	int _get_row_count() const override { return cell_rows.size(); }
-	Variant _get_cell(int p_row, int p_column) const override { return cell_rows[p_row][p_column].value; }
-	bool _has_cell(int p_row, int p_column) const override { return cell_rows[p_row][p_column].present; }
-	void _set_cell(int p_row, int p_column, const Variant &p_value) override {
-		cell_rows[p_row].write[p_column].value = p_value;
-		cell_rows[p_row].write[p_column].present = true;
-	}
-	void _erase_cell(int p_row, int p_column) override { cell_rows[p_row].write[p_column] = Cell(); }
-	void _insert_rows(int p_row, int p_count) override {
-		row_edits++;
-		for (int i = 0; i < p_count; i++) {
-			Vector<Cell> cells;
-			cells.resize(storage_columns);
-			cell_rows.insert(p_row, cells);
-		}
-	}
-	void _remove_rows(int p_row, int p_count) override {
-		row_edits++;
-		for (int i = 0; i < p_count; i++) {
-			cell_rows.remove_at(p_row);
-		}
-	}
-	void _insert_column(int p_column) override {
-		storage_columns++;
-		for (Vector<Cell> &cells : cell_rows) {
-			cells.insert(p_column, Cell());
-		}
-	}
-	void _remove_column(int p_column) override {
-		storage_columns--;
-		for (Vector<Cell> &cells : cell_rows) {
-			cells.remove_at(p_column);
-		}
-	}
-};
-
-TEST_CASE("[DataTable] Storage virtuals") {
-	Ref<RowStorageTable> storage = memnew(RowStorageTable);
-	Ref<DataTable> table = storage;
-	table->add_column("id", Variant::INT);
-	table->add_row(Dictionary{ { "id", 2 } });
-	table->add_row();
-	table->add_row(Dictionary{ { "id", "1" } });
-	table->add_column("name", Variant::STRING, 0);
-	table->set_cell(1, 0, "Knight");
-	CHECK(table->get_row_count() == 3);
-	CHECK(table->get_cell(2, 1) == Variant(1));
-	CHECK_FALSE(table->has_cell(1, 1));
-	CHECK(table->get_column_values(1) == Variant(PackedInt64Array{ 2, 0, 1 }));
-
-	// sort_rows() rewrites the cells in place: the source keeps its rows.
-	const int row_edits = storage->row_edits;
-	table->sort_rows(1);
-	CHECK(storage->row_edits == row_edits);
-	CHECK(table->get_cell(0, 1) == Variant(1));
-	CHECK(table->get_cell(2, 0) == Variant("Knight"));
-	CHECK_FALSE(table->has_cell(2, 1));
-
-	const Ref<DataTableValidation> validation = table->set_column_type(1, Variant::STRING);
-	CHECK(validation->is_valid());
-	CHECK(table->get_cell(1, 1) == Variant("2"));
-	table->remove_rows(0, 1);
-	CHECK(table->get_rows().size() == 2);
-}
-
-// Keeps its cells in memory, but renames and retypes columns itself, as a file source does.
-class InPlaceColumnsTable : public DataTable {
-public:
-	PackedStringArray renames;
-	int retypes = 0;
-	int column_rebuilds = 0;
-
-protected:
-	void _rename_column(int p_column, const StringName &p_name) override {
-		renames.push_back(String(get_column_name(p_column)) + ">" + String(p_name));
-	}
-	bool _retype_column(int p_column, Variant::Type p_type) override {
-		retypes++;
-		return p_type == Variant::STRING; // Only String in place; other types go the default way.
-	}
-	void _remove_column(int p_column) override {
-		column_rebuilds++;
-		DataTable::_remove_column(p_column);
-	}
-};
-
-TEST_CASE("[DataTable] Rename and retype virtuals") {
-	Ref<InPlaceColumnsTable> storage = memnew(InPlaceColumnsTable);
-	Ref<DataTable> table = storage;
-	// No rows: this test storage keeps its cells in the in-memory columns, which an in-place retype does not convert.
-	table->add_column("hp", Variant::INT);
-
-	table->rename_column(0, "health");
-	CHECK(storage->renames == PackedStringArray({ "hp>health" }));
-	CHECK(table->get_column_name(0) == StringName("health"));
-
-	// In place: the column is not rebuilt, its type changes.
-	table->set_column_type(0, Variant::STRING);
-	CHECK(storage->retypes == 1);
-	CHECK(storage->column_rebuilds == 0);
-	CHECK(table->get_column_type(0) == Variant::STRING);
-
-	// Not in place: the cells are taken out and put back converted.
-	table->set_column_type(0, Variant::FLOAT);
-	CHECK(storage->retypes == 2);
-	CHECK(storage->column_rebuilds == 1);
-	CHECK(table->get_column_type(0) == Variant::FLOAT);
 }
 
 TEST_CASE("[DataTable] Names, columns and column types") {
@@ -746,10 +610,10 @@ TEST_CASE("[DataTable] String and StringName columns as UTF-8 text") {
 	table.instantiate();
 	table->add_column("text", Variant::STRING);
 	table->add_column("id", Variant::STRING_NAME);
-	table->add_row(Dictionary{ { "text", String(U"Grüße 🙂") }, { "id", StringName("sword") } });
+	table->add_row(Dictionary{ { "text", String(U"GrÃ¼ÃŸe ðŸ™‚") }, { "id", StringName("sword") } });
 	table->add_row(Dictionary{ { "text", "" } });
 	table->add_row(Dictionary{ { "text", "last" }, { "id", "shield" } });
-	CHECK(table->get_cell(0, 0) == Variant(String(U"Grüße 🙂")));
+	CHECK(table->get_cell(0, 0) == Variant(String(U"GrÃ¼ÃŸe ðŸ™‚")));
 	CHECK(table->get_cell(0, 1).get_type() == Variant::STRING_NAME);
 	CHECK(table->get_cell(0, 1) == Variant(StringName("sword")));
 	CHECK(table->has_cell(1, 0));
@@ -759,7 +623,7 @@ TEST_CASE("[DataTable] String and StringName columns as UTF-8 text") {
 	// Longer texts in the middle, rows moved and removed.
 	table->set_cell(1, 0, "a longer text in the middle");
 	table->sort_rows(0);
-	CHECK(table->get_column_values(0) == Variant(PackedStringArray({ String(U"Grüße 🙂"), "a longer text in the middle", "last" })));
+	CHECK(table->get_column_values(0) == Variant(PackedStringArray({ String(U"GrÃ¼ÃŸe ðŸ™‚"), "a longer text in the middle", "last" })));
 	CHECK(table->get_column_values(1) == Variant(Array({ StringName("sword"), StringName(), StringName("shield") })));
 	table->remove_rows(0);
 	table->insert_row(1, Dictionary{ { "text", "inserted" } });

@@ -32,7 +32,7 @@
 
 #include "../sqlite_column.h"
 #include "../sqlite_database.h"
-#include "sqlite_data_table.h"
+#include "sqlite_table_file.h"
 
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
@@ -52,7 +52,7 @@ class Tree;
 class TreeItem;
 
 // Edits the tables of SQLite database files in a bottom dock (#437): a side bar of the open databases with their
-// tables and views, the rows of the selected table in an EditorDataTableGrid (SQLiteDataTable, #481), and the schema
+// tables and views, the rows of the selected table in an EditorDataTableGrid (SQLiteTableFile, #481), and the schema
 // actions of the Table menu. Row edits stay pending per table (shown in the accent color, with one undo history per
 // database in EditorUndoRedoManager) until Save writes the edits of all tables in one transaction.
 class DatabaseEditor : public EditorDock {
@@ -82,7 +82,7 @@ class DatabaseEditor : public EditorDock {
 	struct OpenDatabase {
 		String path; // The path as opened (res://, user:// or absolute), shown in the side bar.
 		Ref<SQLiteDatabase> resource; // Has the globalized path as its path: the tables read the file through it.
-		HashMap<String, Ref<SQLiteDataTable>> tables; // The tables opened so far, with their pending edits.
+		HashMap<String, Ref<SQLiteTableFile>> tables; // The tables opened so far, with their pending edits.
 		int history_id = 0; // The undo history of the pending edits.
 		bool missing = false; // The file was not found; kept until closed, so pending edits are not lost.
 	};
@@ -91,7 +91,7 @@ class DatabaseEditor : public EditorDock {
 	String database; // Globalized path of the selected database, or empty.
 	String table; // Selected table or view, or empty.
 	bool view = false; // The selected table is a view: rows are read-only.
-	Ref<SQLiteDataTable> shown; // The selected table.
+	Ref<SQLiteTableFile> shown; // The selected table.
 	bool updating_side_bar = false;
 	bool side_bar_outdated = false; // The file system changed while the dock was hidden.
 	bool refresh_queued = false;
