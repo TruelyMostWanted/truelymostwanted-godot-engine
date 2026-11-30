@@ -90,6 +90,17 @@ class XML : public TextDataFormat {
 	GDCLASS(XML, TextDataFormat);
 
 	Ref<XMLElement> root_view;
+	// The frame of the parsed file outside the element tree, used when no options are set (the file is written back like it was read).
+	struct Layout {
+		bool known = false;
+		String prolog; // Everything before the root element: declaration, comments, doctype.
+		String epilog; // Everything after the root element: comments, the final line break.
+		String indent; // The indentation of the first level (empty: no line breaks).
+	};
+	Layout layout;
+
+	static Error _parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, Layout *r_layout);
+	static Error _write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Layout *p_layout, String &r_text, String &r_error);
 
 protected:
 	static void _bind_methods();
@@ -100,6 +111,7 @@ protected:
 	virtual Variant::Type _get_data_type() const override { return Variant::DICTIONARY; }
 	virtual void _get_extensions(List<String> *r_extensions) const override;
 	virtual void _data_replaced() override { root_view.unref(); }
+	virtual void _cleared() override { layout = Layout(); }
 	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const override;
 
 public:
@@ -110,7 +122,9 @@ public:
 
 	// Parses an XML document into the element dictionary of its root element. Whitespace-only text between
 	// elements is dropped, CDATA is kept as text. Comments, processing instructions and the declaration are
-	// not kept. On error, r_line is the 1-based line of the problem.
+	// not kept in the tree; an XML resource keeps the declaration, the comments before and after the root element and
+	// the indentation of the file beside it, and writes them back while no options are set. On error, r_line is the
+	// 1-based line of the problem.
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
 	// Writes an element dictionary as an XML document.
 	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error);
