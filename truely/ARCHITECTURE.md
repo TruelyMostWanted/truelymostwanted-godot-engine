@@ -771,10 +771,21 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/data_table_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`DataFileTable`, #526) holds a plain `DataTable` filled from the file; SQLite loads every row (the status line shows the count).
+**Truely** · `editor/data/data_table_editor.cpp`, `editor/data/data_tree_editor.cpp` (#481, #466): the two data docks, **Data Table** and **Data Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one action of the file's history (`DataTableActions`).
+
+- **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `DataFileTable` (editor, internal) links a file to its table. Its kinds are registered with `DataFileTable::register_source()`:
+  - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
+  - `csv`: a whole CSV file (data and translation CSVs)
+  - `resource`: a resource with `to_data_table()` / `set_from_data_table()` (catalogs, insertion values, your own)
+  - `sqlite` (module): pending edits, one transaction for Save
+- **Shape rule:** an Array is one row per element, a Dictionary one row per entry with its key in the column `Key`; plain elements are the column `value`. Data Tree and Data Table use the same rule.
+- **Docks:** Data Table lists the files with their tables on the left; Data Tree shows only containers as tree nodes (`Items (5 rows)`). A nested container in a row is a read-only cell (`{3 keys}`); double-click selects it in the tree. "Open as Table" opens the same path in Data Table.
+- **Extension hook:** a module adds tabs, menus and its own Save to Data Table with `DataTableEditor::register_extension()` and a `DataTableEditorExtension` (SQLite: tabs SQL and Keys). The editor never includes a module.
+- **Layout:** each dock saves its split offsets in the editor layout (`save_layout_to_config()`), and the docks have no buttons that open them; they open with their files.
 
 ```cpp
 	grid = memnew(EditorDataTableGrid);
+	container = memnew(DataTableContainer(grid));
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 ```
 
