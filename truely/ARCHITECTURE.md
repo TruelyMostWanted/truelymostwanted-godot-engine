@@ -274,7 +274,7 @@ class Script : public Resource {
 - What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
 - `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
 - Inspector plugins exist per format (#435, section 6.2).
-- Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Tables dock shared by all formats that have a table (also translation CSVs and catalogs).
+- Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Table dock shared by all formats that have a table (also translation CSVs and catalogs).
 - Both docks share one undo history per file.
 
 ```cpp
@@ -413,13 +413,13 @@ void PathPrefixServer::_emit_deferred(const StringName &p_signal, const String &
 	callable_mp(this, &CanvasItem::_redraw_callback).call_deferred();
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-void DataTablesEditor::_queue_update() {
+void DataTableEditor::_queue_update() {
 	if (!update_queued) {
 		update_queued = true;
-		callable_mp(this, &DataTablesEditor::_update).call_deferred();
+		callable_mp(this, &DataTableEditor::_update).call_deferred();
 	}
 }
 ```
@@ -655,7 +655,7 @@ set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
 set_name(TTRC("Data Tables"));
@@ -738,10 +738,10 @@ void SpriteSheetEditorPlugin::edit(Object *p_object) {
 FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-void DataTablesEditor::_file_removed(const String &p_file) {
+void DataTableEditor::_file_removed(const String &p_file) {
 	for (int idx = (int)open_files.size() - 1; idx >= 0; idx--) {
 		if (open_files[idx].resource->get_path() == p_file) {
 			_close_file(idx);
@@ -771,7 +771,7 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`DataFileTable`, #526) holds a plain `DataTable` filled from the file; SQLite loads every row (the status line shows the count).
+**Truely** · `editor/data/data_table_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`DataFileTable`, #526) holds a plain `DataTable` filled from the file; SQLite loads every row (the status line shows the count).
 
 ```cpp
 	grid = memnew(EditorDataTableGrid);

@@ -540,6 +540,7 @@ Error DataTableEditor::_save_file(OpenFile &p_file) {
 			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 			if (undo_redo->has_history(file->history_id)) {
 				undo_redo->clear_history(file->history_id);
+				undo_redo->set_history_as_saved(file->history_id);
 			}
 		}
 		_set_message(result);
@@ -742,8 +743,9 @@ void DataTableEditor::_update_side_bar() {
 	updating_side_bar = true;
 	side_bar->clear();
 	TreeItem *root = side_bar->create_item();
-	const Ref<Texture2D> table_icon = get_editor_theme_icon(SNAME("Grid"));
-	const Ref<Texture2D> close_icon = get_editor_theme_icon(SNAME("Close"));
+	const bool themed = is_inside_tree(); // The icons come with the theme.
+	const Ref<Texture2D> table_icon = themed ? get_editor_theme_icon(SNAME("Grid")) : Ref<Texture2D>();
+	const Ref<Texture2D> close_icon = themed ? get_editor_theme_icon(SNAME("Close")) : Ref<Texture2D>();
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
 		const OpenFile &file = open_files[idx];
 		const String path = file.resource->get_path();
