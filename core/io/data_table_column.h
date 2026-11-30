@@ -38,7 +38,7 @@
 
 class DataTableSchema;
 
-// One field of a DataTableSchema: a key, column or attribute of a data file, described like a PropertyInfo
+// One column of a DataTableSchema: a key, column or attribute of a data file, described like a PropertyInfo
 // (type, hint, hint_string) plus the rules of a data file. `hint_string` and `pattern` are parsed once when set.
 class DataTableColumn : public Resource {
 	GDCLASS(DataTableColumn, Resource);

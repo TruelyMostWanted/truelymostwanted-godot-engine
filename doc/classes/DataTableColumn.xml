@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="DataTableColumn" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		One field of a [DataTableSchema]: a key, column or attribute of a data file.
+		One column of a [DataTable] or [DataTableSchema]: a key, column or attribute of a data file.
 	</brief_description>
 	<description>
 		A [DataTableColumn] describes one value of a data file the way Godot describes typed values everywhere: a [member type], a [member hint] and a [member hint_string], like an exported property. On top of that it holds the rules of a data file: [member required], [member unique], [member allow_empty], a [member default_value], a regular expression [member pattern] and nested schemas for [Dictionary] and [Array] values.

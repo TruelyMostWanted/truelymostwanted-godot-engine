@@ -39,7 +39,7 @@
 
 class CSV;
 
-// A table whose columns are the fields of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
+// A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
 // packed array for int, float, String and bool columns, a Variant array for every other type. A cell that a
 // row does not have is absent (not null); a column marks absent cells with one bit per row, allocated with its
 // first absent cell. The protected virtuals are the storage: scripts, GDExtensions and C++
