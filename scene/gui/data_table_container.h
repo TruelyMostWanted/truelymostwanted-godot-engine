@@ -140,7 +140,10 @@ public:
 
 	virtual Size2 get_minimum_size() const override;
 
+	// C++ only: p_grid is a subclass of DataTableGrid (own cell text, colors, editors) that the container owns; null
+	// creates a plain DataTableGrid. Scripts get the same with the virtual methods of DataTableGrid.
 	DataTableContainer();
+	explicit DataTableContainer(DataTableGrid *p_grid);
 };
 
 VARIANT_BITFIELD_CAST(DataTableContainer::ToolbarButton);
