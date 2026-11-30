@@ -418,36 +418,6 @@ void DataTablesEditor::_add_catalog_note(const String &p_name) {
 	undo_redo->commit_action();
 }
 
-bool DataTablesEditor::_can_drop_resource(const Point2 &p_point, const Variant &p_data) const {
-	// Resource catalogs: a resource dropped on a key or locale cell writes its path (#391).
-	const Ref<LocalizationCatalog> catalog = _get_catalog();
-	const Ref<EditorDataTable> table = _get_table();
-	if (catalog.is_null() || !catalog->is_class("ResourceLocalizationCatalog") || table.is_null()) {
-		return false;
-	}
-	const Vector2i cell = grid->get_cell_at_position(p_point);
-	if (cell.x < 0 || cell.y < 0 || table->is_cell_read_only(cell.y, cell.x)) {
-		return false;
-	}
-	const Dictionary drop_data = p_data;
-	const String type = drop_data.get("type", String());
-	return (type == "files" && !PackedStringArray(drop_data.get("files", PackedStringArray())).is_empty()) || (type == "resource" && Ref<Resource>(drop_data.get("resource", Variant())).is_valid());
-}
-
-void DataTablesEditor::_drop_resource(const Point2 &p_point, const Variant &p_data) {
-	if (!_can_drop_resource(p_point, p_data)) {
-		return;
-	}
-	const Dictionary drop_data = p_data;
-	const String path = String(drop_data.get("type", String())) == "files" ? PackedStringArray(drop_data["files"])[0] : Ref<Resource>(drop_data["resource"])->get_path();
-	if (path.is_empty() || !path.is_resource_file()) {
-		_set_message(TTR("Only a resource saved in a file has a path."));
-		return;
-	}
-	const Vector2i cell = grid->get_cell_at_position(p_point);
-	DataTableActions::set_cells(_get_current_file()->history_id, _get_table(), PackedInt32Array({ cell.y }), PackedInt32Array({ cell.x }), Array{ path }, TTR("Drop Resource Path"));
-}
-
 void DataTablesEditor::_filesystem_changed() {
 	PackedStringArray closed;
 	for (int idx = (int)open_files.size() - 1; idx >= 0; idx--) {
@@ -1192,7 +1162,6 @@ DataTablesEditor::DataTablesEditor() {
 	grid->connect("column_edit_requested", callable_mp(this, &DataTablesEditor::_column_edit_requested));
 	grid->connect(SceneStringName(gui_input), callable_mp(this, &DataTablesEditor::_grid_gui_input));
 	grid->connect(SceneStringName(mouse_entered), callable_mp(this, &DataTablesEditor::_sync_from_text_file));
-	grid->set_drag_forwarding(Callable(), callable_mp(this, &DataTablesEditor::_can_drop_resource), callable_mp(this, &DataTablesEditor::_drop_resource));
 	grid->hide();
 	main_vbox->add_child(grid);
 

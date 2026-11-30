@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "core/io/csv_format.h"
+#include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -1689,6 +1690,73 @@ void DataTableGrid::_viewport_focus_changed(Control *p_control) {
 	} else {
 		cancel_cell_edit();
 	}
+}
+
+// Drops: a path dropped on a cell is written to it.
+
+bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) const {
+	const Ref<DataTableColumn> field = _get_field(p_column);
+	Variant converted;
+	if (!DataTableColumn::coerce(table->get_column_type(p_column), p_path, converted)) {
+		return false;
+	}
+	if (field.is_null()) {
+		return true;
+	}
+	if (field->get_hint() == PROPERTY_HINT_FILE || field->get_hint() == PROPERTY_HINT_GLOBAL_FILE) {
+		const PackedStringArray filters = field->get_hint_string().split(",", false);
+		for (const String &filter : filters) {
+			if (p_path.get_file().matchn(filter.strip_edges())) {
+				return true;
+			}
+		}
+		return filters.is_empty();
+	}
+	if (field->get_hint() == PROPERTY_HINT_RESOURCE_TYPE) {
+		const String type = ResourceLoader::get_resource_type(p_path);
+		for (const String &accepted : field->get_hint_string().split(",", false)) {
+			if (ClassDB::is_parent_class(type, accepted.strip_edges())) {
+				return true;
+			}
+		}
+		return field->get_hint_string().is_empty();
+	}
+	return true;
+}
+
+Variant DataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p_data) const {
+	Variant value;
+	if (GDVIRTUAL_CALL(_get_drop_value, p_row, p_column, p_data, value)) {
+		return value;
+	}
+	String path;
+	if (p_data.get_type() == Variant::STRING) {
+		path = p_data;
+	} else if (p_data.get_type() == Variant::PACKED_STRING_ARRAY && !PackedStringArray(p_data).is_empty()) {
+		path = PackedStringArray(p_data)[0];
+	}
+	return path.is_resource_file() && _drop_matches_column(p_column, path) ? Variant(path) : Variant();
+}
+
+bool DataTableGrid::can_drop_data(const Point2 &p_point, const Variant &p_data) const {
+	int view_row = -1;
+	int column = -1;
+	if (table.is_null() || !editable || !_get_cell_at(p_point, view_row, column) || view_row < 0 || column < 0 || !column_views[column].editable) {
+		return false;
+	}
+	return _get_drop_value(get_table_row(view_row), column, p_data).get_type() != Variant::NIL;
+}
+
+void DataTableGrid::drop_data(const Point2 &p_point, const Variant &p_data) {
+	int view_row = -1;
+	int column = -1;
+	if (!can_drop_data(p_point, p_data) || !_get_cell_at(p_point, view_row, column)) {
+		return;
+	}
+	const int row = get_table_row(view_row);
+	const Variant value = _get_drop_value(row, column, p_data);
+	cancel_cell_edit();
+	_write_cell(row, column, value);
 }
 
 // Header editing: rename, retype, insert and remove columns (column_edit), by the title, the type menu and the

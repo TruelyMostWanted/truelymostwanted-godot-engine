@@ -40,7 +40,9 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
@@ -187,6 +189,133 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Enter
 	CHECK(field->get_text().is_empty());
 
 	memdelete(bar);
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] Drops from the FileSystem dock and the Inspector write the path") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("path", Variant::STRING);
+	table->add_column("image", Variant::STRING);
+	table->get_schema()->get_column("image")->set_hint(PROPERTY_HINT_FILE);
+	table->get_schema()->get_column("image")->set_hint_string("*.png");
+	table->add_row(Dictionary());
+	EditorDataTableGrid *grid = make_grid(table);
+	const Point2 path_cell = grid->get_cell_rect(0, 0).get_center();
+	const Point2 image_cell = grid->get_cell_rect(0, 1).get_center();
+
+	Dictionary files;
+	files["type"] = "files";
+	files["files"] = PackedStringArray({ "res://a/b.tres", "res://c.png" });
+	CHECK(grid->can_drop_data(path_cell, files));
+	grid->drop_data(path_cell, files);
+	CHECK(table->get_cell(0, 0) == Variant("res://a/b.tres"));
+	CHECK_FALSE(grid->can_drop_data(image_cell, files)); // .tres does not match *.png.
+
+	files["files"] = PackedStringArray({ "res://c.png" });
+	grid->drop_data(image_cell, files);
+	CHECK(table->get_cell(0, 1) == Variant("res://c.png"));
+
+	// A resource of the Inspector: its path; an embedded one has none.
+	Ref<Resource> saved;
+	saved.instantiate();
+	saved->set_path("res://saved.tres");
+	Dictionary resource;
+	resource["type"] = "resource";
+	resource["resource"] = saved;
+	CHECK(grid->can_drop_data(path_cell, resource));
+	grid->drop_data(path_cell, resource);
+	CHECK(table->get_cell(0, 0) == Variant("res://saved.tres"));
+	Ref<Resource> embedded;
+	embedded.instantiate();
+	resource["resource"] = embedded;
+	CHECK_FALSE(grid->can_drop_data(path_cell, resource));
+	saved->set_path(String());
+	memdelete(grid);
+}
+
+class SceneRootGrid : public EditorDataTableGrid {
+public:
+	Node *scene_root = nullptr;
+
+protected:
+	Node *_get_scene_root() const override { return scene_root; }
+};
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] Nodes of the Scene dock write their path or their text") {
+	Node *root = memnew(Node);
+	root->set_name("Level");
+	Node *hud = memnew(Node);
+	hud->set_name("Hud");
+	root->add_child(hud);
+	Label *title = memnew(Label("Hello"));
+	title->set_name("Title");
+	hud->add_child(title);
+	Node *plain = memnew(Node);
+	plain->set_name("Plain");
+	root->add_child(plain);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("target", Variant::NODE_PATH);
+	table->add_column("text", Variant::STRING);
+	table->add_column("count", Variant::INT);
+	table->add_row(Dictionary());
+	SceneRootGrid *grid = memnew(SceneRootGrid);
+	grid->scene_root = root;
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	const Point2 path_cell = grid->get_cell_rect(0, 0).get_center();
+	const Point2 text_cell = grid->get_cell_rect(0, 1).get_center();
+
+	auto drag = [](Node *p_node) {
+		Dictionary data;
+		data["type"] = "nodes";
+		data["nodes"] = Array({ p_node->get_path() });
+		return data;
+	};
+
+	CHECK(grid->can_drop_data(path_cell, drag(title)));
+	grid->drop_data(path_cell, drag(title));
+	CHECK(table->get_cell(0, 0) == Variant(NodePath("Hud/Title"))); // Relative to the scene root.
+	grid->drop_data(text_cell, drag(title));
+	CHECK(table->get_cell(0, 1) == Variant("Hello")); // The text property.
+	grid->drop_data(text_cell, drag(plain));
+	CHECK(table->get_cell(0, 1) == Variant("Plain")); // No text: the path.
+	CHECK_FALSE(grid->can_drop_data(grid->get_cell_rect(0, 2).get_center(), drag(title))); // An int column.
+
+	// A node outside of the scene is refused.
+	Node *outside = memnew(Node);
+	SceneTree::get_singleton()->get_root()->add_child(outside);
+	CHECK_FALSE(grid->can_drop_data(path_cell, drag(outside)));
+	memdelete(outside);
+	memdelete(grid);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] An enum column edits with an OptionButton and stores the value") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("kind", Variant::INT);
+	table->get_schema()->get_column("kind")->set_hint(PROPERTY_HINT_ENUM);
+	table->get_schema()->get_column("kind")->set_hint_string("Speaker:0,Dialogue:1,Narrative:5");
+	Dictionary row;
+	row["kind"] = 1;
+	table->add_row(row);
+	EditorDataTableGrid *grid = make_grid(table);
+	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 0).get_center()) == "Dialogue");
+	CHECK(grid->edit_cell(0, 0));
+	TypedArray<Node> lists = grid->find_children("*", "OptionButton", true, false);
+	REQUIRE_EQ(lists.size(), 1);
+	OptionButton *list = Object::cast_to<OptionButton>(lists[0]);
+	CHECK_EQ(list->get_item_count(), 3);
+	CHECK(list->get_item_text(2) == "Narrative");
+	list->select(2);
+	list->emit_signal(SNAME("item_selected"), 2);
+	CHECK_FALSE(grid->is_editing());
+	CHECK(table->get_cell(0, 0) == Variant(5));
 	memdelete(grid);
 }
 

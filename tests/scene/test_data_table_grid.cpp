@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_data_table_grid)
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -902,6 +903,125 @@ TEST_CASE("[SceneTree][DataTableGrid] SELECT_MODE_NONE selects nothing") {
 	CHECK(grid->edit_cell(0, 1));
 	grid->submit_cell_edit(41);
 	CHECK(table->get_cell(0, 1) == Variant(41));
+	memdelete(grid);
+}
+
+static Ref<DataTable> make_drop_table() {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("any", Variant::STRING);
+	table->add_column("image", Variant::STRING);
+	table->add_column("tex", Variant::STRING);
+	table->add_column("count", Variant::INT);
+	table->add_column("kind", Variant::INT);
+	const Ref<DataTableSchema> schema = table->get_schema();
+	schema->get_column("image")->set_hint(PROPERTY_HINT_FILE);
+	schema->get_column("image")->set_hint_string("*.png,*.jpg");
+	schema->get_column("tex")->set_hint(PROPERTY_HINT_RESOURCE_TYPE);
+	schema->get_column("tex")->set_hint_string("Texture2D");
+	schema->get_column("kind")->set_hint(PROPERTY_HINT_ENUM);
+	schema->get_column("kind")->set_hint_string("Speaker:0,Dialogue:1,Narrative:5");
+	Dictionary row;
+	row["kind"] = 1;
+	table->add_row(row);
+	table->add_row(row);
+	return table;
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] A dropped path is written to the cell if the column takes it") {
+	Ref<DataTable> table = make_drop_table();
+	DataTableGrid *grid = make_grid(table);
+	SIGNAL_WATCH(grid, "cell_edited");
+	const Point2 any_cell = grid->get_cell_rect(1, 0).get_center();
+	const Point2 image_cell = grid->get_cell_rect(1, 1).get_center();
+
+	CHECK(grid->can_drop_data(any_cell, "res://a/b.tres"));
+	CHECK(grid->can_drop_data(any_cell, PackedStringArray({ "res://a/c.png", "res://x.png" })));
+	grid->drop_data(any_cell, PackedStringArray({ "res://a/c.png", "res://x.png" }));
+	CHECK(table->get_cell(1, 0) == Variant("res://a/c.png"));
+	Array args;
+	args.push_back(Array({ 1, 0, "res://a/c.png" }));
+	SIGNAL_CHECK("cell_edited", args);
+	CHECK_FALSE(table->has_cell(0, 0));
+
+	// Not a resource path, and a column of another type.
+	CHECK_FALSE(grid->can_drop_data(any_cell, "plain text"));
+	CHECK_FALSE(grid->can_drop_data(any_cell, 5));
+	CHECK_FALSE(grid->can_drop_data(grid->get_cell_rect(1, 3).get_center(), "res://a/b.tres"));
+	// Between the cells and over a title nothing is dropped.
+	CHECK_FALSE(grid->can_drop_data(Point2(2, 2), "res://a/b.tres"));
+
+	SUBCASE("File hint: only the listed extensions") {
+		CHECK(grid->can_drop_data(image_cell, "res://pic.PNG"));
+		CHECK(grid->can_drop_data(image_cell, "res://pic.jpg"));
+		CHECK_FALSE(grid->can_drop_data(image_cell, "res://pic.tres"));
+	}
+
+	SUBCASE("Resource type hint: only resources of the type") {
+		// A path that is no file has no resource type.
+		CHECK_FALSE(grid->can_drop_data(grid->get_cell_rect(1, 2).get_center(), "res://missing_texture.tres"));
+	}
+
+	SUBCASE("Read-only grids and columns take no drop") {
+		grid->set_column_editable(0, false);
+		CHECK_FALSE(grid->can_drop_data(any_cell, "res://a/b.tres"));
+		grid->set_column_editable(0, true);
+		grid->set_editable(false);
+		CHECK_FALSE(grid->can_drop_data(any_cell, "res://a/b.tres"));
+	}
+
+	SUBCASE("Without commit_edits the drop is only reported") {
+		grid->set_commit_edits(false);
+		grid->drop_data(any_cell, "res://only.tres");
+		CHECK(table->get_cell(1, 0) == Variant("res://a/c.png")); // Reported by cell_edited; the owner writes it.
+	}
+
+	SIGNAL_UNWATCH(grid, "cell_edited");
+	memdelete(grid);
+}
+
+class StringDropGrid : public DataTableGrid {
+protected:
+	Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const override {
+		return p_data.get_type() == Variant::DICTIONARY ? Variant(String(Dictionary(p_data).get("name", ""))) : Variant();
+	}
+};
+
+TEST_CASE("[SceneTree][DataTableGrid] A subclass decides what a drop writes") {
+	Ref<DataTable> table = make_drop_table();
+	StringDropGrid *grid = memnew(StringDropGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	Dictionary data;
+	data["name"] = "dropped";
+	const Point2 cell = grid->get_cell_rect(0, 0).get_center();
+	CHECK(grid->can_drop_data(cell, data));
+	CHECK_FALSE(grid->can_drop_data(cell, "res://a.tres"));
+	grid->drop_data(cell, data);
+	CHECK(table->get_cell(0, 0) == Variant("dropped"));
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] An enum column edits with a list of names and stores the values") {
+	Ref<DataTable> table = make_drop_table();
+	DataTableGrid *grid = make_grid(table);
+	grid->set_size(Size2(1500, 300));
+	const Point2 cell = grid->get_cell_rect(0, 4).get_center();
+	CHECK(grid->get_tooltip(cell) == "Dialogue"); // The cell shows the name of the value 1.
+
+	CHECK(grid->edit_cell(0, 4));
+	OptionButton *list = find_internal_child<OptionButton>(grid);
+	REQUIRE(list != nullptr);
+	REQUIRE_EQ(list->get_item_count(), 3);
+	CHECK(list->get_item_text(0) == "Speaker");
+	CHECK(list->get_item_text(2) == "Narrative");
+	CHECK_EQ(list->get_selected(), 1);
+	list->select(2);
+	list->emit_signal(SceneStringName(item_selected), 2);
+	CHECK_FALSE(grid->is_editing());
+	CHECK(table->get_cell(0, 4) == Variant(5));
+	CHECK(grid->get_tooltip(cell) == "Narrative");
 	memdelete(grid);
 }
 

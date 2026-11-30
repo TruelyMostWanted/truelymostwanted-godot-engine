@@ -33,6 +33,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/data/editor_data_table.h"
+#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/settings/editor_settings.h"
@@ -59,9 +60,14 @@ void EditorDataTableGrid::_property_changed(const StringName &p_property, const 
 		return;
 	}
 	set_cell_edit_value(p_value);
-	// Pickers and toggles finish with one change; text and numbers wait for Enter, Tab or a focus change.
+	// Pickers, toggles and enum lists finish with one change; text and numbers wait for Enter, Tab or a focus change.
 	const Variant::Type type = p_value.get_type();
-	if (!p_changing && (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL)) {
+	if (p_changing) {
+		return;
+	}
+	const Ref<DataTableSchema> schema = get_table()->get_schema();
+	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(get_table()->get_column_name(get_selected_cell().x)) : Ref<DataTableColumn>();
+	if (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL || (field.is_valid() && field->get_hint() == PROPERTY_HINT_ENUM)) {
 		submit_cell_edit(p_value);
 	}
 }
@@ -152,13 +158,52 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 
-Vector2i EditorDataTableGrid::get_cell_at_position(const Point2 &p_position) const {
-	int view_row = -1;
-	int column = -1;
-	if (!_get_cell_at(p_position, view_row, column) || view_row < 0 || column < 0) {
-		return Vector2i(-1, -1);
+Node *EditorDataTableGrid::_get_scene_root() const {
+	return EditorNode::get_singleton() ? EditorNode::get_singleton()->get_edited_scene() : nullptr;
+}
+
+// Drops from the editor: files of the FileSystem dock and resources of the Inspector write their path (never an
+// embedded resource); nodes of the Scene dock write their path relative to the scene root into a NodePath
+// column, and their text (the `text` property, if the node has one) or else their path into a text column.
+Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p_data) const {
+	const EditorDataTable *source = _get_editor_table();
+	if (source && source->is_cell_read_only(p_row, p_column)) {
+		return Variant();
 	}
-	return Vector2i(column, get_table_row(view_row));
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return DataTableGrid::_get_drop_value(p_row, p_column, p_data);
+	}
+	const Dictionary drop_data = p_data;
+	const String type = drop_data.get("type", String());
+	if (type == "nodes") {
+		const Array nodes = drop_data.get("nodes", Array());
+		Node *root = _get_scene_root();
+		Node *node = root && !nodes.is_empty() && is_inside_tree() ? get_node_or_null(NodePath(nodes[0])) : nullptr;
+		if (!node || (node != root && !root->is_ancestor_of(node))) {
+			return Variant();
+		}
+		const NodePath node_path = root->get_path_to(node);
+		const Variant::Type column_type = get_table()->get_column_type(p_column);
+		if (column_type == Variant::NODE_PATH) {
+			return node_path;
+		}
+		if (column_type != Variant::STRING && column_type != Variant::STRING_NAME && column_type != Variant::NIL) {
+			return Variant();
+		}
+		bool has_text = false;
+		const Variant text = node->get("text", &has_text);
+		const String value = has_text && text.get_type() == Variant::STRING ? String(text) : String(node_path);
+		return column_type == Variant::STRING_NAME ? Variant(StringName(value)) : Variant(value);
+	}
+	String path;
+	if (type == "files" || type == "files_and_dirs") {
+		const PackedStringArray files = drop_data.get("files", PackedStringArray());
+		path = files.is_empty() ? String() : files[0];
+	} else if (type == "resource") {
+		const Ref<Resource> resource = drop_data.get("resource", Variant());
+		path = resource.is_valid() ? resource->get_path() : String();
+	}
+	return path.is_resource_file() && _drop_matches_column(p_column, path) ? Variant(path) : Variant();
 }
 
 // Filter.

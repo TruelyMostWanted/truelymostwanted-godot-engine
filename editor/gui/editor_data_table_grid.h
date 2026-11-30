@@ -64,6 +64,9 @@ protected:
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
+	// The root of the scene in the editor; nodes dropped from the Scene dock are relative to it.
+	virtual Node *_get_scene_root() const;
+	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const override;
 	virtual void _begin_filter() override;
 	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const override;
 	virtual PackedInt32Array _get_column_types(int p_column) const override;
@@ -71,9 +74,6 @@ protected:
 public:
 	// Shadows DataTableGrid::set_table(): another table clears the filter (a reload of the same table keeps it).
 	void set_table(const Ref<DataTable> &p_table);
-
-	// The column and table row at a position of the grid (like get_selected_cell()), or (-1, -1): for drops.
-	Vector2i get_cell_at_position(const Point2 &p_position) const;
 
 	// Defines the DataTableGrid theme items in the editor theme from its Tree items, so every data dock looks like the
 	// other editor trees and themes can still style DataTableGrid.

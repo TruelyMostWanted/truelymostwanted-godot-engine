@@ -327,6 +327,13 @@ protected:
 	GDVIRTUAL2RC(Color, _get_cell_background_color, int, int)
 	GDVIRTUAL2RC(Color, _get_cell_font_color, int, int)
 	GDVIRTUAL2RC(String, _get_cell_tooltip, int, int)
+	// The value that dropping `p_data` on a cell writes, or null to refuse the drop. The default takes a resource
+	// path (a String, or the first String of a PackedStringArray) and checks it against the column's file or
+	// resource type hint (see PROPERTY_HINT_FILE and PROPERTY_HINT_RESOURCE_TYPE of DataTableColumn).
+	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const;
+	bool _drop_matches_column(int p_column, const String &p_path) const;
+
+	GDVIRTUAL3RC(Variant, _get_drop_value, int, int, Variant)
 	GDVIRTUAL3RC(bool, _filter_row, int, String, int)
 	GDVIRTUAL1RC(PackedInt32Array, _get_column_types, int)
 
@@ -395,6 +402,8 @@ public:
 	void set_cell_edit_value(const Variant &p_value);
 	Variant get_cell_edit_value() const { return edit_value; }
 
+	virtual bool can_drop_data(const Point2 &p_point, const Variant &p_data) const override;
+	virtual void drop_data(const Point2 &p_point, const Variant &p_data) override;
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	virtual CursorShape get_cursor_shape(const Point2 &p_pos = Point2()) const override;
 	virtual Size2 get_minimum_size() const override;

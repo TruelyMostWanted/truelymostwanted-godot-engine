@@ -158,8 +158,6 @@ private:
 	void _column_dialog_confirmed();
 	void _add_catalog_locale(const String &p_locale);
 	void _add_catalog_note(const String &p_name);
-	bool _can_drop_resource(const Point2 &p_point, const Variant &p_data) const;
-	void _drop_resource(const Point2 &p_point, const Variant &p_data);
 	void _filesystem_changed();
 	void _add_row();
 	void _remove_rows();
