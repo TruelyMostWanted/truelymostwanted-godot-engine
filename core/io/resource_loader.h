@@ -312,6 +312,8 @@ private:
 				connections_propagated(false) {}
 	};
 	static void _run_load_task(void *p_userdata);
+	static void _release_task_token(LoadToken *p_token); // Truely (#488).
+	static void _free_load_token(uint64_t p_token);
 
 	static thread_local bool import_thread;
 	static thread_local int load_nesting;
