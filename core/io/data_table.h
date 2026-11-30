@@ -33,6 +33,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/object/gdvirtual.gen.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
@@ -100,10 +101,16 @@ private:
 	};
 
 	Ref<DataTableSchema> schema;
+	StringName table_name;
+	StringName row_name;
 	LocalVector<Column> columns;
 	int row_count = 0;
 	bool updating_schema = false;
+	// find_row(): the row of each key, built on first use and dropped by every change signal.
+	mutable HashMap<Variant, int> key_rows;
+	mutable bool key_rows_valid = false;
 
+	void _key_rows_changed();
 	void _schema_changed();
 	void _field_changed();
 	void _watch_field(const Ref<DataTableColumn> &p_field, bool p_watch);
@@ -159,12 +166,22 @@ protected:
 public:
 	void set_schema(const Ref<DataTableSchema> &p_schema);
 	Ref<DataTableSchema> get_schema() const { return schema; }
+	void set_table_name(const StringName &p_name);
+	StringName get_table_name() const { return table_name; }
+	void set_row_name(const StringName &p_name);
+	StringName get_row_name() const { return row_name; }
 
+	// The columns of the schema (a copy of the list); setting them keeps the cells of columns whose name survives.
+	void set_columns(const TypedArray<DataTableColumn> &p_columns);
+	TypedArray<DataTableColumn> get_columns() const;
 	int get_column_count() const { return columns.size(); }
 	StringName get_column_name(int p_column) const;
 	Variant::Type get_column_type(int p_column) const;
 	int find_column(const StringName &p_name) const;
 	void add_column(const StringName &p_name, Variant::Type p_type = Variant::NIL, int p_at = -1);
+	// Name -> Variant.Type, appended in order; nothing is added if one of them fails.
+	void add_columns(const Dictionary &p_columns);
+	Dictionary get_column_types() const;
 	void remove_column(int p_column);
 	void rename_column(int p_column, const StringName &p_name);
 	// Converts the cells with DataTableColumn.coerce(); cells that do not convert become absent and are reported.
@@ -172,10 +189,16 @@ public:
 
 	int get_row_count() const;
 	void add_row(const Dictionary &p_values = Dictionary());
+	void add_rows(const TypedArray<Dictionary> &p_rows);
 	void insert_row(int p_row, const Dictionary &p_values = Dictionary());
+	void insert_rows(int p_at, const TypedArray<Dictionary> &p_rows);
 	void remove_rows(int p_row, int p_count = 1);
+	void clear_rows();
 	Dictionary get_row(int p_row) const;
 	void set_row(int p_row, const Dictionary &p_values);
+	// All rows as records (absent cells are missing keys); setting them replaces every row.
+	void set_rows(const TypedArray<Dictionary> &p_rows);
+	TypedArray<Dictionary> get_rows() const;
 
 	Variant get_cell(int p_row, int p_column) const;
 	void set_cell(int p_row, int p_column, const Variant &p_value);
@@ -184,13 +207,14 @@ public:
 	Variant get_column_values(int p_column) const;
 
 	PackedInt32Array find_rows(int p_column, const Variant &p_value) const;
+	// The first row whose cell in the schema's key_column is `p_key`, or -1.
+	int find_row(const Variant &p_key) const;
 	// The table rows in the order of `p_column`, without changing the data (for views that sort).
 	PackedInt32Array get_sorted_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING) const;
 	void sort_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING);
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
-	Array to_records() const;
 	static Ref<DataTable> create_from_csv(const Ref<CSV> &p_csv, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
 	Ref<CSV> to_csv() const;
 

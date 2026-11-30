@@ -67,12 +67,12 @@ void SQLiteDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_
 	}
 	PackedStringArray names = connection->get_table_names();
 	names.append_array(DatabaseEditor::get_view_names(connection));
-	for (const String &table_name : names) {
+	for (const String &db_table : names) {
 		Location found;
 		found.kind = SNAME("sqlite");
-		found.key = table_name;
-		found.name = table_name;
-		const TypedArray<Dictionary> count = connection->query("SELECT COUNT(*) AS n FROM " + _sqlite_data_table_quote(table_name) + ";");
+		found.key = db_table;
+		found.name = db_table;
+		const TypedArray<Dictionary> count = connection->query("SELECT COUNT(*) AS n FROM " + _sqlite_data_table_quote(db_table) + ";");
 		found.row_count = count.is_empty() ? 0 : int(Dictionary(count[0])["n"]);
 		r_locations.push_back(found);
 	}

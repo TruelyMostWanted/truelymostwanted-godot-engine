@@ -573,7 +573,7 @@ void DataTablesEditor::_export(const String &p_path) {
 		ERR_FAIL_COND(csv.is_null());
 		text = csv->encode_to_text();
 	} else {
-		text = JSON::stringify(table->to_records(), "\t", false, true);
+		text = JSON::stringify(table->get_rows(), "\t", false, true);
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
 	if (file.is_null()) {

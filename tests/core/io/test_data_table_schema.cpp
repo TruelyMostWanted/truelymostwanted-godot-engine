@@ -30,7 +30,7 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_data_schema)
+TEST_FORCE_LINK(test_data_table_schema)
 
 #include "core/io/csv_format.h"
 #include "core/io/data_table_schema.h"
@@ -39,7 +39,13 @@ TEST_FORCE_LINK(test_data_schema)
 #include "core/io/xml_format.h"
 #include "core/os/os.h"
 
-namespace TestDataSchema {
+#include "modules/modules_enabled.gen.h" // For gdscript.
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif
+
+namespace TestDataTableSchema {
 
 static Ref<DataTableColumn> make_field(const StringName &p_name, Variant::Type p_type) {
 	Ref<DataTableColumn> field;
@@ -419,4 +425,81 @@ TEST_CASE("[DataTableSchema] create_from_resource describes the stored propertie
 	CHECK_FALSE(schema->validate(data)->is_valid());
 }
 
-} // namespace TestDataSchema
+TEST_CASE("[DataTableSchema] create_from_class() of an engine class or a typed array") {
+	const Ref<DataTableSchema> schema = DataTableSchema::create_from_class("DataTableColumn");
+	REQUIRE(schema.is_valid());
+	// Stored properties in declaration order, without the properties of Resource.
+	CHECK(schema->find_column("name") == 0);
+	CHECK(schema->find_column("type") == 1);
+	CHECK(schema->find_column("resource_name") == -1);
+	CHECK(schema->find_column("script") == -1);
+	// An enum stays an int column with the enum hint.
+	const Ref<DataTableColumn> type = schema->get_column("type");
+	CHECK(type->get_value_type() == Variant::INT);
+	CHECK(type->get_hint() == PROPERTY_HINT_ENUM);
+	CHECK(type->get_hint_string().contains("String"));
+	CHECK(schema->get_column("required")->get_value_type() == Variant::BOOL);
+	// A resource property is a path.
+	const Ref<DataTableColumn> nested = schema->get_column("schema");
+	CHECK(nested->get_value_type() == Variant::STRING);
+	CHECK(nested->get_hint() == PROPERTY_HINT_FILE_PATH);
+
+	// The element type of an empty typed array gives the same columns.
+	const Ref<DataTableSchema> from_array = DataTableSchema::create_from_class(TypedArray<DataTableColumn>());
+	REQUIRE(from_array.is_valid());
+	CHECK(from_array->get_columns().size() == schema->get_columns().size());
+
+	ERR_PRINT_OFF;
+	CHECK(DataTableSchema::create_from_class("NoSuchClass").is_null());
+	CHECK(DataTableSchema::create_from_class(Array()).is_null());
+	CHECK(DataTableSchema::create_from_class(42).is_null());
+	ERR_PRINT_ON;
+}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+TEST_CASE("[DataTableSchema] create_from_class() of a script") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> script = memnew(GDScript);
+	script->set_source_code(R"(
+extends Resource
+enum Rarity { COMMON, RARE }
+@export var id: int
+@export var title: String
+@export var rarity: Rarity
+@export_range(0, 100) var hp: int = 10
+@export var icon: Texture2D
+@export var tags: Array[String]
+var scratch: int
+)");
+	ERR_PRINT_OFF;
+	const Error error = script->reload();
+	ERR_PRINT_ON;
+	REQUIRE(error == OK);
+
+	const Ref<DataTableSchema> schema = DataTableSchema::create_from_class(script);
+	REQUIRE(schema.is_valid());
+	const TypedArray<DataTableColumn> columns = schema->get_columns();
+	REQUIRE(columns.size() == 6);
+	const char *names[] = { "id", "title", "rarity", "hp", "icon", "tags" };
+	for (int index = 0; index < 6; index++) {
+		CHECK(Ref<DataTableColumn>(columns[index])->get_column_name() == StringName(names[index]));
+	}
+	const Ref<DataTableColumn> rarity = schema->get_column("rarity");
+	CHECK(rarity->get_value_type() == Variant::INT);
+	CHECK(rarity->get_hint() == PROPERTY_HINT_ENUM);
+	CHECK(schema->get_column("hp")->get_hint() == PROPERTY_HINT_RANGE);
+	CHECK(schema->get_column("icon")->get_value_type() == Variant::STRING);
+	CHECK(schema->get_column("tags")->get_element_type() == Variant::STRING);
+}
+#endif // MODULE_GDSCRIPT_ENABLED
+
+TEST_CASE("[DataTableSchema] key_column") {
+	Ref<DataTableSchema> schema;
+	schema.instantiate();
+	CHECK(schema->get_key_column() == StringName());
+	schema->set_key_column("id");
+	CHECK(schema->get_key_column() == StringName("id"));
+	CHECK(schema->get("key_column") == Variant(StringName("id")));
+}
+
+} // namespace TestDataTableSchema

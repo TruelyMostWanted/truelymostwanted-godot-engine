@@ -328,7 +328,7 @@ TEST_CASE("[DataTable] Records round trip") {
 	CHECK_FALSE(table->has_cell(1, 1));
 	CHECK(table->has_cell(2, 4));
 
-	const Array result = table->to_records();
+	const Array result = table->get_rows();
 	REQUIRE(result.size() == 3);
 	const Dictionary second = result[1];
 	CHECK(second.size() == 3);
@@ -417,7 +417,7 @@ static void check_mixed_units(const Ref<DataTable> &p_copy, const Ref<DataTable>
 	REQUIRE(p_copy.is_valid());
 	CHECK(p_copy->get_column_count() == 6);
 	CHECK(p_copy->get_row_count() == 3);
-	CHECK(p_copy->to_records() == p_table->to_records());
+	CHECK(p_copy->get_rows() == p_table->get_rows());
 	CHECK_FALSE(p_copy->has_cell(1, 2));
 	CHECK(p_copy->get_cell(2, 3) == Variant(Vector2(1, 2)));
 	CHECK(p_copy->get_cell(0, 4) == Variant(true));
@@ -565,7 +565,7 @@ TEST_CASE("[DataTable] Storage virtuals") {
 	CHECK(validation->is_valid());
 	CHECK(table->get_cell(1, 1) == Variant("2"));
 	table->remove_rows(0, 1);
-	CHECK(table->to_records().size() == 2);
+	CHECK(table->get_rows().size() == 2);
 }
 
 // Keeps its cells in memory, but renames and retypes columns itself, as a file source does.
@@ -610,6 +610,135 @@ TEST_CASE("[DataTable] Rename and retype virtuals") {
 	CHECK(storage->retypes == 2);
 	CHECK(storage->column_rebuilds == 1);
 	CHECK(table->get_column_type(0) == Variant::FLOAT);
+}
+
+TEST_CASE("[DataTable] Names, columns and column types") {
+	Ref<DataTable> table;
+	table.instantiate();
+	CHECK(table->get_table_name() == StringName());
+	CHECK(table->get_row_name() == StringName());
+	table->set_table_name("Items");
+	table->set_row_name("Item");
+	CHECK(table->get_table_name() == StringName("Items"));
+	CHECK(table->get_row_name() == StringName("Item"));
+	CHECK(table->get_columns().is_empty());
+
+	table->add_columns(Dictionary{ { "id", Variant::INT }, { "name", Variant::STRING } });
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_column_types() == Dictionary{ { "id", Variant::INT }, { "name", Variant::STRING } });
+
+	// Nothing is added if one column fails: a duplicate, or a type that is not a data type.
+	ERR_PRINT_OFF;
+	table->add_columns(Dictionary{ { "hp", Variant::INT }, { "id", Variant::FLOAT } });
+	table->add_columns(Dictionary{ { "hp", Variant::INT }, { "node", Variant::RID } });
+	ERR_PRINT_ON;
+	CHECK(table->get_column_count() == 2);
+
+	// The columns are the schema's; a copy of the list, setting it keeps cells of columns whose name survives.
+	table->add_row(Dictionary{ { "id", 1 }, { "name", "Sword" } });
+	TypedArray<DataTableColumn> columns = table->get_columns();
+	REQUIRE(columns.size() == 2);
+	CHECK(Ref<DataTableColumn>(columns[0])->get_column_name() == StringName("id"));
+	columns.remove_at(0);
+	CHECK(table->get_column_count() == 2);
+	Ref<DataTableColumn> price;
+	price.instantiate();
+	price->set_column_name("price");
+	price->set_value_type(Variant::FLOAT);
+	columns.push_back(price);
+	table->set_columns(columns);
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_schema()->get_columns().size() == 2);
+	CHECK(table->get_row(0) == Dictionary{ { "name", "Sword" } });
+
+	// A table without schema creates its own.
+	Ref<DataTable> other;
+	other.instantiate();
+	other->set_columns(columns);
+	REQUIRE(other->get_schema().is_valid());
+	CHECK(other->find_column("price") == 1);
+}
+
+TEST_CASE("[DataTable] Rows in bulk") {
+	Ref<DataTable> table = make_units();
+	SignalWatcher::get_singleton()->watch_signal(table.ptr(), "rows_inserted");
+	SignalWatcher::get_singleton()->watch_signal(table.ptr(), "rows_removed");
+
+	TypedArray<Dictionary> rows;
+	rows.push_back(Dictionary{ { "id", 4 }, { "name", "Rogue" } });
+	rows.push_back(Dictionary{ { "id", 5 }, { "name", "Bard" }, { "hp", 20 } });
+	table->add_rows(rows);
+	CHECK(table->get_row_count() == 5);
+	Array inserted_at_end;
+	inserted_at_end.push_back(Array({ 3, 2 }));
+	SIGNAL_CHECK("rows_inserted", inserted_at_end);
+
+	TypedArray<Dictionary> first;
+	first.push_back(Dictionary{ { "id", 0 }, { "name", "Page" } });
+	table->insert_rows(0, first);
+	CHECK(int(table->get_cell(0, 0)) == 0);
+	CHECK(int(table->get_cell(1, 0)) == 1);
+	Array inserted_at_start;
+	inserted_at_start.push_back(Array({ 0, 1 }));
+	SIGNAL_CHECK("rows_inserted", inserted_at_start);
+
+	table->insert_rows(2, TypedArray<Dictionary>());
+	SIGNAL_CHECK_FALSE("rows_inserted");
+
+	// rows: the records, absent cells left out; setting them replaces every row.
+	const TypedArray<Dictionary> records = table->get_rows();
+	REQUIRE(records.size() == 6);
+	CHECK(Dictionary(records[0]) == Dictionary{ { "id", 0 }, { "name", "Page" } });
+	CHECK(table->get("rows") == Variant(records));
+	table->set_rows(rows);
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_rows() == rows);
+
+	table->clear_rows();
+	CHECK(table->get_row_count() == 0);
+	CHECK(table->get_column_count() == 3);
+	Array removed;
+	removed.push_back(Array({ 0, 6 }));
+	removed.push_back(Array({ 0, 2 }));
+	SIGNAL_CHECK("rows_removed", removed);
+
+	SignalWatcher::get_singleton()->unwatch_signal(table.ptr(), "rows_inserted");
+	SignalWatcher::get_singleton()->unwatch_signal(table.ptr(), "rows_removed");
+}
+
+TEST_CASE("[DataTable] find_row() by the key column") {
+	Ref<DataTable> table = make_units();
+	ERR_PRINT_OFF;
+	CHECK(table->find_row(1) == -1); // No key column.
+	table->get_schema()->set_key_column("missing");
+	CHECK(table->find_row(1) == -1);
+	ERR_PRINT_ON;
+
+	table->get_schema()->set_key_column("id");
+	CHECK(table->find_row(1) == 0);
+	CHECK(table->find_row(3) == 2);
+	CHECK(table->find_row("2") == 1); // Converted to the column type.
+	CHECK(table->find_row(9) == -1);
+
+	// Every change invalidates the index.
+	table->set_cell(0, 0, 7);
+	CHECK(table->find_row(1) == -1);
+	CHECK(table->find_row(7) == 0);
+	table->insert_row(0, Dictionary{ { "id", 8 }, { "name", "Page" } });
+	CHECK(table->find_row(7) == 1);
+	table->remove_rows(0);
+	CHECK(table->find_row(7) == 0);
+	table->sort_rows(0, DataTable::SORT_ORDER_DESCENDING);
+	CHECK(table->find_row(7) == 0);
+	CHECK(table->find_row(2) == 2);
+	table->erase_cell(0, 0);
+	CHECK(table->find_row(7) == -1);
+
+	// The first row of a repeated key wins; another key column takes effect at once.
+	table->set_cell(0, 0, 2);
+	CHECK(table->find_row(2) == 0);
+	table->get_schema()->set_key_column("name");
+	CHECK(table->find_row("Mage") == 1);
 }
 
 } // namespace TestDataTable

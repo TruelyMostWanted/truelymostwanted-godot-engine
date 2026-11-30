@@ -55,6 +55,7 @@ private:
 	ExtraColumns extra_columns = EXTRA_COLUMNS_REJECT;
 	Ref<DataTableColumn> extra_column_template;
 	PackedStringArray file_patterns;
+	StringName key_column;
 
 	const DataTableColumn *_get_field_ptr(int p_index) const;
 	// Checks one value (empty, type, hint, nested schemas). Returns true and the typed value if it passes.
@@ -74,6 +75,8 @@ public:
 	Ref<DataTableColumn> get_extra_column_template() const { return extra_column_template; }
 	void set_file_patterns(const PackedStringArray &p_patterns);
 	PackedStringArray get_file_patterns() const { return file_patterns; }
+	void set_key_column(const StringName &p_column);
+	StringName get_key_column() const { return key_column; }
 
 	Ref<DataTableColumn> get_column(const StringName &p_name) const;
 	int find_column(const StringName &p_name) const;
@@ -93,6 +96,9 @@ public:
 	// One optional field per property that ResourceTextSerializer writes (nested built-in resources and typed
 	// arrays of resource classes get nested schemas); extra fields are allowed for the type marker.
 	static Ref<DataTableSchema> create_from_resource(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	// One column per stored property of a class (a class name, a Script, or the element type of a typed Array),
+	// without an instance: base classes first, each in declaration order.
+	static Ref<DataTableSchema> create_from_class(const Variant &p_type);
 };
 
 VARIANT_ENUM_CAST(DataTableSchema::ExtraColumns);

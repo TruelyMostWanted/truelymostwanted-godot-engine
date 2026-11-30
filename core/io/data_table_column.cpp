@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "data_field.h"
+#include "data_table_column.h"
 
 #include "core/core_constants.h"
 #include "core/io/data_table_schema.h"

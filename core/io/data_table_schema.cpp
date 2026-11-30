@@ -28,12 +28,14 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "data_schema.h"
+#include "data_table_schema.h"
 
+#include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
 static bool _data_schema_is_empty(const Variant &p_value) {
@@ -256,6 +258,11 @@ void DataTableSchema::set_file_patterns(const PackedStringArray &p_patterns) {
 	emit_changed();
 }
 
+void DataTableSchema::set_key_column(const StringName &p_column) {
+	key_column = p_column;
+	emit_changed();
+}
+
 Ref<DataTableColumn> DataTableSchema::get_column(const StringName &p_name) const {
 	const int index = find_column(p_name);
 	return index >= 0 ? Ref<DataTableColumn>(fields[index]) : Ref<DataTableColumn>();
@@ -447,6 +454,88 @@ Ref<DataTableSchema> DataTableSchema::create_from_resource(const Ref<Resource> &
 	return _schema_from_resource(p_resource, ResourceTextSerializer::get_options(p_options).enums_as_names, 0);
 }
 
+Ref<DataTableSchema> DataTableSchema::create_from_class(const Variant &p_type) {
+	StringName native;
+	Ref<Script> script;
+	if (p_type.get_type() == Variant::ARRAY) {
+		const Array array = p_type;
+		ERR_FAIL_COND_V_MSG(array.get_typed_builtin() != Variant::OBJECT, Ref<DataTableSchema>(), "The array must be typed with a class, such as Array[Item].");
+		native = array.get_typed_class_name();
+		script = array.get_typed_script();
+	} else if (p_type.get_type() == Variant::OBJECT) {
+		script = p_type;
+		ERR_FAIL_COND_V_MSG(script.is_null(), Ref<DataTableSchema>(), "The object must be a Script.");
+	} else if (p_type.get_type() == Variant::STRING || p_type.get_type() == Variant::STRING_NAME) {
+		const StringName class_name = p_type;
+		if (ScriptServer::is_global_class(class_name)) {
+			script = ResourceLoader::load(ScriptServer::get_global_class_path(class_name), "Script");
+			ERR_FAIL_COND_V_MSG(script.is_null(), Ref<DataTableSchema>(), vformat("The script of the class \"%s\" does not load.", class_name));
+		} else {
+			ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(class_name), Ref<DataTableSchema>(), vformat("There is no class \"%s\".", class_name));
+			native = class_name;
+		}
+	} else {
+		ERR_FAIL_V_MSG(Ref<DataTableSchema>(), "The type must be a class name, a Script or a typed Array.");
+	}
+	if (script.is_valid()) {
+		native = script->get_instance_base_type();
+	}
+
+	// Engine classes and scripts list their own properties before those of their bases: read both chains from the base.
+	List<PropertyInfo> list;
+	LocalVector<StringName> classes;
+	for (StringName current = native; current != StringName(); current = ClassDB::get_parent_class(current)) {
+		classes.push_back(current);
+	}
+	for (int i = int(classes.size()) - 1; i >= 0; i--) {
+		ClassDB::get_property_list(classes[i], &list, true);
+	}
+	LocalVector<Ref<Script>> chain;
+	for (Ref<Script> current = script; current.is_valid(); current = current->get_base_script()) {
+		chain.push_back(current);
+	}
+	for (int i = int(chain.size()) - 1; i >= 0; i--) {
+		chain[i]->get_script_property_list(&list);
+	}
+
+	Ref<DataTableSchema> schema;
+	schema.instantiate();
+	HashSet<StringName> seen;
+	for (const PropertyInfo &info : list) {
+		const String property_name = info.name;
+		if (!(info.usage & PROPERTY_USAGE_STORAGE) || (info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP)) || seen.has(info.name)) {
+			continue;
+		}
+		if (property_name == "script" || property_name.begins_with("resource_") || property_name.begins_with("metadata/")) {
+			continue;
+		}
+		seen.insert(info.name);
+		if (info.type != Variant::OBJECT && !DataTableColumn::is_data_type(info.type)) {
+			continue;
+		}
+		Ref<DataTableColumn> column;
+		column.instantiate();
+		column->set_column_name(info.name);
+		if (info.type == Variant::OBJECT) {
+			// A resource is kept as its path.
+			column->set_value_type(Variant::STRING);
+			column->set_hint(PROPERTY_HINT_FILE_PATH);
+		} else {
+			// Enums stay int columns; the enum hint names the values.
+			column->set_value_type(info.type);
+			if (info.hint == PROPERTY_HINT_ENUM || info.hint == PROPERTY_HINT_RANGE) {
+				column->set_hint(info.hint);
+				column->set_hint_string(info.hint_string);
+			}
+			if (info.type == Variant::ARRAY) {
+				_schema_set_element(column, Array(), info, false, 0);
+			}
+		}
+		schema->add_column(column);
+	}
+	return schema;
+}
+
 void DataTableSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_columns", "columns"), &DataTableSchema::set_columns);
 	ClassDB::bind_method(D_METHOD("get_columns"), &DataTableSchema::get_columns);
@@ -456,6 +545,8 @@ void DataTableSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_extra_column_template"), &DataTableSchema::get_extra_column_template);
 	ClassDB::bind_method(D_METHOD("set_file_patterns", "patterns"), &DataTableSchema::set_file_patterns);
 	ClassDB::bind_method(D_METHOD("get_file_patterns"), &DataTableSchema::get_file_patterns);
+	ClassDB::bind_method(D_METHOD("set_key_column", "column"), &DataTableSchema::set_key_column);
+	ClassDB::bind_method(D_METHOD("get_key_column"), &DataTableSchema::get_key_column);
 	ClassDB::bind_method(D_METHOD("get_column", "name"), &DataTableSchema::get_column);
 	ClassDB::bind_method(D_METHOD("find_column", "name"), &DataTableSchema::find_column);
 	ClassDB::bind_method(D_METHOD("add_column", "column"), &DataTableSchema::add_column);
@@ -464,11 +555,13 @@ void DataTableSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("convert_value", "column_name", "text"), &DataTableSchema::convert_value);
 	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_dictionary", "dictionary"), &DataTableSchema::create_from_dictionary);
 	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_resource", "resource", "options"), &DataTableSchema::create_from_resource, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_class", "type"), &DataTableSchema::create_from_class);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "columns", PROPERTY_HINT_ARRAY_TYPE, "DataTableColumn"), "set_columns", "get_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "extra_columns", PROPERTY_HINT_ENUM, "Reject,Allow,Match Template"), "set_extra_columns", "get_extra_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "extra_column_template", PROPERTY_HINT_RESOURCE_TYPE, "DataTableColumn"), "set_extra_column_template", "get_extra_column_template");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "file_patterns"), "set_file_patterns", "get_file_patterns");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column"), "set_key_column", "get_key_column");
 
 	BIND_ENUM_CONSTANT(EXTRA_COLUMNS_REJECT);
 	BIND_ENUM_CONSTANT(EXTRA_COLUMNS_ALLOW);

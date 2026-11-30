@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "data_validation.h"
+#include "data_table_validation.h"
 
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
