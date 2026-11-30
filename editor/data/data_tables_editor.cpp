@@ -38,6 +38,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_format.h"
+#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -197,7 +198,7 @@ bool DataTablesEditor::_is_unsaved(const OpenFile &p_file) const {
 
 bool DataTablesEditor::_can_edit() {
 	OpenFile *file = _get_current_file();
-	if (!file || file->table.is_null() || file->table->get_location().kind == SNAME("csv_reader")) {
+	if (!file || file->table.is_null()) {
 		return false;
 	}
 	if (file->text_csv.is_valid()) {
@@ -394,7 +395,7 @@ void DataTablesEditor::_column_edit_requested(int p_column, int p_action, const 
 			// CSV cells and XML attributes are text; the other formats take any value.
 			const Dictionary column = p_value;
 			const StringName kind = table->get_location().kind;
-			const Variant::Type type = kind == SNAME("csv") || kind == SNAME("elements") ? Variant::STRING : Variant::Type(int(column["type"]));
+			const Variant::Type type = kind == SNAME("csv") || Object::cast_to<XML>(table->get_resource().ptr()) ? Variant::STRING : Variant::Type(int(column["type"]));
 			DataTableActions::add_column(file->history_id, table, column["name"], type, p_column);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
@@ -758,7 +759,7 @@ void DataTablesEditor::_update() {
 	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
 		grid->set_source(table);
 	}
-	const bool editable = table.is_valid() && table->get_location().kind != SNAME("csv_reader");
+	const bool editable = table.is_valid();
 	grid->set_editable(editable);
 	// Catalogs edit their locale and note columns through the column menu of the dock.
 	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_EDIT_RESIZE : DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE | DataTableGrid::COLUMN_EDIT_RESIZE);
@@ -1081,19 +1082,14 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 			open_files.remove_at(open_files.size() - 1);
 			return;
 		}
-		DataFileTable::Location location = tables[0];
-		if (large && location.kind == SNAME("csv") && file.text_csv.is_null()) {
-			location.kind = SNAME("csv_reader"); // Read on demand, read-only.
-		}
-		_open_table(file, location);
+		_open_table(file, tables[0]);
 		file_data->connect_changed(callable_mp(this, &DataTablesEditor::_resource_changed));
 		index = open_files.size() - 1;
 	}
 	current = index;
 	message = String();
 	if (large) {
-		const Ref<DataFileTable> table = _get_table();
-		message = table.is_valid() && table->get_location().kind == SNAME("csv_reader") ? vformat(TTR("Large file (%s): read-only, the rows are read on demand."), String::humanize_size(FileAccess::get_size(path))) : vformat(TTR("Large file (%s): each edit keeps a copy of the text for undo."), String::humanize_size(FileAccess::get_size(path)));
+		message = vformat(TTR("Large file (%s): each edit keeps a copy of the text for undo."), String::humanize_size(FileAccess::get_size(path)));
 	}
 	_queue_update();
 }

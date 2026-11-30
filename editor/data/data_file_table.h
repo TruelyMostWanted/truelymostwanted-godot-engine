@@ -77,7 +77,7 @@ public:
 private:
 	struct Factory {
 		const char *kind = nullptr;
-		FindFunc find = nullptr; // Null: created by kind only (the large CSV, the tree values).
+		FindFunc find = nullptr; // Null: created by kind only.
 		CreateFunc create = nullptr;
 	};
 	static inline LocalVector<Factory> factories;
@@ -103,10 +103,8 @@ protected:
 	bool writing = false; // The source writes to the resource: its `changed` is no external change.
 	bool dirty = false; // The table was edited: flush() writes it to the resource.
 	bool keep_origin = false; // flush() keeps origin: the rows stay related to the source rows (SQLite).
+	Error last_error = OK; // The error of the last write-back, see take_last_error().
 	bool reload_after_commit = false; // The resource differs from the table after _commit(): flush() reloads.
-
-	// The data of a JSON or TextDataFormat resource.
-	static Variant _get_resource_data(const Ref<Resource> &p_resource);
 
 	// Reads the resource into `table` (with _fill()).
 	virtual void _load() {}
@@ -119,10 +117,6 @@ protected:
 	// column takes the type of the hint schema when all its cells convert, else its file type from `p_types`. With
 	// `p_text_cells`, an empty text is an absent cell in a column that is not text.
 	void _fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows, bool p_text_cells = false);
-	// The record of table row `p_row` written onto `p_old` (a copy of the record the row came from, or empty): cells of
-	// the columns are set when they differ, absent cells are erased, keys of columns the table lost go. `p_key_of` gives the
-	// key of a column name (default: the name); `p_skip` is a column that is no field.
-	Dictionary _make_record(int p_row, const Dictionary &p_old, const HashMap<String, Variant> &p_key_of, int p_skip = -1) const;
 	// JSON.set_data() or TextDataFormat.set_data() with the (edited) data of the file.
 	void _commit_data(const Variant &p_data);
 	// The text of a JSON or TextDataFormat resource, and the resource parsed from such a text (then reloaded).
@@ -151,6 +145,12 @@ public:
 	const Location &get_location() const { return location; }
 	// True when the file changed on disk since the source read it (SQLite); the dock then reloads.
 	virtual bool is_outdated() const { return false; }
+	// The error of the last write-back (a Key that is taken: ERR_ALREADY_EXISTS), then OK again.
+	Error take_last_error() {
+		const Error err = last_error;
+		last_error = OK;
+		return err;
+	}
 
 	int get_row_count() const { return table->get_row_count(); }
 	int get_column_count() const { return table->get_column_count(); }
@@ -173,7 +173,7 @@ public:
 	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
 	void set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing = false);
 
-	// Text sources (records, INI, XML, the tree) return the file text and restore it, SQLite its pending edits; the
+	// Text sources (documents) return the file text and restore it, SQLite its pending edits; the
 	// others return null and are undone with inverse operations. Both flush first.
 	virtual Variant get_undo_snapshot() { return Variant(); }
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) { return false; }

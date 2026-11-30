@@ -45,53 +45,6 @@ class PopupMenu;
 class Tree;
 class TreeItem;
 
-// The values of one container of a data tree (#456) as a table source: one row per child that is a value (the
-// containers are in the dock's tree), columns Key, Type (as the format names it, read-only) and Value. An edit
-// of the table goes through the adapter (DataTreeAdapter::set_value(), rename(), add_value(), remove()) when it is
-// flushed, so it lands in the format resource at the end of the action. Undone with the text of the file
-// (get_undo_snapshot()), like the other text sources. New rows are appended.
-class DataTreeValuesFile : public DataFileTable {
-	GDCLASS(DataTreeValuesFile, DataFileTable);
-
-	Ref<DataTreeAdapter> adapter;
-	PackedStringArray path; // The container.
-	PackedStringArray segments; // Path segment of each row.
-	PackedStringArray keys; // Shown key of each row.
-	PackedStringArray types; // Type of each row in the terms of the format ("int", "Attribute").
-	Array values;
-	bool list = false; // An INDEXED container: the keys are indices, not editable.
-	Error last_error = OK;
-
-	void _read();
-	PackedStringArray _row_path(int p_row) const;
-	String _new_key() const;
-	void _note(Error p_error);
-
-protected:
-	virtual void _load() override;
-	virtual void _commit() override;
-
-public:
-	enum Column {
-		COLUMN_KEY,
-		COLUMN_TYPE,
-		COLUMN_VALUE,
-	};
-
-	// Before setup(): the adapter of the resource and the container whose values the table shows.
-	void set_container(const Ref<DataTreeAdapter> &p_adapter, const PackedStringArray &p_path);
-	PackedStringArray get_container_path() const { return path; }
-	// The error of the last edit (ERR_ALREADY_EXISTS for a key that is taken), then OK again.
-	Error take_last_error();
-
-	virtual bool is_column_read_only(int p_column) const override { return p_column == COLUMN_TYPE || (p_column == COLUMN_KEY && list); }
-	virtual Variant get_undo_snapshot() override {
-		flush();
-		return _get_text();
-	}
-	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override { return _set_text(p_snapshot); }
-};
-
 // The "Data Tree" bottom dock (#456): the structure of JSON, YAML, TOML, INI, XML and path CSV files. Left the
 // open files, in the middle the tree of containers (built on expand), right the values of the selected container
 // in an EditorDataTableGrid (typed cells, type picker, search). Replaces the INI dock (#424). Each file has its own undo
@@ -120,7 +73,7 @@ class DataTreeEditor : public EditorDock {
 		Ref<Resource> resource;
 		Ref<DataTreeAdapter> adapter;
 		int history_id = 0;
-		Ref<DataTreeValuesFile> table; // The values of the selected container.
+		Ref<DataFileTable> table; // The selected container as a document table (kind "document").
 		PackedStringArray expanded; // join_path() of the expanded containers.
 	};
 

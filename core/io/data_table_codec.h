@@ -108,6 +108,8 @@ struct DataTableCodec {
 
 // Shared rules of the nested formats (JSON, YAML, TOML): a list of records, or a dictionary of records keyed by `Key`.
 namespace DataTableRecords {
+// The column of the elements that are no records (as_records()).
+constexpr const char *VALUE_COLUMN = "value";
 // A cell as a value of a JSON-like tree: bool, int, float, String, Array and Dictionary stay, other types become their
 // text (Godot Variant syntax), null for nothing.
 Variant to_tree_value(const Variant &p_value);
@@ -122,6 +124,11 @@ bool is_record_map(const Dictionary &p_dictionary);
 // records without a `Key` or with a repeated one and counts them in `r_dropped`.
 Array to_list(const Dictionary &p_map);
 Dictionary to_map(const Array &p_list, int *r_dropped = nullptr);
+// The shape rule of every container the editor shows as a table (Data Tree, Data Table): an Array is one row per element, a
+// Dictionary one row per entry with its key in the column `Key`. An element that is no record becomes the record `{ value: element }`,
+// so plain values are the column `value`. Returns the Array or Dictionary of records that read_records() reads; anything
+// else is returned as it is.
+Variant as_records(const Variant &p_container);
 // Finds the records in a parsed document: an Array at the root, a dictionary of records at the root, or either under one
 // root key (that key, or `table_name` if set, becomes the table name). Then reads them into the sink.
 Error read(const Variant &p_document, DataTableCodecContext &r_context, DataTableRowSink &r_sink);

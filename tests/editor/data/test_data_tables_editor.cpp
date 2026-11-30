@@ -64,8 +64,8 @@ TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 	Ref<JSON> json = make_json(R"([{"name": "knight", "hp": 100}, {"name": "archer"}])");
 	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].kind == StringName("records"));
-	CHECK(tables[0].key.get_type() == Variant::NIL);
+	CHECK(tables[0].kind == StringName("document"));
+	CHECK(String(tables[0].key).is_empty());
 	CHECK(tables[0].row_count == 2);
 	CHECK(DataTablesEditor::can_edit(json.ptr()));
 	CHECK(DataTablesEditor::can_open_automatically(json.ptr()));
@@ -97,7 +97,7 @@ TEST_CASE("[DataTablesEditor] A dictionary of records has the column Key") {
 	const Ref<JSON> json = make_json(R"({"sword": {"dmg": 5}, "axe": {"dmg": 7}})");
 	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].kind == StringName("records"));
+	CHECK(tables[0].kind == StringName("document"));
 	CHECK(tables[0].row_count == 2);
 	const Ref<DataFileTable> file = DataFileTable::create_for(json, tables[0]);
 	REQUIRE(file.is_valid());
@@ -185,31 +185,30 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
 	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(ini);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].kind == StringName("sections"));
+	CHECK(tables[0].kind == StringName("document"));
 	CHECK(tables[0].row_count == 2);
 	CHECK(DataTablesEditor::can_edit(ini.ptr()));
 	// The Data Tree opens INI files; the Data Tables dock only with "Open in Data Tables Dock".
 	CHECK_FALSE(DataTablesEditor::can_open_automatically(ini.ptr()));
 
-	// The list the codec writes: [Items.0] .. [Items.n-1].
+	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are rows with their names as the Key.
 	ini->parse("[Items.0]\nId=1\n[Items.1]\nId=2\n");
 	tables = DataFileTable::find_tables(ini);
-	REQUIRE(tables.size() == 2);
-	CHECK(tables[1].key == Variant("Items"));
-	CHECK(tables[1].row_count == 2);
-	const Ref<DataFileTable> list = DataFileTable::create_for(ini, tables[1]);
+	REQUIRE(tables.size() == 1);
+	CHECK(tables[0].row_count == 2);
+	const Ref<DataFileTable> list = DataFileTable::create_for(ini, tables[0]);
 	REQUIRE(list.is_valid());
-	list->get_table()->add_row(Dictionary{ { "Id", 3 } });
+	list->get_table()->add_row(Dictionary{ { "Key", "Items.2" }, { "Id", 3 } });
 	list->flush();
 	CHECK(Dictionary(ini->get_data()).has("Items.2"));
 
 	Ref<XML> xml;
 	xml.instantiate();
-	xml->parse(R"(<units><unit id="knight" hp="100"/><unit id="archer"/><note>Text</note><group/></units>)");
+	xml->parse(R"(<units><unit id="knight" hp="100"/><unit id="archer"/></units>)");
 	tables = DataFileTable::find_tables(xml);
 	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].kind == StringName("elements"));
-	CHECK(tables[0].key == Variant("unit"));
+	CHECK(tables[0].kind == StringName("document"));
+	CHECK(tables[0].key == Variant("units"));
 	CHECK(tables[0].row_count == 2);
 	// Escaped names (the codec's `_xHHHH_`) are shown and written unescaped.
 	xml->parse(R"(<units><unit Max_x0020_HP="5"/><unit Max_x0020_HP="6"/></units>)");
@@ -246,6 +245,17 @@ TEST_CASE("[DataTablesEditor] YAML tables") {
 	yaml = make_format("YAML", "- name: knight\n---\n- name: archer\n");
 	REQUIRE(yaml.is_valid());
 	CHECK(DataFileTable::find_tables(yaml).is_empty());
+
+	// An edit writes the table under its key and keeps the other keys.
+	yaml = make_format("YAML", "title: units\nunits:\n  - name: knight\n  - name: archer\n");
+	REQUIRE(yaml.is_valid());
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(yaml);
+	REQUIRE(tables.size() == 1);
+	const Ref<DataFileTable> file = DataFileTable::create_for(yaml, tables[0]);
+	file->get_table()->set_cell(1, 0, "mage");
+	file->flush();
+	CHECK(Dictionary(yaml->get_data())["title"] == Variant("units"));
+	CHECK(Dictionary(Array(Dictionary(yaml->get_data())["units"])[1])["name"] == Variant("mage"));
 }
 #endif // MODULE_YAML_ENABLED
 
@@ -257,6 +267,12 @@ TEST_CASE("[DataTablesEditor] TOML arrays of tables") {
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
+	// An edit keeps the other keys.
+	const Ref<DataFileTable> file = DataFileTable::create_for(toml, tables[0]);
+	file->get_table()->set_cell(1, 1, 90);
+	file->flush();
+	CHECK(Dictionary(toml->get_data())["title"] == Variant("units"));
+	CHECK(int(Dictionary(Array(Dictionary(toml->get_data())["unit"])[1])["hp"]) == 90);
 }
 #endif // MODULE_TOML_ENABLED
 

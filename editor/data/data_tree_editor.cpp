@@ -70,127 +70,6 @@
 #include "scene/scene_string_names.h"
 #include "servers/display/display_server.h"
 
-// DataTreeValuesFile
-
-void DataTreeValuesFile::set_container(const Ref<DataTreeAdapter> &p_adapter, const PackedStringArray &p_path) {
-	adapter = p_adapter;
-	path = p_path;
-}
-
-Error DataTreeValuesFile::take_last_error() {
-	const Error err = last_error;
-	last_error = OK;
-	return err;
-}
-
-void DataTreeValuesFile::_note(Error p_error) {
-	if (p_error != OK) {
-		last_error = p_error;
-	}
-}
-
-void DataTreeValuesFile::_read() {
-	segments.clear();
-	keys.clear();
-	types.clear();
-	values.clear();
-	list = adapter.is_valid() && adapter->get_kind(path) == DataTreeAdapter::NODE_KIND_INDEXED;
-	if (adapter.is_null()) {
-		return;
-	}
-	LocalVector<DataTreeAdapter::Entry> entries;
-	adapter->get_children(path, 0, -1, entries);
-	for (const DataTreeAdapter::Entry &entry : entries) {
-		if (entry.kind != DataTreeAdapter::NODE_KIND_VALUE) {
-			continue; // Containers are in the tree.
-		}
-		segments.push_back(entry.segment);
-		keys.push_back(entry.key);
-		types.push_back(entry.type);
-		PackedStringArray child = path;
-		child.push_back(entry.segment);
-		values.push_back(adapter->get_value(child));
-	}
-}
-
-PackedStringArray DataTreeValuesFile::_row_path(int p_row) const {
-	PackedStringArray child = path;
-	child.push_back(segments[p_row]);
-	return child;
-}
-
-String DataTreeValuesFile::_new_key() const {
-	String key = "new_key";
-	for (int i = 2; keys.has(key) || keys.has("@" + key); i++) {
-		key = "new_key_" + itos(i);
-	}
-	return key;
-}
-
-void DataTreeValuesFile::_load() {
-	_read();
-	// Formats that keep text (XML, path CSV) get a String cell, the others a Variant cell with the type picker.
-	const PackedInt32Array value_types = adapter.is_valid() ? adapter->get_value_types(path) : PackedInt32Array();
-	const LocalVector<StringName> names = { "Key", "Type", "Value" };
-	const LocalVector<Variant::Type> column_types = { Variant::STRING, Variant::STRING, value_types.size() == 1 ? Variant::Type(value_types[0]) : Variant::NIL };
-	Array rows;
-	for (int row = 0; row < segments.size(); row++) {
-		Dictionary record;
-		record["Key"] = keys[row];
-		record["Type"] = types[row];
-		record["Value"] = values[row];
-		rows.push_back(record);
-	}
-	_fill(names, column_types, rows);
-}
-
-void DataTreeValuesFile::_commit() {
-	reload_after_commit = true; // The adapter has the last word: its values, keys and errors.
-	if (adapter.is_null()) {
-		return;
-	}
-	HashSet<int> kept;
-	for (int row_origin : origin) {
-		if (row_origin >= 0) {
-			kept.insert(row_origin);
-		}
-	}
-	// Edits of the rows first, while the paths are as they were read; then removals (descending: list items
-	// before a removed item keep their index) and the new rows at the end.
-	for (int row = 0; row < table->get_row_count(); row++) {
-		const int old_row = origin[row];
-		if (old_row < 0 || old_row >= segments.size()) {
-			continue;
-		}
-		const Variant value = table->has_cell(row, COLUMN_VALUE) ? table->get_cell(row, COLUMN_VALUE) : Variant();
-		const Variant &old_value = values[old_row];
-		if (value.get_type() != old_value.get_type() || value != old_value) {
-			_note(adapter->set_value(_row_path(old_row), value));
-		}
-		const String key = table->has_cell(row, COLUMN_KEY) ? String(table->get_cell(row, COLUMN_KEY)) : String();
-		if (!list && key != keys[old_row]) {
-			_note(adapter->rename(_row_path(old_row), key));
-		}
-	}
-	for (int old_row = segments.size() - 1; old_row >= 0; old_row--) {
-		if (!kept.has(old_row)) {
-			_note(adapter->remove(_row_path(old_row)));
-		}
-	}
-	_read();
-	for (int row = 0; row < table->get_row_count(); row++) {
-		if (origin[row] >= 0) {
-			continue;
-		}
-		const String key = table->has_cell(row, COLUMN_KEY) ? String(table->get_cell(row, COLUMN_KEY)) : String();
-		_note(adapter->add_value(path, list ? String() : (key.is_empty() ? _new_key() : key), String()));
-		_read();
-		const Variant value = table->has_cell(row, COLUMN_VALUE) ? table->get_cell(row, COLUMN_VALUE) : Variant();
-		if (segments.size() > 0 && value.get_type() != Variant::NIL && !(value.get_type() == Variant::STRING && String(value).is_empty())) {
-			_note(adapter->set_value(_row_path(segments.size() - 1), value));
-		}
-	}
-}
 // DataTreeEditor
 
 String DataTreeEditor::_get_error(const Resource *p_resource) {
@@ -247,16 +126,14 @@ bool DataTreeEditor::_can_edit() {
 }
 
 void DataTreeEditor::_select_container(OpenFile &p_file, const PackedStringArray &p_path) {
-	if (p_file.table.is_valid() && p_file.table->get_container_path() == p_path) {
+	if (p_file.table.is_valid() && p_file.table->get_location().key == Variant(DataTreeAdapter::join_path(p_path))) {
 		return;
 	}
-	p_file.table.instantiate();
-	p_file.table->set_container(p_file.adapter, p_path);
 	DataFileTable::Location location;
-	location.kind = SNAME("tree_values");
+	location.kind = SNAME("document");
 	location.key = DataTreeAdapter::join_path(p_path);
 	location.name = p_file.adapter->format_path(p_path);
-	p_file.table->setup(p_file.resource, location);
+	p_file.table = DataFileTable::create_for(p_file.resource, location);
 	// The parents stay open, so the container shows in the tree.
 	for (int i = 0; i < p_path.size(); i++) {
 		const String parent = DataTreeAdapter::join_path(p_path.slice(0, i));
@@ -295,7 +172,7 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 	ERR_FAIL_NULL(file);
 	const PackedStringArray path = p_item->get_metadata(0);
 	p_item->clear_children();
-	if (path.is_empty() && file->table.is_valid() && file->table->get_container_path().is_empty()) {
+	if (path.is_empty() && file->table.is_valid() && String(file->table->get_location().key).is_empty()) {
 		p_item->select(0); // The root; the other items are selected by their parent.
 	}
 	const bool named = file->adapter->get_kind(path) == DataTreeAdapter::NODE_KIND_NAMED;
@@ -314,7 +191,7 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
 		child->set_metadata(0, child_path);
 		child->set_editable(0, named); // List items have no name to change.
-		if (file->table.is_valid() && file->table->get_container_path() == child_path) {
+		if (file->table.is_valid() && String(file->table->get_location().key) == DataTreeAdapter::join_path(child_path)) {
 			child->select(0); // Also when it is collapsed (a container that was just added).
 		}
 		if (file->expanded.has(DataTreeAdapter::join_path(child_path))) {
@@ -493,7 +370,7 @@ void DataTreeEditor::_cell_edited(int p_row, int p_column, const Variant &p_valu
 	if (!_can_edit()) {
 		return;
 	}
-	const Ref<DataTreeValuesFile> table = _get_current_file()->table;
+	const Ref<DataFileTable> table = _get_current_file()->table;
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return; // The text taken over has fewer values.
 	}
@@ -511,7 +388,7 @@ void DataTreeEditor::_cells_pasted(const PackedInt32Array &p_rows, const PackedI
 	if (!_can_edit()) {
 		return;
 	}
-	const Ref<DataTreeValuesFile> table = _get_current_file()->table;
+	const Ref<DataFileTable> table = _get_current_file()->table;
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array cell_values;
@@ -536,8 +413,8 @@ void DataTreeEditor::_add_row() {
 	const int row = DataTableActions::insert_row(file->history_id, file->table, file->table->get_row_count());
 	_show_error(file->table->take_last_error());
 	if (row >= 0 && row < file->table->get_row_count()) {
-		grid->select_cell(row, DataTreeValuesFile::COLUMN_KEY);
-		grid->ensure_cell_visible(row, DataTreeValuesFile::COLUMN_KEY);
+		grid->select_cell(row, 0);
+		grid->ensure_cell_visible(row, 0);
 	}
 }
 
@@ -700,7 +577,7 @@ void DataTreeEditor::_update() {
 		tree_dirty = false;
 		_build_tree();
 	}
-	const Ref<DataTreeValuesFile> table = file ? file->table : Ref<DataTreeValuesFile>();
+	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 	const String error = file ? _get_error(file->resource.ptr()) : String();
 	const bool editable = table.is_valid() && error.is_empty();
 	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
@@ -709,7 +586,7 @@ void DataTreeEditor::_update() {
 	grid->set_editable(editable);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
-		grid->set_column_expand(column, column == DataTreeValuesFile::COLUMN_VALUE); // The values use the free width.
+		grid->set_column_expand(column, column == table->get_column_count() - 1); // The last column uses the free width.
 	}
 	grid->set_visible(editable);
 	tree->set_visible(file != nullptr);
@@ -721,8 +598,8 @@ void DataTreeEditor::_update() {
 	}
 	String location;
 	if (table.is_valid()) {
-		location = file->adapter->format_path(table->get_container_path());
-		if (table->get_container_path().is_empty()) {
+		location = file->adapter->format_path(DataTreeAdapter::split_path(String(table->get_location().key)));
+		if (String(table->get_location().key).is_empty()) {
 			location = TTR("Top level");
 		}
 	}
