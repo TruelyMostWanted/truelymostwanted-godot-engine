@@ -976,6 +976,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox("selected_focus", "DataTableGrid", make_flat_stylebox(style_selected_color));
 	theme->set_stylebox("cursor", "DataTableGrid", focus);
 	theme->set_stylebox("cursor_unfocused", "DataTableGrid", focus);
+	theme->set_stylebox("title_type_chip", "DataTableGrid", make_flat_stylebox(Color(1, 1, 1, 0.1), 2, 0, 2, 0, 3));
 	theme->set_font(SceneStringName(font), "DataTableGrid", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "DataTableGrid", -1);
 	theme->set_font("title_button_font", "DataTableGrid", Ref<Font>());

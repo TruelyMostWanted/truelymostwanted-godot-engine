@@ -84,14 +84,9 @@ private:
 
 	// The context menu of a column title.
 	enum ColumnMenu {
-		COLUMN_INSERT_LEFT,
-		COLUMN_INSERT_RIGHT,
-		COLUMN_RENAME,
-		COLUMN_REMOVE,
 		COLUMN_ADD_LOCALE,
 		COLUMN_ADD_NOTE,
 		COLUMN_REMOVE_LOCALE,
-		COLUMN_TYPE_FIRST = 100, // + Variant::Type.
 	};
 
 	struct OpenFile {
@@ -115,7 +110,6 @@ private:
 	String counts; // Issues and missing translations of the last validation.
 	String message; // The result of the last action, shown before the counts in the status line.
 	int menu_column = -1; // The column of the open column menu.
-	int column_dialog_action = COLUMN_INSERT_LEFT; // Insert, rename, or add a note column.
 	int export_format = TABLE_EXPORT_CSV;
 
 	ItemList *side_bar = nullptr;
@@ -133,8 +127,6 @@ private:
 	EditorDataTableGrid *grid = nullptr;
 	Label *empty_label = nullptr;
 	Label *status_label = nullptr;
-	PopupMenu *column_menu = nullptr;
-	PopupMenu *type_menu = nullptr;
 	PopupMenu *catalog_column_menu = nullptr;
 	EditorLocaleDialog *locale_dialog = nullptr;
 	Timer *validate_timer = nullptr;
@@ -162,6 +154,7 @@ private:
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _column_title_clicked(int p_column, const Vector2 &p_position, int p_mouse_button);
 	void _column_menu_id_pressed(int p_id);
+	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
 	void _column_dialog_confirmed();
 	void _add_catalog_locale(const String &p_locale);
 	void _add_catalog_note(const String &p_name);

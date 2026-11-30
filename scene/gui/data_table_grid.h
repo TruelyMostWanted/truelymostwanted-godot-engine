@@ -36,7 +36,10 @@
 #include "scene/gui/control.h"
 #include "scene/resources/text_line.h"
 
+class ConfirmationDialog;
 class HScrollBar;
+class LineEdit;
+class PopupMenu;
 class VScrollBar;
 
 // Draws the cells of a DataTable. Only the visible rows are drawn (fixed row height, scrolling by pixels), so a
@@ -50,9 +53,26 @@ public:
 		SELECT_MODE_ROW,
 		SELECT_MODE_ROWS,
 		SELECT_MODE_CELLS,
+		SELECT_MODE_NONE,
+	};
+
+	enum ColumnAction {
+		COLUMN_ACTION_RENAME,
+		COLUMN_ACTION_RETYPE,
+		COLUMN_ACTION_INSERT,
+		COLUMN_ACTION_REMOVE,
+	};
+
+	enum ColumnEdit {
+		COLUMN_EDIT_NONE = 0,
+		COLUMN_EDIT_RENAME = 1,
+		COLUMN_EDIT_RETYPE = 2,
+		COLUMN_EDIT_STRUCTURE = 4,
+		COLUMN_EDIT_RESIZE = 8,
 	};
 
 	static constexpr int SORT_COLUMN_NONE = -1;
+	static constexpr int FILTER_ALL_COLUMNS = -1;
 
 private:
 	struct ColumnView {
@@ -65,6 +85,16 @@ private:
 		bool has_enum = false;
 		PackedStringArray enum_names;
 		Array enum_values;
+	};
+
+	// The parts of a column title: type (icon or name), sort arrow and name; empty rects are not drawn.
+	struct TitleLayout {
+		Rect2 title;
+		Rect2 type;
+		Rect2 arrow;
+		Rect2 name;
+		Ref<Texture2D> type_icon;
+		String type_name;
 	};
 
 	struct AccessibilityRow {
@@ -82,6 +112,11 @@ private:
 	bool column_types_visible = true;
 	int sort_column = SORT_COLUMN_NONE;
 	DataTable::SortOrder sort_order = DataTable::SORT_ORDER_ASCENDING;
+	BitField<ColumnEdit> column_edit = COLUMN_EDIT_RESIZE;
+	String filter_text;
+	int filter_column = FILTER_ALL_COLUMNS;
+	bool filter_case_sensitive = false;
+	bool applying_filter = false;
 
 	mutable LocalVector<ColumnView> column_views;
 	// Column edges in content coordinates (prefix sums), see _update_layout().
@@ -95,7 +130,7 @@ private:
 	mutable LocalVector<int32_t> table_to_view;
 	mutable bool view_mapped = false;
 	mutable bool sort_dirty = false;
-	// Rows hidden by a filter (EditorDataTableGrid search), in table rows; empty: none. Inserted rows are shown.
+	// Rows hidden by the filter, in table rows; empty: none. Inserted rows are shown until the filter changes.
 	LocalVector<uint8_t> row_hidden;
 	int hidden_count = 0;
 
@@ -116,6 +151,18 @@ private:
 	int edit_column = -1;
 	Variant edit_value;
 	bool edit_value_set = false;
+
+	// Header editing: the inline name editor, the column menu with its type submenu, and the question before a
+	// retype that loses cells.
+	LineEdit *title_editor = nullptr;
+	int title_edit_column = -1;
+	PopupMenu *column_menu = nullptr;
+	PopupMenu *type_menu = nullptr; // Opened by the type in a title.
+	PopupMenu *type_submenu = nullptr; // "Change Type" of the column menu.
+	int menu_column = -1;
+	ConfirmationDialog *retype_dialog = nullptr;
+	int retype_column = -1;
+	Variant::Type retype_type = Variant::NIL;
 
 	// Column resizing by dragging the right edge of a title.
 	int resizing_column = -1;
@@ -151,6 +198,7 @@ private:
 		Ref<StyleBox> selected_focus_style;
 		Ref<StyleBox> cursor_style;
 		Ref<StyleBox> cursor_unfocused_style;
+		Ref<StyleBox> title_type_chip_style;
 
 		Ref<Font> font;
 		int font_size = 0;
@@ -193,6 +241,22 @@ private:
 	Rect2 _get_content_rect() const;
 	Rect2 _get_view_cell_rect(int p_view_row, int p_column) const;
 	int _get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const;
+	Rect2 _get_title_rect(int p_column) const;
+	TitleLayout _get_title_layout(int p_column) const;
+	bool _can_edit_header(ColumnEdit p_edit, int p_column) const;
+	PackedInt32Array _get_type_choices(int p_column) const;
+	void _fill_type_menu(PopupMenu *p_menu, int p_column) const;
+	void _open_type_menu(int p_column, const Point2 &p_position);
+	void _open_column_menu(int p_column, const Point2 &p_position);
+	void _build_column_menu();
+	void _column_menu_id_pressed(int p_id);
+	void _type_menu_id_pressed(int p_id);
+	void _request_retype(int p_column, Variant::Type p_type);
+	void _retype_confirmed();
+	void _title_editor_submitted(const String &p_text);
+	void _title_editor_focus_exited();
+	void _close_title_editor();
+	void _apply_filter();
 	void _draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color);
 
 	bool _is_view_cell_selected(int p_view_row, int p_column) const;
@@ -229,14 +293,16 @@ private:
 protected:
 	// The view row and column at a position of the grid (for drops in editor docks).
 	bool _get_cell_at(const Point2 &p_pos, int &r_view_row, int &r_column) const;
-	// Filter hook (EditorDataTableGrid search): hides the table rows marked in p_hidden (one entry per table row; empty
-	// shows all). Hidden rows leave the selection; the view, copy, paste and keys use only the shown rows.
+	// Hides the table rows marked in p_hidden (one entry per table row; empty shows all). Hidden rows leave the
+	// selection; the view, copy, paste and keys use only the shown rows.
 	void _set_rows_hidden(const LocalVector<uint8_t> &p_hidden);
 	// Shown rows: the table's rows without the hidden ones.
 	int _get_view_row_count() const;
 	String _get_cell_text(int p_row, int p_column) const;
 	// After rows were inserted, removed or hidden.
 	virtual void _rows_changed();
+	// Called once before _filter_row() is asked for every row of a new filter (sources that search as a whole).
+	virtual void _begin_filter();
 	void _notification(int p_what);
 	static void _bind_methods();
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
@@ -248,6 +314,10 @@ protected:
 	virtual Control *_create_cell_editor(int p_row, int p_column);
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
+	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).
+	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const;
+	// The Variant types the type menu of a column offers; empty offers every type a column can have.
+	virtual PackedInt32Array _get_column_types(int p_column) const;
 	// Per-cell look and tooltip (invalid cells, missing translations, unsaved edits); alpha 0 / empty: default.
 	virtual Color _get_cell_background_color(int p_row, int p_column) const;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const;
@@ -257,6 +327,8 @@ protected:
 	GDVIRTUAL2RC(Color, _get_cell_background_color, int, int)
 	GDVIRTUAL2RC(Color, _get_cell_font_color, int, int)
 	GDVIRTUAL2RC(String, _get_cell_tooltip, int, int)
+	GDVIRTUAL3RC(bool, _filter_row, int, String, int)
+	GDVIRTUAL1RC(PackedInt32Array, _get_column_types, int)
 
 public:
 	void set_table(const Ref<DataTable> &p_table);
@@ -279,6 +351,23 @@ public:
 	int get_sort_column() const { return sort_column; }
 	void set_sort_order(DataTable::SortOrder p_order);
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
+	void set_column_edit(BitField<ColumnEdit> p_edit);
+	BitField<ColumnEdit> get_column_edit() const { return column_edit; }
+
+	void set_filter_text(const String &p_text);
+	String get_filter_text() const { return filter_text; }
+	void set_filter_column(int p_column);
+	int get_filter_column() const { return filter_column; }
+	void set_filter_case_sensitive(bool p_sensitive);
+	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
+	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
+	int get_shown_row_count() const { return _get_view_row_count(); }
+
+	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_EDIT_*).
+	bool edit_column(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
+	bool begin_rename_column(int p_column);
+	PopupMenu *get_column_menu();
+	int get_column_menu_column() const { return menu_column; }
 
 	void set_column_width(int p_column, int p_width);
 	int get_column_width(int p_column) const;
@@ -315,3 +404,5 @@ public:
 };
 
 VARIANT_ENUM_CAST(DataTableGrid::SelectMode);
+VARIANT_ENUM_CAST(DataTableGrid::ColumnAction);
+VARIANT_BITFIELD_CAST(DataTableGrid::ColumnEdit);

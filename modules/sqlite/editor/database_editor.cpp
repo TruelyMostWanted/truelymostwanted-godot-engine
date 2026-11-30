@@ -44,6 +44,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/inspector/editor_inspector.h"
@@ -1111,7 +1112,7 @@ DatabaseEditor::DatabaseEditor() {
 	toolbar->add_child(save_button);
 	toolbar->add_child(memnew(VSeparator));
 	grid = memnew(EditorDataTableGrid); // Added below the toolbar.
-	toolbar->add_child(grid->create_search_bar());
+	toolbar->add_child(memnew(EditorDataFilterBar(grid)));
 
 	HSplitContainer *split = memnew(HSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);

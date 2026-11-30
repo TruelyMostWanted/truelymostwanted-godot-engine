@@ -49,6 +49,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
@@ -980,7 +981,7 @@ DataTreeEditor::DataTreeEditor() {
 	toolbar->add_child(memnew(VSeparator));
 
 	grid = memnew(EditorDataTableGrid); // Added below the path.
-	toolbar->add_child(grid->create_search_bar());
+	toolbar->add_child(memnew(EditorDataFilterBar(grid)));
 
 	HSplitContainer *content = memnew(HSplitContainer);
 	content->set_v_size_flags(SIZE_EXPAND_FILL);

@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "core/io/csv_format.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
+#include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/line_edit.h"
@@ -79,9 +80,9 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to th
 
 	grid->set_filter_text("5"); // All columns: 55, 35, 50.
 	CHECK_EQ(grid->get_shown_row_count(), 3);
-	grid->set_filter_text("Name: 5"); // One column: no name contains a 5.
+	grid->set_filter("5", 0); // One column: no name contains a 5.
 	CHECK_EQ(grid->get_shown_row_count(), 0);
-	grid->set_filter_text("hp:5");
+	grid->set_filter("5", 1);
 	CHECK_EQ(grid->get_shown_row_count(), 3);
 
 	SUBCASE("Sorting orders the shown rows") {
@@ -153,12 +154,11 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	memdelete(undo_redo);
 }
 
-TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Escape clears") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Enter filters, Escape clears") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
-	HBoxContainer *bar = grid->create_search_bar();
-	REQUIRE(bar != nullptr);
+	EditorDataFilterBar *bar = memnew(EditorDataFilterBar(grid));
 	SceneTree::get_singleton()->get_root()->add_child(bar);
 	LineEdit *field = Object::cast_to<LineEdit>(bar->get_child(0));
 	REQUIRE(field != nullptr);
@@ -167,12 +167,24 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Escap
 	SEND_GUI_KEY_EVENT(Key::F | KeyModifierMask::CMD_OR_CTRL);
 	CHECK(field->has_focus());
 
-	grid->set_filter_text("rogue");
-	CHECK(field->get_text() == "rogue");
+	field->set_text("name: rogue");
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	CHECK(grid->get_filter_text() == "rogue");
+	CHECK_EQ(grid->get_filter_column(), 0);
 	CHECK_EQ(grid->get_shown_row_count(), 1);
+	field->grab_focus();
 	SEND_GUI_KEY_EVENT(Key::ESCAPE);
+	CHECK(field->get_text().is_empty());
 	CHECK(grid->get_filter_text().is_empty());
 	CHECK_EQ(grid->get_shown_row_count(), 5);
+
+	// Another table clears the text of the field with the filter.
+	grid->set_filter_text("rogue");
+	field->set_text("rogue");
+	Ref<CSV> other_csv;
+	grid->set_table(make_table(other_csv));
+	CHECK(grid->get_filter_text().is_empty());
+	CHECK(field->get_text().is_empty());
 
 	memdelete(bar);
 	memdelete(grid);

@@ -51,6 +51,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
@@ -287,24 +288,20 @@ void DataTablesEditor::_column_title_clicked(int p_column, const Vector2 &p_posi
 		return;
 	}
 	menu_column = p_column;
-	// Catalogs: locales from the editor's locale dialog and translator note columns by name (#391).
+	// Catalogs: locales from the editor's locale dialog and translator note columns by name (#391). The other
+	// tables edit their columns in the grid's header (_column_edit_requested).
 	const Ref<LocalizationCatalog> catalog = _get_catalog();
-	PopupMenu *menu = catalog.is_valid() ? catalog_column_menu : column_menu;
-	if (catalog.is_valid()) {
-		menu->clear();
-		menu->add_item(TTR("Add Locale..."), COLUMN_ADD_LOCALE);
-		menu->add_item(TTR("Add Note Column..."), COLUMN_ADD_NOTE);
-		const String locale = p_column >= 0 ? String(table->get_column_name(p_column)) : String();
-		if (catalog->has_locale(locale)) {
-			menu->add_separator();
-			menu->add_item(vformat(TTR("Remove Locale \"%s\" from Catalog"), locale), COLUMN_REMOVE_LOCALE);
-		}
-	} else {
-		const bool read_only = p_column < 0 || table->is_column_read_only(p_column);
-		for (int id : { COLUMN_RENAME, COLUMN_REMOVE }) {
-			menu->set_item_disabled(menu->get_item_index(id), read_only);
-		}
-		menu->set_item_disabled(menu->get_item_index(COLUMN_TYPE_FIRST), read_only);
+	if (catalog.is_null()) {
+		return;
+	}
+	PopupMenu *menu = catalog_column_menu;
+	menu->clear();
+	menu->add_item(TTR("Add Locale..."), COLUMN_ADD_LOCALE);
+	menu->add_item(TTR("Add Note Column..."), COLUMN_ADD_NOTE);
+	const String locale = p_column >= 0 ? String(table->get_column_name(p_column)) : String();
+	if (catalog->has_locale(locale)) {
+		menu->add_separator();
+		menu->add_item(vformat(TTR("Remove Locale \"%s\" from Catalog"), locale), COLUMN_REMOVE_LOCALE);
 	}
 	menu->set_position(grid->get_screen_position() + p_position);
 	menu->reset_size();
@@ -333,31 +330,15 @@ void DataTablesEditor::_column_menu_id_pressed(int p_id) {
 				undo_redo->commit_action();
 			}
 		} break;
-		case COLUMN_INSERT_LEFT:
-		case COLUMN_INSERT_RIGHT:
-		case COLUMN_RENAME:
 		case COLUMN_ADD_NOTE: {
-			column_dialog_action = p_id;
-			if (p_id == COLUMN_INSERT_RIGHT) {
-				menu_column++;
-			}
-			column_dialog->set_title(p_id == COLUMN_RENAME ? TTR("Rename Column") : (p_id == COLUMN_ADD_NOTE ? TTR("Add Note Column") : TTR("Insert Column")));
-			column_name_edit->set_placeholder(p_id == COLUMN_ADD_NOTE ? TTR("A translator note, such as \"max_length\"") : String());
-			column_name_edit->set_text(p_id == COLUMN_RENAME ? String(file->table->get_column_name(menu_column)) : String());
+			column_dialog->set_title(TTR("Add Note Column"));
+			column_name_edit->set_placeholder(TTR("A translator note, such as \"max_length\""));
+			column_name_edit->set_text(String());
 			column_dialog->popup_centered(Size2(320, 0) * EDSCALE);
-			column_name_edit->select_all();
 			column_name_edit->grab_focus();
 		} break;
-		case COLUMN_REMOVE: {
-			if (_can_edit()) {
-				DataTableActions::remove_column(file->history_id, file->table, menu_column);
-			}
-		} break;
-		default: {
-			if (p_id > COLUMN_TYPE_FIRST && _can_edit()) {
-				DataTableActions::retype_column(file->history_id, file->table, menu_column, Variant::Type(p_id - COLUMN_TYPE_FIRST - 1));
-			}
-		} break;
+		default:
+			break;
 	}
 }
 
@@ -366,27 +347,34 @@ void DataTablesEditor::_column_dialog_confirmed() {
 	if (column_name.is_empty()) {
 		return;
 	}
-	if (column_dialog_action == COLUMN_ADD_NOTE) {
-		_add_catalog_note(column_name);
-		return;
-	}
-	if (!_can_edit()) {
-		return;
-	}
+	_add_catalog_note(column_name);
+}
+
+// The edits of the column titles (the grid's header editing): each one is an undo action of the file.
+void DataTablesEditor::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
 	OpenFile *file = _get_current_file();
+	if (!file || file->table.is_null() || !_can_edit()) {
+		return;
+	}
 	const Ref<EditorDataTable> table = file->table;
-	if (table->find_column(column_name) >= 0) {
-		_set_message(vformat(TTR("The table has a column \"%s\" already."), column_name));
-		return;
+	switch (DataTableGrid::ColumnAction(p_action)) {
+		case DataTableGrid::COLUMN_ACTION_RENAME:
+			DataTableActions::rename_column(file->history_id, table, p_column, StringName(p_value));
+			break;
+		case DataTableGrid::COLUMN_ACTION_RETYPE:
+			DataTableActions::retype_column(file->history_id, table, p_column, Variant::Type(int(p_value)));
+			break;
+		case DataTableGrid::COLUMN_ACTION_INSERT: {
+			// CSV cells and XML attributes are text; the other formats take any value.
+			const Dictionary column = p_value;
+			const StringName kind = table->get_location().kind;
+			const Variant::Type type = kind == SNAME("csv") || kind == SNAME("elements") ? Variant::STRING : Variant::Type(int(column["type"]));
+			DataTableActions::add_column(file->history_id, table, column["name"], type, p_column);
+		} break;
+		case DataTableGrid::COLUMN_ACTION_REMOVE:
+			DataTableActions::remove_column(file->history_id, table, p_column);
+			break;
 	}
-	if (column_dialog_action == COLUMN_RENAME) {
-		DataTableActions::rename_column(file->history_id, table, menu_column, column_name);
-		return;
-	}
-	// CSV cells and XML attributes are text; the other formats take any value.
-	const StringName kind = table->get_location().kind;
-	const Variant::Type type = kind == SNAME("csv") || kind == SNAME("elements") ? Variant::STRING : Variant::NIL;
-	DataTableActions::add_column(file->history_id, table, column_name, type, menu_column);
 }
 
 void DataTablesEditor::_add_catalog_locale(const String &p_locale) {
@@ -756,6 +744,8 @@ void DataTablesEditor::_update() {
 	}
 	const bool editable = table.is_valid() && table->get_location().kind != SNAME("csv_reader");
 	grid->set_editable(editable);
+	// Catalogs edit their locale and note columns through the column menu of the dock.
+	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_EDIT_RESIZE : DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE | DataTableGrid::COLUMN_EDIT_RESIZE);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
 	}
@@ -998,10 +988,6 @@ void DataTablesEditor::_notification(int p_what) {
 		undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
 		redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
 		save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
-		const Variant::Type types[] = { Variant::NIL, Variant::BOOL, Variant::INT, Variant::FLOAT, Variant::STRING };
-		for (int idx = 0; idx < type_menu->get_item_count() && idx < (int)std_size(types); idx++) {
-			type_menu->set_item_icon(idx, get_editor_theme_icon(types[idx] == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(types[idx]))));
-		}
 	}
 }
 
@@ -1183,7 +1169,7 @@ DataTablesEditor::DataTablesEditor() {
 	toolbar->add_child(table_picker);
 
 	grid = memnew(EditorDataTableGrid); // Added below the toolbar.
-	toolbar->add_child(grid->create_search_bar());
+	toolbar->add_child(memnew(EditorDataFilterBar(grid)));
 	schema_picker = memnew(EditorResourcePicker);
 	schema_picker->set_base_type("DataTableSchema");
 	schema_picker->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
@@ -1197,12 +1183,13 @@ DataTablesEditor::DataTablesEditor() {
 	grid->set_sortable(true);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);
-	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (plural forms: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Right-click a column title for the column actions."));
+	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (plural forms: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Double-click a column title to rename it, click its type to change it, right-click it for the column actions."));
 	grid->connect("cell_edited", callable_mp(this, &DataTablesEditor::_cell_edited));
 	grid->connect("cells_pasted", callable_mp(this, &DataTablesEditor::_cells_pasted));
 	grid->connect("row_add_requested", callable_mp(this, &DataTablesEditor::_row_add_requested));
 	grid->connect("rows_removal_requested", callable_mp(this, &DataTablesEditor::_rows_removal_requested));
 	grid->connect("column_title_clicked", callable_mp(this, &DataTablesEditor::_column_title_clicked));
+	grid->connect("column_edit_requested", callable_mp(this, &DataTablesEditor::_column_edit_requested));
 	grid->connect(SceneStringName(gui_input), callable_mp(this, &DataTablesEditor::_grid_gui_input));
 	grid->connect(SceneStringName(mouse_entered), callable_mp(this, &DataTablesEditor::_sync_from_text_file));
 	grid->set_drag_forwarding(Callable(), callable_mp(this, &DataTablesEditor::_can_drop_resource), callable_mp(this, &DataTablesEditor::_drop_resource));
@@ -1223,22 +1210,6 @@ DataTablesEditor::DataTablesEditor() {
 	status_label->set_h_size_flags(SIZE_EXPAND_FILL);
 	main_vbox->add_child(status_label);
 
-	column_menu = memnew(PopupMenu);
-	column_menu->add_item(TTR("Insert Column Left..."), COLUMN_INSERT_LEFT);
-	column_menu->add_item(TTR("Insert Column Right..."), COLUMN_INSERT_RIGHT);
-	column_menu->add_item(TTR("Rename Column..."), COLUMN_RENAME);
-	type_menu = memnew(PopupMenu);
-	const Variant::Type types[] = { Variant::NIL, Variant::BOOL, Variant::INT, Variant::FLOAT, Variant::STRING };
-	for (const Variant::Type type : types) {
-		// + 1: the id COLUMN_TYPE_FIRST is the submenu item itself.
-		type_menu->add_item(type == Variant::NIL ? TTR("Any (Variant)") : Variant::get_type_name(type), COLUMN_TYPE_FIRST + 1 + int(type));
-	}
-	type_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DataTablesEditor::_column_menu_id_pressed));
-	column_menu->add_submenu_node_item(TTR("Change Type"), type_menu, COLUMN_TYPE_FIRST);
-	column_menu->add_separator();
-	column_menu->add_item(TTR("Remove Column"), COLUMN_REMOVE);
-	column_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DataTablesEditor::_column_menu_id_pressed));
-	add_child(column_menu);
 	catalog_column_menu = memnew(PopupMenu);
 	catalog_column_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DataTablesEditor::_column_menu_id_pressed));
 	add_child(catalog_column_menu);
@@ -1251,7 +1222,7 @@ DataTablesEditor::DataTablesEditor() {
 	add_child(validate_timer);
 
 	column_dialog = memnew(ConfirmationDialog);
-	column_dialog->set_title(TTR("Insert Column"));
+	column_dialog->set_title(TTR("Add Note Column"));
 	VBoxContainer *column_vbox = memnew(VBoxContainer);
 	column_dialog->add_child(column_vbox);
 	column_vbox->add_child(memnew(Label(TTR("Column name:"))));
