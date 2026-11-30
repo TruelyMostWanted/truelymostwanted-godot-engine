@@ -75,6 +75,9 @@ private:
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
 	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
 	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
+	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
+	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
+	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
 		Ref<DataTableColumn> field;
@@ -216,6 +219,15 @@ public:
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
+
+	// Arrays: a typed array of resources (RefCounted classes, scripts) gives one column per stored property, an
+	// Array[Dictionary] or untyped array is a list of records. A schema overrides the columns of the class.
+	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
+	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
+	Error fill_array(Array p_target) const;
+	// Like save() and load_table() + fill_array(), without the intermediate table.
+	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 
 	// Formats. The text written is canonical: no comments, the order and indent of the options.
 	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
