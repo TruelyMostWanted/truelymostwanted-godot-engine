@@ -400,6 +400,15 @@ Variant DataTable::_build_column(int p_column) const {
 	return column.get_data();
 }
 
+// Text columns written out of row order hold unused bytes and an end per row: back to one exact block.
+void DataTable::_compact_texts() {
+	for (Column &column : columns) {
+		if (!column.texts.is_compact()) {
+			column.texts.compact();
+		}
+	}
+}
+
 // Columns.
 
 void DataTable::_key_rows_changed() {
@@ -782,6 +791,9 @@ void DataTable::insert_rows(int p_at, const TypedArray<Dictionary> &p_rows) {
 	int unknown_keys = 0;
 	for (int i = 0; i < count; i++) {
 		unknown_keys += _write_row(p_at + i, p_rows[i], false) ? 0 : 1;
+	}
+	if (count * 2 >= rows) {
+		_compact_texts(); // Amortized: only for a batch at least half the size of the table.
 	}
 	if (unknown_keys > 0) {
 		ERR_PRINT(vformat("%d rows have keys that are not columns of the table; they were ignored.", unknown_keys));
@@ -1200,6 +1212,7 @@ void DataTable::_set_data(const Array &p_data) {
 			}
 		}
 	}
+	_compact_texts();
 }
 
 // The table's own schema (built-in) is copied with its fields, also by a shallow duplicate(): changing the columns

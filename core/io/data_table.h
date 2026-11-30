@@ -126,6 +126,7 @@ private:
 	void _set_data(const Array &p_data);
 	Array _get_data() const;
 	Variant _build_column(int p_column) const;
+	void _compact_texts();
 
 protected:
 	static void _bind_methods();
