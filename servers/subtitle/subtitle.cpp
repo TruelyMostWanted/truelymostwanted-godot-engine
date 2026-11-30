@@ -645,6 +645,100 @@ Error Subtitle::save_to_file(const String &p_path) const {
 	return file->get_error() == OK ? OK : ERR_FILE_CANT_WRITE;
 }
 
+Dictionary Subtitle::get_segment_row(const Ref<SubtitleSegment> &p_segment) {
+	Dictionary row;
+	if (p_segment.is_null()) {
+		return row;
+	}
+	row["start_time"] = p_segment->get_start_time();
+	row["end_time"] = p_segment->get_end_time();
+	row["text"] = p_segment->get_text();
+	row["kind"] = int(p_segment->get_kind());
+	row["speaker"] = String(p_segment->get_speaker());
+	row["off_screen"] = p_segment->is_off_screen();
+	row["placement"] = int(p_segment->get_placement());
+	row["translation_context"] = String(p_segment->get_translation_context());
+	return row;
+}
+
+Ref<DataTable> Subtitle::to_data_table() const {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_table_name(SNAME("subtitle"));
+	table->set_row_name(SNAME("segment"));
+	table->add_column(SNAME("start_time"), Variant::FLOAT);
+	table->add_column(SNAME("end_time"), Variant::FLOAT);
+	table->add_column(SNAME("text"), Variant::STRING);
+	table->add_column(SNAME("kind"), Variant::INT);
+	table->add_column(SNAME("speaker"), Variant::STRING);
+	table->add_column(SNAME("off_screen"), Variant::BOOL);
+	table->add_column(SNAME("placement"), Variant::INT);
+	table->add_column(SNAME("translation_context"), Variant::STRING);
+	const TypedArray<DataTableColumn> columns = table->get_columns();
+	const char *const enum_columns[2] = { "kind", "placement" };
+	const char *const enum_hints[2] = { "Dialog:0,Narration:1,Sound:2,Reaction:3,Music:4,Lyrics:5,On-Screen Text:6", "Auto:0,Bottom:1,Top:2" };
+	for (int idx = 0; idx < 2; idx++) {
+		Ref<DataTableColumn> field = columns[table->find_column(enum_columns[idx])];
+		field->set_hint(PROPERTY_HINT_ENUM);
+		field->set_hint_string(enum_hints[idx]);
+	}
+	TypedArray<Dictionary> rows;
+	for (const Ref<SubtitleSegment> &segment : segments) {
+		rows.push_back(get_segment_row(segment));
+	}
+	table->set_rows(rows);
+	return table;
+}
+
+Error Subtitle::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	const int start_column = p_table->find_column(SNAME("start_time"));
+	const int end_column = p_table->find_column(SNAME("end_time"));
+	const int text_column = p_table->find_column(SNAME("text"));
+	const int kind_column = p_table->find_column(SNAME("kind"));
+	const int speaker_column = p_table->find_column(SNAME("speaker"));
+	const int off_screen_column = p_table->find_column(SNAME("off_screen"));
+	const int placement_column = p_table->find_column(SNAME("placement"));
+	const int context_column = p_table->find_column(SNAME("translation_context"));
+	Vector<Ref<SubtitleSegment>> result;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		Ref<SubtitleSegment> segment;
+		segment.instantiate();
+		if (start_column >= 0 && p_table->has_cell(row, start_column)) {
+			segment->set_start_time(p_table->get_cell(row, start_column));
+		}
+		if (end_column >= 0 && p_table->has_cell(row, end_column)) {
+			segment->set_end_time(p_table->get_cell(row, end_column));
+		}
+		if (text_column >= 0 && p_table->has_cell(row, text_column)) {
+			segment->set_text(p_table->get_cell(row, text_column));
+		}
+		if (kind_column >= 0 && p_table->has_cell(row, kind_column)) {
+			segment->set_kind(SubtitleSegment::Kind(CLAMP(int(p_table->get_cell(row, kind_column)), 0, int(SubtitleSegment::KIND_MAX) - 1)));
+		}
+		if (speaker_column >= 0 && p_table->has_cell(row, speaker_column)) {
+			segment->set_speaker(StringName(String(p_table->get_cell(row, speaker_column))));
+		}
+		if (off_screen_column >= 0 && p_table->has_cell(row, off_screen_column)) {
+			segment->set_off_screen(p_table->get_cell(row, off_screen_column));
+		}
+		if (placement_column >= 0 && p_table->has_cell(row, placement_column)) {
+			segment->set_placement(SubtitleSegment::Placement(CLAMP(int(p_table->get_cell(row, placement_column)), 0, int(SubtitleSegment::PLACEMENT_MAX) - 1)));
+		}
+		if (context_column >= 0 && p_table->has_cell(row, context_column)) {
+			segment->set_translation_context(StringName(String(p_table->get_cell(row, context_column))));
+		}
+		result.push_back(segment);
+	}
+	_disconnect_all_segments();
+	segments = result;
+	for (const Ref<SubtitleSegment> &segment : segments) {
+		_connect_segment(segment);
+	}
+	emit_changed();
+	return OK;
+}
+
 void Subtitle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_segments", "segments"), &Subtitle::set_segments);
 	ClassDB::bind_method(D_METHOD("get_segments"), &Subtitle::get_segments);
@@ -675,6 +769,8 @@ void Subtitle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &Subtitle::load_from_text);
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &Subtitle::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &Subtitle::save_to_file);
+	ClassDB::bind_method(D_METHOD("to_data_table"), &Subtitle::to_data_table);
+	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &Subtitle::set_from_data_table);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "segments", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("SubtitleSegment")), "set_segments", "get_segments");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "time_offset", PROPERTY_HINT_RANGE, "-86400,86400,0.001,or_less,or_greater,suffix:s"), "set_time_offset", "get_time_offset");
