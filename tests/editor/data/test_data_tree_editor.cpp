@@ -162,7 +162,7 @@ TEST_CASE("[DataTreeEditor] The container of a path, edited with undo") {
 
 	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 7 }));
 	CHECK(Dictionary(json->get_data())["name"] == Variant(7));
-	CHECK(Dictionary(json->get_data())["stats"] == Variant(Dictionary{ { "hp", 100.0 } })); // The other entries stay.
+	CHECK(Dictionary(json->get_data())["stats"] == Variant(Dictionary{ { "hp", 100 } })); // The other entries stay.
 	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ "title" }));
 	CHECK(Dictionary(json->get_data()).has("title"));
 	CHECK(Dictionary(json->get_data()).keys()[0] == Variant("title")); // In its place.
