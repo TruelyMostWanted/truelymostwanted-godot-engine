@@ -415,14 +415,14 @@ TEST_CASE("[DataTreeEditor] A schema made from a table names its columns and its
 	REQUIRE(schema->get_columns().size() == 3);
 	CHECK(schema->find_column("name") == 0);
 	CHECK(schema->get_column("name")->get_value_type() == Variant::STRING);
-	CHECK(schema->get_column("hp")->get_value_type() == Variant::FLOAT); // JSON numbers.
+	CHECK(schema->get_column("hp")->get_value_type() == Variant::INT); // Whole JSON numbers.
 	CHECK(schema->get_column("armor")->get_value_type() == Variant::BOOL);
 
 	// The schema as a hint: a column takes its type when every cell converts, and the file is found by its pattern.
-	schema->get_column("hp")->set_value_type(Variant::INT);
+	schema->get_column("hp")->set_value_type(Variant::FLOAT);
 	table->set_hint_schema(schema);
-	CHECK(table->get_column_type(table->find_column("hp")) == Variant::INT);
-	CHECK(Variant(100) == table->get_cell(0, table->find_column("hp")));
+	CHECK(table->get_column_type(table->find_column("hp")) == Variant::FLOAT);
+	CHECK(Variant(100.0) == table->get_cell(0, table->find_column("hp")));
 }
 
 } // namespace TestDataTreeEditor

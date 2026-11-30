@@ -236,7 +236,47 @@ Error _xml_write_element(const Dictionary &p_element, const ResourceTextSerializ
 
 } // namespace
 
+namespace {
+
+// The indentation of the first level: the whitespace after the line break that follows the start tag of the root element.
+String _xml_detect_indent(const uint8_t *p_buffer, int64_t p_size, int64_t p_root) {
+	int64_t i = p_root;
+	uint8_t quote = 0;
+	for (; i < p_size; i++) {
+		const uint8_t c = p_buffer[i];
+		if (quote) {
+			quote = c == quote ? 0 : quote;
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+		} else if (c == '>') {
+			break;
+		}
+	}
+	if (i >= p_size || p_buffer[i - 1] == '/') {
+		return String("\t"); // An empty root: nothing to learn.
+	}
+	i++;
+	if (i < p_size && p_buffer[i] == '\r') {
+		i++;
+	}
+	if (i >= p_size || p_buffer[i] != '\n') {
+		return String(); // Compact.
+	}
+	i++;
+	String indent;
+	for (; i < p_size && (p_buffer[i] == ' ' || p_buffer[i] == '\t'); i++) {
+		indent += String::chr(p_buffer[i]);
+	}
+	return indent.is_empty() ? String("\t") : indent;
+}
+
+} // namespace
+
 Error XML::parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line) {
+	return _parse(p_text, r_data, r_error, r_line, nullptr);
+}
+
+Error XML::_parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, Layout *r_layout) {
 	r_data = Dictionary();
 	r_error = String();
 	r_line = 0;
@@ -257,6 +297,8 @@ Error XML::parse_text(const String &p_text, Dictionary &r_data, String &r_error,
 		return ERR_PARSE_ERROR;
 	}
 	bool found_root = false;
+	int64_t root_start = 0;
+	int64_t root_end = -1;
 	while (reader.parser->read() == OK) {
 		if (reader.parser->get_node_type() != XMLParser::NODE_ELEMENT) {
 			continue;
@@ -265,12 +307,14 @@ Error XML::parse_text(const String &p_text, Dictionary &r_data, String &r_error,
 			reader.fail(reader.parser->get_current_line() + 1, "an XML document has only one root element.");
 			break;
 		}
+		root_start = reader.parser->get_node_offset();
 		Dictionary root;
 		if (!reader.read_element(0, root)) {
 			break;
 		}
 		r_data = root;
 		found_root = true;
+		root_end = reader.parser->get_node_offset(); // The start of the end tag (or of an empty root); its `>` ends the root.
 	}
 	if (!reader.error.is_empty()) {
 		r_data = Dictionary();
@@ -283,12 +327,47 @@ Error XML::parse_text(const String &p_text, Dictionary &r_data, String &r_error,
 		r_line = 1;
 		return ERR_PARSE_ERROR;
 	}
+	if (r_layout) {
+		// The offsets are bytes of the stripped buffer, a prefix of the text.
+		const CharString utf8 = p_text.utf8();
+		const int64_t size = utf8.length();
+		const uint8_t *bytes = (const uint8_t *)utf8.get_data();
+		// A node starts at the whitespace before its `<`.
+		while (root_start < size && bytes[root_start] != '<') {
+			root_start++;
+		}
+		int64_t end = root_end;
+		uint8_t quote = 0;
+		for (; end < size && (quote || bytes[end] != '>'); end++) {
+			quote = quote ? (bytes[end] == quote ? 0 : quote) : ((bytes[end] == '"' || bytes[end] == '\'') ? bytes[end] : 0);
+		}
+		end = MIN(end + 1, size);
+		r_layout->known = true;
+		r_layout->prolog = String::utf8((const char *)bytes, (int)root_start);
+		r_layout->epilog = String::utf8((const char *)bytes + end, (int)(size - end));
+		r_layout->indent = _xml_detect_indent(bytes, size, root_start);
+	}
 	return OK;
 }
 
 Error XML::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+	return _write(p_data, p_options, nullptr, r_text, r_error);
+}
+
+Error XML::_write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Layout *p_layout, String &r_text, String &r_error) {
+	ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
 	String text;
+	if (p_layout && p_layout->known && p_options.is_null()) {
+		// The file as it was read: its declaration (or none), comments and indentation.
+		options.indent = p_layout->indent;
+		text = p_layout->prolog;
+		const Error err = _xml_write_element(p_data, options, 0, false, text, r_error);
+		if (err != OK) {
+			return err;
+		}
+		r_text = text + p_layout->epilog;
+		return OK;
+	}
 	if (options.xml_declaration) {
 		text += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
 		if (!options.indent.is_empty()) {
@@ -309,7 +388,9 @@ Error XML::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_
 Error XML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
 	Dictionary parsed;
 	r_column = 0;
-	const Error err = parse_text(p_text, parsed, r_error, r_line);
+	Layout parsed_layout;
+	const Error err = _parse(p_text, parsed, r_error, r_line, &parsed_layout);
+	layout = err == OK ? parsed_layout : Layout();
 	r_data = parsed;
 	return err;
 }
@@ -321,7 +402,7 @@ Error XML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 		r_text = String();
 		return OK;
 	}
-	return write_text(element, p_options, r_text, r_error);
+	return _write(element, p_options, &layout, r_text, r_error);
 }
 
 void XML::_get_extensions(List<String> *r_extensions) const {

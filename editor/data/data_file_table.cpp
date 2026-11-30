@@ -38,6 +38,7 @@
 #include "core/io/json.h"
 #include "core/io/text_data_format.h"
 #include "core/io/xml_format.h"
+#include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
@@ -47,6 +48,25 @@
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
 	return ((int64_t)p_row << 32) | (uint32_t)p_column;
+}
+
+// JSON reads every number as a float: a float column whose cells are all whole numbers is an int column
+// (the codec rule), so an edit writes `9` and not `9.0`.
+static void _data_file_table_whole_numbers(const LocalVector<StringName> &p_names, LocalVector<Variant::Type> &r_types, const Array &p_rows) {
+	for (uint32_t column = 0; column < r_types.size(); column++) {
+		if (r_types[column] != Variant::FLOAT) {
+			continue;
+		}
+		bool whole = true;
+		for (const Variant &row : p_rows) {
+			const Variant *value = Dictionary(row).getptr(String(p_names[column]));
+			const double number = value ? double(*value) : 0.0;
+			whole = whole && Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0;
+		}
+		if (whole) {
+			r_types[column] = Variant::INT;
+		}
+	}
 }
 
 // Base.
@@ -295,6 +315,9 @@ protected:
 			DataTableRecords::read_records(records, context, sink);
 		}
 		keyed = context.key_column == StringName(DataTableCodecContext::KEY_COLUMN);
+		if (Object::cast_to<JSON>(resource.ptr())) {
+			_data_file_table_whole_numbers(sink.names, sink.types, sink.rows);
+		}
 		_fill(sink.names, sink.types, sink.rows);
 	}
 

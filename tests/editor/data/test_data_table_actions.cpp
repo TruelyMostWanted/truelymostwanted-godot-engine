@@ -108,7 +108,7 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 	CHECK(table->get_undo_snapshot().get_type() == Variant::STRING);
 
 	DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
-	CHECK(table->get_cell(0, 1) == Variant(120.0));
+	CHECK(table->get_cell(0, 1) == Variant(120));
 	DataTableActions::insert_row(0, table, 2);
 	CHECK(table->get_row_count() == 3);
 	CHECK(DataTableActions::get_text(json.ptr()) != original);
@@ -118,7 +118,7 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 	CHECK(json->get_parsed_text() == original);
 	CHECK(table->get_row_count() == 2);
 	CHECK(undo_redo->redo());
-	CHECK(table->get_cell(0, 1) == Variant(120.0));
+	CHECK(table->get_cell(0, 1) == Variant(120));
 	CHECK(table->get_row_count() == 2);
 
 	DataTableActions::test_undo_redo = nullptr;

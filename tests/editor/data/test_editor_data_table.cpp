@@ -71,9 +71,9 @@ TEST_CASE("[EditorDataTable] Document of JSON") {
 	REQUIRE(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("name"));
 	CHECK(table->get_column_type(0) == Variant::STRING);
-	CHECK(table->get_column_type(1) == Variant::FLOAT); // JSON numbers.
+	CHECK(table->get_column_type(1) == Variant::INT); // Whole JSON numbers.
 	CHECK(table->get_cell(0, 0) == Variant("knight"));
-	CHECK(double(table->get_cell(0, 1)) == 100.0);
+	CHECK(table->get_cell(0, 1) == Variant(100));
 	CHECK_FALSE(table->has_cell(1, 1));
 	// Untouched: the file keeps its text.
 	CHECK(json->get_parsed_text() == text);
@@ -109,23 +109,26 @@ TEST_CASE("[EditorDataTable] Document of JSON") {
 	CHECK(table->get_row_count() == 2);
 	table = open_table(json);
 	CHECK(table->get_location().key == Variant("units"));
-	CHECK(table->get_column_type(0) == Variant::FLOAT);
+	CHECK(table->get_column_type(0) == Variant::INT);
 	CHECK(table->get_row_count() == 2);
 }
 
-TEST_CASE("[EditorDataTable] Document of JSON: whole numbers are written back as floats") {
-	// Godot's JSON reads every number as a float and writes a whole float with ".0": the first edit of a file turns
-	// `100` into `100.0`. Known, not part of the data docks (#526).
+TEST_CASE("[EditorDataTable] Document of JSON: whole numbers stay whole, one decimal keeps the column a float") {
+	// Godot's JSON reads every number as a float: a column whose numbers are all whole is an int column, so the first
+	// edit of a file writes `100` and not `100.0` (#526). One decimal in the column keeps it a float.
 	Ref<JSON> json;
 	json.instantiate();
-	REQUIRE(json->parse(R"([{"name": "knight", "hp": 100}, {"name": "archer", "hp": 40}])", true) == OK);
+	REQUIRE(json->parse(R"([{"name": "knight", "hp": 100, "speed": 1.5}, {"name": "archer", "hp": 40, "speed": 2}])", true) == OK);
 	CHECK(Dictionary(Array(json->get_data())[0])["hp"].get_type() == Variant::FLOAT);
 	Ref<DataFileTable> table = open_table(json);
+	CHECK(table->get_column_type(table->find_column("hp")) == Variant::INT);
+	CHECK(table->get_column_type(table->find_column("speed")) == Variant::FLOAT);
 	table->get_table()->set_cell(1, 0, "scout");
 	table->flush();
 	const String written = table->get_undo_snapshot();
-	CHECK(written.contains("100.0"));
-	CHECK_FALSE(written.contains("100,"));
+	CHECK(written.contains("100,"));
+	CHECK_FALSE(written.contains("100.0"));
+	CHECK(written.contains("1.5"));
 }
 
 TEST_CASE("[EditorDataTable] Document of JSON: Key column, plain values, the rest of the file") {
