@@ -114,6 +114,58 @@ void DataTableActions::_retype_column(const Ref<EditorDataTable> &p_table, int p
 	p_table->set_column_type(p_column, Variant::Type(p_type));
 }
 
+int DataTableActions::acquire_history(const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND_V(p_resource.is_null(), create_history_id());
+	const uint64_t key = p_resource->get_instance_id();
+	SharedHistory *history = shared_histories.getptr(key);
+	if (!history) {
+		history = &shared_histories.insert(key, SharedHistory{ create_history_id(), 0 })->value;
+	}
+	history->users++;
+	return history->id;
+}
+
+bool DataTableActions::release_history(int p_history_id) {
+	for (KeyValue<uint64_t, SharedHistory> &kv : shared_histories) {
+		if (kv.value.id == p_history_id) {
+			if (--kv.value.users > 0) {
+				return false;
+			}
+			shared_histories.erase(kv.key);
+			return true;
+		}
+	}
+	return true;
+}
+
+int DataTableActions::get_history_users(int p_history_id) {
+	for (const KeyValue<uint64_t, SharedHistory> &kv : shared_histories) {
+		if (kv.value.id == p_history_id) {
+			return kv.value.users;
+		}
+	}
+	return 0;
+}
+
+String DataTableActions::step_history(int p_history_id, bool p_redo) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		history = undo_redo->has_history(p_history_id) ? undo_redo->get_history_undo_redo(p_history_id) : nullptr;
+	}
+	if (!history || (p_redo ? !history->has_redo() : !history->has_undo())) {
+		return String();
+	}
+	const String action = p_redo ? history->get_action_name(history->get_current_action() + 1) : history->get_current_action_name();
+	bool done = false;
+	if (undo_redo) {
+		done = p_redo ? undo_redo->redo_history(p_history_id) : undo_redo->undo_history(p_history_id);
+	} else {
+		done = p_redo ? history->redo() : history->undo();
+	}
+	return done ? action : String();
+}
+
 bool DataTableActions::run(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Callable &p_do, const Callable &p_undo) {
 	ERR_FAIL_COND_V(p_table.is_null(), false);
 	const Variant before = p_table->get_undo_snapshot();

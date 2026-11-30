@@ -39,6 +39,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
+#include "editor/data/data_tree_adapter.h"
 #include "editor/data/editor_data_table_sources.h"
 
 template <typename T>
@@ -127,7 +128,8 @@ bool EditorDataTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		return false;
 	}
 	if (Object::cast_to<CSV>(p_resource.ptr())) {
-		return true; // Data and translation CSVs.
+		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Data Tree (#456).
+		return !CSVTreeAdapter::is_path_form(Ref<CSV>(p_resource));
 	}
 	for (const Location &table : find_tables(p_resource)) {
 		if (table.kind == SNAME("elements") && table.row_count >= 2) {

@@ -247,7 +247,8 @@ void DataFileInspectorView::_update() {
 	HashSet<String> expanded;
 	String selected = "-"; // Not a path.
 	const real_t scroll = tree->get_scroll().y;
-	if (tree->get_root()) {
+	// Only the tree form has paths and indices (column 1); a CSV table may have a single column (#456).
+	if (adapter.is_valid() && tree->get_root()) {
 		_collect_expanded(tree->get_root(), expanded);
 		if (tree->get_selected()) {
 			selected = _get_item_path(tree->get_selected());
@@ -260,7 +261,7 @@ void DataFileInspectorView::_update() {
 	_update_preview(file_data);
 
 	TreeItem *root = tree->get_root();
-	if (root && root->get_first_child()) {
+	if (adapter.is_valid() && root && root->get_first_child()) {
 		_restore(root, expanded, selected);
 		tree->scroll_to_item(root->get_first_child()); // Updates the scroll bar range to the new items.
 		tree->get_vscroll_bar()->set_value(scroll);
@@ -357,8 +358,8 @@ void DataFileInspectorView::_expand_deferred(ObjectID p_item_id) {
 
 void DataFileInspectorView::_item_selected() {
 	TreeItem *item = tree->get_selected();
-	if (item == nullptr) {
-		return;
+	if (item == nullptr || adapter.is_null()) {
+		return; // Nothing, or a row of a CSV table.
 	}
 	const int index = item->get_metadata(1);
 	if (index < PLACEHOLDER_INDEX) {

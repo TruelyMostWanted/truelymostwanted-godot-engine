@@ -70,7 +70,14 @@ void TextEditor::_validate_script() {
 	Ref<DataValidation> validation;
 	const Ref<DataSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataSchema>() : EditorDataSchemaLookup::find_schema(edited_res->get_path());
 	if (json_file.is_valid()) {
-		if (json_file->parse(text, true) != OK) {
+		// Truely (#456): JSON.parse() emits no `changed` (TextDataFormat.parse() does): the data docks and the
+		// Inspector follow the typed text.
+		const bool changed = json_file->get_parsed_text() != text;
+		const Error err = json_file->parse(text, true);
+		if (changed) {
+			json_file->emit_changed();
+		}
+		if (err != OK) {
 			error = json_file->get_error_message();
 			issue_lines.push_back(json_file->get_error_line());
 		} else if (schema.is_valid()) {

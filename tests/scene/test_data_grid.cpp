@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_data_grid)
 #include "scene/scene_string_names.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 
 namespace TestDataGrid {
 
@@ -190,6 +191,17 @@ TEST_CASE("[SceneTree][DataGrid] Selection is kept in table rows") {
 		grid->select_row(4);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 4 }));
 		CHECK(grid->get_selected_cell() == Vector2i(2, 4));
+	}
+
+	SUBCASE("A table without columns selects nothing, without an error") {
+		Ref<DataTable> empty;
+		empty.instantiate();
+		empty->insert_row(0); // A new row of a new or empty file.
+		grid->set_table(empty);
+		ErrorDetector errors;
+		grid->select_cell(0, 0);
+		CHECK_FALSE(errors.has_error);
+		CHECK(grid->get_selected_cell() == Vector2i(-1, -1));
 	}
 
 	SUBCASE("A new table clears the selection") {

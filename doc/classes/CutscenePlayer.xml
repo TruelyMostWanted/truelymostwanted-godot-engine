@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CutscenePlayer" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Plays, skips and subtitles a [Cutscene].
+	</brief_description>
+	<description>
+		A thin node, set up once per game in the cutscene layer: nothing is wired per cutscene. It plays a [Cutscene] on [member animation_player] (an animation of the current scene), on the first [AnimationPlayer] of a scene it instances under [member scene_parent], or on [member video_player]. While it plays, [member subtitle_player] follows the clock (its [member SubtitlePlayer.sync_node] is set and restored afterwards), so subtitles come from the audio keys of the animation or the subtitle path of the video. There is no own clock or state: they belong to the player that is driven, and pausing follows its [member Node.process_mode].
+		[b]Skipping[/b] ([member skip_action] or [method skip]): a scene animation seeks to its end with update, so value tracks get their end values and each method track calls its last key at or before the end once, right away (also with [constant AnimationMixer.ANIMATION_CALLBACK_MODE_METHOD_DEFERRED]), before [signal skipped]; method keys in between are not called. Put an action that must always happen on the last key of its track, or into the graph after the cutscene. Audio keys stop. A video stops. Then [signal skipped] and [signal finished] are emitted, and an instanced scene is freed. A skip while the scene or video still loads is remembered: once it is loaded, the cutscene jumps to its end in the same frame, so nothing of it is shown.
+		With a [FlowGraphPlayer], set [member FlowGraphPlayer.cutscene_player] and use [FlowCutsceneNode]s.
+		[codeblocks]
+		[gdscript]
+		@onready var cutscenes: CutscenePlayer = $CutscenePlayer
+		@onready var skip_ring: TextureProgressBar = $SkipRing
+
+		func _ready() -&gt; void:
+			cutscenes.skip_progress.connect(func(ratio: float) -&gt; void: skip_ring.value = ratio)
+			cutscenes.finished.connect(_on_cutscene_finished)
+
+		func show_intro() -&gt; void:
+			cutscenes.cutscene = preload("res://cutscenes/intro_door.tres")
+			cutscenes.prepare() # Loads the scene during the fade.
+			await fade_out()
+			cutscenes.play()
+		[/gdscript]
+		[csharp]
+		private CutscenePlayer _cutscenes;
+
+		public override void _Ready()
+		{
+			_cutscenes = GetNode&lt;CutscenePlayer&gt;("CutscenePlayer");
+			_cutscenes.SkipProgress += ratio =&gt; GetNode&lt;TextureProgressBar&gt;("SkipRing").Value = ratio;
+			_cutscenes.Finished += OnCutsceneFinished;
+		}
+
+		public async void ShowIntro()
+		{
+			_cutscenes.Cutscene = GD.Load&lt;Cutscene&gt;("res://cutscenes/intro_door.tres");
+			_cutscenes.Prepare(); // Loads the scene during the fade.
+			await FadeOut();
+			_cutscenes.Play();
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] On the Web, loading runs on the main thread over the following frames: call [method prepare] during a fade. Video decoding is software-only there; 720p is recommended.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] from [method play] until the cutscene finished, was skipped or stopped, also while [method play] still waits for the loading.
+			</description>
+		</method>
+		<method name="play">
+			<return type="void" />
+			<description>
+				Plays [member cutscene], after [method stop] of the one that plays. Calls [method prepare] first if needed: a scene or video cutscene then starts when it is loaded, and [signal started] is emitted at that moment. The [member AnimationPlayer.autoplay] of an instanced scene is cleared before the scene enters the tree, so its animation starts only after the subtitles follow it. If the cutscene cannot play (no player, a missing animation, a file that does not load), an error is printed and [signal finished] is emitted, so a graph that waits for it goes on. Does nothing in the editor.
+			</description>
+		</method>
+		<method name="prepare">
+			<return type="void" />
+			<description>
+				Loads [member cutscene] ahead with a [LoadRequest]: a scene is built in slices and stays outside the tree until [method play], a video is loaded as a resource. Does nothing for an animation of the current scene, or if this cutscene is already prepared with the same [member Cutscene.scene_path] or [member Cutscene.video_path]. A prepared cutscene that is never played is released when another one is prepared or this node is freed.
+			</description>
+		</method>
+		<method name="skip">
+			<return type="void" />
+			<description>
+				Skips the playing cutscene to its end (see the description) and emits [signal skipped], then [signal finished]. While the cutscene still loads, the skip is remembered: it is loaded, started and skipped at once ([signal started], [signal skipped], [signal finished] in one frame), so the end state of a scene animation is applied. Does nothing if nothing plays or the cutscene is not [member Cutscene.skippable].
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Ends the playing cutscene without its end state and without signals, like [method AnimationPlayer.stop]: the values of an animation stay where they are, a video stops, an instanced scene is freed and the subtitles stop.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animation_player" type="NodePath" setter="set_animation_player" getter="get_animation_player" default="NodePath(&quot;&quot;)">
+			The [AnimationPlayer] of the current scene that plays [constant Cutscene.SOURCE_ANIMATION] cutscenes.
+		</member>
+		<member name="cutscene" type="Cutscene" setter="set_cutscene" getter="get_cutscene">
+			The cutscene that [method prepare] and [method play] use.
+		</member>
+		<member name="scene_parent" type="NodePath" setter="set_scene_parent" getter="get_scene_parent" default="NodePath(&quot;&quot;)">
+			The node the scene of a [constant Cutscene.SOURCE_SCENE] cutscene is added to while it plays. Empty means this node.
+		</member>
+		<member name="skip_action" type="StringName" setter="set_skip_action" getter="get_skip_action" default="&amp;&quot;ui_cancel&quot;">
+			The input action that skips a skippable cutscene, read in [method Node._unhandled_input] only while one plays or waits for its loading. With [member Cutscene.skip_hold_time] it must be held that long. Empty means no input skips.
+		</member>
+		<member name="subtitle_player" type="NodePath" setter="set_subtitle_player" getter="get_subtitle_player" default="NodePath(&quot;&quot;)">
+			The [SubtitlePlayer] that shows the subtitles of the cutscene. Its [member SubtitlePlayer.sync_node] points at the playing [AnimationPlayer] or [VideoStreamPlayer] while the cutscene plays and is restored afterwards.
+		</member>
+		<member name="video_player" type="NodePath" setter="set_video_player" getter="get_video_player" default="NodePath(&quot;&quot;)">
+			The [VideoStreamPlayer] that plays [constant Cutscene.SOURCE_VIDEO] cutscenes, usually full-screen and styled by the game. Its stream is set for the cutscene and cleared afterwards; its [member VideoStreamPlayer.audio_track] follows [method Cutscene.get_video_audio_track].
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted when the cutscene ended: played to its end, skipped (after [signal skipped]) or failed to start. Not emitted by [method stop].
+			</description>
+		</signal>
+		<signal name="skip_progress">
+			<param index="0" name="ratio" type="float" />
+			<description>
+				Emitted every frame while [member skip_action] is held for a cutscene with [member Cutscene.skip_hold_time], also while it still loads, with the ratio from [code]0.0[/code] to [code]1.0[/code], and with [code]0.0[/code] when it is released or the cutscene ends.
+			</description>
+		</signal>
+		<signal name="skipped">
+			<description>
+				Emitted when the cutscene was skipped, right before [signal finished].
+			</description>
+		</signal>
+		<signal name="started">
+			<description>
+				Emitted when the cutscene starts playing, after its scene or video is loaded.
+			</description>
+		</signal>
+	</signals>
+</class>

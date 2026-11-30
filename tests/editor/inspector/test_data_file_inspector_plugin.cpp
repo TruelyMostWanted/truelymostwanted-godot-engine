@@ -45,12 +45,15 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tables_editor.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_table.h"
-#include "editor/data/ini_editor.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
 
@@ -136,6 +139,19 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Summary of a value") {
 	CHECK(view->get_summary_text(dictionary) == "Dictionary, 1 key");
 	CHECK(view->get_summary_text(Array({ 1, 2 })) == "Array, 2 items");
 	CHECK(view->get_summary_text(3) == "int");
+	memdelete(view);
+}
+
+TEST_CASE("[SceneTree][CSVInspectorView] A table of one column updates without errors") {
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name\nknight\n") == OK);
+	CSVInspectorView *view = memnew(CSVInspectorView(csv));
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	// An update reads the expanded and selected items of the last preview: only a tree has them (#456).
+	ErrorDetector errors;
+	view->notification(Control::NOTIFICATION_THEME_CHANGED);
+	CHECK_FALSE(errors.has_error);
 	memdelete(view);
 }
 
@@ -233,14 +249,17 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 	catalog.instantiate();
 	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
 
-	// INI: the INI dock for every INI file with a recognized path, never the Data Tables dock.
+	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
 	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
-	CHECK_FALSE_MESSAGE(INIEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
-	CHECK(INIEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
 	ini->set_path_cache("res://override.cfg");
-	CHECK(INIEditor::can_edit(ini.ptr()));
-	CHECK_FALSE(INIEditor::can_edit(json.ptr()));
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	// JSON: a tree too, but table-shaped data opens in Data Tables.
+	CHECK(DataTreeEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
 }
 
 TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
