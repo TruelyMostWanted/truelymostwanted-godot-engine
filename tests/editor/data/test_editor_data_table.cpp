@@ -366,6 +366,26 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	table->flush();
 	CHECK_FALSE(catalog->has_key("bye"));
 
+	// An empty row waits for its values over a reload; a change of the catalog shows in the table.
+	table->get_table()->add_row();
+	table->flush();
+	catalog->set_text("late", "en", "Late");
+	CHECK(table->get_row_count() == 5);
+	CHECK(table->get_cell(3, en) == Variant("Late"));
+	table->get_table()->remove_rows(4);
+	table->flush();
+
+	// A key twice is not applied: the table keeps the edit.
+	const int rows = table->get_row_count();
+	table->get_table()->add_row(Dictionary({ { "key", "hi" }, { "en", "Twice" } }));
+	ERR_PRINT_OFF;
+	table->flush();
+	ERR_PRINT_ON;
+	CHECK(table->get_row_count() == rows + 1);
+	CHECK(catalog->get_text("hi", "en") != "Twice");
+	table->get_table()->remove_rows(rows);
+	table->flush();
+
 	table->get_table()->add_column("fr");
 
 	table->flush();

@@ -79,7 +79,7 @@ Ref<DataTable> TextInsertionValues::to_data_table() const {
 	for (const KeyValue<StringName, Variant> &E : values) {
 		Dictionary row;
 		row["insertion"] = String(E.key);
-		row["text"] = DataTableColumn::value_to_text(E.value);
+		row["text"] = E.value.get_type() == Variant::FLOAT ? DataTableColumn::value_to_text(E.value) : String(E.value);
 		table->add_row(row);
 	}
 	return table;
@@ -90,7 +90,7 @@ Error TextInsertionValues::set_from_data_table(const Ref<DataTable> &p_table) {
 	const int insertion_column = p_table->find_column(SNAME("insertion"));
 	const int text_column = p_table->find_column(SNAME("text"));
 	ERR_FAIL_COND_V_MSG(insertion_column < 0 || text_column < 0, ERR_INVALID_DATA, "The table needs the columns \"insertion\" and \"text\".");
-	values.clear();
+	HashMap<StringName, Variant> result;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
 		const String insertion = p_table->has_cell(row, insertion_column) ? String(p_table->get_cell(row, insertion_column)) : String();
 		if (insertion.is_empty()) {
@@ -103,8 +103,10 @@ Error TextInsertionValues::set_from_data_table(const Ref<DataTable> &p_table) {
 		} else if (text.is_valid_float()) {
 			value = text.to_float();
 		}
-		values.insert(insertion, value);
+		ERR_FAIL_COND_V_MSG(result.has(insertion), ERR_INVALID_DATA, vformat("The table has the insertion \"%s\" twice (row %d).", insertion, row));
+		result.insert(insertion, value);
 	}
+	values = result;
 	emit_changed();
 	return OK;
 }

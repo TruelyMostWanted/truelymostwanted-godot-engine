@@ -272,6 +272,39 @@ TEST_CASE("[LocalizationCatalog] set_from_data_table() edits, skips rows without
 	CHECK(catalog->get_key_count() == 2);
 }
 
+TEST_CASE("[LocalizationCatalog] set_from_data_table() checks the table before it changes anything") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_text("B", "en", "b");
+	Ref<DataTable> table = catalog->to_data_table();
+	// The same key twice, not next to each other.
+	table->add_row(Dictionary({ { "key", "A" }, { "en", "again" } }));
+	ERR_PRINT_OFF;
+	CHECK(catalog->set_from_data_table(table) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_text("A", "en") == "a");
+	// The same key with another context is another key.
+	table->set_cell(2, table->find_column("context"), "menu");
+	CHECK(catalog->set_from_data_table(table) == OK);
+	CHECK(catalog->get_text("A", "en", "menu") == "again");
+	CHECK(catalog->get_key_count() == 3);
+
+	// The extra column of the other kind is no locale.
+	Ref<DataTable> other = catalog->to_data_table();
+	other->add_column("type", Variant::STRING);
+	other->set_cell(0, other->find_column("type"), "Texture2D");
+	REQUIRE(catalog->set_from_data_table(other) == OK);
+	CHECK_FALSE(catalog->has_locale("type"));
+	CHECK(catalog->get_locales() == PackedStringArray({ "en" }));
+
+	CHECK(LocalizationCatalog::get_plural_form_number("2") == 2);
+	CHECK(LocalizationCatalog::get_plural_form_number("0") == 0);
+	CHECK(LocalizationCatalog::get_plural_form_number("%d apples") == 0);
+	CHECK(LocalizationCatalog::get_plural_form_number("") == 0);
+}
+
 TEST_CASE("[LocalizationCatalog] Text formats round trip") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
 	const Variant data = catalog->get("data");

@@ -85,13 +85,15 @@ static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalo
 	const Ref<DataTableValidation> issues = p_catalog->validate();
 	const int key_column = p_table->find_column(SNAME("key"));
 	const int context_column = p_table->find_column(SNAME("context"));
+	const int plural_column = p_table->find_column(SNAME("plural"));
 	const auto text = [&](int p_row, int p_column) {
 		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
 	};
 	LocalVector<int> key_rows; // The table row of each key of the catalog (a plural form repeats the key above).
 	for (int row = 0; row < p_table->get_row_count(); row++) {
 		const String key = text(row, key_column);
-		if (!key.is_empty() && (row == 0 || key != text(row - 1, key_column) || text(row, context_column) != text(row - 1, context_column))) {
+		const bool is_form = row > 0 && key == text(row - 1, key_column) && text(row, context_column) == text(row - 1, context_column) && LocalizationCatalog::get_plural_form_number(text(row, plural_column)) > 0;
+		if (!key.is_empty() && !is_form) {
 			key_rows.push_back(row);
 		}
 	}

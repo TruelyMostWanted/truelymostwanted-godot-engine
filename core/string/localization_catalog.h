@@ -196,8 +196,11 @@ public:
 	// forms continues in extra rows with the same key and `plural` = 1, 2, ... holding the further forms; the first row
 	// holds the plural key. Empty cells are absent.
 	Ref<DataTable> to_data_table() const;
+	// The number in the `plural` cell of a further plural form row (1, 2, ...), else 0.
+	static int get_plural_form_number(const String &p_plural);
 	// Replaces the keys, texts and notes with the rows of a table of this shape. The locale columns of the table are the
-	// locales (the plural rules of the ones that stay are kept). A row without a key is skipped.
+	// locales (the plural rules of the ones that stay are kept). A row without a key is skipped. A key twice
+	// (with the same context) gives ERR_INVALID_DATA and changes nothing.
 	Error set_from_data_table(const Ref<DataTable> &p_table);
 
 	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that

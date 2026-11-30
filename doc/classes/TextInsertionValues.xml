@@ -59,7 +59,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="table" type="DataTable" />
 			<description>
-				Replaces the values with the rows of [param table], the inverse of [method to_data_table]. The table needs the columns [code]insertion[/code] and [code]text[/code]. A [code]text[/code] that reads as an integer or a float becomes a number, any other text stays a [String] (a [String] value such as [code]"42"[/code] comes back as a number). A row without an [code]insertion[/code] is skipped. Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if a column is missing.
+				Replaces the values with the rows of [param table]. The table needs the columns [code]insertion[/code] and [code]text[/code]. A [code]text[/code] that reads as an integer or a float becomes a number, any other text stays a [String]. This is the inverse of [method to_data_table] for [String], [int] and [float] values only: a [String] such as [code]"42"[/code] comes back as a number, and other types such as [bool], [Vector2] or [Color] come back as the [String] that [method to_data_table] wrote. A row without an [code]insertion[/code] is skipped. Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if a column is missing or an [code]insertion[/code] is twice in the table. In both cases the values are not changed.
 			</description>
 		</method>
 		<method name="set_value">
@@ -73,7 +73,7 @@
 		<method name="to_data_table" qualifiers="const">
 			<return type="DataTable" />
 			<description>
-				Returns a new [DataTable] with one row per value and two [String] columns: [code]insertion[/code] (the name) and [code]text[/code] (the value as text: numbers and strings plainly, other types as written by [method @GlobalScope.var_to_str]). The table is a copy: changing it does not change the values until [method set_from_data_table] is called.
+				Returns a new [DataTable] with one row per value and two [String] columns: [code]insertion[/code] (the name) and [code]text[/code] (the value as text: strings, numbers and other types as [code]str()[/code] writes them). The table is a copy: changing it does not change the values until [method set_from_data_table] is called.
 				[codeblocks]
 				[gdscript]
 				var table = values.to_data_table()

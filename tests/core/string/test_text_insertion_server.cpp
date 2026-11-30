@@ -294,6 +294,19 @@ TEST_CASE("[TextInsertionValues] to_data_table() and set_from_data_table() round
 	CHECK(copy->get_value("gold") == Variant(7));
 	CHECK(copy->get_values().size() == 4);
 
+	// Other types come back as text; one insertion twice changes nothing.
+	values->set_value("flag", true);
+	values->set_value("point", Vector2(1, 2));
+	const Ref<DataTable> mixed = values->to_data_table();
+	REQUIRE(copy->set_from_data_table(mixed) == OK);
+	CHECK(copy->get_value("flag") == Variant("true"));
+	CHECK(copy->get_value("point").get_type() == Variant::STRING);
+	mixed->add_row(Dictionary({ { "insertion", "name" }, { "text", "Bob" } }));
+	ERR_PRINT_OFF;
+	CHECK(copy->set_from_data_table(mixed) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(copy->get_value("name") == Variant("Anna"));
+
 	Ref<DataTable> wrong;
 	wrong.instantiate();
 	ERR_PRINT_OFF;

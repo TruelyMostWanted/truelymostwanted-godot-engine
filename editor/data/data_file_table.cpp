@@ -40,7 +40,9 @@
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/gui/editor_toaster.h"
 #include "servers/subtitle/subtitle.h"
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
@@ -796,17 +798,41 @@ class ResourceTableFile : public DataFileTable {
 	GDCLASS(ResourceTableFile, DataFileTable);
 
 protected:
+	// Rows without any cell (new rows that wait for their values) are not stored by a resource: they stay over a reload.
+	int _count_empty_rows() const {
+		int empty = 0;
+		for (int row = 0; row < table->get_row_count(); row++) {
+			bool has_cells = false;
+			for (int column = 0; column < table->get_column_count() && !has_cells; column++) {
+				has_cells = table->has_cell(row, column);
+			}
+			empty += has_cells ? 0 : 1;
+		}
+		return empty;
+	}
+
 	virtual void _load() override {
+		const int kept_rows = _count_empty_rows();
 		const Ref<DataTable> source = resource->call(SNAME("to_data_table"));
 		table->clear_rows();
 		table->set_columns(source.is_valid() ? source->get_columns() : TypedArray<DataTableColumn>());
 		if (source.is_valid()) {
 			table->set_rows(source->get_rows());
 		}
+		for (int idx = _count_empty_rows(); idx < kept_rows; idx++) {
+			table->add_row();
+		}
 	}
 
 	virtual void _commit() override {
-		resource->call(SNAME("set_from_data_table"), table);
+		const Error err = Error(int(resource->call(SNAME("set_from_data_table"), table)));
+		if (err != OK) {
+			// The resource did not take the table: the edit stays in the table and is written again with the next one.
+			dirty = true;
+			if (EditorToaster::get_singleton()) {
+				EditorToaster::get_singleton()->popup_str(vformat(TTR("The edit was not applied (%s). Check the table: the resource says why in the console."), error_names[err]), EditorToaster::SEVERITY_ERROR);
+			}
+		}
 	}
 
 public:
@@ -911,7 +937,10 @@ static bool _data_file_table_has_shared_key(const Array &p_records) {
 bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	// Text formats only (called for every edited resource: no database is opened here).
 	if (ResourceTableFile::is_table_resource(p_resource)) {
-		return !Object::cast_to<Subtitle>(p_resource.ptr()); // The Subtitles dock edits subtitles.
+		// Catalogs at any size, other resources are converted on opening. The Subtitles dock edits subtitles.
+		const String path = p_resource->get_path();
+		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
+		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
 	}
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;

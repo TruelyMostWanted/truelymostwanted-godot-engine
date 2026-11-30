@@ -43,6 +43,7 @@
 #include "core/string/plural_rules.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 
 // Binary `.lcat` layout (little-endian): magic, version, kind, row count, locale count; key cells; row extras;
 // locale table (locale, plural rule, translated count, block offset); one block per locale (cells, plural forms).
@@ -802,7 +803,7 @@ Ref<DataTable> LocalizationCatalog::to_data_table() const {
 	table.instantiate();
 	table->set_table_name(SNAME("catalog"));
 	table->set_row_name(SNAME("key"));
-	ERR_FAIL_COND_V(_load_all_columns() != OK, table);
+	ERR_FAIL_COND_V(_load_all_columns() != OK, Ref<DataTable>());
 	const String extra_name = _get_extra_name();
 	table->add_column(SNAME("key"), Variant::STRING);
 	table->add_column(SNAME("context"), Variant::STRING);
@@ -865,12 +866,42 @@ Ref<DataTable> LocalizationCatalog::to_data_table() const {
 	return table;
 }
 
+int LocalizationCatalog::get_plural_form_number(const String &p_plural) {
+	return p_plural.is_valid_int() ? MAX(0, (int)p_plural.to_int()) : 0;
+}
+
 Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
 	const int key_column = p_table->find_column(SNAME("key"));
 	ERR_FAIL_COND_V_MSG(key_column < 0, ERR_INVALID_DATA, "The table needs the column \"key\".");
 	const int context_column = p_table->find_column(SNAME("context"));
 	const int extra_column = p_table->find_column(_get_extra_name());
+	const auto cell_text = [&](int p_row, int p_column) {
+		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
+	};
+	// Check the rows before anything changes. The plural form of each row: 0 a key, 1 and more a further form of the
+	// key above, -1 a row without a key.
+	LocalVector<int> row_forms;
+	HashSet<String> key_ids;
+	String last_key, last_context;
+	bool has_base = false;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const String key = cell_text(row, key_column);
+		const String context = cell_text(row, context_column);
+		const int form = key.is_empty() ? -1 : get_plural_form_number(cell_text(row, extra_column));
+		if (form > 0 && has_base && key == last_key && context == last_context) {
+			row_forms.push_back(form);
+			continue;
+		}
+		row_forms.push_back(key.is_empty() ? -1 : 0);
+		if (!key.is_empty()) {
+			ERR_FAIL_COND_V_MSG(key_ids.has(context + "" + key), ERR_INVALID_DATA, vformat("The table has the key \"%s\"%s twice (row %d).", key, context.is_empty() ? String() : vformat(" with the context \"%s\"", context), row));
+			key_ids.insert(context + "" + key);
+			last_key = key;
+			last_context = context;
+			has_base = true;
+		}
+	}
 	HashMap<String, String> plural_rules;
 	for (const LocaleColumn *column : columns) {
 		plural_rules[column->locale] = column->plural_rule;
@@ -894,16 +925,13 @@ Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 			if (used) {
 				_get_note_column(_get_note_field(column_name));
 			}
-		} else if (!column_name.is_empty()) {
+		} else if (!column_name.is_empty() && column_name != (_get_extra_name() == "plural" ? "type" : "plural")) {
 			LocaleColumn *locale_column = _get_or_add_column(column_name);
 			locale_column->plural_rule = plural_rules.has(column_name) ? plural_rules[column_name] : String();
 			locale_table_columns.push_back(column);
 			locale_columns.push_back(locale_column);
 		}
 	}
-	const auto cell_text = [&](int p_row, int p_column) {
-		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
-	};
 	// The forms of the current key per locale, written when the next key starts.
 	LocalVector<Vector<String>> forms;
 	forms.resize(locale_columns.size());
@@ -918,22 +946,16 @@ Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 			forms[idx].clear();
 		}
 	};
-	String last_key, last_context;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
-		const String key = cell_text(row, key_column);
-		if (key.is_empty()) {
+		const int form = row_forms[row];
+		if (form < 0) {
 			continue;
 		}
-		const String context = cell_text(row, context_column);
-		const String extra = cell_text(row, extra_column);
-		const bool is_form = current_row >= 0 && key == last_key && context == last_context && extra.is_valid_int() && extra.to_int() > 0;
-		if (!is_form) {
+		if (form == 0) {
 			write_forms();
-			current_row = add_key(key, context);
+			current_row = add_key(cell_text(row, key_column), cell_text(row, context_column));
 			ERR_FAIL_COND_V(current_row < 0, ERR_OUT_OF_MEMORY);
-			last_key = key;
-			last_context = context;
-			_set_row_extra(current_row, extra);
+			_set_row_extra(current_row, cell_text(row, extra_column));
 			for (int column : note_table_columns) {
 				const String note = cell_text(row, column);
 				NoteColumn *note_column = note.is_empty() ? nullptr : _get_note_column(_get_note_field(p_table->get_column_name(column)));
@@ -942,7 +964,6 @@ Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 				}
 			}
 		}
-		const int form = is_form ? extra.to_int() : 0;
 		for (uint32_t idx = 0; idx < locale_columns.size(); idx++) {
 			if (p_table->has_cell(row, locale_table_columns[idx])) {
 				Vector<String> &cell_forms = forms[idx];
