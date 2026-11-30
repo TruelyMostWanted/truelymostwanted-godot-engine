@@ -684,8 +684,9 @@ protected:
 		}
 		LocalVector<StringName> columns;
 		LocalVector<Variant::Type> types;
+		// The column names are the codec's: an escaped XML name (`Max_x0020_HP`) is shown as `Max HP`.
 		for (const String &column_name : names) {
-			columns.push_back(column_name);
+			columns.push_back(DataTableXml::unescape_name(column_name));
 			types.push_back(Variant::STRING);
 		}
 		Array records;
@@ -694,10 +695,11 @@ protected:
 			const Dictionary attributes = element.get(XML::KEY_ATTRIBUTES, Dictionary());
 			Dictionary record;
 			for (const String &column_name : names) {
+				const String cell_name = DataTableXml::unescape_name(column_name);
 				if (attributes.has(column_name)) {
-					record[column_name] = String(attributes[column_name]);
+					record[cell_name] = String(attributes[column_name]);
 				} else if (const int child = _find_child(element, column_name); child >= 0) {
-					record[column_name] = String(Dictionary(Array(element[XML::KEY_CHILDREN])[child]).get(XML::KEY_TEXT, String()));
+					record[cell_name] = String(Dictionary(Array(element[XML::KEY_CHILDREN])[child]).get(XML::KEY_TEXT, String()));
 				}
 			}
 			records.push_back(record);
@@ -708,7 +710,7 @@ protected:
 	virtual void _commit() override {
 		HashSet<String> current;
 		for (int column = 0; column < table->get_column_count(); column++) {
-			current.insert(String(table->get_column_name(column)));
+			current.insert(DataTableXml::escape_name(table->get_column_name(column)));
 		}
 		Array next_rows;
 		for (int row = 0; row < table->get_row_count(); row++) {
@@ -731,7 +733,7 @@ protected:
 				}
 			}
 			for (int column = 0; column < table->get_column_count(); column++) {
-				const String column_name = table->get_column_name(column);
+				const String column_name = DataTableXml::escape_name(table->get_column_name(column));
 				if (table->has_cell(row, column)) {
 					_write(element, column_name, DataTableColumn::value_to_text(table->get_cell(row, column)));
 				} else {

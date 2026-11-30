@@ -337,6 +337,35 @@ TEST_CASE("[DataTable][Formats] A dictionary of records needs a Key per row") {
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[DataTable][Formats] validate() checks the key column") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Key", Variant::STRING);
+	table->add_column("Id", Variant::INT);
+	CHECK(table->validate()->is_valid());
+	table->get_schema()->set_key_column("Key");
+	table->add_row(Dictionary{ { "Key", "a" }, { "Id", 1 } });
+	table->add_row(Dictionary{ { "Key", "b" }, { "Id", 2 } });
+	CHECK(table->validate()->is_valid());
+	table->add_row(Dictionary{ { "Key", "a" }, { "Id", 3 } });
+	table->add_row(Dictionary{ { "Id", 4 } });
+	const Ref<DataTableValidation> result = table->validate();
+	REQUIRE(result->get_issue_count() == 2);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY);
+	CHECK(result->get_issue_row(0) == 2);
+	CHECK(result->get_issue_kind(1) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_row(1) == 3);
+}
+
+TEST_CASE("[DataTable][Formats] A one-column CSV keeps an empty row") {
+	const String text = CSV::stringify(Array{ Array{ "a" }, Array{ "" }, Array{ "b" } });
+	CHECK(text == "a\n\"\"\nb\n");
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse(text) == OK);
+	CHECK(csv->get_row_count() == 2); // The first line is the header.
+}
+
 TEST_CASE("[DataTable][Formats] XML names") {
 	Ref<DataTable> table;
 	table.instantiate();

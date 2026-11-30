@@ -956,7 +956,29 @@ Ref<DataTableValidation> DataTable::validate(const Ref<DataTableValidationOption
 		result.instantiate();
 		return result;
 	}
-	return schema->validate(get_rows(), p_options);
+	Ref<DataTableValidation> result = schema->validate(get_rows(), p_options);
+	// The key column: every row has a key and the keys are unique (also when the column is not marked unique).
+	const int key_column = find_column(schema->get_key_column());
+	if (result.is_valid() && key_column != -1) {
+		const StringName key_name = get_column_name(key_column);
+		const Ref<DataTableColumn> key_field = schema->get_column(key_name);
+		const bool checked_unique = key_field.is_valid() && key_field->is_unique();
+		HashMap<Variant, int> first_rows;
+		for (int row = 0; row < get_row_count(); row++) {
+			if (!_has_cell(row, key_column)) {
+				result->add_issue(DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\": the key column needs a value in every row.", key_name), key_name, String(), row, key_column);
+				continue;
+			}
+			const Variant key = _get_cell(row, key_column);
+			const int *first = first_rows.getptr(key);
+			if (first == nullptr) {
+				first_rows.insert(key, row);
+			} else if (!checked_unique) {
+				result->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\": the key \"%s\" is already used by row %d.", key_name, String(key), *first), key_name, String(), row, key_column);
+			}
+		}
+	}
+	return result;
 }
 
 // Conversion.

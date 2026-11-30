@@ -371,7 +371,7 @@
 			<return type="DataTableValidation" />
 			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
-				Validates the rows against the rules of [member schema] (required columns, unique values, ranges, enums, patterns) and returns every issue with its row. See [method DataTableSchema.validate].
+				Validates the rows against the rules of [member schema] (required columns, unique values, ranges, enums, patterns) and returns every issue with its row. See [method DataTableSchema.validate]. If [member DataTableSchema.key_column] is set, a row without a key is an [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED] issue and a repeated key a [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY] issue, also when the column is not marked unique.
 			</description>
 		</method>
 	</methods>

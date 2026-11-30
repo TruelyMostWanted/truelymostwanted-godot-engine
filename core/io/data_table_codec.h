@@ -128,3 +128,10 @@ Error read(const Variant &p_document, DataTableCodecContext &r_context, DataTabl
 // Reads an Array of records or a Dictionary of records (keys into the column `Key`).
 Error read_records(const Variant &p_records, DataTableCodecContext &r_context, DataTableRowSink &r_sink);
 } //namespace DataTableRecords
+
+// The XML names of columns (shared with the Data Tables dock): characters that are no XML name characters are written as
+// _xHHHH_ (Max HP is Max_x0020_HP), and read back.
+namespace DataTableXml {
+String escape_name(const String &p_name);
+StringName unescape_name(const String &p_name);
+} //namespace DataTableXml

@@ -211,6 +211,16 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	CHECK(tables[0].kind == StringName("elements"));
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
+	// Escaped names (the codec's `_xHHHH_`) are shown and written unescaped.
+	xml->parse(R"(<units><unit Max_x0020_HP="5"/><unit Max_x0020_HP="6"/></units>)");
+	tables = DataFileTable::find_tables(xml);
+	REQUIRE(tables.size() == 1);
+	const Ref<DataFileTable> escaped = DataFileTable::create_for(xml, tables[0]);
+	REQUIRE(escaped.is_valid());
+	CHECK(escaped->get_column_name(0) == StringName("Max HP"));
+	escaped->get_table()->set_cell(1, 0, "7");
+	escaped->flush();
+	CHECK(Dictionary(Array(Dictionary(xml->get_data())[XML::KEY_CHILDREN])[1]).get(XML::KEY_ATTRIBUTES, Dictionary()) == Variant(Dictionary{ { "Max_x0020_HP", "7" } }));
 	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
 	CHECK(DataFileTable::find_tables(xml).size() == 1);

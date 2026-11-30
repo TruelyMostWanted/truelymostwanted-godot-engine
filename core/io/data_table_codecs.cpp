@@ -590,7 +590,7 @@ static Error _data_table_write_ini(const DataTableRowSource &p_source, DataTable
 // A name that is no XML name is written with `_xHHHH_` for each character that is not allowed (`Max HP` is `Max_x0020_HP`);
 // readers undo it.
 
-static String _data_table_xml_name(const String &p_name) {
+String DataTableXml::escape_name(const String &p_name) {
 	if (XMLWriter::is_valid_name(p_name) && !p_name.contains("_x")) {
 		return p_name;
 	}
@@ -600,7 +600,7 @@ static String _data_table_xml_name(const String &p_name) {
 	String name;
 	for (int i = 0; i < p_name.length(); i++) {
 		const String single = p_name.substr(i, 1);
-		const bool escaped_start = p_name[i] == '_' && i + 1 < p_name.length() && p_name[i + 1] == 'x';
+		const bool escaped_start = p_name[i] == '_' && i + 7 <= p_name.length() && p_name[i + 1] == 'x' && p_name[i + 6] == '_' && p_name.substr(i + 2, 4).is_valid_hex_number(false);
 		if (escaped_start || !XMLWriter::is_valid_name(i == 0 ? single : "a" + single)) {
 			name += vformat("_x%04X_", (uint32_t)p_name[i]);
 		} else {
@@ -610,7 +610,7 @@ static String _data_table_xml_name(const String &p_name) {
 	return name;
 }
 
-static StringName _data_table_xml_unescape(const String &p_name) {
+StringName DataTableXml::unescape_name(const String &p_name) {
 	if (!p_name.contains("_x")) {
 		return p_name;
 	}
@@ -646,7 +646,7 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 			}
 		}
 	}
-	r_context.table_name = _data_table_xml_unescape(container.get(XML::KEY_NAME, String()));
+	r_context.table_name = DataTableXml::unescape_name(container.get(XML::KEY_NAME, String()));
 	const Array rows = container.get(XML::KEY_CHILDREN, Array());
 	DataTableRecordColumns columns(r_sink);
 	for (const Variant &row_variant : rows) {
@@ -655,13 +655,13 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 		}
 		const Dictionary row = row_variant;
 		if (r_context.row_name == StringName()) {
-			r_context.row_name = _data_table_xml_unescape(row.get(XML::KEY_NAME, String()));
+			r_context.row_name = DataTableXml::unescape_name(row.get(XML::KEY_NAME, String()));
 		}
 		r_sink.add_row();
 		uint32_t position = 0;
 		const Dictionary attributes = row.get(XML::KEY_ATTRIBUTES, Dictionary());
 		for (const KeyValue<Variant, Variant> &entry : attributes) {
-			r_sink.set_cell(columns.get(position++, _data_table_xml_unescape(entry.key)), entry.value);
+			r_sink.set_cell(columns.get(position++, DataTableXml::unescape_name(entry.key)), entry.value);
 		}
 		const Array cells = row.get(XML::KEY_CHILDREN, Array());
 		for (const Variant &cell_variant : cells) {
@@ -669,7 +669,7 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 				continue;
 			}
 			const Dictionary cell = cell_variant;
-			r_sink.set_cell(columns.get(position++, _data_table_xml_unescape(cell.get(XML::KEY_NAME, String()))), cell.get(XML::KEY_TEXT, String()));
+			r_sink.set_cell(columns.get(position++, DataTableXml::unescape_name(cell.get(XML::KEY_NAME, String()))), cell.get(XML::KEY_TEXT, String()));
 		}
 	}
 	return OK;
@@ -677,12 +677,12 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 
 static Error _data_table_write_xml(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
 	const bool attributes = r_context.options->get_xml_cell_style() == SerializerOptions::XML_CELL_STYLE_ATTRIBUTES;
-	const String row_name = _data_table_xml_name(r_context.get_row_name_or_default());
+	const String row_name = DataTableXml::escape_name(r_context.get_row_name_or_default());
 	const int column_count = p_source.get_column_count();
 	const int row_count = p_source.get_row_count();
 	LocalVector<String> names;
 	for (int column = 0; column < column_count; column++) {
-		names.push_back(_data_table_xml_name(p_source.get_column_name(column)));
+		names.push_back(DataTableXml::escape_name(p_source.get_column_name(column)));
 	}
 	Array rows;
 	rows.resize(row_count);
@@ -712,7 +712,7 @@ static Error _data_table_write_xml(const DataTableRowSource &p_source, DataTable
 		rows[row] = element;
 	}
 	Dictionary root;
-	root[XML::KEY_NAME] = _data_table_xml_name(r_context.get_table_name_or_default());
+	root[XML::KEY_NAME] = DataTableXml::escape_name(r_context.get_table_name_or_default());
 	root[XML::KEY_ATTRIBUTES] = Dictionary();
 	root[XML::KEY_CHILDREN] = rows;
 	return XML::write_text(root, r_context.options, r_text, r_context.error);
