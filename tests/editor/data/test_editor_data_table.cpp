@@ -71,9 +71,9 @@ TEST_CASE("[EditorDataTable] Records of JSON") {
 	REQUIRE(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("name"));
 	CHECK(table->get_column_type(0) == Variant::STRING);
-	CHECK(table->get_column_type(1) == Variant::FLOAT); // JSON numbers.
+	CHECK(table->get_column_type(1) == Variant::INT); // Whole JSON numbers.
 	CHECK(table->get_cell(0, 0) == Variant("knight"));
-	CHECK(double(table->get_cell(0, 1)) == 100.0);
+	CHECK(table->get_cell(0, 1) == Variant(100));
 	CHECK_FALSE(table->has_cell(1, 1));
 	// Untouched: the file keeps its text.
 	CHECK(json->get_parsed_text() == text);
@@ -107,7 +107,7 @@ TEST_CASE("[EditorDataTable] Records of JSON") {
 	CHECK(table->get_column_count() == 0); // The table was at the root.
 	table = open_table(json);
 	CHECK(table->get_location().key == Variant("units"));
-	CHECK(table->get_column_type(0) == Variant::FLOAT);
+	CHECK(table->get_column_type(0) == Variant::INT);
 	CHECK(table->get_row_count() == 2);
 }
 

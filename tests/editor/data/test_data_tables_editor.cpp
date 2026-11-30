@@ -105,7 +105,8 @@ TEST_CASE("[DataTablesEditor] A dictionary of records has the column Key") {
 	CHECK(file->get_cell(1, 0) == Variant("axe"));
 	file->get_table()->set_cell(1, 1, 9);
 	file->flush();
-	CHECK(Dictionary(json->get_data())["axe"] == Variant(Dictionary{ { "dmg", 9.0 } })); // JSON numbers are floats.
+	CHECK(Dictionary(Dictionary(json->get_data())["axe"])["dmg"].get_type() == Variant::INT); // Whole numbers stay ints.
+	CHECK(JSON::stringify(json->get_data()).contains("\"dmg\":9}"));
 	CHECK(Dictionary(json->get_data()).size() == 2);
 }
 
