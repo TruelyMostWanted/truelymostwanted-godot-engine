@@ -336,6 +336,7 @@ void DataTableContainer::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
+			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 8, 0));
 			update_minimum_size();
 			queue_sort();
 			queue_redraw();
