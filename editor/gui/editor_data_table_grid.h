@@ -69,7 +69,6 @@ protected:
 	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const override;
 	virtual void _begin_filter() override;
 	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const override;
-	virtual PackedInt32Array _get_column_types(int p_column) const override;
 
 public:
 	// Shadows DataTableGrid::set_table(): another table clears the filter (a reload of the same table keeps it).

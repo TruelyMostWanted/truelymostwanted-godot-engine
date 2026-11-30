@@ -81,7 +81,8 @@ static bool _data_table_grid_focus_editor(Control *p_control) {
 	if (!p_control->is_inside_tree()) {
 		return false;
 	}
-	if (p_control->get_focus_mode() != Control::FOCUS_NONE) {
+	const Control::FocusMode mode = p_control->get_focus_mode_with_override();
+	if (mode == Control::FOCUS_ALL || mode == Control::FOCUS_CLICK) {
 		p_control->grab_focus();
 		return true;
 	}
@@ -204,6 +205,7 @@ void DataTableGrid::_table_columns_changed() {
 	cancel_cell_edit();
 	_close_title_editor();
 	LocalVector<ColumnView> old_views(column_views);
+	const StringName old_filter_name = filter_column >= 0 && filter_column < int(old_views.size()) ? old_views[filter_column].name : StringName();
 	column_views.clear();
 	const int columns = table.is_valid() ? table->get_column_count() : 0;
 	for (int column = 0; column < columns; column++) {
@@ -241,6 +243,16 @@ void DataTableGrid::_table_columns_changed() {
 	if (sort_column >= columns) {
 		sort_column = SORT_COLUMN_NONE;
 	}
+	if (filter_column >= 0) {
+		int found = FILTER_ALL_COLUMNS;
+		for (int column = 0; column < columns && !old_filter_name.is_empty(); column++) {
+			if (column_views[column].name == old_filter_name) {
+				found = column;
+				break;
+			}
+		}
+		filter_column = found;
+	}
 	if (table.is_valid() && !row_hidden.is_empty() && int(row_hidden.size()) != table->get_row_count()) {
 		row_hidden.clear(); // The table reloaded: the filter applies again below.
 		hidden_count = 0;
@@ -254,6 +266,7 @@ void DataTableGrid::_table_columns_changed() {
 	queue_accessibility_update();
 	if (table.is_valid() && !filter_text.is_empty()) {
 		_apply_filter();
+		emit_signal(SNAME("filter_changed"));
 	}
 }
 
@@ -1821,6 +1834,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 			column_value["name"] = name;
 			column_value["type"] = int(type);
 			value = column_value;
+			inserted_column_name = name;
 			if (commit_edits) {
 				table->add_column(name, type, p_column);
 			}
@@ -1964,8 +1978,8 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 		case MENU_INSERT_LEFT:
 		case MENU_INSERT_RIGHT: {
 			const int at = p_id == MENU_INSERT_LEFT ? menu_column : menu_column + 1;
-			if (apply_column_edit(at, COLUMN_ACTION_INSERT) && commit_edits) {
-				callable_mp(this, &DataTableGrid::begin_rename_column).call_deferred(at);
+			if (apply_column_edit(at, COLUMN_ACTION_INSERT)) {
+				callable_mp(this, &DataTableGrid::_begin_rename_inserted).call_deferred(at, inserted_column_name);
 			}
 		} break;
 		case MENU_REMOVE: {
@@ -2006,8 +2020,30 @@ bool DataTableGrid::begin_rename_column(int p_column) {
 	return true;
 }
 
+// Enter on a name that is empty or taken keeps the editor open and explains it; leaving the editor cancels then.
+// A dock applies the insert when it gets the request, so the column may exist only now.
+void DataTableGrid::_begin_rename_inserted(int p_column, const StringName &p_name) {
+	if (table.is_valid() && p_column < table->get_column_count() && table->get_column_name(p_column) == p_name) {
+		begin_rename_column(p_column);
+	}
+}
+
 void DataTableGrid::_title_editor_submitted(const String &p_text) {
 	const int column = title_edit_column;
+	if (title_editor && table.is_valid() && column >= 0 && column < table->get_column_count()) {
+		const String name = p_text.strip_edges();
+		String problem;
+		if (name.is_empty()) {
+			problem = RTR("The name is empty.");
+		} else if (name != String(table->get_column_name(column)) && table->find_column(name) >= 0) {
+			problem = vformat(RTR("The table has a column \"%s\" already."), name);
+		}
+		if (!problem.is_empty()) {
+			title_editor->set_tooltip_text(problem);
+			title_editor->add_theme_color_override(SNAME("font_color"), Color(1, 0.45, 0.4));
+			return;
+		}
+	}
 	_close_title_editor();
 	if (column >= 0) {
 		apply_column_edit(column, COLUMN_ACTION_RENAME, p_text);
@@ -2015,9 +2051,15 @@ void DataTableGrid::_title_editor_submitted(const String &p_text) {
 }
 
 void DataTableGrid::_title_editor_focus_exited() {
-	if (title_editor) {
-		_title_editor_submitted(title_editor->get_text());
+	if (!title_editor) {
+		return;
 	}
+	const String text = title_editor->get_text().strip_edges();
+	if (table.is_valid() && title_edit_column >= 0 && title_edit_column < table->get_column_count() && text != String(table->get_column_name(title_edit_column)) && (text.is_empty() || table->find_column(text) >= 0)) {
+		_close_title_editor();
+		return;
+	}
+	_title_editor_submitted(title_editor->get_text());
 }
 
 void DataTableGrid::_close_title_editor() {
@@ -2215,7 +2257,6 @@ void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-// A press on a cell or a row number: selection, double click edits, bool boxes toggle.
 // A press on a title, a cell, a row number or the empty area: sorting, selection, double click edits, bool
 // boxes toggle. On touch, called on release of a tap.
 bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {

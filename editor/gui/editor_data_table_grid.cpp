@@ -66,7 +66,7 @@ void EditorDataTableGrid::_property_changed(const StringName &p_property, const 
 		return;
 	}
 	const Ref<DataTableSchema> schema = get_table()->get_schema();
-	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(get_table()->get_column_name(get_selected_cell().x)) : Ref<DataTableColumn>();
+	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(get_table()->get_column_name(get_edit_column())) : Ref<DataTableColumn>();
 	if (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL || (field.is_valid() && field->get_hint() == PROPERTY_HINT_ENUM)) {
 		submit_cell_edit(p_value);
 	}
@@ -85,6 +85,9 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	const Ref<DataTableSchema> schema = source->get_schema();
 	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(source->get_column_name(p_column)) : Ref<DataTableColumn>();
 	const PropertyHint hint = field.is_valid() ? field->get_hint() : PROPERTY_HINT_NONE;
+	if (hint == PROPERTY_HINT_ENUM) {
+		return nullptr; // The grid's list shows an absent cell empty (the property editor shows <null>).
+	}
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
 	EditorProperty *property = EditorInspector::instantiate_property_editor(this, type, CELL_PROPERTY, hint, hint_string, PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_NIL_IS_VARIANT);
 	if (!property) {
@@ -192,7 +195,7 @@ Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Vari
 		}
 		bool has_text = false;
 		const Variant text = node->get("text", &has_text);
-		const String value = has_text && text.get_type() == Variant::STRING ? String(text) : String(node_path);
+		const String value = has_text && text.get_type() == Variant::STRING && !String(text).is_empty() ? String(text) : String(node_path);
 		return column_type == Variant::STRING_NAME ? Variant(StringName(value)) : Variant(value);
 	}
 	String path;
@@ -232,15 +235,6 @@ bool EditorDataTableGrid::_filter_row(int p_row, const String &p_text, int p_col
 		return DataTableGrid::_filter_row(p_row, p_text, p_column);
 	}
 	return p_row < int(found_rows.size()) && found_rows[p_row];
-}
-
-PackedInt32Array EditorDataTableGrid::_get_column_types(int p_column) const {
-	// The types a cell of a data file can take.
-	PackedInt32Array types;
-	for (const Variant::Type type : { Variant::NIL, Variant::BOOL, Variant::INT, Variant::FLOAT, Variant::STRING }) {
-		types.push_back(type);
-	}
-	return types;
 }
 
 void EditorDataTableGrid::set_table(const Ref<DataTable> &p_table) {

@@ -851,6 +851,19 @@ TEST_CASE("[SceneTree][DataTableGrid] The filter maps the shown rows to the tabl
 		CHECK_EQ(grid->get_shown_row_count(), 0);
 	}
 
+	SUBCASE("The filter column follows its column, and falls back to all columns when it is removed") {
+		grid->set_filter("5", 1);
+		CHECK_EQ(grid->get_shown_row_count(), 3);
+		table->add_column("mana", Variant::INT, 0);
+		CHECK_EQ(grid->get_filter_column(), 2);
+		CHECK_EQ(grid->get_shown_row_count(), 3);
+		table->remove_column(0);
+		CHECK_EQ(grid->get_filter_column(), 1);
+		table->remove_column(1);
+		CHECK_EQ(grid->get_filter_column(), DataTableGrid::FILTER_ALL_COLUMNS);
+		CHECK_EQ(grid->get_shown_row_count(), 0);
+	}
+
 	SUBCASE("A filter set before the table applies to it") {
 		DataTableGrid *other = memnew(DataTableGrid);
 		other->set_filter("rogue");

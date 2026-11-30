@@ -156,6 +156,7 @@ private:
 	// retype that loses cells.
 	LineEdit *title_editor = nullptr;
 	int title_edit_column = -1;
+	StringName inserted_column_name;
 	PopupMenu *column_menu = nullptr;
 	PopupMenu *type_menu = nullptr; // Opened by the type in a title.
 	PopupMenu *type_submenu = nullptr; // "Change Type" of the column menu.
@@ -254,6 +255,7 @@ private:
 	void _request_retype(int p_column, Variant::Type p_type);
 	void _retype_confirmed();
 	void _title_editor_submitted(const String &p_text);
+	void _begin_rename_inserted(int p_column, const StringName &p_name);
 	void _title_editor_focus_exited();
 	void _close_title_editor();
 	void _apply_filter();
@@ -302,6 +304,7 @@ protected:
 	// After rows were inserted, removed or hidden.
 	virtual void _rows_changed();
 	// Called once before _filter_row() is asked for every row of a new filter (sources that search as a whole).
+	// C++ only, not exposed to scripts.
 	virtual void _begin_filter();
 	void _notification(int p_what);
 	static void _bind_methods();
@@ -399,6 +402,7 @@ public:
 	void submit_cell_edit(const Variant &p_value);
 	void cancel_cell_edit();
 	bool is_editing() const { return cell_editor != nullptr; }
+	int get_edit_column() const { return edit_column; }
 	void set_cell_edit_value(const Variant &p_value);
 	Variant get_cell_edit_value() const { return edit_value; }
 
