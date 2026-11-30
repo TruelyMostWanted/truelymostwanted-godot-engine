@@ -677,7 +677,11 @@ Dictionary LocalizationCatalog::_get_data() const {
 	}
 	meta["channel"] = channel;
 	if (!note_columns.is_empty()) {
-		meta["notes"] = get_note_columns(); // Also the columns without notes yet (#403).
+		Array notes; // An Array: text formats write a PackedStringArray as "PackedStringArray(...)" (#346).
+		for (const NoteColumn &note_column : note_columns) {
+			notes.push_back(String(note_column.name)); // Also the columns without notes yet (#403).
+		}
+		meta["notes"] = notes;
 	}
 	data[CATALOG_ENTRY] = meta;
 
@@ -1036,7 +1040,7 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 			Dictionary text_attributes;
 			text_attributes["locale"] = locale;
 			PackedStringArray forms;
-			if (field.value.get_type() == Variant::ARRAY) {
+			if (field.value.get_type() == Variant::ARRAY || field.value.get_type() == Variant::PACKED_STRING_ARRAY) {
 				forms = field.value;
 			} else {
 				forms.push_back(field.value);
