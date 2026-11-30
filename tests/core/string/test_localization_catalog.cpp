@@ -516,6 +516,47 @@ TEST_CASE("[LocalizationCatalog] Entries in the dictionary shape") {
 	CHECK(catalog->get_text("NEW", "fr", "ctx") == "Salut");
 }
 
+TEST_CASE("[LocalizationCatalog] Plural forms are no packed array text in any format (#346)") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_plural_key("APPLE", "APPLES", "fruit");
+	catalog->set_plural_texts("APPLE", "en", PackedStringArray({ "%d apple", "%d apples" }), "fruit");
+	catalog->set_plural_texts("APPLE", "de", PackedStringArray({ "%d Apfel", "%d Apfels" }), "fruit");
+	catalog->set_note("APPLE", "fruit note", "fruit");
+	// An entry that carries its forms as a PackedStringArray (the shape of a data table cell).
+	Dictionary entry;
+	entry["en"] = PackedStringArray({ "one pear", "many pears" });
+	entry["de"] = PackedStringArray({ "eine Birne", "viele Birnen" });
+	entry["_notes"] = "pear note";
+	catalog->set_entry("PEAR", entry);
+	catalog->set_plural_key("PEAR", "PEARS");
+	const Variant data = catalog->get("data");
+
+	for (int format = 0; format < ResourceTextSerializer::FORMAT_MAX; format++) {
+		const char *format_classes[] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
+		if (!ClassDB::class_exists(format_classes[format])) {
+			continue; // Module disabled.
+		}
+		CAPTURE(format_classes[format]);
+		const String text = catalog->to_text(ResourceTextSerializer::Format(format));
+		CHECK_FALSE(text.contains("PackedStringArray"));
+		Ref<TextLocalizationCatalog> copy;
+		copy.instantiate();
+		REQUIRE(copy->load_from_text(text, ResourceTextSerializer::Format(format)) == OK);
+		CHECK(copy->get_plural_texts("APPLE", "en", "fruit") == PackedStringArray({ "%d apple", "%d apples" }));
+		CHECK(copy->get_plural_texts("APPLE", "de", "fruit") == PackedStringArray({ "%d Apfel", "%d Apfels" }));
+		CHECK(copy->get_plural_texts("PEAR", "de") == PackedStringArray({ "eine Birne", "viele Birnen" }));
+		CHECK(copy->get_plural_key("PEAR") == "PEARS");
+		CHECK(copy->get_note("APPLE", "fruit") == "fruit note");
+		CHECK(copy->get("data") == data);
+	}
+
+	const String po = catalog->to_po("de");
+	CHECK_FALSE(po.contains("PackedStringArray"));
+	CHECK(po.contains("msgstr[1] \"viele Birnen\""));
+	CHECK(po.contains("msgstr[1] \"%d Apfels\""));
+}
+
 TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplicates and invalid locales") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
 	Ref<DataTableValidation> result = catalog->validate();
