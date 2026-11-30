@@ -32,7 +32,7 @@
 
 #include "editor/inspector/data_file_inspector_plugin.h"
 
-class DataSchema;
+class DataTableSchema;
 
 // The inspector view of a CSV: rows and columns in the summary, the first rows as a table whose column titles
 // show the column's field of the data schema. A CSV with the header Path,Key,Value shows the tree of
@@ -51,7 +51,7 @@ public:
 	// "N rows, M columns".
 	virtual String get_summary_text(const Variant &p_data) const override;
 	// The tooltip of a column title: the column's field in the data schema (type, required, description).
-	static String get_column_tooltip(const String &p_column, const Ref<DataSchema> &p_schema);
+	static String get_column_tooltip(const String &p_column, const Ref<DataTableSchema> &p_schema);
 	// Characters of the longest cell per column (at most p_max_columns columns) in the header and the first
 	// p_max_rows rows, capped at p_max_chars.
 	static PackedInt32Array get_column_chars(const PackedStringArray &p_header, const Array &p_rows, int p_max_rows, int p_max_columns, int p_max_chars);

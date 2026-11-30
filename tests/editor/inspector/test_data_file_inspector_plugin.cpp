@@ -35,8 +35,8 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
-#include "core/io/data_field.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_column.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
@@ -304,18 +304,18 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 }
 
 TEST_CASE("[CSVInspectorView] Column titles name the schema field") {
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
 	schema.instantiate();
-	Ref<DataField> field;
+	Ref<DataTableColumn> field;
 	field.instantiate();
-	field->set_field_name("hp");
+	field->set_column_name("hp");
 	field->set_value_type(Variant::INT);
 	field->set_required(true);
 	field->set_description("Hit points.");
-	schema->add_field(field);
+	schema->add_column(field);
 	CHECK(CSVInspectorView::get_column_tooltip("hp", schema) == "hp: int, required\nHit points.");
 	CHECK(CSVInspectorView::get_column_tooltip("speed", schema) == "speed: not in the data schema.");
-	CHECK(CSVInspectorView::get_column_tooltip("hp", Ref<DataSchema>()) == "hp");
+	CHECK(CSVInspectorView::get_column_tooltip("hp", Ref<DataTableSchema>()) == "hp");
 }
 
 } // namespace TestDataFileInspectorPlugin

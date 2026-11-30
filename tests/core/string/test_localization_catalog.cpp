@@ -487,9 +487,9 @@ TEST_CASE("[LocalizationCatalog] Entries in the dictionary shape") {
 
 TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplicates and invalid locales") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
-	Ref<DataValidation> result = catalog->validate();
+	Ref<DataTableValidation> result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
 	CHECK(result->get_issue_row(0) == 4);
 	CHECK(result->get_issue_column(0) == 1);
 	CHECK(result->get_issue_field(0) == StringName("de"));
@@ -499,10 +499,10 @@ TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplic
 	CHECK(catalog->get_key_count() == 2);
 	result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 3);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_DUPLICATE_KEY);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY);
 	CHECK(result->get_issue_row(0) == 0);
-	CHECK(result->get_issue_kind(1) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_kind(2) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_kind(1) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_kind(2) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
 	catalog->clear();
 	CHECK(catalog->validate()->is_valid()); // Duplicates belong to the last load.
 
@@ -511,10 +511,10 @@ TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplic
 	invalid_locale->set_text("A", "qqq", "a");
 	result = invalid_locale->validate();
 	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_INVALID_LOCALE);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_INVALID_LOCALE);
 
 	// Options limit the issues.
-	Ref<DataValidationOptions> options;
+	Ref<DataTableValidationOptions> options;
 	options.instantiate();
 	options->set_stop_on_first(true);
 	REQUIRE(catalog->load_from_text("keys,en,de\nA,,\nB,,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
@@ -534,7 +534,7 @@ TEST_CASE("[LocalizationCatalog] validate() gives lines for catalogs loaded from
 	catalog.instantiate();
 	REQUIRE(catalog->load_from_file(csv_path) == OK);
 	catalog->set_path_cache(csv_path);
-	Ref<DataValidation> result = catalog->validate();
+	Ref<DataTableValidation> result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 2);
 	CHECK(result->get_issue_path(0) == "APPLE");
 	CHECK(result->get_issue_line(0) == 4);
@@ -616,10 +616,10 @@ TEST_CASE("[LocalizationCatalog] Empty cells and empty locale columns are valid"
 	CHECK(catalog->get_locales() == PackedStringArray({ "en", "es", "pt" }));
 	CHECK(catalog->get_missing_rows("es") == PackedInt32Array({ 1 }));
 	CHECK(catalog->get_missing_rows("pt") == PackedInt32Array({ 0, 1 }));
-	const Ref<DataValidation> result = catalog->validate();
+	const Ref<DataTableValidation> result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 3);
 	for (int i = 0; i < result->get_issue_count(); i++) {
-		CHECK(result->get_issue_kind(i) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
+		CHECK(result->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
 	}
 	CHECK(catalog->to_text(ResourceTextSerializer::FORMAT_CSV).begins_with("keys,en,es,pt\n"));
 

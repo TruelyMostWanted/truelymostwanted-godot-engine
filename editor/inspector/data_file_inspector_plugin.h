@@ -142,8 +142,8 @@ public:
 	virtual bool can_handle(Object *p_object) override;
 };
 
-// Adds the button "Generate from Resource…" to the inspector of a DataSchema: fills the fields from the
-// stored properties of a Resource class (DataSchema.create_from_resource()).
+// Adds the button "Generate from Resource…" to the inspector of a DataTableSchema: fills the fields from the
+// stored properties of a Resource class (DataTableSchema.create_from_resource()).
 class EditorInspectorPluginDataSchema : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginDataSchema, EditorInspectorPlugin);
 
@@ -152,7 +152,7 @@ public:
 	virtual void parse_begin(Object *p_object) override;
 };
 
-// Registers the inspector plugins of the core data formats (CSV, INI, XML, JSON) and of DataSchema. The YAML and
+// Registers the inspector plugins of the core data formats (CSV, INI, XML, JSON) and of DataTableSchema. The YAML and
 // TOML modules register theirs.
 class DataFileInspectorEditorPlugin : public EditorPlugin {
 	GDCLASS(DataFileInspectorEditorPlugin, EditorPlugin);

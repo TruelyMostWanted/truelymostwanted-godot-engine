@@ -81,8 +81,8 @@ Control *EditorDataGrid::_create_cell_editor(int p_row, int p_column) {
 	if (type == Variant::NIL && get_cell_edit_value().get_type() == Variant::PACKED_STRING_ARRAY) {
 		return nullptr; // Plural forms in a Variant column: the grid's lines editor, one form per line.
 	}
-	const Ref<DataSchema> schema = source->get_schema();
-	const Ref<DataField> field = schema.is_valid() ? schema->get_field(source->get_column_name(p_column)) : Ref<DataField>();
+	const Ref<DataTableSchema> schema = source->get_schema();
+	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(source->get_column_name(p_column)) : Ref<DataTableColumn>();
 	const PropertyHint hint = field.is_valid() ? field->get_hint() : PROPERTY_HINT_NONE;
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
 	EditorProperty *property = EditorInspector::instantiate_property_editor(this, type, CELL_PROPERTY, hint, hint_string, PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_NIL_IS_VARIANT);

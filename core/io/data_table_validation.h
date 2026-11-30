@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_validation.h                                                     */
+/*  data_table_validation.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -35,9 +35,9 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
-// Settings of one validation run (DataSchema.validate(), TextDataFormat.validate()).
-class DataValidationOptions : public Resource {
-	GDCLASS(DataValidationOptions, Resource);
+// Settings of one validation run (DataTableSchema.validate(), TextDataFormat.validate()).
+class DataTableValidationOptions : public Resource {
+	GDCLASS(DataTableValidationOptions, Resource);
 
 	int max_issues = 1000;
 	bool stop_on_first = false;
@@ -57,8 +57,8 @@ public:
 
 // The result of a validation: a list of issues, each with a kind, a message and the position of the value
 // (field, path, row, column, line; POSITION_NONE where a position does not apply).
-class DataValidation : public RefCounted {
-	GDCLASS(DataValidation, RefCounted);
+class DataTableValidation : public RefCounted {
+	GDCLASS(DataTableValidation, RefCounted);
 
 public:
 	enum IssueKind {
@@ -96,7 +96,7 @@ protected:
 
 public:
 	// Limit taken from the options (1 with stop_on_first). Issues beyond it are dropped.
-	void apply_options(const Ref<DataValidationOptions> &p_options);
+	void apply_options(const Ref<DataTableValidationOptions> &p_options);
 	bool is_full() const { return max_issues >= 0 && (int)issues.size() >= max_issues; }
 
 	void add_issue(IssueKind p_kind, const String &p_message, const StringName &p_field = StringName(), const String &p_path = String(), int p_row = POSITION_NONE, int p_column = POSITION_NONE, int p_line = POSITION_NONE);
@@ -119,4 +119,4 @@ public:
 	static String join_path(const String &p_path, const String &p_key);
 };
 
-VARIANT_ENUM_CAST(DataValidation::IssueKind);
+VARIANT_ENUM_CAST(DataTableValidation::IssueKind);

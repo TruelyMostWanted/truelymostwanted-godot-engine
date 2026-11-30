@@ -112,7 +112,7 @@ void SQLiteDataTable::_load() {
 	stored_columns.clear();
 	stored_rows = 0;
 	view = false;
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	const Ref<SQLiteDatabase> connection = _open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
 	if (connection.is_valid()) {
 		view = DatabaseEditor::get_view_names(connection).has(table);

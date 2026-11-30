@@ -186,19 +186,19 @@ void EditorDataTable::_resource_changed() {
 	}
 }
 
-void EditorDataTable::set_hint_schema(const Ref<DataSchema> &p_schema) {
+void EditorDataTable::set_hint_schema(const Ref<DataTableSchema> &p_schema) {
 	hint_schema = p_schema;
 	if (resource.is_valid()) {
 		reload();
 	}
 }
 
-Ref<DataField> EditorDataTable::_make_field(const StringName &p_name, Variant::Type p_type) const {
-	Ref<DataField> field;
+Ref<DataTableColumn> EditorDataTable::_make_field(const StringName &p_name, Variant::Type p_type) const {
+	Ref<DataTableColumn> field;
 	field.instantiate();
-	field->set_field_name(p_name);
+	field->set_column_name(p_name);
 	field->set_value_type(p_type);
-	const Ref<DataField> hint = hint_schema.is_valid() ? hint_schema->get_field(p_name) : Ref<DataField>();
+	const Ref<DataTableColumn> hint = hint_schema.is_valid() ? hint_schema->get_column(p_name) : Ref<DataTableColumn>();
 	if (hint.is_valid()) {
 		field->set_value_type(hint->get_value_type());
 		field->set_hint(hint->get_hint());
@@ -208,10 +208,10 @@ Ref<DataField> EditorDataTable::_make_field(const StringName &p_name, Variant::T
 	return field;
 }
 
-void EditorDataTable::_set_columns(const TypedArray<DataField> &p_fields) {
-	Ref<DataSchema> own;
+void EditorDataTable::_set_columns(const TypedArray<DataTableColumn> &p_fields) {
+	Ref<DataTableSchema> own;
 	own.instantiate();
-	own->set_fields(p_fields);
+	own->set_columns(p_fields);
 	set_schema(own);
 }
 
@@ -266,7 +266,7 @@ String EditorDataTable::get_cell_message(int p_row, int p_column) const {
 	return message ? *message : String();
 }
 
-void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues, bool p_empty_as_missing) {
+void EditorDataTable::set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing) {
 	issue_messages.clear();
 	missing_cells.clear();
 	for (int i = 0; p_issues.is_valid() && i < p_issues->get_issue_count(); i++) {
@@ -281,7 +281,7 @@ void EditorDataTable::set_issues(const Ref<DataValidation> &p_issues, bool p_emp
 		const int64_t key = _editor_data_table_cell_key(row, column);
 		String &message = issue_messages[key];
 		// A cell is a gap only while all its issues are gaps.
-		const bool missing = p_empty_as_missing && p_issues->get_issue_kind(i) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED;
+		const bool missing = p_empty_as_missing && p_issues->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED;
 		if (missing && (message.is_empty() || missing_cells.has(key))) {
 			missing_cells.insert(key);
 		} else {

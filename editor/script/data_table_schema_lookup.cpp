@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_schema_lookup.h                                                  */
+/*  data_table_schema_lookup.cpp                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,14 +28,31 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#pragma once
+#include "data_table_schema_lookup.h"
 
-#include "core/io/data_schema.h"
+#include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
 
-// Finds the DataSchema of a data file in the editor: the first schema listed in the project setting
-// `filesystem/data/schema_files` with a `file_patterns` glob that matches the path. Editor only; runtime
-// code passes the schema to validate() itself.
-class EditorDataSchemaLookup {
-public:
-	static Ref<DataSchema> find_schema(const String &p_path);
-};
+Ref<DataTableSchema> EditorDataTableSchemaLookup::find_schema(const String &p_path) {
+	if (p_path.is_empty()) {
+		return Ref<DataTableSchema>();
+	}
+	const PackedStringArray schema_files = GLOBAL_GET("filesystem/data/schema_files");
+	for (const String &schema_file : schema_files) {
+		// Loaded schemas stay in the resource cache, so the lookup is cheap on every validation. A missing
+		// file is skipped without an error (the check runs while typing).
+		if (!ResourceLoader::exists(schema_file, "DataTableSchema")) {
+			continue;
+		}
+		Ref<DataTableSchema> schema = ResourceLoader::load(schema_file, "DataTableSchema");
+		if (schema.is_null()) {
+			continue;
+		}
+		for (const String &pattern : schema->get_file_patterns()) {
+			if (p_path.match(pattern)) {
+				return schema;
+			}
+		}
+	}
+	return Ref<DataTableSchema>();
+}

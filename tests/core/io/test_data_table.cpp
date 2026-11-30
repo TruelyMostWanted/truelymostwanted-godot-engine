@@ -73,15 +73,15 @@ TEST_CASE("[DataTable] Columns come from the schema") {
 	CHECK(table->get_column_type(2) == Variant::NIL);
 	CHECK(table->find_column("any") == 2);
 	CHECK(table->find_column("missing") == -1);
-	CHECK(table->get_schema()->get_fields().size() == 3);
-	CHECK(table->get_schema()->find_field("name") == 1);
+	CHECK(table->get_schema()->get_columns().size() == 3);
+	CHECK(table->get_schema()->find_column("name") == 1);
 
 	table->rename_column(2, "value");
 	CHECK(table->find_column("value") == 2);
-	CHECK(table->get_schema()->find_field("value") == 2);
+	CHECK(table->get_schema()->find_column("value") == 2);
 	table->remove_column(1);
 	CHECK(table->get_column_count() == 2);
-	CHECK(table->get_schema()->get_fields().size() == 2);
+	CHECK(table->get_schema()->get_columns().size() == 2);
 
 	ERR_PRINT_OFF;
 	table->add_column("id", Variant::INT);
@@ -93,7 +93,7 @@ TEST_CASE("[DataTable] Columns come from the schema") {
 	CHECK(table->get_column_name(1) == StringName("value"));
 
 	// null removes all columns; the next column creates a new schema.
-	table->set_schema(Ref<DataSchema>());
+	table->set_schema(Ref<DataTableSchema>());
 	CHECK(table->get_schema().is_null());
 	CHECK(table->get_column_count() == 0);
 	table->add_column("id", Variant::INT);
@@ -168,17 +168,17 @@ TEST_CASE("[DataTable] Columns are packed arrays") {
 	table->set_cell(2, 5, Color(1, 0, 0));
 	table->set_cell(1, 6, Vector2i(1, 2));
 
-	const Variant hp = table->get_column(2);
+	const Variant hp = table->get_column_values(2);
 	REQUIRE(hp.get_type() == Variant::PACKED_INT64_ARRAY);
 	const PackedInt64Array hp_values = hp;
 	CHECK(hp_values == PackedInt64Array{ 40, 0, 30 });
-	CHECK(table->get_column(1).get_type() == Variant::PACKED_STRING_ARRAY);
-	CHECK(table->get_column(3) == Variant(PackedByteArray{ 1, 0, 0 }));
-	CHECK(table->get_column(4) == Variant(PackedFloat64Array{ 0.0, 0.0, 1.0 }));
-	const Array tints = table->get_column(5);
+	CHECK(table->get_column_values(1).get_type() == Variant::PACKED_STRING_ARRAY);
+	CHECK(table->get_column_values(3) == Variant(PackedByteArray{ 1, 0, 0 }));
+	CHECK(table->get_column_values(4) == Variant(PackedFloat64Array{ 0.0, 0.0, 1.0 }));
+	const Array tints = table->get_column_values(5);
 	CHECK(tints[2] == Variant(Color(1, 0, 0)));
 	CHECK(tints[0] == Variant());
-	const Array extras = table->get_column(6);
+	const Array extras = table->get_column_values(6);
 	CHECK(extras[1] == Variant(Vector2i(1, 2)));
 
 	// A column without a fixed type keeps null as a value of its own.
@@ -238,7 +238,7 @@ TEST_CASE("[DataTable] Signals") {
 
 TEST_CASE("[DataTable] Column type changes and schema changes") {
 	Ref<DataTable> table = make_units();
-	Ref<DataValidation> validation = table->set_column_type(2, Variant::STRING);
+	Ref<DataTableValidation> validation = table->set_column_type(2, Variant::STRING);
 	CHECK(validation->is_valid());
 	CHECK(table->get_cell(0, 2) == Variant("40"));
 	CHECK_FALSE(table->has_cell(1, 2));
@@ -246,32 +246,32 @@ TEST_CASE("[DataTable] Column type changes and schema changes") {
 	// "Archer" does not convert to int: the cells become absent and are reported.
 	validation = table->set_column_type(1, Variant::INT);
 	CHECK(validation->get_issue_count() == 3);
-	CHECK(validation->get_issue_kind(0) == DataValidation::ISSUE_KIND_TYPE_MISMATCH);
+	CHECK(validation->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_TYPE_MISMATCH);
 	CHECK(validation->get_issue_column(0) == 1);
 	CHECK_FALSE(table->has_cell(0, 1));
-	CHECK(table->get_schema()->get_field("name")->get_value_type() == Variant::INT);
+	CHECK(table->get_schema()->get_column("name")->get_value_type() == Variant::INT);
 
 	// A field edited directly retypes its column.
-	table->get_schema()->get_field("id")->set_value_type(Variant::FLOAT);
+	table->get_schema()->get_column("id")->set_value_type(Variant::FLOAT);
 	CHECK(table->get_column_type(0) == Variant::FLOAT);
 	CHECK(table->get_cell(2, 0) == Variant(3.0));
 
 	// Fields added or removed in the schema add or remove columns; cells follow their field.
-	Ref<DataField> level;
+	Ref<DataTableColumn> level;
 	level.instantiate();
-	level->set_field_name("level");
+	level->set_column_name("level");
 	level->set_value_type(Variant::INT);
-	Ref<DataSchema> schema = table->get_schema();
-	schema->add_field(level);
+	Ref<DataTableSchema> schema = table->get_schema();
+	schema->add_column(level);
 	CHECK(table->get_column_count() == 4);
 	CHECK_FALSE(table->has_cell(0, 3));
-	schema->remove_field(1);
+	schema->remove_column(1);
 	CHECK(table->get_column_count() == 3);
 	CHECK(table->get_column_name(1) == StringName("hp"));
 	CHECK(table->get_cell(0, 1) == Variant("40"));
 
 	// A new schema keeps the cells of fields with the same name.
-	Ref<DataSchema> shared = DataSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
 	table->set_schema(shared);
 	CHECK(table->get_schema() == shared);
 	CHECK(table->get_column_count() == 2);
@@ -297,17 +297,17 @@ TEST_CASE("[DataTable] Find and sort rows") {
 	// The order without changing the data (for views).
 	CHECK(table->get_sorted_rows(2) == PackedInt32Array{ 2, 3, 0, 1 });
 	CHECK(table->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING) == PackedInt32Array{ 0, 2, 3, 1 });
-	CHECK(table->get_column(0) == Variant(PackedInt64Array{ 1, 2, 3, 4 }));
+	CHECK(table->get_column_values(0) == Variant(PackedInt64Array{ 1, 2, 3, 4 }));
 
 	// Stable, absent cells last.
 	table->sort_rows(2);
-	CHECK(table->get_column(0) == Variant(PackedInt64Array{ 3, 4, 1, 2 }));
+	CHECK(table->get_column_values(0) == Variant(PackedInt64Array{ 3, 4, 1, 2 }));
 	CHECK_FALSE(table->has_cell(3, 2));
 	CHECK(table->get_cell(0, 1) == Variant("Mage"));
 	table->sort_rows(2, DataTable::SORT_ORDER_DESCENDING);
-	CHECK(table->get_column(0) == Variant(PackedInt64Array{ 1, 3, 4, 2 }));
+	CHECK(table->get_column_values(0) == Variant(PackedInt64Array{ 1, 3, 4, 2 }));
 	table->sort_rows(1);
-	CHECK(table->get_column(1) == Variant(PackedStringArray{ "Archer", "Knight", "Mage", "Rogue" }));
+	CHECK(table->get_column_values(1) == Variant(PackedStringArray{ "Archer", "Knight", "Mage", "Rogue" }));
 	CHECK(table->get_cell(0, 2) == Variant(40));
 }
 
@@ -360,7 +360,7 @@ TEST_CASE("[DataTable] CSV conversion") {
 	csv->set_data(rows);
 	csv->set_header(PackedStringArray{ "id", "name", "hp" });
 
-	Ref<DataSchema> schema = DataSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
 	ERR_PRINT_OFF;
 	Ref<DataTable> table = DataTable::create_from_csv(csv, schema);
 	ERR_PRINT_ON;
@@ -373,7 +373,7 @@ TEST_CASE("[DataTable] CSV conversion") {
 	CHECK(table->get_cell(2, 1) == Variant(""));
 	// The fields are copies: the table can change its columns without changing the schema.
 	CHECK(table->get_schema() != schema);
-	CHECK(table->get_schema()->get_field("id")->is_required());
+	CHECK(table->get_schema()->get_column("id")->is_required());
 
 	Ref<CSV> written = table->to_csv();
 	CHECK(written->get_header() == PackedStringArray{ "id", "name", "hp" });
@@ -394,10 +394,10 @@ TEST_CASE("[DataTable] CSV conversion") {
 TEST_CASE("[DataTable] Validate through the schema") {
 	Ref<DataTable> table = make_units();
 	CHECK(table->validate()->is_valid());
-	table->get_schema()->get_field("hp")->set_required(true);
-	const Ref<DataValidation> validation = table->validate();
+	table->get_schema()->get_column("hp")->set_required(true);
+	const Ref<DataTableValidation> validation = table->validate();
 	REQUIRE(validation->get_issue_count() == 1);
-	CHECK(validation->get_issue_kind(0) == DataValidation::ISSUE_KIND_MISSING_FIELD);
+	CHECK(validation->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_FIELD);
 	CHECK(validation->get_issue_field(0) == StringName("hp"));
 }
 
@@ -453,7 +453,7 @@ TEST_CASE("[DataTable] A shallow copy does not share the table's own schema") {
 	CHECK(table->get_column_name(0) == StringName("id"));
 
 	// A schema saved in a file is shared on purpose.
-	Ref<DataSchema> shared = DataSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT } });
 	shared->set_path_cache("res://shared_units_schema.tres");
 	table->set_schema(shared);
 	Ref<DataTable> shared_copy = table->duplicate(false);
@@ -551,7 +551,7 @@ TEST_CASE("[DataTable] Storage virtuals") {
 	CHECK(table->get_row_count() == 3);
 	CHECK(table->get_cell(2, 1) == Variant(1));
 	CHECK_FALSE(table->has_cell(1, 1));
-	CHECK(table->get_column(1) == Variant(PackedInt64Array{ 2, 0, 1 }));
+	CHECK(table->get_column_values(1) == Variant(PackedInt64Array{ 2, 0, 1 }));
 
 	// sort_rows() rewrites the cells in place: the source keeps its rows.
 	const int row_edits = storage->row_edits;
@@ -561,7 +561,7 @@ TEST_CASE("[DataTable] Storage virtuals") {
 	CHECK(table->get_cell(2, 0) == Variant("Knight"));
 	CHECK_FALSE(table->has_cell(2, 1));
 
-	const Ref<DataValidation> validation = table->set_column_type(1, Variant::STRING);
+	const Ref<DataTableValidation> validation = table->set_column_type(1, Variant::STRING);
 	CHECK(validation->is_valid());
 	CHECK(table->get_cell(1, 1) == Variant("2"));
 	table->remove_rows(0, 1);

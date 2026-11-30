@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_field.cpp                                                        */
+/*  data_table_column.cpp                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -31,7 +31,7 @@
 #include "data_field.h"
 
 #include "core/core_constants.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/variant_utility.h"
@@ -40,7 +40,7 @@ static bool _data_field_is_array_type(Variant::Type p_type) {
 	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX);
 }
 
-void DataField::_update_hint_cache() {
+void DataTableColumn::_update_hint_cache() {
 	has_range = false;
 	range_or_greater = false;
 	range_or_less = false;
@@ -73,118 +73,118 @@ void DataField::_update_hint_cache() {
 	}
 }
 
-void DataField::set_field_name(const StringName &p_name) {
-	field_name = p_name;
+void DataTableColumn::set_column_name(const StringName &p_name) {
+	column_name = p_name;
 	emit_changed();
 }
 
-void DataField::set_value_type(Variant::Type p_type) {
+void DataTableColumn::set_value_type(Variant::Type p_type) {
 	ERR_FAIL_COND_MSG(!is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	type = p_type;
 	emit_changed();
 }
 
-void DataField::set_hint(PropertyHint p_hint) {
+void DataTableColumn::set_hint(PropertyHint p_hint) {
 	hint = p_hint;
 	_update_hint_cache();
 	emit_changed();
 }
 
-void DataField::set_hint_string(const String &p_hint_string) {
+void DataTableColumn::set_hint_string(const String &p_hint_string) {
 	hint_string = p_hint_string;
 	_update_hint_cache();
 	emit_changed();
 }
 
-void DataField::set_required(bool p_required) {
+void DataTableColumn::set_required(bool p_required) {
 	required = p_required;
 	emit_changed();
 }
 
-void DataField::set_unique(bool p_unique) {
+void DataTableColumn::set_unique(bool p_unique) {
 	unique = p_unique;
 	emit_changed();
 }
 
-void DataField::set_allow_empty(bool p_allow_empty) {
+void DataTableColumn::set_allow_empty(bool p_allow_empty) {
 	allow_empty = p_allow_empty;
 	emit_changed();
 }
 
-void DataField::set_default_value(const Variant &p_value) {
+void DataTableColumn::set_default_value(const Variant &p_value) {
 	default_value = p_value;
 	emit_changed();
 }
 
-void DataField::set_pattern(const String &p_pattern) {
+void DataTableColumn::set_pattern(const String &p_pattern) {
 	pattern = p_pattern;
 	// Compiled once here; the pattern must match the whole value.
 	pattern_regex = pattern.is_empty() ? Ref<RegEx>() : RegEx::create_from_string("^(?:" + pattern + ")$");
 	emit_changed();
 }
 
-void DataField::set_description(const String &p_description) {
+void DataTableColumn::set_description(const String &p_description) {
 	description = p_description;
 	emit_changed();
 }
 
-void DataField::set_schema(const Ref<DataSchema> &p_schema) {
+void DataTableColumn::set_schema(const Ref<DataTableSchema> &p_schema) {
 	schema = p_schema;
 	emit_changed();
 }
 
-Ref<DataSchema> DataField::get_schema() const {
+Ref<DataTableSchema> DataTableColumn::get_schema() const {
 	return schema;
 }
 
-void DataField::set_element_schema(const Ref<DataSchema> &p_schema) {
+void DataTableColumn::set_element_schema(const Ref<DataTableSchema> &p_schema) {
 	element_schema = p_schema;
 	emit_changed();
 }
 
-Ref<DataSchema> DataField::get_element_schema() const {
+Ref<DataTableSchema> DataTableColumn::get_element_schema() const {
 	return element_schema;
 }
 
-void DataField::set_element_type(Variant::Type p_type) {
+void DataTableColumn::set_element_type(Variant::Type p_type) {
 	ERR_FAIL_COND_MSG(!is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	element_type = p_type;
 	emit_changed();
 }
 
-void DataField::set_range(double p_min, double p_max, double p_step) {
+void DataTableColumn::set_range(double p_min, double p_max, double p_step) {
 	hint = PROPERTY_HINT_RANGE;
 	set_hint_string(vformat("%s,%s,%s", String::num(p_min), String::num(p_max), String::num(p_step)));
 }
 
-void DataField::set_enum_values(const PackedStringArray &p_values) {
+void DataTableColumn::set_enum_values(const PackedStringArray &p_values) {
 	hint = PROPERTY_HINT_ENUM;
 	set_hint_string(String(",").join(p_values));
 }
 
-DataValidation::IssueKind DataField::check_hint(const Variant &p_value, String &r_message) const {
+DataTableValidation::IssueKind DataTableColumn::check_hint(const Variant &p_value, String &r_message) const {
 	const Variant::Type value_type = p_value.get_type();
 	if (has_range && (value_type == Variant::INT || value_type == Variant::FLOAT)) {
 		const double number = p_value;
 		if ((number < range_min && !range_or_less) || (number > range_max && !range_or_greater)) {
 			r_message = vformat("%s is outside the range %s to %s.", String(p_value), String::num(range_min), String::num(range_max));
-			return DataValidation::ISSUE_KIND_OUT_OF_RANGE;
+			return DataTableValidation::ISSUE_KIND_OUT_OF_RANGE;
 		}
 	}
 	if (hint == PROPERTY_HINT_ENUM && !enum_names.is_empty()) {
 		if (value_type == Variant::INT ? !enum_values.has((int64_t)p_value) : !enum_names.has(String(p_value))) {
 			r_message = vformat("\"%s\" is not one of: %s.", String(p_value), hint_string);
-			return DataValidation::ISSUE_KIND_NOT_IN_ENUM;
+			return DataTableValidation::ISSUE_KIND_NOT_IN_ENUM;
 		}
 	}
 	if (pattern_regex.is_valid() && pattern_regex->is_valid() && pattern_regex->search(String(p_value)).is_null()) {
 		r_message = vformat("\"%s\" does not match the pattern \"%s\".", String(p_value), pattern);
-		return DataValidation::ISSUE_KIND_PATTERN_MISMATCH;
+		return DataTableValidation::ISSUE_KIND_PATTERN_MISMATCH;
 	}
-	return DataValidation::ISSUE_KIND_MAX;
+	return DataTableValidation::ISSUE_KIND_MAX;
 }
 
-bool DataField::convert_text(const String &p_text, Variant &r_value) const {
+bool DataTableColumn::convert_text(const String &p_text, Variant &r_value) const {
 	if (p_text.is_empty()) {
 		r_value = default_value;
 		return true;
@@ -192,7 +192,7 @@ bool DataField::convert_text(const String &p_text, Variant &r_value) const {
 	return text_to_type(type, p_text, r_value);
 }
 
-String DataField::value_to_text(const Variant &p_value) {
+String DataTableColumn::value_to_text(const Variant &p_value) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
 			return String();
@@ -208,7 +208,7 @@ String DataField::value_to_text(const Variant &p_value) {
 	}
 }
 
-bool DataField::coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
+bool DataTableColumn::coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
 	const Variant::Type value_type = p_value.get_type();
 	if (p_type == Variant::NIL || value_type == p_type) {
 		r_value = p_value;
@@ -236,7 +236,7 @@ bool DataField::coerce(Variant::Type p_type, const Variant &p_value, Variant &r_
 	return false;
 }
 
-bool DataField::text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value) {
+bool DataTableColumn::text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value) {
 	switch (p_type) {
 		case Variant::NIL:
 		case Variant::STRING:
@@ -284,39 +284,39 @@ bool DataField::text_to_type(Variant::Type p_type, const String &p_text, Variant
 	}
 }
 
-bool DataField::is_data_type(Variant::Type p_type) {
+bool DataTableColumn::is_data_type(Variant::Type p_type) {
 	return p_type >= Variant::NIL && p_type < Variant::VARIANT_MAX && p_type != Variant::OBJECT && p_type != Variant::RID && p_type != Variant::CALLABLE && p_type != Variant::SIGNAL;
 }
 
-void DataField::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_field_name", "name"), &DataField::set_field_name);
-	ClassDB::bind_method(D_METHOD("get_field_name"), &DataField::get_field_name);
-	ClassDB::bind_method(D_METHOD("set_value_type", "type"), &DataField::set_value_type);
-	ClassDB::bind_method(D_METHOD("get_value_type"), &DataField::get_value_type);
-	ClassDB::bind_method(D_METHOD("set_hint", "hint"), &DataField::set_hint);
-	ClassDB::bind_method(D_METHOD("get_hint"), &DataField::get_hint);
-	ClassDB::bind_method(D_METHOD("set_hint_string", "hint_string"), &DataField::set_hint_string);
-	ClassDB::bind_method(D_METHOD("get_hint_string"), &DataField::get_hint_string);
-	ClassDB::bind_method(D_METHOD("set_required", "required"), &DataField::set_required);
-	ClassDB::bind_method(D_METHOD("is_required"), &DataField::is_required);
-	ClassDB::bind_method(D_METHOD("set_unique", "unique"), &DataField::set_unique);
-	ClassDB::bind_method(D_METHOD("is_unique"), &DataField::is_unique);
-	ClassDB::bind_method(D_METHOD("set_allow_empty", "allow_empty"), &DataField::set_allow_empty);
-	ClassDB::bind_method(D_METHOD("is_allow_empty"), &DataField::is_allow_empty);
-	ClassDB::bind_method(D_METHOD("set_default_value", "value"), &DataField::set_default_value);
-	ClassDB::bind_method(D_METHOD("get_default_value"), &DataField::get_default_value);
-	ClassDB::bind_method(D_METHOD("set_pattern", "pattern"), &DataField::set_pattern);
-	ClassDB::bind_method(D_METHOD("get_pattern"), &DataField::get_pattern);
-	ClassDB::bind_method(D_METHOD("set_description", "description"), &DataField::set_description);
-	ClassDB::bind_method(D_METHOD("get_description"), &DataField::get_description);
-	ClassDB::bind_method(D_METHOD("set_schema", "schema"), &DataField::set_schema);
-	ClassDB::bind_method(D_METHOD("get_schema"), &DataField::get_schema);
-	ClassDB::bind_method(D_METHOD("set_element_schema", "schema"), &DataField::set_element_schema);
-	ClassDB::bind_method(D_METHOD("get_element_schema"), &DataField::get_element_schema);
-	ClassDB::bind_method(D_METHOD("set_element_type", "type"), &DataField::set_element_type);
-	ClassDB::bind_method(D_METHOD("get_element_type"), &DataField::get_element_type);
-	ClassDB::bind_method(D_METHOD("set_range", "min", "max", "step"), &DataField::set_range, DEFVAL(1.0));
-	ClassDB::bind_method(D_METHOD("set_enum_values", "values"), &DataField::set_enum_values);
+void DataTableColumn::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_column_name", "name"), &DataTableColumn::set_column_name);
+	ClassDB::bind_method(D_METHOD("get_column_name"), &DataTableColumn::get_column_name);
+	ClassDB::bind_method(D_METHOD("set_value_type", "type"), &DataTableColumn::set_value_type);
+	ClassDB::bind_method(D_METHOD("get_value_type"), &DataTableColumn::get_value_type);
+	ClassDB::bind_method(D_METHOD("set_hint", "hint"), &DataTableColumn::set_hint);
+	ClassDB::bind_method(D_METHOD("get_hint"), &DataTableColumn::get_hint);
+	ClassDB::bind_method(D_METHOD("set_hint_string", "hint_string"), &DataTableColumn::set_hint_string);
+	ClassDB::bind_method(D_METHOD("get_hint_string"), &DataTableColumn::get_hint_string);
+	ClassDB::bind_method(D_METHOD("set_required", "required"), &DataTableColumn::set_required);
+	ClassDB::bind_method(D_METHOD("is_required"), &DataTableColumn::is_required);
+	ClassDB::bind_method(D_METHOD("set_unique", "unique"), &DataTableColumn::set_unique);
+	ClassDB::bind_method(D_METHOD("is_unique"), &DataTableColumn::is_unique);
+	ClassDB::bind_method(D_METHOD("set_allow_empty", "allow_empty"), &DataTableColumn::set_allow_empty);
+	ClassDB::bind_method(D_METHOD("is_allow_empty"), &DataTableColumn::is_allow_empty);
+	ClassDB::bind_method(D_METHOD("set_default_value", "value"), &DataTableColumn::set_default_value);
+	ClassDB::bind_method(D_METHOD("get_default_value"), &DataTableColumn::get_default_value);
+	ClassDB::bind_method(D_METHOD("set_pattern", "pattern"), &DataTableColumn::set_pattern);
+	ClassDB::bind_method(D_METHOD("get_pattern"), &DataTableColumn::get_pattern);
+	ClassDB::bind_method(D_METHOD("set_description", "description"), &DataTableColumn::set_description);
+	ClassDB::bind_method(D_METHOD("get_description"), &DataTableColumn::get_description);
+	ClassDB::bind_method(D_METHOD("set_schema", "schema"), &DataTableColumn::set_schema);
+	ClassDB::bind_method(D_METHOD("get_schema"), &DataTableColumn::get_schema);
+	ClassDB::bind_method(D_METHOD("set_element_schema", "schema"), &DataTableColumn::set_element_schema);
+	ClassDB::bind_method(D_METHOD("get_element_schema"), &DataTableColumn::get_element_schema);
+	ClassDB::bind_method(D_METHOD("set_element_type", "type"), &DataTableColumn::set_element_type);
+	ClassDB::bind_method(D_METHOD("get_element_type"), &DataTableColumn::get_element_type);
+	ClassDB::bind_method(D_METHOD("set_range", "min", "max", "step"), &DataTableColumn::set_range, DEFVAL(1.0));
+	ClassDB::bind_method(D_METHOD("set_enum_values", "values"), &DataTableColumn::set_enum_values);
 
 	// Inspector lists: data types only, and the PropertyHint values.
 	String types;
@@ -333,7 +333,7 @@ void DataField::_bind_methods() {
 		}
 	}
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "name"), "set_field_name", "get_field_name");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "name"), "set_column_name", "get_column_name");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "type", PROPERTY_HINT_ENUM, types), "set_value_type", "get_value_type");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "hint", PROPERTY_HINT_ENUM, hints), "set_hint", "get_hint");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "hint_string"), "set_hint_string", "get_hint_string");
@@ -343,13 +343,13 @@ void DataField::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "default_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT), "set_default_value", "get_default_value");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "pattern"), "set_pattern", "get_pattern");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "description", PROPERTY_HINT_MULTILINE_TEXT), "set_description", "get_description");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataSchema"), "set_schema", "get_schema");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "element_schema", PROPERTY_HINT_RESOURCE_TYPE, "DataSchema"), "set_element_schema", "get_element_schema");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "element_schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_element_schema", "get_element_schema");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "element_type", PROPERTY_HINT_ENUM, types), "set_element_type", "get_element_type");
 }
 
-DataField::DataField() {
+DataTableColumn::DataTableColumn() {
 }
 
-DataField::~DataField() {
+DataTableColumn::~DataTableColumn() {
 }

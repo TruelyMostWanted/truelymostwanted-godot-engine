@@ -55,7 +55,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_resource_picker.h"
-#include "editor/script/data_schema_lookup.h"
+#include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
@@ -113,7 +113,7 @@ bool DataTablesEditor::is_translation_csv(const CSV *p_csv) {
 	// Otherwise the header decides: every column after the key column is a locale, a note (`_`) or `?context` /
 	// `?plural`. One other column ("hp") makes it a data CSV, also when another column looks like a locale ("id").
 	CSV::TranslationHeader translation_header;
-	Ref<DataValidation> header_issues;
+	Ref<DataTableValidation> header_issues;
 	header_issues.instantiate();
 	CSV::check_translation_header(p_csv->get_header(), translation_header, header_issues.ptr());
 	return translation_header.is_translation_table();
@@ -783,7 +783,7 @@ void DataTablesEditor::_update() {
 	file_menu->set_disabled(!file);
 	table_menu->set_disabled(table.is_null());
 	schema_picker->set_visible(table.is_valid() && editable && !file->translation);
-	schema_picker->set_edited_resource(file ? file->schema : Ref<DataSchema>());
+	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
 	if (table.is_valid() && validate_timer->is_inside_tree()) {
 		validate_timer->start();
 	}
@@ -801,13 +801,13 @@ void DataTablesEditor::_validate() {
 	// Re-validated after every edit: the issue marks are by row and do not follow inserted rows.
 	const Ref<LocalizationCatalog> catalog = _get_catalog();
 	const CSV *csv = Object::cast_to<CSV>(_get_data(*file).ptr());
-	const Ref<DataValidation> result = catalog.is_valid() ? catalog->validate() : (file->translation && csv ? csv->validate_translation() : table->validate());
+	const Ref<DataTableValidation> result = catalog.is_valid() ? catalog->validate() : (file->translation && csv ? csv->validate_translation() : table->validate());
 	// Missing translations are gaps, counted per locale, not issues (#346). In data CSVs they stay issues.
 	table->set_issues(result, file->translation);
 	int issue_count = 0;
 	HashMap<int, int> missing; // Column -> missing translations.
 	for (int idx = 0; result.is_valid() && idx < result->get_issue_count(); idx++) {
-		if (file->translation && result->get_issue_kind(idx) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED) {
+		if (file->translation && result->get_issue_kind(idx) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED) {
 			missing[result->get_issue_column(idx)]++;
 		} else {
 			issue_count++;
@@ -1068,7 +1068,7 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 		file.translation = catalog || (csv && is_translation_csv(csv));
 		file.modified_time = catalog && path.is_resource_file() ? FileAccess::get_modified_time(path) : 0;
 		if (!file.translation) {
-			file.schema = EditorDataSchemaLookup::find_schema(path);
+			file.schema = EditorDataTableSchemaLookup::find_schema(path);
 		}
 		const Vector<EditorDataTable::Location> tables = _find_tables(file_data);
 		if (tables.is_empty()) {
@@ -1185,7 +1185,7 @@ DataTablesEditor::DataTablesEditor() {
 	grid = memnew(EditorDataGrid); // Added below the toolbar.
 	toolbar->add_child(grid->create_search_bar());
 	schema_picker = memnew(EditorResourcePicker);
-	schema_picker->set_base_type("DataSchema");
+	schema_picker->set_base_type("DataTableSchema");
 	schema_picker->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
 	schema_picker->set_tooltip_text(TTR("Schema: types the cells and checks them. Found by the schema's file patterns in the project setting \"filesystem/data/schema_files\"; a schema picked here is not saved."));
 	schema_picker->connect("resource_changed", callable_mp(this, &DataTablesEditor::_schema_changed));

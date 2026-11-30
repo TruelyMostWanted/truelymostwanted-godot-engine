@@ -30,7 +30,7 @@
 
 #include "csv_format.h"
 
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/string/translation_server.h"
@@ -460,15 +460,15 @@ Ref<Resource> CSV::deserialize(const String &p_text, const StringName &p_type_hi
 	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_CSV, p_type_hint, p_options);
 }
 
-Ref<DataValidation> CSV::_validate_data(const Ref<DataSchema> &p_schema, const Ref<DataValidationOptions> &p_options) const {
-	Ref<DataValidation> result;
+Ref<DataTableValidation> CSV::_validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const {
+	Ref<DataTableValidation> result;
 	result.instantiate();
 	result->apply_options(p_options);
 	p_schema->validate_table(_get_rows(), header, result.ptr());
 	return result;
 }
 
-void CSV::_resolve_issue_lines(const Ref<DataValidation> &p_validation, const String &p_text) const {
+void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const {
 	// The line on which each record starts, with the quote and line break rules of parse_csv_rows():
 	// a quoted cell can span lines, empty lines are no records.
 	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(get_options()));
@@ -515,29 +515,29 @@ void CSV::_resolve_issue_lines(const Ref<DataValidation> &p_validation, const St
 	const int offset = header.is_empty() ? 0 : 1;
 	for (int i = 0; i < p_validation->get_issue_count(); i++) {
 		const int row = p_validation->get_issue_row(i);
-		if (p_validation->get_issue_line(i) != DataValidation::POSITION_NONE || (row == DataValidation::POSITION_NONE && offset == 0)) {
+		if (p_validation->get_issue_line(i) != DataTableValidation::POSITION_NONE || (row == DataTableValidation::POSITION_NONE && offset == 0)) {
 			continue;
 		}
-		const int record = row == DataValidation::POSITION_NONE ? 0 : row + offset;
+		const int record = row == DataTableValidation::POSITION_NONE ? 0 : row + offset;
 		if (record < (int)record_lines.size()) {
 			p_validation->set_issue_line(i, record_lines[record]);
 		}
 	}
 }
 
-Dictionary CSV::get_typed_row(int p_row, const Ref<DataSchema> &p_schema) const {
+Dictionary CSV::get_typed_row(int p_row, const Ref<DataTableSchema> &p_schema) const {
 	ERR_FAIL_COND_V(p_schema.is_null(), Dictionary());
 	const PackedStringArray cells = get_row(p_row);
-	const DataField *extra_template = p_schema->get_extra_field_template().ptr();
+	const DataTableColumn *extra_template = p_schema->get_extra_column_template().ptr();
 	Dictionary result;
 	const int count = header.is_empty() ? cells.size() : header.size();
 	for (int column = 0; column < count; column++) {
-		const DataField *field = p_schema->get_column_field(header, column);
+		const DataTableColumn *field = p_schema->get_column_field(header, column);
 		Variant key = column;
 		if (!header.is_empty()) {
 			key = header[column];
 		} else if (field && field != extra_template) {
-			key = field->get_field_name();
+			key = field->get_column_name();
 		}
 		const String cell = column < cells.size() ? cells[column] : String();
 		Variant value = cell;
@@ -549,31 +549,31 @@ Dictionary CSV::get_typed_row(int p_row, const Ref<DataSchema> &p_schema) const 
 	return result;
 }
 
-Error CSV::append_typed_row(const Dictionary &p_values, const Ref<DataSchema> &p_schema) {
+Error CSV::append_typed_row(const Dictionary &p_values, const Ref<DataTableSchema> &p_schema) {
 	ERR_FAIL_COND_V(p_schema.is_null(), ERR_INVALID_PARAMETER);
 	PackedStringArray cells;
-	const int count = header.is_empty() ? p_schema->get_fields().size() : header.size();
+	const int count = header.is_empty() ? p_schema->get_columns().size() : header.size();
 	for (int column = 0; column < count; column++) {
-		const DataField *field = p_schema->get_column_field(header, column);
-		const StringName key = !header.is_empty() ? StringName(header[column]) : (field ? field->get_field_name() : StringName());
+		const DataTableColumn *field = p_schema->get_column_field(header, column);
+		const StringName key = !header.is_empty() ? StringName(header[column]) : (field ? field->get_column_name() : StringName());
 		const Variant *value = p_values.getptr(String(key));
 		Variant typed;
 		if (!value) {
 			typed = field ? field->get_default_value() : Variant();
 		} else if (!field) {
 			typed = *value;
-		} else if (!DataField::coerce(field->get_value_type(), *value, typed)) {
+		} else if (!DataTableColumn::coerce(field->get_value_type(), *value, typed)) {
 			return ERR_INVALID_DATA;
 		}
-		cells.push_back(DataField::value_to_text(typed));
+		cells.push_back(DataTableColumn::value_to_text(typed));
 	}
 	append_row(cells);
 	return OK;
 }
 
-Variant CSV::get_typed_column(int p_column, const Ref<DataSchema> &p_schema) const {
+Variant CSV::get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const {
 	ERR_FAIL_COND_V(p_schema.is_null(), Variant());
-	const DataField *field = p_schema->get_column_field(header, p_column);
+	const DataTableColumn *field = p_schema->get_column_field(header, p_column);
 	const Array rows = _get_rows();
 	Array values;
 	values.resize(rows.size());
@@ -622,7 +622,7 @@ CSV::CSV() {
 	_get_data_ref() = Array();
 }
 
-void CSV::check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, DataValidation *r_validation) {
+void CSV::check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, DataTableValidation *r_validation) {
 	ERR_FAIL_NULL(r_validation);
 	TranslationServer *ts = TranslationServer::get_singleton();
 	HashSet<String> known_languages;
@@ -639,7 +639,7 @@ void CSV::check_translation_header(const Vector<String> &p_header, TranslationHe
 		if (lower == "?context" || lower == "?plural") {
 			int &special_column = lower == "?context" ? r_header.context_column : r_header.plural_column;
 			if (special_column != -1) {
-				r_validation->add_issue(DataValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("Multiple '%s' columns found. Only one is allowed. Subsequent ones are ignored.", lower), lower, String(), DataValidation::POSITION_NONE, i);
+				r_validation->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("Multiple '%s' columns found. Only one is allowed. Subsequent ones are ignored.", lower), lower, String(), DataTableValidation::POSITION_NONE, i);
 			} else {
 				special_column = i;
 			}
@@ -649,29 +649,29 @@ void CSV::check_translation_header(const Vector<String> &p_header, TranslationHe
 		const String locale = ts->standardize_locale(column);
 		if (locale.is_empty()) {
 			r_header.invalid_columns.push_back(i);
-			r_validation->add_issue(DataValidation::ISSUE_KIND_INVALID_LOCALE, vformat("Invalid locale format '%s', should be 'language_Script_COUNTRY_VARIANT@extra'. The column is ignored.", column), column, String(), DataValidation::POSITION_NONE, i);
+			r_validation->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, vformat("Invalid locale format '%s', should be 'language_Script_COUNTRY_VARIANT@extra'. The column is ignored.", column), column, String(), DataTableValidation::POSITION_NONE, i);
 			continue;
 		}
 		if (known_languages.has(locale.get_slicec('_', 0))) {
 			r_header.has_known_language = true;
 		} else {
 			r_header.unknown_columns.push_back(i);
-			r_validation->add_issue(DataValidation::ISSUE_KIND_INVALID_LOCALE, vformat("Unknown language code '%s'. The column is used as a locale anyway; prefix its name with '_' to ignore it.", column), column, String(), DataValidation::POSITION_NONE, i);
+			r_validation->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, vformat("Unknown language code '%s'. The column is used as a locale anyway; prefix its name with '_' to ignore it.", column), column, String(), DataTableValidation::POSITION_NONE, i);
 		}
 		r_header.locale_columns[i] = locale;
 	}
 
 	if (!r_header.has_known_language) {
-		r_validation->add_issue(DataValidation::ISSUE_KIND_INVALID_LOCALE, "No column of the header starts with a known language code: this is not a translation table.");
+		r_validation->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, "No column of the header starts with a known language code: this is not a translation table.");
 	}
 }
 
-Ref<DataValidation> CSV::validate_translation(const Ref<DataValidationOptions> &p_options) const {
-	Ref<DataValidation> result;
+Ref<DataTableValidation> CSV::validate_translation(const Ref<DataTableValidationOptions> &p_options) const {
+	Ref<DataTableValidation> result;
 	result.instantiate();
 	result->apply_options(p_options);
 	if (header.is_empty()) {
-		result->add_issue(DataValidation::ISSUE_KIND_MISSING_FIELD, "A translation CSV needs a header row: the keys, then one column per locale.");
+		result->add_issue(DataTableValidation::ISSUE_KIND_MISSING_FIELD, "A translation CSV needs a header row: the keys, then one column per locale.");
 		return result;
 	}
 
@@ -694,13 +694,13 @@ Ref<DataValidation> CSV::validate_translation(const Ref<DataValidationOptions> &
 			const String context = cell(columns.context_column);
 			const String id = context.is_empty() ? key : context + String::chr(4) + key;
 			if (keys.has(id)) {
-				result->add_issue(DataValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("Key '%s' is used twice%s.", key, context.is_empty() ? String() : vformat(" in context '%s'", context)), header[0], String(), row, 0);
+				result->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("Key '%s' is used twice%s.", key, context.is_empty() ? String() : vformat(" in context '%s'", context)), header[0], String(), row, 0);
 			} else {
 				keys.insert(id);
 			}
 			for (const KeyValue<int, String> &E : columns.locale_columns) {
 				if (cell(E.key).is_empty()) {
-					result->add_issue(DataValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("Missing translation of '%s' for locale '%s'.", key, E.value), header[E.key], String(), row, E.key);
+					result->add_issue(DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("Missing translation of '%s' for locale '%s'.", key, E.value), header[E.key], String(), row, E.key);
 				}
 			}
 		}
@@ -735,7 +735,7 @@ void CSV::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_typed_row", "row", "schema"), &CSV::get_typed_row);
 	ClassDB::bind_method(D_METHOD("append_typed_row", "values", "schema"), &CSV::append_typed_row);
 	ClassDB::bind_method(D_METHOD("get_typed_column", "column", "schema"), &CSV::get_typed_column);
-	ClassDB::bind_method(D_METHOD("validate_translation", "options"), &CSV::validate_translation, DEFVAL(Ref<DataValidationOptions>()));
+	ClassDB::bind_method(D_METHOD("validate_translation", "options"), &CSV::validate_translation, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "header"), "set_header", "get_header");
 
