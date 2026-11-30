@@ -1732,6 +1732,7 @@ SubtitlesDock::SubtitlesDock() {
 	VSplitContainer *split = memnew(VSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
 	split->set_h_size_flags(SIZE_EXPAND_FILL);
+	split->set_split_offset(int(-80 * EDSCALE));
 	media_split->add_child(split);
 
 	VBoxContainer *timeline_vbox = memnew(VBoxContainer);
@@ -1762,8 +1763,9 @@ SubtitlesDock::SubtitlesDock() {
 
 	table_view = memnew(DataTableContainer);
 	table_view->set_v_size_flags(SIZE_EXPAND_FILL);
-	table_view->set_custom_minimum_size(Size2(0, 100) * EDSCALE);
+	table_view->set_custom_minimum_size(Size2(0, 170) * EDSCALE);
 	table_view->set_toolbar_buttons(DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO);
+	table_view->set_status_bar_visible(false);
 	table_view->set_empty_text(TTR("No segments"));
 	table_view->set_tooltip_text(TTR("Click a cell of a selected row to edit it. Right-click a row for the segment menu."));
 	table_view->connect("undo_requested", callable_mp(this, &SubtitlesDock::_undo_requested));
