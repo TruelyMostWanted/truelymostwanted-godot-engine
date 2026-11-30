@@ -1300,51 +1300,45 @@ Ref<DataTable> DataTable::create_from_bytes(const PackedByteArray &p_bytes, Form
 	return _create_from(p_bytes, p_format, p_schema, p_options);
 }
 
-Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options) {
+Error DataTable::_read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec) {
 	const Format format = get_format_from_path(p_path);
 	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("No DataTable format reads \"%s\".", p_path));
 	const DataTableCodec &codec = codecs[format];
-	DataTableCodecContext context = _make_context(p_options);
-	context.extension = p_path.get_extension().to_lower();
-	context.table_name = table_name;
-	RowSink sink;
+	r_codec = &codec;
+	r_context.extension = p_path.get_extension().to_lower();
 	Error err = OK;
 	if (codec.read_file) {
-		err = codec.read_file(p_path, context, sink);
+		err = codec.read_file(p_path, r_context, r_sink);
 	} else if (codec.read_text) {
 		const String text = FileAccess::get_file_as_string(p_path, &err);
 		if (err == OK) {
-			err = codec.read_text(text, context, sink);
+			err = codec.read_text(text, r_context, r_sink);
 		}
 	} else {
 		const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path, &err);
 		if (err == OK) {
-			err = codec.read_bytes(bytes, context, sink);
+			err = codec.read_bytes(bytes, r_context, r_sink);
 		}
 	}
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot load \"%s\" as a table: %s", p_path, context.error));
-	const Ref<DataTableSchema> hint = schema;
-	_take_rows(sink, codec, hint, context);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot load \"%s\" as a table: %s", p_path, r_context.error));
 	return OK;
 }
 
-Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options) const {
+Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source) {
 	const Format format = get_format_from_path(p_path);
 	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("No DataTable format writes \"%s\".", p_path));
 	const DataTableCodec &codec = codecs[format];
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
-	context.extension = p_path.get_extension().to_lower();
-	const RowSource source(*this);
+	r_context.extension = p_path.get_extension().to_lower();
 	Error err = OK;
 	if (codec.write_file) {
-		err = codec.write_file(source, context, p_path);
-		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, context.error));
+		err = codec.write_file(p_source, r_context, p_path);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));
 		return OK;
 	}
 	PackedByteArray bytes;
 	String text;
-	err = codec.write_bytes ? codec.write_bytes(source, context, bytes) : codec.write_text(source, context, text);
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, context.error));
+	err = codec.write_bytes ? codec.write_bytes(p_source, r_context, bytes) : codec.write_text(p_source, r_context, text);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", p_path));
 	if (codec.write_bytes) {
@@ -1353,6 +1347,25 @@ Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_opti
 		file->store_string(text);
 	}
 	return OK;
+}
+
+Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options) {
+	DataTableCodecContext context = _make_context(p_options);
+	context.table_name = table_name;
+	RowSink sink;
+	const DataTableCodec *codec = nullptr;
+	const Error err = _read_file(p_path, context, sink, codec);
+	if (err != OK) {
+		return err;
+	}
+	const Ref<DataTableSchema> hint = schema;
+	_take_rows(sink, *codec, hint, context);
+	return OK;
+}
+
+Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options) const {
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	return _write_file(p_path, context, RowSource(*this));
 }
 
 Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
@@ -1557,6 +1570,10 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("save", "path", "options"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("get_format_issue", "format"), &DataTable::get_format_issue);
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()));
+	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);
+	ClassDB::bind_static_method("DataTable", D_METHOD("save_array", "array", "path", "options"), &DataTable::save_array, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()));
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);
 	ClassDB::bind_method(D_METHOD("_get_data"), &DataTable::_get_data);
