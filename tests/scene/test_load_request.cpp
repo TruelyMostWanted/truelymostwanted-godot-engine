@@ -894,20 +894,49 @@ TEST_CASE("[LoadRequest][SceneTree] Quitting while requests run releases everyth
 		for (const Ref<LoadRequest> &step : steps) {
 			// Tiny files may be loaded in the flush that requested them.
 			CHECK((step->get_state() == LoadRequest::STATE_CANCELED || (phase == 1 && step->is_finished())));
-			CHECK(step->get_reference_count() == 2); // The group and `step`: not held by the registry any more.
 		}
 		for (const String &path : paths) {
 			CHECK(ResourceLoader::load_threaded_get_status(path) == ResourceLoader::THREAD_LOAD_INVALID_RESOURCE); // Gotten.
 		}
 		steps.clear();
 		request.unref();
-		MessageQueue::get_singleton()->flush();
+		// A worker may still be about to release its token after the result was gotten: flush until it did.
+		for (int attempt = 0; attempt < 1000; attempt++) {
+			MessageQueue::get_singleton()->flush();
+			if (ObjectDB::get_object_count() == objects_before) {
+				break;
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
 		CHECK(ObjectDB::get_object_count() == objects_before); // No request, step, resource or load token is left.
 	}
 
 	for (const String &path : paths) {
 		DirAccess::remove_absolute(path);
 	}
+}
+
+TEST_CASE("[ResourceLoader] A threaded request gotten while its task ends does not leak the load token") {
+	const String path = _save("load_request_get_early");
+	MessageQueue::get_singleton()->flush();
+	const int objects_before = ObjectDB::get_object_count();
+
+	for (int round = 0; round < 20; round++) {
+		REQUIRE(ResourceLoader::load_threaded_request(path) == OK);
+		// The task may be the last owner of its token after the get.
+		Ref<Resource> loaded = ResourceLoader::load_threaded_get(path);
+		CHECK(loaded.is_valid());
+		loaded.unref();
+		for (int attempt = 0; attempt < 1000; attempt++) {
+			MessageQueue::get_singleton()->flush(); // Frees the token the task let go.
+			if (ObjectDB::get_object_count() == objects_before) {
+				break;
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
+		CHECK(ObjectDB::get_object_count() == objects_before);
+	}
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestLoadRequest

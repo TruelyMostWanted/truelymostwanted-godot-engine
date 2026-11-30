@@ -168,7 +168,7 @@ void LoadRequest::initialize() {
 }
 
 void LoadRequest::finalize() {
-	_release_all(); // Without a scene tree (tools, tests) nothing was released at quit.
+	_release(false); // Without a scene tree (tools, tests) nothing was released at quit.
 	ResourceLoader::set_load_task_notify_func(nullptr);
 	LoadRequestRegistry *old = registry;
 	registry = nullptr;
@@ -832,8 +832,15 @@ void LoadRequest::_watch_quit() {
 }
 
 // Main thread. Cancels what still runs, waits for the collect tasks and gets every threaded load request, so that no
-// request, load token or task is left in the registry, `ResourceLoader` or the `WorkerThreadPool`.
+// request, load token or task is left in the registry, `ResourceLoader` or the `WorkerThreadPool`. Quitting waits for
+// the loads that still run (as long as the slowest one takes).
 void LoadRequest::_release_all() {
+	_release(true);
+}
+
+// With `p_get` false (`finalize()`, after `ResourceLoader::clear_thread_load_tasks()`) the loads are gone already:
+// the requests are only canceled, nothing is waited for.
+void LoadRequest::_release(bool p_get) {
 	LoadRequestRegistry *reg = registry;
 	if (!reg) {
 		return;
@@ -871,7 +878,9 @@ void LoadRequest::_release_all() {
 			request->_unwait(idx);
 			if (file.requested) {
 				file.requested = false;
-				ResourceLoader::load_threaded_get(file.path); // Waits for a running load, frees its token.
+				if (p_get) {
+					ResourceLoader::load_threaded_get(file.path); // Waits for a running load, frees its token.
+				}
 			}
 		}
 	}

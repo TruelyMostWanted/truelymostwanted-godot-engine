@@ -175,6 +175,7 @@ private:
 	static void _drop_builds();
 	static void _watch_quit();
 	static void _release_all();
+	static void _release(bool p_get);
 
 	Ref<LoadRequest> _add_step(const Ref<LoadRequest> &p_step, const StringName &p_name, const String &p_fallback_name);
 	StringName _unique_name(const String &p_base) const;

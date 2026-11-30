@@ -1864,7 +1864,11 @@ void ResourceLoader::clear_thread_load_tasks() {
 		DEV_ASSERT(user_token->user_rc > 0 && !user_token->user_path.is_empty());
 		user_token->user_path.clear();
 		user_token->user_rc = 0;
-		user_token->unreference();
+		if (user_token->unreference()) {
+			// Truely (#488): this call was the last owner. Every task is done and the entries go below: nothing to release.
+			user_token->local_path.clear();
+			memdelete(user_token);
+		}
 	}
 
 	thread_load_tasks.clear();
