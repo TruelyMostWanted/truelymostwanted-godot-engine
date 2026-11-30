@@ -70,10 +70,34 @@ public:
 	double get_speed() const { return speed; }
 };
 
+class ResourceDataTransferTestList : public Resource {
+	GDCLASS(ResourceDataTransferTestList, Resource);
+
+	TypedArray<ResourceDataTransferTestItem> entries;
+	int unused = 3;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_entries", "value"), &ResourceDataTransferTestList::set_entries);
+		ClassDB::bind_method(D_METHOD("get_entries"), &ResourceDataTransferTestList::get_entries);
+		ClassDB::bind_method(D_METHOD("set_unused", "value"), &ResourceDataTransferTestList::set_unused);
+		ClassDB::bind_method(D_METHOD("get_unused"), &ResourceDataTransferTestList::get_unused);
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "entries", PROPERTY_HINT_ARRAY_TYPE, "ResourceDataTransferTestItem"), "set_entries", "get_entries");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "unused"), "set_unused", "get_unused");
+	}
+
+public:
+	void set_entries(const TypedArray<ResourceDataTransferTestItem> &p_value) { entries = p_value; }
+	TypedArray<ResourceDataTransferTestItem> get_entries() const { return entries; }
+	void set_unused(int p_value) { unused = p_value; }
+	int get_unused() const { return unused; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(ResourceDataTransferTestItem);
+		GDREGISTER_CLASS(ResourceDataTransferTestList);
 		registered = true;
 	}
 }
@@ -122,6 +146,37 @@ TEST_CASE("[ResourceDataTransfer] Table of a resource") {
 	CHECK(ResourceDataTransfer::get_table_format(RTS::FORMAT_CSV) == DataTable::FORMAT_CSV);
 }
 
+TEST_CASE("[ResourceDataTransfer] CSV import: a property is in the file by presence, not by value") {
+	register_test_classes();
+	RTS::Options options = RTS::get_options(Ref<SerializerOptions>());
+	String error;
+	Vector<ResourceDataTransfer::Change> changes;
+
+	Ref<ResourceDataTransferTestList> full;
+	full.instantiate();
+	TypedArray<ResourceDataTransferTestItem> entries;
+	entries.push_back(make_item("knight", 100));
+	full->set_entries(entries);
+	String full_text;
+	REQUIRE(RTS::write_format(RTS::FORMAT_CSV, full, options, full_text, error) == OK);
+
+	Ref<ResourceDataTransferTestList> empty;
+	empty.instantiate();
+	String empty_text;
+	REQUIRE(RTS::write_format(RTS::FORMAT_CSV, empty, options, empty_text, error) == OK);
+
+	// The list is in the file, the other property is not (it keeps its value, also when the file would equal the default).
+	empty->set_unused(9);
+	REQUIRE(ResourceDataTransfer::get_import_changes(empty, RTS::FORMAT_CSV, full_text, changes, error) == OK);
+	REQUIRE(changes.size() == 1);
+	CHECK(changes[0].property == StringName("entries"));
+
+	// A file with no rows empties the list: the default value of the property counts as in the file.
+	REQUIRE(ResourceDataTransfer::get_import_changes(full, RTS::FORMAT_CSV, empty_text, changes, error) == OK);
+	REQUIRE(changes.size() == 1);
+	CHECK(changes[0].property == StringName("entries"));
+	CHECK(Array(changes[0].new_value).is_empty());
+}
 TEST_CASE("[ResourceDataTransfer] Import diff") {
 	const Ref<ResourceDataTransferTestItem> item = make_item("knight", 100);
 	Vector<ResourceDataTransfer::Change> changes;

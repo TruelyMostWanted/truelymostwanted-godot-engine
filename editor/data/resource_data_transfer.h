@@ -105,7 +105,7 @@ public:
 	// The table of a resource that is one: a DataTable itself, a CSV as its rows; null for any other resource.
 	static Ref<DataTable> get_resource_table(const Ref<Resource> &p_resource);
 	// The properties a data file of `p_format` changes in `p_resource`. Properties the file does not have keep
-	// their values (CSV: every property that differs from a new instance counts as in the file).
+	// their values (CSV: only the list property is in the file).
 	static Error get_import_changes(const Ref<Resource> &p_resource, Format p_format, const String &p_text, Vector<Change> &r_changes, String &r_error);
 
 	static ResourceDataTransfer *get_singleton() { return singleton; }

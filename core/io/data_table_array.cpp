@@ -103,6 +103,7 @@ bool _array_object_to_cell(const Variant &p_value, Variant &r_value) {
 class ArrayRowSource : public DataTableRowSource {
 	Array array;
 	bool records = true;
+	bool non_string_keys = false; // Some record has a key that is no String or StringName: found by its text.
 	LocalVector<StringName> names;
 	LocalVector<Variant::Type> types;
 
@@ -128,6 +129,14 @@ public:
 				names.push_back(column->get_column_name());
 				types.push_back(column->get_value_type());
 			}
+			for (int i = 0; records && i < array.size(); i++) {
+				if (array[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				for (const KeyValue<Variant, Variant> &entry : array[i].operator Dictionary()) {
+					non_string_keys = non_string_keys || (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME);
+				}
+			}
 			return OK;
 		}
 		// Records: the union of the keys; a column has the type of its values if all agree, else it holds any Variant.
@@ -137,6 +146,7 @@ public:
 				continue;
 			}
 			for (const KeyValue<Variant, Variant> &entry : element.operator Dictionary()) {
+				non_string_keys = non_string_keys || (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME);
 				const StringName key = String(entry.key);
 				Variant::Type type = entry.value.get_type();
 				if (!DataTableColumn::is_data_type(type)) {
@@ -171,6 +181,14 @@ public:
 			const Variant *found = record.getptr(String(names[p_column]));
 			if (found == nullptr) {
 				found = record.getptr(names[p_column]);
+			}
+			if (found == nullptr && non_string_keys) {
+				for (const KeyValue<Variant, Variant> &entry : record) {
+					if (String(entry.key) == String(names[p_column])) {
+						found = &entry.value;
+						break;
+					}
+				}
 			}
 			if (found == nullptr) {
 				return false;
@@ -231,7 +249,8 @@ public:
 		List<PropertyInfo> properties;
 		sample->get_property_list(&properties);
 		for (const PropertyInfo &info : properties) {
-			if (info.usage & PROPERTY_USAGE_STORAGE) {
+			// Never the script or the internals of Resource, also when a file has such a column.
+			if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != StringName("script") && !String(info.name).begins_with("metadata/") && !ClassDB::has_property(Resource::get_class_static(), info.name)) {
 				property_types.insert(info.name, info.type);
 			}
 		}
@@ -288,6 +307,12 @@ public:
 			return;
 		}
 		current->set(column.name, value);
+		// A property can reject a value (a typed array, a resource of another class, a setter).
+		if (value.get_type() != Variant::NIL && !current->get(column.name).hash_compare(value)) {
+			if (column.failures++ == 0) {
+				column.first_row = rows - 1;
+			}
+		}
 	}
 
 	// Reports what was left out; moves the elements into `r_target`. Returns the error of the instantiation, if any.
@@ -296,7 +321,7 @@ public:
 			if (column.ignored) {
 				WARN_PRINT(vformat("The column \"%s\" has no property in %s; it is ignored.", column.name, kind.class_name));
 			} else if (column.failures > 0) {
-				WARN_PRINT(vformat("The column \"%s\": %d cells do not convert to %s and keep the default of the property (first: row %d).", column.name, column.failures, Variant::get_type_name(column.type), column.first_row));
+				WARN_PRINT(vformat("The column \"%s\": %d cells do not convert to %s or are rejected by the property, and keep its default (first: row %d).", column.name, column.failures, Variant::get_type_name(column.type), column.first_row));
 			}
 		}
 		ERR_FAIL_COND_V_MSG(!error.is_empty(), ERR_CANT_CREATE, error);

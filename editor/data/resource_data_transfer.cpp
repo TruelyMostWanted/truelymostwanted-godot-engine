@@ -57,11 +57,28 @@
 typedef ResourceTextSerializer RTS;
 
 static constexpr int PREVIEW_TEXT_LENGTH = 80;
-// The keys at the root of a resource file, read exactly; false where the format does not tell (CSV).
-static bool _rdt_get_file_keys(RTS::Format p_format, const String &p_text, HashSet<String> &r_keys) {
+// The keys at the root of a resource file, read exactly. A CSV holds one list of resources: its key is the property of the list.
+static bool _rdt_get_file_keys(const Ref<Resource> &p_resource, RTS::Format p_format, const String &p_text, HashSet<String> &r_keys) {
 	Variant root;
 	String error;
 	switch (p_format) {
+		case RTS::FORMAT_CSV: {
+			LocalVector<PropertyInfo> properties;
+			RTS::get_serialized_properties(p_resource.ptr(), properties);
+			StringName list;
+			int found = 0;
+			for (const PropertyInfo &info : properties) {
+				if (info.type == Variant::ARRAY && p_resource->get(info.name).operator Array().get_typed_builtin() == Variant::OBJECT) {
+					list = info.name;
+					found++;
+				}
+			}
+			if (found != 1) {
+				return false;
+			}
+			r_keys.insert(list);
+			return true;
+		}
 		case RTS::FORMAT_JSON: {
 			root = JSON::parse_string(p_text);
 		} break;
@@ -210,7 +227,7 @@ Error ResourceDataTransfer::get_import_changes(const Ref<Resource> &p_resource, 
 		return err;
 	}
 	HashSet<String> file_keys;
-	const bool exact = _rdt_get_file_keys(p_format, p_text, file_keys);
+	const bool exact = _rdt_get_file_keys(p_resource, p_format, p_text, file_keys);
 	Dictionary default_tree;
 	if (!exact) {
 		// A property equal to a new instance is taken as not in the file.
@@ -404,7 +421,7 @@ void ResourceDataTransfer::_apply_import() {
 	undo_redo->create_action(TTR("Import Data"), UndoRedo::MERGE_DISABLE, resource.ptr());
 	for (const Change &change : changes) {
 		undo_redo->add_do_property(resource.ptr(), change.property, change.new_value);
-		undo_redo->add_undo_property(resource.ptr(), change.property, change.old_value);
+		undo_redo->add_undo_property(resource.ptr(), change.property, resource->get(change.property)); // As now, not as at the preview.
 	}
 	undo_redo->commit_action();
 	changes.clear();

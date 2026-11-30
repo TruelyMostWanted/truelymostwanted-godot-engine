@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_data_table_array)
 
+#include "core/error/error_macros.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -74,10 +75,45 @@ public:
 	Vector2 get_offset() const { return offset; }
 };
 
+// A property that rejects values above 100.
+class ArrayTestCapped : public Resource {
+	GDCLASS(ArrayTestCapped, Resource);
+
+	int capped = 1;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_capped", "value"), &ArrayTestCapped::set_capped);
+		ClassDB::bind_method(D_METHOD("get_capped"), &ArrayTestCapped::get_capped);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "capped"), "set_capped", "get_capped");
+	}
+
+public:
+	void set_capped(int p_value) { capped = MIN(p_value, 100); }
+	int get_capped() const { return capped; }
+};
+
+// The warnings and errors printed while it is alive.
+struct ErrorCollector {
+	Vector<String> messages;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->messages.push_back(String::utf8(p_error) + " " + String::utf8(p_message));
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ErrorCollector() { remove_error_handler(&handler); }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(ArrayTestItem);
+		GDREGISTER_CLASS(ArrayTestCapped);
 		registered = true;
 	}
 }
@@ -245,6 +281,56 @@ TEST_CASE("[DataTable][Array] load_array of records infers the types") {
 	}
 }
 
+TEST_CASE("[DataTable][Array] Records with keys that are no strings are kept") {
+	TypedArray<Dictionary> records;
+	Dictionary record;
+	record["Id"] = 1;
+	record[5] = "five";
+	records.push_back(record);
+	const Ref<DataTable> table = DataTable::create_from_array(records);
+	REQUIRE(table.is_valid());
+	const int column = table->find_column("5");
+	REQUIRE(column != -1);
+	CHECK(table->get_cell(0, column) == "five");
+	REQUIRE(DataTable::save_array(records, "user://test_data_table_array_keys.json") == OK);
+	CHECK(FileAccess::get_file_as_string("user://test_data_table_array_keys.json").contains("\"5\": \"five\""));
+}
+
+TEST_CASE("[DataTable][Array] A file never sets the script or the internals of a resource") {
+	register_test_classes();
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("item_name", Variant::STRING);
+	table->add_column("script", Variant::STRING);
+	table->add_column("resource_name", Variant::STRING);
+	table->add_row(Dictionary{ { "item_name", "a" }, { "script", "res://other.gd" }, { "resource_name", "named" } });
+	TypedArray<ArrayTestItem> items;
+	ErrorCollector errors;
+	CHECK(table->fill_array(items) == OK);
+	REQUIRE(items.size() == 1);
+	const Ref<ArrayTestItem> item = items[0];
+	CHECK(item->get_item_name() == "a");
+	CHECK(item->get_script().is_null());
+	CHECK(item->get_name().is_empty());
+	CHECK(errors.messages.size() == 2); // One warning per ignored column.
+}
+
+TEST_CASE("[DataTable][Array] A value the property rejects is reported once per column") {
+	register_test_classes();
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("capped", Variant::INT);
+	table->add_row(Dictionary{ { "capped", 50 } });
+	table->add_row(Dictionary{ { "capped", 500 } });
+	table->add_row(Dictionary{ { "capped", 600 } });
+	TypedArray<ArrayTestCapped> items;
+	ErrorCollector errors;
+	CHECK(table->fill_array(items) == OK);
+	REQUIRE(items.size() == 3);
+	CHECK(Ref<ArrayTestCapped>(items[0])->get_capped() == 50);
+	CHECK(errors.messages.size() == 1);
+	CHECK(errors.messages[0].contains("2 cells"));
+}
 TEST_CASE("[DataTable][Array] Errors leave the target untouched") {
 	TypedArray<ArrayTestItem> items = make_items();
 	ERR_PRINT_OFF;
