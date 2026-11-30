@@ -55,7 +55,7 @@ LAST_INTEGRATED_COMMIT='ff94a83914'
 UPDATED='2026-11-30'
 ```
 - Merged 2026-11-30: #488 #478 #530 #479 #527 #346 #533 #526 #497 #531.
-- Running: #481 (+#466) on branch `481-feature-data-docks-on-data-grid`, draft PR #545, waves 1 done, wave 2 (Data Table dock) running, wave 3 (Data Tree + #466 polish) next.
+- Running: #481 (+#466) on branch `481-feature-data-docks-on-data-grid`, draft PR #545, waves 1+2 pushed (383a708100), wave 3a (Data Tree + schema picker) running, wave 3b (#466 polish, docs, wiki, review) next.
 - Next after #481: #528, #534, #537, #540; outside the chain #487, #512.
 - Open for owner: manual check #479 (drops), `choco upgrade opencode` (free tier needs ≥1.18.0).
 
