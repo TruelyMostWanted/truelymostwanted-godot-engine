@@ -44,11 +44,11 @@ TEST_FORCE_LINK(test_data_tree_editor)
 
 namespace TestDataTreeEditor {
 
-static Ref<DataTreeValuesTable> open_values(const Ref<Resource> &p_resource, const PackedStringArray &p_path) {
-	Ref<DataTreeValuesTable> table;
+static Ref<DataTreeValuesFile> open_values(const Ref<Resource> &p_resource, const PackedStringArray &p_path) {
+	Ref<DataTreeValuesFile> table;
 	table.instantiate();
 	table->set_container(DataTreeAdapter::create_for(p_resource), p_path);
-	EditorDataTable::Location location;
+	DataFileTable::Location location;
 	location.kind = "tree_values";
 	table->setup(p_resource, location);
 	return table;
@@ -146,28 +146,28 @@ TEST_CASE("[DataTreeEditor] The values of a container, edited with undo") {
 	REQUIRE(json->parse(text, true) == OK);
 
 	// Containers are in the tree, not in the table: "stats" and "items" have no row.
-	Ref<DataTreeValuesTable> table = open_values(json, PackedStringArray());
+	Ref<DataTreeValuesFile> table = open_values(json, PackedStringArray());
 	REQUIRE(table->get_row_count() == 2);
 	CHECK(table->get_column_count() == 3);
-	CHECK(table->get_cell(0, DataTreeValuesTable::COLUMN_KEY) == Variant("name"));
-	CHECK(table->get_cell(0, DataTreeValuesTable::COLUMN_TYPE) == Variant("String"));
-	CHECK(table->get_cell(1, DataTreeValuesTable::COLUMN_KEY) == Variant("tags"));
-	CHECK(table->get_column_type(DataTreeValuesTable::COLUMN_VALUE) == Variant::NIL); // The type picker.
-	CHECK(table->is_column_read_only(DataTreeValuesTable::COLUMN_TYPE));
-	CHECK_FALSE(table->is_column_read_only(DataTreeValuesTable::COLUMN_KEY));
+	CHECK(table->get_cell(0, DataTreeValuesFile::COLUMN_KEY) == Variant("name"));
+	CHECK(table->get_cell(0, DataTreeValuesFile::COLUMN_TYPE) == Variant("String"));
+	CHECK(table->get_cell(1, DataTreeValuesFile::COLUMN_KEY) == Variant("tags"));
+	CHECK(table->get_column_type(DataTreeValuesFile::COLUMN_VALUE) == Variant::NIL); // The type picker.
+	CHECK(table->is_column_read_only(DataTreeValuesFile::COLUMN_TYPE));
+	CHECK_FALSE(table->is_column_read_only(DataTreeValuesFile::COLUMN_KEY));
 
-	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ 7 }));
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesFile::COLUMN_VALUE }), Array{ 7 }));
 	CHECK(Dictionary(json->get_data())["name"] == Variant(7));
-	CHECK(table->get_cell(0, DataTreeValuesTable::COLUMN_TYPE) == Variant("int"));
-	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_KEY }), Array{ "title" }));
+	CHECK(table->get_cell(0, DataTreeValuesFile::COLUMN_TYPE) == Variant("int"));
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesFile::COLUMN_KEY }), Array{ "title" }));
 	CHECK(Dictionary(json->get_data()).has("title"));
 	// A taken name changes nothing and records nothing.
-	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_KEY }), Array{ "tags" }));
+	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesFile::COLUMN_KEY }), Array{ "tags" }));
 	CHECK(table->take_last_error() == ERR_ALREADY_EXISTS);
 	CHECK(table->take_last_error() == OK);
 
 	CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
-	CHECK(table->get_cell(2, DataTreeValuesTable::COLUMN_KEY) == Variant("new_key"));
+	CHECK(table->get_cell(2, DataTreeValuesFile::COLUMN_KEY) == Variant("new_key"));
 	CHECK(Dictionary(json->get_data()).has("new_key"));
 	DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
 	CHECK_FALSE(Dictionary(json->get_data()).has("tags"));
@@ -181,9 +181,9 @@ TEST_CASE("[DataTreeEditor] The values of a container, edited with undo") {
 	CHECK(table->get_row_count() == 2);
 
 	// A list: its keys are indices.
-	Ref<DataTreeValuesTable> items = open_values(json, PackedStringArray({ "items" }));
+	Ref<DataTreeValuesFile> items = open_values(json, PackedStringArray({ "items" }));
 	CHECK(items->get_row_count() == 0); // Its only item is a container.
-	CHECK(items->is_column_read_only(DataTreeValuesTable::COLUMN_KEY));
+	CHECK(items->is_column_read_only(DataTreeValuesFile::COLUMN_KEY));
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -203,22 +203,22 @@ TEST_CASE("[DataTreeEditor] One history per file, shared with Data Tables") {
 
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(json);
 	REQUIRE_FALSE(locations.is_empty());
-	const Ref<EditorDataTable> records = EditorDataTable::create_for(json, locations[0]);
-	const Ref<DataTreeValuesTable> values = open_values(json, PackedStringArray({ "0" }));
+	const Ref<DataFileTable> records = DataFileTable::create_for(json, locations[0]);
+	const Ref<DataTreeValuesFile> values = open_values(json, PackedStringArray({ "0" }));
 	REQUIRE(values->get_row_count() == 2);
-	CHECK(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE) == Variant("knight"));
+	CHECK(values->get_cell(0, DataTreeValuesFile::COLUMN_VALUE) == Variant("knight"));
 
 	// An edit in Data Tables shows in the Data Tree; undone in the shared history, both show the old value.
 	CHECK(DataTableActions::set_cells(tables_history, records, PackedInt32Array({ 0 }), PackedInt32Array({ records->find_column("name") }), Array{ "paladin" }));
-	CHECK(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE) == Variant("paladin"));
+	CHECK(values->get_cell(0, DataTreeValuesFile::COLUMN_VALUE) == Variant("paladin"));
 	CHECK(undo_redo->undo());
-	CHECK(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE) == Variant("knight"));
+	CHECK(values->get_cell(0, DataTreeValuesFile::COLUMN_VALUE) == Variant("knight"));
 	CHECK(records->get_cell(0, records->find_column("name")) == Variant("knight"));
 	CHECK(json->get_parsed_text() == text);
 	// And an edit in the Data Tree, undone the same way.
-	CHECK(DataTableActions::set_cells(tree_history, values, PackedInt32Array({ 1 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ 90 }));
+	CHECK(DataTableActions::set_cells(tree_history, values, PackedInt32Array({ 1 }), PackedInt32Array({ DataTreeValuesFile::COLUMN_VALUE }), Array{ 90 }));
 	CHECK(records->get_cell(0, records->find_column("hp")) == Variant(90));
 	CHECK(undo_redo->undo());
 	CHECK(json->get_parsed_text() == text);
@@ -228,7 +228,7 @@ TEST_CASE("[DataTreeEditor] One history per file, shared with Data Tables") {
 	CHECK(DataTableActions::acquire_history(json) == tree_history);
 	CHECK(DataTableActions::get_history_users(tree_history) == 3);
 	CHECK_FALSE(DataTableActions::release_history(tree_history));
-	CHECK(DataTableActions::set_cells(tree_history, values, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ "mage" }));
+	CHECK(DataTableActions::set_cells(tree_history, values, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesFile::COLUMN_VALUE }), Array{ "mage" }));
 	CHECK(records->get_cell(0, records->find_column("name")) == Variant("mage"));
 	CHECK(DataTableActions::step_history(tables_history, false) == undo_redo->get_action_name(0));
 	CHECK(records->get_cell(0, records->find_column("name")) == Variant("knight"));
@@ -267,16 +267,16 @@ TEST_CASE("[DataTreeEditor] Undo and redo with nothing to undo or redo") {
 	CHECK(DataTableActions::step_history(history, false).is_empty());
 	CHECK(DataTableActions::step_history(history, true).is_empty());
 
-	const Ref<DataTreeValuesTable> values = open_values(json, PackedStringArray());
+	const Ref<DataTreeValuesFile> values = open_values(json, PackedStringArray());
 	REQUIRE(values->get_row_count() == 1);
-	CHECK(DataTableActions::set_cells(history, values, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesTable::COLUMN_VALUE }), Array{ 50 }));
+	CHECK(DataTableActions::set_cells(history, values, PackedInt32Array({ 0 }), PackedInt32Array({ DataTreeValuesFile::COLUMN_VALUE }), Array{ 50 }));
 	const String name = undo_redo->get_current_action_name();
 	CHECK_FALSE(name.is_empty());
 	CHECK(DataTableActions::step_history(history, true).is_empty()); // Nothing to redo yet.
 	CHECK(DataTableActions::step_history(history, false) == name);
 	CHECK(DataTableActions::step_history(history, false).is_empty()); // Nothing left to undo.
 	CHECK(DataTableActions::step_history(history, true) == name);
-	CHECK(double(values->get_cell(0, DataTreeValuesTable::COLUMN_VALUE)) == 50.0);
+	CHECK(double(values->get_cell(0, DataTreeValuesFile::COLUMN_VALUE)) == 50.0);
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -291,7 +291,7 @@ TEST_CASE("[DataTreeEditor] The dock that opens with a file") {
 	rows.push_back(PackedStringArray({ "player", "hp", "100" }));
 	csv->set_data(rows);
 	REQUIRE(CSVTreeAdapter::is_path_form(csv));
-	CHECK_FALSE(EditorDataTable::can_open_automatically(csv));
+	CHECK_FALSE(DataFileTable::can_open_automatically(csv));
 	CHECK(DataTreeEditor::can_open_automatically(csv.ptr()));
 	Ref<CSV> data_csv;
 	data_csv.instantiate();

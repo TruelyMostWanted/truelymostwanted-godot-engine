@@ -91,18 +91,6 @@ protected:
 	}
 };
 
-// A source that sorts itself: reversed table order.
-class ReversedSortTable : public DataTable {
-protected:
-	PackedInt32Array _get_sorted_rows(int p_column, SortOrder p_order) const override {
-		PackedInt32Array order;
-		for (int row = get_row_count() - 1; row >= 0; row--) {
-			order.push_back(row);
-		}
-		return order;
-	}
-};
-
 static DataTableGrid *make_grid(const Ref<DataTable> &p_table) {
 	DataTableGrid *grid = memnew(DataTableGrid);
 	grid->set_size(Size2(400, 300));
@@ -550,22 +538,6 @@ TEST_CASE("[SceneTree][DataTableGrid] Script and focus-applying cell editors, ce
 		// The tooltip hook wins over the cell text.
 		CHECK(grid->get_tooltip(grid->get_cell_rect(2, 1).get_center()) == "hp of row 2");
 		CHECK(grid->get_tooltip(grid->get_cell_rect(2, 0).get_center()) == "Mage");
-		memdelete(grid);
-	}
-
-	SUBCASE("A table that sorts itself") {
-		Ref<ReversedSortTable> table;
-		table.instantiate();
-		table->add_column("value", Variant::INT);
-		for (int i = 0; i < 4; i++) {
-			Dictionary row;
-			row["value"] = i;
-			table->add_row(row);
-		}
-		CHECK(table->get_sorted_rows(0) == PackedInt32Array({ 3, 2, 1, 0 }));
-		DataTableGrid *grid = make_grid(table);
-		grid->set_sort_column(0);
-		CHECK_EQ(grid->get_table_row(0), 3);
 		memdelete(grid);
 	}
 }

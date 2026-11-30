@@ -269,35 +269,20 @@ Variant DataTable::Column::get_data() const {
 // Storage.
 
 int DataTable::_get_row_count() const {
-	int ret = 0;
-	if (GDVIRTUAL_CALL(_get_row_count, ret)) {
-		return ret;
-	}
 	return row_count;
 }
 
 Variant DataTable::_get_cell(int p_row, int p_column) const {
-	Variant ret;
-	if (GDVIRTUAL_CALL(_get_cell, p_row, p_column, ret)) {
-		return ret;
-	}
 	return columns[p_column].get(p_row);
 }
 
 bool DataTable::_has_cell(int p_row, int p_column) const {
-	bool ret = false;
-	if (GDVIRTUAL_CALL(_has_cell, p_row, p_column, ret)) {
-		return ret;
-	}
 	const Column &column = columns[p_column];
 	return column.absent_count == 0 || !_data_table_get_bit(column.absent_bits, p_row);
 }
 
 void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 	_key_rows_changed();
-	if (GDVIRTUAL_CALL(_set_cell, p_row, p_column, p_value)) {
-		return;
-	}
 	Column &column = columns[p_column];
 	column.set(p_row, p_value);
 	if (column.absent_count > 0 && _data_table_get_bit(column.absent_bits, p_row)) {
@@ -308,9 +293,6 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 
 void DataTable::_erase_cell(int p_row, int p_column) {
 	_key_rows_changed();
-	if (GDVIRTUAL_CALL(_erase_cell, p_row, p_column)) {
-		return;
-	}
 	Column &column = columns[p_column];
 	column.visit([&](auto &r_data) { _data_table_reset_cell(r_data, p_row); });
 	_data_table_reserve_bits(column.absent_bits, row_count);
@@ -322,9 +304,6 @@ void DataTable::_erase_cell(int p_row, int p_column) {
 
 void DataTable::_insert_rows(int p_row, int p_count) {
 	_key_rows_changed();
-	if (GDVIRTUAL_CALL(_insert_rows, p_row, p_count)) {
-		return;
-	}
 	for (Column &column : columns) {
 		column.visit([&](auto &r_data) { _data_table_insert_cells(r_data, p_row, p_count); });
 		_data_table_insert_absent(column.absent_bits, column.absent_count, p_row, p_count, row_count);
@@ -334,9 +313,6 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 
 void DataTable::_remove_rows(int p_row, int p_count) {
 	_key_rows_changed();
-	if (GDVIRTUAL_CALL(_remove_rows, p_row, p_count)) {
-		return;
-	}
 	for (Column &column : columns) {
 		column.visit([&](auto &r_data) { _data_table_remove_cells(r_data, p_row, p_count); });
 		_data_table_remove_absent(column.absent_bits, column.absent_count, p_row, p_count, row_count);
@@ -346,9 +322,6 @@ void DataTable::_remove_rows(int p_row, int p_count) {
 
 void DataTable::_insert_column(int p_column) {
 	_key_rows_changed();
-	if (GDVIRTUAL_CALL(_insert_column, p_column)) {
-		return;
-	}
 	Column &column = columns[p_column];
 	column.visit([&](auto &r_data) { _data_table_resize(r_data, row_count); });
 	column.absent_bits.clear();
@@ -361,9 +334,6 @@ void DataTable::_insert_column(int p_column) {
 
 void DataTable::_remove_column(int p_column) {
 	_key_rows_changed();
-	if (GDVIRTUAL_CALL(_remove_column, p_column)) {
-		return;
-	}
 	Column &column = columns[p_column];
 	column.ints.clear();
 	column.floats.clear();
@@ -372,33 +342,6 @@ void DataTable::_remove_column(int p_column) {
 	column.values.clear();
 	column.absent_bits.clear();
 	column.absent_count = 0;
-}
-
-void DataTable::_rename_column(int p_column, const StringName &p_name) {
-	_key_rows_changed();
-	GDVIRTUAL_CALL(_rename_column, p_column, p_name);
-}
-
-bool DataTable::_retype_column(int p_column, Variant::Type p_type) {
-	// In place only for a script that keeps the cells itself: the default storage holds them by type.
-	bool ret = false;
-	if (GDVIRTUAL_IS_OVERRIDDEN(_get_cell)) {
-		GDVIRTUAL_CALL(_retype_column, p_column, int(p_type), ret);
-	}
-	return ret;
-}
-
-Variant DataTable::_build_column(int p_column) const {
-	Column column;
-	column.type = columns[p_column].type;
-	const int rows = get_row_count();
-	column.visit([&](auto &r_data) { _data_table_resize(r_data, rows); });
-	for (int row = 0; row < rows; row++) {
-		if (_has_cell(row, p_column)) {
-			column.set(row, _get_cell(row, p_column));
-		}
-	}
-	return column.get_data();
 }
 
 // Text columns written out of row order hold unused bytes and an end per row, appended ones spare capacity: back to
@@ -528,20 +471,6 @@ Ref<DataTableValidation> DataTable::_sync_columns() {
 			const Ref<DataTableColumn> &field = columns[i].field;
 			const Variant::Type field_type = field.is_valid() ? field->get_value_type() : Variant::NIL;
 			if (field_type == columns[i].type) {
-				continue;
-			}
-			if (_retype_column(i, field_type)) {
-				// The storage keeps the cells that do not convert as they are: report them.
-				columns[i].type = field_type;
-				const int rows = get_row_count();
-				for (int row = 0; row < rows; row++) {
-					Variant typed;
-					const Variant value = _has_cell(row, i) ? _get_cell(row, i) : Variant();
-					if (value.get_type() != Variant::NIL && !_data_table_convert(field_type, value, typed)) {
-						validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataTableColumn::value_to_text(value), Variant::get_type_name(field_type)), get_column_name(i), String(), row, i);
-					}
-				}
-				retyped = true;
 				continue;
 			}
 			const ColumnCells cells = _take_cells(i);
@@ -726,7 +655,7 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 	if (existing == p_column) {
 		return;
 	}
-	_rename_column(p_column, p_name);
+	_key_rows_changed();
 	updating_schema = true;
 	columns[p_column].field->set_column_name(p_name);
 	updating_schema = false;
@@ -912,11 +841,7 @@ void DataTable::erase_cell(int p_row, int p_column) {
 
 Variant DataTable::get_column_values(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), Variant());
-	// The member storage holds the cells unless a script or a C++ subclass keeps its own rows.
-	if (!GDVIRTUAL_IS_OVERRIDDEN(_get_cell) && _get_row_count() == row_count) {
-		return columns[p_column].get_data();
-	}
-	return _build_column(p_column);
+	return columns[p_column].get_data();
 }
 
 PackedInt32Array DataTable::find_rows(int p_column, const Variant &p_value) const {
@@ -960,16 +885,6 @@ int DataTable::find_row(const Variant &p_key) const {
 PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), PackedInt32Array());
 	ERR_FAIL_INDEX_V(p_order, SORT_ORDER_DESCENDING + 1, PackedInt32Array());
-	const PackedInt32Array order = _get_sorted_rows(p_column, p_order);
-	ERR_FAIL_COND_V_MSG(order.size() != get_row_count(), PackedInt32Array(), "DataTable._get_sorted_rows() must return every row once.");
-	return order;
-}
-
-PackedInt32Array DataTable::_get_sorted_rows(int p_column, SortOrder p_order) const {
-	PackedInt32Array custom;
-	if (GDVIRTUAL_CALL(_get_sorted_rows, p_column, int(p_order), custom)) {
-		return custom;
-	}
 	const int rows = get_row_count();
 	LocalVector<Variant> keys;
 	LocalVector<uint8_t> key_present;
@@ -1004,7 +919,7 @@ void DataTable::sort_rows(int p_column, SortOrder p_order) {
 		return;
 	}
 	const PackedInt32Array order = get_sorted_rows(p_column, p_order);
-	// Snapshot of all cells, row by row, through the storage virtuals.
+	// Snapshot of all cells, row by row.
 	LocalVector<Variant> cells;
 	LocalVector<uint8_t> present;
 	cells.resize(rows * column_count);
@@ -1590,7 +1505,6 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("find_row", "key"), &DataTable::find_row);
 	ClassDB::bind_method(D_METHOD("sort_rows", "column", "order"), &DataTable::sort_rows, DEFVAL(SORT_ORDER_ASCENDING));
 	ClassDB::bind_method(D_METHOD("get_sorted_rows", "column", "order"), &DataTable::get_sorted_rows, DEFVAL(SORT_ORDER_ASCENDING));
-	GDVIRTUAL_BIND(_get_sorted_rows, "column", "order");
 	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);
@@ -1618,18 +1532,6 @@ void DataTable::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("rows_removed", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "count")));
 	ADD_SIGNAL(MethodInfo("columns_changed"));
 
-	GDVIRTUAL_BIND(_get_row_count);
-	GDVIRTUAL_BIND(_get_cell, "row", "column");
-	GDVIRTUAL_BIND(_has_cell, "row", "column");
-	GDVIRTUAL_BIND(_set_cell, "row", "column", "value");
-	GDVIRTUAL_BIND(_erase_cell, "row", "column");
-	GDVIRTUAL_BIND(_insert_rows, "row", "count");
-	GDVIRTUAL_BIND(_remove_rows, "row", "count");
-	GDVIRTUAL_BIND(_insert_column, "column");
-	GDVIRTUAL_BIND(_remove_column, "column");
-	GDVIRTUAL_BIND(_rename_column, "column", "name");
-	GDVIRTUAL_BIND(_retype_column, "column", "type");
-
 	BIND_ENUM_CONSTANT(SORT_ORDER_ASCENDING);
 	BIND_ENUM_CONSTANT(SORT_ORDER_DESCENDING);
 
@@ -1647,7 +1549,7 @@ void DataTable::_bind_methods() {
 }
 
 DataTable::DataTable() {
-	// Every change of rows, cells or columns announces itself through these signals, also from the storage of a subclass.
+	// Every change of rows, cells or columns announces itself through these signals.
 	const Callable changed = callable_mp(this, &DataTable::_key_rows_changed);
 	connect(SNAME("cells_changed"), changed.unbind(4));
 	connect(SNAME("rows_inserted"), changed.unbind(2));

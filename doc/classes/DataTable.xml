@@ -49,106 +49,12 @@
 		[/codeblocks]
 		[b]Signals:[/b] every change emits one of [signal cells_changed], [signal rows_inserted], [signal rows_removed] or [signal columns_changed], and then [signal Resource.changed]. A view connects to the specific signals to update only what changed.
 		[b]Columns and schema:[/b] a new table has no [member schema] ([code]null[/code]); the first column ([method add_column], [method add_columns] or [member columns]) creates the table's own schema. Assign a saved [DataTableSchema] to share the columns between tables. Changing the columns (through [member columns] or the schema: adding, removing or retyping a [DataTableColumn]) updates the table: cells follow their column, or a column of the same name.
-		[b]Other storage:[/b] by default the cells live in memory. A script, a GDExtension or an engine subclass can override [method _get_row_count], [method _get_cell], [method _has_cell], [method _set_cell], [method _erase_cell], [method _insert_rows], [method _remove_rows], [method _insert_column] and [method _remove_column] to expose the data of another source, such as a file or a database, without copying it. Override all of them; the columns still come from [member schema]. A source that can rename or retype a column in place (a column of a file) also overrides [method _rename_column] and [method _retype_column].
 		[b]Conversion:[/b] [method create_from_records] and [member rows] convert from and to an [Array] of [Dictionary] records.
 		[b]Formats:[/b] [method to_text], [method to_bytes], [method save] and [method create_from_text], [method create_from_bytes], [method load], [method load_table] write and read the table as JSON, CSV, INI, XML, YAML, TOML and SQLite, one codec per format (YAML, TOML and SQLite come from their modules). [method get_format_issue] tells whether a table fits a format.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
-		<method name="_erase_cell" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="row" type="int" />
-			<param index="1" name="column" type="int" />
-			<description>
-				Storage: makes the cell absent. Called by [method erase_cell] and [method set_row] with valid indices for a present cell.
-			</description>
-		</method>
-		<method name="_get_cell" qualifiers="virtual const">
-			<return type="Variant" />
-			<param index="0" name="row" type="int" />
-			<param index="1" name="column" type="int" />
-			<description>
-				Storage: returns the value of a present cell, of the column type. Called with valid indices, only after [method _has_cell] returned [code]true[/code].
-			</description>
-		</method>
-		<method name="_get_row_count" qualifiers="virtual const">
-			<return type="int" />
-			<description>
-				Storage: returns the number of rows.
-			</description>
-		</method>
-		<method name="_get_sorted_rows" qualifiers="virtual const">
-			<return type="PackedInt32Array" />
-			<param index="0" name="column" type="int" />
-			<param index="1" name="order" type="int" />
-			<description>
-				Returns the row order for [method get_sorted_rows]; [param order] is a [enum SortOrder] value. Override it when the storage can sort itself (a database query, an index) instead of reading every cell through [method _get_cell]. Must return every row index exactly once. The default sorts stably by the cells, absent cells last.
-			</description>
-		</method>
-		<method name="_has_cell" qualifiers="virtual const">
-			<return type="bool" />
-			<param index="0" name="row" type="int" />
-			<param index="1" name="column" type="int" />
-			<description>
-				Storage: returns [code]true[/code] if the cell is present, [code]false[/code] if it is absent.
-			</description>
-		</method>
-		<method name="_insert_column" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="column" type="int" />
-			<description>
-				Storage: inserts a column at [param column] whose cells are all absent. The column is already in [member schema] when this is called.
-			</description>
-		</method>
-		<method name="_insert_rows" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="row" type="int" />
-			<param index="1" name="count" type="int" />
-			<description>
-				Storage: inserts [param count] rows at [param row] whose cells are all absent. The rows at and after [param row] move down.
-			</description>
-		</method>
-		<method name="_remove_column" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="column" type="int" />
-			<description>
-				Storage: removes the cells of the column at [param column]. The column is still in [member schema] when this is called.
-			</description>
-		</method>
-		<method name="_remove_rows" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="row" type="int" />
-			<param index="1" name="count" type="int" />
-			<description>
-				Storage: removes [param count] rows starting at [param row]. The rows after them move up.
-			</description>
-		</method>
-		<method name="_rename_column" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="column" type="int" />
-			<param index="1" name="name" type="StringName" />
-			<description>
-				Storage: renames the column at [param column] to [param name] in the storage, for example a header cell of a file. Called by [method rename_column] with valid arguments before the column in [member schema] is renamed, so [method get_column_name] still returns the old name. The default does nothing: the in-memory cells do not store the name.
-			</description>
-		</method>
-		<method name="_retype_column" qualifiers="virtual">
-			<return type="bool" />
-			<param index="0" name="column" type="int" />
-			<param index="1" name="type" type="int" />
-			<description>
-				Storage: the type of the column at [param column] changes to [param type] (a [enum Variant.Type] value), through [method set_column_type], [member schema] or its column. [method get_column_type] still returns the old type. Return [code]true[/code] if the storage converted its cells itself, so that a column of a file keeps its place; the cells are then read with [method _get_cell] as values of the new type, and the ones that do not convert are reported by [method set_column_type]. A script's [code]true[/code] counts only if it also overrides [method _get_cell], as the in-memory cells are stored by type. Return [code]false[/code] (the default) to have the table take the cells out, call [method _remove_column] and [method _insert_column], and put the cells back converted.
-			</description>
-		</method>
-		<method name="_set_cell" qualifiers="virtual">
-			<return type="void" />
-			<param index="0" name="row" type="int" />
-			<param index="1" name="column" type="int" />
-			<param index="2" name="value" type="Variant" />
-			<description>
-				Storage: sets the cell and makes it present. [param value] is already converted to the column type.
-			</description>
-		</method>
 		<method name="add_column">
 			<return type="void" />
 			<param index="0" name="name" type="StringName" />
@@ -295,7 +201,7 @@
 			<param index="0" name="column" type="int" />
 			<description>
 				Returns the cells of [param column] as one array: a [PackedInt64Array] for an [int] column, a [PackedFloat64Array] for a [float] column, a [PackedStringArray] for a [String] column, a [PackedByteArray] of [code]0[/code] and [code]1[/code] for a [bool] column, and an [Array] for any other column. Absent cells hold the default value of the type ([code]0[/code], [code]""[/code], [code]null[/code]).
-				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy. For a table with its own storage (see [method _get_cell]) the array is built from the cells.
+				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy.
 			</description>
 		</method>
 		<method name="get_format_issue" qualifiers="const">
@@ -412,7 +318,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="type" type="int" enum="Variant.Type" />
 			<description>
-				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent (a source that retypes in place, see [method _retype_column], keeps them as they are); the returned [DataTableValidation] lists them as [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
+				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataTableValidation] lists them as [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
 			</description>
 		</method>
 		<method name="set_row">

@@ -80,10 +80,10 @@
 #include "scene/resources/text_file.h"
 #include "servers/display/display_server.h"
 
-Vector<EditorDataTable::Location> DataTablesEditor::_find_tables(const Ref<Resource> &p_resource) {
+Vector<DataFileTable::Location> DataTablesEditor::_find_tables(const Ref<Resource> &p_resource) {
 	// Databases open in the Database dock.
-	Vector<EditorDataTable::Location> found;
-	for (const EditorDataTable::Location &location : EditorDataTable::find_tables(p_resource)) {
+	Vector<DataFileTable::Location> found;
+	for (const DataFileTable::Location &location : DataFileTable::find_tables(p_resource)) {
 		if (location.kind != SNAME("sqlite")) {
 			found.push_back(location);
 		}
@@ -134,15 +134,15 @@ bool DataTablesEditor::can_open_automatically(const Object *p_object) {
 		return can_edit(p_object);
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
-	return resource && EditorDataTable::can_open_automatically(Ref<Resource>(const_cast<Resource *>(resource)));
+	return resource && DataFileTable::can_open_automatically(Ref<Resource>(const_cast<Resource *>(resource)));
 }
 
 DataTablesEditor::OpenFile *DataTablesEditor::_get_current_file() {
 	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
 }
 
-Ref<EditorDataTable> DataTablesEditor::_get_table() const {
-	return current >= 0 && current < (int)open_files.size() ? open_files[current].table : Ref<EditorDataTable>();
+Ref<DataFileTable> DataTablesEditor::_get_table() const {
+	return current >= 0 && current < (int)open_files.size() ? open_files[current].table : Ref<DataFileTable>();
 }
 
 Ref<LocalizationCatalog> DataTablesEditor::_get_catalog() const {
@@ -193,18 +193,18 @@ bool DataTablesEditor::_can_edit() {
 	return true;
 }
 
-void DataTablesEditor::_open_table(OpenFile &p_file, const EditorDataTable::Location &p_location) {
+void DataTablesEditor::_open_table(OpenFile &p_file, const DataFileTable::Location &p_location) {
 	if (p_file.table.is_valid()) {
-		p_file.table->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
+		p_file.table->get_table()->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
 	}
-	p_file.table = EditorDataTable::create_for(_get_data(p_file), p_location);
+	p_file.table = DataFileTable::create_for(_get_data(p_file), p_location);
 	if (p_file.table.is_null()) {
 		return;
 	}
 	if (p_file.schema.is_valid()) {
 		p_file.table->set_hint_schema(p_file.schema);
 	}
-	p_file.table->connect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
+	p_file.table->get_table()->connect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
 }
 
 void DataTablesEditor::_cell_edited(int p_row, int p_column, const Variant &p_value) {
@@ -212,7 +212,7 @@ void DataTablesEditor::_cell_edited(int p_row, int p_column, const Variant &p_va
 		return;
 	}
 	OpenFile *file = _get_current_file();
-	const Ref<EditorDataTable> table = file->table;
+	const Ref<DataFileTable> table = file->table;
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return; // The text taken over has fewer rows or columns.
 	}
@@ -230,7 +230,7 @@ void DataTablesEditor::_cells_pasted(const PackedInt32Array &p_rows, const Packe
 		return;
 	}
 	OpenFile *file = _get_current_file();
-	const Ref<EditorDataTable> table = file->table;
+	const Ref<DataFileTable> table = file->table;
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
@@ -266,7 +266,7 @@ void DataTablesEditor::_rows_removal_requested(const PackedInt32Array &p_rows) {
 }
 
 void DataTablesEditor::_add_row() {
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<DataFileTable> table = _get_table();
 	if (table.is_valid()) {
 		const Vector2i cell = grid->get_selected_cell();
 		_row_add_requested(cell.y >= 0 ? cell.y + 1 : table->get_row_count());
@@ -283,7 +283,7 @@ void DataTablesEditor::_remove_rows() {
 }
 
 void DataTablesEditor::_column_title_clicked(int p_column, const Vector2 &p_position, int p_mouse_button) {
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<DataFileTable> table = _get_table();
 	if (p_mouse_button != (int)MouseButton::RIGHT || table.is_null() || !grid->is_editable()) {
 		return;
 	}
@@ -356,7 +356,7 @@ void DataTablesEditor::_column_edit_requested(int p_column, int p_action, const 
 	if (!file || file->table.is_null() || !_can_edit()) {
 		return;
 	}
-	const Ref<EditorDataTable> table = file->table;
+	const Ref<DataFileTable> table = file->table;
 	switch (DataTableGrid::ColumnAction(p_action)) {
 		case DataTableGrid::COLUMN_ACTION_RENAME:
 			DataTableActions::rename_column(file->history_id, table, p_column, StringName(p_value));
@@ -527,7 +527,11 @@ void DataTablesEditor::_export(const String &p_path) {
 		table->add_column("Id", Variant::INT);
 		table->add_row(Dictionary{ { "Id", 1 } });
 	} else {
-		table = _get_table();
+		const Ref<DataFileTable> file_table = _get_table();
+		if (file_table.is_valid()) {
+			file_table->flush();
+			table = file_table->get_table();
+		}
 	}
 	if (table.is_null()) {
 		return;
@@ -554,7 +558,7 @@ void DataTablesEditor::_close_file(int p_index) {
 	OpenFile &file = open_files[p_index];
 	_get_data(file)->disconnect_changed(callable_mp(this, &DataTablesEditor::_resource_changed));
 	if (file.table.is_valid()) {
-		file.table->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
+		file.table->get_table()->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	if (DataTableActions::release_history(file.history_id) && undo_redo->has_history(file.history_id)) {
@@ -678,7 +682,7 @@ void DataTablesEditor::_update() {
 			DataTableActions::push_text(file->resource);
 		}
 	}
-	const Ref<EditorDataTable> table = file ? file->table : Ref<EditorDataTable>();
+	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 
 	table_picker->clear();
 	picker_locations.clear();
@@ -695,7 +699,7 @@ void DataTablesEditor::_update() {
 			picker_locations.push_back(table->get_location());
 			selected = picker_locations.size() - 1;
 		}
-		for (const EditorDataTable::Location &location : picker_locations) {
+		for (const DataFileTable::Location &location : picker_locations) {
 			const bool shown = table.is_valid() && location.kind == table->get_location().kind && location.key == table->get_location().key;
 			table_picker->add_item(vformat("%s (%d)", location.name, shown ? table->get_row_count() : location.row_count));
 		}
@@ -705,8 +709,8 @@ void DataTablesEditor::_update() {
 	}
 	table_picker->set_visible(picker_locations.size() > 1);
 
-	if (grid->get_table().ptr() != table.ptr()) {
-		grid->set_table(table);
+	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
+		grid->set_source(table);
 	}
 	const bool editable = table.is_valid() && table->get_location().kind != SNAME("csv_reader");
 	grid->set_editable(editable);
@@ -748,7 +752,7 @@ void DataTablesEditor::_update() {
 
 void DataTablesEditor::_validate() {
 	const OpenFile *file = _get_current_file();
-	const Ref<EditorDataTable> table = file ? file->table : Ref<EditorDataTable>();
+	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 	counts = String();
 	if (table.is_null()) {
 		_update_status();
@@ -757,7 +761,7 @@ void DataTablesEditor::_validate() {
 	// Re-validated after every edit: the issue marks are by row and do not follow inserted rows.
 	const Ref<LocalizationCatalog> catalog = _get_catalog();
 	const CSV *csv = Object::cast_to<CSV>(_get_data(*file).ptr());
-	const Ref<DataTableValidation> result = catalog.is_valid() ? catalog->validate() : (file->translation && csv ? csv->validate_translation() : table->validate());
+	const Ref<DataTableValidation> result = catalog.is_valid() ? catalog->validate() : (file->translation && csv ? csv->validate_translation() : table->get_table()->validate());
 	// Missing translations are gaps, counted per locale, not issues (#346). In data CSVs they stay issues.
 	table->set_issues(result, file->translation);
 	int issue_count = 0;
@@ -1026,12 +1030,12 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 		if (!file.translation) {
 			file.schema = EditorDataTableSchemaLookup::find_schema(path);
 		}
-		const Vector<EditorDataTable::Location> tables = _find_tables(file_data);
+		const Vector<DataFileTable::Location> tables = _find_tables(file_data);
 		if (tables.is_empty()) {
 			open_files.remove_at(open_files.size() - 1);
 			return;
 		}
-		EditorDataTable::Location location = tables[0];
+		DataFileTable::Location location = tables[0];
 		if (large && location.kind == SNAME("csv") && file.text_csv.is_null()) {
 			location.kind = SNAME("csv_reader"); // Read on demand, read-only.
 		}
@@ -1042,7 +1046,7 @@ void DataTablesEditor::edit(const Ref<Resource> &p_resource) {
 	current = index;
 	message = String();
 	if (large) {
-		const Ref<EditorDataTable> table = _get_table();
+		const Ref<DataFileTable> table = _get_table();
 		message = table.is_valid() && table->get_location().kind == SNAME("csv_reader") ? vformat(TTR("Large file (%s): read-only, the rows are read on demand."), String::humanize_size(FileAccess::get_size(path))) : vformat(TTR("Large file (%s): each edit keeps a copy of the text for undo."), String::humanize_size(FileAccess::get_size(path)));
 	}
 	_queue_update();
@@ -1228,7 +1232,7 @@ DataTablesEditor::~DataTablesEditor() {
 			_get_data(file)->disconnect_changed(callable_mp(this, &DataTablesEditor::_resource_changed));
 		}
 		if (file.table.is_valid()) {
-			file.table->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
+			file.table->get_table()->disconnect_changed(callable_mp(this, &DataTablesEditor::_queue_update));
 		}
 	}
 	if (singleton == this) {

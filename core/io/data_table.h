@@ -33,7 +33,6 @@
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
-#include "core/object/gdvirtual.gen.h"
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
@@ -42,8 +41,7 @@
 // A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
 // packed array for int, float and bool columns, one UTF-8 buffer plus offsets (StringColumn) for String and
 // StringName columns, a Variant array for every other type. A cell that a row does not have is absent (not null); a
-// column marks absent cells with one bit per row, allocated with its first absent cell. The protected virtuals are the storage: scripts, GDExtensions and C++
-// subclasses override them to expose the data of another source (a file, a database) without copying it.
+// column marks absent cells with one bit per row, allocated with its first absent cell.
 class DataTable : public Resource {
 	GDCLASS(DataTable, Resource);
 
@@ -147,47 +145,24 @@ private:
 	void _emit_columns_changed();
 	void _set_data(const Array &p_data);
 	Array _get_data() const;
-	Variant _build_column(int p_column) const;
 	void _compact_texts();
+
+	// Storage: the cells are kept in memory. Indices are checked before; _set_cell() gets a value of the column type;
+	// _insert_rows() and _insert_column() add absent cells; the column of _insert_column() and _remove_column()
+	// is already (still) in columns and the schema.
+	int _get_row_count() const;
+	Variant _get_cell(int p_row, int p_column) const;
+	bool _has_cell(int p_row, int p_column) const;
+	void _set_cell(int p_row, int p_column, const Variant &p_value);
+	void _erase_cell(int p_row, int p_column);
+	void _insert_rows(int p_row, int p_count);
+	void _remove_rows(int p_row, int p_count);
+	void _insert_column(int p_column);
+	void _remove_column(int p_column);
 
 protected:
 	static void _bind_methods();
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
-
-	// Storage. The defaults keep the cells in memory and call a script or GDExtension override of the same name
-	// first. Indices are checked before; `_set_cell()` gets a value of the column type; `_insert_rows()` and
-	// `_insert_column()` add absent cells; the column of `_insert_column()` and `_remove_column()` is already
-	// (still) in `columns` and the schema.
-	virtual int _get_row_count() const;
-	virtual Variant _get_cell(int p_row, int p_column) const;
-	virtual bool _has_cell(int p_row, int p_column) const;
-	virtual void _set_cell(int p_row, int p_column, const Variant &p_value);
-	virtual void _erase_cell(int p_row, int p_column);
-	virtual void _insert_rows(int p_row, int p_count);
-	virtual void _remove_rows(int p_row, int p_count);
-	virtual void _insert_column(int p_column);
-	virtual void _remove_column(int p_column);
-	// Called by rename_column() before the field is renamed: get_column_name() still returns the old name.
-	virtual void _rename_column(int p_column, const StringName &p_name);
-	// Called when the type of a column changes, while get_column_type() still returns the old type. True: the
-	// storage converted its cells itself (a file keeps its column in place); false: the cells are taken out and
-	// put back converted, through _remove_column() and _insert_column().
-	virtual bool _retype_column(int p_column, Variant::Type p_type);
-	// The row order of get_sorted_rows(); a source can sort itself (ORDER BY, an index) instead of reading every cell.
-	virtual PackedInt32Array _get_sorted_rows(int p_column, SortOrder p_order) const;
-
-	GDVIRTUAL0RC(int, _get_row_count)
-	GDVIRTUAL2RC(Variant, _get_cell, int, int)
-	GDVIRTUAL2RC(bool, _has_cell, int, int)
-	GDVIRTUAL3(_set_cell, int, int, Variant)
-	GDVIRTUAL2(_erase_cell, int, int)
-	GDVIRTUAL2(_insert_rows, int, int)
-	GDVIRTUAL2(_remove_rows, int, int)
-	GDVIRTUAL1(_insert_column, int)
-	GDVIRTUAL1(_remove_column, int)
-	GDVIRTUAL2(_rename_column, int, StringName)
-	GDVIRTUAL2R(bool, _retype_column, int, int)
-	GDVIRTUAL2RC(PackedInt32Array, _get_sorted_rows, int, int)
 
 public:
 	void set_schema(const Ref<DataTableSchema> &p_schema);

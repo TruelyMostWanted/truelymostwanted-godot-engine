@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  editor_data_table.h                                                   */
+/*  data_file_table.h                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -32,25 +32,29 @@
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_validation.h"
+#include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
-// A table of a data file in the editor (#480): the subclasses read and write the file's own data through the
-// storage virtuals of DataTable, so nothing is copied and every edit lands in the format resource right away
-// (written to disk on Save). Each source rebuilds itself after its resource emits `changed`. Edits of one
-// operation (a cell, a sort, a row) are committed to the resource once, when the table emits `changed`.
+// A data file in the editor (#526): the dock-side owner of a plain DataTable. A source reads the table of a
+// resource (a CSV, the records of a JSON, an INI section list, a database table) into the DataTable, and writes it
+// back into the resource when the table was edited, so the resource always holds the edits (written to disk on Save).
+// The table is a copy: the storage of DataTable is its own, no source overrides it.
 //
-// The columns are the table's own schema, built from the file. A source never takes a user schema as its own,
-// so the file's structure never changes: set_hint_schema() copies type, hint and required of matching fields.
-// Editor only, not bound (registered as an internal class for its signals).
-class EditorDataTable : public DataTable {
-	GDCLASS(EditorDataTable, DataTable);
+// A write-back is one flush(), run after an operation (DataTableActions) or before the resource is read. `origin`
+// follows the rows through inserts and removals, so a source knows which row of the resource each table row was.
+//
+// The columns are the table's own schema, built from the file. A source never takes a user schema as its own, so
+// the file's structure never changes: set_hint_schema() copies type, hint and required of matching fields.
+// Editor only (an internal class).
+class DataFileTable : public RefCounted {
+	GDCLASS(DataFileTable, RefCounted);
 
 public:
 	enum CellState {
 		CELL_STATE_NONE,
-		CELL_STATE_INVALID, // An issue of set_issues(), or a value that does not convert to the column type.
+		CELL_STATE_INVALID, // An issue of set_issues().
 		CELL_STATE_MISSING, // A missing translation.
 		CELL_STATE_MODIFIED, // A pending edit that is written on Save (SQLite).
 	};
@@ -65,7 +69,7 @@ public:
 	};
 
 	typedef void (*FindFunc)(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
-	typedef Ref<EditorDataTable> (*CreateFunc)();
+	typedef Ref<DataFileTable> (*CreateFunc)();
 
 	// Larger files open as text only on double-click (#420).
 	static constexpr int64_t AUTO_OPEN_SIZE = 4 * 1024 * 1024;
@@ -73,7 +77,7 @@ public:
 private:
 	struct Factory {
 		const char *kind = nullptr;
-		FindFunc find = nullptr; // Null: created by kind only (CSVReader).
+		FindFunc find = nullptr; // Null: created by kind only (the large CSV, the tree values).
 		CreateFunc create = nullptr;
 	};
 	static inline LocalVector<Factory> factories;
@@ -83,31 +87,41 @@ private:
 	HashSet<int64_t> missing_cells; // Keys of `issue_messages` that are gaps (missing translations), not errors.
 
 	void _resource_changed();
-	void _flush();
+	void _table_changed();
+	void _rows_inserted(int p_row, int p_count);
+	void _rows_removed(int p_row, int p_count);
 
 protected:
 	Ref<Resource> resource;
 	Location location;
+	Ref<DataTable> table;
 	Ref<DataTableSchema> hint_schema;
-	bool loading = false; // reload() runs: the storage virtuals must not touch the data.
-	bool writing = false; // The table writes to the resource: its `changed` is no external change.
-	bool dirty = false; // The storage virtuals changed the data: _commit() runs when the table emits `changed`.
+	// The row of the resource (at the last load or write-back) that each table row is, -1 for a new row.
+	LocalVector<int> origin;
+	bool loading = false; // reload() runs: the table changes are no edits.
+	bool writing = false; // The source writes to the resource: its `changed` is no external change.
+	bool dirty = false; // The table was edited: flush() writes it to the resource.
+	bool keep_origin = false; // flush() keeps origin: the rows stay related to the source rows (SQLite).
+	bool reload_after_commit = false; // The resource differs from the table after _commit(): flush() reloads.
 
 	// The data of a JSON or TextDataFormat resource.
 	static Variant _get_resource_data(const Ref<Resource> &p_resource);
 
-	// Reads the resource and calls _set_columns(). get_row_count() is 0 until it returns.
+	// Reads the resource into `table` (with _fill()).
 	virtual void _load() {}
-	// Writes the edits marked `dirty` to the resource.
+	// Writes the table to the resource. Rows keep their `origin` until it returns.
 	virtual void _commit() {}
-	// The number of rows of the source (_get_row_count() is 0 while loading).
-	virtual int _get_source_row_count() const { return 0; }
-	virtual int _get_row_count() const override final { return loading ? 0 : _get_source_row_count(); }
 
-	// A field for a column of the file, with type, hint and required of the matching field of the hint schema.
+	// A field for a column of the file, with hint and required of the matching field of the hint schema.
 	Ref<DataTableColumn> _make_field(const StringName &p_name, Variant::Type p_type) const;
-	// Makes `p_fields` the columns (during _load()).
-	void _set_columns(const TypedArray<DataTableColumn> &p_fields);
+	// Replaces the columns and rows of the table: `p_rows` are records by column name, absent cells are missing keys. A
+	// column takes the type of the hint schema when all its cells convert, else its file type from `p_types`. With
+	// `p_text_cells`, an empty text is an absent cell in a column that is not text.
+	void _fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows, bool p_text_cells = false);
+	// The record of table row `p_row` written onto `p_old` (a copy of the record the row came from, or empty): cells of
+	// the columns are set when they differ, absent cells are erased, keys of columns the table lost go. `p_key_of` gives the
+	// key of a column name (default: the name); `p_skip` is a column that is no field.
+	Dictionary _make_record(int p_row, const Dictionary &p_old, const HashMap<String, Variant> &p_key_of, int p_skip = -1) const;
 	// JSON.set_data() or TextDataFormat.set_data() with the (edited) data of the file.
 	void _commit_data(const Variant &p_data);
 	// The text of a JSON or TextDataFormat resource, and the resource parsed from such a text (then reloaded).
@@ -118,7 +132,7 @@ public:
 	// The tables of a resource, of every registered source.
 	static Vector<Location> find_tables(const Ref<Resource> &p_resource);
 	// A table of the source `p_location.kind`, set up with the resource. Null for an unknown kind.
-	static Ref<EditorDataTable> create_for(const Ref<Resource> &p_resource, const Location &p_location);
+	static Ref<DataFileTable> create_for(const Ref<Resource> &p_resource, const Location &p_location);
 	// For modules (SQLite); the editor's sources are built in. `p_kind` must be a static string.
 	static void register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create);
 	// Opened with the file on double-click (#420): catalogs, CSVs, records with a shared key, at least two XML
@@ -128,10 +142,21 @@ public:
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);
 	// Rebuilds the columns and rows from the resource.
 	void reload();
+	// Writes the edits of the table to the resource.
+	void flush();
+	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
 	const Location &get_location() const { return location; }
 	// True when the file changed on disk since the source read it (catalogs, SQLite); the dock then reloads.
 	virtual bool is_outdated() const { return false; }
+
+	int get_row_count() const { return table->get_row_count(); }
+	int get_column_count() const { return table->get_column_count(); }
+	StringName get_column_name(int p_column) const { return table->get_column_name(p_column); }
+	Variant::Type get_column_type(int p_column) const { return table->get_column_type(p_column); }
+	int find_column(const StringName &p_name) const { return table->find_column(p_name); }
+	bool has_cell(int p_row, int p_column) const { return table->has_cell(p_row, p_column); }
+	Variant get_cell(int p_row, int p_column) const { return table->get_cell(p_row, p_column); }
 
 	// Type, hint and required of the columns whose names match a field; reloads.
 	void set_hint_schema(const Ref<DataTableSchema> &p_schema);
@@ -140,18 +165,16 @@ public:
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells (a catalog row without a key).
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }
-	// The search of EditorDataTableGrid: the rows (ascending) with a cell of `p_column` (-1: any column) that contains
-	// `p_text`, case-insensitive. False when the source has no own search: the grid then reads the cells. SQLite
-	// answers with a LIKE query instead of reading every row.
-	virtual bool find_rows(const String &p_text, int p_column, PackedInt32Array &r_rows) const { return false; }
 	virtual CellState get_cell_state(int p_row, int p_column) const;
 	virtual String get_cell_message(int p_row, int p_column) const;
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).
 	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
 	void set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing = false);
 
-	// Text sources (records, INI, XML) return the file text and restore it, SQLite its pending edits; the
-	// others return null and are undone with inverse operations.
-	virtual Variant get_undo_snapshot() const { return Variant(); }
+	// Text sources (records, INI, XML, the tree) return the file text and restore it, SQLite its pending edits; the
+	// others return null and are undone with inverse operations. Both flush first.
+	virtual Variant get_undo_snapshot() { return Variant(); }
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) { return false; }
+
+	DataFileTable();
 };

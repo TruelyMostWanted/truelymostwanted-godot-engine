@@ -212,7 +212,7 @@ DatabaseEditor::OpenDatabase *DatabaseEditor::_get_selected() {
 }
 
 bool DatabaseEditor::_has_changes(const OpenDatabase &p_entry) {
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : p_entry.tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : p_entry.tables) {
 		if (E.value->has_changes()) {
 			return true;
 		}
@@ -222,7 +222,7 @@ bool DatabaseEditor::_has_changes(const OpenDatabase &p_entry) {
 
 bool DatabaseEditor::_has_pending(const String &p_table) const {
 	const OpenDatabase *entry = database.is_empty() ? nullptr : databases.getptr(database);
-	const Ref<SQLiteDataTable> *found = entry ? entry->tables.getptr(p_table) : nullptr;
+	const Ref<SQLiteTableFile> *found = entry ? entry->tables.getptr(p_table) : nullptr;
 	return found && (*found)->has_changes();
 }
 
@@ -235,7 +235,7 @@ void DatabaseEditor::_reset_history(OpenDatabase *p_entry) {
 	}
 	// Tables without pending edits are read again; the pending edits of other tables stay until Save or Revert.
 	Vector<String> unchanged;
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : p_entry->tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : p_entry->tables) {
 		if (!E.value->has_changes()) {
 			unchanged.push_back(E.key);
 		}
@@ -285,7 +285,7 @@ void DatabaseEditor::_update_side_bar() {
 		for (int is_view = 0; is_view < 2; is_view++) {
 			for (const String &table_name : is_view ? view_names : table_names) {
 				TreeItem *item = side_bar->create_item(database_item);
-				const Ref<SQLiteDataTable> *opened = E.value.tables.getptr(table_name);
+				const Ref<SQLiteTableFile> *opened = E.value.tables.getptr(table_name);
 				item->set_text(0, table_name + (opened && (*opened)->has_changes() ? "(*)" : ""));
 				item->set_tooltip_text(0, is_view ? TTR("View: its rows are read-only.") : TTR("Table"));
 				item->set_icon(0, is_view ? view_icon : table_icon);
@@ -364,20 +364,20 @@ void DatabaseEditor::_select_table(const String &p_database, const String &p_tab
 	shown.unref();
 	OpenDatabase *entry = _get_selected();
 	if (entry && !table.is_empty()) {
-		const Ref<SQLiteDataTable> *opened = entry->tables.getptr(table);
+		const Ref<SQLiteTableFile> *opened = entry->tables.getptr(table);
 		if (opened && (*opened)->is_outdated() && !(*opened)->has_changes()) {
 			(*opened)->reload(); // Changed outside the dock.
 		}
 		if (opened) {
 			shown = *opened;
 		} else {
-			Vector<EditorDataTable::Location> locations;
-			SQLiteDataTable::find(entry->resource, locations);
-			for (const EditorDataTable::Location &location : locations) {
+			Vector<DataFileTable::Location> locations;
+			SQLiteTableFile::find(entry->resource, locations);
+			for (const DataFileTable::Location &location : locations) {
 				if (String(location.key) == table) {
 					shown.instantiate();
 					shown->setup(entry->resource, location);
-					shown->connect_changed(callable_mp(this, &DatabaseEditor::_queue_refresh));
+					shown->get_table()->connect_changed(callable_mp(this, &DatabaseEditor::_queue_refresh));
 					entry->tables.insert(table, shown);
 					break;
 				}
@@ -392,7 +392,7 @@ void DatabaseEditor::_select_table(const String &p_database, const String &p_tab
 			table = String(); // Removed outside the dock.
 		}
 	}
-	grid->set_table(shown);
+	grid->set_source(shown);
 	grid->set_editable(shown.is_valid() && !view);
 	for (int column = 0; shown.is_valid() && column < shown->get_column_count(); column++) {
 		grid->set_column_editable(column, !shown->is_column_read_only(column));
@@ -487,7 +487,7 @@ Error DatabaseEditor::_save_database(const String &p_database) {
 	}
 	// All tables in one transaction: a failing row leaves the file as it was.
 	bool changed_outside = false;
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : entry->tables) {
 		changed_outside = changed_outside || (E.value->has_changes() && E.value->is_outdated());
 	}
 	String message;
@@ -497,7 +497,7 @@ Error DatabaseEditor::_save_database(const String &p_database) {
 		// Foreign keys are checked at COMMIT: the tables are written in any order.
 		err = connection->execute("PRAGMA defer_foreign_keys = ON;");
 	}
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : entry->tables) {
 		if (err != OK) {
 			break;
 		}
@@ -529,7 +529,7 @@ Error DatabaseEditor::_save_database(const String &p_database) {
 		return err;
 	}
 	// Written: the tables read their rows again. The history is cleared, its edits were relative to the old rows.
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : entry->tables) {
 		if (E.value->has_changes()) {
 			E.value->discard_changes();
 		}
@@ -563,8 +563,8 @@ void DatabaseEditor::_close_database(const String &p_database) {
 	if (undo_redo->has_history(entry->history_id)) {
 		undo_redo->discard_history(entry->history_id);
 	}
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
-		E.value->disconnect_changed(callable_mp(this, &DatabaseEditor::_queue_refresh));
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : entry->tables) {
+		E.value->get_table()->disconnect_changed(callable_mp(this, &DatabaseEditor::_queue_refresh));
 	}
 	databases.erase(p_database);
 	if (p_database == database) {
@@ -689,9 +689,9 @@ void DatabaseEditor::_revert() {
 		return;
 	}
 	// One action per table with edits; undo brings the edits back.
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : entry->tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : entry->tables) {
 		if (E.value->has_changes()) {
-			DataTableActions::run(entry->history_id, TTR("Revert Edits"), E.value, callable_mp(E.value.ptr(), &SQLiteDataTable::discard_changes), Callable());
+			DataTableActions::run(entry->history_id, TTR("Revert Edits"), E.value, callable_mp(E.value.ptr(), &SQLiteTableFile::discard_changes), Callable());
 		}
 	}
 	_queue_refresh();
@@ -914,7 +914,7 @@ void DatabaseEditor::_move_database(const String &p_old_path, const String &p_ne
 	databases.erase(p_old_path);
 	const String new_path = ProjectSettings::get_singleton()->globalize_path(p_new_file);
 	moved.resource->set_path_cache(new_path);
-	for (const KeyValue<String, Ref<SQLiteDataTable>> &E : moved.tables) {
+	for (const KeyValue<String, Ref<SQLiteTableFile>> &E : moved.tables) {
 		const Variant pending = E.value->get_undo_snapshot();
 		E.value->reload(); // Reads the new path, which drops the pending edits.
 		E.value->restore_undo_snapshot(pending);

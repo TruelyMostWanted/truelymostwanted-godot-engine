@@ -43,10 +43,10 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
+#include "editor/data/data_file_table.h"
 #include "editor/data/data_tables_editor.h"
 #include "editor/data/data_tree_adapter.h"
 #include "editor/data/data_tree_editor.h"
-#include "editor/data/editor_data_table.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
@@ -239,18 +239,18 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 	}
 
 	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
-	CHECK(EditorDataTable::can_open_automatically(data_csv));
+	CHECK(DataFileTable::can_open_automatically(data_csv));
 	CHECK(DataTablesEditor::can_edit(data_csv.ptr()));
 	CHECK(DataTablesEditor::can_edit(translation_csv.ptr()));
-	CHECK(EditorDataTable::can_open_automatically(translation_csv));
-	CHECK(EditorDataTable::can_open_automatically(xml));
-	CHECK(EditorDataTable::can_open_automatically(json));
+	CHECK(DataFileTable::can_open_automatically(translation_csv));
+	CHECK(DataFileTable::can_open_automatically(xml));
+	CHECK(DataFileTable::can_open_automatically(json));
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
 	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
 
 	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
-	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
+	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
 	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
 	CHECK(DataTreeEditor::can_edit(ini.ptr()));
@@ -263,7 +263,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 }
 
 TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
-	// The Data Tables dock looks for the file's tables when the file opens (EditorDataTable::find_tables()).
+	// The Data Tables dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
@@ -272,7 +272,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	csv.instantiate();
 	REQUIRE(csv->parse(csv_text) == OK);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	CHECK(EditorDataTable::find_tables(csv).size() == 1);
+	CHECK(DataFileTable::find_tables(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	Array records;
@@ -286,7 +286,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	json.instantiate();
 	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(EditorDataTable::find_tables(json).size() == 1);
+	CHECK(DataFileTable::find_tables(json).size() == 1);
 	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	String xml_text = "<units>";
@@ -298,7 +298,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	xml.instantiate();
 	REQUIRE(xml->parse(xml_text) == OK);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(EditorDataTable::find_tables(xml).size() == 1);
+	CHECK(DataFileTable::find_tables(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
 	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
 }

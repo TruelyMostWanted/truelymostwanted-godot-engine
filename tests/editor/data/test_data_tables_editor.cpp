@@ -43,8 +43,8 @@ TEST_FORCE_LINK(test_data_tables_editor)
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
+#include "editor/data/data_file_table.h"
 #include "editor/data/data_tables_editor.h"
-#include "editor/data/editor_data_table.h"
 #include "editor/import/resource_importer_csv_dataset.h"
 #include "scene/resources/text_file.h"
 #include "tests/test_utils.h"
@@ -62,7 +62,7 @@ static Ref<JSON> make_json(const String &p_text) {
 
 TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 	Ref<JSON> json = make_json(R"([{"name": "knight", "hp": 100}, {"name": "archer"}])");
-	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(json);
+	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("records"));
 	CHECK(tables[0].key.get_type() == Variant::NIL);
@@ -78,7 +78,7 @@ TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 	CHECK_FALSE(DataTablesEditor::can_open_automatically(json.ptr()));
 
 	json = make_json(R"({"version": 2, "units": [{"id": 1}], "items": [{"id": 1}, {"id": 2}], "tags": ["a"]})");
-	tables = EditorDataTable::find_tables(json);
+	tables = DataFileTable::find_tables(json);
 	REQUIRE(tables.size() == 2);
 	CHECK(tables[0].key == Variant("units"));
 	CHECK(tables[1].key == Variant("items"));
@@ -86,7 +86,7 @@ TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 
 	// Not table-shaped: values that are not all dictionaries, or dictionaries without fields.
 	json = make_json(R"([{"id": 1}, 2])");
-	CHECK(EditorDataTable::find_tables(json).is_empty());
+	CHECK(DataFileTable::find_tables(json).is_empty());
 	json = make_json(R"([{}, {}])");
 	CHECK_FALSE(DataTablesEditor::can_edit(json.ptr()));
 	json = make_json(R"({"name": "knight"})");
@@ -97,7 +97,7 @@ TEST_CASE("[DataTablesEditor] Data CSVs and translation CSVs") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	csv->parse("name,hp\nknight,100\narcher,80\n");
-	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(csv);
+	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(csv);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("csv"));
 	CHECK(tables[0].row_count == 2);
@@ -167,7 +167,7 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
-	Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(ini);
+	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(ini);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("sections"));
 	CHECK(tables[0].row_count == 2);
@@ -178,14 +178,14 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	Ref<XML> xml;
 	xml.instantiate();
 	xml->parse(R"(<units><unit id="knight" hp="100"/><unit id="archer"/><note>Text</note><group/></units>)");
-	tables = EditorDataTable::find_tables(xml);
+	tables = DataFileTable::find_tables(xml);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("elements"));
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
 	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
-	CHECK(EditorDataTable::find_tables(xml).size() == 1);
+	CHECK(DataFileTable::find_tables(xml).size() == 1);
 	// A table with two rows opens the Data Tables dock on selection, like elements with attributes.
 	CHECK(DataTablesEditor::can_open_automatically(xml.ptr()));
 }
@@ -203,11 +203,11 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 TEST_CASE("[DataTablesEditor] YAML tables") {
 	Ref<TextDataFormat> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
 	REQUIRE(yaml.is_valid());
-	CHECK(EditorDataTable::find_tables(yaml).size() == 1);
+	CHECK(DataFileTable::find_tables(yaml).size() == 1);
 	// Several documents: not a table (the encoder writes the first document only).
 	yaml = make_format("YAML", "- name: knight\n---\n- name: archer\n");
 	REQUIRE(yaml.is_valid());
-	CHECK(EditorDataTable::find_tables(yaml).is_empty());
+	CHECK(DataFileTable::find_tables(yaml).is_empty());
 }
 #endif // MODULE_YAML_ENABLED
 
@@ -215,7 +215,7 @@ TEST_CASE("[DataTablesEditor] YAML tables") {
 TEST_CASE("[DataTablesEditor] TOML arrays of tables") {
 	Ref<TextDataFormat> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
 	REQUIRE(toml.is_valid());
-	const Vector<EditorDataTable::Location> tables = EditorDataTable::find_tables(toml);
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(toml);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].key == Variant("unit"));
 	CHECK(tables[0].row_count == 2);
