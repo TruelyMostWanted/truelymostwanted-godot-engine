@@ -41,7 +41,7 @@
 #include "core/object/undo_redo.h"
 #include "core/variant/typed_array.h"
 #include "editor/data/data_table_actions.h"
-#include "editor/data/data_tables_editor.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
@@ -49,7 +49,6 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
-#include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
@@ -61,6 +60,7 @@
 #include "scene/gui/dialogs.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
@@ -95,7 +95,7 @@ bool DataTreeEditor::can_edit(const Object *p_object) {
 }
 
 bool DataTreeEditor::can_open_automatically(const Object *p_object) {
-	if (!can_edit(p_object) || DataTablesEditor::can_open_automatically(p_object)) {
+	if (!can_edit(p_object) || DataTableEditor::can_open_automatically(p_object)) {
 		return false;
 	}
 	const String path = Object::cast_to<Resource>(p_object)->get_path();
@@ -592,7 +592,7 @@ void DataTreeEditor::_update() {
 	tree->set_visible(file != nullptr);
 	empty_label->set_visible(!editable);
 	if (!file) {
-		empty_label->set_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Tables dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		empty_label->set_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
 		empty_label->set_text(vformat(TTR("The text can't be parsed: %s"), error));
 	}
@@ -853,7 +853,13 @@ DataTreeEditor::DataTreeEditor() {
 	toolbar->add_child(memnew(VSeparator));
 
 	grid = memnew(EditorDataTableGrid); // Added below the path.
-	toolbar->add_child(memnew(EditorDataFilterBar(grid)));
+	// A plain search field until the Data Tree uses DataTableContainer (#481): the filter text of the grid.
+	LineEdit *search_edit = memnew(LineEdit);
+	search_edit->set_placeholder(TTR("Filter rows"));
+	search_edit->set_clear_button_enabled(true);
+	search_edit->set_h_size_flags(SIZE_EXPAND_FILL);
+	search_edit->connect(SceneStringName(text_changed), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::set_filter_text));
+	toolbar->add_child(search_edit);
 
 	HSplitContainer *content = memnew(HSplitContainer);
 	content->set_v_size_flags(SIZE_EXPAND_FILL);

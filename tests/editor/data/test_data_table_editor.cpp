@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_data_tables_editor.cpp                                           */
+/*  test_data_table_editor.cpp                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,7 +30,7 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_data_tables_editor)
+TEST_FORCE_LINK(test_data_table_editor)
 
 #ifdef TOOLS_ENABLED
 
@@ -44,14 +44,14 @@ TEST_FORCE_LINK(test_data_tables_editor)
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
-#include "editor/data/data_tables_editor.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/import/resource_importer_csv_dataset.h"
 #include "scene/resources/text_file.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
 
-namespace TestDataTablesEditor {
+namespace TestDataTableEditor {
 
 static Ref<JSON> make_json(const String &p_text) {
 	Ref<JSON> json;
@@ -60,22 +60,22 @@ static Ref<JSON> make_json(const String &p_text) {
 	return json;
 }
 
-TEST_CASE("[DataTablesEditor] Tables of JSON data") {
+TEST_CASE("[DataTableEditor] Tables of JSON data") {
 	Ref<JSON> json = make_json(R"([{"name": "knight", "hp": 100}, {"name": "archer"}])");
 	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("document"));
 	CHECK(String(tables[0].key).is_empty());
 	CHECK(tables[0].row_count == 2);
-	CHECK(DataTablesEditor::can_edit(json.ptr()));
-	CHECK(DataTablesEditor::can_open_automatically(json.ptr()));
+	CHECK(DataTableEditor::can_edit(json.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(json.ptr()));
 
-	// Opened on double-click only when at least two records share a key; "Open in Data Tables Dock" opens any table.
+	// Opened on double-click only when at least two records share a key; "Open in Data Table Dock" opens any table.
 	json = make_json(R"([{"event": "start"}, {"action": "jump"}])");
-	CHECK(DataTablesEditor::can_edit(json.ptr()));
-	CHECK_FALSE(DataTablesEditor::can_open_automatically(json.ptr()));
+	CHECK(DataTableEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTableEditor::can_open_automatically(json.ptr()));
 	json = make_json(R"([{"id": 1}])");
-	CHECK_FALSE(DataTablesEditor::can_open_automatically(json.ptr()));
+	CHECK_FALSE(DataTableEditor::can_open_automatically(json.ptr()));
 
 	json = make_json(R"({"version": 2, "units": [{"id": 1}], "items": [{"id": 1}, {"id": 2}], "tags": ["a"]})");
 	tables = DataFileTable::find_tables(json);
@@ -88,12 +88,12 @@ TEST_CASE("[DataTablesEditor] Tables of JSON data") {
 	json = make_json(R"([{"id": 1}, 2])");
 	CHECK(DataFileTable::find_tables(json).is_empty());
 	json = make_json(R"([{}, {}])");
-	CHECK_FALSE(DataTablesEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTableEditor::can_edit(json.ptr()));
 	json = make_json(R"({"name": "knight"})");
-	CHECK_FALSE(DataTablesEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTableEditor::can_edit(json.ptr()));
 }
 
-TEST_CASE("[DataTablesEditor] A dictionary of records has the column Key") {
+TEST_CASE("[DataTableEditor] A dictionary of records has the column Key") {
 	const Ref<JSON> json = make_json(R"({"sword": {"dmg": 5}, "axe": {"dmg": 7}})");
 	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
 	REQUIRE(tables.size() == 1);
@@ -109,7 +109,7 @@ TEST_CASE("[DataTablesEditor] A dictionary of records has the column Key") {
 	CHECK(Dictionary(json->get_data()).size() == 2);
 }
 
-TEST_CASE("[DataTablesEditor] Data CSVs and translation CSVs") {
+TEST_CASE("[DataTableEditor] Data CSVs and translation CSVs") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	csv->parse("name,hp\nknight,100\narcher,80\n");
@@ -117,20 +117,20 @@ TEST_CASE("[DataTablesEditor] Data CSVs and translation CSVs") {
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("csv"));
 	CHECK(tables[0].row_count == 2);
-	CHECK_FALSE(DataTablesEditor::is_translation_csv(csv.ptr()));
-	CHECK(DataTablesEditor::can_edit(csv.ptr()));
-	CHECK(DataTablesEditor::can_open_automatically(csv.ptr()));
+	CHECK_FALSE(DataTableEditor::is_translation_csv(csv.ptr()));
+	CHECK(DataTableEditor::can_edit(csv.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(csv.ptr()));
 
 	// Locales only: a translation CSV, in the same dock (validated as translations).
 	csv->parse("keys,en,de,_note\nHELLO,Hello,Hallo,greeting\n");
-	CHECK(DataTablesEditor::is_translation_csv(csv.ptr()));
-	CHECK(DataTablesEditor::can_edit(csv.ptr()));
-	CHECK(DataTablesEditor::can_open_automatically(csv.ptr()));
+	CHECK(DataTableEditor::is_translation_csv(csv.ptr()));
+	CHECK(DataTableEditor::can_edit(csv.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(csv.ptr()));
 
 	// A column that looks like a locale ("id" is Indonesian) next to data columns: a data CSV.
 	csv->parse("unit,id,hp\nknight,1,100\n");
-	CHECK_FALSE(DataTablesEditor::is_translation_csv(csv.ptr()));
-	CHECK(DataTablesEditor::can_open_automatically(csv.ptr()));
+	CHECK_FALSE(DataTableEditor::is_translation_csv(csv.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(csv.ptr()));
 }
 
 static bool is_translation_header(const Vector<String> &p_header) {
@@ -179,7 +179,7 @@ TEST_CASE("[ResourceImporterCSVDataset] The importer of a new CSV") {
 	DirAccess::remove_absolute(translation_path);
 }
 
-TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
+TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
@@ -187,9 +187,9 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	REQUIRE(tables.size() == 1);
 	CHECK(tables[0].kind == StringName("document"));
 	CHECK(tables[0].row_count == 2);
-	CHECK(DataTablesEditor::can_edit(ini.ptr()));
-	// The Data Tree opens INI files; the Data Tables dock only with "Open in Data Tables Dock".
-	CHECK_FALSE(DataTablesEditor::can_open_automatically(ini.ptr()));
+	CHECK(DataTableEditor::can_edit(ini.ptr()));
+	// The Data Tree opens INI files; the Data Table dock only with "Open in Data Table Dock".
+	CHECK_FALSE(DataTableEditor::can_open_automatically(ini.ptr()));
 
 	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are rows with their names as the Key.
 	ini->parse("[Items.0]\nId=1\n[Items.1]\nId=2\n");
@@ -223,8 +223,8 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
 	CHECK(DataFileTable::find_tables(xml).size() == 1);
-	// A table with two rows opens the Data Tables dock on selection, like elements with attributes.
-	CHECK(DataTablesEditor::can_open_automatically(xml.ptr()));
+	// A table with two rows opens the Data Table dock on selection, like elements with attributes.
+	CHECK(DataTableEditor::can_open_automatically(xml.ptr()));
 }
 
 [[maybe_unused]] static Ref<TextDataFormat> make_format(const StringName &p_class, const String &p_text) {
@@ -237,7 +237,7 @@ TEST_CASE("[DataTablesEditor] INI sections and XML elements") {
 }
 
 #ifdef MODULE_YAML_ENABLED
-TEST_CASE("[DataTablesEditor] YAML tables") {
+TEST_CASE("[DataTableEditor] YAML tables") {
 	Ref<TextDataFormat> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
 	REQUIRE(yaml.is_valid());
 	CHECK(DataFileTable::find_tables(yaml).size() == 1);
@@ -257,10 +257,35 @@ TEST_CASE("[DataTablesEditor] YAML tables") {
 	CHECK(Dictionary(yaml->get_data())["title"] == Variant("units"));
 	CHECK(Dictionary(Array(Dictionary(yaml->get_data())["units"])[1])["name"] == Variant("mage"));
 }
+
+TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited table") {
+	Ref<TextDataFormat> yaml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	REQUIRE(yaml.is_valid());
+	const String text = "# The units of the game.\ntitle: units # shown in the menu\n\n# The roster.\nunits:\n  - name: knight\n  - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
+	REQUIRE(yaml->parse(text, true) == OK);
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(yaml);
+	REQUIRE(tables.size() == 1);
+	const Ref<DataFileTable> file = DataFileTable::create_for(yaml, tables[0]);
+	file->get_table()->set_cell(1, 0, "mage");
+	file->flush();
+	CHECK(Dictionary(Array(Dictionary(yaml->get_data())["units"])[1])["name"] == Variant("mage"));
+	const String saved = yaml->get_parsed_text();
+	CHECK(saved.contains("# The units of the game."));
+	CHECK(saved.contains("title: units # shown in the menu"));
+	CHECK(saved.contains("# The roster."));
+	CHECK(saved.contains("# Settings below."));
+	CHECK(saved.contains("volume: 3 # loud"));
+	CHECK(saved.contains("mage"));
+	CHECK_FALSE(saved.contains("archer"));
+	// The same text, read again, has the edit.
+	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	REQUIRE(again->parse(saved) == OK);
+	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
+}
 #endif // MODULE_YAML_ENABLED
 
 #ifdef MODULE_TOML_ENABLED
-TEST_CASE("[DataTablesEditor] TOML arrays of tables") {
+TEST_CASE("[DataTableEditor] TOML arrays of tables") {
 	Ref<TextDataFormat> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
 	REQUIRE(toml.is_valid());
 	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(toml);
@@ -274,22 +299,68 @@ TEST_CASE("[DataTablesEditor] TOML arrays of tables") {
 	CHECK(Dictionary(toml->get_data())["title"] == Variant("units"));
 	CHECK(int(Dictionary(Array(Dictionary(toml->get_data())["unit"])[1])["hp"]) == 90);
 }
+
+TEST_CASE("[DataTableEditor] A TOML edit keeps the comments outside the edited table") {
+	Ref<TextDataFormat> toml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	REQUIRE(toml.is_valid());
+	const String text = "# Header comment.\ntitle = \"units\" # the title\n\n# Knight.\n[[unit]]\nname = \"knight\"\nhp = 100\n\n[[unit]]\nname = \"archer\"\nhp = 80\n\n# Audio settings.\n[audio]\nvolume = 3 # loud\n";
+	REQUIRE(toml->parse(text, true) == OK);
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(toml);
+	REQUIRE(tables.size() == 1);
+	const Ref<DataFileTable> file = DataFileTable::create_for(toml, tables[0]);
+	file->get_table()->set_cell(1, 1, 90);
+	file->flush();
+	CHECK(int(Dictionary(Array(Dictionary(toml->get_data())["unit"])[1])["hp"]) == 90);
+	const String saved = toml->get_parsed_text();
+	CHECK(saved.contains("# Header comment."));
+	CHECK(saved.contains("title = \"units\" # the title"));
+	CHECK(saved.contains("# Knight."));
+	CHECK(saved.contains("# Audio settings."));
+	CHECK(saved.contains("volume = 3 # loud"));
+	CHECK(saved.contains("hp = 90"));
+	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	REQUIRE(again->parse(saved) == OK);
+	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));
+}
 #endif // MODULE_TOML_ENABLED
 
-TEST_CASE("[DataTablesEditor] Catalogs and CSVs opened as TextFile open in the Data Tables dock") {
+TEST_CASE("[DataTableEditor] Catalogs and CSVs opened as TextFile open in the Data Table dock") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
-	CHECK(DataTablesEditor::can_open_automatically(catalog.ptr()));
+	CHECK(DataTableEditor::can_edit(catalog.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(catalog.ptr()));
 	Ref<TextFile> text_file;
 	text_file.instantiate();
 	text_file->set_path_cache("res://translations.csv");
-	CHECK(DataTablesEditor::can_edit(text_file.ptr()));
-	CHECK(DataTablesEditor::can_open_automatically(text_file.ptr()));
+	CHECK(DataTableEditor::can_edit(text_file.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(text_file.ptr()));
 	text_file->set_path_cache("res://notes.txt");
-	CHECK_FALSE(DataTablesEditor::can_edit(text_file.ptr()));
+	CHECK_FALSE(DataTableEditor::can_edit(text_file.ptr()));
 }
 
-} // namespace TestDataTablesEditor
+static DataTableEditorExtension *create_test_extension(DataTableEditor *p_dock) {
+	return nullptr;
+}
+
+TEST_CASE("[DataTableEditor] Modules register extensions before the dock exists") {
+	const int before = DataTableEditor::get_extension_count();
+	DataTableEditor::register_extension(&create_test_extension);
+	CHECK(DataTableEditor::get_extension_count() == before + 1);
+	DataTableEditor::unregister_extension(&create_test_extension);
+	CHECK(DataTableEditor::get_extension_count() == before);
+}
+
+TEST_CASE("[DataTableEditor] Only a source with its own Save has pending edits") {
+	Ref<JSON> json = make_json("[{\"name\": \"a\"}]");
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
+	REQUIRE(tables.size() == 1);
+	const Ref<DataFileTable> file = DataFileTable::create_for(json, tables[0]);
+	file->get_table()->set_cell(0, 0, "b");
+	file->flush();
+	CHECK_FALSE(file->has_pending_changes());
+	CHECK(Dictionary(Array(json->get_data())[0])["name"] == Variant("b"));
+}
+
+} // namespace TestDataTableEditor
 
 #endif // TOOLS_ENABLED

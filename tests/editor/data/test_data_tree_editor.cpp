@@ -39,7 +39,7 @@ TEST_FORCE_LINK(test_data_tree_editor)
 #include "core/io/json.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
-#include "editor/data/data_tables_editor.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
 
 namespace TestDataTreeEditor {
@@ -297,7 +297,7 @@ TEST_CASE("[DataTreeEditor] The dock that opens with a file") {
 	Ref<CSV> data_csv;
 	data_csv.instantiate();
 	REQUIRE(data_csv->parse("name,hp\nknight,100\n") == OK);
-	CHECK(DataTablesEditor::can_open_automatically(data_csv.ptr()));
+	CHECK(DataTableEditor::can_open_automatically(data_csv.ptr()));
 	CHECK_FALSE(DataTreeEditor::can_open_automatically(data_csv.ptr()));
 
 	// Nested JSON is a tree; records with a shared key are a table.

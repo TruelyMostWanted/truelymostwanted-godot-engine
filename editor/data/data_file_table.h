@@ -145,6 +145,8 @@ public:
 	const Location &get_location() const { return location; }
 	// True when the file changed on disk since the source read it (SQLite); the dock then reloads.
 	virtual bool is_outdated() const { return false; }
+	// True while edits wait for a Save of their own (SQLite); the other sources write to the resource at once.
+	virtual bool has_pending_changes() const { return false; }
 	// The error of the last write-back (a Key that is taken: ERR_ALREADY_EXISTS), then OK again.
 	Error take_last_error() {
 		const Error err = last_error;

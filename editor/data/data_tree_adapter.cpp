@@ -41,6 +41,7 @@
 #include "core/io/text_data_format.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "editor/script/data_table_schema_lookup.h"
 
 // The index of p_segment in an Array of p_size items, -1 if it is not one.
@@ -626,8 +627,176 @@ Variant DataTreeAdapter::get_container(const PackedStringArray &p_path) const {
 	return _resolve(p_path, node) ? _get_data(node) : Variant();
 }
 
+// Text of a top-level key in the kept text of a YAML or TOML file (#481, #477): the encoder writes the whole file
+// again, so an edit of a container would lose every comment. Only the lines of the edited key are replaced, the rest of
+// the text stays as it is. Comments inside the edited key are lost (the encoder does not write them).
+static bool _data_tree_adapter_is_yaml_key_line(const String &p_line, const String &p_key) {
+	if (p_line.is_empty() || p_line[0] == ' ' || p_line[0] == '\t' || p_line[0] == '#' || p_line[0] == '-') {
+		return false;
+	}
+	String name;
+	int colon = -1;
+	if (p_line[0] == '"' || p_line[0] == '\'') {
+		const int close = p_line.find_char(p_line[0], 1);
+		if (close < 0) {
+			return false;
+		}
+		name = p_line.substr(1, close - 1);
+		colon = close + 1;
+		while (colon < p_line.length() && p_line[colon] == ' ') {
+			colon++;
+		}
+		if (colon >= p_line.length() || p_line[colon] != ':') {
+			return false;
+		}
+	} else {
+		for (int idx = 0; idx < p_line.length(); idx++) {
+			if (p_line[idx] == ':' && (idx + 1 == p_line.length() || p_line[idx + 1] == ' ' || p_line[idx + 1] == '\r')) {
+				colon = idx;
+				break;
+			}
+		}
+		if (colon < 0) {
+			return false;
+		}
+		name = p_line.substr(0, colon).strip_edges();
+	}
+	return name == p_key;
+}
+
+// The first segment of a TOML header line ("[[items.sub]]" is "items"), or an empty String for any other line.
+static String _data_tree_adapter_get_toml_header(const String &p_line, bool &r_is_header) {
+	const String line = p_line.strip_edges();
+	r_is_header = line.begins_with("[");
+	if (!r_is_header) {
+		return String();
+	}
+	String inner = line.trim_prefix("[").trim_prefix("[").strip_edges();
+	if (inner.begins_with("\"") || inner.begins_with("'")) {
+		const int close = inner.find_char(inner[0], 1);
+		return close < 0 ? String() : inner.substr(1, close - 1);
+	}
+	const int end = MIN(inner.find_char('.') < 0 ? inner.length() : inner.find_char('.'), inner.find_char(']') < 0 ? inner.length() : inner.find_char(']'));
+	return inner.substr(0, end).strip_edges();
+}
+
+static bool _data_tree_adapter_is_blank_or_comment(const String &p_line) {
+	const String line = p_line.strip_edges();
+	return line.is_empty() || line.begins_with("#");
+}
+
+// True when the lines of `p_key` were replaced and the result parses to the expected data; false changes nothing.
+static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const String &p_key, const Variant &p_value) {
+	const String class_name = p_format->get_class();
+	const bool yaml = class_name == "YAML";
+	if ((!yaml && class_name != "TOML") || p_format->get_data().get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const String text = p_format->get_parsed_text();
+	Dictionary expected = Dictionary(p_format->get_data()).duplicate(true);
+	if (text.is_empty() || !expected.has(p_key)) {
+		return false;
+	}
+	expected[p_key] = p_value;
+	const Vector<String> lines = text.split("\n", true);
+	int first = -1;
+	int last = -1;
+	if (yaml) {
+		for (int idx = 0; idx < lines.size() && first < 0; idx++) {
+			first = _data_tree_adapter_is_yaml_key_line(lines[idx], p_key) ? idx : -1;
+		}
+		if (first < 0) {
+			return false;
+		}
+		last = first;
+		for (int idx = first + 1; idx < lines.size(); idx++) {
+			const String &line = lines[idx];
+			if (line.strip_edges().is_empty() || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || line == "-" || line.begins_with("- ") || line.begins_with("-\r")) {
+				last = idx;
+			} else {
+				break;
+			}
+		}
+	} else {
+		bool in_block = false;
+		for (int idx = 0; idx < lines.size(); idx++) {
+			bool is_header = false;
+			const String name = _data_tree_adapter_get_toml_header(lines[idx], is_header);
+			if (is_header && name == p_key) {
+				if (first >= 0 && !in_block) {
+					return false; // The tables of the key are not together.
+				}
+				first = first < 0 ? idx : first;
+				in_block = true;
+			} else if (is_header) {
+				in_block = false;
+			}
+			if (in_block) {
+				last = idx;
+			}
+		}
+		if (first < 0) {
+			// A key before the first header, on one line.
+			for (int idx = 0; idx < lines.size(); idx++) {
+				const bool is_header = lines[idx].strip_edges().begins_with("[");
+				const String line = lines[idx].strip_edges();
+				if (is_header) {
+					break;
+				}
+				if (line.begins_with(p_key) && line.substr(p_key.length()).strip_edges().begins_with("=")) {
+					first = last = idx;
+					break;
+				}
+			}
+			if (first < 0) {
+				return false;
+			}
+		}
+	}
+	// Comments and blank lines after the key belong to what follows.
+	while (last > first && _data_tree_adapter_is_blank_or_comment(lines[last])) {
+		last--;
+	}
+	TextDataFormat *raw = Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name));
+	ERR_FAIL_NULL_V(raw, false);
+	Ref<TextDataFormat> encoder(raw);
+	encoder->set_options(p_format->get_options());
+	Dictionary single;
+	single[p_key] = p_value;
+	encoder->set_data(single);
+	const String node_text = encoder->encode_to_text();
+	if (node_text.strip_edges().is_empty()) {
+		return false;
+	}
+	PackedStringArray result;
+	for (int idx = 0; idx < first; idx++) {
+		result.push_back(lines[idx]);
+	}
+	result.push_back(node_text.trim_suffix("\n"));
+	for (int idx = last + 1; idx < lines.size(); idx++) {
+		result.push_back(lines[idx]);
+	}
+	const String new_text = String("\n").join(result);
+	// Only a result that reads back as exactly the edited data is used.
+	Ref<TextDataFormat> checker(Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name)));
+	checker->set_options(p_format->get_options());
+	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
+		return false;
+	}
+	p_format->parse(new_text, true);
+	p_format->emit_changed();
+	return true;
+}
+
 Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
-	return p_path.is_empty() ? _set_root(p_data) : set_value(p_path, p_data);
+	if (p_path.is_empty()) {
+		return _set_root(p_data);
+	}
+	TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
+	if (format && p_path.size() == 1 && _data_tree_adapter_splice_text(format, p_path[0], p_data)) {
+		return OK;
+	}
+	return set_value(p_path, p_data);
 }
 
 // JSONTreeAdapter
