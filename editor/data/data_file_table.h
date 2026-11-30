@@ -136,8 +136,9 @@ public:
 	static Ref<DataFileTable> create_for(const Ref<Resource> &p_resource, const Location &p_location);
 	// For modules (SQLite); the editor's sources are built in. `p_kind` must be a static string.
 	static void register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create);
-	// Opened with the file on double-click (#420): catalogs, CSVs, records with a shared key, at least two XML
-	// elements of one tag; not INI, path CSVs (the Data Tree) or databases, not above AUTO_OPEN_SIZE (catalogs at any size).
+	// Opened with the file on double-click (#420): resources with to_data_table() and set_from_data_table() (not
+	// subtitles, they have their own dock; at any size), CSVs, records with a shared key, at least two XML elements of
+	// one tag; not INI, path CSVs (the Data Tree) or databases, not above AUTO_OPEN_SIZE.
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
 
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);
@@ -148,7 +149,7 @@ public:
 	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
 	const Location &get_location() const { return location; }
-	// True when the file changed on disk since the source read it (catalogs, SQLite); the dock then reloads.
+	// True when the file changed on disk since the source read it (SQLite); the dock then reloads.
 	virtual bool is_outdated() const { return false; }
 
 	int get_row_count() const { return table->get_row_count(); }
@@ -164,7 +165,7 @@ public:
 	Ref<DataTableSchema> get_hint_schema() const { return hint_schema; }
 
 	virtual bool is_column_read_only(int p_column) const { return false; }
-	// By default is_column_read_only(); a source can lock single cells (a catalog row without a key).
+	// By default is_column_read_only(); a source can lock single cells.
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }
 	virtual CellState get_cell_state(int p_row, int p_column) const;
 	virtual String get_cell_message(int p_row, int p_column) const;

@@ -55,12 +55,37 @@
 				Removes the value for [param name] and emits [signal Resource.changed].
 			</description>
 		</method>
+		<method name="set_from_data_table">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<description>
+				Replaces the values with the rows of [param table]. The table needs the columns [code]insertion[/code] and [code]text[/code]. A [code]text[/code] that reads as an integer or a float becomes a number, any other text stays a [String]. This is the inverse of [method to_data_table] for [String], [int] and [float] values only: a [String] such as [code]"42"[/code] comes back as a number, and other types such as [bool], [Vector2] or [Color] come back as the [String] that [method to_data_table] wrote. A row without an [code]insertion[/code] is skipped. Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if a column is missing or an [code]insertion[/code] is twice in the table. In both cases the values are not changed.
+			</description>
+		</method>
 		<method name="set_value">
 			<return type="void" />
 			<param index="0" name="name" type="StringName" />
 			<param index="1" name="value" type="Variant" />
 			<description>
 				Sets the value for [param name] and emits [signal Resource.changed].
+			</description>
+		</method>
+		<method name="to_data_table" qualifiers="const">
+			<return type="DataTable" />
+			<description>
+				Returns a new [DataTable] with one row per value and two [String] columns: [code]insertion[/code] (the name) and [code]text[/code] (the value as text: strings, numbers and other types as [code]str()[/code] writes them). The table is a copy: changing it does not change the values until [method set_from_data_table] is called.
+				[codeblocks]
+				[gdscript]
+				var table = values.to_data_table()
+				table.set_cell(0, table.find_column("text"), "12")
+				values.set_from_data_table(table)
+				[/gdscript]
+				[csharp]
+				DataTable table = values.ToDataTable();
+				table.SetCell(0, table.FindColumn("text"), "12");
+				values.SetFromDataTable(table);
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 	</methods>
