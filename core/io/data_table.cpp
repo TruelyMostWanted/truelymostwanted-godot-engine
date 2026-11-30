@@ -67,6 +67,27 @@ static void _data_table_reset_cell(Vector<T> &r_data, int p_row) {
 	r_data.write[p_row] = T();
 }
 
+template <typename T>
+static void _data_table_resize(Vector<T> &r_data, int p_rows) {
+	r_data.resize_initialized(p_rows);
+}
+
+static void _data_table_insert_cells(StringColumn &r_data, int p_at, int p_count) {
+	r_data.insert_rows(p_at, p_count);
+}
+
+static void _data_table_remove_cells(StringColumn &r_data, int p_at, int p_count) {
+	r_data.remove_rows(p_at, p_count);
+}
+
+static void _data_table_reset_cell(StringColumn &r_data, int p_row) {
+	r_data.set(p_row, nullptr, 0);
+}
+
+static void _data_table_resize(StringColumn &r_data, int p_rows) {
+	r_data.resize(p_rows);
+}
+
 // Absent cells of a column: one bit per row, allocated with the first absent cell (empty: every cell present),
 // plus the number of set bits. Bits past the last row are always 0.
 static bool _data_table_get_bit(const LocalVector<uint64_t> &p_bits, int p_row) {
@@ -177,7 +198,9 @@ Variant DataTable::Column::get(int p_row) const {
 		case Variant::FLOAT:
 			return floats[p_row];
 		case Variant::STRING:
-			return strings[p_row];
+			return texts.get(p_row);
+		case Variant::STRING_NAME:
+			return StringName(texts.get(p_row));
 		case Variant::BOOL:
 			return bools[p_row] != 0;
 		default:
@@ -194,7 +217,8 @@ void DataTable::Column::set(int p_row, const Variant &p_value) {
 			floats.write[p_row] = p_value.operator double();
 			break;
 		case Variant::STRING:
-			strings.write[p_row] = p_value.operator String();
+		case Variant::STRING_NAME:
+			texts.set(p_row, p_value.operator String());
 			break;
 		case Variant::BOOL:
 			bools.write[p_row] = p_value.operator bool() ? 1 : 0;
@@ -211,8 +235,23 @@ Variant DataTable::Column::get_data() const {
 			return ints;
 		case Variant::FLOAT:
 			return floats;
-		case Variant::STRING:
-			return strings;
+		case Variant::STRING: {
+			PackedStringArray result;
+			result.resize(texts.size());
+			String *w = result.ptrw();
+			for (uint32_t i = 0; i < texts.size(); i++) {
+				w[i] = texts.get(i);
+			}
+			return result;
+		}
+		case Variant::STRING_NAME: {
+			Array result;
+			result.reserve(texts.size());
+			for (uint32_t i = 0; i < texts.size(); i++) {
+				result.push_back(StringName(texts.get(i)));
+			}
+			return result;
+		}
 		case Variant::BOOL:
 			return bools;
 		default: {
@@ -310,7 +349,7 @@ void DataTable::_insert_column(int p_column) {
 		return;
 	}
 	Column &column = columns[p_column];
-	column.visit([&](auto &r_data) { r_data.resize_initialized(row_count); });
+	column.visit([&](auto &r_data) { _data_table_resize(r_data, row_count); });
 	column.absent_bits.clear();
 	_data_table_reserve_bits(column.absent_bits, row_count);
 	for (int row = 0; row < row_count; row++) {
@@ -327,7 +366,7 @@ void DataTable::_remove_column(int p_column) {
 	Column &column = columns[p_column];
 	column.ints.clear();
 	column.floats.clear();
-	column.strings.clear();
+	column.texts.clear();
 	column.bools.clear();
 	column.values.clear();
 	column.absent_bits.clear();
@@ -352,13 +391,23 @@ Variant DataTable::_build_column(int p_column) const {
 	Column column;
 	column.type = columns[p_column].type;
 	const int rows = get_row_count();
-	column.visit([&](auto &r_data) { r_data.resize_initialized(rows); });
+	column.visit([&](auto &r_data) { _data_table_resize(r_data, rows); });
 	for (int row = 0; row < rows; row++) {
 		if (_has_cell(row, p_column)) {
 			column.set(row, _get_cell(row, p_column));
 		}
 	}
 	return column.get_data();
+}
+
+// Text columns written out of row order hold unused bytes and an end per row, appended ones spare capacity: back to
+// one exact block.
+void DataTable::_compact_texts() {
+	for (Column &column : columns) {
+		if (column.texts.needs_compaction()) {
+			column.texts.compact();
+		}
+	}
 }
 
 // Columns.
@@ -740,9 +789,17 @@ void DataTable::insert_rows(int p_at, const TypedArray<Dictionary> &p_rows) {
 	if (get_row_count() != rows + count) {
 		return; // The source refused the rows (it printed why).
 	}
+	for (Column &column : columns) {
+		if (rows > 0) {
+			column.texts.reserve_bytes((uint32_t)MIN(uint64_t(column.texts.get_byte_count()) / rows * count, uint64_t(INT32_MAX)));
+		}
+	}
 	int unknown_keys = 0;
 	for (int i = 0; i < count; i++) {
 		unknown_keys += _write_row(p_at + i, p_rows[i], false) ? 0 : 1;
+	}
+	if (count * 2 >= rows) {
+		_compact_texts(); // Amortized: only for a batch at least half the size of the table.
 	}
 	if (unknown_keys > 0) {
 		ERR_PRINT(vformat("%d rows have keys that are not columns of the table; they were ignored.", unknown_keys));
@@ -1161,6 +1218,7 @@ void DataTable::_set_data(const Array &p_data) {
 			}
 		}
 	}
+	_compact_texts();
 }
 
 // The table's own schema (built-in) is copied with its fields, also by a shallow duplicate(): changing the columns

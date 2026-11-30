@@ -36,6 +36,7 @@
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/os/mutex.h"
+#include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
@@ -52,26 +53,10 @@ class LocalizationCatalog : public Resource {
 	GDCLASS(LocalizationCatalog, Resource);
 
 public:
-	// UTF-8 strings addressed by row: cell `r` is bytes[offsets[r], offsets[r + 1]).
-	struct Cells {
-		LocalVector<uint32_t> offsets;
-		LocalVector<char> bytes;
-
-		uint32_t size() const { return offsets.size() - 1; }
-		uint32_t get_length(uint32_t p_row) const { return offsets[p_row + 1] - offsets[p_row]; }
-		String get(uint32_t p_row) const;
-		bool equals(uint32_t p_row, const CharString &p_utf8) const;
-		void set(uint32_t p_row, const char *p_utf8, uint32_t p_length);
-		void append(const char *p_utf8, uint32_t p_length);
-		void remove(uint32_t p_row);
-
-		Cells() { offsets.push_back(0); }
-	};
-
 	struct LocaleColumn {
 		String locale;
 		String plural_rule; // Empty: the default rule of the locale.
-		Cells cells;
+		StringColumn cells;
 		HashMap<uint32_t, Vector<String>> plural_forms; // Sparse: row -> all forms (form 0 is also the cell).
 		uint32_t translated = 0; // Non-empty cells; known before the column is loaded.
 		uint64_t block_offset = 0; // Position of the column in `source_path`; 0 = not backed by the file.
@@ -85,7 +70,7 @@ private:
 		HashMap<uint32_t, String> notes; // Sparse: row -> note.
 	};
 
-	Cells ids; // "key" or "context\x04key" per row.
+	StringColumn ids; // "key" or "context\x04key" per row.
 	LocalVector<uint32_t> index; // Open addressing: row + 1 per slot, 0 = empty.
 	LocalVector<LocaleColumn *> columns;
 	HashMap<uint32_t, String> row_extras; // Sparse: plural key (text) or expected type (resource) per row.
@@ -160,7 +145,7 @@ public:
 	static void finish_plural_rules();
 
 	// C++ access for the servers (#343, #344). get_locale_column() is for the main thread (the servers' rebuilds).
-	const Cells &get_id_cells() const { return ids; }
+	const StringColumn &get_id_cells() const { return ids; }
 	int find_locale(const String &p_locale) const;
 	const LocaleColumn *get_locale_column(int p_index) const;
 	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Read under the load lock,

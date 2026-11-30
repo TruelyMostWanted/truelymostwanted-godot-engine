@@ -741,6 +741,74 @@ TEST_CASE("[DataTable] find_row() by the key column") {
 	CHECK(table->find_row("Mage") == 1);
 }
 
+TEST_CASE("[DataTable] String and StringName columns as UTF-8 text") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("text", Variant::STRING);
+	table->add_column("id", Variant::STRING_NAME);
+	table->add_row(Dictionary{ { "text", String(U"Grüße 🙂") }, { "id", StringName("sword") } });
+	table->add_row(Dictionary{ { "text", "" } });
+	table->add_row(Dictionary{ { "text", "last" }, { "id", "shield" } });
+	CHECK(table->get_cell(0, 0) == Variant(String(U"Grüße 🙂")));
+	CHECK(table->get_cell(0, 1).get_type() == Variant::STRING_NAME);
+	CHECK(table->get_cell(0, 1) == Variant(StringName("sword")));
+	CHECK(table->has_cell(1, 0));
+	CHECK_FALSE(table->has_cell(1, 1));
+	CHECK(table->get_cell(2, 1) == Variant(StringName("shield")));
+
+	// Longer texts in the middle, rows moved and removed.
+	table->set_cell(1, 0, "a longer text in the middle");
+	table->sort_rows(0);
+	CHECK(table->get_column_values(0) == Variant(PackedStringArray({ String(U"Grüße 🙂"), "a longer text in the middle", "last" })));
+	CHECK(table->get_column_values(1) == Variant(Array({ StringName("sword"), StringName(), StringName("shield") })));
+	table->remove_rows(0);
+	table->insert_row(1, Dictionary{ { "text", "inserted" } });
+	CHECK(table->get_column_values(0) == Variant(PackedStringArray({ "a longer text in the middle", "inserted", "last" })));
+
+	// Retyped columns keep their texts.
+	table->set_column_type(1, Variant::STRING);
+	CHECK_FALSE(table->has_cell(0, 1));
+	CHECK(table->get_cell(2, 1) == Variant("shield"));
+}
+
+TEST_CASE("[DataTable] Text columns after erase, small batches, clear and a resource round trip") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("text", Variant::STRING);
+	table->add_column("id", Variant::STRING_NAME);
+	for (int i = 0; i < 20; i++) {
+		table->add_row(Dictionary{ { "text", vformat("text %d", i) }, { "id", StringName(vformat("id%d", i)) } });
+	}
+	table->erase_cell(3, 0);
+	table->erase_cell(4, 1);
+	table->insert_rows(5, TypedArray<Dictionary>({ Dictionary{ { "text", "small batch" } } }));
+	CHECK_FALSE(table->has_cell(3, 0));
+	CHECK_FALSE(table->has_cell(4, 1));
+	CHECK(table->get_cell(5, 0) == Variant("small batch"));
+	CHECK(table->get_cell(6, 0) == Variant("text 5"));
+
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String path = "user://test_data_table_text.res";
+	REQUIRE(ResourceSaver::save(table, path) == OK);
+	Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	DirAccess::remove_absolute(path);
+	REQUIRE(loaded.is_valid());
+	REQUIRE(loaded->get_row_count() == 21);
+	for (int row = 0; row < 21; row++) {
+		for (int column = 0; column < 2; column++) {
+			CHECK(loaded->has_cell(row, column) == table->has_cell(row, column));
+			CHECK(loaded->get_cell(row, column) == table->get_cell(row, column));
+		}
+	}
+	CHECK(loaded->get_cell(6, 1).get_type() == Variant::STRING_NAME);
+
+	table->clear_rows();
+	CHECK(table->get_row_count() == 0);
+	table->add_row(Dictionary{ { "text", "again" } });
+	CHECK(table->get_cell(0, 0) == Variant("again"));
+	CHECK(table->get_column_values(0) == Variant(PackedStringArray({ "again" })));
+}
+
 TEST_CASE("[DataTable] find_row() sees every kind of change, also without signals") {
 	Ref<DataTable> table = make_units();
 	table->get_schema()->set_key_column("id");

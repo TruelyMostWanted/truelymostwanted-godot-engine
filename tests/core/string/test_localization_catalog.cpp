@@ -246,6 +246,37 @@ TEST_CASE("[LocalizationCatalog] Binary format loads one locale at a time") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[LocalizationCatalog] Edited catalogs round trip through the binary format") {
+	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
+	// Longer and shorter texts, a new key, a removed key, a renamed key and a moved row: columns in the loose layout.
+	catalog->set_text("HELLO", "en", "Hello, a much longer greeting");
+	catalog->set_text("BYE", "en", "B");
+	catalog->set_text("NEW", "de", String(U"Neu \u20ac"));
+	catalog->set_text("NEW", "en", "New");
+	catalog->remove_key("LINE");
+	catalog->rename_key("BYE", "FAREWELL");
+	catalog->move_key("NEW", 0);
+	const String path = TestUtils::get_temp_path("localization_catalog_edited.lcat");
+	REQUIRE(catalog->save_to_file(path) == OK);
+	// Saving does not change the catalog.
+	CHECK(catalog->get_text("HELLO", "en") == "Hello, a much longer greeting");
+
+	Ref<TextLocalizationCatalog> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_key_count() == catalog->get_key_count());
+	for (const String &locale : catalog->get_locales()) {
+		CHECK(loaded->load_locale(locale) == OK);
+	}
+	CHECK(loaded->get_text("NEW", "de") == String(U"Neu \u20ac"));
+	CHECK(loaded->get_text("HELLO", "en") == "Hello, a much longer greeting");
+	CHECK(loaded->get_text("FAREWELL", "en") == "B");
+	CHECK(loaded->get_text("HELLO", "de", "menu") == catalog->get_text("HELLO", "de", "menu"));
+	CHECK(loaded->get_plural_texts("APPLE", "de") == catalog->get_plural_texts("APPLE", "de"));
+	CHECK(loaded->get_plural_key("APPLE") == "APPLES");
+	CHECK(loaded->get_translated_count("en") == catalog->get_translated_count("en"));
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[LocalizationCatalog] Translator notes round trip in every text format") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
 	CHECK(catalog->get_note_columns() == PackedStringArray({ "notes" }));
