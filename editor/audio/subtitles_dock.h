@@ -33,6 +33,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/editor_dock.h"
+#include "scene/gui/data_table_grid.h"
 #include "servers/subtitle/subtitle.h"
 
 class AudioStream;
@@ -40,7 +41,10 @@ class AudioStreamPlayer;
 class AspectRatioContainer;
 class Button;
 class ConfirmationDialog;
+class DataTable;
+class DataTableContainer;
 class EditorResourcePicker;
+class EditorSpeakerPicker;
 class EditorZoomWidget;
 class HScrollBar;
 class HSplitContainer;
@@ -53,30 +57,39 @@ class PopupMenu;
 class SpinBox;
 class SubtitleSegmentPanel;
 class TabContainer;
-class Tree;
-class TreeItem;
 class VideoStream;
 class VideoStreamPlayer;
+
+class SubtitlesDock;
+
+// The segment table of the SubtitlesDock: times in the dock's time format (with the time offset), and rows with
+// a problem in the warning color with the problems as tooltip.
+class SubtitlesTableGrid : public DataTableGrid {
+	GDCLASS(SubtitlesTableGrid, DataTableGrid);
+
+	SubtitlesDock *dock = nullptr;
+
+	bool _is_time_column(int p_column) const;
+
+protected:
+	virtual String _get_cell_text(int p_row, int p_column) const override;
+	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override;
+	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
+	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
+
+public:
+	void set_dock(SubtitlesDock *p_dock) { dock = p_dock; }
+};
 
 // Edits the segments of a `Subtitle` in a bottom dock: a table and a timeline with the waveform of the audio
 // stream (or the picture of a video stream), where segments are moved and trimmed with the mouse, snapped to
 // silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments.
 // A side panel shows the selected segment with all its fields (SubtitleSegmentPanel) and the validation problems. Opened for a Subtitle resource, or from the Inspector of an AudioStream
 // with a subtitle file; the Inspector table is the quick path.
-class EditorSpeakerPicker;
-
 class SubtitlesDock : public EditorDock {
 	GDCLASS(SubtitlesDock, EditorDock);
 
-	enum Column {
-		COLUMN_INDEX,
-		COLUMN_START,
-		COLUMN_END,
-		COLUMN_SPEAKER,
-		COLUMN_KIND,
-		COLUMN_TEXT,
-		COLUMN_MAX,
-	};
+	friend class SubtitlesTableGrid;
 
 	enum TimingMenu {
 		TIMING_SHIFT,
@@ -90,6 +103,7 @@ class SubtitlesDock : public EditorDock {
 		TIMING_SET_START,
 		TIMING_SET_END,
 		TIMING_INSPECT,
+		TIMING_PICK_SPEAKER,
 	};
 
 	enum SideTab {
@@ -128,7 +142,8 @@ class SubtitlesDock : public EditorDock {
 	Vector<Ref<SubtitleSegment>> shown_segments; // The segments the table rows were built for.
 	HashSet<int> changed_rows; // Rows whose segment changed since the last update.
 	bool update_queued = false;
-	bool updating_tree = false;
+	Ref<DataTable> table; // The rows of the segment table, one per segment (Subtitle::to_data_table()).
+	bool updating_table = false;
 
 	// Timeline view, in stream seconds (segment times plus the time offset).
 	double view_start = 0.0;
@@ -173,6 +188,7 @@ class SubtitlesDock : public EditorDock {
 	Button *side_panel_button = nullptr;
 	MenuButton *timing_menu = nullptr;
 	PopupMenu *context_menu = nullptr;
+	EditorSpeakerPicker *speaker_picker = nullptr; // Created when first used.
 	Control *video_box = nullptr;
 	AspectRatioContainer *video_panel = nullptr;
 	VideoStreamPlayer *video_player = nullptr;
@@ -192,9 +208,7 @@ class SubtitlesDock : public EditorDock {
 	Label *sync_factor_label = nullptr;
 	Control *timeline = nullptr;
 	HScrollBar *timeline_scroll = nullptr;
-	Tree *tree = nullptr;
-	EditorSpeakerPicker *speaker_picker = nullptr;
-	int speaker_picker_row = -1;
+	DataTableContainer *table_view = nullptr;
 	AudioStreamPlayer *player = nullptr;
 
 	static real_t _get_ruler_height();
@@ -209,8 +223,8 @@ class SubtitlesDock : public EditorDock {
 	void _queue_update();
 	void _update();
 	void _update_file_label();
-	void _update_tree();
-	void _fill_row(TreeItem *p_item, int p_index, const String &p_kinds);
+	void _update_table();
+	void _update_history_buttons();
 	void _watch_segments(bool p_watch);
 	void _update_scroll();
 	void _update_time_label();
@@ -222,7 +236,7 @@ class SubtitlesDock : public EditorDock {
 	void _zoom_changed(float p_zoom);
 	void _subtitle_changed();
 	void _segment_changed(int p_index);
-	void _select(int p_index, bool p_scroll_tree = true);
+	void _select(int p_index, bool p_scroll_table = true);
 	void _jump_to(int p_index);
 	void _update_problem_view();
 	void _problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button);
@@ -263,12 +277,19 @@ class SubtitlesDock : public EditorDock {
 	void _timeline_gui_input(const Ref<InputEvent> &p_event);
 	void _cancel_drag();
 	void _scroll_changed(double p_value);
-	void _tree_selected();
-	void _tree_edited();
-	void _tree_button_clicked(TreeItem *p_item, int p_column, int p_id, MouseButton p_button);
+	void _table_selection_changed();
+	void _table_cell_edited(int p_row, int p_column, const Variant &p_value);
+	void _table_cell_clicked(int p_row, int p_column, const Vector2 &p_position, int p_button);
+	void _pick_speaker();
+	void _remove_segments(const PackedInt32Array &p_rows);
+	void _table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	int _get_history_id() const;
+	void _set_column_widths();
 	void _speaker_picked(const StringName &p_id);
-	void _tree_activated();
-	void _tree_mouse_selected(const Vector2 &p_position, MouseButton p_button);
+	void _table_row_add_requested(int p_row);
+	void _table_rows_removal_requested(const PackedInt32Array &p_rows);
+	void _undo_requested();
+	void _redo_requested();
 	void _file_removed(const String &p_file);
 	void _resources_reloaded(const Vector<String> &p_files);
 

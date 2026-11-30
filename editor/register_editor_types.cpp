@@ -38,6 +38,7 @@
 #include "core/os/os.h"
 #include "editor/animation/animation_tree_editor_plugin.h"
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
+#include "editor/audio/subtitles_dock.h"
 #include "editor/data/data_tables_editor.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_table_sources.h"
@@ -212,6 +213,7 @@ void register_editor_types() {
 	GDREGISTER_CLASS(ScriptCreateDialog);
 	GDREGISTER_CLASS(EditorFeatureProfile);
 	GDREGISTER_CLASS(EditorSpinSlider);
+	GDREGISTER_INTERNAL_CLASS(SubtitlesTableGrid); // Fork: the segment table of the Subtitles dock (#533).
 	GDREGISTER_INTERNAL_CLASS(EditorDataTableGrid); // Fork: DataTableGrid with Inspector cell editors (#479).
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(EditorDataTable);
