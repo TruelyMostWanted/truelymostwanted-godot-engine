@@ -68,8 +68,8 @@ public:
 
 private:
 	enum TableMenu {
-		TABLE_EXPORT_CSV,
-		TABLE_EXPORT_JSON,
+		TABLE_NEW,
+		TABLE_SAVE_AS,
 	};
 
 	// Also the context menu of the side bar.
@@ -116,7 +116,7 @@ private:
 	String message; // The result of the last action, shown before the counts in the status line.
 	int menu_column = -1; // The column of the open column menu.
 	int column_dialog_action = COLUMN_INSERT_LEFT; // Insert, rename, or add a note column.
-	int export_format = TABLE_EXPORT_CSV;
+	int export_format = TABLE_SAVE_AS;
 
 	ItemList *side_bar = nullptr;
 	PopupMenu *side_bar_menu = nullptr;

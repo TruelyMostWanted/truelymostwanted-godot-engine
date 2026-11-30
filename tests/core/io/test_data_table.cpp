@@ -32,7 +32,6 @@
 
 TEST_FORCE_LINK(test_data_table)
 
-#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
@@ -351,19 +350,12 @@ TEST_CASE("[DataTable] Records round trip") {
 }
 
 TEST_CASE("[DataTable] CSV conversion") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	Array rows;
-	rows.push_back(PackedStringArray{ "1", "Archer", "40" });
-	rows.push_back(PackedStringArray{ "2", "Knight", "" });
-	rows.push_back(PackedStringArray{ "3", "", "lots" });
-	csv->set_data(rows);
-	csv->set_header(PackedStringArray{ "id", "name", "hp" });
-
+	const String text = "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",lots\n";
 	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
 	ERR_PRINT_OFF;
-	Ref<DataTable> table = DataTable::create_from_csv(csv, schema);
+	Ref<DataTable> table = DataTable::create_from_text(text, DataTable::FORMAT_CSV, schema);
 	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
 	CHECK(table->get_column_count() == 3);
 	CHECK(table->get_column_type(0) == Variant::INT);
 	CHECK(table->get_column_type(1) == Variant::STRING);
@@ -375,18 +367,12 @@ TEST_CASE("[DataTable] CSV conversion") {
 	CHECK(table->get_schema() != schema);
 	CHECK(table->get_schema()->get_column("id")->is_required());
 
-	Ref<CSV> written = table->to_csv();
-	CHECK(written->get_header() == PackedStringArray{ "id", "name", "hp" });
-	CHECK(written->get_row_count() == 3);
-	CHECK(written->get_row(0) == PackedStringArray{ "1", "Archer", "40" });
-	CHECK(written->get_row(1) == PackedStringArray{ "2", "Knight", "" });
+	CHECK(table->to_text(DataTable::FORMAT_CSV) == "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",\n");
 
-	Ref<CSV> plain;
-	plain.instantiate();
-	Array plain_rows;
-	plain_rows.push_back(PackedStringArray{ "a", "b" });
-	plain->set_data(plain_rows);
-	Ref<DataTable> unnamed = DataTable::create_from_csv(plain);
+	Ref<SerializerOptions> no_headers;
+	no_headers.instantiate();
+	no_headers->set_csv_headers(false);
+	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), no_headers);
 	CHECK(unnamed->get_column_name(1) == StringName("column_2"));
 	CHECK(unnamed->get_cell(0, 1) == Variant("b"));
 }

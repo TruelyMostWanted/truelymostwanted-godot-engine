@@ -31,7 +31,8 @@
 #include "data_table.h"
 
 #include "core/core_string_names.h"
-#include "core/io/csv_format.h"
+#include "core/io/file_access.h"
+#include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
@@ -1092,76 +1093,391 @@ Ref<DataTable> DataTable::create_from_records(const Array &p_records) {
 	return table;
 }
 
-Ref<DataTable> DataTable::create_from_csv(const Ref<CSV> &p_csv, const Ref<DataTableSchema> &p_schema) {
-	ERR_FAIL_COND_V(p_csv.is_null(), Ref<DataTable>());
-	Ref<DataTable> table;
-	table.instantiate();
-	const PackedStringArray header = p_csv->get_header();
-	const int column_count = MAX((int)header.size(), p_csv->get_column_count());
-	for (int column = 0; column < column_count; column++) {
-		// The matching field of the schema keeps its type and rules; other columns are String columns.
-		const DataTableColumn *source = p_schema.is_valid() ? p_schema->get_column_field(header, column) : nullptr;
+// Formats.
+
+// The rows of a table, as a codec writes them.
+class DataTable::RowSource : public DataTableRowSource {
+	const DataTable &table;
+
+public:
+	virtual int get_column_count() const override { return table.get_column_count(); }
+	virtual StringName get_column_name(int p_column) const override { return table.get_column_name(p_column); }
+	virtual Variant::Type get_column_type(int p_column) const override { return table.columns[p_column].type; }
+	virtual int get_row_count() const override { return table.get_row_count(); }
+	virtual bool get_cell(int p_row, int p_column, Variant &r_value) const override {
+		if (!table._has_cell(p_row, p_column)) {
+			return false;
+		}
+		r_value = table._get_cell(p_row, p_column);
+		return true;
+	}
+
+	explicit RowSource(const DataTable &p_table) :
+			table(p_table) {}
+};
+
+// The rows a codec reads: the present cells per column, typed into the table by _take_rows() once all are read (the
+// column types of untyped formats come from all of their cells).
+class DataTable::RowSink : public DataTableRowSink {
+public:
+	struct Cells {
+		StringName name;
+		Variant::Type type = Variant::NIL;
+		LocalVector<int32_t> rows;
+		LocalVector<Variant> values;
+	};
+	LocalVector<Cells> cells;
+	HashMap<StringName, int> indices;
+	int row_count = 0;
+
+	virtual int add_column(const StringName &p_name, Variant::Type p_type) override {
+		const int *index = indices.getptr(p_name);
+		if (index != nullptr) {
+			return *index;
+		}
+		const int column = cells.size();
+		cells.resize(column + 1);
+		cells[column].name = p_name;
+		cells[column].type = p_type;
+		indices.insert(p_name, column);
+		return column;
+	}
+
+	virtual void add_row() override {
+		row_count++;
+	}
+
+	virtual void set_cell(int p_column, const Variant &p_value) override {
+		ERR_FAIL_INDEX(p_column, (int)cells.size());
+		ERR_FAIL_COND(row_count == 0);
+		Cells &column = cells[p_column];
+		const int32_t row = row_count - 1;
+		if (!column.rows.is_empty() && column.rows[column.rows.size() - 1] == row) {
+			column.values[column.values.size() - 1] = p_value;
+			return;
+		}
+		column.rows.push_back(row);
+		column.values.push_back(p_value);
+	}
+};
+
+static Variant::Type _data_table_literal_type(const String &p_text) {
+	if (p_text.is_valid_int()) {
+		return Variant::INT;
+	}
+	if (p_text.is_valid_float()) {
+		return Variant::FLOAT;
+	}
+	if (p_text.nocasecmp_to("true") == 0 || p_text.nocasecmp_to("false") == 0) {
+		return Variant::BOOL;
+	}
+	return Variant::STRING;
+}
+
+// The type of a column from its cells: one type, or FLOAT for INT and FLOAT. Text cells count as the type of their literal
+// (`infer_types`), mixed ones as STRING; other mixed cells make a Variant column (NIL), so each keeps its type.
+static Variant::Type _data_table_infer_type(const LocalVector<Variant> &p_values, bool p_text, bool p_float_numbers, bool p_infer) {
+	Variant::Type result = Variant::NIL;
+	bool integral = true;
+	for (uint32_t i = 0; i < p_values.size(); i++) {
+		const Variant &value = p_values[i];
+		Variant::Type type = value.get_type();
+		if (p_text && type == Variant::STRING) {
+			type = p_infer ? _data_table_literal_type(value) : Variant::STRING;
+		}
+		if (p_float_numbers && type == Variant::FLOAT && integral) {
+			const double number = value;
+			integral = Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0;
+		}
+		if (!DataTableColumn::is_data_type(type)) {
+			return Variant::NIL;
+		}
+		if (i == 0 || result == type) {
+			result = type;
+			continue;
+		}
+		const bool numbers = (result == Variant::INT || result == Variant::FLOAT) && (type == Variant::INT || type == Variant::FLOAT);
+		if (numbers && p_text) {
+			result = Variant::FLOAT;
+			continue;
+		}
+		return p_text ? Variant::STRING : Variant::NIL;
+	}
+	if (p_float_numbers && result == Variant::FLOAT && integral) {
+		return Variant::INT;
+	}
+	return result;
+}
+
+static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
+	const Variant::Type value_type = p_value.get_type();
+	if ((p_type == Variant::STRING || p_type == Variant::STRING_NAME) && value_type != Variant::STRING && value_type != Variant::STRING_NAME) {
+		return DataTableColumn::coerce(p_type, DataTableColumn::value_to_text(p_value), r_value);
+	}
+	return DataTableColumn::coerce(p_type, p_value, r_value);
+}
+
+DataTableCodecContext DataTable::_make_context(const Ref<SerializerOptions> &p_options) {
+	DataTableCodecContext context;
+	context.options = p_options;
+	if (context.options.is_null()) {
+		context.options.instantiate();
+	}
+	return context;
+}
+
+void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context) {
+	const bool infer = p_context.options->is_infer_types();
+	_key_rows_changed();
+	for (const Column &column : columns) {
+		_watch_field(column.field, false);
+	}
+	columns.clear();
+	row_count = 0;
+	updating_schema = true;
+	set_schema(Ref<DataTableSchema>());
+	updating_schema = false;
+	table_name = p_context.table_name;
+	row_name = p_context.row_name;
+
+	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
+		const RowSink::Cells &cells = p_sink.cells[i];
+		const int hint_column = p_hint.is_valid() ? p_hint->find_column(cells.name) : -1;
 		Ref<DataTableColumn> field;
-		if (source) {
-			field = source->duplicate();
+		if (hint_column != -1) {
+			field = Ref<DataTableColumn>(p_hint->get_columns()[hint_column])->duplicate();
 		} else {
 			field.instantiate();
+			field->set_column_name(cells.name);
+			field->set_value_type(cells.type != Variant::NIL ? cells.type : _data_table_infer_type(cells.values, p_codec.text_cells, p_codec.float_numbers, infer));
 		}
-		StringName column_name = column < header.size() ? StringName(header[column]) : field->get_column_name();
-		if (column_name == StringName() || table->find_column(column_name) != -1) {
-			column_name = vformat("column_%d", column + 1);
-		}
-		field->set_column_name(column_name);
-		table->_insert_field(column, field);
+		_insert_field(i, field);
+	}
+	if (p_sink.row_count > 0) {
+		_insert_rows(0, p_sink.row_count);
 	}
 	int failures = 0;
-	const int rows = p_csv->get_row_count();
-	for (int row = 0; row < rows; row++) {
-		table->_insert_rows(row, 1);
-		const PackedStringArray cells = p_csv->get_row(row);
-		for (int column = 0; column < column_count && column < cells.size(); column++) {
-			const Variant::Type column_type = table->columns[column].type;
-			const String &text = cells[column];
-			// An empty cell of a typed column is absent; text columns keep the empty text.
-			if (text.is_empty() && column_type != Variant::STRING && column_type != Variant::NIL) {
-				continue;
-			}
-			Variant value;
-			if (!DataTableColumn::text_to_type(column_type, text, value)) {
+	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
+		const RowSink::Cells &cells = p_sink.cells[i];
+		const Variant::Type type = columns[i].type;
+		Variant value;
+		for (uint32_t k = 0; k < cells.rows.size(); k++) {
+			if (_data_table_to_cell(type, cells.values[k], value)) {
+				_set_cell(cells.rows[k], i, value);
+			} else {
 				failures++;
-				continue;
 			}
-			table->_set_cell(row, column, value);
 		}
 	}
+	_compact_texts();
+
+	StringName key = p_hint.is_valid() ? p_hint->get_key_column() : StringName();
+	if (key == StringName()) {
+		key = p_context.key_column;
+	}
+	if (key == StringName() && !columns.is_empty() && get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN)) {
+		key = DataTableCodecContext::KEY_COLUMN;
+	}
+	if (key != StringName() && schema.is_valid()) {
+		updating_schema = true;
+		schema->set_key_column(key);
+		updating_schema = false;
+	}
 	if (failures > 0) {
-		WARN_PRINT(vformat("%d CSV cells do not convert to the type of their column; they are absent in the table.", failures));
+		WARN_PRINT(vformat("%d cells do not convert to the type of their column; they are absent in the table.", failures));
+	}
+	_emit_columns_changed();
+}
+
+Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	const DataTableCodec *codec = get_codec(p_format);
+	ERR_FAIL_NULL_V_MSG(codec, Ref<DataTable>(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
+	DataTableCodecContext context = _make_context(p_options);
+	RowSink sink;
+	Error err = ERR_UNAVAILABLE;
+	if (p_input.get_type() == Variant::PACKED_BYTE_ARRAY && codec->read_bytes) {
+		err = codec->read_bytes(p_input, context, sink);
+	} else if (codec->read_text) {
+		if (p_input.get_type() == Variant::PACKED_BYTE_ARRAY) {
+			const PackedByteArray bytes = p_input;
+			err = codec->read_text(String::utf8((const char *)bytes.ptr(), bytes.size()), context, sink);
+		} else {
+			err = codec->read_text(p_input, context, sink);
+		}
+	} else {
+		context.error = "The format reads no text.";
+	}
+	ERR_FAIL_COND_V_MSG(err != OK, Ref<DataTable>(), vformat("Cannot read the %s table: %s", get_format_name(p_format), context.error));
+	Ref<DataTable> table;
+	table.instantiate();
+	table->_take_rows(sink, *codec, p_schema, context);
+	return table;
+}
+
+static DataTableCodecContext _data_table_write_context(const DataTable &p_table, DataTableCodecContext p_context) {
+	p_context.table_name = p_table.get_table_name();
+	p_context.row_name = p_table.get_row_name();
+	p_context.key_column = p_table.get_schema().is_valid() ? p_table.get_schema()->get_key_column() : StringName();
+	return p_context;
+}
+
+String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_options) const {
+	const DataTableCodec *codec = get_codec(p_format);
+	ERR_FAIL_NULL_V_MSG(codec, String(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
+	ERR_FAIL_NULL_V_MSG(codec->write_text, String(), vformat("%s is no text format.", get_format_name(p_format)));
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	String text;
+	const Error err = codec->write_text(RowSource(*this), context, text);
+	ERR_FAIL_COND_V_MSG(err != OK, String(), vformat("Cannot write the table as %s: %s", get_format_name(p_format), context.error));
+	return text;
+}
+
+PackedByteArray DataTable::to_bytes(Format p_format, const Ref<SerializerOptions> &p_options) const {
+	const DataTableCodec *codec = get_codec(p_format);
+	ERR_FAIL_NULL_V_MSG(codec, PackedByteArray(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
+	if (!codec->write_bytes) {
+		return to_text(p_format, p_options).to_utf8_buffer();
+	}
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	PackedByteArray bytes;
+	const Error err = codec->write_bytes(RowSource(*this), context, bytes);
+	ERR_FAIL_COND_V_MSG(err != OK, PackedByteArray(), vformat("Cannot write the table as %s: %s", get_format_name(p_format), context.error));
+	return bytes;
+}
+
+Ref<DataTable> DataTable::create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	return _create_from(p_text, p_format, p_schema, p_options);
+}
+
+Ref<DataTable> DataTable::create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	return _create_from(p_bytes, p_format, p_schema, p_options);
+}
+
+Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options) {
+	const Format format = get_format_from_path(p_path);
+	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("No DataTable format reads \"%s\".", p_path));
+	const DataTableCodec &codec = codecs[format];
+	DataTableCodecContext context = _make_context(p_options);
+	context.extension = p_path.get_extension().to_lower();
+	context.table_name = table_name;
+	RowSink sink;
+	Error err = OK;
+	if (codec.read_file) {
+		err = codec.read_file(p_path, context, sink);
+	} else if (codec.read_text) {
+		const String text = FileAccess::get_file_as_string(p_path, &err);
+		if (err == OK) {
+			err = codec.read_text(text, context, sink);
+		}
+	} else {
+		const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path, &err);
+		if (err == OK) {
+			err = codec.read_bytes(bytes, context, sink);
+		}
+	}
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot load \"%s\" as a table: %s", p_path, context.error));
+	const Ref<DataTableSchema> hint = schema;
+	_take_rows(sink, codec, hint, context);
+	return OK;
+}
+
+Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options) const {
+	const Format format = get_format_from_path(p_path);
+	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("No DataTable format writes \"%s\".", p_path));
+	const DataTableCodec &codec = codecs[format];
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	context.extension = p_path.get_extension().to_lower();
+	const RowSource source(*this);
+	Error err = OK;
+	if (codec.write_file) {
+		err = codec.write_file(source, context, p_path);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, context.error));
+		return OK;
+	}
+	PackedByteArray bytes;
+	String text;
+	err = codec.write_bytes ? codec.write_bytes(source, context, bytes) : codec.write_text(source, context, text);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, context.error));
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", p_path));
+	if (codec.write_bytes) {
+		file->store_buffer(bytes);
+	} else {
+		file->store_string(text);
+	}
+	return OK;
+}
+
+Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	Ref<DataTable> table;
+	table.instantiate();
+	if (p_schema.is_valid()) {
+		table->set_schema(p_schema);
+	}
+	if (table->load(p_path, p_options) != OK) {
+		return Ref<DataTable>();
 	}
 	return table;
 }
 
-Ref<CSV> DataTable::to_csv() const {
-	Ref<CSV> csv;
-	csv.instantiate();
-	const int column_count = get_column_count();
-	Array rows;
-	for (int row = 0; row < get_row_count(); row++) {
-		PackedStringArray cells;
-		cells.resize(column_count);
-		for (int column = 0; column < column_count; column++) {
+String DataTable::get_format_issue(Format p_format) const {
+	const DataTableCodec *codec = get_codec(p_format);
+	if (codec == nullptr) {
+		return vformat("%s has no codec in this build.", get_format_name(p_format));
+	}
+	if (!codec->flat) {
+		return String();
+	}
+	const int rows = get_row_count();
+	for (int column = 0; column < get_column_count(); column++) {
+		const Variant::Type type = columns[column].type;
+		bool nested = type == Variant::ARRAY || type == Variant::DICTIONARY || type >= Variant::PACKED_BYTE_ARRAY;
+		for (int row = 0; type == Variant::NIL && !nested && row < rows; row++) {
 			if (_has_cell(row, column)) {
-				cells.write[column] = DataTableColumn::value_to_text(_get_cell(row, column));
+				const Variant::Type cell_type = _get_cell(row, column).get_type();
+				nested = cell_type == Variant::ARRAY || cell_type == Variant::DICTIONARY || cell_type >= Variant::PACKED_BYTE_ARRAY;
 			}
 		}
-		rows.push_back(cells);
+		if (nested) {
+			return vformat("column '%s' is nested, %s is flat", get_column_name(column), get_format_name(p_format));
+		}
 	}
-	csv->set_data(rows);
-	PackedStringArray header;
-	for (int column = 0; column < column_count; column++) {
-		header.push_back(get_column_name(column));
+	return String();
+}
+
+void DataTable::register_codec(Format p_format, const DataTableCodec &p_codec) {
+	ERR_FAIL_INDEX(p_format, FORMAT_MAX);
+	codecs[p_format] = p_codec;
+}
+
+void DataTable::unregister_codec(Format p_format) {
+	ERR_FAIL_INDEX(p_format, FORMAT_MAX);
+	codecs[p_format] = DataTableCodec();
+}
+
+const DataTableCodec *DataTable::get_codec(Format p_format) {
+	ERR_FAIL_INDEX_V(p_format, FORMAT_MAX, nullptr);
+	const DataTableCodec &codec = codecs[p_format];
+	return codec.extensions != nullptr ? &codec : nullptr;
+}
+
+DataTable::Format DataTable::get_format_from_path(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	if (extension.is_empty()) {
+		return FORMAT_MAX;
 	}
-	csv->set_header(header);
-	return csv;
+	for (int format = 0; format < FORMAT_MAX; format++) {
+		if (codecs[format].extensions != nullptr && String(codecs[format].extensions).split(",").has(extension)) {
+			return Format(format);
+		}
+	}
+	return FORMAT_MAX;
+}
+
+String DataTable::get_format_name(Format p_format) {
+	static const char *names[FORMAT_MAX] = { "JSON", "CSV", "INI", "XML", "YAML", "TOML", "BINARY", "SQLite" };
+	ERR_FAIL_INDEX_V(p_format, FORMAT_MAX, String());
+	return names[p_format];
 }
 
 // Saved as [row count, then per column: name, cells (absent cells hold the default), absent rows].
@@ -1278,8 +1594,14 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_csv", "csv", "schema"), &DataTable::create_from_csv, DEFVAL(Ref<DataTableSchema>()));
-	ClassDB::bind_method(D_METHOD("to_csv"), &DataTable::to_csv);
+	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &DataTable::to_text, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("to_bytes", "format", "options"), &DataTable::to_bytes, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_text", "text", "format", "schema", "options"), &DataTable::create_from_text, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_bytes", "bytes", "format", "schema", "options"), &DataTable::create_from_bytes, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("load", "path", "options"), &DataTable::load, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("save", "path", "options"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("get_format_issue", "format"), &DataTable::get_format_issue);
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);
 	ClassDB::bind_method(D_METHOD("_get_data"), &DataTable::_get_data);
@@ -1310,6 +1632,18 @@ void DataTable::_bind_methods() {
 
 	BIND_ENUM_CONSTANT(SORT_ORDER_ASCENDING);
 	BIND_ENUM_CONSTANT(SORT_ORDER_DESCENDING);
+
+	BIND_ENUM_CONSTANT(FORMAT_JSON);
+	BIND_ENUM_CONSTANT(FORMAT_CSV);
+	BIND_ENUM_CONSTANT(FORMAT_INI);
+	BIND_ENUM_CONSTANT(FORMAT_XML);
+	BIND_ENUM_CONSTANT(FORMAT_YAML);
+	BIND_ENUM_CONSTANT(FORMAT_TOML);
+	BIND_ENUM_CONSTANT(FORMAT_BINARY);
+	BIND_ENUM_CONSTANT(FORMAT_SQLITE);
+	BIND_ENUM_CONSTANT(FORMAT_MAX);
+
+	_register_core_codecs();
 }
 
 DataTable::DataTable() {

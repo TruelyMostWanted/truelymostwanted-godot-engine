@@ -562,29 +562,25 @@ void DataTablesEditor::_save() {
 }
 
 void DataTablesEditor::_export(const String &p_path) {
-	const Ref<EditorDataTable> table = _get_table();
+	// A new table has one column and one row: the nested formats store the columns only in their rows.
+	Ref<DataTable> table;
+	if (export_format == TABLE_NEW) {
+		table.instantiate();
+		table->add_column("Id", Variant::INT);
+		table->add_row(Dictionary{ { "Id", 1 } });
+	} else {
+		table = _get_table();
+	}
 	if (table.is_null()) {
 		return;
 	}
-	// One object per row with the typed values, or the cells as text.
-	String text;
-	if (export_format == TABLE_EXPORT_CSV) {
-		const Ref<CSV> csv = table->to_csv();
-		ERR_FAIL_COND(csv.is_null());
-		text = csv->encode_to_text();
-	} else {
-		text = JSON::stringify(table->get_rows(), "\t", false, true);
-	}
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
-	if (file.is_null()) {
+	if (table->save(p_path) != OK) {
 		message = vformat(TTR("Can't write \"%s\"."), p_path);
 		_update_status();
 		return;
 	}
-	file->store_string(text);
-	file.unref();
 	EditorFileSystem::get_singleton()->update_file(p_path);
-	message = vformat(TTR("Exported %d rows to \"%s\"."), table->get_row_count(), p_path);
+	message = vformat(TTR("Saved %d rows to \"%s\"."), table->get_row_count(), p_path);
 	_update_status();
 }
 
@@ -834,18 +830,22 @@ void DataTablesEditor::_validate() {
 
 void DataTablesEditor::_table_menu_id_pressed(int p_id) {
 	const OpenFile *file = _get_current_file();
-	if (!file) {
+	if (!file && p_id == TABLE_SAVE_AS) {
 		return;
 	}
 	export_format = p_id;
-	const String extension = p_id == TABLE_EXPORT_CSV ? "csv" : "json";
+	// Every format with a codec in this build (DataTable.save() picks it by the extension).
 	export_dialog->clear_filters();
-	export_dialog->add_filter("*." + extension, p_id == TABLE_EXPORT_CSV ? TTR("CSV File") : TTR("JSON File"));
-	const String path = file->resource->get_path();
-	if (path.is_resource_file()) {
-		export_dialog->set_current_path(path.get_basename() + "_export." + extension);
+	for (int format = 0; format < DataTable::FORMAT_MAX; format++) {
+		const DataTableCodec *codec = DataTable::get_codec(DataTable::Format(format));
+		if (codec) {
+			export_dialog->add_filter("*." + String(codec->extensions).replace(",", ", *."), DataTable::get_format_name(DataTable::Format(format)));
+		}
 	}
-	export_dialog->set_title(p_id == TABLE_EXPORT_CSV ? TTR("Export as CSV") : TTR("Export as JSON"));
+	if (file && file->resource->get_path().is_resource_file()) {
+		export_dialog->set_current_path(file->resource->get_path().get_basename() + "_copy.json");
+	}
+	export_dialog->set_title(p_id == TABLE_NEW ? TTR("New Table") : TTR("Save Table As"));
 	export_dialog->popup_file_dialog();
 }
 
@@ -1143,8 +1143,8 @@ DataTablesEditor::DataTablesEditor() {
 	table_menu->set_text(TTR("Table"));
 	table_menu->set_flat(false);
 	table_menu->set_theme_type_variation("FlatMenuButton");
-	table_menu->get_popup()->add_item(TTR("Export as CSV..."), TABLE_EXPORT_CSV);
-	table_menu->get_popup()->add_item(TTR("Export as JSON..."), TABLE_EXPORT_JSON);
+	table_menu->get_popup()->add_item(TTR("New Table..."), TABLE_NEW);
+	table_menu->get_popup()->add_item(TTR("Save Table As..."), TABLE_SAVE_AS);
 	table_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &DataTablesEditor::_table_menu_id_pressed));
 	toolbar->add_child(table_menu);
 

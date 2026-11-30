@@ -123,6 +123,54 @@ bool SerializerOptions::is_xml_declaration() const {
 	return xml_declaration;
 }
 
+void SerializerOptions::set_infer_types(bool p_enable) {
+	infer_types = p_enable;
+	emit_changed();
+}
+
+bool SerializerOptions::is_infer_types() const {
+	return infer_types;
+}
+
+void SerializerOptions::set_json_root_key(bool p_enable) {
+	json_root_key = p_enable;
+	emit_changed();
+}
+
+bool SerializerOptions::is_json_root_key() const {
+	return json_root_key;
+}
+
+void SerializerOptions::set_ini_list_separator(const String &p_separator) {
+	ERR_FAIL_COND_MSG(p_separator.length() != 1, "The INI list separator must be one character.");
+	ini_list_separator = p_separator;
+	emit_changed();
+}
+
+String SerializerOptions::get_ini_list_separator() const {
+	return ini_list_separator;
+}
+
+void SerializerOptions::set_xml_cell_style(XmlCellStyle p_style) {
+	ERR_FAIL_INDEX(p_style, XML_CELL_STYLE_MAX);
+	xml_cell_style = p_style;
+	emit_changed();
+}
+
+SerializerOptions::XmlCellStyle SerializerOptions::get_xml_cell_style() const {
+	return xml_cell_style;
+}
+
+void SerializerOptions::set_sqlite_mode(SqliteMode p_mode) {
+	ERR_FAIL_INDEX(p_mode, SQLITE_MODE_MAX);
+	sqlite_mode = p_mode;
+	emit_changed();
+}
+
+SerializerOptions::SqliteMode SerializerOptions::get_sqlite_mode() const {
+	return sqlite_mode;
+}
+
 void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &SerializerOptions::set_indent);
 	ClassDB::bind_method(D_METHOD("get_indent"), &SerializerOptions::get_indent);
@@ -144,6 +192,16 @@ void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_ini_value_style"), &SerializerOptions::get_ini_value_style);
 	ClassDB::bind_method(D_METHOD("set_xml_declaration", "enable"), &SerializerOptions::set_xml_declaration);
 	ClassDB::bind_method(D_METHOD("is_xml_declaration"), &SerializerOptions::is_xml_declaration);
+	ClassDB::bind_method(D_METHOD("set_infer_types", "enable"), &SerializerOptions::set_infer_types);
+	ClassDB::bind_method(D_METHOD("is_infer_types"), &SerializerOptions::is_infer_types);
+	ClassDB::bind_method(D_METHOD("set_json_root_key", "enable"), &SerializerOptions::set_json_root_key);
+	ClassDB::bind_method(D_METHOD("is_json_root_key"), &SerializerOptions::is_json_root_key);
+	ClassDB::bind_method(D_METHOD("set_ini_list_separator", "separator"), &SerializerOptions::set_ini_list_separator);
+	ClassDB::bind_method(D_METHOD("get_ini_list_separator"), &SerializerOptions::get_ini_list_separator);
+	ClassDB::bind_method(D_METHOD("set_xml_cell_style", "style"), &SerializerOptions::set_xml_cell_style);
+	ClassDB::bind_method(D_METHOD("get_xml_cell_style"), &SerializerOptions::get_xml_cell_style);
+	ClassDB::bind_method(D_METHOD("set_sqlite_mode", "mode"), &SerializerOptions::set_sqlite_mode);
+	ClassDB::bind_method(D_METHOD("get_sqlite_mode"), &SerializerOptions::get_sqlite_mode);
 
 	ADD_GROUP("Common", "");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
@@ -152,6 +210,9 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "include_type_marker"), "set_include_type_marker", "is_include_type_marker");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "sort_keys"), "set_sort_keys", "is_sort_keys");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "full_precision_floats"), "set_full_precision_floats", "is_full_precision_floats");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "infer_types"), "set_infer_types", "is_infer_types");
+	ADD_GROUP("JSON", "json_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "json_root_key"), "set_json_root_key", "is_json_root_key");
 	ADD_GROUP("CSV", "csv_");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "csv_delimiter"), "set_csv_delimiter", "get_csv_delimiter");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "csv_headers"), "set_csv_headers", "is_csv_headers");
@@ -159,8 +220,17 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "ini_value_style", PROPERTY_HINT_ENUM, "Plain,Godot Variant"), "set_ini_value_style", "get_ini_value_style");
 	ADD_GROUP("XML", "xml_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "xml_declaration"), "set_xml_declaration", "is_xml_declaration");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "xml_cell_style", PROPERTY_HINT_ENUM, "Elements,Attributes"), "set_xml_cell_style", "get_xml_cell_style");
+	ADD_GROUP("SQLite", "sqlite_");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
 
 	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_PLAIN);
 	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_GODOT_VARIANT);
 	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_MAX);
+	BIND_ENUM_CONSTANT(XML_CELL_STYLE_ELEMENTS);
+	BIND_ENUM_CONSTANT(XML_CELL_STYLE_ATTRIBUTES);
+	BIND_ENUM_CONSTANT(XML_CELL_STYLE_MAX);
+	BIND_ENUM_CONSTANT(SQLITE_MODE_REPLACE);
+	BIND_ENUM_CONSTANT(SQLITE_MODE_APPEND);
+	BIND_ENUM_CONSTANT(SQLITE_MODE_MAX);
 }

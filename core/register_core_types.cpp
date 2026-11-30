@@ -77,6 +77,7 @@
 #include "core/io/resource_database.h"
 #include "core/io/resource_error_capture.h"
 #include "core/io/resource_format_binary.h"
+#include "core/io/resource_format_data_table.h"
 #include "core/io/resource_format_pck.h"
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_format_text_tree.h"
@@ -146,6 +147,8 @@ static Ref<ResourceFormatLoaderResourceCSV> resource_loader_resource_csv;
 static Ref<ResourceFormatSaverResourceCSV> resource_saver_resource_csv;
 static Ref<ResourceFormatLoaderResourceXML> resource_loader_resource_xml;
 static Ref<ResourceFormatSaverResourceXML> resource_saver_resource_xml;
+static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
+static Ref<ResourceFormatSaverDataTable> resource_saver_data_table;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ini;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_ini;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_csv;
@@ -342,6 +345,12 @@ void register_core_types() {
 	ResourceSaver::add_resource_format_saver(resource_saver_resource_csv);
 	resource_saver_resource_xml.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_resource_xml);
+
+	// Data files as DataTable: first, but only for the type hint "DataTable" and for DataTable resources.
+	resource_loader_data_table.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_data_table, true);
+	resource_saver_data_table.instantiate();
+	ResourceSaver::add_resource_format_saver(resource_saver_data_table, true);
 
 	// Plain data files (no type marker) as INI, CSV and XML resources, after the text-tree loaders above.
 	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini", "cfg" });
@@ -694,6 +703,10 @@ void unregister_core_types() {
 	resource_saver_resource_csv.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_resource_xml);
 	resource_loader_resource_xml.unref();
+	ResourceLoader::remove_resource_format_loader(resource_loader_data_table);
+	resource_loader_data_table.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_data_table);
+	resource_saver_data_table.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_ini);
 	resource_loader_text_data_ini.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_ini);

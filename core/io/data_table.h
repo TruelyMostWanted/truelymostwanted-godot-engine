@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table_codec.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/object/gdvirtual.gen.h"
@@ -37,8 +38,6 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
-
-class CSV;
 
 // A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
 // packed array for int, float and bool columns, one UTF-8 buffer plus offsets (StringColumn) for String and
@@ -54,7 +53,31 @@ public:
 		SORT_ORDER_DESCENDING,
 	};
 
+	// The file formats of to_text(), load() and save(): one codec each (DataTableCodec), registered by core and the
+	// modules (YAML, TOML, SQLite). BINARY has no codec yet.
+	enum Format {
+		FORMAT_JSON,
+		FORMAT_CSV,
+		FORMAT_INI,
+		FORMAT_XML,
+		FORMAT_YAML,
+		FORMAT_TOML,
+		FORMAT_BINARY,
+		FORMAT_SQLITE,
+		FORMAT_MAX,
+	};
+
 private:
+	class RowSink;
+	class RowSource;
+
+	static inline DataTableCodec codecs[FORMAT_MAX];
+	static void _register_core_codecs();
+	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options);
+	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
+	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
+	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
+
 	struct Column {
 		Ref<DataTableColumn> field;
 		Variant::Type type = Variant::NIL;
@@ -218,10 +241,30 @@ public:
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
-	static Ref<DataTable> create_from_csv(const Ref<CSV> &p_csv, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
-	Ref<CSV> to_csv() const;
+
+	// Formats. The text written is canonical: no comments, the order and indent of the options.
+	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	PackedByteArray to_bytes(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	static Ref<DataTable> create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<DataTable> create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	// The format from the file extension. The current schema gives the types of the matching columns.
+	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
+	String get_format_issue(Format p_format) const;
+
+	// Codecs (C++ only): modules register theirs at initialization and remove them at uninitialization.
+	static void register_codec(Format p_format, const DataTableCodec &p_codec);
+	static void unregister_codec(Format p_format);
+	// Null if the format has no codec in this build.
+	static const DataTableCodec *get_codec(Format p_format);
+	// FORMAT_MAX if no codec reads the extension of `p_path`.
+	static Format get_format_from_path(const String &p_path);
+	static String get_format_name(Format p_format);
 
 	DataTable();
 };
 
 VARIANT_ENUM_CAST(DataTable::SortOrder);
+VARIANT_ENUM_CAST(DataTable::Format);

@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "sqlite_data_table_codec.h"
 #include "sqlite_database.h"
 #include "sqlite_statement.h"
 #include "sqlite_vfs.h"
@@ -76,6 +77,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 	ResourceLoader::add_resource_format_loader(resource_loader_sqlite);
 	resource_saver_sqlite.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_sqlite);
+	register_sqlite_data_table_codec();
 }
 
 void uninitialize_sqlite_module(ModuleInitializationLevel p_level) {
@@ -83,6 +85,7 @@ void uninitialize_sqlite_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	unregister_sqlite_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_sqlite);
 	resource_loader_sqlite.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_sqlite);
