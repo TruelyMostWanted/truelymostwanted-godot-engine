@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/typed_dictionary.h"
@@ -57,4 +58,10 @@ public:
 	void remove_value(const StringName &p_name);
 
 	const Variant *get_value_ptr(const StringName &p_name) const { return values.getptr(p_name); }
+
+	// Two String columns: `insertion` (the key) and `text`. Numbers are written as text and parsed back (a text that
+	// reads as an int or a float becomes a number); other values are written with DataTableColumn.value_to_text().
+	Ref<DataTable> to_data_table() const;
+	// Replaces the values with the rows. A row without an insertion is skipped.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
 };

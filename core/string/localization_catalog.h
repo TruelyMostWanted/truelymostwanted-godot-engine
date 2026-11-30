@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
@@ -189,6 +190,15 @@ public:
 	Dictionary get_entry(const StringName &p_key, const StringName &p_context = StringName()) const;
 	// Replaces the extra field, notes and texts of the key (added if missing) with those of `p_entry`.
 	void set_entry(const StringName &p_key, const Dictionary &p_entry, const StringName &p_context = StringName());
+
+	// The catalog as a table, all columns Strings: `key`, `context`, `plural` (`type` in a resource catalog), one
+	// column per locale, the default note column `notes` and `_<name>` for every other note column. A key with plural
+	// forms continues in extra rows with the same key and `plural` = 1, 2, ... holding the further forms; the first row
+	// holds the plural key. Empty cells are absent.
+	Ref<DataTable> to_data_table() const;
+	// Replaces the keys, texts and notes with the rows of a table of this shape. The locale columns of the table are the
+	// locales (the plural rules of the ones that stay are kept). A row without a key is skipped.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
 
 	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that
 	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.

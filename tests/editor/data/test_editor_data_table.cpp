@@ -334,18 +334,19 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	const int de = table->find_column("de");
 	REQUIRE(en >= 0);
 	REQUIRE(de >= 0);
-	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_location().kind == SNAME("resource"));
+	CHECK(table->get_row_count() == 3); // The plural form of "apple" is a row.
 	CHECK(table->get_cell(0, en) == Variant("Hello"));
-	CHECK(table->get_cell(1, en) == Variant(PackedStringArray({ "apple", "apples" }))); // Plural forms: one cell.
-	CHECK(table->get_cell_state(0, de) == DataFileTable::CELL_STATE_MISSING);
+	CHECK(table->get_cell(1, en) == Variant("apple"));
+	CHECK(table->get_cell(2, en) == Variant("apples"));
+	CHECK(table->get_cell(2, table->find_column("plural")) == Variant("1"));
 	CHECK(table->get_undo_snapshot().get_type() == Variant::NIL);
 
 	table->get_table()->set_cell(0, de, "Hallo");
-
 	table->flush();
 	CHECK(catalog->get_text("hello", "de") == "Hallo");
-	CHECK(table->get_cell_state(0, de) == DataFileTable::CELL_STATE_NONE);
-	table->get_table()->set_cell(1, de, PackedStringArray({ "Apfel", "Aepfel" }));
+	table->get_table()->set_cell(1, de, "Apfel");
+	table->get_table()->set_cell(2, de, "Aepfel");
 	table->flush();
 	CHECK(catalog->get_plural_texts("apple", "de") == PackedStringArray({ "Apfel", "Aepfel" }));
 	table->get_table()->set_cell(0, 0, "hi"); // Renames the key.
@@ -353,26 +354,15 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	CHECK(catalog->has_key("hi"));
 	CHECK_FALSE(catalog->has_key("hello"));
 
-	// A new row takes its key first.
+	// A row without a key stays in the table, not in the catalog, until it has a key.
 	table->get_table()->add_row();
-	table->flush();
-	CHECK(table->get_row_count() == 3);
-	CHECK(table->is_cell_read_only(2, en));
-	CHECK_FALSE(table->is_cell_read_only(2, 0));
-	table->get_table()->set_cell(2, 0, "bye");
-	table->flush();
-	CHECK(catalog->has_key("bye"));
-	CHECK_FALSE(table->is_cell_read_only(2, en));
-	// A keyless row stays over a reload (a rename to an existing key reloads the table).
-	table->get_table()->add_row();
-	table->get_table()->set_cell(0, 0, "bye");
 	table->flush();
 	CHECK(table->get_row_count() == 4);
-	CHECK(table->get_cell(0, 0) == Variant("hi"));
-	CHECK_FALSE(table->get_table()->has_cell(3, 0));
-	table->get_table()->remove_rows(3);
+	CHECK(catalog->get_key_count() == 2);
+	table->get_table()->set_cell(3, 0, "bye");
 	table->flush();
-	table->get_table()->remove_rows(2);
+	CHECK(catalog->has_key("bye"));
+	table->get_table()->remove_rows(3);
 	table->flush();
 	CHECK_FALSE(catalog->has_key("bye"));
 
@@ -389,7 +379,6 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	catalog->add_locale("it");
 	catalog->emit_changed();
 	CHECK(table->find_column("it") != -1);
-	CHECK_FALSE(table->is_outdated()); // No file.
 }
 
 } // namespace TestEditorDataTable

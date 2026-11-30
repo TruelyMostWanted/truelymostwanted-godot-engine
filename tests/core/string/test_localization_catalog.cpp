@@ -177,6 +177,101 @@ TEST_CASE("[LocalizationCatalog] Note columns without notes are kept") {
 	CHECK(copy->get_note_columns() == PackedStringArray({ "max_length" }));
 }
 
+TEST_CASE("[LocalizationCatalog] to_data_table() and set_from_data_table() round trip") {
+	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
+	catalog->set_text("EMPTY", "en", "");
+	catalog->set_note("HELLO", "greeting", "menu");
+	catalog->set_note("HELLO", "20", "menu", "max_length");
+	catalog->set_plural_key("COUNT", "COUNTS");
+	catalog->set_plural_texts("COUNT", "en", PackedStringArray({ "one", "few", "many" }));
+	catalog->set_plural_texts("COUNT", "de", PackedStringArray({ "eins", "viele" }));
+	const Variant data = catalog->get("data");
+
+	const Ref<DataTable> table = catalog->to_data_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->find_column("key") == 0);
+	CHECK(table->find_column("context") == 1);
+	CHECK(table->find_column("plural") == 2);
+	CHECK(table->find_column("en") >= 3);
+	CHECK(table->find_column("notes") >= 0);
+	CHECK(table->find_column("_max_length") >= 0);
+	for (int column = 0; column < table->get_column_count(); column++) {
+		CHECK(table->get_column_type(column) == Variant::STRING);
+	}
+	// APPLE has two forms, COUNT three: one and two extra rows (the plural key, then forms 1 and 2).
+	const int count_row = catalog->find_key("COUNT");
+	REQUIRE(count_row >= 0);
+	CHECK(table->get_row_count() == catalog->get_key_count() + 3);
+	const int key_column = table->find_column("key");
+	const int plural_column = table->find_column("plural");
+	int first = -1;
+	for (int row = 0; row < table->get_row_count() && first < 0; row++) {
+		if (table->get_cell(row, key_column) == String("COUNT")) {
+			first = row;
+		}
+	}
+	REQUIRE(first >= 0);
+	CHECK(table->get_cell(first, plural_column) == String("COUNTS"));
+	CHECK(table->get_cell(first + 1, plural_column) == String("1"));
+	CHECK(table->get_cell(first + 2, plural_column) == String("2"));
+	CHECK(table->get_cell(first + 1, key_column) == String("COUNT"));
+	CHECK(table->get_cell(first + 2, table->find_column("en")) == String("many"));
+	CHECK(table->get_cell(first + 1, table->find_column("de")) == String("viele"));
+	CHECK_FALSE(table->has_cell(first + 2, table->find_column("de")));
+
+	Ref<TextLocalizationCatalog> copy;
+	copy.instantiate();
+	copy->set_plural_rule("de", PLURAL_RULE);
+	copy->set_text("OTHER", "fr", "autre");
+	REQUIRE(copy->set_from_data_table(table) == OK);
+	CHECK(copy->get("data") == data);
+	CHECK(copy->get_plural_rule("de") == PLURAL_RULE);
+	CHECK(copy->get_plural_texts("COUNT", "en") == PackedStringArray({ "one", "few", "many" }));
+	CHECK(copy->get_plural_texts("COUNT", "de") == PackedStringArray({ "eins", "viele" }));
+	CHECK(copy->get_note("HELLO", "menu", "max_length") == "20");
+	CHECK_FALSE(copy->has_key("OTHER"));
+	CHECK_FALSE(copy->has_locale("fr"));
+	CHECK(copy->get_text("HELLO", "de", "menu") == String(U"Hallo (Menü)"));
+}
+
+TEST_CASE("[LocalizationCatalog] set_from_data_table() edits, skips rows without key and rejects other tables") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_text("A", "de", "a");
+	Ref<DataTable> table = catalog->to_data_table();
+	table->set_cell(0, table->find_column("de"), "x");
+	table->add_row();
+	table->add_row(Dictionary({ { "key", "B" }, { "en", "b" }, { "notes", "n" } }));
+	REQUIRE(catalog->set_from_data_table(table) == OK);
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_text("A", "de") == "x");
+	CHECK(catalog->get_text("B", "en") == "b");
+	CHECK(catalog->get_note("B") == "n");
+
+	// An empty catalog has the `notes` column and no rows.
+	Ref<ResourceLocalizationCatalog> resources;
+	resources.instantiate();
+	resources->set_localized_path("icon", "de", "res://icon_de.png");
+	resources->set_expected_type("icon", "Texture2D");
+	Ref<DataTable> resource_table = resources->to_data_table();
+	CHECK(resource_table->find_column("type") == 2);
+	CHECK(resource_table->find_column("plural") == -1);
+	Ref<ResourceLocalizationCatalog> resources_copy;
+	resources_copy.instantiate();
+	REQUIRE(resources_copy->set_from_data_table(resource_table) == OK);
+	CHECK(resources_copy->get("data") == resources->get("data"));
+
+	Ref<DataTable> no_key;
+	no_key.instantiate();
+	no_key->add_column("en", Variant::STRING);
+	ERR_PRINT_OFF;
+	CHECK(catalog->set_from_data_table(no_key) == ERR_INVALID_DATA);
+	CHECK(catalog->set_from_data_table(Ref<DataTable>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(catalog->get_key_count() == 2);
+}
+
 TEST_CASE("[LocalizationCatalog] Text formats round trip") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
 	const Variant data = catalog->get("data");

@@ -784,6 +784,184 @@ void LocalizationCatalog::set_entry(const StringName &p_key, const Dictionary &p
 	emit_changed();
 }
 
+// The note columns of a table: `notes` is the default one, the others are `_<name>`.
+static bool _is_note_table_column(const String &p_name) {
+	return p_name == "notes" || p_name.begins_with("_");
+}
+
+static String _get_note_table_column(const StringName &p_name) {
+	return p_name == StringName("notes") ? String("notes") : "_" + String(p_name);
+}
+
+static String _get_note_field(const String &p_name) {
+	return p_name.begins_with("_") ? p_name : "_" + p_name;
+}
+
+Ref<DataTable> LocalizationCatalog::to_data_table() const {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_table_name(SNAME("catalog"));
+	table->set_row_name(SNAME("key"));
+	ERR_FAIL_COND_V(_load_all_columns() != OK, table);
+	const String extra_name = _get_extra_name();
+	table->add_column(SNAME("key"), Variant::STRING);
+	table->add_column(SNAME("context"), Variant::STRING);
+	table->add_column(extra_name, Variant::STRING);
+	for (const LocaleColumn *column : columns) {
+		table->add_column(column->locale, Variant::STRING);
+	}
+	// `notes` is always there.
+	table->add_column(SNAME("notes"), Variant::STRING);
+	for (const NoteColumn &note_column : note_columns) {
+		if (note_column.name != StringName("notes")) {
+			table->add_column(_get_note_table_column(note_column.name), Variant::STRING);
+		}
+	}
+	for (uint32_t row = 0; row < ids.size(); row++) {
+		String key, context;
+		_split_id(ids.get(row), key, context);
+		Dictionary record;
+		record["key"] = key;
+		if (!context.is_empty()) {
+			record["context"] = context;
+		}
+		const String extra = _get_row_extra(row);
+		if (!extra.is_empty()) {
+			record[extra_name] = extra;
+		}
+		for (const NoteColumn &note_column : note_columns) {
+			const String *note = note_column.notes.getptr(row);
+			if (note) {
+				record[_get_note_table_column(note_column.name)] = *note;
+			}
+		}
+		int form_count = 1;
+		for (const LocaleColumn *column : columns) {
+			const Vector<String> *forms = column->plural_forms.getptr(row);
+			if (forms) {
+				form_count = MAX(form_count, (int)forms->size());
+				record[column->locale] = (*forms)[0];
+			} else if (column->cells.get_length(row) > 0) {
+				record[column->locale] = column->cells.get(row);
+			}
+		}
+		table->add_row(record);
+		for (int form = 1; form < form_count; form++) {
+			Dictionary form_record;
+			form_record["key"] = key;
+			if (!context.is_empty()) {
+				form_record["context"] = context;
+			}
+			form_record[extra_name] = String::num_int64(form);
+			for (const LocaleColumn *column : columns) {
+				const Vector<String> *forms = column->plural_forms.getptr(row);
+				if (forms && form < (int)forms->size()) {
+					form_record[column->locale] = (*forms)[form];
+				}
+			}
+			table->add_row(form_record);
+		}
+	}
+	return table;
+}
+
+Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	const int key_column = p_table->find_column(SNAME("key"));
+	ERR_FAIL_COND_V_MSG(key_column < 0, ERR_INVALID_DATA, "The table needs the column \"key\".");
+	const int context_column = p_table->find_column(SNAME("context"));
+	const int extra_column = p_table->find_column(_get_extra_name());
+	HashMap<String, String> plural_rules;
+	for (const LocaleColumn *column : columns) {
+		plural_rules[column->locale] = column->plural_rule;
+	}
+	clear();
+	// The locale columns and the note columns of the table, in the order of the table; the default note column only with a note.
+	LocalVector<int> locale_table_columns;
+	LocalVector<LocaleColumn *> locale_columns;
+	LocalVector<int> note_table_columns;
+	for (int column = 0; column < p_table->get_column_count(); column++) {
+		if (column == key_column || column == context_column || column == extra_column) {
+			continue;
+		}
+		const String column_name = p_table->get_column_name(column);
+		if (_is_note_table_column(column_name)) {
+			note_table_columns.push_back(column);
+			bool used = column_name != "notes";
+			for (int row = 0; row < p_table->get_row_count() && !used; row++) {
+				used = p_table->has_cell(row, column);
+			}
+			if (used) {
+				_get_note_column(_get_note_field(column_name));
+			}
+		} else if (!column_name.is_empty()) {
+			LocaleColumn *locale_column = _get_or_add_column(column_name);
+			locale_column->plural_rule = plural_rules.has(column_name) ? plural_rules[column_name] : String();
+			locale_table_columns.push_back(column);
+			locale_columns.push_back(locale_column);
+		}
+	}
+	const auto cell_text = [&](int p_row, int p_column) {
+		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
+	};
+	// The forms of the current key per locale, written when the next key starts.
+	LocalVector<Vector<String>> forms;
+	forms.resize(locale_columns.size());
+	int current_row = -1;
+	const auto write_forms = [&]() {
+		for (uint32_t idx = 0; current_row >= 0 && idx < locale_columns.size(); idx++) {
+			if (forms[idx].size() > 1) {
+				_set_plural_forms(locale_columns[idx], current_row, forms[idx]);
+			} else if (forms[idx].size() == 1) {
+				_set_cell(locale_columns[idx], current_row, forms[idx][0]);
+			}
+			forms[idx].clear();
+		}
+	};
+	String last_key, last_context;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const String key = cell_text(row, key_column);
+		if (key.is_empty()) {
+			continue;
+		}
+		const String context = cell_text(row, context_column);
+		const String extra = cell_text(row, extra_column);
+		const bool is_form = current_row >= 0 && key == last_key && context == last_context && extra.is_valid_int() && extra.to_int() > 0;
+		if (!is_form) {
+			write_forms();
+			current_row = add_key(key, context);
+			ERR_FAIL_COND_V(current_row < 0, ERR_OUT_OF_MEMORY);
+			last_key = key;
+			last_context = context;
+			_set_row_extra(current_row, extra);
+			for (int column : note_table_columns) {
+				const String note = cell_text(row, column);
+				NoteColumn *note_column = note.is_empty() ? nullptr : _get_note_column(_get_note_field(p_table->get_column_name(column)));
+				if (note_column) {
+					_set_note(current_row, note_column, note);
+				}
+			}
+		}
+		const int form = is_form ? extra.to_int() : 0;
+		for (uint32_t idx = 0; idx < locale_columns.size(); idx++) {
+			if (p_table->has_cell(row, locale_table_columns[idx])) {
+				Vector<String> &cell_forms = forms[idx];
+				while (cell_forms.size() < form) {
+					cell_forms.push_back(String());
+				}
+				if (cell_forms.size() == form) {
+					cell_forms.push_back(cell_text(row, locale_table_columns[idx]));
+				} else {
+					cell_forms.set(form, cell_text(row, locale_table_columns[idx]));
+				}
+			}
+		}
+	}
+	write_forms();
+	emit_changed();
+	return OK;
+}
+
 static String _detect_csv_delimiter(const String &p_text);
 
 LocalVector<int> LocalizationCatalog::_get_csv_key_lines(const String &p_text, const String &p_delimiter) {
@@ -1525,6 +1703,8 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_note_columns"), &LocalizationCatalog::get_note_columns);
 	ClassDB::bind_method(D_METHOD("get_entry", "key", "context"), &LocalizationCatalog::get_entry, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("set_entry", "key", "entry", "context"), &LocalizationCatalog::set_entry, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("to_data_table"), &LocalizationCatalog::to_data_table);
+	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &LocalizationCatalog::set_from_data_table);
 	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "options"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<SerializerOptions>()));

@@ -80,6 +80,30 @@
 #include "scene/resources/text_file.h"
 #include "servers/display/display_server.h"
 
+// A catalog validates by key; its table has more rows (the plural forms of a key) and the columns of the keys first.
+static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalog> &p_catalog, const Ref<DataFileTable> &p_table) {
+	const Ref<DataTableValidation> issues = p_catalog->validate();
+	const int key_column = p_table->find_column(SNAME("key"));
+	const int context_column = p_table->find_column(SNAME("context"));
+	const auto text = [&](int p_row, int p_column) {
+		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
+	};
+	LocalVector<int> key_rows; // The table row of each key of the catalog (a plural form repeats the key above).
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const String key = text(row, key_column);
+		if (!key.is_empty() && (row == 0 || key != text(row - 1, key_column) || text(row, context_column) != text(row - 1, context_column))) {
+			key_rows.push_back(row);
+		}
+	}
+	Ref<DataTableValidation> mapped;
+	mapped.instantiate();
+	for (int idx = 0; idx < issues->get_issue_count(); idx++) {
+		const int row = issues->get_issue_row(idx);
+		mapped->add_issue(issues->get_issue_kind(idx), issues->get_issue_message(idx), issues->get_issue_column_name(idx), issues->get_issue_path(idx), row >= 0 && row < (int)key_rows.size() ? key_rows[row] : DataTableValidation::POSITION_NONE, DataTableValidation::POSITION_NONE, issues->get_issue_line(idx));
+	}
+	return mapped;
+}
+
 Vector<DataFileTable::Location> DataTablesEditor::_find_tables(const Ref<Resource> &p_resource) {
 	// Databases open in the Database dock.
 	Vector<DataFileTable::Location> found;
@@ -217,7 +241,7 @@ void DataTablesEditor::_cell_edited(int p_row, int p_column, const Variant &p_va
 		return; // The text taken over has fewer rows or columns.
 	}
 	if (table->is_cell_read_only(p_row, p_column)) {
-		_set_message(_get_catalog().is_valid() ? TTR("Set the key of the new row first.") : TTR("This cell is read-only."));
+		_set_message(TTR("This cell is read-only."));
 		return;
 	}
 	if (!DataTableActions::set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
@@ -662,7 +686,7 @@ void DataTablesEditor::_update_status() {
 	}
 	if (file && file->table.is_valid()) {
 		const Ref<LocalizationCatalog> catalog = _get_catalog();
-		parts.push_back(catalog.is_valid() ? vformat(TTR("%d keys, %d locales"), file->table->get_row_count(), catalog->get_locales().size()) : vformat(TTR("%d rows, %d columns"), file->table->get_row_count(), file->table->get_column_count()));
+		parts.push_back(catalog.is_valid() ? vformat(TTR("%d keys, %d locales"), catalog->get_key_count(), catalog->get_locales().size()) : vformat(TTR("%d rows, %d columns"), file->table->get_row_count(), file->table->get_column_count()));
 		if (!counts.is_empty()) {
 			parts.push_back(counts);
 		}
@@ -781,7 +805,7 @@ void DataTablesEditor::_validate() {
 	// Re-validated after every edit: the issue marks are by row and do not follow inserted rows.
 	const Ref<LocalizationCatalog> catalog = _get_catalog();
 	const CSV *csv = Object::cast_to<CSV>(_get_data(*file).ptr());
-	const Ref<DataTableValidation> result = catalog.is_valid() ? catalog->validate() : (file->translation && csv ? csv->validate_translation() : table->get_table()->validate());
+	const Ref<DataTableValidation> result = catalog.is_valid() ? _get_catalog_issues(catalog, table) : (file->translation && csv ? csv->validate_translation() : table->get_table()->validate());
 	// Missing translations are gaps, counted per locale, not issues (#346). In data CSVs they stay issues.
 	table->set_issues(result, file->translation);
 	int issue_count = 0;
