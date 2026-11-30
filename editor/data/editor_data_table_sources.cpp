@@ -43,7 +43,7 @@
 // The value converted to the column type when it converts, else as it is (the cell then shows the file's value).
 static Variant _editor_data_table_typed(Variant::Type p_type, const Variant &p_value) {
 	Variant typed;
-	return DataField::coerce(p_type, p_value, typed) ? typed : p_value;
+	return DataTableColumn::coerce(p_type, p_value, typed) ? typed : p_value;
 }
 
 // Adds the keys of `p_fields` to the columns: first-seen order, a type when all values agree, else Variant.
@@ -53,7 +53,7 @@ static void _editor_data_table_collect_keys(const Dictionary &p_fields, LocalVec
 		if (column == nullptr) {
 			r_index[kv.key] = r_keys.size();
 			r_keys.push_back(kv.key);
-			r_types.push_back(DataField::is_data_type(kv.value.get_type()) ? kv.value.get_type() : Variant::NIL);
+			r_types.push_back(DataTableColumn::is_data_type(kv.value.get_type()) ? kv.value.get_type() : Variant::NIL);
 		} else if (r_types[*column] != kv.value.get_type()) {
 			r_types[*column] = Variant::NIL;
 		}
@@ -89,7 +89,7 @@ void CSVDataTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_loc
 
 void CSVDataTable::_load() {
 	csv = resource;
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	if (csv.is_valid()) {
 		const PackedStringArray header = csv->get_header();
 		const int count = csv->get_column_count();
@@ -127,7 +127,7 @@ bool CSVDataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void CSVDataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
-	const String text = DataField::value_to_text(p_value);
+	const String text = DataTableColumn::value_to_text(p_value);
 	Array rows = _rows();
 	PackedStringArray cells = rows[p_row];
 	if (p_column < cells.size() && cells[p_column] == text) {
@@ -215,7 +215,7 @@ EditorDataTable::CellState CSVDataTable::get_cell_state(int p_row, int p_column)
 		return state;
 	}
 	Variant typed;
-	return DataField::coerce(get_column_type(p_column), csv->get_cell(p_row, p_column), typed) ? CELL_STATE_NONE : CELL_STATE_INVALID;
+	return DataTableColumn::coerce(get_column_type(p_column), csv->get_cell(p_row, p_column), typed) ? CELL_STATE_NONE : CELL_STATE_INVALID;
 }
 
 String CSVDataTable::get_cell_message(int p_row, int p_column) const {
@@ -233,7 +233,7 @@ void CSVReaderDataTable::_load() {
 	block_order.clear();
 	rows = 0;
 	reader = resource.is_valid() ? CSVReader::open(resource->get_path()) : Ref<CSVReader>();
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	if (reader.is_valid()) {
 		rows = MAX(0, reader->count_rows());
 		for (const String &title : reader->get_header()) {
@@ -374,7 +374,7 @@ void RecordsDataTable::_load() {
 			_editor_data_table_collect_keys(record, keys, types, index);
 		}
 	}
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	for (uint32_t i = 0; i < keys.size(); i++) {
 		fields.push_back(_make_field(String(keys[i]), types[i]));
 	}
@@ -524,7 +524,7 @@ void INISectionsDataTable::_load() {
 	keys.clear();
 	LocalVector<Variant::Type> types;
 	HashMap<Variant, int> index;
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	if (!_is_list()) {
 		keys.push_back(Variant()); // The Section column.
 		types.push_back(Variant::STRING);
@@ -594,7 +594,7 @@ bool INISectionsDataTable::_has_cell(int p_row, int p_column) const {
 void INISectionsDataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 	if (_is_section_column(p_column)) {
 		// Renames the section in its place.
-		const String section = DataField::value_to_text(p_value);
+		const String section = DataTableColumn::value_to_text(p_value);
 		if (section == names[p_row]) {
 			return;
 		}
@@ -818,7 +818,7 @@ void XMLElementsDataTable::_load() {
 			}
 		}
 	}
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	for (const String &column_name : names) {
 		fields.push_back(_make_field(column_name, Variant::STRING));
 	}
@@ -859,7 +859,7 @@ void XMLElementsDataTable::_set_cell(int p_row, int p_column, const Variant &p_v
 	}
 	Dictionary attributes = row[XML::KEY_ATTRIBUTES];
 	Array children = row[XML::KEY_CHILDREN];
-	const String text = DataField::value_to_text(p_value);
+	const String text = DataTableColumn::value_to_text(p_value);
 	const int child = _find_child(row, names[p_column]);
 	if (attributes.has(names[p_column]) || (child < 0 && !element_columns[p_column])) {
 		attributes[names[p_column]] = text;
@@ -999,7 +999,7 @@ void LocalizationCatalogDataTable::_load() {
 	catalog = resource;
 	kinds.clear();
 	names.clear();
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	if (catalog.is_null()) {
 		_set_columns(fields);
 		return;
@@ -1067,7 +1067,7 @@ bool LocalizationCatalogDataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void LocalizationCatalogDataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
-	const String text = p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String() : DataField::value_to_text(p_value);
+	const String text = p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String() : DataTableColumn::value_to_text(p_value);
 	writing = true;
 	if (_is_new_row(p_row)) {
 		// The key makes the row an entry of the catalog (at its end).

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_field.h                                                          */
+/*  data_table_column.h                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,20 +30,20 @@
 
 #pragma once
 
-#include "core/io/data_validation.h"
+#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/string/regex.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/binder_common.h"
 
-class DataSchema;
+class DataTableSchema;
 
-// One field of a DataSchema: a key, column or attribute of a data file, described like a PropertyInfo
+// One column of a DataTableSchema: a key, column or attribute of a data file, described like a PropertyInfo
 // (type, hint, hint_string) plus the rules of a data file. `hint_string` and `pattern` are parsed once when set.
-class DataField : public Resource {
-	GDCLASS(DataField, Resource);
+class DataTableColumn : public Resource {
+	GDCLASS(DataTableColumn, Resource);
 
-	StringName field_name;
+	StringName column_name;
 	Variant::Type type = Variant::STRING;
 	PropertyHint hint = PROPERTY_HINT_NONE;
 	String hint_string;
@@ -53,8 +53,8 @@ class DataField : public Resource {
 	Variant default_value;
 	String pattern;
 	String description;
-	Ref<DataSchema> schema;
-	Ref<DataSchema> element_schema;
+	Ref<DataTableSchema> schema;
+	Ref<DataTableSchema> element_schema;
 	Variant::Type element_type = Variant::NIL;
 
 	// Parsed hint_string.
@@ -74,8 +74,8 @@ protected:
 	static void _bind_methods();
 
 public:
-	void set_field_name(const StringName &p_name);
-	StringName get_field_name() const { return field_name; }
+	void set_column_name(const StringName &p_name);
+	StringName get_column_name() const { return column_name; }
 	void set_value_type(Variant::Type p_type);
 	Variant::Type get_value_type() const { return type; }
 	void set_hint(PropertyHint p_hint);
@@ -94,10 +94,10 @@ public:
 	String get_pattern() const { return pattern; }
 	void set_description(const String &p_description);
 	String get_description() const { return description; }
-	void set_schema(const Ref<DataSchema> &p_schema);
-	Ref<DataSchema> get_schema() const;
-	void set_element_schema(const Ref<DataSchema> &p_schema);
-	Ref<DataSchema> get_element_schema() const;
+	void set_schema(const Ref<DataTableSchema> &p_schema);
+	Ref<DataTableSchema> get_schema() const;
+	void set_element_schema(const Ref<DataTableSchema> &p_schema);
+	Ref<DataTableSchema> get_element_schema() const;
 	void set_element_type(Variant::Type p_type);
 	Variant::Type get_element_type() const { return element_type; }
 
@@ -106,7 +106,7 @@ public:
 
 	// Checks a value of the field type against the parsed hint and the pattern. Returns ISSUE_KIND_MAX if it
 	// passes, otherwise the issue kind and a message.
-	DataValidation::IssueKind check_hint(const Variant &p_value, String &r_message) const;
+	DataTableValidation::IssueKind check_hint(const Variant &p_value, String &r_message) const;
 	// Typed value for `p_text` (empty text: default_value). Returns false if the text does not convert.
 	bool convert_text(const String &p_text, Variant &r_value) const;
 	// The value as cell text: numbers, bools and strings plainly, other types with var_to_str().
@@ -117,6 +117,6 @@ public:
 	static bool text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value);
 	static bool is_data_type(Variant::Type p_type);
 
-	DataField();
-	~DataField();
+	DataTableColumn();
+	~DataTableColumn();
 };

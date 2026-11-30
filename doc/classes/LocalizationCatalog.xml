@@ -274,14 +274,14 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataValidation" />
-			<param index="0" name="options" type="DataValidationOptions" default="null" />
+			<return type="DataTableValidation" />
+			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
 				Checks the catalog and returns the issues:
-				- [constant DataValidation.ISSUE_KIND_EMPTY_REQUIRED]: a key without text in a locale. Row = the key's row, column = the locale's index in [member locales], field = the locale.
-				- [constant DataValidation.ISSUE_KIND_DUPLICATE_KEY]: a key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry). The definitions were merged.
-				- [constant DataValidation.ISSUE_KIND_INVALID_LOCALE]: a locale column that is not a standard locale code of a known language. Column = its index, field = the locale.
-				The path of an issue is the entry name ([code]key[/code] or [code]key@context[/code]). For a catalog loaded from a text file through [ResourceLoader] (its [member Resource.resource_path] has a text extension), the issues get the line of their key in that file. [param options] limits the number of issues ([member DataValidationOptions.max_issues], [member DataValidationOptions.stop_on_first]); [method get_translated_count] counts the missing texts without a limit.
+				- [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED]: a key without text in a locale. Row = the key's row, column = the locale's index in [member locales], field = the locale.
+				- [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY]: a key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry). The definitions were merged.
+				- [constant DataTableValidation.ISSUE_KIND_INVALID_LOCALE]: a locale column that is not a standard locale code of a known language. Column = its index, field = the locale.
+				The path of an issue is the entry name ([code]key[/code] or [code]key@context[/code]). For a catalog loaded from a text file through [ResourceLoader] (its [member Resource.resource_path] has a text extension), the issues get the line of their key in that file. [param options] limits the number of issues ([member DataTableValidationOptions.max_issues], [member DataTableValidationOptions.stop_on_first]); [method get_translated_count] counts the missing texts without a limit.
 				[codeblocks]
 				[gdscript]
 				var result = catalog.validate()
@@ -289,7 +289,7 @@
 					print("%d: %s" % [result.get_issue_line(i), result.get_issue_message(i)])
 				[/gdscript]
 				[csharp]
-				DataValidation result = catalog.Validate();
+				DataTableValidation result = catalog.Validate();
 				for (int i = 0; i &lt; result.GetIssueCount(); i++)
 				{
 					GD.Print($"{result.GetIssueLine(i)}: {result.GetIssueMessage(i)}");

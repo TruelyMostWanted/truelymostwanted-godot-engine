@@ -31,7 +31,7 @@
 #include "data_tree_editor.h"
 
 #include "core/input/input_event.h"
-#include "core/io/data_field.h"
+#include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
@@ -130,7 +130,7 @@ void DataTreeValuesTable::_apply(Error p_error) {
 void DataTreeValuesTable::_load() {
 	// Formats that keep text (XML, path CSV) get a String cell, the others a Variant cell with the type picker.
 	const PackedInt32Array value_types = adapter.is_valid() ? adapter->get_value_types(path) : PackedInt32Array();
-	TypedArray<DataField> fields;
+	TypedArray<DataTableColumn> fields;
 	fields.push_back(_make_field("Key", Variant::STRING));
 	fields.push_back(_make_field("Type", Variant::STRING));
 	fields.push_back(_make_field("Value", value_types.size() == 1 ? Variant::Type(value_types[0]) : Variant::NIL));

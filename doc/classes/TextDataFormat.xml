@@ -102,12 +102,12 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataValidation" />
-			<param index="0" name="schema" type="DataSchema" />
-			<param index="1" name="options" type="DataValidationOptions" default="null" />
+			<return type="DataTableValidation" />
+			<param index="0" name="schema" type="DataTableSchema" />
+			<param index="1" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
-				Validates [member data] against [param schema] and returns the issues (see [method DataSchema.validate]). If the last [method parse] failed, the result holds one [constant DataValidation.ISSUE_KIND_PARSE_ERROR] with the line of [method get_error_line].
-				With [member DataValidationOptions.keep_positions] and the text kept by [method parse] (the editor keeps it), every issue gets its 1-based line: exact for [CSV] rows (also with quoted cells over several lines), searched by the keys of the issue path for the other formats.
+				Validates [member data] against [param schema] and returns the issues (see [method DataTableSchema.validate]). If the last [method parse] failed, the result holds one [constant DataTableValidation.ISSUE_KIND_PARSE_ERROR] with the line of [method get_error_line].
+				With [member DataTableValidationOptions.keep_positions] and the text kept by [method parse] (the editor keeps it), every issue gets its 1-based line: exact for [CSV] rows (also with quoted cells over several lines), searched by the keys of the issue path for the other formats.
 				[codeblocks]
 				[gdscript]
 				var items = CSV.new()
@@ -119,7 +119,7 @@
 				[csharp]
 				var items = new Csv();
 				items.Parse(FileAccess.GetFileAsString("res://data/items.csv"));
-				DataValidation result = items.Validate(GD.Load&lt;DataSchema&gt;("res://data/items_schema.tres"));
+				DataTableValidation result = items.Validate(GD.Load&lt;DataTableSchema&gt;("res://data/items_schema.tres"));
 				for (int i = 0; i &lt; result.GetIssueCount(); i++)
 				{
 					GD.Print($"Row {result.GetIssueRow(i)}: {result.GetIssueMessage(i)}");

@@ -30,15 +30,16 @@
 
 #pragma once
 
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/object/gdvirtual.gen.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
 class CSV;
 
-// A table whose columns are the fields of a DataSchema. Cells are stored per column (Structure of Arrays): a
+// A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
 // packed array for int, float, String and bool columns, a Variant array for every other type. A cell that a
 // row does not have is absent (not null); a column marks absent cells with one bit per row, allocated with its
 // first absent cell. The protected virtuals are the storage: scripts, GDExtensions and C++
@@ -54,7 +55,7 @@ public:
 
 private:
 	struct Column {
-		Ref<DataField> field;
+		Ref<DataTableColumn> field;
 		Variant::Type type = Variant::NIL;
 		Vector<int64_t> ints;
 		Vector<double> floats;
@@ -93,25 +94,31 @@ private:
 	// The present cells of one column, kept while the column is rebuilt.
 	struct ColumnCells {
 		StringName name;
-		Ref<DataField> field;
+		Ref<DataTableColumn> field;
 		LocalVector<int32_t> rows;
 		LocalVector<Variant> values;
 		bool restored = false;
 	};
 
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
+	StringName table_name;
+	StringName row_name;
 	LocalVector<Column> columns;
 	int row_count = 0;
 	bool updating_schema = false;
+	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
+	mutable HashMap<Variant, int> key_rows;
+	mutable bool key_rows_valid = false;
 
+	void _key_rows_changed();
 	void _schema_changed();
 	void _field_changed();
-	void _watch_field(const Ref<DataField> &p_field, bool p_watch);
-	void _insert_field(int p_column, const Ref<DataField> &p_field);
-	Ref<DataValidation> _sync_columns();
+	void _watch_field(const Ref<DataTableColumn> &p_field, bool p_watch);
+	void _insert_field(int p_column, const Ref<DataTableColumn> &p_field);
+	Ref<DataTableValidation> _sync_columns();
 	ColumnCells _take_cells(int p_column) const;
-	void _restore_cells(int p_column, const ColumnCells &p_cells, DataValidation *r_validation);
-	void _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);
+	void _restore_cells(int p_column, const ColumnCells &p_cells, DataTableValidation *r_validation);
+	bool _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);
 	void _emit_columns_changed();
 	void _set_data(const Array &p_data);
 	Array _get_data() const;
@@ -157,41 +164,58 @@ protected:
 	GDVIRTUAL2RC(PackedInt32Array, _get_sorted_rows, int, int)
 
 public:
-	void set_schema(const Ref<DataSchema> &p_schema);
-	Ref<DataSchema> get_schema() const { return schema; }
+	void set_schema(const Ref<DataTableSchema> &p_schema);
+	Ref<DataTableSchema> get_schema() const { return schema; }
+	void set_table_name(const StringName &p_name);
+	StringName get_table_name() const { return table_name; }
+	void set_row_name(const StringName &p_name);
+	StringName get_row_name() const { return row_name; }
 
+	// The columns of the schema (a copy of the list); setting them keeps the cells of columns whose name survives.
+	void set_columns(const TypedArray<DataTableColumn> &p_columns);
+	TypedArray<DataTableColumn> get_columns() const;
 	int get_column_count() const { return columns.size(); }
 	StringName get_column_name(int p_column) const;
 	Variant::Type get_column_type(int p_column) const;
 	int find_column(const StringName &p_name) const;
 	void add_column(const StringName &p_name, Variant::Type p_type = Variant::NIL, int p_at = -1);
+	// Name -> Variant.Type, appended in order; nothing is added if one of them fails.
+	void add_columns(const Dictionary &p_columns);
+	Dictionary get_column_types() const;
 	void remove_column(int p_column);
 	void rename_column(int p_column, const StringName &p_name);
-	// Converts the cells with DataField.coerce(); cells that do not convert become absent and are reported.
-	Ref<DataValidation> set_column_type(int p_column, Variant::Type p_type);
+	// Converts the cells with DataTableColumn.coerce(); cells that do not convert become absent and are reported.
+	Ref<DataTableValidation> set_column_type(int p_column, Variant::Type p_type);
 
 	int get_row_count() const;
 	void add_row(const Dictionary &p_values = Dictionary());
+	void add_rows(const TypedArray<Dictionary> &p_rows);
 	void insert_row(int p_row, const Dictionary &p_values = Dictionary());
+	void insert_rows(int p_at, const TypedArray<Dictionary> &p_rows);
 	void remove_rows(int p_row, int p_count = 1);
+	void clear_rows();
 	Dictionary get_row(int p_row) const;
 	void set_row(int p_row, const Dictionary &p_values);
+	// All rows as records (absent cells are missing keys); setting them replaces every row.
+	void set_rows(const TypedArray<Dictionary> &p_rows);
+	TypedArray<Dictionary> get_rows() const;
 
 	Variant get_cell(int p_row, int p_column) const;
 	void set_cell(int p_row, int p_column, const Variant &p_value);
 	bool has_cell(int p_row, int p_column) const;
 	void erase_cell(int p_row, int p_column);
-	Variant get_column(int p_column) const;
+	Variant get_column_values(int p_column) const;
 
 	PackedInt32Array find_rows(int p_column, const Variant &p_value) const;
+	// The first row whose cell in the schema's key_column is `p_key`, or -1.
+	int find_row(const Variant &p_key) const;
 	// The table rows in the order of `p_column`, without changing the data (for views that sort).
 	PackedInt32Array get_sorted_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING) const;
 	void sort_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING);
-	Ref<DataValidation> validate(const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
+	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
-	Array to_records() const;
-	static Ref<DataTable> create_from_csv(const Ref<CSV> &p_csv, const Ref<DataSchema> &p_schema = Ref<DataSchema>());
+	static Ref<DataTable> create_from_csv(const Ref<CSV> &p_csv, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
 	Ref<CSV> to_csv() const;
 
 	DataTable();

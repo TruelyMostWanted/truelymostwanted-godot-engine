@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_validation.h                                                     */
+/*  data_table_validation.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -35,9 +35,9 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
-// Settings of one validation run (DataSchema.validate(), TextDataFormat.validate()).
-class DataValidationOptions : public Resource {
-	GDCLASS(DataValidationOptions, Resource);
+// Settings of one validation run (DataTableSchema.validate(), TextDataFormat.validate()).
+class DataTableValidationOptions : public Resource {
+	GDCLASS(DataTableValidationOptions, Resource);
 
 	int max_issues = 1000;
 	bool stop_on_first = false;
@@ -56,14 +56,14 @@ public:
 };
 
 // The result of a validation: a list of issues, each with a kind, a message and the position of the value
-// (field, path, row, column, line; POSITION_NONE where a position does not apply).
-class DataValidation : public RefCounted {
-	GDCLASS(DataValidation, RefCounted);
+// (column name, path, row, column, line; POSITION_NONE where a position does not apply).
+class DataTableValidation : public RefCounted {
+	GDCLASS(DataTableValidation, RefCounted);
 
 public:
 	enum IssueKind {
-		ISSUE_KIND_MISSING_FIELD,
-		ISSUE_KIND_UNKNOWN_FIELD,
+		ISSUE_KIND_MISSING_COLUMN,
+		ISSUE_KIND_UNKNOWN_COLUMN,
 		ISSUE_KIND_TYPE_MISMATCH,
 		ISSUE_KIND_OUT_OF_RANGE,
 		ISSUE_KIND_NOT_IN_ENUM,
@@ -81,7 +81,7 @@ private:
 	struct Issue {
 		IssueKind kind = ISSUE_KIND_MAX;
 		String message;
-		StringName field;
+		StringName column_name;
 		String path;
 		int row = POSITION_NONE;
 		int column = POSITION_NONE;
@@ -96,10 +96,10 @@ protected:
 
 public:
 	// Limit taken from the options (1 with stop_on_first). Issues beyond it are dropped.
-	void apply_options(const Ref<DataValidationOptions> &p_options);
+	void apply_options(const Ref<DataTableValidationOptions> &p_options);
 	bool is_full() const { return max_issues >= 0 && (int)issues.size() >= max_issues; }
 
-	void add_issue(IssueKind p_kind, const String &p_message, const StringName &p_field = StringName(), const String &p_path = String(), int p_row = POSITION_NONE, int p_column = POSITION_NONE, int p_line = POSITION_NONE);
+	void add_issue(IssueKind p_kind, const String &p_message, const StringName &p_column_name = StringName(), const String &p_path = String(), int p_row = POSITION_NONE, int p_column = POSITION_NONE, int p_line = POSITION_NONE);
 	void set_issue_line(int p_index, int p_line);
 	// Fills the line of every issue that has a path but no line by searching the keys of the path in `p_text`.
 	void resolve_lines(const String &p_text);
@@ -108,7 +108,7 @@ public:
 	int get_issue_count() const { return issues.size(); }
 	IssueKind get_issue_kind(int p_index) const;
 	String get_issue_message(int p_index) const;
-	StringName get_issue_field(int p_index) const;
+	StringName get_issue_column_name(int p_index) const;
 	String get_issue_path(int p_index) const;
 	int get_issue_row(int p_index) const;
 	int get_issue_column(int p_index) const;
@@ -119,4 +119,4 @@ public:
 	static String join_path(const String &p_path, const String &p_key);
 };
 
-VARIANT_ENUM_CAST(DataValidation::IssueKind);
+VARIANT_ENUM_CAST(DataTableValidation::IssueKind);

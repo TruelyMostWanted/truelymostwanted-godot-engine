@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/data_table.h"
-#include "core/io/data_validation.h"
+#include "core/io/data_table_validation.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
@@ -88,7 +88,7 @@ private:
 protected:
 	Ref<Resource> resource;
 	Location location;
-	Ref<DataSchema> hint_schema;
+	Ref<DataTableSchema> hint_schema;
 	bool loading = false; // reload() runs: the storage virtuals must not touch the data.
 	bool writing = false; // The table writes to the resource: its `changed` is no external change.
 	bool dirty = false; // The storage virtuals changed the data: _commit() runs when the table emits `changed`.
@@ -105,9 +105,9 @@ protected:
 	virtual int _get_row_count() const override final { return loading ? 0 : _get_source_row_count(); }
 
 	// A field for a column of the file, with type, hint and required of the matching field of the hint schema.
-	Ref<DataField> _make_field(const StringName &p_name, Variant::Type p_type) const;
+	Ref<DataTableColumn> _make_field(const StringName &p_name, Variant::Type p_type) const;
 	// Makes `p_fields` the columns (during _load()).
-	void _set_columns(const TypedArray<DataField> &p_fields);
+	void _set_columns(const TypedArray<DataTableColumn> &p_fields);
 	// JSON.set_data() or TextDataFormat.set_data() with the (edited) data of the file.
 	void _commit_data(const Variant &p_data);
 	// The text of a JSON or TextDataFormat resource, and the resource parsed from such a text (then reloaded).
@@ -134,8 +134,8 @@ public:
 	virtual bool is_outdated() const { return false; }
 
 	// Type, hint and required of the columns whose names match a field; reloads.
-	void set_hint_schema(const Ref<DataSchema> &p_schema);
-	Ref<DataSchema> get_hint_schema() const { return hint_schema; }
+	void set_hint_schema(const Ref<DataTableSchema> &p_schema);
+	Ref<DataTableSchema> get_hint_schema() const { return hint_schema; }
 
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells (a catalog row without a key).
@@ -148,7 +148,7 @@ public:
 	virtual String get_cell_message(int p_row, int p_column) const;
 	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).
 	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
-	void set_issues(const Ref<DataValidation> &p_issues, bool p_empty_as_missing = false);
+	void set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing = false);
 
 	// Text sources (records, INI, XML) return the file text and restore it, SQLite its pending edits; the
 	// others return null and are undone with inverse operations.

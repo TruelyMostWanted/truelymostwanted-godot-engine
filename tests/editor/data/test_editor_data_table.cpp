@@ -113,13 +113,13 @@ TEST_CASE("[EditorDataTable] CSV") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse(text, true) == OK);
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
 	schema.instantiate();
-	Ref<DataField> id_field;
+	Ref<DataTableColumn> id_field;
 	id_field.instantiate();
-	id_field->set_field_name("id");
+	id_field->set_column_name("id");
 	id_field->set_value_type(Variant::INT);
-	schema->add_field(id_field);
+	schema->add_column(id_field);
 
 	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(Object::cast_to<CSVDataTable>(table.ptr()));
@@ -165,7 +165,7 @@ TEST_CASE("[EditorDataTable] CSV") {
 	CHECK(table->get_cell_state(0, 1) == EditorDataTable::CELL_STATE_NONE);
 
 	// In place: the cells that do not convert are reported and stay in the file.
-	const Ref<DataValidation> validation = table->set_column_type(1, Variant::INT);
+	const Ref<DataTableValidation> validation = table->set_column_type(1, Variant::INT);
 	REQUIRE(validation.is_valid());
 	CHECK(validation->get_issue_count() == 1);
 	CHECK(validation->get_issue_row(0) == 0);

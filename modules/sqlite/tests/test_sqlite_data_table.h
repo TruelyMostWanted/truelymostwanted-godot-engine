@@ -128,7 +128,7 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 
 	// A pending edit sorts by its value; a hint schema keeps the pending edits.
 	CHECK(table->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING)[0] == 1);
-	Ref<DataSchema> hints;
+	Ref<DataTableSchema> hints;
 	hints.instantiate();
 	table->set_hint_schema(hints);
 	CHECK(table->has_changes());

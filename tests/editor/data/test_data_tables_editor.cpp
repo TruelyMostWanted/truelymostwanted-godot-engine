@@ -119,7 +119,7 @@ TEST_CASE("[DataTablesEditor] Data CSVs and translation CSVs") {
 
 static bool is_translation_header(const Vector<String> &p_header) {
 	CSV::TranslationHeader header;
-	Ref<DataValidation> issues;
+	Ref<DataTableValidation> issues;
 	issues.instantiate();
 	CSV::check_translation_header(p_header, header, issues.ptr());
 	return header.is_translation_table();

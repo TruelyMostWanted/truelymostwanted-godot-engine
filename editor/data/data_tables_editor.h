@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/csv_format.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_table.h"
 #include "editor/docks/editor_dock.h"
@@ -102,7 +102,7 @@ private:
 		uint64_t modified_time = 0; // Of a catalog file, when loaded or saved by the table.
 		int history_id = 0;
 		Ref<EditorDataTable> table; // The shown table of the file.
-		Ref<DataSchema> schema; // Type hints and checks of the cells (DataSchema lookup or picked).
+		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
 	};
 
 	static inline DataTablesEditor *singleton = nullptr;

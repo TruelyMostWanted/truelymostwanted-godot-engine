@@ -32,14 +32,14 @@
 
 #include "core/core_string_names.h"
 #include "core/io/csv_format.h"
-#include "core/io/data_field.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_column.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
-#include "editor/script/data_schema_lookup.h"
+#include "editor/script/data_table_schema_lookup.h"
 
 // The index of p_segment in an Array of p_size items, -1 if it is not one.
 static int _data_tree_adapter_index_of(const String &p_segment, int p_size) {
@@ -1235,16 +1235,16 @@ void XMLTreeAdapter::setup(const Ref<Resource> &p_resource) {
 		if (!p_resource->is_connected(CoreStringName(changed), on_changed)) {
 			p_resource->connect(CoreStringName(changed), on_changed);
 		}
-		set_schema(EditorDataSchemaLookup::find_schema(p_resource->get_path()));
+		set_schema(EditorDataTableSchemaLookup::find_schema(p_resource->get_path()));
 	}
 }
 
-void XMLTreeAdapter::set_schema(const Ref<DataSchema> &p_schema) {
+void XMLTreeAdapter::set_schema(const Ref<DataTableSchema> &p_schema) {
 	schema = p_schema;
 	schemas_dirty = true;
 }
 
-void XMLTreeAdapter::_map_schemas(const Dictionary &p_element, const Ref<DataSchema> &p_schema) const {
+void XMLTreeAdapter::_map_schemas(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema) const {
 	// As XML validation maps a schema: a field per child tag; an ARRAY field's element schema is the schema of
 	// each item, any other field's schema the schema of the child.
 	element_schemas.insert(p_element.id(), p_schema);
@@ -1254,11 +1254,11 @@ void XMLTreeAdapter::_map_schemas(const Dictionary &p_element, const Ref<DataSch
 			continue;
 		}
 		const Dictionary child_element = child;
-		const Ref<DataField> field = p_schema->get_field(String(child_element.get(XML::KEY_NAME, String())));
+		const Ref<DataTableColumn> field = p_schema->get_column(String(child_element.get(XML::KEY_NAME, String())));
 		if (field.is_null()) {
 			continue;
 		}
-		const Ref<DataSchema> child_schema = field->get_value_type() == Variant::ARRAY ? field->get_element_schema() : field->get_schema();
+		const Ref<DataTableSchema> child_schema = field->get_value_type() == Variant::ARRAY ? field->get_element_schema() : field->get_schema();
 		if (child_schema.is_valid()) {
 			_map_schemas(child_element, child_schema);
 		}
@@ -1277,11 +1277,11 @@ bool XMLTreeAdapter::_is_list(const Dictionary &p_element) const {
 			_map_schemas(xml->get_data(), schema);
 		}
 	}
-	const Ref<DataSchema> *element_schema = element_schemas.getptr(p_element.id());
-	return is_list_element(p_element, element_schema ? *element_schema : Ref<DataSchema>());
+	const Ref<DataTableSchema> *element_schema = element_schemas.getptr(p_element.id());
+	return is_list_element(p_element, element_schema ? *element_schema : Ref<DataTableSchema>());
 }
 
-bool XMLTreeAdapter::is_list_element(const Dictionary &p_element, const Ref<DataSchema> &p_schema) {
+bool XMLTreeAdapter::is_list_element(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema) {
 	if (!Dictionary(p_element.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty() || !String(p_element.get(XML::KEY_TEXT, String())).strip_edges().is_empty()) {
 		return false;
 	}
@@ -1300,7 +1300,7 @@ bool XMLTreeAdapter::is_list_element(const Dictionary &p_element, const Ref<Data
 		count++;
 	}
 	if (count > 0 && p_schema.is_valid()) {
-		const Ref<DataField> field = p_schema->get_field(tag);
+		const Ref<DataTableColumn> field = p_schema->get_column(tag);
 		if (field.is_valid()) {
 			return field->get_value_type() == Variant::ARRAY; // The schema wins.
 		}

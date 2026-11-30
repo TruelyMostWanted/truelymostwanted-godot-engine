@@ -53,7 +53,7 @@ static uint64_t _data_grid_text_key(int p_row, int p_column) {
 }
 
 // The items of an enum hint ("A,B,C" or "A:1,B:4"): names and values. A String column stores the names.
-static bool _data_grid_enum_items(const Ref<DataField> &p_field, PackedStringArray &r_names, Array &r_values) {
+static bool _data_grid_enum_items(const Ref<DataTableColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
 	if (p_field.is_null() || p_field->get_hint() != PROPERTY_HINT_ENUM) {
 		return false;
 	}
@@ -196,8 +196,8 @@ void DataGrid::_table_columns_changed() {
 			}
 		}
 		// Field, enum items and type, read once per column change instead of per cell.
-		const Ref<DataSchema> schema = table->get_schema();
-		view.field = schema.is_valid() ? schema->get_field(view.name) : Ref<DataField>();
+		const Ref<DataTableSchema> schema = table->get_schema();
+		view.field = schema.is_valid() ? schema->get_column(view.name) : Ref<DataTableColumn>();
 		view.has_enum = _data_grid_enum_items(view.field, view.enum_names, view.enum_values);
 		column_views.push_back(view);
 	}
@@ -345,8 +345,8 @@ int DataGrid::get_table_row(int p_view_row) const {
 	return view_mapped ? view_to_table[p_view_row] : p_view_row;
 }
 
-Ref<DataField> DataGrid::_get_field(int p_column) const {
-	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataField>();
+Ref<DataTableColumn> DataGrid::_get_field(int p_column) const {
+	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataTableColumn>();
 }
 
 String DataGrid::_get_cell_text(int p_row, int p_column) const {
@@ -361,7 +361,7 @@ String DataGrid::_get_cell_text(int p_row, int p_column) const {
 			return view.enum_names[index];
 		}
 	}
-	return DataField::value_to_text(value);
+	return DataTableColumn::value_to_text(value);
 }
 
 // Layout.
@@ -1093,9 +1093,9 @@ void DataGrid::_accessibility_action_set_value(const Variant &p_data, int p_row,
 	if (table.is_null() || p_row >= table->get_row_count() || p_column >= int(column_views.size()) || !editable || !column_views[p_column].editable) {
 		return;
 	}
-	const Ref<DataField> field = _get_field(p_column);
+	const Ref<DataTableColumn> field = _get_field(p_column);
 	Variant value;
-	if (field.is_valid() ? field->convert_text(p_data, value) : DataField::text_to_type(table->get_column_type(p_column), p_data, value)) {
+	if (field.is_valid() ? field->convert_text(p_data, value) : DataTableColumn::text_to_type(table->get_column_type(p_column), p_data, value)) {
 		_write_cell(p_row, p_column, value);
 	}
 }
@@ -1293,7 +1293,7 @@ void DataGrid::deselect_all() {
 void DataGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
 	Variant value = p_value;
 	const Variant::Type type = table->get_column_type(p_column);
-	if (type != Variant::NIL && !DataField::coerce(type, p_value, value)) {
+	if (type != Variant::NIL && !DataTableColumn::coerce(type, p_value, value)) {
 		ERR_FAIL_MSG(vformat("DataGrid: the value \"%s\" does not convert to the type %s of column \"%s\".", p_value, Variant::get_type_name(type), table->get_column_name(p_column)));
 	}
 	if (table->has_cell(p_row, p_column) && table->get_cell(p_row, p_column) == value) {
@@ -1339,7 +1339,7 @@ String DataGrid::_get_cell_tooltip(int p_row, int p_column) const {
 }
 
 Control *DataGrid::_create_default_cell_editor(int p_row, int p_column) {
-	const Ref<DataField> field = _get_field(p_column);
+	const Ref<DataTableColumn> field = _get_field(p_column);
 	const Variant::Type type = table->get_column_type(p_column);
 	PackedStringArray names;
 	Array values;
@@ -1392,7 +1392,7 @@ Control *DataGrid::_create_default_cell_editor(int p_row, int p_column) {
 		return text;
 	}
 	LineEdit *line = memnew(LineEdit);
-	line->set_text(table->has_cell(p_row, p_column) ? DataField::value_to_text(edit_value) : String());
+	line->set_text(table->has_cell(p_row, p_column) ? DataTableColumn::value_to_text(edit_value) : String());
 	line->select_all();
 	line->connect(SceneStringName(text_changed), callable_mp(this, &DataGrid::_editor_text_changed));
 	return line;
@@ -1411,12 +1411,12 @@ void DataGrid::_editor_popup_closed() {
 }
 
 void DataGrid::_editor_text_changed(const String &p_text) {
-	const Ref<DataField> field = _get_field(edit_column);
+	const Ref<DataTableColumn> field = _get_field(edit_column);
 	const Variant::Type type = table->get_column_type(edit_column);
 	Variant value;
 	if (type == Variant::STRING || type == Variant::STRING_NAME) {
 		set_cell_edit_value(p_text);
-	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataField::text_to_type(type, p_text, value)) {
+	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataTableColumn::text_to_type(type, p_text, value)) {
 		set_cell_edit_value(value);
 	} else {
 		edit_value_set = false; // Not a value of the column type (yet).
@@ -1462,7 +1462,7 @@ bool DataGrid::edit_cell(int p_row, int p_column) {
 	edit_column = p_column;
 	edit_value = table->has_cell(p_row, p_column) ? table->get_cell(p_row, p_column) : Variant();
 	if (!table->has_cell(p_row, p_column)) {
-		const Ref<DataField> field = _get_field(p_column);
+		const Ref<DataTableColumn> field = _get_field(p_column);
 		if (field.is_valid()) {
 			edit_value = field->get_default_value();
 		}
@@ -1585,7 +1585,7 @@ void DataGrid::_copy_selection() const {
 		const int row = get_table_row(view_row);
 		PackedStringArray cells;
 		for (int column = first_column; column <= last_column; column++) {
-			cells.push_back(table->has_cell(row, column) ? DataField::value_to_text(table->get_cell(row, column)) : String());
+			cells.push_back(table->has_cell(row, column) ? DataTableColumn::value_to_text(table->get_cell(row, column)) : String());
 		}
 		csv_rows.push_back(cells);
 	}
@@ -1633,9 +1633,9 @@ void DataGrid::_paste() {
 			if (!column_views[column].editable) {
 				continue;
 			}
-			const Ref<DataField> field = _get_field(column);
+			const Ref<DataTableColumn> field = _get_field(column);
 			Variant value;
-			if (!(field.is_valid() ? field->convert_text(cells[j], value) : DataField::text_to_type(table->get_column_type(column), cells[j], value))) {
+			if (!(field.is_valid() ? field->convert_text(cells[j], value) : DataTableColumn::text_to_type(table->get_column_type(column), cells[j], value))) {
 				continue;
 			}
 			if (table->has_cell(row, column) && table->get_cell(row, column) == value) {
@@ -1972,7 +1972,7 @@ String DataGrid::get_tooltip(const Point2 &p_pos) const {
 	const int title_column = _get_title_column_at(p_pos, on_edge);
 	if (title_column >= 0) {
 		String tooltip = String(table->get_column_name(title_column)) + ": " + Variant::get_type_name(table->get_column_type(title_column));
-		const Ref<DataField> field = _get_field(title_column);
+		const Ref<DataTableColumn> field = _get_field(title_column);
 		if (field.is_valid() && !field->get_description().is_empty()) {
 			tooltip += "\n" + field->get_description();
 		}

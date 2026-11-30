@@ -61,7 +61,7 @@ private:
 		int auto_width = -1; // -1: not measured yet.
 		bool expand = false;
 		bool editable = true;
-		Ref<DataField> field;
+		Ref<DataTableColumn> field;
 		bool has_enum = false;
 		PackedStringArray enum_names;
 		Array enum_values;
@@ -181,7 +181,7 @@ private:
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
 
-	Ref<DataField> _get_field(int p_column) const;
+	Ref<DataTableColumn> _get_field(int p_column) const;
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;

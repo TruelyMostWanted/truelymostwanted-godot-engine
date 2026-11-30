@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/data_schema.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
@@ -299,12 +299,12 @@ class XMLTreeAdapter : public DataTreeAdapter {
 		int position = -1; // Index in the element's children Array (elements), or in its attributes.
 	};
 
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
 	mutable bool schemas_dirty = true;
-	mutable HashMap<const void *, Ref<DataSchema>> element_schemas; // Element Dictionary::id() -> its schema.
+	mutable HashMap<const void *, Ref<DataTableSchema>> element_schemas; // Element Dictionary::id() -> its schema.
 
 	void _resource_changed() { schemas_dirty = true; }
-	void _map_schemas(const Dictionary &p_element, const Ref<DataSchema> &p_schema) const;
+	void _map_schemas(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema) const;
 	// is_list_element() with the schema of p_element.
 	bool _is_list(const Dictionary &p_element) const;
 	void _collect(const Variant &p_node, LocalVector<Child> &r_children) const;
@@ -328,12 +328,12 @@ public:
 	// when the element's tag is its plural (`<units><unit/></units>`: tag + "s", tag + "es", "y" -> "ies";
 	// case-insensitive). So a list keeps its paths ("units/0") down to one item, and `<A><Test>42</Test></A>`
 	// stays a named element.
-	static bool is_list_element(const Dictionary &p_element, const Ref<DataSchema> &p_schema = Ref<DataSchema>());
+	static bool is_list_element(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
 
 	// The schema that decides lists (see is_list_element()). setup() takes the schema listed for the file
 	// (project setting filesystem/data/schema_files).
-	void set_schema(const Ref<DataSchema> &p_schema);
-	Ref<DataSchema> get_schema() const { return schema; }
+	void set_schema(const Ref<DataTableSchema> &p_schema);
+	Ref<DataTableSchema> get_schema() const { return schema; }
 	virtual void setup(const Ref<Resource> &p_resource) override;
 
 	// "This/Is/A/@Test".

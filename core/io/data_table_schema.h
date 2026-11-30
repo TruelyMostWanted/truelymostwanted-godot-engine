@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  data_schema.h                                                         */
+/*  data_table_schema.h                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,8 +30,8 @@
 
 #pragma once
 
-#include "core/io/data_field.h"
-#include "core/io/data_validation.h"
+#include "core/io/data_table_column.h"
+#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/serializer_options.h"
 #include "core/variant/typed_array.h"
@@ -39,60 +39,66 @@
 // Describes the fields of a data file independent of its format (CSV, INI, JSON, TOML, YAML, XML) and
 // validates parsed data against them. validate() takes a Dictionary (fields by key), an Array of
 // Dictionaries (records) or an Array of rows (cells by position, see validate_table()).
-class DataSchema : public Resource {
-	GDCLASS(DataSchema, Resource);
+class DataTableSchema : public Resource {
+	GDCLASS(DataTableSchema, Resource);
 
 public:
-	enum ExtraFields {
-		EXTRA_FIELDS_REJECT,
-		EXTRA_FIELDS_ALLOW,
-		EXTRA_FIELDS_MATCH_TEMPLATE,
-		EXTRA_FIELDS_MAX,
+	enum ExtraColumns {
+		EXTRA_COLUMNS_REJECT,
+		EXTRA_COLUMNS_ALLOW,
+		EXTRA_COLUMNS_MATCH_TEMPLATE,
+		EXTRA_COLUMNS_MAX,
 	};
 
 private:
-	TypedArray<DataField> fields;
-	ExtraFields extra_fields = EXTRA_FIELDS_REJECT;
-	Ref<DataField> extra_field_template;
+	TypedArray<DataTableColumn> fields;
+	ExtraColumns extra_columns = EXTRA_COLUMNS_REJECT;
+	Ref<DataTableColumn> extra_column_template;
 	PackedStringArray file_patterns;
+	StringName key_column;
 
-	const DataField *_get_field_ptr(int p_index) const;
+	const DataTableColumn *_get_field_ptr(int p_index) const;
 	// Checks one value (empty, type, hint, nested schemas). Returns true and the typed value if it passes.
-	static bool _check_value(const DataField *p_field, const StringName &p_name, const Variant &p_value, const String &p_parent_path, int p_row, int p_column, DataValidation *r_validation, Variant &r_typed);
-	void _validate_dictionary(const Dictionary &p_data, const String &p_path, int p_row, DataValidation *r_validation) const;
-	void _validate_records(const Array &p_records, const String &p_path, int p_row, DataValidation *r_validation) const;
+	static bool _check_value(const DataTableColumn *p_field, const StringName &p_name, const Variant &p_value, const String &p_parent_path, int p_row, int p_column, DataTableValidation *r_validation, Variant &r_typed);
+	void _validate_dictionary(const Dictionary &p_data, const String &p_path, int p_row, DataTableValidation *r_validation) const;
+	void _validate_records(const Array &p_records, const String &p_path, int p_row, DataTableValidation *r_validation) const;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_fields(const TypedArray<DataField> &p_fields);
-	TypedArray<DataField> get_fields() const { return fields; }
-	void set_extra_fields(ExtraFields p_extra_fields);
-	ExtraFields get_extra_fields() const { return extra_fields; }
-	void set_extra_field_template(const Ref<DataField> &p_template);
-	Ref<DataField> get_extra_field_template() const { return extra_field_template; }
+	void set_columns(const TypedArray<DataTableColumn> &p_fields);
+	TypedArray<DataTableColumn> get_columns() const { return fields; }
+	void set_extra_columns(ExtraColumns p_extra_columns);
+	ExtraColumns get_extra_columns() const { return extra_columns; }
+	void set_extra_column_template(const Ref<DataTableColumn> &p_template);
+	Ref<DataTableColumn> get_extra_column_template() const { return extra_column_template; }
 	void set_file_patterns(const PackedStringArray &p_patterns);
 	PackedStringArray get_file_patterns() const { return file_patterns; }
+	void set_key_column(const StringName &p_column);
+	StringName get_key_column() const { return key_column; }
 
-	Ref<DataField> get_field(const StringName &p_name) const;
-	int find_field(const StringName &p_name) const;
-	void add_field(const Ref<DataField> &p_field);
-	void remove_field(int p_index);
+	Ref<DataTableColumn> get_column(const StringName &p_name) const;
+	int find_column(const StringName &p_name) const;
+	void add_column(const Ref<DataTableColumn> &p_field);
+	void remove_column(int p_index);
 
-	Ref<DataValidation> validate(const Variant &p_data, const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
+	Ref<DataTableValidation> validate(const Variant &p_data, const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 	// Rows of cells (Array of PackedStringArray, as in CSV). With a header, columns are matched to fields by
 	// name; without one, column i is field i. Issues carry the row and column index.
-	void validate_table(const Array &p_rows, const PackedStringArray &p_header, DataValidation *r_validation) const;
+	void validate_table(const Array &p_rows, const PackedStringArray &p_header, DataTableValidation *r_validation) const;
 	// Field of a table column (by header name, or by position without a header), the extra field template
-	// with EXTRA_FIELDS_MATCH_TEMPLATE, or null.
-	const DataField *get_column_field(const PackedStringArray &p_header, int p_column) const;
-	Variant convert_value(const StringName &p_field_name, const String &p_text) const;
+	// with EXTRA_COLUMNS_MATCH_TEMPLATE, or null.
+	const DataTableColumn *get_column_field(const PackedStringArray &p_header, int p_column) const;
+	Variant convert_value(const StringName &p_column_name, const String &p_text) const;
 
-	static Ref<DataSchema> create_from_dictionary(const Dictionary &p_dictionary);
+	static Ref<DataTableSchema> create_from_dictionary(const Dictionary &p_dictionary);
 	// One optional field per property that ResourceTextSerializer writes (nested built-in resources and typed
 	// arrays of resource classes get nested schemas); extra fields are allowed for the type marker.
-	static Ref<DataSchema> create_from_resource(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<DataTableSchema> create_from_resource(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	// One column per stored property of a class (a class name, a Script, or the element type of a typed Array),
+	// without an instance: base classes first, each in declaration order.
+	static Ref<DataTableSchema> create_from_class(const Variant &p_type);
 };
 
-VARIANT_ENUM_CAST(DataSchema::ExtraFields);
+VARIANT_ENUM_CAST(DataTableSchema::ExtraColumns);
