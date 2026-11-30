@@ -1444,10 +1444,62 @@ void SubtitlesDock::_table_rows_removal_requested(const PackedInt32Array &p_rows
 	_remove_segments(p_rows);
 }
 
-// A paste writes every cell through the edit path of the grid, so each one is an undo step of the subtitle.
+// A paste is one undo step: every changed property of every pasted cell is in one action.
 void SubtitlesDock::_table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	if (subtitle.is_null() || table.is_null()) {
+		return;
+	}
+	segment_panel->commit_pending();
+	HashMap<int, Dictionary> changes; // Row -> property -> new value.
 	for (int idx = 0; idx < p_rows.size(); idx++) {
-		_table_cell_edited(p_rows[idx], p_columns[idx], p_values[idx]);
+		const Ref<SubtitleSegment> segment = subtitle->get_segment(p_rows[idx]);
+		if (segment.is_null()) {
+			continue;
+		}
+		if (!changes.has(p_rows[idx])) {
+			changes.insert(p_rows[idx], Dictionary());
+		}
+		Dictionary &properties = changes[p_rows[idx]];
+		const StringName column = table->get_column_name(p_columns[idx]);
+		if (column == SNAME("start_time") || column == SNAME("end_time")) {
+			const double time = MAX(0.0, double(p_values[idx]));
+			const double start = properties.has("start_time") ? double(properties["start_time"]) : segment->get_start_time();
+			const double end = properties.has("end_time") ? double(properties["end_time"]) : segment->get_end_time();
+			if (column == SNAME("start_time")) {
+				properties["start_time"] = time;
+				properties["end_time"] = end > time ? end : time + NEW_DURATION;
+			} else if (time > start) {
+				properties["end_time"] = time;
+			}
+		} else if (column == SNAME("speaker") || column == SNAME("translation_context")) {
+			properties[column] = StringName(String(p_values[idx]).strip_edges());
+		} else {
+			properties[column] = p_values[idx];
+		}
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	bool created = false;
+	for (const KeyValue<int, Dictionary> &change : changes) {
+		const Ref<SubtitleSegment> segment = subtitle->get_segment(change.key);
+		for (const KeyValue<Variant, Variant> &property : change.value) {
+			if (segment->get(StringName(property.key)) == property.value) {
+				continue;
+			}
+			if (!created) {
+				undo_redo->create_action(TTR("Paste Subtitle Segment Cells"), UndoRedo::MERGE_DISABLE, subtitle.ptr());
+				undo_redo->force_fixed_history();
+				created = true;
+			}
+			undo_redo->add_do_property(segment.ptr(), StringName(property.key), property.value);
+			undo_redo->add_undo_property(segment.ptr(), StringName(property.key), segment->get(StringName(property.key)));
+		}
+		changed_rows.insert(change.key);
+	}
+	_queue_update();
+	if (created) {
+		undo_redo->add_do_method(subtitle.ptr(), "emit_changed");
+		undo_redo->add_undo_method(subtitle.ptr(), "emit_changed");
+		undo_redo->commit_action();
 	}
 }
 
