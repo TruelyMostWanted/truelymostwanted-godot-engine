@@ -966,6 +966,10 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("scrollbar_h_separation", "Tree", Math::round(4 * scale));
 	theme->set_constant("scrollbar_v_separation", "Tree", Math::round(4 * scale));
 
+	// DataTableContainer (fork, #527).
+	theme->set_stylebox(SceneStringName(panel), "DataTableContainer", make_empty_stylebox(0, 0, 0, 0));
+	theme->set_constant("separation", "DataTableContainer", Math::round(4 * scale));
+
 	// DataTableGrid (fork, #479): the look of Tree.
 
 	theme->set_stylebox(SceneStringName(panel), "DataTableGrid", make_flat_stylebox(style_normal_color, 4, 4, 4, 5));
