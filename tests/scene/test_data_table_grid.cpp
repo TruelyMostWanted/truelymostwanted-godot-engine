@@ -606,10 +606,10 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 
 	SUBCASE("Nothing is allowed by default") {
 		CHECK_EQ(int(grid->get_column_edit()), int(DataTableGrid::COLUMN_EDIT_RESIZE));
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
-		CHECK_FALSE(grid->edit_column(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::FLOAT)));
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_REMOVE));
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_INSERT));
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
+		CHECK_FALSE(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::FLOAT)));
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_REMOVE));
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_INSERT));
 		CHECK(table->get_column_name(0) == StringName("name"));
 		SIGNAL_CHECK_FALSE("column_edit_requested");
 	}
@@ -617,29 +617,29 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	SUBCASE("Committed to the table") {
 		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
 
-		CHECK(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, "  title "));
+		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "  title "));
 		CHECK(table->get_column_name(0) == StringName("title"));
 		Array args;
 		args.push_back(Array({ 0, int(DataTableGrid::COLUMN_ACTION_RENAME), StringName("title") }));
 		SIGNAL_CHECK("column_edit_requested", args);
 
-		CHECK(grid->edit_column(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::FLOAT)));
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::FLOAT)));
 		CHECK_EQ(table->get_column_type(1), Variant::FLOAT);
 		CHECK(table->get_cell(1, 1) == Variant(55.0));
 		SIGNAL_DISCARD("column_edit_requested");
 
-		CHECK(grid->edit_column(1, DataTableGrid::COLUMN_ACTION_INSERT));
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_INSERT));
 		CHECK_EQ(table->get_column_count(), 4);
 		CHECK(table->get_column_name(1) == StringName("column_1"));
 		CHECK_EQ(table->get_column_type(1), Variant::NIL);
 		Dictionary options;
 		options["name"] = "mana";
 		options["type"] = int(Variant::INT);
-		CHECK(grid->edit_column(4, DataTableGrid::COLUMN_ACTION_INSERT, options));
+		CHECK(grid->apply_column_edit(4, DataTableGrid::COLUMN_ACTION_INSERT, options));
 		CHECK(table->get_column_name(4) == StringName("mana"));
 		CHECK_EQ(table->get_column_type(4), Variant::INT);
 
-		CHECK(grid->edit_column(1, DataTableGrid::COLUMN_ACTION_REMOVE));
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_REMOVE));
 		CHECK_EQ(table->get_column_count(), 4);
 		CHECK(table->get_column_name(1) == StringName("hp"));
 	}
@@ -647,28 +647,28 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	SUBCASE("Without commit_edits the request is only reported") {
 		grid->set_commit_edits(false);
 		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
-		CHECK(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
+		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
 		CHECK(table->get_column_name(0) == StringName("name"));
 		Array args;
 		args.push_back(Array({ 0, int(DataTableGrid::COLUMN_ACTION_RENAME), StringName("title") }));
 		SIGNAL_CHECK("column_edit_requested", args);
-		CHECK(grid->edit_column(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
 		CHECK_EQ(table->get_column_type(1), Variant::INT);
-		CHECK(grid->edit_column(2, DataTableGrid::COLUMN_ACTION_REMOVE));
+		CHECK(grid->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_REMOVE));
 		CHECK_EQ(table->get_column_count(), 3);
 	}
 
 	SUBCASE("Invalid names, read-only grids and columns are refused") {
 		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp")); // Exists.
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, " ")); // Empty.
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, "name")); // Unchanged.
-		CHECK_FALSE(grid->edit_column(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::INT))); // Unchanged.
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp")); // Exists.
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, " ")); // Empty.
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "name")); // Unchanged.
+		CHECK_FALSE(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::INT))); // Unchanged.
 		grid->set_column_editable(2, false);
-		CHECK_FALSE(grid->edit_column(2, DataTableGrid::COLUMN_ACTION_RENAME, "alive2"));
+		CHECK_FALSE(grid->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_RENAME, "alive2"));
 		grid->set_editable(false);
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
-		CHECK_FALSE(grid->edit_column(0, DataTableGrid::COLUMN_ACTION_INSERT));
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
+		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_INSERT));
 		SIGNAL_CHECK_FALSE("column_edit_requested");
 	}
 
@@ -679,7 +679,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the column") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
-	const Vector2 title(grid->get_cell_rect(0, 1).position.x + 3, 6);
+	const Vector2 title(grid->get_cell_rect(0, 1).position.x + 8, 6);
 
 	SUBCASE("Not without the rename bit") {
 		send_click(grid, title, true);
@@ -769,7 +769,7 @@ TEST_CASE("[SceneTree][DataTableGrid] The column menu and the offered types") {
 	CHECK_GT(menu->get_item_count(), 5);
 
 	grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_STRUCTURE);
-	send_click(grid, Vector2(grid->get_cell_rect(0, 1).position.x + 3, 6), false, MouseButton::RIGHT);
+	send_click(grid, Vector2(grid->get_cell_rect(0, 1).position.x + 8, 6), false, MouseButton::RIGHT);
 	CHECK_EQ(grid->get_column_menu_column(), 1);
 	// Insert left creates a column at the clicked place.
 	menu->emit_signal(SceneStringName(id_pressed), 4);
@@ -818,10 +818,12 @@ TEST_CASE("[SceneTree][DataTableGrid] The filter maps the shown rows to the tabl
 		CHECK_EQ(grid->get_shown_row_count(), 3);
 		grid->set_filter("k", DataTableGrid::FILTER_ALL_COLUMNS);
 		CHECK_EQ(grid->get_shown_row_count(), 2);
-		grid->set_filter_case_sensitive(true);
-		CHECK_EQ(grid->get_shown_row_count(), 0);
+		grid->set_filter_case_sensitive(true); // Only Monk has a lower-case k.
+		CHECK_EQ(grid->get_shown_row_count(), 1);
+		CHECK_EQ(grid->get_table_row(0), 4);
 		grid->set_filter("K");
-		CHECK_EQ(grid->get_shown_row_count(), 2);
+		CHECK_EQ(grid->get_shown_row_count(), 1);
+		CHECK_EQ(grid->get_table_row(0), 1);
 	}
 
 	SUBCASE("Sorting orders the shown rows, clearing shows every row") {
@@ -883,21 +885,18 @@ TEST_CASE("[SceneTree][DataTableGrid] SELECT_MODE_NONE selects nothing") {
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(-1, -1));
 
 	SIGNAL_WATCH(grid, "selection_changed");
-	SIGNAL_WATCH(grid, "cell_clicked");
 	grid->select_row(2);
 	grid->select_cell(2, 1);
 	send_click(grid, grid->get_cell_rect(2, 1).get_center());
 	CHECK(grid->get_selected_rows().is_empty());
 	CHECK_FALSE(grid->is_row_selected(2));
 	SIGNAL_CHECK_FALSE("selection_changed");
-	SignalWatcher::get_singleton()->discard_signal("cell_clicked");
 	grid->grab_focus();
 	SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
 	SEND_GUI_KEY_EVENT(Key::DOWN);
 	CHECK(grid->get_selected_rows().is_empty());
 	SIGNAL_CHECK_FALSE("selection_changed");
 	SIGNAL_UNWATCH(grid, "selection_changed");
-	SIGNAL_UNWATCH(grid, "cell_clicked");
 
 	// A cell can still be edited from code.
 	CHECK(grid->edit_cell(0, 1));

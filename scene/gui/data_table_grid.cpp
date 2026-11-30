@@ -1710,7 +1710,7 @@ PackedInt32Array DataTableGrid::_get_type_choices(int p_column) const {
 	return types;
 }
 
-bool DataTableGrid::edit_column(int p_column, ColumnAction p_action, const Variant &p_value) {
+bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_action, COLUMN_ACTION_REMOVE + 1, false);
 	Variant value = p_value;
@@ -1784,7 +1784,7 @@ void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
 		}
 	}
 	if (lost == 0) {
-		edit_column(p_column, COLUMN_ACTION_RETYPE, int(p_type));
+		apply_column_edit(p_column, COLUMN_ACTION_RETYPE, int(p_type));
 		return;
 	}
 	if (!retype_dialog) {
@@ -1801,7 +1801,7 @@ void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
 
 void DataTableGrid::_retype_confirmed() {
 	if (table.is_valid() && retype_column >= 0 && retype_column < table->get_column_count()) {
-		edit_column(retype_column, COLUMN_ACTION_RETYPE, int(retype_type));
+		apply_column_edit(retype_column, COLUMN_ACTION_RETYPE, int(retype_type));
 	}
 	retype_column = -1;
 }
@@ -1896,12 +1896,12 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 		case MENU_INSERT_LEFT:
 		case MENU_INSERT_RIGHT: {
 			const int at = p_id == MENU_INSERT_LEFT ? menu_column : menu_column + 1;
-			if (edit_column(at, COLUMN_ACTION_INSERT) && commit_edits) {
+			if (apply_column_edit(at, COLUMN_ACTION_INSERT) && commit_edits) {
 				callable_mp(this, &DataTableGrid::begin_rename_column).call_deferred(at);
 			}
 		} break;
 		case MENU_REMOVE: {
-			edit_column(menu_column, COLUMN_ACTION_REMOVE);
+			apply_column_edit(menu_column, COLUMN_ACTION_REMOVE);
 		} break;
 		case MENU_COPY_NAME: {
 			DisplayServer::get_singleton()->clipboard_set(table->get_column_name(menu_column));
@@ -1942,7 +1942,7 @@ void DataTableGrid::_title_editor_submitted(const String &p_text) {
 	const int column = title_edit_column;
 	_close_title_editor();
 	if (column >= 0) {
-		edit_column(column, COLUMN_ACTION_RENAME, p_text);
+		apply_column_edit(column, COLUMN_ACTION_RENAME, p_text);
 	}
 }
 
@@ -2665,7 +2665,7 @@ void DataTableGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_filter", "text", "column"), &DataTableGrid::set_filter, DEFVAL(FILTER_ALL_COLUMNS));
 	ClassDB::bind_method(D_METHOD("get_shown_row_count"), &DataTableGrid::get_shown_row_count);
 
-	ClassDB::bind_method(D_METHOD("edit_column", "column", "action", "value"), &DataTableGrid::edit_column, DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("apply_column_edit", "column", "action", "value"), &DataTableGrid::apply_column_edit, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("begin_rename_column", "column"), &DataTableGrid::begin_rename_column);
 	ClassDB::bind_method(D_METHOD("get_column_menu"), &DataTableGrid::get_column_menu);
 	ClassDB::bind_method(D_METHOD("get_column_menu_column"), &DataTableGrid::get_column_menu_column);

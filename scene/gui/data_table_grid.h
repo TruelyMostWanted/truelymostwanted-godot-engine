@@ -364,7 +364,7 @@ public:
 	int get_shown_row_count() const { return _get_view_row_count(); }
 
 	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_EDIT_*).
-	bool edit_column(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
+	bool apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
 	bool begin_rename_column(int p_column);
 	PopupMenu *get_column_menu();
 	int get_column_menu_column() const { return menu_column; }
