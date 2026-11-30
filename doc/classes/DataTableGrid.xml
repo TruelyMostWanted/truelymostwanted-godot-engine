@@ -9,6 +9,7 @@
 		[b]Selection:[/b] see [member select_mode]. The keyboard moves the selected cell with the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd]; [kbd]Shift[/kbd] extends the selection and [kbd]Ctrl + A[/kbd] selects everything. [kbd]Ctrl + C[/kbd] copies the selected cells as tab-separated text, the format spreadsheets use; [kbd]Ctrl + V[/kbd] pastes such text from the selected cell on and reports it with one [signal cells_pasted].
 		[b]Editing:[/b] if [member editable] is [code]true[/code], [kbd]Enter[/kbd], [kbd]F2[/kbd] or a double click opens an editor over the cell: a [SpinBox] for [int] columns and [float] columns with a range hint, an [OptionButton] for columns with an enum hint, a [ColorPickerButton] for [Color] columns, a [TextEdit] with one line per item for [PackedStringArray] columns (and for [PackedStringArray] cells of columns without a type, such as plural forms) and a [LineEdit] for every other type. [bool] cells are check boxes that toggle with a click or [kbd]Space[/kbd]. [kbd]Enter[/kbd] or [kbd]Tab[/kbd] applies the value, [kbd]Escape[/kbd] cancels. Override [method _create_cell_editor] for other editors, and [method _get_cell_background_color], [method _get_cell_font_color] and [method _get_cell_tooltip] to mark single cells. [kbd]Delete[/kbd] emits [signal rows_removal_requested] and [kbd]Insert[/kbd] emits [signal row_add_requested]; the grid does not remove or add rows itself.
 		[b]Header editing:[/b] with [member column_edit], the user can rename a column in place (double click on the title or [kbd]Shift + F2[/kbd]), change its type (a click on the type in the title opens a menu; a change that loses cells asks first), and use the column menu (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]; see [method get_column_menu]) to sort, insert and remove columns. Each edit emits [signal column_edit_requested]; with [member commit_edits] the grid also changes the table.
+		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written.
 		[b]Filter:[/b] [member filter_text] shows only the rows that match it, see [method _filter_row].
 		[b]Touch and accessibility:[/b] on a touchscreen, a finger that moves more than [member ProjectSettings.gui/common/default_scroll_deadzone] (at least 8 pixels) scrolls the grid and lets it coast; a tap selects the cell and a double tap edits it. Screen readers see a table with column headers and the rows and cells in view.
 		[codeblocks]
@@ -100,6 +101,15 @@
 			<param index="0" name="column" type="int" />
 			<description>
 				Returns the [enum Variant.Type]s the type menu of [param column] offers. The default (an empty array) offers every type a column can have. Override it for sources with limits, such as files that store only text.
+			</description>
+		</method>
+		<method name="_get_drop_value" qualifiers="virtual const">
+			<return type="Variant" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="data" type="Variant" />
+			<description>
+				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
 			</description>
 		</method>
 		<method name="apply_column_edit">

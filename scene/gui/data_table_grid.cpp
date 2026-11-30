@@ -2768,6 +2768,7 @@ void DataTableGrid::_bind_methods() {
 	GDVIRTUAL_BIND(_get_cell_font_color, "row", "column");
 	GDVIRTUAL_BIND(_get_cell_tooltip, "row", "column");
 	GDVIRTUAL_BIND(_filter_row, "row", "text", "column");
+	GDVIRTUAL_BIND(_get_drop_value, "row", "column", "data");
 	GDVIRTUAL_BIND(_get_column_types, "column");
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "table", PROPERTY_HINT_RESOURCE_TYPE, DataTable::get_class_static()), "set_table", "get_table");
