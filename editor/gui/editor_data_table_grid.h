@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  editor_data_grid.h                                                    */
+/*  editor_data_table_grid.h                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,49 +30,32 @@
 
 #pragma once
 
-#include "core/input/shortcut.h"
-#include "scene/gui/data_grid.h"
+#include "scene/gui/data_table_grid.h"
 
 class EditorDataTable;
 class EditorProperty;
-class HBoxContainer;
-class Label;
-class LineEdit;
-class Timer;
 
-// DataGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
+// DataTableGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
 // titles show Variant type icons, and the look follows the editor theme of Tree. With an EditorDataTable (#481),
 // the cells show its EditorDataTable::get_cell_state(): invalid cells in the error color, missing translations in
 // the warning color, pending SQLite edits in the accent color, each with its message as tooltip.
-// The search (Ctrl+F) shows only the rows with a cell that contains the filter text (case-insensitive); "column: text"
-// searches one column; "No rows match" shows when none does. Sources with an own search answer it
-// (EditorDataTable::find_rows(), SQLite). Rows inserted or edited later stay shown until the filter text changes, and every edit,
-// paste and undo still works on the table rows (DataGrid keeps the view row -> table row mapping).
-class EditorDataGrid : public DataGrid {
-	GDCLASS(EditorDataGrid, DataGrid);
+// Searches in the rows come from the grid's filter; sources with an own search answer it as a whole
+// (EditorDataTable::find_rows(), SQLite). The filter text of the grid is cleared when it gets another table.
+class EditorDataTableGrid : public DataTableGrid {
+	GDCLASS(EditorDataTableGrid, DataTableGrid);
 
 	static constexpr const char *CELL_PROPERTY = "cell";
 
-	String filter_text;
-	Ref<Shortcut> find_shortcut;
-	Timer *search_timer = nullptr;
-	Label *no_match_label = nullptr; // Over the grid while the filter hides every row.
-	// Owned by the dock's toolbar (create_search_bar()), so held by ID.
-	ObjectID search_field_id;
-	ObjectID match_label_id;
-
-	void _search_text_changed(const String &p_text);
-	void _search_gui_input(const Ref<InputEvent> &p_event);
-	void _apply_filter();
-	void _update_count();
+	// The rows found by EditorDataTable::find_rows() for the running filter, asked once per filter.
+	mutable bool found_valid = false;
+	mutable bool found_by_source = false;
+	mutable LocalVector<uint8_t> found_rows;
 
 	void _property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing);
 	const EditorDataTable *_get_editor_table() const;
 	Color _get_state_color(int p_row, int p_column) const;
 
 protected:
-	virtual void gui_input(const Ref<InputEvent> &p_event) override;
-	virtual void _rows_changed() override;
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	bool _set(const StringName &p_name, const Variant &p_value);
 
@@ -81,23 +64,19 @@ protected:
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
+	// The root of the scene in the editor; nodes dropped from the Scene dock are relative to it.
+	virtual Node *_get_scene_root() const;
+	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const override;
+	virtual void _begin_filter() override;
+	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const override;
 
 public:
-	// Shadows DataGrid::set_table(): another table clears the filter text (a reload of the same table keeps it).
+	// Shadows DataTableGrid::set_table(): another table clears the filter (a reload of the same table keeps it).
 	void set_table(const Ref<DataTable> &p_table);
-	// Applies at once (the search field waits a moment while typing); empty shows all rows.
-	void set_filter_text(const String &p_text);
-	String get_filter_text() const { return filter_text; }
-	int get_shown_row_count() const { return _get_view_row_count(); }
-	// The search field and the "n / m rows" count for the dock's toolbar; the toolbar owns it. Once per grid.
-	HBoxContainer *create_search_bar();
 
-	// The column and table row at a position of the grid (like get_selected_cell()), or (-1, -1): for drops.
-	Vector2i get_cell_at_position(const Point2 &p_position) const;
-
-	// Defines the DataGrid theme items in the editor theme from its Tree items, so every data dock looks like the
-	// other editor trees and themes can still style DataGrid.
+	// Defines the DataTableGrid theme items in the editor theme from its Tree items, so every data dock looks like the
+	// other editor trees and themes can still style DataTableGrid.
 	static void populate_editor_theme(const Ref<Theme> &p_theme);
 
-	EditorDataGrid();
+	EditorDataTableGrid();
 };

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_editor_data_grid.cpp                                             */
+/*  test_editor_data_table_grid.cpp                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,22 +30,25 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_editor_data_grid)
+TEST_FORCE_LINK(test_editor_data_table_grid)
 
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
-#include "editor/gui/editor_data_grid.h"
+#include "editor/gui/editor_data_filter_bar.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
-namespace TestEditorDataGrid {
+namespace TestEditorDataTableGrid {
 
 // name, hp: Archer 40, Knight 55, Mage 30, Rogue 35, Monk 50.
 static Ref<EditorDataTable> make_table(Ref<CSV> &r_csv) {
@@ -56,18 +59,18 @@ static Ref<EditorDataTable> make_table(Ref<CSV> &r_csv) {
 	return locations.is_empty() ? Ref<EditorDataTable>() : EditorDataTable::create_for(r_csv, locations[0]);
 }
 
-static EditorDataGrid *make_grid(const Ref<DataTable> &p_table) {
-	EditorDataGrid *grid = memnew(EditorDataGrid);
+static EditorDataTableGrid *make_grid(const Ref<DataTable> &p_table) {
+	EditorDataTableGrid *grid = memnew(EditorDataTableGrid);
 	grid->set_size(Size2(400, 300));
 	grid->set_table(p_table);
 	SceneTree::get_singleton()->get_root()->add_child(grid);
 	return grid;
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the table rows") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to the table rows") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
+	EditorDataTableGrid *grid = make_grid(table);
 
 	grid->set_filter_text("K"); // Case-insensitive: Knight, Monk.
 	CHECK_EQ(grid->get_shown_row_count(), 2);
@@ -79,9 +82,9 @@ TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the tab
 
 	grid->set_filter_text("5"); // All columns: 55, 35, 50.
 	CHECK_EQ(grid->get_shown_row_count(), 3);
-	grid->set_filter_text("Name: 5"); // One column: no name contains a 5.
+	grid->set_filter("5", 0); // One column: no name contains a 5.
 	CHECK_EQ(grid->get_shown_row_count(), 0);
-	grid->set_filter_text("hp:5");
+	grid->set_filter("5", 1);
 	CHECK_EQ(grid->get_shown_row_count(), 3);
 
 	SUBCASE("Sorting orders the shown rows") {
@@ -93,7 +96,7 @@ TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the tab
 	}
 
 	SUBCASE("Selection and paste use the shown rows") {
-		grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 		grid->select_cell(0, 0); // Hidden: no selection.
 		CHECK(grid->get_selected_rows().is_empty());
 		grid->select_cell(1, 0);
@@ -116,12 +119,12 @@ TEST_CASE("[SceneTree][EditorDataGrid] The filter maps the shown rows to the tab
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] Edits and undo in a filtered view hit the table rows") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hit the table rows") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
+	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_filter_text("m"); // Mage, Monk.
 	REQUIRE_EQ(grid->get_shown_row_count(), 2);
 
@@ -153,12 +156,11 @@ TEST_CASE("[SceneTree][EditorDataGrid] Edits and undo in a filtered view hit the
 	memdelete(undo_redo);
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] Search bar: Ctrl+F focuses it, Escape clears") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Enter filters, Escape clears") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
-	HBoxContainer *bar = grid->create_search_bar();
-	REQUIRE(bar != nullptr);
+	EditorDataTableGrid *grid = make_grid(table);
+	EditorDataFilterBar *bar = memnew(EditorDataFilterBar(grid));
 	SceneTree::get_singleton()->get_root()->add_child(bar);
 	LineEdit *field = Object::cast_to<LineEdit>(bar->get_child(0));
 	REQUIRE(field != nullptr);
@@ -167,22 +169,161 @@ TEST_CASE("[SceneTree][EditorDataGrid] Search bar: Ctrl+F focuses it, Escape cle
 	SEND_GUI_KEY_EVENT(Key::F | KeyModifierMask::CMD_OR_CTRL);
 	CHECK(field->has_focus());
 
-	grid->set_filter_text("rogue");
-	CHECK(field->get_text() == "rogue");
+	field->set_text("name: rogue");
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	CHECK(grid->get_filter_text() == "rogue");
+	CHECK_EQ(grid->get_filter_column(), 0);
 	CHECK_EQ(grid->get_shown_row_count(), 1);
+	field->grab_focus();
 	SEND_GUI_KEY_EVENT(Key::ESCAPE);
+	CHECK(field->get_text().is_empty());
 	CHECK(grid->get_filter_text().is_empty());
 	CHECK_EQ(grid->get_shown_row_count(), 5);
+
+	// Another table clears the text of the field with the filter.
+	grid->set_filter_text("rogue");
+	field->set_text("rogue");
+	Ref<CSV> other_csv;
+	grid->set_table(make_table(other_csv));
+	CHECK(grid->get_filter_text().is_empty());
+	CHECK(field->get_text().is_empty());
 
 	memdelete(bar);
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][EditorDataGrid] A reload with fewer rows keeps the cursor on a row") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Drops from the FileSystem dock and the Inspector write the path") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("path", Variant::STRING);
+	table->add_column("image", Variant::STRING);
+	table->get_schema()->get_column("image")->set_hint(PROPERTY_HINT_FILE);
+	table->get_schema()->get_column("image")->set_hint_string("*.png");
+	table->add_row(Dictionary());
+	EditorDataTableGrid *grid = make_grid(table);
+	const Point2 path_cell = grid->get_cell_rect(0, 0).get_center();
+	const Point2 image_cell = grid->get_cell_rect(0, 1).get_center();
+
+	Dictionary files;
+	files["type"] = "files";
+	files["files"] = PackedStringArray({ "res://a/b.tres", "res://c.png" });
+	CHECK(grid->can_drop_data(path_cell, files));
+	grid->drop_data(path_cell, files);
+	CHECK(table->get_cell(0, 0) == Variant("res://a/b.tres"));
+	CHECK_FALSE(grid->can_drop_data(image_cell, files)); // .tres does not match *.png.
+
+	files["files"] = PackedStringArray({ "res://c.png" });
+	grid->drop_data(image_cell, files);
+	CHECK(table->get_cell(0, 1) == Variant("res://c.png"));
+
+	// A resource of the Inspector: its path; an embedded one has none.
+	Ref<Resource> saved;
+	saved.instantiate();
+	saved->set_path("res://saved.tres");
+	Dictionary resource;
+	resource["type"] = "resource";
+	resource["resource"] = saved;
+	CHECK(grid->can_drop_data(path_cell, resource));
+	grid->drop_data(path_cell, resource);
+	CHECK(table->get_cell(0, 0) == Variant("res://saved.tres"));
+	Ref<Resource> embedded;
+	embedded.instantiate();
+	resource["resource"] = embedded;
+	CHECK_FALSE(grid->can_drop_data(path_cell, resource));
+	saved->set_path(String());
+	memdelete(grid);
+}
+
+class SceneRootGrid : public EditorDataTableGrid {
+public:
+	Node *scene_root = nullptr;
+
+protected:
+	Node *_get_scene_root() const override { return scene_root; }
+};
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] Nodes of the Scene dock write their path or their text") {
+	Node *root = memnew(Node);
+	root->set_name("Level");
+	Node *hud = memnew(Node);
+	hud->set_name("Hud");
+	root->add_child(hud);
+	Label *title = memnew(Label("Hello"));
+	title->set_name("Title");
+	hud->add_child(title);
+	Node *plain = memnew(Node);
+	plain->set_name("Plain");
+	root->add_child(plain);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("target", Variant::NODE_PATH);
+	table->add_column("text", Variant::STRING);
+	table->add_column("count", Variant::INT);
+	table->add_row(Dictionary());
+	SceneRootGrid *grid = memnew(SceneRootGrid);
+	grid->scene_root = root;
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	const Point2 path_cell = grid->get_cell_rect(0, 0).get_center();
+	const Point2 text_cell = grid->get_cell_rect(0, 1).get_center();
+
+	auto drag = [](Node *p_node) {
+		Dictionary data;
+		data["type"] = "nodes";
+		data["nodes"] = Array({ p_node->get_path() });
+		return data;
+	};
+
+	CHECK(grid->can_drop_data(path_cell, drag(title)));
+	grid->drop_data(path_cell, drag(title));
+	CHECK(table->get_cell(0, 0) == Variant(NodePath("Hud/Title"))); // Relative to the scene root.
+	grid->drop_data(text_cell, drag(title));
+	CHECK(table->get_cell(0, 1) == Variant("Hello")); // The text property.
+	grid->drop_data(text_cell, drag(plain));
+	CHECK(table->get_cell(0, 1) == Variant("Plain")); // No text: the path.
+	CHECK_FALSE(grid->can_drop_data(grid->get_cell_rect(0, 2).get_center(), drag(title))); // An int column.
+
+	// A node outside of the scene is refused.
+	Node *outside = memnew(Node);
+	SceneTree::get_singleton()->get_root()->add_child(outside);
+	CHECK_FALSE(grid->can_drop_data(path_cell, drag(outside)));
+	memdelete(outside);
+	memdelete(grid);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] An enum column edits with an OptionButton and stores the value") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("kind", Variant::INT);
+	table->get_schema()->get_column("kind")->set_hint(PROPERTY_HINT_ENUM);
+	table->get_schema()->get_column("kind")->set_hint_string("Speaker:0,Dialogue:1,Narrative:5");
+	Dictionary row;
+	row["kind"] = 1;
+	table->add_row(row);
+	EditorDataTableGrid *grid = make_grid(table);
+	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 0).get_center()) == "Dialogue");
+	CHECK(grid->edit_cell(0, 0));
+	TypedArray<Node> lists = grid->find_children("*", "OptionButton", true, false);
+	REQUIRE_EQ(lists.size(), 1);
+	OptionButton *list = Object::cast_to<OptionButton>(lists[0]);
+	CHECK_EQ(list->get_item_count(), 3);
+	CHECK(list->get_item_text(2) == "Narrative");
+	list->select(2);
+	list->emit_signal(SNAME("item_selected"), 2);
+	CHECK_FALSE(grid->is_editing());
+	CHECK(table->get_cell(0, 0) == Variant(5));
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the cursor on a row") {
 	Ref<CSV> csv;
 	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataGrid *grid = make_grid(table);
-	grid->set_select_mode(DataGrid::SELECT_MODE_CELLS);
+	EditorDataTableGrid *grid = make_grid(table);
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
 	grid->select_cell(4, 1);
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
 	// The Script tab parses a shorter text: the table reloads without rows_removed.
@@ -193,6 +334,6 @@ TEST_CASE("[SceneTree][EditorDataGrid] A reload with fewer rows keeps the cursor
 	memdelete(grid);
 }
 
-} // namespace TestEditorDataGrid
+} // namespace TestEditorDataTableGrid
 
 #endif // TOOLS_ENABLED
