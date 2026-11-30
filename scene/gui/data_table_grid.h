@@ -300,7 +300,6 @@ protected:
 	void _set_rows_hidden(const LocalVector<uint8_t> &p_hidden);
 	// Shown rows: the table's rows without the hidden ones.
 	int _get_view_row_count() const;
-	String _get_cell_text(int p_row, int p_column) const;
 	// After rows were inserted, removed or hidden.
 	virtual void _rows_changed();
 	// Called once before _filter_row() is asked for every row of a new filter (sources that search as a whole).
@@ -325,7 +324,15 @@ protected:
 	virtual Color _get_cell_background_color(int p_row, int p_column) const;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const;
+	// The text drawn in a cell, also the text a text editor starts with; the default is the value as text (the
+	// name of an enum item for an enum column). A subclass shows times or ids in its own format here.
+	virtual String _get_cell_text(int p_row, int p_column) const;
+	// The value for the text typed in a cell, read in the format of _get_cell_text(); null parses the text by the
+	// type of the column.
+	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const;
 
+	GDVIRTUAL2RC(String, _get_cell_text, int, int)
+	GDVIRTUAL3RC(Variant, _parse_cell_text, int, int, String)
 	GDVIRTUAL2R(Control *, _create_cell_editor, int, int)
 	GDVIRTUAL2RC(Color, _get_cell_background_color, int, int)
 	GDVIRTUAL2RC(Color, _get_cell_font_color, int, int)

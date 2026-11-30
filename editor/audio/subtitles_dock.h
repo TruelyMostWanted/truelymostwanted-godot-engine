@@ -33,6 +33,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/editor_dock.h"
+#include "scene/gui/data_table_grid.h"
 #include "servers/subtitle/subtitle.h"
 
 class AudioStream;
@@ -43,6 +44,7 @@ class ConfirmationDialog;
 class DataTable;
 class DataTableContainer;
 class EditorResourcePicker;
+class EditorSpeakerPicker;
 class EditorZoomWidget;
 class HScrollBar;
 class HSplitContainer;
@@ -58,6 +60,27 @@ class TabContainer;
 class VideoStream;
 class VideoStreamPlayer;
 
+class SubtitlesDock;
+
+// The segment table of the SubtitlesDock: times in the dock's time format (with the time offset), and rows with
+// a problem in the warning color with the problems as tooltip.
+class SubtitlesTableGrid : public DataTableGrid {
+	GDCLASS(SubtitlesTableGrid, DataTableGrid);
+
+	SubtitlesDock *dock = nullptr;
+
+	bool _is_time_column(int p_column) const;
+
+protected:
+	virtual String _get_cell_text(int p_row, int p_column) const override;
+	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override;
+	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
+	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
+
+public:
+	void set_dock(SubtitlesDock *p_dock) { dock = p_dock; }
+};
+
 // Edits the segments of a `Subtitle` in a bottom dock: a table and a timeline with the waveform of the audio
 // stream (or the picture of a video stream), where segments are moved and trimmed with the mouse, snapped to
 // silence and spotted at the playhead with the keyboard. Timing tools shift, sync, split and merge segments.
@@ -65,6 +88,8 @@ class VideoStreamPlayer;
 // with a subtitle file; the Inspector table is the quick path.
 class SubtitlesDock : public EditorDock {
 	GDCLASS(SubtitlesDock, EditorDock);
+
+	friend class SubtitlesTableGrid;
 
 	enum TimingMenu {
 		TIMING_SHIFT,
@@ -78,6 +103,7 @@ class SubtitlesDock : public EditorDock {
 		TIMING_SET_START,
 		TIMING_SET_END,
 		TIMING_INSPECT,
+		TIMING_PICK_SPEAKER,
 	};
 
 	enum SideTab {
@@ -162,6 +188,7 @@ class SubtitlesDock : public EditorDock {
 	Button *side_panel_button = nullptr;
 	MenuButton *timing_menu = nullptr;
 	PopupMenu *context_menu = nullptr;
+	EditorSpeakerPicker *speaker_picker = nullptr; // Created when first used.
 	Control *video_box = nullptr;
 	AspectRatioContainer *video_panel = nullptr;
 	VideoStreamPlayer *video_player = nullptr;
@@ -253,6 +280,8 @@ class SubtitlesDock : public EditorDock {
 	void _table_selection_changed();
 	void _table_cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _table_cell_clicked(int p_row, int p_column, const Vector2 &p_position, int p_button);
+	void _pick_speaker();
+	void _speaker_picked(const StringName &p_id);
 	void _table_row_add_requested(int p_row);
 	void _table_rows_removal_requested(const PackedInt32Array &p_rows);
 	void _undo_requested();

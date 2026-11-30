@@ -454,6 +454,10 @@ Ref<DataTableColumn> DataTableGrid::_get_field(int p_column) const {
 }
 
 String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
+	String custom;
+	if (GDVIRTUAL_CALL(_get_cell_text, p_row, p_column, custom)) {
+		return custom;
+	}
 	if (!table->has_cell(p_row, p_column)) {
 		return String();
 	}
@@ -1480,6 +1484,12 @@ Color DataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	return color;
 }
 
+Variant DataTableGrid::_parse_cell_text(int p_row, int p_column, const String &p_text) const {
+	Variant value;
+	GDVIRTUAL_CALL(_parse_cell_text, p_row, p_column, p_text, value);
+	return value;
+}
+
 String DataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	String tooltip;
 	GDVIRTUAL_CALL(_get_cell_tooltip, p_row, p_column, tooltip);
@@ -1540,7 +1550,7 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		return text;
 	}
 	LineEdit *line = memnew(LineEdit);
-	line->set_text(table->has_cell(p_row, p_column) ? DataTableColumn::value_to_text(edit_value) : String());
+	line->set_text(table->has_cell(p_row, p_column) ? _get_cell_text(p_row, p_column) : String());
 	line->select_all();
 	line->connect(SceneStringName(text_changed), callable_mp(this, &DataTableGrid::_editor_text_changed));
 	return line;
@@ -1561,8 +1571,10 @@ void DataTableGrid::_editor_popup_closed() {
 void DataTableGrid::_editor_text_changed(const String &p_text) {
 	const Ref<DataTableColumn> field = _get_field(edit_column);
 	const Variant::Type type = table->get_column_type(edit_column);
-	Variant value;
-	if (type == Variant::STRING || type == Variant::STRING_NAME) {
+	Variant value = _parse_cell_text(edit_row, edit_column, p_text);
+	if (value.get_type() != Variant::NIL) {
+		set_cell_edit_value(value);
+	} else if (type == Variant::STRING || type == Variant::STRING_NAME) {
 		set_cell_edit_value(p_text);
 	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataTableColumn::text_to_type(type, p_text, value)) {
 		set_cell_edit_value(value);
@@ -2808,6 +2820,8 @@ void DataTableGrid::_bind_methods() {
 	GDVIRTUAL_BIND(_get_cell_background_color, "row", "column");
 	GDVIRTUAL_BIND(_get_cell_font_color, "row", "column");
 	GDVIRTUAL_BIND(_get_cell_tooltip, "row", "column");
+	GDVIRTUAL_BIND(_get_cell_text, "row", "column");
+	GDVIRTUAL_BIND(_parse_cell_text, "row", "column", "text");
 	GDVIRTUAL_BIND(_filter_row, "row", "text", "column");
 	GDVIRTUAL_BIND(_get_drop_value, "row", "column", "data");
 	GDVIRTUAL_BIND(_get_column_types, "column");

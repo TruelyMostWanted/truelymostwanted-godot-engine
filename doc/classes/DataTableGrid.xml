@@ -7,7 +7,7 @@
 		[DataTableGrid] draws the cells of its [member table]: column titles with the column type and the sort arrow, row numbers, and one line per row. It draws only the visible rows (all rows have the same height), so a table with 100,000 rows scrolls as fast as one with 100. There is no item per cell; the grid reads the cells from the table while drawing and redraws only when the table emits one of its signals.
 		[b]Sorting:[/b] a click on a column title sorts the view by that column (ascending, descending, unsorted). Sorting changes only the order in which the grid shows the rows; the table keeps its order. Row indices in the methods and signals are always table rows; use [method get_view_row] and [method get_table_row] to convert.
 		[b]Selection:[/b] see [member select_mode]. The keyboard moves the selected cell with the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd]; [kbd]Shift[/kbd] extends the selection and [kbd]Ctrl + A[/kbd] selects everything. [kbd]Ctrl + C[/kbd] copies the selected cells as tab-separated text, the format spreadsheets use; [kbd]Ctrl + V[/kbd] pastes such text from the selected cell on and reports it with one [signal cells_pasted].
-		[b]Editing:[/b] if [member editable] is [code]true[/code], [kbd]Enter[/kbd], [kbd]F2[/kbd] or a double click opens an editor over the cell: a [SpinBox] for [int] columns and [float] columns with a range hint, an [OptionButton] for columns with an enum hint, a [ColorPickerButton] for [Color] columns, a [TextEdit] with one line per item for [PackedStringArray] columns (and for [PackedStringArray] cells of columns without a type, such as plural forms) and a [LineEdit] for every other type. [bool] cells are check boxes that toggle with a click or [kbd]Space[/kbd]. [kbd]Enter[/kbd] or [kbd]Tab[/kbd] applies the value, [kbd]Escape[/kbd] cancels. Override [method _create_cell_editor] for other editors, and [method _get_cell_background_color], [method _get_cell_font_color] and [method _get_cell_tooltip] to mark single cells. [kbd]Delete[/kbd] emits [signal rows_removal_requested] and [kbd]Insert[/kbd] emits [signal row_add_requested]; the grid does not remove or add rows itself.
+		[b]Editing:[/b] if [member editable] is [code]true[/code], [kbd]Enter[/kbd], [kbd]F2[/kbd] or a double click opens an editor over the cell: a [SpinBox] for [int] columns and [float] columns with a range hint, an [OptionButton] for columns with an enum hint, a [ColorPickerButton] for [Color] columns, a [TextEdit] with one line per item for [PackedStringArray] columns (and for [PackedStringArray] cells of columns without a type, such as plural forms) and a [LineEdit] for every other type. [bool] cells are check boxes that toggle with a click or [kbd]Space[/kbd]. [kbd]Enter[/kbd] or [kbd]Tab[/kbd] applies the value, [kbd]Escape[/kbd] cancels. Override [method _create_cell_editor] for other editors, [method _get_cell_background_color], [method _get_cell_font_color] and [method _get_cell_tooltip] to mark single cells, and [method _get_cell_text] with [method _parse_cell_text] for another text format of the values. [kbd]Delete[/kbd] emits [signal rows_removal_requested] and [kbd]Insert[/kbd] emits [signal row_add_requested]; the grid does not remove or add rows itself.
 		[b]Header editing:[/b] with [member column_edit], the user can rename a column in place (double click on the title or [kbd]Shift + F2[/kbd]), change its type (a click on the type in the title opens a menu; a change that loses cells asks first), and use the column menu (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]; see [method get_column_menu]) to sort, insert and remove columns. Each edit emits [signal column_edit_requested]; with [member commit_edits] the grid also changes the table.
 		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written.
 		[b]Filter:[/b] [member filter_text] shows only the rows that match it, see [method _filter_row].
@@ -88,6 +88,14 @@
 				Returns the text color of the cell. A color with an alpha of [code]0[/code] (the default) uses [theme_item font_color] or [theme_item font_selected_color].
 			</description>
 		</method>
+		<method name="_get_cell_text" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the text drawn in the cell. It is also the text a [LineEdit] editor starts with. The default is the value as text (the name of the item for an enum column). Override it to show a value in another format, such as seconds as [code]1:05.250[/code], and override [method _parse_cell_text] to read that format back. Called for every drawn cell, so keep it fast.
+			</description>
+		</method>
 		<method name="_get_cell_tooltip" qualifiers="virtual const">
 			<return type="String" />
 			<param index="0" name="row" type="int" />
@@ -110,6 +118,15 @@
 			<param index="2" name="data" type="Variant" />
 			<description>
 				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
+			</description>
+		</method>
+		<method name="_parse_cell_text" qualifiers="virtual const">
+			<return type="Variant" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="text" type="String" />
+			<description>
+				Returns the value for [param text] typed in a [LineEdit] editor of the cell, read in the format of [method _get_cell_text], or [code]null[/code] if the text is not valid in that format. With the default ([code]null[/code]) the text is converted by the type of the column.
 			</description>
 		</method>
 		<method name="apply_column_edit">

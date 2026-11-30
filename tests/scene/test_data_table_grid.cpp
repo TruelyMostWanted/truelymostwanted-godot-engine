@@ -1038,6 +1038,45 @@ TEST_CASE("[SceneTree][DataTableGrid] An enum column edits with a list of names 
 	memdelete(grid);
 }
 
+class MillisecondGrid : public DataTableGrid {
+protected:
+	String _get_cell_text(int p_row, int p_column) const override {
+		return p_column == 0 ? itos(int(double(get_table()->get_cell(p_row, p_column)) * 1000.0)) + "ms" : DataTableGrid::_get_cell_text(p_row, p_column);
+	}
+
+	Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override {
+		return p_column == 0 && p_text.ends_with("ms") ? Variant(p_text.trim_suffix("ms").to_float() / 1000.0) : Variant();
+	}
+};
+
+TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in its own text format") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("time", Variant::FLOAT);
+	table->add_column("name", Variant::STRING);
+	Dictionary row;
+	row["time"] = 1.5;
+	row["name"] = "a";
+	table->add_row(row);
+	table->add_row(row);
+	MillisecondGrid *grid = memnew(MillisecondGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 0).get_center()) == "1500ms");
+	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 1).get_center()) == "a");
+
+	CHECK(grid->edit_cell(0, 0));
+	LineEdit *editor = find_internal_child<LineEdit>(grid);
+	REQUIRE(editor != nullptr);
+	CHECK(editor->get_text() == "1500ms");
+	editor->set_text("2500ms");
+	editor->emit_signal(SceneStringName(text_changed), "2500ms");
+	CHECK(grid->edit_cell(1, 1)); // Applies the edit of the first cell.
+	CHECK(double(table->get_cell(0, 0)) == doctest::Approx(2.5));
+	memdelete(grid);
+}
+
 } // namespace TestDataTableGrid
 
 #endif // ADVANCED_GUI_DISABLED
