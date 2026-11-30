@@ -1010,6 +1010,30 @@ TEST_CASE("[SceneTree][DataTableGrid] An enum column edits with a list of names 
 	memdelete(grid);
 }
 
+TEST_CASE("[SceneTree][DataTableGrid] Plural forms are text, never PackedStringArray(...)") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("key", Variant::STRING);
+	table->add_column("en", Variant::NIL);
+	table->add_row(Dictionary{ { "key", "apple" }, { "en", PackedStringArray({ "apple", "apples" }) } });
+	DataTableGrid *grid = make_grid(table);
+	grid->set_size(Size2(600, 300));
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 1).get_center()) == "apple\napples");
+
+	grid->grab_focus();
+	grid->select_cell(0, 1);
+	SEND_GUI_KEY_EVENT(Key::C | KeyModifierMask::CMD_OR_CTRL);
+	const String copied = DisplayServer::get_singleton()->clipboard_get();
+	CHECK_FALSE(copied.contains("PackedStringArray"));
+	CHECK(copied.replace("\r\n", "\n").strip_edges() == "\"apple\napples\"");
+
+	DisplayServer::get_singleton()->clipboard_set("\"one\ntwo\ntwos\"");
+	SEND_GUI_KEY_EVENT(Key::V | KeyModifierMask::CMD_OR_CTRL);
+	CHECK(table->get_cell(0, 1) == Variant(PackedStringArray({ "one", "two", "twos" })));
+	memdelete(grid);
+}
+
 } // namespace TestDataTableGrid
 
 #endif // ADVANCED_GUI_DISABLED

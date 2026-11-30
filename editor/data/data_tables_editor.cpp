@@ -536,6 +536,26 @@ void DataTablesEditor::_export(const String &p_path) {
 	if (table.is_null()) {
 		return;
 	}
+	// Plural forms (a PackedStringArray cell) are written as text, one line per form.
+	Array rows = table->get_rows();
+	bool plural = false;
+	for (Variant &row : rows) {
+		Dictionary record = row;
+		for (const KeyValue<Variant, Variant> &cell : Dictionary(record.duplicate())) {
+			if (cell.value.get_type() == Variant::PACKED_STRING_ARRAY) {
+				record[cell.key] = String("\n").join(cell.value.operator PackedStringArray());
+				plural = true;
+			}
+		}
+		row = record;
+	}
+	if (plural) {
+		Ref<DataTable> flat;
+		flat.instantiate();
+		flat->set_schema(table->get_schema());
+		flat->set_rows(rows);
+		table = flat;
+	}
 	if (table->save(p_path) != OK) {
 		message = vformat(TTR("Can't write \"%s\"."), p_path);
 		_update_status();

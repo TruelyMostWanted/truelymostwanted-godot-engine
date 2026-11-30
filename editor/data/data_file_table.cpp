@@ -165,7 +165,7 @@ protected:
 			PackedStringArray cells;
 			cells.resize(last >= 0 ? last + 1 : MAX(columns, 1));
 			for (int column = 0; column < cells.size(); column++) {
-				cells.set(column, table->has_cell(row, column) ? DataTableColumn::value_to_text(table->get_cell(row, column)) : String());
+				cells.set(column, column < columns && table->has_cell(row, column) ? DataTableColumn::value_to_text(table->get_cell(row, column)) : String());
 			}
 			rows.push_back(cells);
 		}
@@ -770,6 +770,7 @@ class CatalogFile : public DataFileTable {
 	Ref<LocalizationCatalog> catalog;
 	HashMap<String, ColumnKind> kinds;
 	Array old_rows; // The records of the rows at the last load or write.
+	Array keyless; // Rows without a key: the catalog cannot store them, a reload keeps them.
 	uint64_t modified_time = 0;
 
 	bool _is_text() const { return Object::cast_to<TextLocalizationCatalog>(catalog.ptr()) != nullptr; }
@@ -866,6 +867,15 @@ protected:
 				rows.push_back(record);
 			}
 		}
+		for (const Variant &pending : keyless) {
+			Dictionary record = pending;
+			for (const Variant &name : Array(record.keys())) {
+				if (!kinds.has(String(name))) {
+					record.erase(name);
+				}
+			}
+			rows.push_back(record);
+		}
 		_fill(names, types, rows);
 		old_rows = table->get_rows();
 	}
@@ -916,9 +926,13 @@ protected:
 			}
 		}
 		int keyed = 0;
+		keyless.clear();
 		for (int row = 0; row < table->get_row_count(); row++) {
 			const Dictionary record = table->get_row(row);
 			const String key = String(record.get("key", String()));
+			if (key.is_empty()) {
+				keyless.push_back(record);
+			}
 			const String context = String(record.get("context", String()));
 			String current_key = key;
 			String current_context = context;
@@ -1195,8 +1209,19 @@ void DataFileTable::_resource_changed() {
 
 void DataFileTable::set_hint_schema(const Ref<DataTableSchema> &p_schema) {
 	hint_schema = p_schema;
-	if (resource.is_valid()) {
-		reload();
+	if (resource.is_null()) {
+		return;
+	}
+	// A table with edits that are not written yet (keep_origin) keeps its rows over the reload.
+	const Array rows = keep_origin ? table->get_rows() : Array();
+	const LocalVector<int> old_origin(origin);
+	reload();
+	if (keep_origin && table->get_rows() != rows) {
+		loading = true;
+		table->set_rows(rows);
+		origin = old_origin;
+		table->emit_changed();
+		loading = false;
 	}
 }
 

@@ -465,7 +465,14 @@ String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
 			return view.enum_names[index];
 		}
 	}
+	if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
+		return String(" | ").join(value.operator PackedStringArray()); // One line in the cell, one per item in tooltip and copy.
+	}
 	return DataTableColumn::value_to_text(value);
+}
+
+static String _data_table_grid_value_lines(const Variant &p_value) {
+	return p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String("\n").join(p_value.operator PackedStringArray()) : DataTableColumn::value_to_text(p_value);
 }
 
 // Layout.
@@ -2110,7 +2117,7 @@ void DataTableGrid::_copy_selection() const {
 		const int row = get_table_row(view_row);
 		PackedStringArray cells;
 		for (int column = first_column; column <= last_column; column++) {
-			cells.push_back(table->has_cell(row, column) ? DataTableColumn::value_to_text(table->get_cell(row, column)) : String());
+			cells.push_back(table->has_cell(row, column) ? _data_table_grid_value_lines(table->get_cell(row, column)) : String());
 		}
 		csv_rows.push_back(cells);
 	}
@@ -2160,7 +2167,9 @@ void DataTableGrid::_paste() {
 			}
 			const Ref<DataTableColumn> field = _get_field(column);
 			Variant value;
-			if (!(field.is_valid() ? field->convert_text(cells[j], value) : DataTableColumn::text_to_type(table->get_column_type(column), cells[j], value))) {
+			if (table->get_column_type(column) == Variant::NIL && table->has_cell(row, column) && table->get_cell(row, column).get_type() == Variant::PACKED_STRING_ARRAY) {
+				value = cells[j].split("\n"); // Plural forms: one line per form.
+			} else if (!(field.is_valid() ? field->convert_text(cells[j], value) : DataTableColumn::text_to_type(table->get_column_type(column), cells[j], value))) {
 				continue;
 			}
 			if (table->has_cell(row, column) && table->get_cell(row, column) == value) {
@@ -2561,7 +2570,8 @@ String DataTableGrid::get_tooltip(const Point2 &p_pos) const {
 		if (!custom.is_empty()) {
 			return custom;
 		}
-		const String text = _get_cell_text(row, column);
+		const Variant value = table->has_cell(row, column) ? table->get_cell(row, column) : Variant();
+		const String text = value.get_type() == Variant::PACKED_STRING_ARRAY ? _data_table_grid_value_lines(value) : _get_cell_text(row, column);
 		if (!text.is_empty()) {
 			return text;
 		}

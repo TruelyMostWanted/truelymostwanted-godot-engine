@@ -363,6 +363,15 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	table->flush();
 	CHECK(catalog->has_key("bye"));
 	CHECK_FALSE(table->is_cell_read_only(2, en));
+	// A keyless row stays over a reload (a rename to an existing key reloads the table).
+	table->get_table()->add_row();
+	table->get_table()->set_cell(0, 0, "bye");
+	table->flush();
+	CHECK(table->get_row_count() == 4);
+	CHECK(table->get_cell(0, 0) == Variant("hi"));
+	CHECK_FALSE(table->get_table()->has_cell(3, 0));
+	table->get_table()->remove_rows(3);
+	table->flush();
 	table->get_table()->remove_rows(2);
 	table->flush();
 	CHECK_FALSE(catalog->has_key("bye"));
