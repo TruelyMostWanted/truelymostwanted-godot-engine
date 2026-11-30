@@ -103,6 +103,9 @@ struct LoadRequestRegistry {
 
 	// Main thread only.
 	HashMap<ObjectID, Ref<LoadRequest>> alive; // Requests whose files are collected or still load.
+#ifdef THREADS_ENABLED
+	LocalVector<WorkerThreadPool::TaskID> collect_tasks; // Not waited for yet.
+#endif
 	LocalVector<ObjectID> dirty;
 #ifndef THREADS_ENABLED
 	LocalVector<ObjectID> step_queue;
@@ -165,6 +168,7 @@ void LoadRequest::initialize() {
 }
 
 void LoadRequest::finalize() {
+	_release(false); // Without a scene tree (tools, tests) nothing was released at quit.
 	ResourceLoader::set_load_task_notify_func(nullptr);
 	LoadRequestRegistry *old = registry;
 	registry = nullptr;
@@ -271,6 +275,7 @@ void LoadRequest::flush_events() {
 	for (CollectJob *job : jobs) {
 #ifdef THREADS_ENABLED
 		WorkerThreadPool::get_singleton()->wait_for_task_completion(job->task_id); // Done already: releases the task.
+		reg->collect_tasks.erase(job->task_id);
 #endif
 		LoadRequest *request = ObjectDB::get_instance<LoadRequest>(job->request);
 		if (request) {
@@ -546,8 +551,10 @@ void LoadRequest::_start_collect() {
 	job->by_size = _is_weighed_by_size();
 	collecting = true;
 	reg->alive[get_instance_id()] = Ref<LoadRequest>(this);
+	_watch_quit();
 #ifdef THREADS_ENABLED
 	job->task_id = WorkerThreadPool::get_singleton()->add_native_task(&LoadRequest::_collect_task, job, false, "LoadRequest collect files");
+	reg->collect_tasks.push_back(job->task_id);
 #else
 	// Without threads the files are collected in the first slice of the step, on a later frame.
 	pending_collect = job;
@@ -808,10 +815,74 @@ void LoadRequest::_schedule_build() {
 	// The connection exists only while something is built.
 	reg->build_scheduled = true;
 	tree->connect(SNAME("process_frame"), callable_mp_static(&LoadRequest::_build_frame), CONNECT_ONE_SHOT);
-	// Partly built nodes are freed when the tree goes away, while their script languages and extensions still exist.
-	const Callable drop = callable_mp_static(&LoadRequest::_drop_builds);
-	if (!tree->get_root()->is_connected(SceneStringName(tree_exiting), drop)) {
-		tree->get_root()->connect(SceneStringName(tree_exiting), drop, CONNECT_ONE_SHOT);
+	_watch_quit();
+}
+
+// The game quits when the root leaves the tree: everything still held is released then, while the script languages
+// and extensions still exist (partly built nodes, setup callables, threaded loads).
+void LoadRequest::_watch_quit() {
+	SceneTree *tree = SceneTree::get_singleton();
+	if (!tree || !tree->get_root()) {
+		return;
+	}
+	const Callable release = callable_mp_static(&LoadRequest::_release_all);
+	if (!tree->get_root()->is_connected(SceneStringName(tree_exiting), release)) {
+		tree->get_root()->connect(SceneStringName(tree_exiting), release, CONNECT_ONE_SHOT);
+	}
+}
+
+// Main thread. Cancels what still runs, waits for the collect tasks and gets every threaded load request, so that no
+// request, load token or task is left in the registry, `ResourceLoader` or the `WorkerThreadPool`. Quitting waits for
+// the loads that still run (as long as the slowest one takes).
+void LoadRequest::_release_all() {
+	_release(true);
+}
+
+// With `p_get` false (`finalize()`, after `ResourceLoader::clear_thread_load_tasks()`) the loads are gone already:
+// the requests are only canceled, nothing is waited for.
+void LoadRequest::_release(bool p_get) {
+	LoadRequestRegistry *reg = registry;
+	if (!reg) {
+		return;
+	}
+	_drop_builds();
+#ifdef THREADS_ENABLED
+	for (const WorkerThreadPool::TaskID task : reg->collect_tasks) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(task);
+	}
+	reg->collect_tasks.clear();
+	LocalVector<CollectJob *> jobs;
+	{
+		MutexLock lock(reg->mutex);
+		SWAP(jobs, reg->collected);
+	}
+	for (CollectJob *job : jobs) {
+		memdelete(job); // Its request is canceled below: nothing is requested.
+	}
+#else
+	reg->step_queue.clear();
+#endif
+	HashMap<ObjectID, Ref<LoadRequest>> held;
+	SWAP(held, reg->alive);
+	for (const KeyValue<ObjectID, Ref<LoadRequest>> &E : held) {
+		LoadRequest *request = E.value.ptr();
+		request->cancel();
+		request->collecting = false;
+		for (uint32_t idx = 0; idx < request->files.size(); idx++) {
+			if (request->files[idx].done) {
+				continue;
+			}
+			File &file = request->files[idx];
+			file.done = true; // Events still queued for it are ignored.
+			request->files_done++;
+			request->_unwait(idx);
+			if (file.requested) {
+				file.requested = false;
+				if (p_get) {
+					ResourceLoader::load_threaded_get(file.path); // Waits for a running load, frees its token.
+				}
+			}
+		}
 	}
 }
 
