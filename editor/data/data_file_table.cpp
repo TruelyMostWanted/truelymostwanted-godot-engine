@@ -42,6 +42,8 @@
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/gui/editor_toaster.h"
+#include "servers/subtitle/subtitle.h"
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
 	return ((int64_t)p_row << 32) | (uint32_t)p_column;
@@ -789,285 +791,61 @@ public:
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override { return _set_text(p_snapshot); }
 };
 
-// A localization catalog (kind "catalog"): key, context, plural key (text catalogs) or expected type (resource
-// catalogs), one column per locale and one per note column. One row per key; the plural forms of a key are one
-// PackedStringArray cell. A row without a key is read only except for the key, and is written to the catalog when
-// it has one. Writes through LocalizationCatalog; the file is written on Save.
-class CatalogFile : public DataFileTable {
-	GDCLASS(CatalogFile, DataFileTable);
-
-	enum ColumnKind {
-		COLUMN_KEY,
-		COLUMN_CONTEXT,
-		COLUMN_EXTRA,
-		COLUMN_LOCALE,
-		COLUMN_NOTE,
-	};
-
-	Ref<LocalizationCatalog> catalog;
-	HashMap<String, ColumnKind> kinds;
-	Array old_rows; // The records of the rows at the last load or write.
-	Array keyless; // Rows without a key: the catalog cannot store them, a reload keeps them.
-	uint64_t modified_time = 0;
-
-	bool _is_text() const { return Object::cast_to<TextLocalizationCatalog>(catalog.ptr()) != nullptr; }
-	String _extra_name() const { return _is_text() ? "plural" : "type"; }
-	int _key_column() const { return table->find_column(SNAME("key")); }
-
-	void _write_cell(const String &p_key, const String &p_context, const String &p_name, ColumnKind p_kind, const Variant &p_value) {
-		const String text = p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String() : DataTableColumn::value_to_text(p_value);
-		TextLocalizationCatalog *text_catalog = Object::cast_to<TextLocalizationCatalog>(catalog.ptr());
-		ResourceLocalizationCatalog *resource_catalog = Object::cast_to<ResourceLocalizationCatalog>(catalog.ptr());
-		const StringName key = p_key;
-		const StringName context = p_context;
-		switch (p_kind) {
-			case COLUMN_EXTRA:
-				if (text_catalog) {
-					text_catalog->set_plural_key(key, text, context);
-				} else if (resource_catalog) {
-					resource_catalog->set_expected_type(key, text);
-				}
-				break;
-			case COLUMN_LOCALE:
-				if (text_catalog && p_value.get_type() == Variant::PACKED_STRING_ARRAY) {
-					text_catalog->set_plural_texts(key, p_name, p_value, context);
-				} else if (text_catalog) {
-					text_catalog->set_text(key, p_name, text, context);
-				} else if (resource_catalog) {
-					resource_catalog->set_localized_path(key, p_name, text);
-				}
-				break;
-			case COLUMN_NOTE:
-				catalog->set_note(key, text, context, p_name);
-				break;
-			default:
-				break;
-		}
-	}
+// A resource with `to_data_table()` and `set_from_data_table()` (kind "resource"): a localization catalog, text
+// insertion values, a subtitle or a script resource of the user. The table is the one the resource returns; the
+// edited table is given back to the resource when it is written.
+class ResourceTableFile : public DataFileTable {
+	GDCLASS(ResourceTableFile, DataFileTable);
 
 protected:
+	// Rows without any cell (new rows that wait for their values) are not stored by a resource: they stay over a reload.
+	int _count_empty_rows() const {
+		int empty = 0;
+		for (int row = 0; row < table->get_row_count(); row++) {
+			bool has_cells = false;
+			for (int column = 0; column < table->get_column_count() && !has_cells; column++) {
+				has_cells = table->has_cell(row, column);
+			}
+			empty += has_cells ? 0 : 1;
+		}
+		return empty;
+	}
+
 	virtual void _load() override {
-		kinds.clear();
-		LocalVector<StringName> names;
-		LocalVector<Variant::Type> types;
-		Array rows;
-		old_rows = Array();
-		catalog = resource;
-		if (catalog.is_valid()) {
-			const String path = catalog->get_path();
-			modified_time = path.is_resource_file() && FileAccess::exists(path) ? FileAccess::get_modified_time(path) : 0;
-			const auto add = [&](ColumnKind p_kind, const String &p_name, Variant::Type p_type) {
-				kinds[p_name] = p_kind;
-				names.push_back(p_name);
-				types.push_back(p_type);
-			};
-			add(COLUMN_KEY, "key", Variant::STRING);
-			add(COLUMN_CONTEXT, "context", Variant::STRING);
-			add(COLUMN_EXTRA, _extra_name(), Variant::STRING);
-			const PackedStringArray locales = catalog->get_locales();
-			for (const String &locale : locales) {
-				// Text catalogs: a String, or the PackedStringArray of the plural forms of a key with a plural key.
-				add(COLUMN_LOCALE, locale, _is_text() ? Variant::NIL : Variant::STRING);
-			}
-			const PackedStringArray notes = catalog->get_note_columns();
-			for (const String &note : notes) {
-				add(COLUMN_NOTE, note, Variant::STRING);
-			}
-			const TextLocalizationCatalog *text_catalog = Object::cast_to<TextLocalizationCatalog>(catalog.ptr());
-			const ResourceLocalizationCatalog *resource_catalog = Object::cast_to<ResourceLocalizationCatalog>(catalog.ptr());
-			for (int row = 0; row < catalog->get_key_count(); row++) {
-				const StringName key = catalog->get_key(row);
-				const StringName context = catalog->get_key_context(row);
-				Dictionary record;
-				record["key"] = String(key);
-				if (!context.is_empty()) {
-					record["context"] = String(context);
-				}
-				const String extra = text_catalog ? text_catalog->get_plural_key(key, context) : String(resource_catalog->get_expected_type(key));
-				if (!extra.is_empty()) {
-					record[_extra_name()] = extra;
-				}
-				const bool plural = text_catalog && !extra.is_empty();
-				for (const String &locale : locales) {
-					if (plural) {
-						record[locale] = text_catalog->get_plural_texts(key, locale, context);
-					} else {
-						record[locale] = text_catalog ? text_catalog->get_text(key, locale, context) : resource_catalog->get_localized_path(key, locale);
-					}
-				}
-				for (const String &note : notes) {
-					const String text = catalog->get_note(key, context, note);
-					if (!text.is_empty()) {
-						record[note] = text;
-					}
-				}
-				rows.push_back(record);
-			}
+		const int kept_rows = _count_empty_rows();
+		const Ref<DataTable> source = resource->call(SNAME("to_data_table"));
+		table->clear_rows();
+		table->set_columns(source.is_valid() ? source->get_columns() : TypedArray<DataTableColumn>());
+		if (source.is_valid()) {
+			table->set_rows(source->get_rows());
 		}
-		for (const Variant &pending : keyless) {
-			Dictionary record = pending;
-			for (const Variant &name : Array(record.keys())) {
-				if (!kinds.has(String(name))) {
-					record.erase(name);
-				}
-			}
-			rows.push_back(record);
+		for (int idx = _count_empty_rows(); idx < kept_rows; idx++) {
+			table->add_row();
 		}
-		_fill(names, types, rows);
-		old_rows = table->get_rows();
 	}
 
 	virtual void _commit() override {
-		HashSet<String> current;
-		for (int column = 0; column < table->get_column_count(); column++) {
-			current.insert(String(table->get_column_name(column)));
-		}
-		bool conflict = false;
-		HashSet<int> kept;
-		for (int row_origin : origin) {
-			if (row_origin >= 0) {
-				kept.insert(row_origin);
+		const Error err = Error(int(resource->call(SNAME("set_from_data_table"), table)));
+		if (err != OK) {
+			// The resource did not take the table: the edit stays in the table and is written again with the next one.
+			dirty = true;
+			if (EditorToaster::get_singleton()) {
+				EditorToaster::get_singleton()->popup_str(vformat(TTR("The edit was not applied (%s). Check the table: the resource says why in the console."), error_names[err]), EditorToaster::SEVERITY_ERROR);
 			}
 		}
-		for (int idx = old_rows.size() - 1; idx >= 0; idx--) {
-			const Dictionary old = old_rows[idx];
-			if (!kept.has(idx) && !String(old.get("key", String())).is_empty()) {
-				catalog->remove_key(String(old.get("key", String())), String(old.get("context", String())));
-			}
-		}
-		// Columns: removed locales and notes go, a column that is no known kind is a new locale.
-		Vector<String> removed;
-		for (const KeyValue<String, ColumnKind> &kv : kinds) {
-			if (!current.has(kv.key)) {
-				removed.push_back(kv.key);
-			}
-		}
-		for (const String &name : removed) {
-			if (kinds[name] == COLUMN_LOCALE) {
-				catalog->remove_locale(name);
-			} else if (kinds[name] == COLUMN_NOTE) {
-				for (const Variant &old_row : old_rows) {
-					const Dictionary old = old_row;
-					if (String(old.get("key", String())).is_empty()) {
-						continue;
-					}
-					catalog->set_note(String(old.get("key", String())), String(), String(old.get("context", String())), name);
-				}
-			}
-			kinds.erase(name);
-		}
-		for (const String &name : current) {
-			if (!kinds.has(name)) {
-				catalog->add_locale(name);
-				kinds[name] = COLUMN_LOCALE;
-			}
-		}
-		int keyed = 0;
-		keyless.clear();
-		for (int row = 0; row < table->get_row_count(); row++) {
-			const Dictionary record = table->get_row(row);
-			const String key = String(record.get("key", String()));
-			if (key.is_empty()) {
-				keyless.push_back(record);
-			}
-			const String context = String(record.get("context", String()));
-			String current_key = key;
-			String current_context = context;
-			Dictionary old;
-			const Dictionary known = origin[row] >= 0 && origin[row] < old_rows.size() ? Dictionary(old_rows[origin[row]]) : Dictionary();
-			if (!String(known.get("key", String())).is_empty()) {
-				old = known;
-				const String old_key = String(old.get("key", String()));
-				const String old_context = String(old.get("context", String()));
-				current_key = old_key;
-				current_context = old_context;
-				if (key.is_empty()) {
-					catalog->remove_key(old_key, old_context); // The row stays, without a key.
-					continue;
-				}
-				if (key != old_key || context != old_context) {
-					if (catalog->has_key(key, context)) {
-						conflict = true;
-					} else {
-						catalog->rename_key(old_key, key, old_context, context);
-						current_key = key;
-						current_context = context;
-					}
-				}
-				keyed++;
-			} else {
-				if (key.is_empty()) {
-					continue;
-				}
-				if (catalog->has_key(key, context)) {
-					conflict = true;
-					continue;
-				}
-				catalog->add_key(key, context);
-				catalog->move_key(key, keyed++, context);
-			}
-			for (int column = 0; column < table->get_column_count(); column++) {
-				const String name = table->get_column_name(column);
-				const ColumnKind kind = kinds[name];
-				if (kind == COLUMN_KEY || kind == COLUMN_CONTEXT) {
-					continue;
-				}
-				const Variant *old_value = old.getptr(name);
-				const Variant value = record.get(name, Variant());
-				if (value.get_type() == Variant::NIL && !old_value) {
-					continue;
-				}
-				if (!old_value || old_value->get_type() != value.get_type() || *old_value != value) {
-					_write_cell(current_key, current_context, name, kind, value);
-				}
-			}
-		}
-		old_rows = table->get_rows();
-		reload_after_commit = reload_after_commit || conflict;
 	}
 
 public:
+	static bool is_table_resource(const Ref<Resource> &p_resource) {
+		return p_resource.is_valid() && p_resource->has_method(SNAME("to_data_table")) && p_resource->has_method(SNAME("set_from_data_table"));
+	}
+
 	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
-		const Ref<LocalizationCatalog> found_catalog = p_resource;
-		if (found_catalog.is_valid()) {
+		if (is_table_resource(p_resource)) {
 			Location found;
-			found.kind = SNAME("catalog");
-			found.row_count = found_catalog->get_key_count();
+			found.kind = SNAME("resource");
 			r_locations.push_back(found);
 		}
-	}
-
-	virtual bool is_outdated() const override {
-		const String path = catalog.is_valid() ? catalog->get_path() : String();
-		return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_modified_time(path) != modified_time;
-	}
-
-	virtual bool is_cell_read_only(int p_row, int p_column) const override {
-		// A row without a key takes its key first.
-		const int key_column = _key_column();
-		return p_column != key_column && (key_column < 0 || !table->has_cell(p_row, key_column) || String(table->get_cell(p_row, key_column)).is_empty());
-	}
-
-	virtual CellState get_cell_state(int p_row, int p_column) const override {
-		const CellState state = DataFileTable::get_cell_state(p_row, p_column);
-		const HashMap<String, ColumnKind>::ConstIterator kind = kinds.find(String(table->get_column_name(p_column)));
-		if (state != CELL_STATE_NONE || !kind || kind->value != COLUMN_LOCALE || (p_row < table->get_row_count() && is_cell_read_only(p_row, p_column))) {
-			return state;
-		}
-		const Variant value = table->get_cell(p_row, p_column);
-		bool missing = value.get_type() != Variant::PACKED_STRING_ARRAY ? String(value).is_empty() : PackedStringArray(value).is_empty();
-		for (const String &form : value.get_type() == Variant::PACKED_STRING_ARRAY ? PackedStringArray(value) : PackedStringArray()) {
-			missing = missing || form.is_empty();
-		}
-		return missing ? CELL_STATE_MISSING : CELL_STATE_NONE;
-	}
-
-	virtual String get_cell_message(int p_row, int p_column) const override {
-		const String message = DataFileTable::get_cell_message(p_row, p_column);
-		if (message.is_empty() && get_cell_state(p_row, p_column) == CELL_STATE_MISSING) {
-			return vformat(TTR("No translation for \"%s\"."), table->get_column_name(p_column));
-		}
-		return message;
 	}
 };
 
@@ -1084,7 +862,7 @@ void DataFileTable::_register_builtin_sources() {
 	register_source("records", &RecordsFile::find, &_data_file_table_create<RecordsFile>);
 	register_source("sections", &INISectionsFile::find, &_data_file_table_create<INISectionsFile>);
 	register_source("elements", &XMLElementsFile::find, &_data_file_table_create<XMLElementsFile>);
-	register_source("catalog", &CatalogFile::find, &_data_file_table_create<CatalogFile>);
+	register_source("resource", &ResourceTableFile::find, &_data_file_table_create<ResourceTableFile>);
 }
 
 void DataFileTable::register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create) {
@@ -1158,8 +936,11 @@ static bool _data_file_table_has_shared_key(const Array &p_records) {
 
 bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	// Text formats only (called for every edited resource: no database is opened here).
-	if (Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
-		return true;
+	if (ResourceTableFile::is_table_resource(p_resource)) {
+		// Catalogs at any size, other resources are converted on opening. The Subtitles dock edits subtitles.
+		const String path = p_resource->get_path();
+		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
+		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
 	}
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;

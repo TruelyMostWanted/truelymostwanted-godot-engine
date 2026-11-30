@@ -192,7 +192,6 @@ TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new c
 	CHECK(undo_redo->undo());
 	CHECK_FALSE(catalog->has_key("b"));
 	CHECK(keys->get_row_count() == 2); // The row without a key is back.
-	CHECK(keys->is_cell_read_only(1, keys->find_column("en")));
 	CHECK(undo_redo->redo());
 	CHECK(catalog->find_key("b") == 1);
 	CHECK(undo_redo->undo());
