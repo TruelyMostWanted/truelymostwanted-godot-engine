@@ -46,6 +46,7 @@ class DataTableEditor;
 class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
+class HSplitContainer;
 class EditorDataSchemaPicker;
 class LineEdit;
 class MenuButton;
@@ -140,6 +141,7 @@ private:
 	int menu_column = -1; // The column of the open column menu.
 	int export_format = TABLE_SAVE_AS;
 
+	HSplitContainer *split = nullptr; // Files and tables | the rest.
 	Tree *side_bar = nullptr;
 	PopupMenu *side_bar_menu = nullptr;
 	MenuButton *file_menu = nullptr;
@@ -220,6 +222,9 @@ protected:
 	void _notification(int p_what);
 
 public:
+	virtual void save_layout_to_config(Ref<ConfigFile> &p_layout, const String &p_section) const override;
+	virtual void load_layout_from_config(const Ref<ConfigFile> &p_layout, const String &p_section) override;
+
 	static DataTableEditor *get_singleton() { return singleton; }
 	// A module adds its extension to every dock created afterwards (before the editor plugins are created).
 	static void register_extension(DataTableEditorExtension::CreateFunc p_create) { extension_factories.push_back(p_create); }

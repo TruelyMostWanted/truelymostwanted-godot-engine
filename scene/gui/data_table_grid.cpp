@@ -470,7 +470,7 @@ String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
 		}
 	}
 	if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
-		return String(" | ").join(value.operator PackedStringArray()); // One line in the cell, one per item in tooltip and copy.
+		return String(U" \u00B7 ").join(value.operator PackedStringArray()); // One line in the cell (middle dot between the forms), one per item in tooltip and copy.
 	}
 	return DataTableColumn::value_to_text(value);
 }

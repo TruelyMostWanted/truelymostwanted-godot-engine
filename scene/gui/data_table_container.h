@@ -131,6 +131,11 @@ public:
 
 	DataTableGrid *get_grid() const { return grid; }
 	HBoxContainer *get_toolbar() const { return toolbar; }
+	// The toolbar buttons (not bound): a host can give them icons and tooltips.
+	Button *get_add_button() const { return add_button; }
+	Button *get_remove_button() const { return remove_button; }
+	Button *get_undo_button() const { return undo_button; }
+	Button *get_redo_button() const { return redo_button; }
 	HBoxContainer *get_status_bar() const { return status_bar; }
 	void update_status();
 	void set_status_message(const String &p_text);

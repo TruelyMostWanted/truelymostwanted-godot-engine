@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_data_tree_editor)
 #include "core/io/csv_format.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/xml_format.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_table_editor.h"
@@ -389,6 +390,18 @@ TEST_CASE("[SceneTree][DataTreeEditor] Nested containers are read-only cells tha
 TEST_CASE("[DataTreeEditor] The tree label counts the rows") {
 	CHECK(DataTreeEditor::get_rows_suffix(1) == " (1 row)");
 	CHECK(DataTreeEditor::get_rows_suffix(5) == " (5 rows)");
+}
+
+TEST_CASE("[DataTreeEditor] The label of a mixed XML parent counts the rows of its table") {
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse(R"(<root><units><unit name="knight"/><unit name="archer"/><note>Two units.</note></units><items><item name="sword"/><item name="shield"/></items></root>)") == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(xml);
+	REQUIRE(adapter.is_valid());
+	// `units` has three children in the tree, but its table (the text elements) has one row; a list counts its elements.
+	CHECK(adapter->get_child_count(PackedStringArray({ "root", "units" })) == 3);
+	CHECK(DataTreeEditor::get_row_count(adapter.ptr(), PackedStringArray({ "root", "units" })) == 1);
+	CHECK(DataTreeEditor::get_row_count(adapter.ptr(), PackedStringArray({ "root", "items" })) == 2);
 }
 
 TEST_CASE("[DataTreeEditor] A schema made from a table names its columns and its file") {

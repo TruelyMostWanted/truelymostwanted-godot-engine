@@ -31,6 +31,7 @@
 #include "data_tree_editor.h"
 
 #include "core/input/input_event.h"
+#include "core/io/config_file.h"
 #include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
@@ -61,7 +62,6 @@
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
-#include "scene/gui/item_list.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
@@ -175,6 +175,17 @@ String DataTreeEditor::get_rows_suffix(int p_count) {
 	return vformat(TTRN(" (%d row)", " (%d rows)", p_count), p_count);
 }
 
+int DataTreeEditor::get_row_count(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path) {
+	const Variant data = p_adapter->get_container(p_path);
+	if (data.get_type() == Variant::ARRAY) {
+		return Array(data).size();
+	}
+	if (data.get_type() == Variant::DICTIONARY) {
+		return Dictionary(data).size();
+	}
+	return p_adapter->get_child_count(p_path);
+}
+
 void DataTreeEditor::_fill_item(TreeItem *p_item) {
 	OpenFile *file = _get_current_file();
 	ERR_FAIL_NULL(file);
@@ -194,7 +205,7 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		child_path.push_back(entry.segment);
 		TreeItem *child = tree->create_item(p_item);
 		child->set_text(0, entry.key);
-		child->set_suffix(0, get_rows_suffix(entry.child_count));
+		child->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), child_path)));
 		child->set_icon(0, get_editor_theme_icon(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("Array") : SNAME("Dictionary")));
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
 		child->set_metadata(0, child_path);
@@ -222,7 +233,7 @@ void DataTreeEditor::_build_tree() {
 		TreeItem *root = tree->create_item();
 		const String path = file->resource->get_path();
 		root->set_text(0, path.is_empty() ? vformat(TTR("[unsaved %s]"), file->resource->get_class()) : path.get_file());
-		root->set_suffix(0, get_rows_suffix(file->adapter->get_child_count(PackedStringArray())));
+		root->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), PackedStringArray())));
 		root->set_icon(0, EditorNode::get_singleton()->get_object_icon(file->resource.ptr(), "File"));
 		root->set_tooltip_text(0, path);
 		root->set_metadata(0, PackedStringArray());
@@ -561,19 +572,28 @@ void DataTreeEditor::_close_dialog_action(const StringName &p_action) {
 }
 
 void DataTreeEditor::_update_side_bar() {
+	building = true; // Selecting the item again is no click.
 	side_bar->clear();
-	for (const OpenFile &file : open_files) {
+	TreeItem *root = side_bar->create_item();
+	const Ref<Texture2D> close_icon = is_inside_tree() ? get_editor_theme_icon(SNAME("Close")) : Ref<Texture2D>();
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		const OpenFile &file = open_files[idx];
 		const String path = file.resource->get_path();
 		String file_title = path.is_empty() ? vformat(TTR("[unsaved %s]"), file.resource->get_class()) : path.get_file();
 		if (_is_unsaved(file)) {
 			file_title += "(*)";
 		}
-		side_bar->add_item(file_title, EditorNode::get_singleton()->get_object_icon(file.resource.ptr(), "File"));
-		side_bar->set_item_tooltip(side_bar->get_item_count() - 1, path);
+		TreeItem *item = side_bar->create_item(root);
+		item->set_text(0, file_title);
+		item->set_icon(0, EditorNode::get_singleton()->get_object_icon(file.resource.ptr(), "File"));
+		item->set_tooltip_text(0, path);
+		item->set_metadata(0, (int)idx);
+		item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		if ((int)idx == current) {
+			item->select(0);
+		}
 	}
-	if (current >= 0) {
-		side_bar->select(current);
-	}
+	building = false;
 }
 
 void DataTreeEditor::_update_status() {
@@ -689,23 +709,31 @@ void DataTreeEditor::_file_menu_id_pressed(int p_id) {
 	}
 }
 
-void DataTreeEditor::_file_selected(int p_index) {
-	if (p_index != current) {
-		current = p_index;
+void DataTreeEditor::_file_selected() {
+	const TreeItem *item = side_bar->get_selected();
+	if (building || !item) {
+		return;
+	}
+	const int index = item->get_metadata(0);
+	if (index != current) {
+		current = index;
 		message = String();
 		tree_dirty = true;
 		_queue_update();
 	}
 }
 
-void DataTreeEditor::_file_clicked(int p_index, const Vector2 &p_position, int p_mouse_button) {
-	if (p_mouse_button == (int)MouseButton::MIDDLE) {
-		_request_close({ p_index });
-	} else if (p_mouse_button == (int)MouseButton::RIGHT) {
-		_file_selected(p_index);
+void DataTreeEditor::_file_menu_requested(const Vector2 &p_position, int p_mouse_button) {
+	if (p_mouse_button == (int)MouseButton::RIGHT) {
 		side_bar_menu->set_position(side_bar->get_screen_position() + p_position);
 		side_bar_menu->reset_size();
 		side_bar_menu->popup();
+	}
+}
+
+void DataTreeEditor::_file_button_clicked(TreeItem *p_item, int p_column, int p_id, int p_mouse_button) {
+	if (p_mouse_button == (int)MouseButton::LEFT) {
+		_request_close({ (int)p_item->get_metadata(0) });
 	}
 }
 
@@ -770,12 +798,23 @@ void DataTreeEditor::_restore_focus(ObjectID p_focus_owner) {
 	}
 }
 
+void DataTreeEditor::save_layout_to_config(Ref<ConfigFile> &p_layout, const String &p_section) const {
+	p_layout->set_value(p_section, "files_split_offset", split->get_split_offset());
+	p_layout->set_value(p_section, "tree_split_offset", content->get_split_offset());
+}
+
+void DataTreeEditor::load_layout_from_config(const Ref<ConfigFile> &p_layout, const String &p_section) {
+	split->set_split_offset(p_layout->get_value(p_section, "files_split_offset", split->get_split_offset()));
+	content->set_split_offset(p_layout->get_value(p_section, "tree_split_offset", content->get_split_offset()));
+}
+
 void DataTreeEditor::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY) {
 		EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &DataTreeEditor::_resource_saved));
 	} else if (p_what == NOTIFICATION_THEME_CHANGED) {
 		open_table_button->set_button_icon(get_editor_theme_icon(SNAME("Grid")));
 		save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
+		DataTableActions::style_toolbar(container, this);
 		tree_dirty = true; // The item icons.
 		_queue_update();
 	}
@@ -848,18 +887,20 @@ DataTreeEditor::DataTreeEditor() {
 	set_global(false);
 	set_transient(true);
 
-	HSplitContainer *split = memnew(HSplitContainer);
+	split = memnew(HSplitContainer);
 	add_child(split);
 
-	side_bar = memnew(ItemList);
-	side_bar->set_custom_minimum_size(Size2(160, 0) * EDSCALE);
+	side_bar = memnew(Tree);
+	side_bar->set_custom_minimum_size(Size2(180, 0) * EDSCALE);
+	side_bar->set_hide_root(true);
 	side_bar->set_allow_rmb_select(true);
-	side_bar->set_tooltip_text(TTR("Open data files. Each file has its own undo history. Middle-click closes a file, right-click shows more."));
+	side_bar->set_tooltip_text(TTR("Open data files. Each file has its own undo history. Right-click shows more."));
 	side_bar->connect(SceneStringName(item_selected), callable_mp(this, &DataTreeEditor::_file_selected));
-	side_bar->connect("item_clicked", callable_mp(this, &DataTreeEditor::_file_clicked));
+	side_bar->connect("item_mouse_selected", callable_mp(this, &DataTreeEditor::_file_menu_requested));
+	side_bar->connect("button_clicked", callable_mp(this, &DataTreeEditor::_file_button_clicked));
 	split->add_child(side_bar);
 
-	HSplitContainer *content = memnew(HSplitContainer);
+	content = memnew(HSplitContainer);
 	content->set_h_size_flags(SIZE_EXPAND_FILL);
 	split->add_child(content);
 

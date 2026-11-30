@@ -1176,6 +1176,7 @@ void DataTableEditor::_notification(int p_what) {
 		EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &DataTableEditor::_resource_saved));
 	} else if (p_what == NOTIFICATION_THEME_CHANGED) {
 		save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
+		DataTableActions::style_toolbar(container, this);
 		_update_side_bar(); // The icons.
 	}
 }
@@ -1189,6 +1190,14 @@ void DataTableEditor::_restore_focus(ObjectID p_focus_owner) {
 	if (previous && previous->is_visible_in_tree() && focus_owner && is_ancestor_of(focus_owner)) {
 		previous->grab_focus(true);
 	}
+}
+
+void DataTableEditor::save_layout_to_config(Ref<ConfigFile> &p_layout, const String &p_section) const {
+	p_layout->set_value(p_section, "files_split_offset", split->get_split_offset());
+}
+
+void DataTableEditor::load_layout_from_config(const Ref<ConfigFile> &p_layout, const String &p_section) {
+	split->set_split_offset(p_layout->get_value(p_section, "files_split_offset", split->get_split_offset()));
 }
 
 void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_document_key) {
@@ -1297,7 +1306,7 @@ DataTableEditor::DataTableEditor() {
 	set_global(false);
 	set_transient(true);
 
-	HSplitContainer *split = memnew(HSplitContainer);
+	split = memnew(HSplitContainer);
 	add_child(split);
 
 	// The open files with their tables.
@@ -1379,7 +1388,7 @@ DataTableEditor::DataTableEditor() {
 	grid->set_sortable(true);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);
-	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (plural forms: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Double-click a column title to rename it, click its type to change it, right-click it for the column actions."));
+	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (a list of texts: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Double-click a column title to rename it, click its type to change it, right-click it for the column actions."));
 	grid->connect("cell_edited", callable_mp(this, &DataTableEditor::_cell_edited));
 	grid->connect("cell_activated", callable_mp(this, &DataTableEditor::_cell_activated));
 	grid->connect("cells_pasted", callable_mp(this, &DataTableEditor::_cells_pasted));

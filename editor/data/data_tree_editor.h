@@ -40,7 +40,7 @@ class ConfirmationDialog;
 class DataTableContainer;
 class EditorDataSchemaPicker;
 class EditorDataTableGrid;
-class ItemList;
+class HSplitContainer;
 class MenuButton;
 class PopupMenu;
 class Tree;
@@ -94,7 +94,9 @@ class DataTreeEditor : public EditorDock {
 	String message;
 	Error tree_error = OK;
 
-	ItemList *side_bar = nullptr;
+	HSplitContainer *split = nullptr; // Files | the rest.
+	HSplitContainer *content = nullptr; // Tree | table.
+	Tree *side_bar = nullptr;
 	PopupMenu *side_bar_menu = nullptr;
 	MenuButton *file_menu = nullptr;
 	Button *open_table_button = nullptr;
@@ -148,8 +150,9 @@ class DataTreeEditor : public EditorDock {
 	void _queue_update();
 	void _update();
 	void _file_menu_id_pressed(int p_id);
-	void _file_selected(int p_index);
-	void _file_clicked(int p_index, const Vector2 &p_position, int p_mouse_button);
+	void _file_selected();
+	void _file_menu_requested(const Vector2 &p_position, int p_mouse_button);
+	void _file_button_clicked(TreeItem *p_item, int p_column, int p_id, int p_mouse_button);
 	void _resource_saved(Object *p_resource);
 	void _dock_gui_input(const Ref<InputEvent> &p_event);
 	void _filesystem_changed();
@@ -159,9 +162,15 @@ protected:
 	void _notification(int p_what);
 
 public:
+	virtual void save_layout_to_config(Ref<ConfigFile> &p_layout, const String &p_section) const override;
+	virtual void load_layout_from_config(const Ref<ConfigFile> &p_layout, const String &p_section) override;
+
 	static DataTreeEditor *get_singleton() { return singleton; }
 	// The label after the name of a container in the tree: " (5 rows)".
 	static String get_rows_suffix(int p_count);
+	// The rows the table of the container at `p_path` has: the entries of its Array or Dictionary (the tree's own
+	// child count also counts child elements that are not rows of the table, as in a mixed XML parent).
+	static int get_row_count(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
 	// "Open in Data Tree Dock": a resource with a data tree adapter (an INI file only with a recognized path).
 	static bool can_edit(const Object *p_object);
 	// Opened with the file on selection: can_edit(), not taken by Data Tables, not above AUTO_OPEN_SIZE.

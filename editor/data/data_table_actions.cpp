@@ -38,7 +38,10 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
+#include "scene/gui/data_table_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/scene_string_names.h"
 
@@ -334,6 +337,26 @@ void DataTableActions::push_text(const Ref<Resource> &p_resource) {
 	// Reloading the same text would parse it again and emit `changed`: only a different text is pushed.
 	if (text_edit && text_edit->get_text() != _data_table_actions_lf(get_text(p_resource.ptr()))) {
 		text_editor->reload_text();
+	}
+}
+
+void DataTableActions::style_toolbar(DataTableContainer *p_container, const Control *p_theme_owner) {
+	struct ToolbarButton {
+		Button *button;
+		const char *icon;
+		String tooltip;
+	};
+	const ToolbarButton buttons[] = {
+		{ p_container->get_add_button(), "Add", TTR("Add a row after the selected one (Insert).") },
+		{ p_container->get_remove_button(), "Remove", TTR("Remove the selected rows (Delete).") },
+		{ p_container->get_undo_button(), "RotateLeft", vformat(TTR("Undo (%s)."), ED_GET_SHORTCUT("ui_undo")->get_as_text()) },
+		{ p_container->get_redo_button(), "RotateRight", vformat(TTR("Redo (%s)."), ED_GET_SHORTCUT("ui_redo")->get_as_text()) },
+	};
+	for (const ToolbarButton &entry : buttons) {
+		entry.button->set_theme_type_variation(SceneStringName(FlatButton));
+		entry.button->set_button_icon(p_theme_owner->get_editor_theme_icon(entry.icon));
+		entry.button->set_text(String());
+		entry.button->set_tooltip_text(entry.tooltip);
 	}
 }
 
