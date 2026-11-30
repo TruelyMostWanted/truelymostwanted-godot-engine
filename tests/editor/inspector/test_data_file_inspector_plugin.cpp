@@ -314,7 +314,7 @@ TEST_CASE("[CSVInspectorView] Column titles name the schema field") {
 	field->set_description("Hit points.");
 	schema->add_column(field);
 	CHECK(CSVInspectorView::get_column_tooltip("hp", schema) == "hp: int, required\nHit points.");
-	CHECK(CSVInspectorView::get_column_tooltip("speed", schema) == "speed: not in the data schema.");
+	CHECK(CSVInspectorView::get_column_tooltip("speed", schema) == "speed: not in the data table schema.");
 	CHECK(CSVInspectorView::get_column_tooltip("hp", Ref<DataTableSchema>()) == "hp");
 }
 

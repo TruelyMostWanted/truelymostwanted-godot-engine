@@ -397,8 +397,8 @@ TEST_CASE("[DataTable] Validate through the schema") {
 	table->get_schema()->get_column("hp")->set_required(true);
 	const Ref<DataTableValidation> validation = table->validate();
 	REQUIRE(validation->get_issue_count() == 1);
-	CHECK(validation->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_FIELD);
-	CHECK(validation->get_issue_field(0) == StringName("hp"));
+	CHECK(validation->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_COLUMN);
+	CHECK(validation->get_issue_column_name(0) == StringName("hp"));
 }
 
 static Ref<DataTable> make_mixed_units() {
@@ -739,6 +739,85 @@ TEST_CASE("[DataTable] find_row() by the key column") {
 	CHECK(table->find_row(2) == 0);
 	table->get_schema()->set_key_column("name");
 	CHECK(table->find_row("Mage") == 1);
+}
+
+TEST_CASE("[DataTable] find_row() sees every kind of change, also without signals") {
+	Ref<DataTable> table = make_units();
+	table->get_schema()->set_key_column("id");
+	CHECK(table->find_row(1) == 0);
+
+	table->set_block_signals(true);
+	table->set_cell(0, 0, 10);
+	table->set_block_signals(false);
+	CHECK(table->find_row(1) == -1);
+	CHECK(table->find_row(10) == 0);
+
+	table->set_row(0, Dictionary{ { "id", 11 }, { "name", "Page" } });
+	CHECK(table->find_row(11) == 0);
+
+	// Renaming the key column hides it, renaming it back finds it again.
+	table->rename_column(0, "key");
+	ERR_PRINT_OFF;
+	CHECK(table->find_row(11) == -1);
+	ERR_PRINT_ON;
+	table->rename_column(0, "id");
+	CHECK(table->find_row(11) == 0);
+
+	// The key is converted to the type of the column.
+	CHECK(table->set_column_type(0, Variant::STRING)->is_valid());
+	CHECK(table->find_row("11") == 0);
+	CHECK(table->set_column_type(0, Variant::INT)->is_valid());
+	CHECK(table->find_row(11) == 0);
+
+	TypedArray<DataTableColumn> columns = table->get_columns();
+	columns.reverse();
+	table->set_columns(columns);
+	CHECK(table->find_row(11) == 0);
+	CHECK(table->find_row(2) == 1);
+
+	// A copy has its own index; loading stored data replaces it.
+	Ref<DataTable> copy = table->duplicate(true);
+	copy->set_cell(0, copy->find_column("id"), 5);
+	CHECK(copy->find_row(5) == 0);
+	CHECK(table->find_row(11) == 0);
+	table->set("_data", copy->get("_data"));
+	CHECK(table->find_row(5) == 0);
+	CHECK(table->find_row(11) == -1);
+
+	// Another schema decides the key.
+	Ref<DataTableSchema> other = table->get_schema()->duplicate(true);
+	other->set_key_column("name");
+	table->set_schema(other);
+	CHECK(table->find_row("Page") == 0);
+}
+
+TEST_CASE("[DataTable] Bad input of the column and row setters") {
+	Ref<DataTable> table = make_units();
+	ERR_PRINT_OFF;
+	table->add_columns(Dictionary{ { "mp", "int" } });
+	table->add_columns(Dictionary{ { 1, Variant::INT } });
+	CHECK(table->get_column_count() == 3);
+
+	// Null entries and repeated names change nothing.
+	TypedArray<DataTableColumn> columns = table->get_columns();
+	TypedArray<DataTableColumn> with_null = columns.duplicate();
+	with_null.push_back(Variant());
+	table->set_columns(with_null);
+	TypedArray<DataTableColumn> twice = columns.duplicate();
+	twice.push_back(columns[0]);
+	table->set_columns(twice);
+	CHECK(table->get_column_count() == 3);
+
+	// A row with a value that does not convert leaves the cell absent, a key that is not a column is ignored.
+	TypedArray<Dictionary> rows;
+	rows.push_back(Dictionary{ { "id", "abc" }, { "name", "x" } });
+	rows.push_back(Dictionary{ { "zzz", 1 } });
+	table->set_rows(rows);
+	ERR_PRINT_ON;
+	CHECK(table->get_row_count() == 2);
+	CHECK_FALSE(table->has_cell(0, 0));
+	CHECK(table->get_cell(0, 1) == Variant("x"));
+	CHECK(table->get_row(1).is_empty());
 }
 
 } // namespace TestDataTable

@@ -50,7 +50,7 @@ String CSVInspectorView::get_column_tooltip(const String &p_column, const Ref<Da
 	}
 	const Ref<DataTableColumn> field = p_schema->get_column(p_column);
 	if (field.is_null()) {
-		return vformat(TTR("%s: not in the data schema."), p_column);
+		return vformat(TTR("%s: not in the data table schema."), p_column);
 	}
 	String tooltip = vformat("%s: %s", p_column, Variant::get_type_name(field->get_value_type()));
 	if (field->is_required()) {

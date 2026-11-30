@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="DataTableSchema" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Describes the fields of a data file and validates data against them, for any format.
+		Describes the columns of a data file and validates data against them, for any format.
 	</brief_description>
 	<description>
 		A [DataTableSchema] is an ordered list of [DataTableColumn]s that describes the keys, columns or attributes of a data file, independent of its format: [CSV], [INI], [JSON], [TOML], [YAML] and [XML]. [method validate] checks parsed data and returns a [DataTableValidation] with every issue and its position. Save a schema as a [code].tres[/code] file and edit it in the inspector, or create one in code with [method create_from_dictionary].
-		[method validate] understands three shapes of data: a [Dictionary] (fields by key, such as a JSON object or the sections of an [INI] file), an [Array] of [Dictionary] records (such as a JSON array; the index is the issue row) and an [Array] of rows ([PackedStringArray], fields by position). [method TextDataFormat.validate] validates the data of a format resource and adds lines; [CSV] matches its columns to the fields by header name.
+		[method validate] understands three shapes of data: a [Dictionary] (columns by key, such as a JSON object or the sections of an [INI] file), an [Array] of [Dictionary] records (such as a JSON array; the index is the issue row) and an [Array] of rows ([PackedStringArray], columns by position). [method TextDataFormat.validate] validates the data of a format resource and adds lines; [CSV] matches its columns to the columns by header name.
 		Nested data is validated through [member DataTableColumn.schema] ([Dictionary] values) and [member DataTableColumn.element_schema] or [member DataTableColumn.element_type] ([Array] values), at any depth.
 		[codeblocks]
 		[gdscript]
@@ -56,14 +56,14 @@
 			<param index="0" name="column_name" type="StringName" />
 			<param index="1" name="text" type="String" />
 			<description>
-				Converts [param text] (a CSV cell, an XML attribute) to the type of the field [param column_name]. Empty text gives [member DataTableColumn.default_value]. Returns [code]null[/code] if the text does not convert, and prints an error if the field does not exist.
+				Converts [param text] (a CSV cell, an XML attribute) to the type of the column [param column_name]. Empty text gives [member DataTableColumn.default_value]. Returns [code]null[/code] if the text does not convert, and prints an error if the column does not exist.
 			</description>
 		</method>
 		<method name="create_from_class" qualifiers="static">
 			<return type="DataTableSchema" />
 			<param index="0" name="type" type="Variant" />
 			<description>
-				Creates a schema with one [DataTableColumn] per stored property of a class, without an instance. [param type] is a class name (an engine class or a global script class, such as [code]&amp;"Item"[/code]), a [Script], or a typed [Array] whose elements are of the class (also an empty one). The columns follow the declaration order, base classes first: the properties a script exports ([code]@export[/code], [code]@export_storage[/code], [code][Export][/code] in C#) and the stored properties of an engine class. The properties of [Resource] ([code]resource_*[/code]), [code]script[/code] and [code]metadata/*[/code] are left out. An enum property stays an [int] column with the enum hint, a range keeps its range hint, a typed array gets its [member DataTableColumn.element_type], and a resource property becomes a [String] column with [constant PROPERTY_HINT_FILE_PATH] for its path. Properties of other types (such as [Callable]) are left out.
+				Creates a schema with one [DataTableColumn] per stored property of a class, without an instance. [param type] is a class name (an engine class or a global script class, such as [code]&amp;"Item"[/code]), a [Script], or a typed [Array] whose elements are of the class (also an empty one). The columns follow the declaration order, base classes first: the properties a script exports ([code]@export[/code], [code]@export_storage[/code], [code][Export][/code] in C#) and the stored properties of an engine class. The properties of [Resource] ([code]resource_*[/code]), [code]script[/code] and [code]metadata/*[/code] of the engine classes are left out, and so are internal properties; a script can export its own [code]resource_id[/code]. An enum property stays an [int] column with the enum hint, a range keeps its range hint, a typed array gets its [member DataTableColumn.element_type], and a resource property becomes a [String] column with [constant PROPERTY_HINT_FILE_PATH] for its path (an array of resources gets [String] elements: the paths). Properties of other types (such as [Callable]) are left out.
 				[codeblocks]
 				[gdscript]
 				var schema = DataTableSchema.create_from_class(Item) # Or &amp;"Item", or a typed array of Item.
@@ -81,7 +81,7 @@
 			<return type="DataTableSchema" />
 			<param index="0" name="dictionary" type="Dictionary" />
 			<description>
-				Creates a schema from a short form: each key is a field name, each value a [enum Variant.Type], a [Dictionary] (a [Dictionary] field with that nested schema) or an [Array] with one element (an [Array] field with that element type or element schema). The fields are [member DataTableColumn.required].
+				Creates a schema from a short form: each key is a column name, each value a [enum Variant.Type], a [Dictionary] (a [Dictionary] column with that nested schema) or an [Array] with one element (an [Array] column with that element type or element schema). The columns are [member DataTableColumn.required].
 			</description>
 		</method>
 		<method name="create_from_resource" qualifiers="static">
@@ -89,7 +89,7 @@
 			<param index="0" name="resource" type="Resource" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Creates a schema from the stored properties of [param resource], the properties that [ResourceTextSerializer] writes. Pass an instance of a class or script to describe its layout (for example [code]MyItem.new()[/code]). Each property becomes an optional [DataTableColumn] with its type; enum and range hints are kept. A built-in resource property becomes a [Dictionary] field with a nested schema, a resource saved in a file is a [String] field (its path), and a resource property that is not set stays untyped because it can be either. An array gets the [member DataTableColumn.element_type] of its typed elements; an array of built-in resources, or an empty array of a script class, gets an [member DataTableColumn.element_schema]. The properties of [Resource] itself ([member Resource.resource_name], [member Resource.resource_local_to_scene]) are left out. With [member SerializerOptions.enums_as_names] (the default), enum properties are [String] fields with the names. Extra fields are allowed, so the type marker of the text formats passes. Cycles are cut at a depth of 6 levels.
+				Creates a schema from the stored properties of [param resource], the properties that [ResourceTextSerializer] writes. Pass an instance of a class or script to describe its layout (for example [code]MyItem.new()[/code]). Each property becomes an optional [DataTableColumn] with its type; enum and range hints are kept. A built-in resource property becomes a [Dictionary] column with a nested schema, a resource saved in a file is a [String] column (its path), and a resource property that is not set stays untyped because it can be either. An array gets the [member DataTableColumn.element_type] of its typed elements; an array of built-in resources, or an empty array of a script class, gets an [member DataTableColumn.element_schema]. The properties of [Resource] itself ([member Resource.resource_name], [member Resource.resource_local_to_scene]) are left out. With [member SerializerOptions.enums_as_names] (the default), enum properties are [String] columns with the names. Extra columns are allowed, so the type marker of the text formats passes. Cycles are cut at a depth of 6 levels.
 				In the editor, the inspector of a [DataTableSchema] has the button [b]Generate from Resource...[/b] that does this for a chosen class.
 			</description>
 		</method>
@@ -97,21 +97,21 @@
 			<return type="int" />
 			<param index="0" name="name" type="StringName" />
 			<description>
-				Returns the index of the field [param name] in [member columns], or [code]-1[/code].
+				Returns the index of the column [param name] in [member columns], or [code]-1[/code].
 			</description>
 		</method>
 		<method name="get_column" qualifiers="const">
 			<return type="DataTableColumn" />
 			<param index="0" name="name" type="StringName" />
 			<description>
-				Returns the field [param name], or [code]null[/code].
+				Returns the column [param name], or [code]null[/code].
 			</description>
 		</method>
 		<method name="remove_column">
 			<return type="void" />
 			<param index="0" name="index" type="int" />
 			<description>
-				Removes the field at [param index] from [member columns].
+				Removes the column at [param index] from [member columns].
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
@@ -119,8 +119,8 @@
 			<param index="0" name="data" type="Variant" />
 			<param index="1" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
-				Validates [param data] (a [Dictionary], an [Array] of [Dictionary] records or an [Array] of rows) and returns every issue with its field, path, row and column. Other data gives one [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH]. [param options] limits the number of issues; [code]null[/code] keeps at most 1000.
-				Each value is checked in this order: missing ([member DataTableColumn.required]), empty ([member DataTableColumn.allow_empty]), type ([member DataTableColumn.type]), range or enum ([member DataTableColumn.hint]), [member DataTableColumn.pattern], nested schemas; then [member DataTableColumn.unique] across rows. Keys that are not fields are handled by [member extra_columns].
+				Validates [param data] (a [Dictionary], an [Array] of [Dictionary] records or an [Array] of rows) and returns every issue with its column name, path, row and column. Other data gives one [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH]. [param options] limits the number of issues; [code]null[/code] keeps at most 1000.
+				Each value is checked in this order: missing ([member DataTableColumn.required]), empty ([member DataTableColumn.allow_empty]), type ([member DataTableColumn.type]), range or enum ([member DataTableColumn.hint]), [member DataTableColumn.pattern], nested schemas; then [member DataTableColumn.unique] across rows. Keys that are not columns are handled by [member extra_columns].
 				[b]Note:[/b] [method validate] has no text, so issues get no lines. Use [method TextDataFormat.validate], or [method DataTableValidation.resolve_lines] with the text (for [JSON]).
 			</description>
 		</method>
@@ -130,7 +130,7 @@
 			The columns, in file order (the column order of a CSV file without header). A [DataTable] that uses this schema has these columns (see [member DataTable.columns]).
 		</member>
 		<member name="extra_column_template" type="DataTableColumn" setter="set_extra_column_template" getter="get_extra_column_template">
-			With [constant EXTRA_COLUMNS_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this field. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
+			With [constant EXTRA_COLUMNS_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this column. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
 		</member>
 		<member name="extra_columns" type="int" setter="set_extra_columns" getter="get_extra_columns" enum="DataTableSchema.ExtraColumns" default="0">
 			What happens with keys and columns that are not in [member columns].
@@ -144,7 +144,7 @@
 	</members>
 	<constants>
 		<constant name="EXTRA_COLUMNS_REJECT" value="0" enum="ExtraColumns">
-			Keys and columns that are not in [member columns] are reported as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_FIELD]. Catches typos.
+			Keys and columns that are not in [member columns] are reported as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN]. Catches typos.
 		</constant>
 		<constant name="EXTRA_COLUMNS_ALLOW" value="1" enum="ExtraColumns">
 			Keys and columns that are not in [member columns] are accepted without checks.

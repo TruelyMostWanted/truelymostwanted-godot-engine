@@ -127,7 +127,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="name" type="StringName" />
 			<description>
-				Storage: renames the column at [param column] to [param name] in the storage, for example a header cell of a file. Called by [method rename_column] with valid arguments before the field in [member schema] is renamed, so [method get_column_name] still returns the old name. The default does nothing: the in-memory cells do not store the name.
+				Storage: renames the column at [param column] to [param name] in the storage, for example a header cell of a file. Called by [method rename_column] with valid arguments before the column in [member schema] is renamed, so [method get_column_name] still returns the old name. The default does nothing: the in-memory cells do not store the name.
 			</description>
 		</method>
 		<method name="_retype_column" qualifiers="virtual">
@@ -135,7 +135,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="type" type="int" />
 			<description>
-				Storage: the type of the column at [param column] changes to [param type] (a [enum Variant.Type] value), through [method set_column_type], [member schema] or its field. [method get_column_type] still returns the old type. Return [code]true[/code] if the storage converted its cells itself, so that a column of a file keeps its place; the cells are then read with [method _get_cell] as values of the new type, and the ones that do not convert are reported by [method set_column_type]. A script's [code]true[/code] counts only if it also overrides [method _get_cell], as the in-memory cells are stored by type. Return [code]false[/code] (the default) to have the table take the cells out, call [method _remove_column] and [method _insert_column], and put the cells back converted.
+				Storage: the type of the column at [param column] changes to [param type] (a [enum Variant.Type] value), through [method set_column_type], [member schema] or its column. [method get_column_type] still returns the old type. Return [code]true[/code] if the storage converted its cells itself, so that a column of a file keeps its place; the cells are then read with [method _get_cell] as values of the new type, and the ones that do not convert are reported by [method set_column_type]. A script's [code]true[/code] counts only if it also overrides [method _get_cell], as the in-memory cells are stored by type. Return [code]false[/code] (the default) to have the table take the cells out, call [method _remove_column] and [method _insert_column], and put the cells back converted.
 			</description>
 		</method>
 		<method name="_set_cell" qualifiers="virtual">
@@ -161,7 +161,7 @@
 			<return type="void" />
 			<param index="0" name="columns" type="Dictionary" />
 			<description>
-				Adds one column per entry of [param columns], a [Dictionary] of column name and [enum Variant.Type], at the end and in order, like [method add_column]. If a name is empty or already used, or a type is not a data type, prints an error and adds no column.
+				Adds one column per entry of [param columns], a [Dictionary] of column name and [enum Variant.Type], at the end and in order, like [method add_column]. If a key is not a [String], a name is empty or already used, or a type is not a data type, prints an error and adds no column.
 			</description>
 		</method>
 		<method name="add_row">
@@ -189,7 +189,7 @@
 			<param index="0" name="csv" type="CSV" />
 			<param index="1" name="schema" type="DataTableSchema" default="null" />
 			<description>
-				Creates a table from the rows of [param csv]. The columns are named after [member CSV.header] (or [code]column_1[/code], [code]column_2[/code], … without one). The matching field of [param schema] (by header name, or by position without a header) is copied into the table's schema with its type and rules; other columns are [String] columns.
+				Creates a table from the rows of [param csv]. The columns are named after [member CSV.header] (or [code]column_1[/code], [code]column_2[/code], … without one). The matching column of [param schema] (by header name, or by position without a header) is copied into the table's schema with its type and rules; other columns are [String] columns.
 				Cells are converted from text to the column type. An empty cell of a typed column, and a cell that does not convert, is absent; a warning reports the number of cells that do not convert.
 			</description>
 		</method>
@@ -219,7 +219,8 @@
 			<return type="int" />
 			<param index="0" name="key" type="Variant" />
 			<description>
-				Returns the first row whose cell in the [member DataTableSchema.key_column] of [member schema] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys; every change of rows, cells or columns drops it, so lookups between changes are fast. Prints an error if the schema has no key column or the table has no column of that name.
+				Returns the first row whose cell in the [member DataTableSchema.key_column] of [member schema] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys; every change of rows, cells or columns drops it, so lookups between changes are fast, but a loop that alternates changes and lookups rebuilds it every time (it costs one pass over the rows, and a copy of the key column is kept until the next change). Prints an error if the schema has no key column or the table has no column of that name.
+				[b]Note:[/b] Not thread-safe: the index is built inside this method. Call it once before several threads read the table.
 			</description>
 		</method>
 		<method name="find_rows" qualifiers="const">
@@ -241,14 +242,14 @@
 		<method name="get_column_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of columns, the number of fields of [member schema].
+				Returns the number of columns, the number of columns of [member schema].
 			</description>
 		</method>
 		<method name="get_column_name" qualifiers="const">
 			<return type="StringName" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Returns the name of the column, the [member DataTableColumn.name] of its field.
+				Returns the name of the column, the [member DataTableColumn.name] of its column.
 			</description>
 		</method>
 		<method name="get_column_type" qualifiers="const">
@@ -321,7 +322,7 @@
 			<return type="void" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Removes the column and its cells, and its field from [member schema].
+				Removes the column and its cells, and its column from [member schema].
 			</description>
 		</method>
 		<method name="remove_rows">
@@ -337,7 +338,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="name" type="StringName" />
 			<description>
-				Renames the column (its field in [member schema]). Prints an error if the name is empty or used by another column.
+				Renames the column (its column in [member schema]). Prints an error if the name is empty or used by another column.
 			</description>
 		</method>
 		<method name="set_cell">
@@ -384,23 +385,23 @@
 			<return type="DataTableValidation" />
 			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
-				Validates the rows against the rules of [member schema] (required fields, unique values, ranges, enums, patterns) and returns every issue with its row. See [method DataTableSchema.validate].
+				Validates the rows against the rules of [member schema] (required columns, unique values, ranges, enums, patterns) and returns every issue with its row. See [method DataTableSchema.validate].
 			</description>
 		</method>
 	</methods>
 	<members>
 		<member name="columns" type="DataTableColumn[]" setter="set_columns" getter="get_columns" default="[]">
-			The columns of the table, in order: the [member DataTableSchema.columns] of [member schema]. Setting them sets the columns of the schema (creating the table's own schema if it has none); cells of a column that stays, or of a column with the same name, are kept and converted. The getter returns a copy of the list, so change it and assign it back.
+			The columns of the table, in order: the [member DataTableSchema.columns] of [member schema]. Setting them prints an error and changes nothing if an entry is [code]null[/code] or two columns have the same name; otherwise it sets the columns of the schema (creating the table's own schema if it has none); cells of a column that stays, or of a column with the same name, are kept and converted. The getter returns a copy of the list, so change it and assign it back.
 			[b]Note:[/b] Not saved on its own: the columns are saved with [member schema].
 		</member>
 		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
 			The name of one row, such as [code]Item[/code]. Formats that name each row use it, such as an XML element per row. Empty: the format's default.
 		</member>
 		<member name="rows" type="Dictionary[]" setter="set_rows" getter="get_rows">
-			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]. For scripts: the cells are stored per column, so reading this property builds every record.
+			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]; it is not atomic: if a row has a value that does not convert, an error is printed and that cell stays absent, and a row key that is not a column is ignored. For scripts: the cells are stored per column, so reading this property builds every record.
 		</member>
 		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
-			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_csv]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the field of the same name. Setting [code]null[/code] removes all columns.
+			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_csv]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
 		</member>
 		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
 			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element or a database table. Empty: the format's default.

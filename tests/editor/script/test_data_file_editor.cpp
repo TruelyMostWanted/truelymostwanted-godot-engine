@@ -143,7 +143,7 @@ TEST_CASE("[Editor][DataFileEditor] YAML keys, also in sequence items") {
 #endif // MODULE_YAML_ENABLED
 
 TEST_CASE("[Editor][DataFileEditor] Schema lookup by file_patterns of the schema files setting") {
-	const String root = TestUtils::get_temp_path("data_schema_lookup");
+	const String root = TestUtils::get_temp_path("data_table_schema_lookup");
 	DirAccess::make_dir_recursive_absolute(root);
 	Ref<DataTableSchema> schema;
 	schema.instantiate();

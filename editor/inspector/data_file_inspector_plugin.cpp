@@ -295,7 +295,7 @@ void DataFileInspectorView::_validate(bool p_force) {
 	status_label->remove_theme_color_override(SceneStringName(font_color));
 	issue_list->hide();
 	if (schema.is_null()) {
-		status_label->set_text(TTR("Parsed. No data schema is listed for this file (project setting filesystem/data/schema_files)."));
+		status_label->set_text(TTR("Parsed. No data table schema is listed for this file (project setting filesystem/data/schema_files)."));
 		return;
 	}
 	const String schema_name = schema->get_path().is_empty() ? schema->get_name() : schema->get_path().get_file();
@@ -418,7 +418,7 @@ DataFileInspectorView::DataFileInspectorView(const Ref<Resource> &p_resource) {
 
 	// No dock buttons: the docks of the file open by themselves when it is edited (#464).
 	Button *validate_button = memnew(Button(TTR("Validate")));
-	validate_button->set_tooltip_text(TTR("Check the data against the data schema listed for this file (project setting filesystem/data/schema_files)."));
+	validate_button->set_tooltip_text(TTR("Check the data against the data table schema listed for this file (project setting filesystem/data/schema_files)."));
 	validate_button->connect(SceneStringName(pressed), callable_mp(this, &DataFileInspectorView::_validate).bind(true));
 	validate_button->set_h_size_flags(SIZE_SHRINK_BEGIN);
 	add_child(validate_button);
@@ -508,11 +508,11 @@ bool EditorInspectorPluginJSON::can_handle(Object *p_object) {
 	return Object::cast_to<JSON>(p_object) != nullptr;
 }
 
-// EditorInspectorPluginDataSchema
+// EditorInspectorPluginDataTableSchema
 
 // A Button created in the inspector cannot be a GDCLASS of its own (unregistered classes have no signals), so the
 // class picker calls a static function bound to the schema.
-static void _generate_data_schema(const Ref<DataTableSchema> &p_schema, Object *p_dialog) {
+static void _generate_data_table_schema(const Ref<DataTableSchema> &p_schema, Object *p_dialog) {
 	CreateDialog *dialog = Object::cast_to<CreateDialog>(p_dialog);
 	ERR_FAIL_NULL(dialog);
 	Ref<Resource> sample = Object::cast_to<Resource>(dialog->instantiate_selected().get_validated_object());
@@ -525,7 +525,7 @@ static void _generate_data_schema(const Ref<DataTableSchema> &p_schema, Object *
 		return;
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Generate Data Schema from Resource"), UndoRedo::MERGE_DISABLE, p_schema.ptr());
+	undo_redo->create_action(TTR("Generate Data Table Schema from Resource"), UndoRedo::MERGE_DISABLE, p_schema.ptr());
 	undo_redo->add_do_property(p_schema.ptr(), "columns", generated->get_columns());
 	undo_redo->add_undo_property(p_schema.ptr(), "columns", p_schema->get_columns().duplicate());
 	undo_redo->add_do_property(p_schema.ptr(), "extra_columns", generated->get_extra_columns());
@@ -533,23 +533,23 @@ static void _generate_data_schema(const Ref<DataTableSchema> &p_schema, Object *
 	undo_redo->commit_action();
 }
 
-static Button *_make_data_schema_generate_button(const Ref<DataTableSchema> &p_schema) {
+static Button *_make_data_table_schema_generate_button(const Ref<DataTableSchema> &p_schema) {
 	Button *button = memnew(Button(TTR("Generate from Resource...")));
 	button->set_tooltip_text(TTR("Replace the fields with one field per stored property of a Resource class, as the text formats write them."));
 	CreateDialog *dialog = memnew(CreateDialog);
 	dialog->set_base_type("Resource");
-	dialog->connect("create", callable_mp_static(&_generate_data_schema).bind(p_schema, dialog));
+	dialog->connect("create", callable_mp_static(&_generate_data_table_schema).bind(p_schema, dialog));
 	button->add_child(dialog);
 	button->connect(SceneStringName(pressed), callable_mp(dialog, &CreateDialog::popup_create).bind(true, false, String(), String()));
 	return button;
 }
 
-bool EditorInspectorPluginDataSchema::can_handle(Object *p_object) {
+bool EditorInspectorPluginDataTableSchema::can_handle(Object *p_object) {
 	return Object::cast_to<DataTableSchema>(p_object) != nullptr;
 }
 
-void EditorInspectorPluginDataSchema::parse_begin(Object *p_object) {
-	add_custom_control(_make_data_schema_generate_button(Ref<DataTableSchema>(Object::cast_to<DataTableSchema>(p_object))));
+void EditorInspectorPluginDataTableSchema::parse_begin(Object *p_object) {
+	add_custom_control(_make_data_table_schema_generate_button(Ref<DataTableSchema>(Object::cast_to<DataTableSchema>(p_object))));
 }
 
 // DataFileInspectorEditorPlugin
@@ -567,7 +567,7 @@ DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
 	Ref<EditorInspectorPluginJSON> json_plugin;
 	json_plugin.instantiate();
 	add_inspector_plugin(json_plugin);
-	Ref<EditorInspectorPluginDataSchema> schema_plugin;
+	Ref<EditorInspectorPluginDataTableSchema> schema_plugin;
 	schema_plugin.instantiate();
 	add_inspector_plugin(schema_plugin);
 }

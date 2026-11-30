@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Returned by [method DataTableSchema.validate] and [method TextDataFormat.validate]. Each issue has a kind ([enum IssueKind]), a message and its position:
-		- the field name ([method get_issue_field]),
+		- the column name ([method get_issue_column_name]),
 		- the path of keys and indices joined with [code]/[/code] ([method get_issue_path], such as [code]"enemies/3/hp"[/code]; [code]~[/code] and [code]/[/code] in keys are written [code]~0[/code] and [code]~1[/code]),
 		- the 0-based row (the entry of the root list, or the CSV data row without the header) and the 0-based CSV column,
 		- the 1-based line in the text, only with [member DataTableValidationOptions.keep_positions] or after [method resolve_lines].
@@ -15,8 +15,8 @@
 		var result = schema.validate(data)
 		if not result.is_valid():
 			for i in result.get_issue_count():
-				if result.get_issue_kind(i) == DataTableValidation.ISSUE_KIND_MISSING_FIELD:
-					print("Missing: ", result.get_issue_field(i))
+				if result.get_issue_kind(i) == DataTableValidation.ISSUE_KIND_MISSING_COLUMN:
+					print("Missing: ", result.get_issue_column_name(i))
 		[/gdscript]
 		[csharp]
 		DataTableValidation result = schema.Validate(data);
@@ -24,9 +24,9 @@
 		{
 			for (int i = 0; i &lt; result.GetIssueCount(); i++)
 			{
-				if (result.GetIssueKind(i) == DataTableValidation.IssueKind.MissingField)
+				if (result.GetIssueKind(i) == DataTableValidation.IssueKind.MissingColumn)
 				{
-					GD.Print("Missing: ", result.GetIssueField(i));
+					GD.Print("Missing: ", result.GetIssueColumnName(i));
 				}
 			}
 		}
@@ -41,7 +41,7 @@
 			<return type="void" />
 			<param index="0" name="kind" type="int" enum="DataTableValidation.IssueKind" />
 			<param index="1" name="message" type="String" />
-			<param index="2" name="field" type="StringName" default="&amp;&quot;&quot;" />
+			<param index="2" name="column_name" type="StringName" default="&amp;&quot;&quot;" />
 			<param index="3" name="path" type="String" default="&quot;&quot;" />
 			<param index="4" name="row" type="int" default="-1" />
 			<param index="5" name="column" type="int" default="-1" />
@@ -63,17 +63,17 @@
 				Returns the 0-based CSV column of the issue at [param index], or [constant POSITION_NONE].
 			</description>
 		</method>
+		<method name="get_issue_column_name" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the name of the column (key, column or attribute) of the issue at [param index], or an empty [StringName].
+			</description>
+		</method>
 		<method name="get_issue_count" qualifiers="const">
 			<return type="int" />
 			<description>
 				Returns the number of issues.
-			</description>
-		</method>
-		<method name="get_issue_field" qualifiers="const">
-			<return type="StringName" />
-			<param index="0" name="index" type="int" />
-			<description>
-				Returns the name of the field (key, column or attribute) of the issue at [param index], or an empty [StringName].
 			</description>
 		</method>
 		<method name="get_issue_kind" qualifiers="const">
@@ -101,7 +101,7 @@
 			<return type="String" />
 			<param index="0" name="index" type="int" />
 			<description>
-				Returns the path of the value of the issue at [param index]: keys and indices joined with [code]/[/code], such as [code]"enemies/3/hp"[/code]. For a missing field, the path of the entry that misses it. Empty for issues of the whole data or of a CSV header.
+				Returns the path of the value of the issue at [param index]: keys and indices joined with [code]/[/code], such as [code]"enemies/3/hp"[/code]. For a missing column, the path of the entry that misses it. Empty for issues of the whole data or of a CSV header.
 			</description>
 		</method>
 		<method name="get_issue_row" qualifiers="const">
@@ -126,14 +126,14 @@
 		</method>
 	</methods>
 	<constants>
-		<constant name="ISSUE_KIND_MISSING_FIELD" value="0" enum="IssueKind">
+		<constant name="ISSUE_KIND_MISSING_COLUMN" value="0" enum="IssueKind">
 			A [member DataTableColumn.required] key or column is missing.
 		</constant>
-		<constant name="ISSUE_KIND_UNKNOWN_FIELD" value="1" enum="IssueKind">
+		<constant name="ISSUE_KIND_UNKNOWN_COLUMN" value="1" enum="IssueKind">
 			A key or column is not in the schema (see [member DataTableSchema.extra_columns]).
 		</constant>
 		<constant name="ISSUE_KIND_TYPE_MISMATCH" value="2" enum="IssueKind">
-			A value does not have, or does not convert to, the type of its field.
+			A value does not have, or does not convert to, the type of its column.
 		</constant>
 		<constant name="ISSUE_KIND_OUT_OF_RANGE" value="3" enum="IssueKind">
 			A number is outside the range of [constant PROPERTY_HINT_RANGE].
@@ -148,7 +148,7 @@
 			A value is empty, but [member DataTableColumn.allow_empty] is [code]false[/code]. [method CSV.validate_translation] reports missing translations with this kind.
 		</constant>
 		<constant name="ISSUE_KIND_DUPLICATE_KEY" value="7" enum="IssueKind">
-			A value of a [member DataTableColumn.unique] field repeats. [method CSV.validate_translation] reports repeated keys and repeated [code]?context[/code]/[code]?plural[/code] columns with this kind.
+			A value of a [member DataTableColumn.unique] column repeats. [method CSV.validate_translation] reports repeated keys and repeated [code]?context[/code]/[code]?plural[/code] columns with this kind.
 		</constant>
 		<constant name="ISSUE_KIND_PARSE_ERROR" value="8" enum="IssueKind">
 			The text could not be parsed (see [method TextDataFormat.get_error_message]).

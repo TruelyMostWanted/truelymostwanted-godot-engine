@@ -110,7 +110,7 @@ void DataTableSchema::_validate_dictionary(const Dictionary &p_data, const Strin
 		const Variant *value = p_data.getptr(String(key));
 		if (!value) {
 			if (field->is_required()) {
-				r_validation->add_issue(DataTableValidation::ISSUE_KIND_MISSING_FIELD, vformat("\"%s\" is missing.", key), key, p_path, p_row);
+				r_validation->add_issue(DataTableValidation::ISSUE_KIND_MISSING_COLUMN, vformat("\"%s\" is missing.", key), key, p_path, p_row);
 			}
 			continue;
 		}
@@ -130,7 +130,7 @@ void DataTableSchema::_validate_dictionary(const Dictionary &p_data, const Strin
 		if (extra_columns == EXTRA_COLUMNS_MATCH_TEMPLATE && extra_column_template.is_valid()) {
 			_check_value(extra_column_template.ptr(), key, entry.value, p_path, p_row, DataTableValidation::POSITION_NONE, r_validation, typed);
 		} else {
-			r_validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_FIELD, vformat("Unknown field \"%s\".", key), key, DataTableValidation::join_path(p_path, key), p_row);
+			r_validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, vformat("Unknown field \"%s\".", key), key, DataTableValidation::join_path(p_path, key), p_row);
 		}
 	}
 }
@@ -182,7 +182,7 @@ void DataTableSchema::validate_table(const Array &p_rows, const PackedStringArra
 		for (int i = 0; i < fields.size(); i++) {
 			const DataTableColumn *field = _get_field_ptr(i);
 			if (field && field->is_required() && !p_header.has(field->get_column_name())) {
-				r_validation->add_issue(DataTableValidation::ISSUE_KIND_MISSING_FIELD, vformat("The column \"%s\" is missing.", field->get_column_name()), field->get_column_name());
+				r_validation->add_issue(DataTableValidation::ISSUE_KIND_MISSING_COLUMN, vformat("The column \"%s\" is missing.", field->get_column_name()), field->get_column_name());
 			}
 		}
 	}
@@ -193,7 +193,7 @@ void DataTableSchema::validate_table(const Array &p_rows, const PackedStringArra
 		const DataTableColumn *field = get_column_field(p_header, column);
 		const StringName column_name = !p_header.is_empty() ? StringName(p_header[column]) : (field && field != extra_column_template.ptr() ? field->get_column_name() : StringName(itos(column)));
 		if (!field && extra_columns != EXTRA_COLUMNS_ALLOW) {
-			r_validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_FIELD, vformat("Unknown column \"%s\".", column_name), column_name, String(), DataTableValidation::POSITION_NONE, column);
+			r_validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, vformat("Unknown column \"%s\".", column_name), column_name, String(), DataTableValidation::POSITION_NONE, column);
 		}
 		column_fields.push_back(field);
 		column_names.push_back(column_name);
@@ -344,7 +344,7 @@ static Ref<Resource> _schema_sample(const String &p_class) {
 
 // The element type of an Array property: from the typed array value, else from the hint ("ClassName", "int",
 // "<type>:<class>" or "<type>/<hint>:<class>").
-static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array &p_live, const PropertyInfo &p_info, bool p_enums_as_names, int p_depth) {
+static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array &p_live, const PropertyInfo &p_info, bool p_enums_as_names, int p_depth, bool p_object_paths = false) {
 	Variant::Type element_type = Variant::NIL;
 	String element_class;
 	if (p_live.is_typed()) {
@@ -371,6 +371,10 @@ static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array
 		if (DataTableColumn::is_data_type(element_type)) {
 			p_field->set_element_type(element_type);
 		}
+		return;
+	}
+	if (p_object_paths) {
+		p_field->set_element_type(Variant::STRING); // The elements are kept as their paths.
 		return;
 	}
 	if (p_depth >= RESOURCE_SCHEMA_MAX_DEPTH) {
@@ -490,6 +494,7 @@ Ref<DataTableSchema> DataTableSchema::create_from_class(const Variant &p_type) {
 	for (int i = int(classes.size()) - 1; i >= 0; i--) {
 		ClassDB::get_property_list(classes[i], &list, true);
 	}
+	const int native_count = list.size();
 	LocalVector<Ref<Script>> chain;
 	for (Ref<Script> current = script; current.is_valid(); current = current->get_base_script()) {
 		chain.push_back(current);
@@ -501,12 +506,15 @@ Ref<DataTableSchema> DataTableSchema::create_from_class(const Variant &p_type) {
 	Ref<DataTableSchema> schema;
 	schema.instantiate();
 	HashSet<StringName> seen;
+	int index = 0;
 	for (const PropertyInfo &info : list) {
+		const bool is_native = index++ < native_count;
 		const String property_name = info.name;
-		if (!(info.usage & PROPERTY_USAGE_STORAGE) || (info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP)) || seen.has(info.name)) {
+		if (!(info.usage & PROPERTY_USAGE_STORAGE) || (info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_INTERNAL)) || seen.has(info.name)) {
 			continue;
 		}
-		if (property_name == "script" || property_name.begins_with("resource_") || property_name.begins_with("metadata/")) {
+		// The filter is for the engine classes: a script may export its own resource_id.
+		if (is_native && (property_name == "script" || property_name.begins_with("resource_") || property_name.begins_with("metadata/"))) {
 			continue;
 		}
 		seen.insert(info.name);
@@ -528,7 +536,7 @@ Ref<DataTableSchema> DataTableSchema::create_from_class(const Variant &p_type) {
 				column->set_hint_string(info.hint_string);
 			}
 			if (info.type == Variant::ARRAY) {
-				_schema_set_element(column, Array(), info, false, 0);
+				_schema_set_element(column, Array(), info, false, 0, true);
 			}
 		}
 		schema->add_column(column);

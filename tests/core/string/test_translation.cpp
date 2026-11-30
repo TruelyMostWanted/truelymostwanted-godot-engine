@@ -225,7 +225,7 @@ TEST_CASE("[TranslationCSV] validate_translation() reports header problems, dupl
 				missing++;
 				CHECK(result->get_issue_row(i) == 1);
 				CHECK(result->get_issue_column(i) == 3);
-				CHECK(result->get_issue_field(i) == StringName("de"));
+				CHECK(result->get_issue_column_name(i) == StringName("de"));
 			} break;
 			default: {
 				FAIL("Unexpected issue: ", result->get_issue_message(i));
@@ -249,7 +249,7 @@ TEST_CASE("[TranslationCSV] validate_translation() of a data CSV and a CSV witho
 	csv->set_header(PackedStringArray());
 	result = csv->validate_translation();
 	CHECK(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_FIELD);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_COLUMN);
 
 	REQUIRE(csv->parse("keys,en,fr\nHELLO,Hello,Bonjour\n") == OK);
 	CHECK(csv->validate_translation()->is_valid());

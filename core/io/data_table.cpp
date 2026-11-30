@@ -254,6 +254,7 @@ bool DataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_set_cell, p_row, p_column, p_value)) {
 		return;
 	}
@@ -266,6 +267,7 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 }
 
 void DataTable::_erase_cell(int p_row, int p_column) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_erase_cell, p_row, p_column)) {
 		return;
 	}
@@ -279,6 +281,7 @@ void DataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void DataTable::_insert_rows(int p_row, int p_count) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_insert_rows, p_row, p_count)) {
 		return;
 	}
@@ -290,6 +293,7 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 }
 
 void DataTable::_remove_rows(int p_row, int p_count) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_remove_rows, p_row, p_count)) {
 		return;
 	}
@@ -301,6 +305,7 @@ void DataTable::_remove_rows(int p_row, int p_count) {
 }
 
 void DataTable::_insert_column(int p_column) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_insert_column, p_column)) {
 		return;
 	}
@@ -315,6 +320,7 @@ void DataTable::_insert_column(int p_column) {
 }
 
 void DataTable::_remove_column(int p_column) {
+	_key_rows_changed();
 	if (GDVIRTUAL_CALL(_remove_column, p_column)) {
 		return;
 	}
@@ -329,6 +335,7 @@ void DataTable::_remove_column(int p_column) {
 }
 
 void DataTable::_rename_column(int p_column, const StringName &p_name) {
+	_key_rows_changed();
 	GDVIRTUAL_CALL(_rename_column, p_column, p_name);
 }
 
@@ -357,8 +364,10 @@ Variant DataTable::_build_column(int p_column) const {
 // Columns.
 
 void DataTable::_key_rows_changed() {
-	key_rows_valid = false;
-	key_rows.clear();
+	if (key_rows_valid) {
+		key_rows_valid = false;
+		key_rows.clear();
+	}
 }
 
 void DataTable::_schema_changed() {
@@ -400,6 +409,7 @@ void DataTable::_watch_field(const Ref<DataTableColumn> &p_field, bool p_watch) 
 }
 
 void DataTable::_emit_columns_changed() {
+	_key_rows_changed();
 	emit_signal(SNAME("columns_changed"));
 	emit_changed();
 }
@@ -560,6 +570,13 @@ void DataTable::set_row_name(const StringName &p_name) {
 }
 
 void DataTable::set_columns(const TypedArray<DataTableColumn> &p_columns) {
+	HashSet<StringName> names;
+	for (int i = 0; i < p_columns.size(); i++) {
+		const Ref<DataTableColumn> column = p_columns[i];
+		ERR_FAIL_COND_MSG(column.is_null(), vformat("The column %d is null.", i));
+		ERR_FAIL_COND_MSG(names.has(column->get_column_name()), vformat("The column name \"%s\" is used twice.", column->get_column_name()));
+		names.insert(column->get_column_name());
+	}
 	if (schema.is_null()) {
 		Ref<DataTableSchema> own;
 		own.instantiate();
@@ -611,6 +628,7 @@ void DataTable::add_column(const StringName &p_name, Variant::Type p_type, int p
 void DataTable::add_columns(const Dictionary &p_columns) {
 	HashSet<StringName> names;
 	for (const KeyValue<Variant, Variant> &entry : p_columns) {
+		ERR_FAIL_COND_MSG(entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME, "The keys of the dictionary must be column names (String).");
 		const StringName column_name = entry.key;
 		ERR_FAIL_COND_MSG(column_name == StringName(), "A column needs a name.");
 		ERR_FAIL_COND_MSG(find_column(column_name) != -1 || names.has(column_name), vformat("The table already has a column \"%s\".", column_name));
@@ -682,8 +700,8 @@ int DataTable::get_row_count() const {
 }
 
 // Sets the cells of the row that `p_values` has (keys are column names); the others are erased if
-// `p_erase_missing` is set.
-void DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_missing) {
+// `p_erase_missing` is set. Returns false if a key is not a column (ignored; the callers report it once).
+bool DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_missing) {
 	int matched = 0;
 	for (int column = 0; column < get_column_count(); column++) {
 		const Variant *value = p_values.getptr(String(get_column_name(column)));
@@ -700,7 +718,7 @@ void DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_m
 			_erase_cell(p_row, column);
 		}
 	}
-	ERR_FAIL_COND_MSG(matched < p_values.size(), "Some keys of the row are not columns of the table; they were ignored.");
+	return matched == p_values.size();
 }
 
 void DataTable::add_row(const Dictionary &p_values) {
@@ -722,8 +740,12 @@ void DataTable::insert_rows(int p_at, const TypedArray<Dictionary> &p_rows) {
 	if (get_row_count() != rows + count) {
 		return; // The source refused the rows (it printed why).
 	}
+	int unknown_keys = 0;
 	for (int i = 0; i < count; i++) {
-		_write_row(p_at + i, p_rows[i], false);
+		unknown_keys += _write_row(p_at + i, p_rows[i], false) ? 0 : 1;
+	}
+	if (unknown_keys > 0) {
+		ERR_PRINT(vformat("%d rows have keys that are not columns of the table; they were ignored.", unknown_keys));
 	}
 	emit_signal(SNAME("rows_inserted"), p_at, count);
 	emit_changed();
@@ -736,7 +758,9 @@ void DataTable::insert_row(int p_row, const Dictionary &p_values) {
 	if (get_row_count() != rows + 1) {
 		return; // The source refused the row (it printed why), for example a row that is not at its end.
 	}
-	_write_row(p_row, p_values, false);
+	if (!_write_row(p_row, p_values, false)) {
+		ERR_PRINT("Some keys of the row are not columns of the table; they were ignored.");
+	}
 	emit_signal(SNAME("rows_inserted"), p_row, 1);
 	emit_changed();
 }
@@ -769,7 +793,9 @@ Dictionary DataTable::get_row(int p_row) const {
 
 void DataTable::set_row(int p_row, const Dictionary &p_values) {
 	ERR_FAIL_INDEX(p_row, get_row_count());
-	_write_row(p_row, p_values, true);
+	if (!_write_row(p_row, p_values, true)) {
+		ERR_PRINT("Some keys of the row are not columns of the table; they were ignored.");
+	}
 	emit_signal(SNAME("cells_changed"), p_row, 0, 1, get_column_count());
 	emit_changed();
 }

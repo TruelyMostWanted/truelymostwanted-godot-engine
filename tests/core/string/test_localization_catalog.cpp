@@ -492,7 +492,7 @@ TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplic
 	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
 	CHECK(result->get_issue_row(0) == 4);
 	CHECK(result->get_issue_column(0) == 1);
-	CHECK(result->get_issue_field(0) == StringName("de"));
+	CHECK(result->get_issue_column_name(0) == StringName("de"));
 	CHECK(result->get_issue_path(0) == "BYE");
 
 	REQUIRE(catalog->load_from_text("keys,en,de\nA,a,\nB,b,\nA,a2,\n", ResourceTextSerializer::FORMAT_CSV) == OK);

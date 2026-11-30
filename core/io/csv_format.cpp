@@ -671,7 +671,7 @@ Ref<DataTableValidation> CSV::validate_translation(const Ref<DataTableValidation
 	result.instantiate();
 	result->apply_options(p_options);
 	if (header.is_empty()) {
-		result->add_issue(DataTableValidation::ISSUE_KIND_MISSING_FIELD, "A translation CSV needs a header row: the keys, then one column per locale.");
+		result->add_issue(DataTableValidation::ISSUE_KIND_MISSING_COLUMN, "A translation CSV needs a header row: the keys, then one column per locale.");
 		return result;
 	}
 

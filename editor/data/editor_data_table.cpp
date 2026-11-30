@@ -273,7 +273,7 @@ void EditorDataTable::set_issues(const Ref<DataTableValidation> &p_issues, bool 
 		const int row = p_issues->get_issue_row(i);
 		int column = p_issues->get_issue_column(i);
 		if (column < 0) {
-			column = find_column(p_issues->get_issue_field(i));
+			column = find_column(p_issues->get_issue_column_name(i));
 		}
 		if (row < 0 || row >= get_row_count() || column < 0 || column >= get_column_count()) {
 			continue;

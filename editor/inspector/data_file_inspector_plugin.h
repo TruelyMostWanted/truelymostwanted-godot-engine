@@ -144,8 +144,8 @@ public:
 
 // Adds the button "Generate from Resource…" to the inspector of a DataTableSchema: fills the fields from the
 // stored properties of a Resource class (DataTableSchema.create_from_resource()).
-class EditorInspectorPluginDataSchema : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginDataSchema, EditorInspectorPlugin);
+class EditorInspectorPluginDataTableSchema : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginDataTableSchema, EditorInspectorPlugin);
 
 public:
 	virtual bool can_handle(Object *p_object) override;

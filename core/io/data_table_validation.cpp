@@ -69,7 +69,7 @@ void DataTableValidation::apply_options(const Ref<DataTableValidationOptions> &p
 	max_issues = p_options->is_stop_on_first() ? 1 : p_options->get_max_issues();
 }
 
-void DataTableValidation::add_issue(IssueKind p_kind, const String &p_message, const StringName &p_field, const String &p_path, int p_row, int p_column, int p_line) {
+void DataTableValidation::add_issue(IssueKind p_kind, const String &p_message, const StringName &p_column_name, const String &p_path, int p_row, int p_column, int p_line) {
 	ERR_FAIL_INDEX(p_kind, ISSUE_KIND_MAX);
 	if (is_full()) {
 		return;
@@ -77,7 +77,7 @@ void DataTableValidation::add_issue(IssueKind p_kind, const String &p_message, c
 	Issue issue;
 	issue.kind = p_kind;
 	issue.message = p_message;
-	issue.field = p_field;
+	issue.column_name = p_column_name;
 	issue.path = p_path;
 	issue.row = p_row;
 	issue.column = p_column;
@@ -185,9 +185,9 @@ String DataTableValidation::get_issue_message(int p_index) const {
 	return issues[p_index].message;
 }
 
-StringName DataTableValidation::get_issue_field(int p_index) const {
+StringName DataTableValidation::get_issue_column_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)issues.size(), StringName());
-	return issues[p_index].field;
+	return issues[p_index].column_name;
 }
 
 String DataTableValidation::get_issue_path(int p_index) const {
@@ -229,21 +229,21 @@ String DataTableValidation::join_path(const String &p_path, const String &p_key)
 }
 
 void DataTableValidation::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("add_issue", "kind", "message", "field", "path", "row", "column", "line"), &DataTableValidation::add_issue, DEFVAL(StringName()), DEFVAL(String()), DEFVAL(POSITION_NONE), DEFVAL(POSITION_NONE), DEFVAL(POSITION_NONE));
+	ClassDB::bind_method(D_METHOD("add_issue", "kind", "message", "column_name", "path", "row", "column", "line"), &DataTableValidation::add_issue, DEFVAL(StringName()), DEFVAL(String()), DEFVAL(POSITION_NONE), DEFVAL(POSITION_NONE), DEFVAL(POSITION_NONE));
 	ClassDB::bind_method(D_METHOD("resolve_lines", "text"), &DataTableValidation::resolve_lines);
 	ClassDB::bind_method(D_METHOD("is_valid"), &DataTableValidation::is_valid);
 	ClassDB::bind_method(D_METHOD("get_issue_count"), &DataTableValidation::get_issue_count);
 	ClassDB::bind_method(D_METHOD("get_issue_kind", "index"), &DataTableValidation::get_issue_kind);
 	ClassDB::bind_method(D_METHOD("get_issue_message", "index"), &DataTableValidation::get_issue_message);
-	ClassDB::bind_method(D_METHOD("get_issue_field", "index"), &DataTableValidation::get_issue_field);
+	ClassDB::bind_method(D_METHOD("get_issue_column_name", "index"), &DataTableValidation::get_issue_column_name);
 	ClassDB::bind_method(D_METHOD("get_issue_path", "index"), &DataTableValidation::get_issue_path);
 	ClassDB::bind_method(D_METHOD("get_issue_row", "index"), &DataTableValidation::get_issue_row);
 	ClassDB::bind_method(D_METHOD("get_issue_column", "index"), &DataTableValidation::get_issue_column);
 	ClassDB::bind_method(D_METHOD("get_issue_line", "index"), &DataTableValidation::get_issue_line);
 	ClassDB::bind_method(D_METHOD("get_invalid_rows"), &DataTableValidation::get_invalid_rows);
 
-	BIND_ENUM_CONSTANT(ISSUE_KIND_MISSING_FIELD);
-	BIND_ENUM_CONSTANT(ISSUE_KIND_UNKNOWN_FIELD);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_MISSING_COLUMN);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_UNKNOWN_COLUMN);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_TYPE_MISMATCH);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_OUT_OF_RANGE);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_NOT_IN_ENUM);

@@ -34,6 +34,8 @@ TEST_FORCE_LINK(test_data_table_schema)
 
 #include "core/io/csv_format.h"
 #include "core/io/data_table_schema.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
@@ -81,7 +83,7 @@ static Ref<DataTableSchema> make_item_schema() {
 
 static bool has_issue(const Ref<DataTableValidation> &p_validation, DataTableValidation::IssueKind p_kind, const StringName &p_field, int p_row = DataTableValidation::POSITION_NONE) {
 	for (int i = 0; i < p_validation->get_issue_count(); i++) {
-		if (p_validation->get_issue_kind(i) == p_kind && p_validation->get_issue_field(i) == p_field && p_validation->get_issue_row(i) == p_row) {
+		if (p_validation->get_issue_kind(i) == p_kind && p_validation->get_issue_column_name(i) == p_field && p_validation->get_issue_row(i) == p_row) {
 			return true;
 		}
 	}
@@ -148,23 +150,23 @@ TEST_CASE("[DataTableSchema] Dictionary validation reports every issue kind with
 	data["colour"] = "red";
 	Ref<DataTableValidation> result = schema->validate(data);
 	CHECK_FALSE(result->is_valid());
-	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_MISSING_FIELD, "id"));
+	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_MISSING_COLUMN, "id"));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, "name"));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_NOT_IN_ENUM, "rarity"));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_OUT_OF_RANGE, "hp"));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_PATTERN_MISMATCH, "code"));
-	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_FIELD, "colour"));
+	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, "colour"));
 	CHECK(result->get_issue_count() == 6);
 
 	data.erase("colour");
 	data["id"] = "abc";
 	result = schema->validate(data);
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, "id"));
-	CHECK_FALSE(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_FIELD, "colour"));
+	CHECK_FALSE(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, "colour"));
 
 	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMNS_ALLOW);
 	data["colour"] = "red";
-	CHECK_FALSE(has_issue(schema->validate(data), DataTableValidation::ISSUE_KIND_UNKNOWN_FIELD, "colour"));
+	CHECK_FALSE(has_issue(schema->validate(data), DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, "colour"));
 }
 
 TEST_CASE("[DataTableSchema] Options limit the issues") {
@@ -231,7 +233,7 @@ TEST_CASE("[DataTableSchema] CSV validation by header with rows, columns and lin
 	options->set_keep_positions(true);
 	Ref<DataTableValidation> result = csv->validate(schema, options);
 
-	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_FIELD, "extra"));
+	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, "extra"));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_OUT_OF_RANGE, "hp", 1));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, "id", 2));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, "name", 2));
@@ -243,7 +245,7 @@ TEST_CASE("[DataTableSchema] CSV validation by header with rows, columns and lin
 		const int row = result->get_issue_row(i);
 		const int expected_line = row == DataTableValidation::POSITION_NONE ? 1 : (row == 1 ? 3 : 5);
 		CHECK(result->get_issue_line(i) == expected_line);
-		if (result->get_issue_field(i) == StringName("hp")) {
+		if (result->get_issue_column_name(i) == StringName("hp")) {
 			CHECK(result->get_issue_column(i) == 3);
 		}
 	}
@@ -252,7 +254,7 @@ TEST_CASE("[DataTableSchema] CSV validation by header with rows, columns and lin
 
 	// A missing required column.
 	csv->parse("name\nSword\n");
-	CHECK(has_issue(csv->validate(schema), DataTableValidation::ISSUE_KIND_MISSING_FIELD, "id"));
+	CHECK(has_issue(csv->validate(schema), DataTableValidation::ISSUE_KIND_MISSING_COLUMN, "id"));
 	// A parse error is the only issue.
 	ERR_PRINT_OFF;
 	csv->parse("id\n\"open\n");
@@ -302,7 +304,7 @@ TEST_CASE("[DataTableSchema] INI sections as fields, template for every section,
 	options.instantiate();
 	options->set_keep_positions(true);
 	Ref<DataTableValidation> result = ini->validate(schema, options);
-	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_MISSING_FIELD, "name"));
+	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_MISSING_COLUMN, "name"));
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, "hp"));
 	REQUIRE(result->get_issue_count() == 2);
 	for (int i = 0; i < result->get_issue_count(); i++) {
@@ -354,7 +356,7 @@ TEST_CASE("[DataTableSchema] resolve_lines() for many JSON records, in and out o
 	REQUIRE(result->get_issue_count() == 997);
 	// Issues out of order and a key that is not in the text.
 	result->add_issue(DataTableValidation::ISSUE_KIND_OUT_OF_RANGE, "x", "hp", "3/hp", 3);
-	result->add_issue(DataTableValidation::ISSUE_KIND_MISSING_FIELD, "x", "mana", "4/mana", 4);
+	result->add_issue(DataTableValidation::ISSUE_KIND_MISSING_COLUMN, "x", "mana", "4/mana", 4);
 	result->add_issue(DataTableValidation::ISSUE_KIND_OUT_OF_RANGE, "x", "hp", "5000/hp", 5000);
 
 	const uint64_t start = OS::get_singleton()->get_ticks_msec();
@@ -449,6 +451,11 @@ TEST_CASE("[DataTableSchema] create_from_class() of an engine class or a typed a
 	REQUIRE(from_array.is_valid());
 	CHECK(from_array->get_columns().size() == schema->get_columns().size());
 
+	// Internal storage properties are not columns.
+	const Ref<DataTableSchema> table_schema = DataTableSchema::create_from_class("DataTable");
+	REQUIRE(table_schema.is_valid());
+	CHECK(table_schema->find_column("_data") == -1);
+
 	ERR_PRINT_OFF;
 	CHECK(DataTableSchema::create_from_class("NoSuchClass").is_null());
 	CHECK(DataTableSchema::create_from_class(Array()).is_null());
@@ -490,6 +497,51 @@ var scratch: int
 	CHECK(schema->get_column("hp")->get_hint() == PROPERTY_HINT_RANGE);
 	CHECK(schema->get_column("icon")->get_value_type() == Variant::STRING);
 	CHECK(schema->get_column("tags")->get_element_type() == Variant::STRING);
+}
+TEST_CASE("[DataTableSchema] create_from_class() of a derived script and of a typed array of it") {
+	GDScriptLanguage::get_singleton()->init();
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String base_path = "user://test_data_table_schema_base.gd";
+	{
+		Ref<FileAccess> file = FileAccess::open(base_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("extends Resource\n@export var id: int\n@export var resource_id: int\n");
+	}
+	Ref<GDScript> derived = memnew(GDScript);
+	derived->set_source_code(R"(
+extends "user://test_data_table_schema_base.gd"
+@export var extra: String
+@export_enum("A", "B") var kind: String
+@export var list: Array[Resource]
+)");
+	ERR_PRINT_OFF;
+	REQUIRE(derived->reload() == OK);
+	ERR_PRINT_ON;
+
+	const Ref<DataTableSchema> schema = DataTableSchema::create_from_class(derived);
+	REQUIRE(schema.is_valid());
+	// Base members first; a script may export a name that starts with resource_.
+	const TypedArray<DataTableColumn> columns = schema->get_columns();
+	REQUIRE(columns.size() == 5);
+	const char *names[] = { "id", "resource_id", "extra", "kind", "list" };
+	for (int idx = 0; idx < 5; idx++) {
+		CHECK(Ref<DataTableColumn>(columns[idx])->get_column_name() == StringName(names[idx]));
+	}
+	CHECK(schema->get_column("kind")->get_value_type() == Variant::STRING);
+	CHECK(schema->get_column("kind")->get_hint() == PROPERTY_HINT_ENUM);
+	// An array of resources keeps its elements as paths.
+	CHECK(schema->get_column("list")->get_element_type() == Variant::STRING);
+	CHECK(schema->get_column("list")->get_element_schema().is_null());
+
+	// An empty typed array of the script gives the same columns.
+	Array typed;
+	typed.set_typed(Variant::OBJECT, "Resource", derived);
+	const Ref<DataTableSchema> from_array = DataTableSchema::create_from_class(typed);
+	REQUIRE(from_array.is_valid());
+	CHECK(from_array->get_columns().size() == 5);
+	CHECK(from_array->find_column("extra") == 2);
+
+	DirAccess::remove_absolute(base_path);
 }
 #endif // MODULE_GDSCRIPT_ENABLED
 

@@ -515,7 +515,7 @@ static Ref<DataTableColumn> make_field(const String &p_name, Variant::Type p_typ
 	return field;
 }
 
-TEST_CASE("[DataTreeAdapter][XML] A data schema decides lists before the tag rules") {
+TEST_CASE("[DataTreeAdapter][XML] A data table schema decides lists before the tag rules") {
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse("<game><items><thing/></items><units><unit/></units></game>") == OK);

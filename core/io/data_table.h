@@ -106,7 +106,7 @@ private:
 	LocalVector<Column> columns;
 	int row_count = 0;
 	bool updating_schema = false;
-	// find_row(): the row of each key, built on first use and dropped by every change signal.
+	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
 	mutable HashMap<Variant, int> key_rows;
 	mutable bool key_rows_valid = false;
 
@@ -118,7 +118,7 @@ private:
 	Ref<DataTableValidation> _sync_columns();
 	ColumnCells _take_cells(int p_column) const;
 	void _restore_cells(int p_column, const ColumnCells &p_cells, DataTableValidation *r_validation);
-	void _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);
+	bool _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);
 	void _emit_columns_changed();
 	void _set_data(const Array &p_data);
 	Array _get_data() const;

@@ -35,7 +35,7 @@
 class DataTableSchema;
 
 // The inspector view of a CSV: rows and columns in the summary, the first rows as a table whose column titles
-// show the column's field of the data schema. A CSV with the header Path,Key,Value shows the tree of
+// show the column's column of the data table schema. A CSV with the header Path,Key,Value shows the tree of
 // CSVTreeAdapter instead. The Data Tables dock opens with the file (data and translation CSVs).
 class CSVInspectorView : public DataFileInspectorView {
 	GDCLASS(CSVInspectorView, DataFileInspectorView);
@@ -50,7 +50,7 @@ protected:
 public:
 	// "N rows, M columns".
 	virtual String get_summary_text(const Variant &p_data) const override;
-	// The tooltip of a column title: the column's field in the data schema (type, required, description).
+	// The tooltip of a column title: the column's column in the data table schema (type, required, description).
 	static String get_column_tooltip(const String &p_column, const Ref<DataTableSchema> &p_schema);
 	// Characters of the longest cell per column (at most p_max_columns columns) in the header and the first
 	// p_max_rows rows, capped at p_max_chars.
