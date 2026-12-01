@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifdef TESTS_ENABLED
+#ifdef TOOLS_ENABLED
 
 #include "core/io/data_rows_bench.h"
 
@@ -271,4 +271,4 @@ void BenchRow::_bind_methods() {
 
 #undef BENCH_ROW_BIND
 
-#endif // TESTS_ENABLED
+#endif // TOOLS_ENABLED

@@ -66,7 +66,7 @@ public:
 	};
 
 private:
-	friend class DataRowsBench; // #588 bench hook (TESTS_ENABLED)
+	friend class DataRowsBench; // #588 bench hook (TOOLS_ENABLED)
 	class RowSink;
 	class RowSource;
 

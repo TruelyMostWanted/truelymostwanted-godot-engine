@@ -430,7 +430,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(DataTableValidation);
 	GDREGISTER_CLASS(DataTable);
 	GDREGISTER_CLASS(DataTableReader);
-#ifdef TESTS_ENABLED
+#ifdef TOOLS_ENABLED
 	GDREGISTER_CLASS(DataRowsBench);
 	GDREGISTER_CLASS(BenchRow);
 #endif

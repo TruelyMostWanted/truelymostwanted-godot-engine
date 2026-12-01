@@ -30,13 +30,13 @@
 
 #pragma once
 
-#ifdef TESTS_ENABLED
+#ifdef TOOLS_ENABLED
 
 #include "core/io/resource.h"
 #include "core/object/ref_counted.h"
 #include "core/variant/array.h"
 
-// #588 bench only (TESTS_ENABLED builds, never documented or shipped): loads the rows of a table file into objects of a user
+// #588 bench only (editor builds, never documented or shipped): loads the rows of a table file into objects of a user
 // class through a DataTableRowSink that writes every cell with Object::set(), to size the parse, object creation and set() shares.
 class DataRowsBench : public RefCounted {
 	GDCLASS(DataRowsBench, RefCounted);
@@ -92,4 +92,4 @@ public:
 #undef BENCH_ROW_PROPERTY
 };
 
-#endif // TESTS_ENABLED
+#endif // TOOLS_ENABLED
