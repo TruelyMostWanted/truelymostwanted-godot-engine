@@ -32,23 +32,9 @@
 
 #include "editor/inspector/data_file_inspector_plugin.h"
 
-// The inspector view of a TOML file: top-level tables and keys in the summary, and the tree of TOMLTreeAdapter
-// in TOML terms ("Table", "Array of Tables"). The summary counts the top level only.
-class TOMLInspectorView : public DataFileInspectorView {
-	GDCLASS(TOMLInspectorView, DataFileInspectorView);
-
-public:
-	// "N tables, M keys" at the top level of TOML data.
-	virtual String get_summary_text(const Variant &p_data) const override;
-
-	TOMLInspectorView(const Ref<Resource> &p_resource) :
-			DataFileInspectorView(p_resource) {}
-};
-
 class EditorInspectorPluginTOML : public EditorInspectorPluginDataFile {
 	GDCLASS(EditorInspectorPluginTOML, EditorInspectorPluginDataFile);
 
 public:
-	virtual DataFileInspectorView *create_view(const Ref<Resource> &p_resource) const override;
 	virtual bool can_handle(Object *p_object) override;
 };

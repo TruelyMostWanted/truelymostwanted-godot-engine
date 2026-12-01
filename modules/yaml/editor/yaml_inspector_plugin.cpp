@@ -32,24 +32,6 @@
 
 #include "../yaml.h"
 
-// YAMLInspectorView
-
-int YAMLInspectorView::_get_document_count() const {
-	const YAML *yaml = Object::cast_to<YAML>(resource.ptr());
-	return yaml ? yaml->get_document_count() : 1;
-}
-
-String YAMLInspectorView::get_summary_text(const Variant &p_data) const {
-	const int count = _get_document_count();
-	return count > 1 ? vformat(TTRN("%d document", "%d documents", count), count) : DataFileInspectorView::get_summary_text(p_data);
-}
-
-// EditorInspectorPluginYAML
-
-DataFileInspectorView *EditorInspectorPluginYAML::create_view(const Ref<Resource> &p_resource) const {
-	return memnew(YAMLInspectorView(p_resource));
-}
-
 bool EditorInspectorPluginYAML::can_handle(Object *p_object) {
 	return Object::cast_to<YAML>(p_object) != nullptr;
 }

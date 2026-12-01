@@ -32,22 +32,9 @@
 
 #include "editor/inspector/data_file_inspector_plugin.h"
 
-// The inspector view of an INI file: sections and keys in the summary, the tree of INITreeAdapter (keys before the
-// first section at the top, sections and numbered sections as containers). The Data Tree dock opens with the file.
-class INIInspectorView : public DataFileInspectorView {
-	GDCLASS(INIInspectorView, DataFileInspectorView);
-
-public:
-	// "N sections, M keys" of INI data (section -> key -> value).
-	virtual String get_summary_text(const Variant &p_data) const override;
-
-	INIInspectorView(const Ref<Resource> &p_resource);
-};
-
 class EditorInspectorPluginINI : public EditorInspectorPluginDataFile {
 	GDCLASS(EditorInspectorPluginINI, EditorInspectorPluginDataFile);
 
 public:
-	virtual DataFileInspectorView *create_view(const Ref<Resource> &p_resource) const override;
 	virtual bool can_handle(Object *p_object) override;
 };

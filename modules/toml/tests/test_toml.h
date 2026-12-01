@@ -683,7 +683,7 @@ TEST_CASE("[TOML] Resource API: dotted table paths and plain files") {
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][TOMLInspectorView] Tables in TOML terms") {
+TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
 	Ref<TOML> toml;
 	toml.instantiate();
 	REQUIRE(toml->parse("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n") == OK);
@@ -696,12 +696,10 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Tables in TOML terms") {
 			CHECK_FALSE(plugin->can_handle(format.ptr()));
 		}
 	}
-	TOMLInspectorView *view = Object::cast_to<TOMLInspectorView>(plugin->create_view(toml));
-	REQUIRE(view != nullptr);
-	CHECK(view->get_summary_text(toml->get_data()) == "2 tables, 1 key");
-
-	// The view shows the tree of the TOML adapter.
-	const Ref<DataTreeAdapter> adapter = view->get_adapter();
+	// The view shows the format and the top-level rows only; the Data Tree dock shows the tree of the TOML adapter.
+	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
+	CHECK(DataFileInspectorView::get_summary_text(toml) == "TOML: 3 rows");
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
 	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
 	LocalVector<DataTreeAdapter::Entry> rows;
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
@@ -715,7 +713,6 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Tables in TOML terms") {
 
 	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array()));
 	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array({ 1, 2 })));
-	memdelete(view);
 }
 
 TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
