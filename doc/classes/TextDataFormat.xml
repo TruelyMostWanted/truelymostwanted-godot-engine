@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[TextDataFormat] holds the parsed [member data] of one text file. It is the abstract base of [INI], [CSV], [XML], [TOML] and [YAML] and of formats added by modules or extensions; use one of those classes. Like [JSON], these classes are [Resource]s: [code]load("res://x.ini")[/code] of a plain file returns the format resource, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options.
-		[TextDataFormat] is the text document of a data file, nothing else: [method parse] with the kept text, the error with line and column, [member options], [method load] and [method save], [method validate] and the file extensions. It holds no data model shared by the formats. Each format class gives [member data] its own type ([CSV]: [Array] of rows, [INI], [XML] and [TOML]: [Dictionary], [YAML]: any value) and has its own API to read and edit it, such as [method CSV.get_cell], [method INI.set_value], [method XML.get_root], [method TOML.get_value] or [method YAML.get_value]. The loaders, the text editor and the serializer treat all formats alike through this class; the editor has an inspector per format, and docks by use: the INI dock, the Localization Table for translation CSVs and the Dataset dock shared by every format with a table. [JSON] is not a [TextDataFormat], but works the same way.
+		[TextDataFormat] is the text document of a data file, nothing else: [method parse] with the kept text, the error with line and column, [member options], [method load] and [method save], [method validate] and the file extensions. It holds no data model shared by the formats. Each format class gives [member data] its own type ([CSV]: [Array] of rows, [INI], [XML] and [TOML]: [Dictionary], [YAML]: any value) and has its own API to read and edit it, such as [method CSV.get_cell], [method INI.set_value], [method XML.get_root], [method TOML.get_value] or [method YAML.get_value]. The loaders, the text editor and the serializer treat all formats alike through this class; the editor has an inspector per format, and docks by use: the Data Tree dock for the structure of every format and the Data Tables dock shared by every format with a table (translation CSVs included). [JSON] is not a [TextDataFormat], but works the same way.
 		[method parse] reads text into [member data]. With [code]keep_text[/code], the text is kept (also if it has errors, like [member JSON.data] after [method JSON.parse]) and written back as it is on save while [member data] is unchanged, so comments and formatting survive. The editor keeps the text of files it opens; exported games do not, to save memory.
 		The instance methods [method load] and [method save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
 		Changing the data (in the inspector, by setting [member data], or with the editing methods of the subclasses such as [method INI.set_value], [method CSV.set_cell] or the writes of [XMLElement]) drops the kept text, so comments and formatting are lost on the next save.
@@ -102,12 +102,12 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataValidation" />
-			<param index="0" name="schema" type="DataSchema" />
-			<param index="1" name="options" type="DataValidationOptions" default="null" />
+			<return type="DataTableValidation" />
+			<param index="0" name="schema" type="DataTableSchema" />
+			<param index="1" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
-				Validates [member data] against [param schema] and returns the issues (see [method DataSchema.validate]). If the last [method parse] failed, the result holds one [constant DataValidation.ISSUE_KIND_PARSE_ERROR] with the line of [method get_error_line].
-				With [member DataValidationOptions.keep_positions] and the text kept by [method parse] (the editor keeps it), every issue gets its 1-based line: exact for [CSV] rows (also with quoted cells over several lines), searched by the keys of the issue path for the other formats.
+				Validates [member data] against [param schema] and returns the issues (see [method DataTableSchema.validate]). If the last [method parse] failed, the result holds one [constant DataTableValidation.ISSUE_KIND_PARSE_ERROR] with the line of [method get_error_line].
+				With [member DataTableValidationOptions.keep_positions] and the text kept by [method parse] (the editor keeps it), every issue gets its 1-based line: exact for [CSV] rows (also with quoted cells over several lines), searched by the keys of the issue path for the other formats.
 				[codeblocks]
 				[gdscript]
 				var items = CSV.new()
@@ -119,7 +119,7 @@
 				[csharp]
 				var items = new Csv();
 				items.Parse(FileAccess.GetFileAsString("res://data/items.csv"));
-				DataValidation result = items.Validate(GD.Load&lt;DataSchema&gt;("res://data/items_schema.tres"));
+				DataTableValidation result = items.Validate(GD.Load&lt;DataTableSchema&gt;("res://data/items_schema.tres"));
 				for (int i = 0; i &lt; result.GetIssueCount(); i++)
 				{
 					GD.Print($"Row {result.GetIssueRow(i)}: {result.GetIssueMessage(i)}");

@@ -50,8 +50,9 @@
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
-#include "core/io/data_schema.h"
 #include "core/io/data_table.h"
+#include "core/io/data_table_reader.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/dir_access.h"
 #include "core/io/dtls_server.h"
 #include "core/io/files_manifest.h"
@@ -63,7 +64,6 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/json_resource_format.h"
-#include "core/io/load_progress.h"
 #include "core/io/marshalls.h"
 #include "core/io/missing_resource.h"
 #include "core/io/packet_peer.h"
@@ -75,9 +75,12 @@
 #include "core/io/pck_package.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
+#include "core/io/record_reader.h"
+#include "core/io/record_writer.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_error_capture.h"
 #include "core/io/resource_format_binary.h"
+#include "core/io/resource_format_data_table.h"
 #include "core/io/resource_format_pck.h"
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_format_text_tree.h"
@@ -98,6 +101,7 @@
 #include "core/io/uds_server.h"
 #include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
+#include "core/io/xml_reader.h"
 #include "core/io/xml_writer.h"
 #include "core/math/a_star.h"
 #include "core/math/a_star_grid_2d.h"
@@ -155,6 +159,8 @@ static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_xml;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_xml;
 static Ref<ResourceFormatLoaderPck> resource_loader_pck;
 static Ref<ResourceFormatSaverPck> resource_saver_pck;
+static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
+static Ref<ResourceFormatSaverDataTable> resource_saver_data_table;
 static ResourceTextSerializer *_resource_text_serializer = nullptr;
 
 static CoreBind::ResourceLoader *_resource_loader = nullptr;
@@ -364,6 +370,12 @@ void register_core_types() {
 	resource_saver_pck.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_pck);
 
+	// `.gdtable` files (the binary table format) as `DataTable` resources.
+	resource_loader_data_table.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_data_table);
+	resource_saver_data_table.instantiate();
+	ResourceSaver::add_resource_format_saver(resource_saver_data_table);
+
 	GDREGISTER_CLASS(MainLoop);
 	GDREGISTER_CLASS(Translation);
 	GDREGISTER_CLASS(TranslationDomain);
@@ -395,6 +407,7 @@ void register_core_types() {
 	GDREGISTER_VIRTUAL_CLASS(CoreBind::Logger);
 
 	GDREGISTER_CLASS(XMLParser);
+	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
 	GDREGISTER_CLASS(XMLWriter);
 	GDREGISTER_CLASS(JSON);
 	GDREGISTER_ABSTRACT_CLASS(TextDataFormat);
@@ -402,12 +415,20 @@ void register_core_types() {
 	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(INI);
 	GDREGISTER_CLASS(CSV);
+	GDREGISTER_ABSTRACT_CLASS(RecordReader);
 	GDREGISTER_CLASS(CSVReader);
-	GDREGISTER_CLASS(DataField);
-	GDREGISTER_CLASS(DataSchema);
-	GDREGISTER_CLASS(DataValidationOptions);
-	GDREGISTER_CLASS(DataValidation);
+	GDREGISTER_CLASS(INIReader);
+	GDREGISTER_CLASS(XMLReader);
+	GDREGISTER_CLASS(JSONReader);
+	GDREGISTER_CLASS(CSVWriter);
+	GDREGISTER_CLASS(INIWriter);
+	GDREGISTER_CLASS(JSONWriter);
+	GDREGISTER_CLASS(DataTableColumn);
+	GDREGISTER_CLASS(DataTableSchema);
+	GDREGISTER_CLASS(DataTableValidationOptions);
+	GDREGISTER_CLASS(DataTableValidation);
 	GDREGISTER_CLASS(DataTable);
+	GDREGISTER_CLASS(DataTableReader);
 	GDREGISTER_CLASS(RegExMatch);
 	GDREGISTER_CLASS(RegEx);
 
@@ -472,7 +493,6 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(PCKPackageServer);
 	GDREGISTER_ABSTRACT_CLASS(StreamingAssetsServer);
 	GDREGISTER_CLASS(Preloads);
-	GDREGISTER_CLASS(LoadProgress);
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("PreloadList", "Preloads");
@@ -714,6 +734,10 @@ void unregister_core_types() {
 	resource_loader_pck.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_pck);
 	resource_saver_pck.unref();
+	ResourceLoader::remove_resource_format_loader(resource_loader_data_table);
+	resource_loader_data_table.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_data_table);
+	resource_saver_data_table.unref();
 
 	if constexpr (GD_IS_CLASS_ENABLED(JSON)) {
 		ResourceSaver::remove_resource_format_saver(resource_saver_json);

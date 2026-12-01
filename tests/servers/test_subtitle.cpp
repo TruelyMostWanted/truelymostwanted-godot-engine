@@ -473,4 +473,95 @@ TEST_CASE("[Subtitle] split_segment() and merge_segments()") {
 	CHECK(subtitle->get_segment(0)->get_text() == "late\nearly");
 }
 
+TEST_CASE("[Subtitle] to_data_table() and set_from_data_table() round trip") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	Ref<SubtitleSegment> first = make_segment(1.25, 3.5, "Hello\nworld");
+	first->set_kind(SubtitleSegment::KIND_MUSIC);
+	first->set_speaker("hero");
+	first->set_off_screen(true);
+	first->set_placement(SubtitleSegment::PLACEMENT_TOP);
+	first->set_translation_context("intro");
+	subtitle->add_segment(first);
+	subtitle->add_segment(make_segment(4.0, 5.0, String::utf8("Grüße")));
+
+	Ref<DataTable> table = subtitle->to_data_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_column_count() == 8);
+	CHECK(table->get_column_type(table->find_column("start_time")) == Variant::FLOAT);
+	CHECK(table->get_cell(0, table->find_column("text")) == "Hello\nworld");
+	CHECK(int(table->get_cell(0, table->find_column("kind"))) == SubtitleSegment::KIND_MUSIC);
+	const Ref<DataTableColumn> kind_field = Array(table->get_columns())[table->find_column("kind")];
+	CHECK(kind_field->get_hint() == PROPERTY_HINT_ENUM);
+	CHECK(kind_field->get_hint_string() == "Dialog:0,Narration:1,Sound:2,Reaction:3,Music:4,Lyrics:5,On Screen Text:6");
+	const Ref<DataTableColumn> placement_field = Array(table->get_columns())[table->find_column("placement")];
+	CHECK(placement_field->get_hint_string() == "Auto:0,Bottom:1,Top:2");
+
+	Ref<Subtitle> copy;
+	copy.instantiate();
+	SIGNAL_WATCH(copy.ptr(), "changed");
+	CHECK(copy->set_from_data_table(table) == OK);
+	SIGNAL_CHECK("changed", { {} });
+	SIGNAL_UNWATCH(copy.ptr(), "changed");
+	REQUIRE(copy->get_segment_count() == 2);
+	const Ref<SubtitleSegment> read = copy->get_segment(0);
+	CHECK(read != first);
+	CHECK(read->get_start_time() == 1.25);
+	CHECK(read->get_end_time() == 3.5);
+	CHECK(read->get_text() == "Hello\nworld");
+	CHECK(read->get_kind() == SubtitleSegment::KIND_MUSIC);
+	CHECK(read->get_speaker() == "hero");
+	CHECK(read->is_off_screen());
+	CHECK(read->get_placement() == SubtitleSegment::PLACEMENT_TOP);
+	CHECK(read->get_translation_context() == "intro");
+	CHECK(copy->get_segment(1)->get_text() == String::utf8("Grüße"));
+	CHECK(copy->to_text(Subtitle::FORMAT_SRT) == subtitle->to_text(Subtitle::FORMAT_SRT));
+
+	// Edits of the new segments reach the new subtitle, not the old one.
+	SIGNAL_WATCH(copy.ptr(), "changed");
+	read->set_text("edited");
+	SIGNAL_CHECK("changed", { {} });
+	SIGNAL_UNWATCH(copy.ptr(), "changed");
+	CHECK(first->get_text() == "Hello\nworld");
+}
+
+TEST_CASE("[Subtitle] set_from_data_table() fills gaps with defaults and clamps enums") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(subtitle->set_from_data_table(Ref<DataTable>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("text", Variant::STRING);
+	table->add_column("kind", Variant::INT);
+	table->add_column("unrelated", Variant::INT);
+	Dictionary row;
+	row["text"] = "only text";
+	row["kind"] = 99;
+	table->add_row(row);
+	Dictionary other_row;
+	other_row["unrelated"] = 1; // A cell of a column that is not a segment property.
+	table->add_row(other_row);
+	CHECK(subtitle->set_from_data_table(table) == OK);
+	REQUIRE(subtitle->get_segment_count() == 2);
+	CHECK(subtitle->get_segment(0)->get_text() == "only text");
+	CHECK(subtitle->get_segment(0)->get_kind() == SubtitleSegment::KIND_ON_SCREEN_TEXT);
+	CHECK(subtitle->get_segment(0)->get_start_time() == 0.0);
+	CHECK(subtitle->get_segment(1)->get_text() == "");
+	CHECK(subtitle->get_segment(1)->get_kind() == SubtitleSegment::KIND_DIALOG);
+
+	// An empty slot becomes an empty row and comes back as an empty slot.
+	TypedArray<SubtitleSegment> slots;
+	slots.push_back(Ref<SubtitleSegment>());
+	subtitle->set_segments(slots);
+	const Ref<DataTable> slot_table = subtitle->to_data_table();
+	CHECK(slot_table->get_row_count() == 1);
+	CHECK_FALSE(slot_table->has_cell(0, 0));
+	CHECK(subtitle->set_from_data_table(slot_table) == OK);
+	CHECK(subtitle->get_segment(0).is_null());
+}
+
 } // namespace TestSubtitle

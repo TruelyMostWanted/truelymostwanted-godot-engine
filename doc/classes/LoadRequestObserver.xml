@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LoadRequestObserver" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Shows a [LoadRequest] on a stock node: a bar, a label, a path follower, a line or the visibility of a popup.
+	</brief_description>
+	<description>
+		A [LoadRequestObserver] pushes the progress of a [LoadRequest] into its [member target] node, so a loading screen, a status popup or a corner indicator needs no glue code. Add it as a child of the node that shows the progress (an empty [member target] is the parent) and set [member progress] from code.
+		The observer is event-driven: it connects to [signal LoadRequest.changed] and [signal LoadRequest.started] and writes to the target only then. It does not process per frame; only while [member smoothing] moves the shown ratio towards a new value, it processes until the value is reached.
+		What it writes depends on [member display]. With [constant DISPLAY_AUTO] it is chosen by the type of the target:
+		- [Range] ([ProgressBar], [TextureProgressBar], sliders): [member Range.value] from the ratio, between [member Range.min_value] and [member Range.max_value]. A [ProgressBar] is [member ProgressBar.indeterminate] while the request or its current step is [member LoadRequest.indeterminate]; the observer sets this flag on every update, so it overrides a value set from code.
+		- [PathFollow2D] and [PathFollow3D]: [member PathFollow2D.progress_ratio], for example a ship on a route. A finished request keeps a looping follower at the end of the path.
+		- [Line2D]: the first part of its points by length, for example the route filling up behind the ship. The full points are kept and given back when the target or [member display] changes or the observer leaves the tree. Points set from code while the line is cut are the new full points.
+		- A node with a [code]text[/code] property ([Label], [RichTextLabel], [Button], [Label3D]): [member text_format].
+		- Any other node: [code]visible[/code] while the request runs, for example a spinner or a popup.
+		One bar over all steps is one observer on the whole request; one bar per step is one observer per step ([member step]). A bar in a 3D world or in XR is a [ProgressBar] in a [SubViewport], or a custom drawing in a script connected to [signal updated].
+		In the editor, the observer shows [member preview_ratio] and [member preview_status_text] on its target, so a loading screen looks filled while it is designed. The preview is never saved: the target gets its own value back before the scene is saved and when the observer is removed, and a value typed over the preview is kept. A [Line2D] target is not cut and [code]visible[/code] is not changed in the editor.
+		[codeblocks]
+		[gdscript]
+		var request := LoadRequest.new()
+		request.add_manifest(preload("res://boot.manifest.tres"), &amp;"assets").status_text = "Loading assets"
+		request.add_scene("res://menus/main_menu.tscn", null, &amp;"menu")
+		$ProgressBar/LoadRequestObserver.progress = request
+		$Status/LoadRequestObserver.progress = request # text_format = "{status} {percent} %"
+		request.start()
+		[/gdscript]
+		[csharp]
+		var request = new LoadRequest();
+		request.AddManifest(GD.Load&lt;FilesManifest&gt;("res://boot.manifest.tres"), "assets").StatusText = "Loading assets";
+		request.AddScene("res://menus/main_menu.tscn", null, "menu");
+		GetNode&lt;LoadRequestObserver&gt;("ProgressBar/LoadRequestObserver").Progress = request;
+		GetNode&lt;LoadRequestObserver&gt;("Status/LoadRequestObserver").Progress = request; // TextFormat = "{status} {percent} %"
+		request.Start();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="display" type="int" setter="set_display" getter="get_display" enum="LoadRequestObserver.Display" default="0">
+			What the observer writes to the [member target]. [constant DISPLAY_AUTO] chooses by the type of the target.
+		</member>
+		<member name="preview_ratio" type="float" setter="set_preview_ratio" getter="get_preview_ratio" default="0.6">
+			The ratio the target shows in the editor, from [code]0.0[/code] to [code]1.0[/code]. In the text, [code]{completed}[/code] and [code]{total}[/code] show it out of 10. Not used when the project runs.
+		</member>
+		<member name="preview_status_text" type="String" setter="set_preview_status_text" getter="get_preview_status_text" default="&quot;Loading&quot;">
+			The [code]{status}[/code] the target shows in the editor. Not used when the project runs.
+		</member>
+		<member name="progress" type="LoadRequest" setter="set_progress" getter="get_progress">
+			The request to show. Set it from code; with [constant SOURCE_RUNNING_TRANSITION] the observer sets it itself and replaces a request set from code ([code]null[/code] without a running screen). Switching [member source] back to [constant SOURCE_PROPERTY] drops the request of the screen. Setting another request disconnects from the previous one, shows the new one at once (without [member smoothing]) and emits [signal updated]. Without a request the target shows an idle request: an empty bar, an empty text, a hidden node.
+		</member>
+		<member name="smoothing" type="float" setter="set_smoothing" getter="get_smoothing" default="0.0">
+			Seconds the shown ratio takes to move to a new, higher ratio, so a bar that jumps per file glides instead. [code]0.0[/code] shows each ratio at once. A lower ratio (a request that starts again) is shown at once. Applies to bars, path followers and lines; texts always show the exact counts.
+		</member>
+		<member name="source" type="int" setter="set_source" getter="get_source" enum="LoadRequestObserver.Source" default="0">
+			Where [member progress] comes from.
+		</member>
+		<member name="step" type="StringName" setter="set_step" getter="get_step" default="&amp;&quot;&quot;">
+			The name of a step of [member progress] to show instead of the whole request (see [method LoadRequest.get_step]). Empty shows the whole request. A step that does not exist yet shows as idle until it is added.
+		</member>
+		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
+			The node that shows the request. Empty is the parent of the observer.
+		</member>
+		<member name="text_format" type="String" setter="set_text_format" getter="get_text_format" default="&quot;{completed} / {total}&quot;">
+			The text of a target with a [code]text[/code] property. The placeholders are filled by [method TextInsertionServer.insert], so modifiers such as [code]{completed:number}[/code] work:
+			- [code]{completed}[/code] and [code]{total}[/code]: the completed and total units ([method LoadRequest.get_completed_count], [method LoadRequest.get_total_count]).
+			- [code]{percent}[/code]: the ratio in percent, rounded down, so [code]100[/code] only when the request is finished.
+			- [code]{status}[/code]: [method LoadRequest.get_current_status_text].
+			While the total is [code]0[/code], a format with [code]{completed}[/code], [code]{total}[/code] or [code]{percent}[/code] gives an empty text (no "0 / 0"). A format with only [code]{status}[/code] is shown anyway, for example on a queue popup.
+		</member>
+	</members>
+	<signals>
+		<signal name="updated">
+			<param index="0" name="progress" type="LoadRequest" />
+			<description>
+				Emitted after the observer updated its target for a change of the request, and when [member progress] or [member step] is set. [param progress] is the shown request: the step [member step], or [member progress] itself ([code]null[/code] while that step does not exist). Connect to it for a custom drawing, for example a bar of the [ProgressBarServer].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SOURCE_PROPERTY" value="0" enum="Source">
+			The request is set in [member progress] from code.
+		</constant>
+		<constant name="SOURCE_RUNNING_TRANSITION" value="1" enum="Source">
+			The live request of the running [TransitionScreen] (see [method TransitionScreen.get_load_progress]), or of the [TransitionScreen] the observer belongs to. It is taken when the observer enters the tree and stays the same for the whole transition, so the template bars of a loading screen need no code.
+		</constant>
+		<constant name="SOURCE_MAX" value="2" enum="Source">
+			Represents the size of the [enum Source] enum.
+		</constant>
+		<constant name="DISPLAY_AUTO" value="0" enum="Display">
+			Chooses by the type of the [member target]: the ratio for a [Range], [PathFollow2D], [PathFollow3D] or [Line2D], the text for a node with a [code]text[/code] property, otherwise the visibility.
+		</constant>
+		<constant name="DISPLAY_RATIO" value="1" enum="Display">
+			Shows the ratio on a [Range], [PathFollow2D], [PathFollow3D] or [Line2D].
+		</constant>
+		<constant name="DISPLAY_TEXT" value="2" enum="Display">
+			Writes [member text_format] to the [code]text[/code] property of the target.
+		</constant>
+		<constant name="DISPLAY_VISIBLE_WHILE_RUNNING" value="3" enum="Display">
+			Makes the target visible while the request runs and hides it when the request is idle, finished, failed or canceled. A long-lived request shows it again on [signal LoadRequest.started]. Not applied in the editor.
+		</constant>
+		<constant name="DISPLAY_MAX" value="4" enum="Display">
+			Represents the size of the [enum Display] enum.
+		</constant>
+	</constants>
+</class>

@@ -35,22 +35,25 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
-#include "core/io/data_field.h"
-#include "core/io/data_schema.h"
+#include "core/io/data_table_column.h"
+#include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/csv_table_editor.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/data/dataset_editor.h"
-#include "editor/data/ini_editor.h"
+#include "editor/data/data_tree_editor.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
 
@@ -139,6 +142,19 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Summary of a value") {
 	memdelete(view);
 }
 
+TEST_CASE("[SceneTree][CSVInspectorView] A table of one column updates without errors") {
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name\nknight\n") == OK);
+	CSVInspectorView *view = memnew(CSVInspectorView(csv));
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	// An update reads the expanded and selected items of the last preview: only a tree has them (#456).
+	ErrorDetector errors;
+	view->notification(Control::NOTIFICATION_THEME_CHANGED);
+	CHECK_FALSE(errors.has_error);
+	memdelete(view);
+}
+
 TEST_CASE("[SceneTree][INIInspectorView] Sections and keys") {
 	Ref<INI> ini;
 	ini.instantiate();
@@ -222,29 +238,32 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 		memdelete(view);
 	}
 
-	// The dock that opens with each file instead (EditorPlugin::handles()).
-	CHECK(DatasetEditor::can_open_automatically(data_csv.ptr()));
-	CHECK_FALSE(CSVTableEditor::can_edit(data_csv.ptr()));
-	CHECK(CSVTableEditor::can_edit(translation_csv.ptr()));
-	CHECK_FALSE(DatasetEditor::can_open_automatically(translation_csv.ptr()));
-	CHECK(DatasetEditor::can_open_automatically(xml.ptr()));
-	CHECK(DatasetEditor::can_open_automatically(json.ptr()));
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Table dock for every table.
+	CHECK(DataFileTable::can_open_automatically(data_csv));
+	CHECK(DataTableEditor::can_edit(data_csv.ptr()));
+	CHECK(DataTableEditor::can_edit(translation_csv.ptr()));
+	CHECK(DataFileTable::can_open_automatically(translation_csv));
+	CHECK(DataFileTable::can_open_automatically(xml));
+	CHECK(DataFileTable::can_open_automatically(json));
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	CHECK(CSVTableEditor::can_edit(catalog.ptr()));
+	CHECK(DataTableEditor::can_edit(catalog.ptr()));
 
-	// INI: the INI dock for every INI file with a recognized path, never the Dataset dock.
-	CHECK_FALSE(DatasetEditor::can_open_automatically(ini.ptr()));
-	CHECK_FALSE_MESSAGE(INIEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Table dock.
+	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
+	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
-	CHECK(INIEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
 	ini->set_path_cache("res://override.cfg");
-	CHECK(INIEditor::can_edit(ini.ptr()));
-	CHECK_FALSE(INIEditor::can_edit(json.ptr()));
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	// JSON: a tree too, but table-shaped data opens in Data Tables.
+	CHECK(DataTreeEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
 }
 
 TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
-	// The Dataset dock looks for the file's tables when the file opens (DatasetEditor::find_tables()).
+	// The Data Table dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
@@ -253,7 +272,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	csv.instantiate();
 	REQUIRE(csv->parse(csv_text) == OK);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(csv.ptr()).size() == 1);
+	CHECK(DataFileTable::find_tables(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	Array records;
@@ -267,7 +286,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	json.instantiate();
 	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(json.ptr()).size() == 1);
+	CHECK(DataFileTable::find_tables(json).size() == 1);
 	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	String xml_text = "<units>";
@@ -279,24 +298,24 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	xml.instantiate();
 	REQUIRE(xml->parse(xml_text) == OK);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DatasetEditor::find_tables(xml.ptr()).size() == 1);
+	CHECK(DataFileTable::find_tables(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
 	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
 }
 
 TEST_CASE("[CSVInspectorView] Column titles name the schema field") {
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
 	schema.instantiate();
-	Ref<DataField> field;
+	Ref<DataTableColumn> field;
 	field.instantiate();
-	field->set_field_name("hp");
+	field->set_column_name("hp");
 	field->set_value_type(Variant::INT);
 	field->set_required(true);
 	field->set_description("Hit points.");
-	schema->add_field(field);
+	schema->add_column(field);
 	CHECK(CSVInspectorView::get_column_tooltip("hp", schema) == "hp: int, required\nHit points.");
-	CHECK(CSVInspectorView::get_column_tooltip("speed", schema) == "speed: not in the data schema.");
-	CHECK(CSVInspectorView::get_column_tooltip("hp", Ref<DataSchema>()) == "hp");
+	CHECK(CSVInspectorView::get_column_tooltip("speed", schema) == "speed: not in the data table schema.");
+	CHECK(CSVInspectorView::get_column_tooltip("hp", Ref<DataTableSchema>()) == "hp");
 }
 
 } // namespace TestDataFileInspectorPlugin

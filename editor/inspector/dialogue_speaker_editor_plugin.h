@@ -39,7 +39,8 @@ class TextureRect;
 
 // Read-only preview at the top of the Inspector, without buttons. A DialogueSpeaker: portrait, name (theme font
 // color) with a color swatch, id and TTS persona, a warning without an id. A DialogueSpeakers: whether it is the
-// project's list and its validation. Follows `changed` of the resource.
+// project's list and its validation. Follows `changed` of the resource. Also the speaker row of the Subtitles dock's
+// segment panel.
 class DialogueSpeakerPreview : public HBoxContainer {
 	GDCLASS(DialogueSpeakerPreview, HBoxContainer);
 
@@ -56,7 +57,9 @@ protected:
 	void _notification(int p_what);
 
 public:
-	DialogueSpeakerPreview(const Ref<Resource> &p_resource);
+	void set_resource(const Ref<Resource> &p_resource);
+
+	DialogueSpeakerPreview(const Ref<Resource> &p_resource = Ref<Resource>());
 };
 
 // Previews of speaker resources and the speaker id editor. Also refreshes the speaker id suggestions of the inspected object when the project's speakers change.

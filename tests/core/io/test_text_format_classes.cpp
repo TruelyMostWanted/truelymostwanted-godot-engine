@@ -184,6 +184,50 @@ TEST_CASE("[XML] Stringify and parse again gives the same data") {
 	CHECK(XML::stringify(data, options).begins_with("<root"));
 }
 
+TEST_CASE("[XML] An edit keeps the declaration, the comments around the root, and the indentation") {
+	const String head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Units -->\n";
+	const String tail = "<!-- end -->\n";
+	{
+		const String body = "<units>\n    <unit id=\"a\" hp=\"1\"/>\n    <unit id=\"b\" hp=\"2\"/>\n</units>\n";
+		Ref<XML> xml;
+		xml.instantiate();
+		REQUIRE(xml->parse(head + body + tail, true) == OK);
+		String text;
+		String error;
+		REQUIRE(xml->get_save_text(text, error) == OK);
+		CHECK(text == head + body + tail); // Unchanged: the text is kept.
+		Ref<XMLElement> unit = xml->get_root()->get_children()[1];
+		unit->set_attribute("hp", "9");
+		REQUIRE(xml->get_save_text(text, error) == OK);
+		CHECK(text == head + "<units>\n    <unit id=\"a\" hp=\"1\"/>\n    <unit id=\"b\" hp=\"9\"/>\n</units>\n" + tail);
+	}
+	{
+		// No declaration, tabs, a leading comment.
+		Ref<XML> xml;
+		xml.instantiate();
+		REQUIRE(xml->parse("<!-- first -->\n<units>\n\t<unit id=\"a\"/>\n</units>", true) == OK);
+		Ref<XMLElement> unit = xml->get_root()->get_children()[0];
+		unit->set_attribute("id", "b");
+		String text;
+		String error;
+		REQUIRE(xml->get_save_text(text, error) == OK);
+		CHECK(text == "<!-- first -->\n<units>\n\t<unit id=\"b\"/>\n</units>");
+	}
+	{
+		// One line stays one line; options that are set win.
+		Ref<XML> xml;
+		xml.instantiate();
+		REQUIRE(xml->parse("<a><b/></a>", true) == OK);
+		Ref<XMLElement> b = xml->get_root()->get_children()[0];
+		b->set_attribute("x", "1");
+		CHECK(xml->encode_to_text() == "<a><b x=\"1\"/></a>");
+		Ref<SerializerOptions> options;
+		options.instantiate();
+		xml->set_options(options);
+		CHECK(xml->encode_to_text().begins_with("<?xml"));
+	}
+}
+
 TEST_CASE("[XML] Stringify uses text without children and sorts attributes") {
 	Dictionary element;
 	element["name"] = "note";
@@ -263,7 +307,7 @@ TEST_CASE("[INI] Stringify and parse again, typed and plain") {
 	CHECK(INI::parse_string(typed) == data);
 
 	Ref<SerializerOptions> plain = make_options();
-	plain->set_ini_value_style(SerializerOptions::INI_VALUE_STYLE_PLAIN);
+	plain->set_ini_value_style(SerializerOptions::INI_VALUE_SYNTAX_PLAIN);
 	const String plain_text = INI::stringify(data, plain);
 	CHECK(plain_text.contains("mute=false"));
 	const Dictionary plain_data = INI::parse_string(plain_text);

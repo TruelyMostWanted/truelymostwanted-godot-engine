@@ -36,6 +36,7 @@
 #include "core/os/os.h"
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_color_map.h"
 #include "editor/themes/editor_fonts.h"
@@ -232,6 +233,7 @@ Ref<EditorTheme> EditorThemeManager::_create_base_theme(const Ref<EditorTheme> &
 
 	_populate_text_editor_styles(theme, config);
 	_populate_visual_shader_styles(theme, config);
+	EditorDataTableGrid::populate_editor_theme(theme); // Fork: DataTableGrid looks like Tree (#479).
 
 	OS::get_singleton()->benchmark_end_measure(get_benchmark_key(), "Create Base Theme");
 	return theme;

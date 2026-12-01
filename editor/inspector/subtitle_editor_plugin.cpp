@@ -39,6 +39,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/inspector/cutscene_editor_plugin.h"
 #include "editor/inspector/dialogue_speaker_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
@@ -484,6 +485,15 @@ void SubtitleEditorPlugin::make_visible(bool p_visible) {
 	}
 }
 
+String SubtitleEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
+	// Not part of a scene: closing a scene does not lose it, the dock keeps it.
+	return p_for_scene.is_empty() ? dock->get_unsaved_status() : String();
+}
+
+void SubtitleEditorPlugin::save_external_data() {
+	dock->save_unsaved();
+}
+
 SubtitleEditorPlugin::SubtitleEditorPlugin() {
 	dock = memnew(SubtitlesDock);
 	EditorDockManager::get_singleton()->add_dock(dock);
@@ -498,4 +508,7 @@ SubtitleEditorPlugin::SubtitleEditorPlugin() {
 	Ref<EditorInspectorPluginDialogueSpeaker> speaker_plugin; // Portrait and validation previews (#483).
 	speaker_plugin.instantiate();
 	add_inspector_plugin(speaker_plugin);
+	Ref<EditorInspectorPluginCutscene> cutscene_plugin; // Cutscene preview (#486).
+	cutscene_plugin.instantiate();
+	add_inspector_plugin(cutscene_plugin);
 }

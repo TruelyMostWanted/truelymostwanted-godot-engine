@@ -35,6 +35,7 @@
 #include "core/extension/gdextension_manager.h"
 #include "core/input/input.h"
 #include "core/io/config_file.h"
+#include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/json.h"
@@ -1791,6 +1792,11 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 		OS::get_singleton()->shell_open(ProjectSettings::get_singleton()->globalize_path(p_resource));
 		return OK;
 	}
+	if (res.is_null() && p_resource.get_extension().to_lower() == "gdtable") {
+		// Truely (#528): the console has the error; the editor says why the table did not open.
+		const String reason = DataTable::take_last_load_error();
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't load \"%s\": %s"), p_resource.get_file(), reason.is_empty() ? TTR("The file is not a valid table.") : reason), EditorToaster::SEVERITY_ERROR);
+	}
 	ERR_FAIL_COND_V(res.is_null(), ERR_CANT_OPEN);
 
 	if (!p_ignore_broken_deps && !dependency_errors.is_empty()) {
@@ -2512,6 +2518,11 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 		Ref<PackedScene> ps = res;
 		if (ps.is_valid()) {
 			continue; // Do not save PackedScenes, this will mess up the editor.
+		}
+		// Truely (#505): an imported audio stream gets edited (section unfolding, track information) but must not be
+		// saved: the fork's WAV saver would overwrite the source file. Track information is saved to the `.import` file.
+		if (Object::cast_to<AudioStream>(res.ptr()) && FileAccess::exists(E + ".import")) {
+			continue;
 		}
 		if (!script_was_saved) {
 			Ref<Script> scr = res;

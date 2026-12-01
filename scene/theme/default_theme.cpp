@@ -966,6 +966,37 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("scrollbar_h_separation", "Tree", Math::round(4 * scale));
 	theme->set_constant("scrollbar_v_separation", "Tree", Math::round(4 * scale));
 
+	// DataTableContainer (fork, #527).
+	theme->set_stylebox(SceneStringName(panel), "DataTableContainer", make_empty_stylebox(0, 0, 0, 0));
+	theme->set_constant("separation", "DataTableContainer", Math::round(4 * scale));
+
+	// DataTableGrid (fork, #479): the look of Tree.
+
+	theme->set_stylebox(SceneStringName(panel), "DataTableGrid", make_flat_stylebox(style_normal_color, 4, 4, 4, 5));
+	theme->set_stylebox("focus", "DataTableGrid", focus);
+	theme->set_stylebox("title_button_normal", "DataTableGrid", make_flat_stylebox(style_pressed_color, 4, 4, 4, 4));
+	theme->set_stylebox("hovered", "DataTableGrid", make_flat_stylebox(Color(1, 1, 1, 0.07)));
+	theme->set_stylebox("selected", "DataTableGrid", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("selected_focus", "DataTableGrid", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("cursor", "DataTableGrid", focus);
+	theme->set_stylebox("cursor_unfocused", "DataTableGrid", focus);
+	theme->set_stylebox("title_type_chip", "DataTableGrid", make_flat_stylebox(Color(1, 1, 1, 0.1), 2, 0, 2, 0, 3));
+	theme->set_font(SceneStringName(font), "DataTableGrid", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "DataTableGrid", -1);
+	theme->set_font("title_button_font", "DataTableGrid", Ref<Font>());
+	theme->set_font_size("title_button_font_size", "DataTableGrid", -1);
+	theme->set_color(SceneStringName(font_color), "DataTableGrid", control_font_low_color);
+	theme->set_color("font_selected_color", "DataTableGrid", control_font_pressed_color);
+	theme->set_color("font_disabled_color", "DataTableGrid", control_font_disabled_color);
+	theme->set_color("title_button_color", "DataTableGrid", control_font_color);
+	theme->set_color("guide_color", "DataTableGrid", Color(0.7, 0.7, 0.7, 0.25));
+	theme->set_icon("checked", "DataTableGrid", icons["checked"]);
+	theme->set_icon("unchecked", "DataTableGrid", icons["unchecked"]);
+	theme->set_icon("sort_ascending", "DataTableGrid", icons["arrow_up"]);
+	theme->set_icon("sort_descending", "DataTableGrid", icons["arrow_down"]);
+	theme->set_constant("h_separation", "DataTableGrid", Math::round(4 * scale));
+	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));

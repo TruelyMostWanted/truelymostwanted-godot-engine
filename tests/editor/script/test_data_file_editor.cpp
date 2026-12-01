@@ -37,7 +37,7 @@ TEST_FORCE_LINK(test_data_file_editor)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_saver.h"
-#include "editor/script/data_schema_lookup.h"
+#include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/syntax_highlighters.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
@@ -143,9 +143,9 @@ TEST_CASE("[Editor][DataFileEditor] YAML keys, also in sequence items") {
 #endif // MODULE_YAML_ENABLED
 
 TEST_CASE("[Editor][DataFileEditor] Schema lookup by file_patterns of the schema files setting") {
-	const String root = TestUtils::get_temp_path("data_schema_lookup");
+	const String root = TestUtils::get_temp_path("data_table_schema_lookup");
 	DirAccess::make_dir_recursive_absolute(root);
-	Ref<DataSchema> schema;
+	Ref<DataTableSchema> schema;
 	schema.instantiate();
 	schema->set_file_patterns(PackedStringArray{ "res://data/items_*.csv" });
 	const String schema_path = root.path_join("items_schema.tres");
@@ -155,11 +155,11 @@ TEST_CASE("[Editor][DataFileEditor] Schema lookup by file_patterns of the schema
 	const Variant previous = settings->get_setting("filesystem/data/schema_files", PackedStringArray());
 	settings->set_setting("filesystem/data/schema_files", PackedStringArray{ root.path_join("missing.tres"), schema_path });
 
-	Ref<DataSchema> found = EditorDataSchemaLookup::find_schema("res://data/items_weapons.csv");
+	Ref<DataTableSchema> found = EditorDataTableSchemaLookup::find_schema("res://data/items_weapons.csv");
 	REQUIRE(found.is_valid());
 	CHECK(found->get_file_patterns() == schema->get_file_patterns());
-	CHECK(EditorDataSchemaLookup::find_schema("res://data/enemies.csv").is_null());
-	CHECK(EditorDataSchemaLookup::find_schema("").is_null());
+	CHECK(EditorDataTableSchemaLookup::find_schema("res://data/enemies.csv").is_null());
+	CHECK(EditorDataTableSchemaLookup::find_schema("").is_null());
 
 	settings->set_setting("filesystem/data/schema_files", previous);
 }

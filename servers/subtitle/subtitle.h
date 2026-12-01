@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/object/ref_counted.h"
 #include "core/variant/typed_array.h"
@@ -196,6 +197,16 @@ public:
 	static PackedStringArray get_recognized_extensions();
 	// Reads `p_text` in `p_format`. `r_language` is set by formats that store a language (TTML).
 	static Error parse_text(const String &p_text, Format p_format, Vector<Ref<SubtitleSegment>> &r_segments, int *r_skipped = nullptr, String *r_language = nullptr);
+
+	// One row per segment, one column per segment property (`start_time`, `end_time`, `text`, `kind`, `speaker`,
+	// `off_screen`, `placement`, `translation_context`); `kind` and `placement` have an enum hint. Times are segment
+	// times in seconds, without `time_offset`; the table has no other property of the subtitle.
+	Ref<DataTable> to_data_table() const;
+	// Replaces the segments with new ones read from the rows. Columns that are missing and cells that are absent
+	// keep the default of the property; a `kind` or `placement` out of range is clamped.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
+	// The row of `to_data_table()` for one segment (no cells for an empty slot).
+	static Dictionary get_segment_row(const Ref<SubtitleSegment> &p_segment);
 
 	// Segments as they are stored, for the formats and the server (no copy of the array).
 	const Vector<Ref<SubtitleSegment>> &get_segment_list() const { return segments; }

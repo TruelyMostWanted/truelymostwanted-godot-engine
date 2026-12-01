@@ -40,10 +40,33 @@ class SerializerOptions : public Resource {
 	GDCLASS(SerializerOptions, Resource);
 
 public:
-	enum IniValueStyle {
-		INI_VALUE_STYLE_PLAIN, // Plain text that other tools can read (`name=Ann`, `size=1, 2`).
-		INI_VALUE_STYLE_GODOT_VARIANT, // Godot Variant syntax like ConfigFile (`name="Ann"`, `size=Vector2(1, 2)`).
-		INI_VALUE_STYLE_MAX,
+	enum IniValueSyntax {
+		INI_VALUE_SYNTAX_PLAIN, // Plain text that other tools can read (`name=Ann`, `size=1, 2`).
+		INI_VALUE_SYNTAX_GODOT_VARIANT, // Godot Variant syntax like ConfigFile (`name="Ann"`, `size=Vector2(1, 2)`).
+		INI_VALUE_SYNTAX_MAX,
+	};
+
+	// DataTable rows in XML: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.
+	enum XmlCellMarkup {
+		XML_CELL_MARKUP_ELEMENTS,
+		XML_CELL_MARKUP_ATTRIBUTES,
+		XML_CELL_MARKUP_MAX,
+	};
+
+	// DataTable.save() into an existing SQLite database: replace the table, or append the rows to it.
+	enum SqliteWriteMode {
+		SQLITE_WRITE_MODE_REPLACE,
+		SQLITE_WRITE_MODE_APPEND,
+		SQLITE_WRITE_MODE_MAX,
+	};
+
+	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column; or
+	// RAW, the cells only, read with a schema.
+	enum TableLayout {
+		TABLE_LAYOUT_ROWS,
+		TABLE_LAYOUT_COLUMNS,
+		TABLE_LAYOUT_RAW,
+		TABLE_LAYOUT_MAX,
 	};
 
 private:
@@ -55,8 +78,16 @@ private:
 	bool full_precision_floats = false;
 	String csv_delimiter = ",";
 	bool csv_headers = true;
-	IniValueStyle ini_value_style = INI_VALUE_STYLE_GODOT_VARIANT;
+	IniValueSyntax ini_value_style = INI_VALUE_SYNTAX_GODOT_VARIANT;
 	bool xml_declaration = true;
+	// DataTable formats.
+	bool infer_types = true;
+	bool json_root_key = false;
+	String ini_list_separator = ".";
+	XmlCellMarkup xml_cell_style = XML_CELL_MARKUP_ELEMENTS;
+	SqliteWriteMode sqlite_mode = SQLITE_WRITE_MODE_REPLACE;
+	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
+	int64_t max_record_size = 16 * 1024 * 1024;
 
 protected:
 	static void _bind_methods();
@@ -86,11 +117,35 @@ public:
 	void set_csv_headers(bool p_enable);
 	bool is_csv_headers() const;
 
-	void set_ini_value_style(IniValueStyle p_style);
-	IniValueStyle get_ini_value_style() const;
+	void set_ini_value_style(IniValueSyntax p_style);
+	IniValueSyntax get_ini_value_style() const;
 
 	void set_xml_declaration(bool p_enable);
 	bool is_xml_declaration() const;
+
+	void set_infer_types(bool p_enable);
+	bool is_infer_types() const;
+
+	void set_json_root_key(bool p_enable);
+	bool is_json_root_key() const;
+
+	void set_ini_list_separator(const String &p_separator);
+	String get_ini_list_separator() const;
+
+	void set_xml_cell_style(XmlCellMarkup p_style);
+	XmlCellMarkup get_xml_cell_style() const;
+
+	void set_sqlite_mode(SqliteWriteMode p_mode);
+	SqliteWriteMode get_sqlite_mode() const;
+
+	void set_binary_layout(TableLayout p_layout);
+	TableLayout get_binary_layout() const;
+
+	void set_max_record_size(int64_t p_bytes);
+	int64_t get_max_record_size() const;
 };
 
-VARIANT_ENUM_CAST(SerializerOptions::IniValueStyle);
+VARIANT_ENUM_CAST(SerializerOptions::IniValueSyntax);
+VARIANT_ENUM_CAST(SerializerOptions::XmlCellMarkup);
+VARIANT_ENUM_CAST(SerializerOptions::SqliteWriteMode);
+VARIANT_ENUM_CAST(SerializerOptions::TableLayout);

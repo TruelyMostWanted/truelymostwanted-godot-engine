@@ -1,0 +1,233 @@
+/**************************************************************************/
+/*  test_data_table_actions.cpp                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_data_table_actions)
+
+#ifdef TOOLS_ENABLED
+
+#include "core/io/csv_format.h"
+#include "core/io/json.h"
+#include "core/object/callable_mp.h"
+#include "core/object/undo_redo.h"
+#include "core/string/localization_catalog.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_actions.h"
+
+namespace TestDataTableActions {
+
+static Ref<DataFileTable> open_table(const Ref<Resource> &p_resource) {
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(p_resource);
+	CHECK_FALSE(locations.is_empty());
+	return locations.is_empty() ? Ref<DataFileTable>() : DataFileTable::create_for(p_resource, locations[0]);
+}
+
+TEST_CASE("[DataTableActions] CSV edits are undone with inverse operations") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
+	Ref<DataFileTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_undo_snapshot().get_type() == Variant::NIL);
+
+	// One action per edit, applied right away.
+	DataTableActions::set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ "90" });
+	CHECK(table->get_cell(1, 1) == Variant("90"));
+	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
+	CHECK(table->get_row_count() == 3);
+	CHECK_FALSE(table->has_cell(1, 0));
+	CHECK(csv->get_row(1).size() == 2); // Empty cells, so the row is no blank line.
+	DataTableActions::remove_rows(0, table, PackedInt32Array({ 2, 0, 2 }));
+	CHECK(table->get_row_count() == 1);
+	DataTableActions::rename_column(0, table, 1, "health");
+	CHECK(table->get_column_name(1) == StringName("health"));
+	DataTableActions::remove_column(0, table, 1);
+	CHECK(table->get_column_count() == 1);
+	CHECK(undo_redo->get_history_count() == 5);
+
+	// Undo brings back every row, column and value in its place.
+	while (undo_redo->undo()) {
+	}
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_column_name(1) == StringName("hp"));
+	CHECK(table->get_cell(0, 0) == Variant("knight"));
+	CHECK(table->get_cell(1, 0) == Variant("archer"));
+	CHECK(table->get_cell(1, 1) == Variant("80"));
+	CHECK(csv->get_cell(0, 1) == "100");
+
+	while (undo_redo->redo()) {
+	}
+	CHECK(table->get_row_count() == 1);
+	CHECK(table->get_column_count() == 1);
+	CHECK_FALSE(table->has_cell(0, 0));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<JSON> json;
+	json.instantiate();
+	const String original = "[\n\t{ \"name\": \"knight\", \"hp\": 100 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n";
+	REQUIRE(json->parse(original, true) == OK);
+	Ref<DataFileTable> table = open_table(json);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_undo_snapshot().get_type() == Variant::STRING);
+
+	DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
+	CHECK(table->get_cell(0, 1) == Variant(120));
+	DataTableActions::insert_row(0, table, 2);
+	CHECK(table->get_row_count() == 3);
+	CHECK(DataTableActions::get_text(json.ptr()) != original);
+
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->undo());
+	CHECK(json->get_parsed_text() == original);
+	CHECK(table->get_row_count() == 2);
+	CHECK(undo_redo->redo());
+	CHECK(table->get_cell(0, 1) == Variant(120));
+	CHECK(table->get_row_count() == 2);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] Undo puts removed catalog keys back at their place") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	for (const char *key : { "a", "b", "c", "d" }) {
+		catalog->add_key(key);
+		catalog->set_text(key, "en", String(key).to_upper());
+	}
+	catalog->set_note("b", "note of b");
+	Ref<DataFileTable> table = open_table(catalog);
+	const int en = table->find_column("en");
+	REQUIRE(en >= 0);
+
+	DataTableActions::remove_rows(0, table, PackedInt32Array({ 1, 2 }));
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_key(1) == StringName("d"));
+
+	CHECK(undo_redo->undo());
+	CHECK(table->get_row_count() == 4);
+	for (int row = 0; row < 4; row++) {
+		CHECK(catalog->get_key(row) == StringName(String::chr('a' + row)));
+		CHECK(table->get_cell(row, en) == Variant(String::chr('A' + row)));
+	}
+	CHECK(catalog->get_note("b") == "note of b");
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] Unchanged cells record nothing, the key of a new catalog row is undone") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	Ref<DataFileTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "100" }));
+	CHECK(undo_redo->get_history_count() == 0);
+	// A paste with one changed cell records only that cell.
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0, 0 }), PackedInt32Array({ 0, 1 }), Array{ "knight", "90" }));
+	CHECK(undo_redo->get_history_count() == 1);
+
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse("[{\"id\": 1}, {\"id\": 2}]", true) == OK);
+	Ref<DataFileTable> records = open_table(json);
+	REQUIRE(records.is_valid());
+	// Snapshot sources: an action whose snapshot does not change is not recorded.
+	CHECK_FALSE(DataTableActions::run(0, "Nothing", records, callable_mp_static(&DataTableActions::create_history_id), Callable()));
+	CHECK(undo_redo->get_history_count() == 1);
+
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	catalog->add_key("a");
+	Ref<DataFileTable> keys = open_table(catalog);
+	REQUIRE(keys.is_valid());
+	const int row = DataTableActions::insert_row(0, keys, 1);
+	CHECK(row == 1);
+	CHECK(DataTableActions::set_cells(0, keys, PackedInt32Array({ row }), PackedInt32Array({ 0 }), Array{ "b" }));
+	CHECK(catalog->has_key("b"));
+	CHECK(undo_redo->undo());
+	CHECK_FALSE(catalog->has_key("b"));
+	CHECK(keys->get_row_count() == 2); // The row without a key is back.
+	CHECK(undo_redo->redo());
+	CHECK(catalog->find_key("b") == 1);
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->undo());
+	CHECK(keys->get_row_count() == 1);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] A row inserted into a CSV survives parsing its text again") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	Ref<DataFileTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	CHECK(DataTableActions::insert_row(0, table, 1) == 1);
+	const String text = DataTableActions::get_text(csv.ptr());
+	// The Script tab parses the pushed text again (take_over_text()): the new row is a line of empty cells.
+	REQUIRE(csv->parse(text, true) == OK);
+	CHECK(csv->get_row_count() == 2);
+	CHECK(table->get_row_count() == 2);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] History ids come from one counter") {
+	const int first = DataTableActions::create_history_id();
+	const int second = DataTableActions::create_history_id();
+	CHECK(first <= -1000);
+	CHECK(second == first - 1);
+}
+
+} // namespace TestDataTableActions
+
+#endif // TOOLS_ENABLED

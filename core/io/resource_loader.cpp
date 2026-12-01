@@ -654,7 +654,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		}
 
 		if (status != THREAD_LOAD_IN_PROGRESS) {
-			load_task.load_token->unreference();
+			_release_task_token(load_task.load_token); // Truely (#488).
 			thread_load_mutex.lock();
 			if (thread_waiting_on_backup.is_empty()) {
 				thread_waiting_on.erase(thread_index);
@@ -827,10 +827,18 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		WorkerThreadPool::get_singleton()->notify_yield_over(tid);
 	}
 
+	// Truely (#488): the token (and `load_task` with it) may be freed once it is let go below.
+	const String finished_path = load_task.local_path;
+
 	thread_load_mutex.unlock();
 
+	// Truely: tell LoadRequest (#488) that the file finished, before the token can release the task.
+	if (load_task_notify) {
+		load_task_notify(load_task.local_path, 0, 0, load_task.error, true);
+	}
+
 	// It's safe now to let the task go in case no one else was grabbing the token.
-	load_task.load_token->unreference();
+	_release_task_token(load_task.load_token);
 
 	if (load_nesting == 0) {
 		if (own_mq_override) {
@@ -841,7 +849,30 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 	curr_load_task = curr_load_task_backup;
 
-	print_verbose(vformat("Completed load for: '%s' remapped '%s' at thread %d", load_task.local_path, remapped_path, thread_index));
+	print_verbose(vformat("Completed load for: '%s' remapped '%s' at thread %d", finished_path, remapped_path, thread_index));
+}
+
+// Truely (#488): a load task that lets its token go after every user got the result must not leave it with a reference
+// count of 0 (leaked at exit). It cannot free the token itself, since that awaits the task: the main thread does.
+void ResourceLoader::_release_task_token(LoadToken *p_token) {
+	if (p_token->unreference()) {
+		MessageQueue::get_main_singleton()->push_callable(callable_mp_static(&ResourceLoader::_free_load_token).bind(uint64_t(p_token->get_instance_id())));
+	}
+}
+
+void ResourceLoader::_free_load_token(uint64_t p_token) {
+	LoadToken *token = static_cast<LoadToken *>(ObjectDB::get_instance(ObjectID(p_token)));
+	if (!token) {
+		return;
+	}
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		const ThreadLoadTask *task = thread_load_tasks.getptr(token->local_path);
+		if (!token->task_if_unregistered && (!task || task->load_token != token)) {
+			token->local_path.clear(); // Cleared at exit, or by a new load of the path: nothing left to release.
+		}
+	}
+	memdelete(token);
 }
 
 String ResourceLoader::_validate_local_path(const String &p_path) {
@@ -1179,6 +1210,13 @@ void ResourceLoader::set_is_import_thread(bool p_import_thread) {
 void ResourceLoader::notify_load_error(const String &p_err) {
 	if (err_notify) {
 		MessageQueue::get_main_singleton()->push_callable(callable_mp_static(err_notify).bind(p_err));
+	}
+}
+
+// Truely (#488): the task of the current thread reports a load step to LoadRequest.
+void ResourceLoader::notify_load_step(int p_step, int p_steps) {
+	if (load_task_notify && curr_load_task) {
+		load_task_notify(curr_load_task->local_path, p_step, p_steps, OK, false);
 	}
 }
 
@@ -1826,7 +1864,11 @@ void ResourceLoader::clear_thread_load_tasks() {
 		DEV_ASSERT(user_token->user_rc > 0 && !user_token->user_path.is_empty());
 		user_token->user_path.clear();
 		user_token->user_rc = 0;
-		user_token->unreference();
+		if (user_token->unreference()) {
+			// Truely (#488): this call was the last owner. Every task is done and the entries go below: nothing to release.
+			user_token->local_path.clear();
+			memdelete(user_token);
+		}
 	}
 
 	thread_load_tasks.clear();
@@ -1976,6 +2018,7 @@ void ResourceLoader::finalize() {}
 
 ResourceLoadErrorNotify ResourceLoader::err_notify = nullptr;
 DependencyErrorNotify ResourceLoader::dep_err_notify = nullptr;
+LoadTaskNotify ResourceLoader::load_task_notify = nullptr; // Truely (#488).
 
 bool ResourceLoader::create_missing_resources_if_class_unavailable = false;
 bool ResourceLoader::abort_on_missing_resource = true;

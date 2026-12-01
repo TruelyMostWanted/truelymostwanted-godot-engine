@@ -46,6 +46,9 @@
 		<member name="neighbor_mode" type="int" setter="set_neighbor_mode" getter="get_neighbor_mode" enum="TileMapPathGraphOptions.NeighborMode" default="0">
 			Which neighbors a cell is connected to. See [enum NeighborMode].
 		</member>
+		<member name="neighbors_data_layer" type="String" setter="set_neighbors_data_layer" getter="get_neighbors_data_layer" default="&quot;&quot;">
+			Name of an integer custom data layer of the [TileSet] with the exits of each tile, a mask of [enum TileMapPathGraph.Neighbors] (for example a fence tile without the exit towards the fence). [code]0[/code], the value of unpainted tiles, means all exits. Cells painted in the editor (layer metadata [code]path_graph_neighbors[/code]) replace this mask, see [method TileMapPathGraph.set_cell_neighbors]. If the [TileSet] has no layer with this name, a warning is printed and every tile has all exits.
+		</member>
 	</members>
 	<constants>
 		<constant name="NEIGHBOR_MODE_SIDES" value="0" enum="NeighborMode">

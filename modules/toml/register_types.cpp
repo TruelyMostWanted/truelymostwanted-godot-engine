@@ -32,6 +32,8 @@
 
 #include "resource_format_toml.h"
 #include "toml.h"
+#include "toml_data_table_codec.h"
+#include "toml_records.h"
 
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
@@ -81,6 +83,8 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(TOML);
+	GDREGISTER_CLASS(TOMLReader);
+	GDREGISTER_CLASS(TOMLWriter);
 #ifdef TOOLS_ENABLED
 	DataTreeAdapter::register_adapter("TOML", &TOMLTreeAdapter::create);
 #endif // TOOLS_ENABLED
@@ -96,6 +100,9 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	resource_saver_text_data_toml.instantiate("TOML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 
+	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_TOML.
+	register_toml_data_table_codec();
+
 	// ResourceTextSerializer.serialize(resource, FORMAT_TOML) and deserialize(text, FORMAT_TOML).
 	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 }
@@ -106,6 +113,7 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 	}
 
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_TOML);
+	unregister_toml_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_toml);
 	resource_loader_text_data_toml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_toml);
