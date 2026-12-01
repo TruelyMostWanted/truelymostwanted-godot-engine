@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-    Baut die eigene Engine-Version (Editor oder Export-Templates) mit SCons.
+    Builds our own engine version (editor or export templates) with SCons.
 
 .DESCRIPTION
-    Kennzeichnet den Build als eigene Version, ohne version.py zu aendern
-    (so entstehen beim Upstream-Sync keine Konflikte):
-      BUILD_NAME           -> z. B. "v4.7.dev.truely.<hash>"
-      GODOT_VERSION_STATUS -> Status der Godot-Basis, z. B. "beta5"; ohne -Status aus truely/godot-status.txt
+    Marks the build as our own version without changing version.py
+    (so the upstream sync causes no conflicts):
+      BUILD_NAME           -> e.g. "v4.7.dev.truely.<hash>"
+      GODOT_VERSION_STATUS -> status of the Godot base, e.g. "beta5"; without -Status it is read from truely/godot-status.txt
 
-    Zusaetzliche SCons-Optionen werden einfach angehaengt, z. B. module_mono_enabled=yes.
-    Lokale Dauer-Optionen kannst du in custom.py im Repo-Root ablegen (ist in .gitignore).
+    Additional SCons options are simply appended, e.g. module_mono_enabled=yes.
+    You can put permanent local options in custom.py in the repo root (it is in .gitignore).
 
 .EXAMPLE
     ./truely/build.ps1                                  # Editor, Windows

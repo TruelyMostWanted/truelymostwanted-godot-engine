@@ -951,6 +951,7 @@ void ThemeModern::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edit
 		p_theme->set_constant("separation", "BoxContainer", p_config.separation_margin);
 		p_theme->set_constant("separation", "HBoxContainer", p_config.separation_margin);
 		p_theme->set_constant("separation", "VBoxContainer", p_config.separation_margin);
+		p_theme->set_constant("separation", "DataTableContainer", p_config.separation_margin); // Fork (#527).
 		p_theme->set_constant("margin_left", "MarginContainer", 0);
 		p_theme->set_constant("margin_top", "MarginContainer", 0);
 		p_theme->set_constant("margin_right", "MarginContainer", 0);

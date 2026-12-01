@@ -30,13 +30,13 @@
 
 #pragma once
 
-#include "core/io/data_validation.h"
+#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/serializer_options.h"
 #include "core/templates/list.h"
 #include "core/variant/variant.h"
 
-class DataSchema;
+class DataTableSchema;
 
 // Base of the data file classes INI, CSV, XML, TOML and YAML (and of formats added by modules or extensions).
 // One instance holds the parsed `data` of one text file. Like JSON, the classes are Resources: load() of a
@@ -45,7 +45,7 @@ class DataSchema;
 // formatting; any change of `data` drops the kept text.
 // Responsibility (#421, #434): the text document only — parse with kept text, errors with line/column, options,
 // load/save, validate, extensions. No data model shared by the formats: each class types `data` and has its own
-// editing API and inspector; docks by use (INI dock, the shared Data Tables dock). New virtuals
+// editing API and inspector; docks by use (Data Tree for structure, the shared Data Tables dock). New virtuals
 // here only for this lifecycle (truely/ARCHITECTURE.md 2.7).
 class TextDataFormat : public Resource {
 	GDCLASS(TextDataFormat, Resource);
@@ -76,10 +76,10 @@ protected:
 	// Called by clear(), for state of subclasses beside `data`.
 	virtual void _cleared() {}
 
-	// Validates `data` against a schema (default: DataSchema.validate(data)).
-	virtual Ref<DataValidation> _validate_data(const Ref<DataSchema> &p_schema, const Ref<DataValidationOptions> &p_options) const;
-	// Sets the lines of the issues from the kept text (default: DataValidation.resolve_lines()).
-	virtual void _resolve_issue_lines(const Ref<DataValidation> &p_validation, const String &p_text) const;
+	// Validates `data` against a schema (default: DataTableSchema.validate(data)).
+	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const;
+	// Sets the lines of the issues from the kept text (default: DataTableValidation.resolve_lines()).
+	virtual void _resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const;
 
 	// For subclasses that change `data` in place: drops the kept text and emits `changed`.
 	void _mark_data_changed();
@@ -105,8 +105,8 @@ public:
 	void clear();
 
 	// Validates `data` against `p_schema`. After a failed parse(), the result is the parse error. With
-	// DataValidationOptions.keep_positions and the text kept by parse(), issues get their line.
-	Ref<DataValidation> validate(const Ref<DataSchema> &p_schema, const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
+	// DataTableValidationOptions.keep_positions and the text kept by parse(), issues get their line.
+	Ref<DataTableValidation> validate(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// Reads and parses a file (like ConfigFile.load(); no resource cache, resource_path unchanged).
 	Error load(const String &p_path);

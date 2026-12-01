@@ -1,0 +1,154 @@
+/**************************************************************************/
+/*  data_table_container.h                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/object_id.h"
+#include "scene/gui/container.h"
+
+class Button;
+class DataTable;
+class DataTableGrid;
+class HBoxContainer;
+class Label;
+class LineEdit;
+class UndoRedo;
+
+// A DataTableGrid with a toolbar, a search field, a status bar and an empty-state text around it. The parts are
+// internal children (not saved in scenes), as in TabContainer.
+class DataTableContainer : public Container {
+	GDCLASS(DataTableContainer, Container);
+
+public:
+	enum ToolbarButton {
+		TOOLBAR_ADD_ROW = 1,
+		TOOLBAR_REMOVE_ROWS = 2,
+		TOOLBAR_UNDO = 4,
+		TOOLBAR_REDO = 8,
+	};
+
+private:
+	DataTableGrid *grid = nullptr;
+	HBoxContainer *toolbar = nullptr;
+	Button *add_button = nullptr;
+	Button *remove_button = nullptr;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
+	LineEdit *search = nullptr;
+	HBoxContainer *status_bar = nullptr;
+	Label *status_label = nullptr;
+	Label *message_label = nullptr;
+	LineEdit *goto_edit = nullptr;
+	Label *empty_label = nullptr;
+
+	bool toolbar_visible = true;
+	bool search_visible = true;
+	bool status_bar_visible = true;
+	BitField<ToolbarButton> toolbar_buttons = TOOLBAR_ADD_ROW | TOOLBAR_REMOVE_ROWS;
+	ObjectID undo_redo_id;
+	bool took_commit = false; // The grid's commit_edits was turned off because undo_redo is set.
+	String empty_text;
+
+	struct ThemeCache {
+		Ref<StyleBox> panel_style;
+		int separation = 0;
+	} theme_cache;
+
+	UndoRedo *_get_undo_redo() const;
+	bool _applies_edits() const;
+	bool _sync_commit();
+	void _update_parts();
+	void _update_status();
+	void _table_rows_changed(int p_row, int p_count);
+	void _update_history_buttons();
+	void _search_changed(const String &p_text);
+	void _show_goto();
+	void _goto_submitted(const String &p_text);
+	void _goto_closed();
+
+	void _undo();
+	void _redo();
+	void _add_pressed();
+	void _remove_pressed();
+
+	void _cell_edited(int p_row, int p_column, const Variant &p_value);
+	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	void _row_add_requested(int p_row);
+	void _rows_removal_requested(const PackedInt32Array &p_rows);
+	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
+
+protected:
+	void _notification(int p_what);
+	static void _bind_methods();
+	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
+
+	// The text on the left of the status bar; the default is "12 / 340 rows, 2 selected".
+	virtual String _get_status_text() const;
+	GDVIRTUAL0RC(String, _get_status_text)
+
+public:
+	void set_table(const Ref<DataTable> &p_table);
+	Ref<DataTable> get_table() const;
+	void set_editable(bool p_editable);
+	bool is_editable() const;
+	void set_toolbar_visible(bool p_visible);
+	bool is_toolbar_visible() const { return toolbar_visible; }
+	void set_search_visible(bool p_visible);
+	bool is_search_visible() const { return search_visible; }
+	void set_status_bar_visible(bool p_visible);
+	bool is_status_bar_visible() const { return status_bar_visible; }
+	void set_toolbar_buttons(BitField<ToolbarButton> p_buttons);
+	BitField<ToolbarButton> get_toolbar_buttons() const { return toolbar_buttons; }
+	void set_undo_redo(UndoRedo *p_undo_redo);
+	UndoRedo *get_undo_redo() const { return _get_undo_redo(); }
+
+	DataTableGrid *get_grid() const { return grid; }
+	HBoxContainer *get_toolbar() const { return toolbar; }
+	// The toolbar buttons (not bound): a host can give them icons and tooltips.
+	Button *get_add_button() const { return add_button; }
+	Button *get_remove_button() const { return remove_button; }
+	Button *get_undo_button() const { return undo_button; }
+	Button *get_redo_button() const { return redo_button; }
+	HBoxContainer *get_status_bar() const { return status_bar; }
+	void update_status();
+	void set_status_message(const String &p_text);
+	void set_empty_text(const String &p_text);
+	void set_undo_enabled(bool p_enabled);
+	void set_redo_enabled(bool p_enabled);
+
+	virtual Size2 get_minimum_size() const override;
+
+	// C++ only: p_grid is a subclass of DataTableGrid (own cell text, colors, editors) that the container owns; null
+	// creates a plain DataTableGrid. Scripts get the same with the virtual methods of DataTableGrid.
+	DataTableContainer();
+	explicit DataTableContainer(DataTableGrid *p_grid);
+};
+
+VARIANT_BITFIELD_CAST(DataTableContainer::ToolbarButton);

@@ -32,6 +32,7 @@
 
 #include "resource_format_yaml.h"
 #include "yaml.h"
+#include "yaml_data_table_codec.h"
 
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
@@ -101,6 +102,9 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	resource_saver_text_data_yaml.instantiate("YAML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_yaml);
 
+	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_YAML.
+	register_yaml_data_table_codec();
+
 	// ResourceTextSerializer.serialize(resource, FORMAT_YAML) and deserialize(text, FORMAT_YAML).
 	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_YAML, &YAML::write_resource, &YAML::parse_format);
 }
@@ -111,6 +115,7 @@ void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
 	}
 
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_YAML);
+	unregister_yaml_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_yaml);
 	resource_loader_text_data_yaml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_yaml);
