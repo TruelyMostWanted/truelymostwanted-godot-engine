@@ -58,6 +58,7 @@ class DataTableActions {
 	// merges into it (one undo step for typing in one cell).
 	struct LastCell {
 		Ref<DataOperation> operation;
+		ObjectID table; // The DataFileTable it was applied to (a history can hold several tables of one file).
 		uint64_t version = 0;
 	};
 	static inline HashMap<int, LastCell> last_cells;

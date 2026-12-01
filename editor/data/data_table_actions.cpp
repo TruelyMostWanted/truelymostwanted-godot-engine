@@ -87,7 +87,7 @@ UndoRedo *DataTableActions::_get_history(int p_history_id) {
 bool DataTableActions::_merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
 	LastCell *last = last_cells.getptr(p_history_id);
 	const UndoRedo *history = _get_history(p_history_id);
-	if (!last || !history || history->get_version() != last->version || !last->operation->is_applied()) {
+	if (!last || !history || last->table != p_table->get_instance_id() || history->get_version() != last->version || !last->operation->is_applied()) {
 		return false;
 	}
 	// A saved step stays as it was saved: the edit after a save is a step of its own.
@@ -232,7 +232,7 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 		history->commit_action(false);
 	}
 	if (p_operation->get_kind() == DataOperation::KIND_CELLS && p_operation->get_rows().size() == 1) {
-		last_cells[p_history_id] = LastCell{ p_operation, history->get_version() };
+		last_cells[p_history_id] = LastCell{ p_operation, p_table->get_instance_id(), history->get_version() };
 	} else {
 		last_cells.erase(p_history_id);
 	}
