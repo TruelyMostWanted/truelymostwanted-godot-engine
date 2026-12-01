@@ -246,7 +246,7 @@ public:
 	Error fill_array(Array p_target) const;
 	// Like save() and load_table() + fill_array(), without the intermediate table.
 	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableValidation> &p_validation = Ref<DataTableValidation>());
 
 	// Formats. The text written is canonical: no comments, the order and indent of the options.
 	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;

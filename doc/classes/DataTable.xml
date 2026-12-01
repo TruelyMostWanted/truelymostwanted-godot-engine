@@ -338,8 +338,11 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="target" type="Array" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="validation" type="DataTableValidation" default="null" />
 			<description>
-				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of resources without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
+				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of your own classes without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
+				A column is matched to a stored property of the element class by name ([code]@export[/code] in GDScript, [code][Export][/code] in C#). Values are written with the setter of the property, so setters and [code]_set()[/code] run. Integer properties with an enum (an enum hint or an enum type) also read the name of a member, in any spelling ([code]"TWO_HANDED"[/code], [code]"two handed"[/code]), or its number.
+				A column without a property, a property without a column and a cell that does not convert are not errors: they are reported once per column, as a warning, or as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN], [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] and [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] in [param validation] if you pass one. Use [method DataTableArrayIndex.create] to find the loaded elements by a key.
 			</description>
 		</method>
 		<method name="load_table" qualifiers="static">

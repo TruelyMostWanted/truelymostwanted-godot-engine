@@ -382,6 +382,17 @@ bool ResourceTextSerializer::is_enum_property(const PropertyInfo &p_info) {
 	return _get_enum_values(p_info, values);
 }
 
+bool ResourceTextSerializer::get_enum_values(const PropertyInfo &p_info, Dictionary &r_values) {
+	LocalVector<EnumValue> values;
+	if (!_get_enum_values(p_info, values)) {
+		return false;
+	}
+	for (const EnumValue &value : values) {
+		r_values[value.first] = value.second;
+	}
+	return true;
+}
+
 // Element type of an Array property: from the typed array value, and enum names from the hint ("2/2:A,B").
 static PropertyInfo _get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
 	PropertyInfo element;
