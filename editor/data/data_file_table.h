@@ -181,8 +181,18 @@ public:
 	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
 	void set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing = false);
 
-	// Text sources (documents) return the file text and restore it, SQLite its pending edits; the
-	// others return null and are undone with inverse operations. Both flush first.
+	// The row of the resource a table row was (-1: a new row). Undo of a row removal gives the rows their origin back
+	// (SQLite: a stored row comes back as stored, no INSERT); sources without keep_origin ignore it.
+	int get_row_origin(int p_row) const { return p_row >= 0 && p_row < (int)origin.size() ? origin[p_row] : -1; }
+	void set_row_origin(int p_row, int p_origin) {
+		if (keep_origin && p_row >= 0 && p_row < (int)origin.size()) {
+			origin[p_row] = p_origin;
+		}
+	}
+
+	// Snapshots for whole-file actions only (DataTableActions::run(): a container edit of the Data Tree, SQLite
+	// Revert Edits); cell, row and column edits are DataOperations. Documents return the file text and restore it,
+	// SQLite its pending edits, the others null. Both flush first.
 	virtual Variant get_undo_snapshot() { return Variant(); }
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) { return false; }
 

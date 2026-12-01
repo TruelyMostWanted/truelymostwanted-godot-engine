@@ -228,6 +228,31 @@ TEST_CASE("[DataTableActions] History ids come from one counter") {
 	CHECK(second == first - 1);
 }
 
+TEST_CASE("[DataTableActions] Typing in one cell is one undo step") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
+	Ref<DataFileTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	const int history = DataTableActions::create_history_id();
+	CHECK(DataTableActions::set_cells(history, table, PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ "k" }));
+	CHECK(DataTableActions::set_cells(history, table, PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ "kn" }));
+	CHECK(DataTableActions::set_cells(history, table, PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ "kni" }));
+	CHECK(undo_redo->get_history_count() == 1);
+	// Another cell is a step of its own.
+	CHECK(DataTableActions::set_cells(history, table, PackedInt32Array({ 1 }), PackedInt32Array({ 0 }), Array{ "a" }));
+	CHECK(undo_redo->get_history_count() == 2);
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->undo());
+	CHECK(table->get_cell(0, 0) == Variant("knight")); // The first old value.
+	CHECK(undo_redo->redo());
+	CHECK(table->get_cell(0, 0) == Variant("kni")); // The last new value.
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 } // namespace TestDataTableActions
 
 #endif // TOOLS_ENABLED
