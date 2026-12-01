@@ -133,14 +133,14 @@ TEST_CASE("[DataTreeAdapter][INI] Moving a list item keeps the comments of every
 	CHECK(String(f.ini->get_value("Items/0", "Name")) == "Bow");
 	CHECK(String(f.ini->get_value("Items/1", "Name")) == "Sword");
 	CHECK(String(f.ini->get_value("Items/2", "Name")) == "Shield");
-	CHECK(f.ini->get_parsed_text() == "; Items\n[Items/1]\n; The sword\nName=\"Sword\"\n\n[Items/2]\nName=\"Shield\"\n\n[Items/0]\n; Wooden\nName=\"Bow\"\n");
+	CHECK(f.ini->get_parsed_text() == "[Items/0]\n; Wooden\nName=\"Bow\"\n\n; Items\n[Items/1]\n; The sword\nName=\"Sword\"\n\n[Items/2]\nName=\"Shield\"\n");
 	CHECK(f.adapter->get_text_notice().is_empty());
 
-	// The numbers are the order, so the lines stay where they are.
+	// Back down: the text is the one of the start.
 	CHECK(f.adapter->move(PackedStringArray({ "Items", "0" }), 2) == OK);
 	CHECK(String(f.ini->get_value("Items/0", "Name")) == "Sword");
 	CHECK(String(f.ini->get_value("Items/2", "Name")) == "Bow");
-	CHECK(f.ini->get_parsed_text().contains("; The sword\nName=\"Sword\""));
+	CHECK(f.ini->get_parsed_text() == "; Items\n[Items/0]\n; The sword\nName=\"Sword\"\n\n[Items/1]\nName=\"Shield\"\n\n[Items/2]\n; Wooden\nName=\"Bow\"\n");
 	CHECK(f.adapter->get_text_notice().is_empty());
 }
 
@@ -150,7 +150,7 @@ TEST_CASE("[DataTreeAdapter][INI] Moving an item of a list of keys") {
 	CHECK(String(f.ini->get_value("Tags", "0")) == "b");
 	CHECK(String(f.ini->get_value("Tags", "1")) == "c");
 	CHECK(String(f.ini->get_value("Tags", "2")) == "a");
-	CHECK(f.ini->get_parsed_text().contains("; first\n2=\"a\""));
+	CHECK(f.ini->get_parsed_text() == "; Tags\n[Tags]\n0=\"b\"\n1=\"c\"\n; first\n2=\"a\"\n");
 	CHECK(f.adapter->get_text_notice().is_empty());
 }
 
