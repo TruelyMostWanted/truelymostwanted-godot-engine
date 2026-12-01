@@ -104,7 +104,7 @@
 			<param index="1" name="schema" type="DataTableSchema" default="null" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Opens the file at [param path] with a [DataTableReader] and loads it in the background into a new [member table]. The first rows show after the first chunk of 4096 rows. Returns the error of opening the file; the result of the load comes with [signal load_finished]. While loading, the grid is not editable or sortable, search is read-only, and [kbd]Esc[/kbd] calls [method cancel_load]. Web builds without threads load 4 ms per frame on the main thread.
+				Loads the file at [param path] in the background into a new [member table]: a worker thread opens it with a [DataTableReader] (JSON, YAML, TOML, INI and XML are parsed there; the status shows "Reading" and the progress stays [code]0[/code] until then) and reads chunks of 4096 rows; the first rows show after the first chunk. Returns [constant @GlobalScope.ERR_FILE_NOT_FOUND] or [constant @GlobalScope.ERR_FILE_UNRECOGNIZED] at once, before a running load is touched; every other result, also an error of opening the file, comes with [signal load_finished]. A running load is cancelled first ([signal load_finished] with [constant @GlobalScope.ERR_SKIP]); setting [member table] cancels it too. While loading, the grid is not editable or sortable, search is read-only, and [kbd]Esc[/kbd] calls [method cancel_load]. Web builds without threads load 4 ms per frame on the main thread.
 			</description>
 		</method>
 		<method name="set_empty_text">
@@ -144,7 +144,7 @@
 	</methods>
 	<members>
 		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
-			Forwarded to [member DataTableGrid.editable] of the grid.
+			Forwarded to [member DataTableGrid.editable] of the grid. During [method load_table] the grid is read-only; a value set then is applied when the load ends.
 		</member>
 		<member name="page" type="int" setter="set_page" getter="get_page" default="0">
 			The shown page, from [code]0[/code]. Values after the last page show the last page. Setting it while [member page_size] is [code]0[/code] (all rows on one page) does nothing and is not an error, because [code]0[/code] was set on purpose. Scenes do not save it.
