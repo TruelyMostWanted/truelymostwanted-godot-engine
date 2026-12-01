@@ -290,8 +290,8 @@
 		<member name="page" type="int" setter="set_page" getter="get_page" default="0">
 			The page the table shows. A change refills [method get_table] with the rows of the page (on the main thread, within a few milliseconds). The value stays between [code]0[/code] and [method get_page_count] minus one.
 		</member>
-		<member name="page_size" type="int" setter="set_page_size" getter="get_page_size" default="1024">
-			The rows of a page. [code]1024[/code], the index step of the record readers, reads a page with one seek; other sizes skip up to 1023 rows. A change keeps the first row of the page.
+		<member name="page_size" type="int" setter="set_page_size" getter="get_page_size" default="1000">
+			The rows of a page. A page seeks to the index entry before its first row (the readers index every 1024th row) and skips the rows up to it, at most 1023. A change keeps the first row of the page.
 		</member>
 	</members>
 	<signals>
@@ -327,7 +327,7 @@
 		<constant name="FILTER_ALL_COLUMNS" value="-1">
 			The column of [method filter] that searches every column.
 		</constant>
-		<constant name="DEFAULT_PAGE_SIZE" value="1024">
+		<constant name="DEFAULT_PAGE_SIZE" value="1000">
 			The default of [member page_size].
 		</constant>
 	</constants>

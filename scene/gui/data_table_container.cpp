@@ -274,6 +274,11 @@ void DataTableContainer::_update_page_bar() {
 		index = page_size_button->get_item_count() - 1;
 	}
 	page_size_button->select(index);
+	const int all_index = page_size_button->get_item_index(0);
+	if (all_index >= 0) {
+		// A paged file is over the memory budget: all rows in one page would read the whole file.
+		page_size_button->set_item_disabled(all_index, paged);
+	}
 	// Worth showing when a page can be shorter than the table, or already is.
 	page_bar->set_visible(rows > 100 || paged);
 }

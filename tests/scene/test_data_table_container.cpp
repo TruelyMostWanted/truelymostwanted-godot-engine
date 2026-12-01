@@ -660,8 +660,14 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	box->set_page(2);
 	CHECK(box->get_page() == 2);
 	CHECK(box->get_grid()->get_row_number_offset() == 2 * DataTableView::DEFAULT_PAGE_SIZE);
-	CHECK(String(box->get_table()->get_cell(0, 0)) == "Unit 2048");
+	CHECK(String(box->get_table()->get_cell(0, 0)) == "Unit 2000");
 	CHECK(box->get_grid()->get_row_limit() == 0);
+	// The default page size is one of the list (no extra item); All would read the whole file.
+	OptionButton *sizes = Object::cast_to<OptionButton>(Object::cast_to<Control>(box->get_status_bar()->get_child(3))->get_child(5));
+	REQUIRE(sizes);
+	CHECK(sizes->get_item_count() == 4);
+	CHECK(sizes->get_selected_id() == 1000);
+	CHECK(sizes->is_item_disabled(sizes->get_item_index(0)));
 	// An edit of the grid goes to the view.
 	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
 	CHECK(view->is_modified());

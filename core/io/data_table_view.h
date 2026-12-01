@@ -203,7 +203,7 @@ public:
 		STATE_ERROR, // The indexing failed: the view takes no page, edit or save; close() it.
 	};
 
-	static constexpr int DEFAULT_PAGE_SIZE = 1024; // The index step of the record readers: a page is one seek.
+	static constexpr int DEFAULT_PAGE_SIZE = 1000; // One of the sizes of the paging bar; a page reads from the index entry (every 1024 rows) before it.
 	static constexpr int FILTER_ALL_COLUMNS = -1;
 	// The memory a table of the file takes as a DataTable, by its size: text cells cost about this many times their text.
 	static constexpr int TEXT_MEMORY_FACTOR = 8;
