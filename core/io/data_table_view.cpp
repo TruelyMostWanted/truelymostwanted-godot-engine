@@ -1219,6 +1219,7 @@ class DataTableViewSaveSource : public DataTableRowSource {
 	// Read forward as the writer asks for the rows (get_cell() is const).
 	mutable Ref<DataTableReader> reader;
 	mutable LocalVector<int> column_map;
+	mutable uint32_t mapped_columns = 0; // The reader columns column_map was made for (the cursor adds them while it reads).
 	mutable int64_t next_row = 0; // The row the reader reads next.
 	mutable int32_t current_id = -1;
 	mutable const LocalVector<Variant> *cells = nullptr;
@@ -1236,7 +1237,8 @@ class DataTableViewSaveSource : public DataTableRowSource {
 				reader.unref();
 				return;
 			}
-			_data_table_view_map_columns(reader, names, column_map);
+			column_map.clear();
+			mapped_columns = 0;
 			next_row = 0;
 		}
 		if (p_id - next_row > 64) {
@@ -1251,6 +1253,10 @@ class DataTableViewSaveSource : public DataTableRowSource {
 				return;
 			}
 			next_row++;
+		}
+		if (cells->size() != mapped_columns) {
+			mapped_columns = cells->size();
+			_data_table_view_map_columns(reader, names, column_map);
 		}
 		current_id = p_id;
 	}

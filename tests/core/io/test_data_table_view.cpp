@@ -127,7 +127,8 @@ TEST_CASE("[DataTableView] Indexes the file and fills the page table") {
 		CHECK(view->get_row_id(50) == -1);
 		view->set_page(3);
 		CHECK(int(table->get_cell(5, 0)) == 305);
-		CHECK_FALSE(table->has_cell(8, 2)); // Row 308: every 7th score is absent.
+		CHECK_FALSE(table->has_cell(4, 2)); // Row 304: every 7th score (row % 7 == 3) is absent.
+		CHECK(table->has_cell(8, 2)); // Row 308 has one.
 		view->set_page_size(50);
 		CHECK(view->get_page() == 6); // The page with the same first row.
 		CHECK(int(table->get_cell(0, 0)) == 300);
@@ -290,7 +291,9 @@ TEST_CASE("[DataTableView] The budget setting and which files page") {
 	CHECK(view->open(path + ".missing") == ERR_FILE_NOT_FOUND);
 	CHECK(view->open(TestUtils::get_temp_path("view_budget.yaml")) == ERR_FILE_NOT_FOUND);
 	CHECK(view->get_state() == DataTableView::STATE_CLOSED);
+	ERR_PRINT_OFF;
 	CHECK(view->sort(0) == ERR_UNCONFIGURED);
+	ERR_PRINT_ON;
 }
 
 } // namespace TestDataTableView
