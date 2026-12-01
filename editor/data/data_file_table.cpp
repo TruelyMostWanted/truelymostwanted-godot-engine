@@ -77,6 +77,15 @@ DataFileTable::DataFileTable() {
 	table->connect(SNAME("rows_removed"), callable_mp(this, &DataFileTable::_rows_removed));
 }
 
+void DataFileTable::use_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND(p_table.is_null());
+	table->disconnect_changed(callable_mp(this, &DataFileTable::_table_changed));
+	table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataFileTable::_rows_inserted));
+	table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataFileTable::_rows_removed));
+	table = p_table;
+	origin.clear(); // A page of a view has no rows of a resource: nothing follows its rows.
+}
+
 void DataFileTable::_table_changed() {
 	dirty = dirty || !loading;
 }

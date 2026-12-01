@@ -34,6 +34,7 @@
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_load_task.h"
+#include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
@@ -165,6 +166,10 @@ Ref<DataFileTable> DataTableEditor::_get_table() const {
 	return current >= 0 && current < (int)open_files.size() ? open_files[current].table : Ref<DataFileTable>();
 }
 
+Ref<DataTableView> DataTableEditor::_get_view() const {
+	return current >= 0 && current < (int)open_files.size() && open_files[current].data_file.is_valid() ? open_files[current].data_file->get_view() : Ref<DataTableView>();
+}
+
 Ref<LocalizationCatalog> DataTableEditor::_get_catalog() const {
 	return current >= 0 && current < (int)open_files.size() ? Ref<LocalizationCatalog>(open_files[current].resource) : Ref<LocalizationCatalog>();
 }
@@ -286,6 +291,12 @@ void DataTableEditor::_cell_edited(int p_row, int p_column, const Variant &p_val
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return; // The text taken over has fewer rows or columns.
 	}
+	if (const Ref<DataTableView> view = _get_view(); view.is_valid()) {
+		if (!DataTableActions::view_set_cells(file->history_id, view, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
+			_set_message(TTR("Nothing changed: the cell has this value already."));
+		}
+		return;
+	}
 	if (table->is_cell_read_only(p_row, p_column)) {
 		_set_message(TTR("This cell is read-only."));
 		return;
@@ -318,6 +329,7 @@ void DataTableEditor::_cells_pasted(const PackedInt32Array &p_rows, const Packed
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	const Ref<DataTableView> view = _get_view();
 	for (int i = 0; i < p_rows.size(); i++) {
 		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i])) {
 			rows.push_back(p_rows[i]);
@@ -325,7 +337,7 @@ void DataTableEditor::_cells_pasted(const PackedInt32Array &p_rows, const Packed
 			values.push_back(p_values[i]);
 		}
 	}
-	if (rows.is_empty() || !DataTableActions::set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells"))) {
+	if (rows.is_empty() || !(view.is_valid() ? DataTableActions::view_set_cells(file->history_id, view, rows, columns, values, TTR("Paste Cells")) : DataTableActions::set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells")))) {
 		_set_message(TTR("Nothing changed: the cells have these values already, or are read-only."));
 	}
 }
@@ -335,7 +347,8 @@ void DataTableEditor::_row_add_requested(int p_row) {
 		return;
 	}
 	OpenFile *file = _get_current_file();
-	const int row = DataTableActions::insert_row(file->history_id, file->table, p_row);
+	const Ref<DataTableView> view = _get_view();
+	const int row = view.is_valid() ? DataTableActions::view_insert_row(file->history_id, view, p_row) : DataTableActions::insert_row(file->history_id, file->table, p_row);
 	if (row >= 0 && row < file->table->get_row_count()) {
 		grid->select_cell(row, 0);
 		grid->ensure_cell_visible(row, 0);
@@ -345,7 +358,11 @@ void DataTableEditor::_row_add_requested(int p_row) {
 void DataTableEditor::_rows_removal_requested(const PackedInt32Array &p_rows) {
 	if (_can_edit()) {
 		OpenFile *file = _get_current_file();
-		DataTableActions::remove_rows(file->history_id, file->table, p_rows);
+		if (const Ref<DataTableView> view = _get_view(); view.is_valid()) {
+			DataTableActions::view_remove_rows(file->history_id, view, p_rows);
+		} else {
+			DataTableActions::remove_rows(file->history_id, file->table, p_rows);
+		}
 	}
 }
 
@@ -420,8 +437,8 @@ void DataTableEditor::_column_dialog_confirmed() {
 // The edits of the column titles (the grid's header editing): each one is an undo action of the file.
 void DataTableEditor::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
 	OpenFile *file = _get_current_file();
-	if (!file || file->table.is_null() || !_can_edit()) {
-		return;
+	if (!file || file->table.is_null() || _get_view().is_valid() || !_can_edit()) {
+		return; // The columns of a paged file are the columns of the file.
 	}
 	const Ref<DataFileTable> table = file->table;
 	switch (DataTableGrid::ColumnAction(p_action)) {
@@ -522,6 +539,12 @@ void DataTableEditor::_filesystem_changed() {
 void DataTableEditor::_undo_redo(bool p_redo) {
 	OpenFile *file = _get_current_file();
 	if (!file) {
+		return;
+	}
+	// A scan of a paged file is running: the rows do not take an edit now, the step would be lost.
+	if (const Ref<DataTableView> view = _get_view(); view.is_valid() && view->get_state() != DataTableView::STATE_READY) {
+		message = TTR("Wait until the file is indexed or scanned: it takes no edit before.");
+		_queue_update();
 		return;
 	}
 	const String action = DataTableActions::step_history(file->history_id, p_redo);
@@ -751,6 +774,10 @@ void DataTableEditor::_close_file(int p_index) {
 	}
 	if (file.data_file.is_valid()) {
 		file.data_file->disconnect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(file.data_file->get_path()));
+		if (const Ref<DataTableView> view = file.data_file->get_view(); view.is_valid()) {
+			view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+			view->disconnect(SNAME("progressed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+		}
 		file.data_file->close(); // The last view cancels a running load.
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
@@ -830,7 +857,9 @@ void DataTableEditor::_update_side_bar() {
 		file_item->set_icon(0, EditorNode::get_singleton()->get_object_icon(file.resource.ptr(), "File"));
 		file_item->set_tooltip_text(0, path);
 		file_item->set_metadata(0, Vector2i(idx, -1));
-		file_item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		if (close_icon.is_valid()) { // No theme icons while the editor quits.
+			file_item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		}
 		const String shown_id = file.table.is_valid() ? _get_table_id(file.table->get_location()) : String();
 		if ((int)idx == current && shown_id.is_empty()) {
 			file_item->select(0);
@@ -867,7 +896,23 @@ void DataTableEditor::_update_status() {
 	if (file && file->data_file.is_valid()) {
 		const Ref<EditorDataFile> data_file = file->data_file;
 		const int64_t rows = data_file->get_table()->get_row_count();
-		if (data_file->is_reading_file()) {
+		if (const Ref<DataTableView> view = data_file->get_view(); view.is_valid()) {
+			// Paged (#557): the rows of the page are the table, the file has its own count.
+			switch (view->get_state()) {
+				case DataTableView::STATE_INDEXING:
+					parts.push_back(vformat(TTR("Indexing: %d%%"), int(view->get_progress() * 100.0f)));
+					break;
+				case DataTableView::STATE_SCANNING:
+					parts.push_back(vformat(TTR("Scanning: %d%%"), int(view->get_progress() * 100.0f)));
+					break;
+				case DataTableView::STATE_ERROR:
+					parts.push_back(TTR("The file cannot be read"));
+					break;
+				default:
+					// The container's status shows the row count and the paged budget once.
+					break;
+			}
+		} else if (data_file->is_reading_file()) {
 			parts.push_back(TTR("Reading the file..."));
 		} else if (data_file->is_loading()) {
 			parts.push_back(vformat(TTR("Loading: %d rows, %d%%"), rows, int(data_file->get_progress() * 100.0f)));
@@ -966,11 +1011,17 @@ void DataTableEditor::_update() {
 	const Ref<EditorDataFile> data_file = file ? file->data_file : Ref<EditorDataFile>();
 	const Ref<DataTable> shown = table.is_valid() ? table->get_table() : (data_file.is_valid() ? data_file->get_table() : Ref<DataTable>());
 
-	if (grid->get_table() != shown) {
+	if (grid->get_table() != shown || (!file && container->is_paged())) { // The last paged file closed: let go of its view.
 		container->reset_page_size(); // A page size chosen for the last source does not carry over.
 		// The source first: set_source() also sets the grid's table (none for a file above the document limit).
 		grid->set_source(table);
 		container->set_table(shown);
+	}
+	// A file above the memory budget shows one page of its view (#557): the container pages, sorts and filters it; the
+	// edits stay with the dock (DataTableActions.view_*()), so every one is an undo step.
+	const Ref<DataTableView> view = data_file.is_valid() ? data_file->get_view() : Ref<DataTableView>();
+	if (view.is_valid() && container->get_view() != view) {
+		container->attach_view(view);
 	}
 	// A file above the document limit is edited once it is loaded (#555).
 	// A load that stopped with an error holds part of the file: it stays read-only and can't be saved.
@@ -979,7 +1030,7 @@ void DataTableEditor::_update() {
 	container->set_editable(editable);
 	grid->set_sortable(!(data_file.is_valid() && data_file->is_loading()));
 	// Catalogs edit their locale and note columns through the column menu of the dock.
-	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_PERMISSION_RESIZE : DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE);
+	grid->set_column_edit(view.is_valid() || _get_catalog().is_valid() ? DataTableGrid::COLUMN_PERMISSION_RESIZE : DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
 	}
@@ -1001,7 +1052,7 @@ void DataTableEditor::_update() {
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
 	add_locale_button->set_visible(_get_catalog().is_valid());
-	const bool data_file_busy = data_file.is_valid() && (data_file->is_loading() || data_file->is_saving() || data_file_partial);
+	const bool data_file_busy = data_file.is_valid() && (data_file->is_loading() || data_file->is_saving() || data_file_partial || (view.is_valid() && view->get_state() != DataTableView::STATE_READY));
 	save_button->set_disabled(!file || data_file_busy);
 	file_menu->set_disabled(!file);
 	// A file above the document limit has no text (#554); it saves when it is not loading or saving (#555).
@@ -1009,8 +1060,8 @@ void DataTableEditor::_update() {
 		popup->set_item_disabled(popup->get_item_index(FILE_SAVE), data_file_busy);
 		popup->set_item_disabled(popup->get_item_index(FILE_OPEN_TEXT), data_file.is_valid());
 	}
-	table_menu->set_disabled(table.is_null());
-	schema_picker->set_visible(table.is_valid() && editable && !file->translation);
+	table_menu->set_disabled(table.is_null() || view.is_valid());
+	schema_picker->set_visible(table.is_valid() && editable && !file->translation && view.is_null());
 	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
 	schema_picker->set_source(table, file ? file->resource->get_path() : String());
 	// The modules show their tabs and menus for the files they handle.
@@ -1142,6 +1193,9 @@ void DataTableEditor::_set_row_header(bool p_use, int p_column) {
 }
 
 void DataTableEditor::_table_menu_id_pressed(int p_id) {
+	if (_get_view().is_valid()) {
+		return; // The Table menu is off for a paged file: Save As would write only the page.
+	}
 	if (p_id == TABLE_USE_ROW_HEADER || p_id == TABLE_NO_ROW_HEADER) {
 		_set_row_header(p_id == TABLE_USE_ROW_HEADER);
 		return;
@@ -1476,6 +1530,11 @@ bool DataTableEditor::_open_large_file(const String &p_path) {
 	// Every appended chunk emits `changed`: the dock redraws at most once per frame.
 	file.resource->connect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
 	data_file->connect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(p_path));
+	if (const Ref<DataTableView> view = data_file->get_view(); view.is_valid()) {
+		// The page changes with every sort, filter and page turn: redraw once per frame.
+		view->connect(SNAME("state_changed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+		view->connect(SNAME("progressed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+	}
 	data_file->connect(SNAME("save_finished"), callable_mp(this, &DataTableEditor::_large_file_saved).bind(file.history_id, p_path));
 	current = open_files.size() - 1;
 	message = String();

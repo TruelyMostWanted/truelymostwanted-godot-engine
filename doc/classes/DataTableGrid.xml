@@ -374,6 +374,9 @@
 		<member name="row_limit" type="int" setter="set_row_limit" getter="get_row_limit" default="0">
 			The number of view rows shown from [member row_offset] on. [code]0[/code] shows all rows from the offset. See [b]Paging[/b] in the description.
 		</member>
+		<member name="row_number_offset" type="int" setter="set_row_number_offset" getter="get_row_number_offset" default="0">
+			The number added to the row numbers in the row header. A [DataTableContainer] that pages a file with a [DataTableView] sets it to the first row of the page, so the rows show as [code]3073[/code] to [code]4096[/code].
+		</member>
 		<member name="row_offset" type="int" setter="set_row_offset" getter="get_row_offset" default="0">
 			The first view row shown (a position in the sorted and filtered order, not a table row). Setting it scrolls the grid to the top and emits [signal row_range_changed]. An offset after the last row shows no rows. With a [DataTableContainer], set [member DataTableContainer.page_size] and [member DataTableContainer.page] instead.
 		</member>

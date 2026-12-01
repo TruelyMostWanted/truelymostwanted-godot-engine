@@ -385,6 +385,16 @@ void DataTableGrid::set_row_limit(int p_limit) {
 	_row_range_changed();
 }
 
+void DataTableGrid::set_row_number_offset(int p_offset) {
+	ERR_FAIL_COND(p_offset < 0);
+	if (row_number_offset == p_offset) {
+		return;
+	}
+	row_number_offset = p_offset;
+	row_number_width = -1;
+	queue_redraw();
+}
+
 void DataTableGrid::set_row_range(int p_offset, int p_limit) {
 	ERR_FAIL_COND(p_offset < 0 || p_limit < 0);
 	if (row_offset == p_offset && row_limit == p_limit) {
@@ -560,7 +570,7 @@ int DataTableGrid::_get_row_number_width() const {
 	}
 	const int header_column = _get_row_header_column();
 	if (header_column == -1) {
-		const String widest = String("0").repeat(itos(MAX(1, table->get_row_count())).length());
+		const String widest = String("0").repeat(itos(MAX(1, table->get_row_count() + row_number_offset)).length());
 		row_number_width = int(Math::ceil(theme_cache.font->get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size).x)) + theme_cache.h_separation * 2;
 		return row_number_width;
 	}
@@ -1148,7 +1158,7 @@ void DataTableGrid::_notification(int p_what) {
 					const float y = content.position.y + title_height + (view_row - page_first) * row_height - scroll_y;
 					if (header_column == -1) {
 						const float baseline = y + (row_height - theme_cache.font->get_height(theme_cache.font_size)) / 2 + theme_cache.font->get_ascent(theme_cache.font_size);
-						draw_string(theme_cache.font, Point2(gutter.position.x, baseline), itos(get_table_row(view_row) + 1), HORIZONTAL_ALIGNMENT_RIGHT, number_width - theme_cache.h_separation, theme_cache.font_size, theme_cache.font_disabled_color);
+						draw_string(theme_cache.font, Point2(gutter.position.x, baseline), itos(get_table_row(view_row) + 1 + row_number_offset), HORIZONTAL_ALIGNMENT_RIGHT, number_width - theme_cache.h_separation, theme_cache.font_size, theme_cache.font_disabled_color);
 						continue;
 					}
 					// Keys in title style; a long key is cut (the tooltip shows it whole).
@@ -3222,6 +3232,8 @@ void DataTableGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_row_offset"), &DataTableGrid::get_row_offset);
 	ClassDB::bind_method(D_METHOD("set_row_limit", "limit"), &DataTableGrid::set_row_limit);
 	ClassDB::bind_method(D_METHOD("get_row_limit"), &DataTableGrid::get_row_limit);
+	ClassDB::bind_method(D_METHOD("set_row_number_offset", "offset"), &DataTableGrid::set_row_number_offset);
+	ClassDB::bind_method(D_METHOD("get_row_number_offset"), &DataTableGrid::get_row_number_offset);
 	ClassDB::bind_method(D_METHOD("set_sortable", "sortable"), &DataTableGrid::set_sortable);
 	ClassDB::bind_method(D_METHOD("is_sortable"), &DataTableGrid::is_sortable);
 	ClassDB::bind_method(D_METHOD("set_row_header", "row_header"), &DataTableGrid::set_row_header);
@@ -3296,6 +3308,7 @@ void DataTableGrid::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sort_order", PROPERTY_HINT_ENUM, "Ascending,Descending"), "set_sort_order", "get_sort_order");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_offset", PROPERTY_HINT_RANGE, "0,1000000,1,or_greater"), "set_row_offset", "get_row_offset");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_limit", PROPERTY_HINT_RANGE, "0,1000000,1,or_greater"), "set_row_limit", "get_row_limit");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_number_offset", PROPERTY_HINT_RANGE, "0,2147483647,1"), "set_row_number_offset", "get_row_number_offset");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_header", PROPERTY_HINT_ENUM, "Auto,Numbers,Key,None"), "set_row_header", "get_row_header");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "column_titles_visible"), "set_column_titles_visible", "is_column_titles_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "column_types_visible"), "set_column_types_visible", "is_column_types_visible");
