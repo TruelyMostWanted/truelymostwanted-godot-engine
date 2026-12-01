@@ -4,8 +4,9 @@
 		A [DataTableGrid] with a toolbar, a search field, a status bar and an empty-state text.
 	</brief_description>
 	<description>
-		[DataTableContainer] lays out the parts a table usually needs around a [DataTableGrid]: a toolbar (add row, remove rows, undo, redo and your own buttons), a search field that filters the grid, the grid, a status bar ("12 / 340 rows, 2 selected" and a message) and a text that is shown while the table has no rows. The parts are internal children (not saved in scenes); use [method get_grid], [method get_toolbar] and [method get_status_bar] to reach them.
+		[DataTableContainer] lays out the parts a table usually needs around a [DataTableGrid]: a toolbar (add row, remove rows, undo, redo and your own buttons), a search field that filters the grid, the grid, a status bar ("12 / 340 rows, 2 selected", a message and a paging bar) and a text that is shown while the table has no rows. The parts are internal children (not saved in scenes); use [method get_grid], [method get_toolbar] and [method get_status_bar] to reach them.
 		[b]Editing:[/b] the container applies edits itself unless the grid's [member DataTableGrid.commit_edits] is [code]false[/code]. Without [member undo_redo] the grid writes cells and columns and the container adds and removes rows. With [member undo_redo] the container records every cell, paste, row and column edit as one undo step and turns [member DataTableGrid.commit_edits] off while the history is set. Without a history and with [member DataTableGrid.commit_edits] turned off, nothing is changed: the container only emits [signal undo_requested] and [signal redo_requested], and the owner (for example a dock with its own history) answers the grid's signals ([signal DataTableGrid.row_add_requested], [signal DataTableGrid.rows_removal_requested], [signal DataTableGrid.column_edit_requested]).
+		[b]Paging:[/b] [member page_size] cuts the grid to pages of that many rows and the paging bar at the right of the status bar steps through them: first, previous, the shown range ("101-200 / 100,000"), next, last, and a list of page sizes (100, 500, 1000, All). Until [member page_size] is set, the container shows all rows under 10,000 rows and pages of 1000 rows above. Sorting and filtering cover the whole table; the selection stays in table rows across pages. [kbd]Ctrl + Page Down[/kbd] and [kbd]Ctrl + Page Up[/kbd] in the grid step pages (not past the last page). The bar is hidden while the table has 100 rows or fewer and all rows are shown. [kbd]Ctrl + A[/kbd] selects every row of the table, not only the shown page, and [kbd]Delete[/kbd] or [b]Remove Rows[/b] with selected rows on other pages asks first. When the status bar is too narrow, the page size list goes first, then first and last; the previous and next buttons and the range stay. The status text and the message clip with an ellipsis (the tooltip shows the whole text) and never widen the container.
 		[b]Keys:[/b] [kbd]Ctrl + F[/kbd] focuses the search field, [kbd]Ctrl + G[/kbd] asks for a row number and selects that row (as shown in the grid), [kbd]Ctrl + Z[/kbd] undoes and [kbd]Ctrl + Shift + Z[/kbd] (or [kbd]Ctrl + Y[/kbd]) redoes. Undo and redo use the [code]ui_undo[/code] and [code]ui_redo[/code] input actions. The keys work while the focus is inside the container; all of them are left to a text field that has the focus. Controls you add as children of the container are not laid out; add them to [method get_toolbar] or [method get_status_bar].
 		[codeblocks]
 		[gdscript]
@@ -52,7 +53,7 @@
 		<method name="_get_status_text" qualifiers="virtual const">
 			<return type="String" />
 			<description>
-				Override to change the text on the left of the status bar. The default is [code]"12 / 340 rows, 2 selected"[/code]: the rows the grid shows (see [method DataTableGrid.get_shown_row_count]), the rows of the table and the selected rows. It is rebuilt when the selection, the filter or the rows of the table change.
+				Override to change the text on the left of the status bar. The default is [code]"12 / 340 rows, 2 selected"[/code]: the rows the grid shows (see [method DataTableGrid.get_shown_row_count]), the rows of the table and the selected rows, with the thousands separated for the locale ([code]100,000[/code]). If more rows are selected than the shown page holds, it adds the count on the page: [code]"100,000 / 100,000 rows, 100,000 selected (1,000 on this page)"[/code]. It is rebuilt when the selection, the filter or the rows of the table change.
 			</description>
 		</method>
 		<method name="get_grid" qualifiers="const">
@@ -61,10 +62,16 @@
 				Returns the grid. Connect to its signals and set its properties ([member DataTableGrid.select_mode], [member DataTableGrid.column_edit], ...) as for a grid on its own. Do not set its [member DataTableGrid.table]; use [member table] so the status stays in sync.
 			</description>
 		</method>
+		<method name="get_page_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of pages of the rows the grid shows (at least [code]1[/code]; [code]1[/code] if [member page_size] is [code]0[/code]).
+			</description>
+		</method>
 		<method name="get_status_bar" qualifiers="const">
 			<return type="HBoxContainer" />
 			<description>
-				Returns the status bar. It holds the status text, the row field of [kbd]Ctrl + G[/kbd] and the message ([method set_status_message]); children you add come after them.
+				Returns the status bar. It holds the status text, the row field of [kbd]Ctrl + G[/kbd], the message ([method set_status_message]) and the paging bar; children you add come after them.
 			</description>
 		</method>
 		<method name="get_toolbar" qualifiers="const">
@@ -111,6 +118,12 @@
 	<members>
 		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
 			Forwarded to [member DataTableGrid.editable] of the grid.
+		</member>
+		<member name="page" type="int" setter="set_page" getter="get_page" default="0">
+			The shown page, from [code]0[/code]. Values after the last page show the last page. Setting it while [member page_size] is [code]0[/code] (all rows on one page) does nothing and is not an error, because the automatic size can be [code]0[/code] without the caller knowing. Scenes do not save it.
+		</member>
+		<member name="page_size" type="int" setter="set_page_size" getter="get_page_size" default="0">
+			The rows per page; [code]0[/code] shows all rows. Forwarded to [member DataTableGrid.row_limit] of the grid. Setting it turns off the automatic choice (all rows under 10,000 rows, 1000 per page above; once paged, a table goes back to all rows below 9,000 rows, so the size does not flap around the limit). A scene saves [member page_size] only after it was set; [code]0[/code] stays the automatic size when the scene loads.
 		</member>
 		<member name="search_visible" type="bool" setter="set_search_visible" getter="is_search_visible" default="true">
 			If [code]true[/code], the search field is shown. It filters the grid with [member DataTableGrid.filter_text] (all columns).

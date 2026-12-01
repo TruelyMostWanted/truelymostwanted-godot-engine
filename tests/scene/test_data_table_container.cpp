@@ -37,14 +37,18 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/object/undo_redo.h"
+#include "core/string/translation_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/dialogs.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
 namespace TestDataTableContainer {
@@ -333,6 +337,225 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 	if (undo_redo) {
 		memdelete(undo_redo);
 	}
+}
+
+static Ref<DataTable> make_rows_table(int p_rows) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	TypedArray<Dictionary> rows;
+	for (int i = 0; i < p_rows; i++) {
+		Dictionary row;
+		row["name"] = "Row " + itos(i);
+		rows.push_back(row);
+	}
+	table->add_rows(rows);
+	return table;
+}
+
+TEST_CASE("[DataTableContainer] Page count math") {
+	CHECK(DataTableContainer::calculate_page_count(0, 100) == 1);
+	CHECK(DataTableContainer::calculate_page_count(1, 100) == 1);
+	CHECK(DataTableContainer::calculate_page_count(100, 100) == 1);
+	CHECK(DataTableContainer::calculate_page_count(101, 100) == 2);
+	CHECK(DataTableContainer::calculate_page_count(100000, 1000) == 100);
+	CHECK(DataTableContainer::calculate_page_count(100000, 0) == 1);
+	CHECK(DataTableContainer::calculate_page_count(2147483647, 1) == 2147483647);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String old_locale = translation_server->get_locale();
+	translation_server->set_locale("en"); // The numbers are grouped for the locale.
+	DataTableContainer *box = make_container(make_rows_table(250));
+	DataTableGrid *grid = box->get_grid();
+	CHECK(box->get_page_size() == 0); // All rows under 10,000 rows.
+	CHECK(grid->get_row_limit() == 0);
+	CHECK(box->get_page_count() == 1);
+
+	SUBCASE("A page size cuts the grid to pages and keeps the table whole") {
+		box->set_page_size(100);
+		CHECK(grid->get_row_limit() == 100);
+		CHECK(box->get_page_count() == 3);
+		box->set_page(2);
+		CHECK(grid->get_row_offset() == 200);
+		CHECK(box->get_page() == 2);
+		box->set_page(9); // Clamped to the last page.
+		CHECK(box->get_page() == 2);
+		CHECK(grid->get_shown_row_count() == 250);
+		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "250 / 250 rows, 0 selected");
+		box->set_page_size(0);
+		CHECK(grid->get_row_limit() == 0);
+		CHECK(grid->get_row_offset() == 0);
+	}
+
+	SUBCASE("The filter shrinks the pages and the page stays inside them") {
+		box->set_page_size(100);
+		box->set_page(2);
+		grid->set_filter_text("Row 1"); // Row 1, 10-19, 100-199: 111 rows.
+		CHECK(grid->get_shown_row_count() == 111);
+		CHECK(box->get_page_count() == 2);
+		CHECK(box->get_page() == 1);
+		grid->set_filter_text("");
+		CHECK(box->get_page_count() == 3);
+	}
+
+	SUBCASE("Select all counts the rows of every page") {
+		box->set_page_size(100);
+		grid->grab_focus();
+		grid->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "250 / 250 rows, 250 selected (100 on this page)");
+		box->set_page_size(0);
+		CHECK(status->get_text() == "250 / 250 rows, 250 selected");
+	}
+
+	SUBCASE("Removing rows from other pages asks first") {
+		box->set_page_size(100);
+		SIGNAL_WATCH(grid, "rows_removal_requested");
+		grid->grab_focus();
+		grid->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		grid->request_rows_removal();
+		SIGNAL_CHECK_FALSE("rows_removal_requested"); // 150 of the 250 rows are on other pages.
+		TypedArray<Node> dialogs = grid->find_children("*", "ConfirmationDialog", true, false);
+		REQUIRE(dialogs.size() == 1);
+		ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(Object::cast_to<Node>(dialogs[0]));
+		CHECK(dialog->get_text() == "Remove 250 rows? 150 of them are on other pages.");
+		PackedInt32Array all = grid->get_selected_rows();
+		CHECK(all.size() == 250);
+		dialog->emit_signal(SceneStringName(confirmed));
+		Array removed;
+		removed.push_back(all);
+		Array args;
+		args.push_back(removed);
+		SIGNAL_CHECK("rows_removal_requested", args);
+		SIGNAL_UNWATCH(grid, "rows_removal_requested");
+	}
+
+	SUBCASE("Removing rows that are all on the page does not ask") {
+		box->set_page_size(100);
+		SIGNAL_WATCH(grid, "rows_removal_requested");
+		grid->select_row(3);
+		grid->select_row(4, false);
+		grid->request_rows_removal();
+		Array removed;
+		removed.push_back(PackedInt32Array({ 3, 4 }));
+		Array args;
+		args.push_back(removed);
+		SIGNAL_CHECK("rows_removal_requested", args); // At once.
+		SIGNAL_UNWATCH(grid, "rows_removal_requested");
+	}
+
+	SUBCASE("The automatic size is decided with hysteresis and by the rows of the table") {
+		memdelete(box);
+		box = make_container(make_rows_table(9500));
+		CHECK(box->get_page_size() == 0);
+		TypedArray<Dictionary> more;
+		for (int i = 0; i < 600; i++) {
+			more.push_back(Dictionary());
+		}
+		box->get_table()->add_rows(more); // 10,100 rows.
+		CHECK(box->get_page_size() == 1000);
+		box->get_table()->remove_rows(0, 500); // 9,600 rows: between the limits, stays paged.
+		CHECK(box->get_page_size() == 1000);
+		box->get_grid()->set_filter_text("Row 1"); // Few rows shown: the size does not flap.
+		CHECK(box->get_page_size() == 1000);
+		box->get_grid()->set_filter_text("");
+		box->get_table()->remove_rows(0, 700); // 8,900 rows: back to all.
+		CHECK(box->get_page_size() == 0);
+		box->get_table()->add_rows(more); // 9,500 rows: between the limits, stays all.
+		CHECK(box->get_page_size() == 0);
+	}
+
+	SUBCASE("A scene stores page_size only when it was set, and never the page") {
+		const auto usage_of = [&](const String &p_name) {
+			List<PropertyInfo> properties;
+			box->get_property_list(&properties);
+			for (const PropertyInfo &property : properties) {
+				if (property.name == p_name) {
+					return property.usage;
+				}
+			}
+			return uint32_t(0);
+		};
+		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) == 0);
+		CHECK((usage_of("page") & PROPERTY_USAGE_STORAGE) == 0);
+		box->set_page_size(500);
+		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) != 0);
+		CHECK((usage_of("page") & PROPERTY_USAGE_STORAGE) == 0);
+	}
+
+	SUBCASE("The page size list uses the number format") {
+		memdelete(box);
+		box = make_container(make_rows_table(250));
+		OptionButton *sizes = Object::cast_to<OptionButton>(Object::cast_to<Control>(box->get_status_bar()->get_child(3))->get_child(5));
+		REQUIRE(sizes);
+		CHECK(sizes->get_item_text(2) == "1,000");
+	}
+
+	SUBCASE("Numbers in the status line are grouped like the page label") {
+		memdelete(box);
+		box = make_container(make_rows_table(12000));
+		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "12,000 / 12,000 rows, 0 selected");
+		CHECK(status->get_tooltip_text() == status->get_text());
+		box->get_grid()->grab_focus();
+		box->get_grid()->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(status->get_text() == "12,000 / 12,000 rows, 12,000 selected (1,000 on this page)");
+	}
+
+	SUBCASE("The automatic page size comes back when the host shows another source") {
+		box->set_page_size(100);
+		box->reset_page_size();
+		CHECK(box->get_page_size() == 0);
+		CHECK(grid->get_row_limit() == 0);
+		box->set_table(make_rows_table(12000));
+		CHECK(box->get_page_size() == 1000);
+		box->set_page_size(500);
+		box->reset_page_size();
+		CHECK(box->get_page_size() == 1000);
+	}
+
+	SUBCASE("A long message clips and the paging bar collapses without growing the minimum width") {
+		box->set_page_size(100);
+		SceneTree::get_singleton()->process(0);
+		const float minimum = box->get_combined_minimum_size().width;
+		box->set_status_message(String("A very long message ").repeat(20));
+		SceneTree::get_singleton()->process(0);
+		CHECK(box->get_combined_minimum_size().width == doctest::Approx(minimum));
+		Label *message = Object::cast_to<Label>(box->get_status_bar()->get_child(2));
+		CHECK(message->get_tooltip_text() == String("A very long message ").repeat(20));
+		Control *page_bar = Object::cast_to<Control>(box->get_status_bar()->get_child(3));
+		CHECK(page_bar->get_child_count() == 6);
+		CHECK(Object::cast_to<Control>(page_bar->get_child(5))->is_visible()); // Wide enough: every part.
+		CHECK(Object::cast_to<Control>(page_bar->get_child(0))->is_visible());
+		box->set_size(Size2(minimum, 400));
+		SceneTree::get_singleton()->process(0);
+		CHECK_FALSE(Object::cast_to<Control>(page_bar->get_child(5))->is_visible()); // Page size list.
+		CHECK_FALSE(Object::cast_to<Control>(page_bar->get_child(0))->is_visible()); // First and last.
+		CHECK_FALSE(Object::cast_to<Control>(page_bar->get_child(4))->is_visible());
+		CHECK(Object::cast_to<Control>(page_bar->get_child(1))->is_visible());
+		CHECK(Object::cast_to<Control>(page_bar->get_child(2))->is_visible());
+		CHECK(Object::cast_to<Control>(page_bar->get_child(3))->is_visible());
+		CHECK(box->get_status_bar()->get_rect().get_end().x <= minimum + 1); // Fits, up to the rounding of the sizes.
+	}
+
+	SUBCASE("Rows added while the size is automatic switch to pages above 10,000 rows") {
+		memdelete(box);
+		box = make_container(make_rows_table(12000));
+		CHECK(box->get_page_size() == 1000);
+		CHECK(box->get_grid()->get_row_limit() == 1000);
+		CHECK(box->get_page_count() == 12);
+		box->set_page_size(0); // Set by hand: stays.
+		box->get_table()->add_row();
+		CHECK(box->get_page_size() == 0);
+	}
+	memdelete(box);
+	translation_server->set_locale(old_locale);
 }
 
 } // namespace TestDataTableContainer

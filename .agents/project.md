@@ -51,13 +51,13 @@ PROCESS_PATTERN='scons*|godot*|cl.exe|link.exe'
 ```
 ## State
 ```ini
-LAST_INTEGRATED_COMMIT='ff94a83914'
-UPDATED='2026-11-30'
+LAST_INTEGRATED_COMMIT='8726307b0b'
+UPDATED='2026-12-01'
 ```
-- Merged 2026-11-30: #488 #478 #530 #479 #527 #346 #533 #526 #497 #531.
-- Running: #481 (+#466) on branch `481-feature-data-docks-on-data-grid`, draft PR #545, waves 1+2 pushed (383a708100), wave 3a (Data Tree + schema picker) running, wave 3b (#466 polish, docs, wiki, review) next.
-- Next after #481: #528, #534, #537, #540; outside the chain #487, #512.
-- Open for owner: manual check #479 (drops), `choco upgrade opencode` (free tier needs ≥1.18.0).
+- Merged 2026-11-30/12-01: #488 #478 #530 #479 #527 #346 #533 #526 (+fix #546) #497 #531 #481 #466.
+- Running: nothing.
+- Next: #528, #534, #537, #540; outside the chain #487, #512.
+- Open for owner: manual check #479, `choco upgrade opencode`. Details: newest report.
 
 ## Rules
 - 2026-11-23: branch `<nn>-<type>-<name>` from `truely-godot-engine`, squash merge after local green, feature branches never deleted; full CI only on `truely-godot-engine-releases` (2026-11-26, #273).

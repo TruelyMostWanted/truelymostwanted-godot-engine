@@ -41,6 +41,7 @@
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
@@ -82,24 +83,220 @@ void DataTableContainer::_update_parts() {
 	queue_sort();
 }
 
+static String _format_count(int p_count) {
+	return DataTableGrid::format_count(p_count);
+}
+
 String DataTableContainer::_get_status_text() const {
 	String text;
 	if (GDVIRTUAL_CALL(_get_status_text, text)) {
 		return text;
 	}
 	const Ref<DataTable> table = grid->get_table();
-	return vformat(RTR("%d / %d rows, %d selected"), grid->get_shown_row_count(), table.is_valid() ? table->get_row_count() : 0, grid->get_selected_rows().size());
+	const int selected = grid->get_selected_row_count();
+	const int on_page = grid->get_selected_row_count_on_page();
+	const String shown = _format_count(grid->get_shown_row_count());
+	const String total = _format_count(table.is_valid() ? table->get_row_count() : 0);
+	if (on_page < selected) {
+		return vformat(RTR("%s / %s rows, %s selected (%s on this page)"), shown, total, _format_count(selected), _format_count(on_page));
+	}
+	return vformat(RTR("%s / %s rows, %s selected"), shown, total, _format_count(selected));
 }
 
 void DataTableContainer::_update_status() {
-	status_label->set_text(_get_status_text());
+	const String text = _get_status_text();
+	if (status_label->get_text() != text) {
+		status_label->set_text(text);
+		status_label->set_tooltip_text(text);
+		_update_status_text_width();
+	}
 	const Ref<DataTable> table = grid->get_table();
 	empty_label->set_text(!empty_text.is_empty() ? empty_text : (table.is_valid() ? RTR("No rows") : RTR("No table")));
 	empty_label->set_visible(table.is_null() || table->get_row_count() == 0);
 }
 
+// The paging bar collapses by the width of the text, so it is measured here and not on every layout.
+void DataTableContainer::_update_status_text_width() {
+	const Ref<Font> font = status_label->get_theme_font(SceneStringName(font));
+	const float width = font->get_string_size(status_label->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, status_label->get_theme_font_size(SceneStringName(font_size))).width + 1;
+	if (width != status_text_width) {
+		status_text_width = width;
+		queue_sort();
+	}
+}
+
+void DataTableContainer::_filter_changed() {
+	_update_paging(); // Before the status: it counts the selection on the page.
+	_update_status();
+}
+
 void DataTableContainer::_table_rows_changed(int p_row, int p_count) {
 	_update_status();
+	_update_paging();
+}
+
+// Paging.
+
+int DataTableContainer::calculate_page_count(int p_rows, int p_page_size) {
+	return p_page_size > 0 ? MAX(1, int((int64_t(p_rows) + p_page_size - 1) / p_page_size)) : 1;
+}
+
+int DataTableContainer::get_page_count() const {
+	return calculate_page_count(grid->get_shown_row_count(), page_size);
+}
+
+int DataTableContainer::get_page() const {
+	return page_size > 0 ? grid->get_row_offset() / page_size : 0;
+}
+
+// Applies page_size to the grid and keeps the page inside the shown rows; after rows or the filter changed.
+void DataTableContainer::_update_paging() {
+	const int rows = grid->get_shown_row_count();
+	if (page_size_auto) {
+		// By the rows of the table, not the shown ones, so a filter does not flap the size; with hysteresis around the limit.
+		const Ref<DataTable> table = grid->get_table();
+		const int total = table.is_valid() ? table->get_row_count() : 0;
+		if (auto_decide) {
+			auto_paged = total >= AUTO_PAGE_ROWS;
+			auto_decide = false;
+		} else if (!auto_paged && total >= AUTO_PAGE_ROWS) {
+			auto_paged = true;
+		} else if (auto_paged && total < AUTO_PAGE_ROWS_BACK) {
+			auto_paged = false;
+		}
+		page_size = auto_paged ? AUTO_PAGE_SIZE : 0;
+	}
+	const int offset = page_size > 0 ? MIN(grid->get_row_offset() / page_size, calculate_page_count(rows, page_size) - 1) * page_size : 0;
+	grid->set_row_range(offset, page_size);
+	_update_page_bar();
+}
+
+// Width of the paging bar with the parts of p_level: 0 all, 1 without the page size list, 2 also without first and last.
+float DataTableContainer::_get_page_bar_width(int p_level) const {
+	const float separation = page_bar->get_theme_constant(SNAME("separation"));
+	float width = 0;
+	int count = 0;
+	const auto add = [&](const Control *p_control) {
+		width += p_control->get_combined_minimum_size().width;
+		count++;
+	};
+	if (p_level < 2) {
+		add(page_first_button);
+	}
+	add(page_prev_button);
+	add(page_label);
+	add(page_next_button);
+	if (p_level < 2) {
+		add(page_last_button);
+	}
+	if (p_level < 1) {
+		add(page_size_button);
+	}
+	return width + separation * (count - 1);
+}
+
+// The status text keeps the room it needs; the paging bar gives way when the width is short (the page size list first, then
+// first and last), then the message clips.
+void DataTableContainer::_update_status_widths(float p_width) {
+	const float separation = status_bar->get_theme_constant(SNAME("separation"));
+	const float text_width = status_text_width;
+	float rest = message_label->get_minimum_size().width + separation;
+	if (goto_edit->is_visible()) {
+		rest += goto_edit->get_combined_minimum_size().width + separation;
+	}
+	if (page_bar->is_visible()) {
+		int level = 2;
+		for (int i = 0; i < 2; i++) {
+			if (text_width + rest + separation + _get_page_bar_width(i) <= p_width) {
+				level = i;
+				break;
+			}
+		}
+		page_first_button->set_visible(level < 2);
+		page_last_button->set_visible(level < 2);
+		page_size_button->set_visible(level < 1);
+		rest += separation + _get_page_bar_width(level);
+	}
+	status_label->set_custom_minimum_size(Size2(CLAMP(p_width - rest, 0.0f, text_width), 0));
+}
+
+// 100, 500, 1,000 and All, with the number format of the status line.
+void DataTableContainer::_update_page_size_items() {
+	for (int i = 0; i < page_size_button->get_item_count(); i++) {
+		const int id = page_size_button->get_item_id(i);
+		page_size_button->set_item_text(i, id > 0 ? _format_count(id) : RTR("All"));
+	}
+}
+
+void DataTableContainer::_update_page_bar() {
+	const int rows = grid->get_shown_row_count();
+	const int first = page_size > 0 ? grid->get_row_offset() : 0;
+	const int last = page_size > 0 ? MIN(first + page_size, rows) : rows;
+	const int pages = calculate_page_count(rows, page_size);
+	const int page = get_page();
+	const String range = rows == 0 ? String("0 / 0") : vformat(String(U"%s\u2013%s / %s"), _format_count(first + 1), _format_count(last), _format_count(rows));
+	if (page_label->get_text() != range) {
+		page_label->set_text(range);
+	}
+	page_first_button->set_disabled(page == 0);
+	page_prev_button->set_disabled(page == 0);
+	page_next_button->set_disabled(page >= pages - 1);
+	page_last_button->set_disabled(page >= pages - 1);
+	int index = page_size_button->get_item_index(page_size);
+	if (index < 0) {
+		page_size_button->add_item(_format_count(page_size), page_size); // A size set by a script.
+		index = page_size_button->get_item_count() - 1;
+	}
+	page_size_button->select(index);
+	// Worth showing when a page can be shorter than the table, or already is.
+	page_bar->set_visible(page_size > 0 || rows > 100);
+}
+
+void DataTableContainer::set_page_size(int p_size) {
+	ERR_FAIL_COND(p_size < 0);
+	page_size_auto = false;
+	page_size = p_size;
+	_update_paging();
+}
+
+void DataTableContainer::reset_page_size() {
+	if (!page_size_auto) {
+		page_size_auto = true;
+		auto_decide = true;
+		_update_paging();
+	}
+}
+
+void DataTableContainer::set_page(int p_page) {
+	ERR_FAIL_COND(p_page < 0);
+	if (page_size <= 0) {
+		return;
+	}
+	const int page = MIN(p_page, get_page_count() - 1);
+	grid->set_row_range(page * page_size, page_size);
+}
+
+void DataTableContainer::_page_pressed(int p_which) {
+	const int page = get_page();
+	switch (p_which) {
+		case 0: {
+			set_page(0);
+		} break;
+		case 1: {
+			set_page(MAX(page - 1, 0));
+		} break;
+		case 2: {
+			set_page(page + 1);
+		} break;
+		default: {
+			set_page(get_page_count() - 1);
+		} break;
+	}
+	grid->grab_focus();
+}
+
+void DataTableContainer::_page_size_selected(int p_index) {
+	set_page_size(page_size_button->get_item_id(p_index));
 }
 
 void DataTableContainer::_update_history_buttons() {
@@ -165,10 +362,7 @@ void DataTableContainer::_add_pressed() {
 }
 
 void DataTableContainer::_remove_pressed() {
-	const PackedInt32Array rows = grid->get_selected_rows();
-	if (grid->is_editable() && !rows.is_empty()) {
-		grid->emit_signal(SNAME("rows_removal_requested"), rows);
-	}
+	grid->request_rows_removal();
 }
 
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
@@ -395,9 +589,12 @@ void DataTableContainer::_notification(int p_what) {
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
 			_update_status();
+			_update_page_size_items();
+			_update_page_bar();
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
+			_update_status_text_width();
 			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 10, 0));
 			update_minimum_size();
 			queue_sort();
@@ -423,6 +620,7 @@ void DataTableContainer::_notification(int p_what) {
 				top += height + separation;
 			}
 			if (status_bar_visible) {
+				_update_status_widths(area.size.width);
 				const float height = status_bar->get_combined_minimum_size().height;
 				fit_child_in_rect(status_bar, Rect2(area.position.x, bottom - height, area.size.width, height));
 				bottom -= height + separation;
@@ -444,14 +642,31 @@ Size2 DataTableContainer::get_minimum_size() const {
 		size.height += MAX(toolbar_min.height, search_min.height) + separation;
 	}
 	if (status_bar_visible) {
-		const Size2 status_min = status_bar->get_combined_minimum_size();
-		size.width = MAX(size.width, status_min.width);
-		size.height += status_min.height + separation;
+		// The texts clip and the paging bar collapses, so the bar needs no more than the shortest form of it.
+		const float bar_separation = status_bar->get_theme_constant(SNAME("separation"));
+		float status_width = status_label->get_minimum_size().width + bar_separation + message_label->get_combined_minimum_size().width;
+		if (goto_edit->is_visible()) {
+			status_width += bar_separation + goto_edit->get_combined_minimum_size().width;
+		}
+		if (page_bar->is_visible()) {
+			status_width += bar_separation + _get_page_bar_width(2);
+		}
+		size.width = MAX(size.width, status_width);
+		size.height += status_bar->get_combined_minimum_size().height + separation;
 	}
 	return size + theme_cache.panel_style->get_minimum_size();
 }
 
 // Properties.
+
+// A scene saves page_size only when it was set (the automatic size is decided again on load) and never the page.
+void DataTableContainer::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "page_size" && page_size_auto) {
+		p_property.usage &= ~PROPERTY_USAGE_STORAGE;
+	} else if (p_property.name == "page") {
+		p_property.usage = PROPERTY_USAGE_EDITOR;
+	}
+}
 
 void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 	const Ref<DataTable> old_table = grid->get_table();
@@ -466,6 +681,8 @@ void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
+	auto_decide = true;
+	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.
 		p_table->connect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
@@ -530,6 +747,8 @@ void DataTableContainer::set_undo_redo(UndoRedo *p_undo_redo) {
 
 void DataTableContainer::set_status_message(const String &p_text) {
 	message_label->set_text(p_text);
+	message_label->set_tooltip_text(p_text);
+	message_label->set_h_size_flags(p_text.is_empty() ? SIZE_FILL : SIZE_EXPAND_FILL); // Only a message takes room from the status text.
 }
 
 void DataTableContainer::set_empty_text(const String &p_text) {
@@ -560,6 +779,11 @@ void DataTableContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_toolbar_buttons"), &DataTableContainer::get_toolbar_buttons);
 	ClassDB::bind_method(D_METHOD("set_undo_redo", "undo_redo"), &DataTableContainer::set_undo_redo);
 	ClassDB::bind_method(D_METHOD("get_undo_redo"), &DataTableContainer::get_undo_redo);
+	ClassDB::bind_method(D_METHOD("set_page_size", "size"), &DataTableContainer::set_page_size);
+	ClassDB::bind_method(D_METHOD("get_page_size"), &DataTableContainer::get_page_size);
+	ClassDB::bind_method(D_METHOD("set_page", "page"), &DataTableContainer::set_page);
+	ClassDB::bind_method(D_METHOD("get_page"), &DataTableContainer::get_page);
+	ClassDB::bind_method(D_METHOD("get_page_count"), &DataTableContainer::get_page_count);
 
 	ClassDB::bind_method(D_METHOD("get_grid"), &DataTableContainer::get_grid);
 	ClassDB::bind_method(D_METHOD("get_toolbar"), &DataTableContainer::get_toolbar);
@@ -578,6 +802,8 @@ void DataTableContainer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "search_visible"), "set_search_visible", "is_search_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "status_bar_visible"), "set_status_bar_visible", "is_status_bar_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "toolbar_buttons", PROPERTY_HINT_FLAGS, "Add Row:1,Remove Rows:2,Undo:4,Redo:8"), "set_toolbar_buttons", "get_toolbar_buttons");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "page_size", PROPERTY_HINT_RANGE, "0,100000,1,or_greater"), "set_page_size", "get_page_size");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "page", PROPERTY_HINT_RANGE, "0,1000,1,or_greater"), "set_page", "get_page");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "undo_redo", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE, "UndoRedo"), "set_undo_redo", "get_undo_redo");
 
 	ADD_SIGNAL(MethodInfo("undo_requested"));
@@ -620,7 +846,9 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	grid = p_grid;
 	add_child(grid, false, INTERNAL_MODE_FRONT);
 	grid->connect(SNAME("selection_changed"), callable_mp(this, &DataTableContainer::_update_status));
-	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_update_status));
+	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_filter_changed));
+	grid->connect(SNAME("row_range_changed"), callable_mp(this, &DataTableContainer::_update_page_bar));
+	grid->connect(SNAME("row_range_changed"), callable_mp(this, &DataTableContainer::_update_status)); // "On this page".
 	grid->connect(SNAME("cell_edited"), callable_mp(this, &DataTableContainer::_cell_edited));
 	grid->connect(SNAME("cells_pasted"), callable_mp(this, &DataTableContainer::_cells_pasted));
 	grid->connect(SNAME("row_add_requested"), callable_mp(this, &DataTableContainer::_row_add_requested));
@@ -631,7 +859,8 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	add_child(status_bar, false, INTERNAL_MODE_BACK);
 	status_label = memnew(Label);
 	status_label->set_h_size_flags(SIZE_EXPAND_FILL);
-	status_label->set_clip_text(true);
+	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS); // No minimum width from the text.
+	status_label->set_mouse_filter(MOUSE_FILTER_PASS); // The tooltip shows the full text.
 	status_bar->add_child(status_label);
 	goto_edit = memnew(LineEdit);
 	goto_edit->set_placeholder(RTR("Go to row"));
@@ -640,7 +869,40 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	goto_edit->connect(SceneStringName(focus_exited), callable_mp(this, &DataTableContainer::_goto_closed));
 	status_bar->add_child(goto_edit);
 	message_label = memnew(Label);
+	message_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	message_label->set_mouse_filter(MOUSE_FILTER_PASS);
 	status_bar->add_child(message_label);
+
+	page_bar = memnew(HBoxContainer);
+	status_bar->add_child(page_bar);
+	const auto add_page_button = [&](const String &p_text, const String &p_tooltip, int p_which) {
+		Button *button = memnew(Button);
+		button->set_text(p_text);
+		button->set_tooltip_text(p_tooltip);
+		button->set_flat(true);
+		button->set_focus_mode(FOCUS_ACCESSIBILITY);
+		button->connect(SceneStringName(pressed), callable_mp(this, &DataTableContainer::_page_pressed).bind(p_which));
+		page_bar->add_child(button);
+		return button;
+	};
+	page_first_button = add_page_button(String(U"\u00ab"), RTR("First page"), 0);
+	page_prev_button = add_page_button(String(U"\u2039"), RTR("Previous page (Ctrl+PageUp)"), 1);
+	page_label = memnew(Label);
+	page_label->set_tooltip_text(RTR("Rows shown / rows in the table"));
+	page_label->set_mouse_filter(MOUSE_FILTER_PASS);
+	page_bar->add_child(page_label);
+	page_next_button = add_page_button(String(U"\u203a"), RTR("Next page (Ctrl+PageDown)"), 2);
+	page_last_button = add_page_button(String(U"\u00bb"), RTR("Last page"), 3);
+	page_size_button = memnew(OptionButton);
+	page_size_button->set_tooltip_text(RTR("Rows per page"));
+	page_size_button->add_item(String(), 100);
+	page_size_button->add_item(String(), 500);
+	page_size_button->add_item(String(), 1000);
+	page_size_button->add_item(String(), 0);
+	_update_page_size_items();
+	page_size_button->connect(SceneStringName(item_selected), callable_mp(this, &DataTableContainer::_page_size_selected));
+	page_bar->add_child(page_size_button);
+	_update_page_bar();
 
 	empty_label = memnew(Label);
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);

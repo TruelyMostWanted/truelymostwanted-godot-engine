@@ -34,6 +34,7 @@
 #include "core/io/data_table.h"
 #include "core/templates/hash_map.h"
 #include "scene/gui/control.h"
+#include "scene/gui/data_table_row_ranges.h"
 #include "scene/resources/text_line.h"
 
 class ConfirmationDialog;
@@ -134,10 +135,22 @@ private:
 	LocalVector<uint8_t> row_hidden;
 	int hidden_count = 0;
 
-	// Selection in table rows. In SELECT_MODE_CELLS the selection is the rectangle of view cells from the
-	// anchor to the cursor.
-	LocalVector<uint8_t> row_selected;
-	int selected_count = 0;
+	// The rows shown: view rows [row_offset, row_offset + row_limit) of the sorted, filtered view; row_limit 0 shows
+	// all rows from the offset.
+	int row_offset = 0;
+	int row_limit = 0;
+
+	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECT_MODE_CELLS
+	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
+	// knows (rows inserted and removed shift the selection); row_scratch: reused when a sorted range is selected.
+	DataTableRowRanges selected_rows;
+	int row_total = 0;
+	LocalVector<int32_t> row_scratch;
+	// The view rows of the selection a shift step made (anchor to cursor), -1 if the selection was changed another way: the next shift step then
+	// only adds and removes the rows between the old and the new cursor instead of selecting the whole range again.
+	int extent_first = -1;
+	int extent_last = -1;
+	static constexpr int EXTEND_STEP_ROWS = 256;
 	int cursor_row = -1;
 	int cursor_column = -1;
 	int anchor_row = -1;
@@ -162,6 +175,7 @@ private:
 	PopupMenu *type_submenu = nullptr; // "Change Type" of the column menu.
 	int menu_column = -1;
 	ConfirmationDialog *retype_dialog = nullptr;
+	ConfirmationDialog *removal_dialog = nullptr;
 	int retype_column = -1;
 	Variant::Type retype_type = Variant::NIL;
 
@@ -227,6 +241,10 @@ private:
 	void _invalidate_text(int p_row, int p_count);
 
 	void _ensure_sorted() const;
+	// The first view row of the page and one past its last row (see row_offset and row_limit).
+	int _get_page_first() const;
+	int _get_page_end() const;
+	void _row_range_changed();
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
 
@@ -263,6 +281,10 @@ private:
 
 	bool _is_view_cell_selected(int p_view_row, int p_column) const;
 	void _set_row_selected(int p_row, bool p_selected);
+	void _select_view_range(int p_first, int p_last);
+	void _extend_selection(int p_from, int p_view_row);
+	void _clamp_row_range();
+	void _removal_confirmed();
 	void _set_all_rows_selected(bool p_selected);
 	void _emit_selection_changed();
 	void _move_cursor_column(int p_column, bool p_extend);
@@ -318,6 +340,8 @@ protected:
 	// Whether the cell can be edited; false activates it instead (cell_activated), as for a not editable column.
 	// C++ only, not exposed to scripts.
 	virtual bool _is_cell_editable(int p_row, int p_column) const { return true; }
+	// The name drawn in a column title; the default is the column name. A subclass shows readable titles here.
+	virtual String _get_column_title(int p_column) const;
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
 	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).
@@ -383,6 +407,11 @@ public:
 	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
 	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
 	int get_shown_row_count() const { return _get_view_row_count(); }
+	void set_row_offset(int p_offset);
+	int get_row_offset() const { return row_offset; }
+	void set_row_limit(int p_limit);
+	int get_row_limit() const { return row_limit; }
+	void set_row_range(int p_offset, int p_limit);
 
 	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_EDIT_*).
 	bool apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
@@ -401,6 +430,12 @@ public:
 	int get_table_row(int p_view_row) const;
 
 	PackedInt32Array get_selected_rows() const;
+	int get_selected_row_count() const;
+	int get_selected_row_count_on_page() const; // Of the selected rows, those on the shown page. C++ only.
+	// Emits rows_removal_requested for the selected rows; with rows on other pages it asks the user first. C++ only.
+	void request_rows_removal();
+	// A count with the thousands separated for the locale (100,000), cheap enough for every status update. C++ only.
+	static String format_count(int p_count);
 	Vector2i get_selected_cell() const { return Vector2i(cursor_column, cursor_row); }
 	bool is_row_selected(int p_row) const;
 	void select_cell(int p_row, int p_column);

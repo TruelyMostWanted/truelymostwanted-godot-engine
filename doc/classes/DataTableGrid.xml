@@ -11,6 +11,7 @@
 		[b]Header editing:[/b] with [member column_edit], the user can rename a column in place (double click on the title or [kbd]Shift + F2[/kbd]), change its type (a click on the type in the title opens a menu; a change that loses cells asks first), and use the column menu (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]; see [method get_column_menu]) to sort, insert and remove columns. Each edit emits [signal column_edit_requested]; with [member commit_edits] the grid also changes the table.
 		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written.
 		[b]Filter:[/b] [member filter_text] shows only the rows that match it, see [method _filter_row].
+		[b]Paging:[/b] [member row_offset] and [member row_limit] cut the view to a page: the view rows from [member row_offset] up to, not including, [code]row_offset + row_limit[/code] of the sorted and filtered order, so sorting and filtering always cover the whole table and a page change copies no rows. The selection stays in table rows across pages. [kbd]Ctrl + A[/kbd] selects every row of the table, not only the shown page (as a spreadsheet does), and [kbd]Ctrl + C[/kbd] copies all of them. [kbd]Delete[/kbd] with selected rows on other pages asks first ("Remove 100,000 rows? 99,000 of them are on other pages."). The page stays inside the shown rows when rows are removed or the filter hides rows. [kbd]Ctrl + Page Down[/kbd] and [kbd]Ctrl + Page Up[/kbd] step one page ([member row_limit] rows) and stop at the first and the last page; the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd] stay on the shown page. [method ensure_cell_visible] shows the page of a row.
 		[b]Touch and accessibility:[/b] on a touchscreen, a finger that moves more than [member ProjectSettings.gui/common/default_scroll_deadzone] (at least 8 pixels) scrolls the grid and lets it coast; a tap selects the cell and a double tap edits it. Screen readers see a table with column headers and the rows and cells in view.
 		[codeblocks]
 		[gdscript]
@@ -217,6 +218,12 @@
 				Returns the selected cell, the one the keyboard moves and edits: [code]x[/code] is the column and [code]y[/code] the table row. Both are [code]-1[/code] if no cell is selected.
 			</description>
 		</method>
+		<method name="get_selected_row_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of selected rows without building the list of [method get_selected_rows]. The selection is kept as ranges of rows, so this and [kbd]Ctrl + A[/kbd] take the same time for 100 and for 100,000 rows. In [constant SELECT_MODE_CELLS], it is the number of rows of the selected cells.
+			</description>
+		</method>
 		<method name="get_selected_rows" qualifiers="const">
 			<return type="PackedInt32Array" />
 			<description>
@@ -360,8 +367,14 @@
 			Shows only the rows that match this text (see [method _filter_row]); an empty text shows every row. The filter hides rows in the view only: selection, sorting, copy, paste and the keys use the shown rows, and the table and the table rows in the signals stay the same. Rows added later stay shown until the filter changes. When no row matches, the grid says so.
 		</member>
 		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="row_limit" type="int" setter="set_row_limit" getter="get_row_limit" default="0">
+			The number of view rows shown from [member row_offset] on. [code]0[/code] shows all rows from the offset. See [b]Paging[/b] in the description.
+		</member>
 		<member name="row_numbers_visible" type="bool" setter="set_row_numbers_visible" getter="is_row_numbers_visible" default="true">
 			If [code]true[/code], the table row numbers (from 1) are shown left of the rows. A click on a row number selects the row.
+		</member>
+		<member name="row_offset" type="int" setter="set_row_offset" getter="get_row_offset" default="0">
+			The first view row shown (a position in the sorted and filtered order, not a table row). Setting it scrolls the grid to the top and emits [signal row_range_changed]. An offset after the last row shows no rows. With a [DataTableContainer], set [member DataTableContainer.page_size] and [member DataTableContainer.page] instead.
 		</member>
 		<member name="select_mode" type="int" setter="set_select_mode" getter="get_select_mode" enum="DataTableGrid.SelectMode" default="1">
 			How rows and cells are selected.
@@ -446,10 +459,15 @@
 				Emitted when [kbd]Insert[/kbd] is pressed in an [member editable] grid. [param row] is the table row after the selected cell, or the row count if no cell is selected. The grid does not add the row itself.
 			</description>
 		</signal>
+		<signal name="row_range_changed">
+			<description>
+				Emitted when [member row_offset] or [member row_limit] changed.
+			</description>
+		</signal>
 		<signal name="rows_removal_requested">
 			<param index="0" name="rows" type="PackedInt32Array" />
 			<description>
-				Emitted when [kbd]Delete[/kbd] is pressed in an [member editable] grid with selected rows. [param rows] are the selected table rows in ascending order. The grid does not remove the rows itself.
+				Emitted when [kbd]Delete[/kbd] is pressed in an [member editable] grid with selected rows (after the user confirmed, if some of the rows are not on the shown page). [param rows] are the selected table rows in ascending order. The grid does not remove the rows itself.
 			</description>
 		</signal>
 		<signal name="selection_changed">
