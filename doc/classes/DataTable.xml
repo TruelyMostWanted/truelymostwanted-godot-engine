@@ -119,7 +119,7 @@
 			<param index="2" name="schema" type="DataTableSchema" default="null" />
 			<param index="3" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Like [method create_from_text], from bytes: the database image for [constant FORMAT_SQLITE], UTF-8 text for the text formats.
+				Like [method create_from_text], from bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], UTF-8 text for the text formats.
 			</description>
 		</method>
 		<method name="create_from_records" qualifiers="static">
@@ -290,7 +290,7 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Replaces the columns and rows with the table of the file at [param path], in the format of its extension ([code].json[/code], [code].csv[/code], [code].tsv[/code], [code].ini[/code], [code].cfg[/code], [code].xml[/code], [code].yaml[/code], [code].yml[/code], [code].toml[/code], [code].db[/code], [code].sqlite[/code]). The current [member schema] gives the types of the columns with the same name, as in [method create_from_text]; the table then has its own schema. [member table_name] selects the table of a file with several (SQLite). On an error the table stays unchanged.
+				Replaces the columns and rows with the table of the file at [param path], in the format of its extension ([code].json[/code], [code].csv[/code], [code].tsv[/code], [code].ini[/code], [code].cfg[/code], [code].xml[/code], [code].yaml[/code], [code].yml[/code], [code].toml[/code], [code].gdtable[/code], [code].db[/code], [code].sqlite[/code]). The current [member schema] gives the types of the columns with the same name, as in [method create_from_text]; the table then has its own schema. [member table_name] selects the table of a file with several (SQLite). On an error the table stays unchanged.
 			</description>
 		</method>
 		<method name="load_array" qualifiers="static">
@@ -390,7 +390,7 @@
 			<param index="0" name="format" type="int" enum="DataTable.Format" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Returns the table in [param format] as bytes: the database image for [constant FORMAT_SQLITE], the text of [method to_text] as UTF-8 for the text formats.
+				Returns the table in [param format] as bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], the text of [method to_text] as UTF-8 for the text formats.
 			</description>
 		</method>
 		<method name="to_text" qualifiers="const">
@@ -496,7 +496,7 @@
 			TOML: an array of tables (module [code]toml[/code]).
 		</constant>
 		<constant name="FORMAT_BINARY" value="6" enum="Format">
-			Binary table file. Has no codec yet.
+			Binary table file [code].gdtable[/code]: a header with the columns and their types, then the cells row by row or column by column ([member SerializerOptions.binary_layout]). Read it row by row with [DataTableReader].
 		</constant>
 		<constant name="FORMAT_SQLITE" value="7" enum="Format">
 			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).

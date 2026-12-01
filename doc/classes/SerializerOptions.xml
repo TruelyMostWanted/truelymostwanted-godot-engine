@@ -31,6 +31,9 @@
 	<tutorials>
 	</tutorials>
 	<members>
+		<member name="binary_layout" type="int" setter="set_binary_layout" getter="get_binary_layout" enum="SerializerOptions.BinaryLayout" default="0">
+			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant BINARY_LAYOUT_ROWS] or [constant BINARY_LAYOUT_COLUMNS] from the file header; only [constant BINARY_LAYOUT_RAW] must be set to read a file.
+		</member>
 		<member name="csv_delimiter" type="String" setter="set_csv_delimiter" getter="get_csv_delimiter" default="&quot;,&quot;">
 			CSV: the delimiter between cells, one character, for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated values. Used for writing and reading. Other values (empty, longer than one character, a quote or a line break) fall back to [code]","[/code].
 		</member>
@@ -104,6 +107,18 @@
 		</constant>
 		<constant name="SQLITE_MODE_MAX" value="2" enum="SqliteMode">
 			The number of SQLite modes.
+		</constant>
+		<constant name="BINARY_LAYOUT_ROWS" value="0" enum="BinaryLayout">
+			A header, then the cells row by row. [DataTableReader] streams such a file.
+		</constant>
+		<constant name="BINARY_LAYOUT_COLUMNS" value="1" enum="BinaryLayout">
+			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] reads such a file whole when it opens it.
+		</constant>
+		<constant name="BINARY_LAYOUT_RAW" value="2" enum="BinaryLayout">
+			No header: the row count, then every cell row by row ([int] as 32 bits, [float] as 32 bits, absent cells as the default of their type). Reading needs the columns: a schema, or the class of [method DataTable.load_array].
+		</constant>
+		<constant name="BINARY_LAYOUT_MAX" value="3" enum="BinaryLayout">
+			The number of binary layouts.
 		</constant>
 	</constants>
 </class>
