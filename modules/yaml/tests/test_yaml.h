@@ -720,7 +720,7 @@ TEST_CASE("[YAML] Registered as text format FORMAT_YAML") {
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
+TEST_CASE("[SceneTree][YAMLInspectorView] Format and row count") {
 	Ref<YAML> yaml;
 	yaml.instantiate();
 	REQUIRE(yaml->parse("name: knight\nhp: 100\n") == OK);
@@ -733,13 +733,11 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
 			CHECK_FALSE(plugin->can_handle(format.ptr()));
 		}
 	}
-	YAMLInspectorView *view = Object::cast_to<YAMLInspectorView>(plugin->create_view(yaml));
-	REQUIRE(view != nullptr);
 
-	// One document: the tree of `data`, rows named by their keys.
-	const Ref<DataTreeAdapter> adapter = view->get_adapter();
+	// One document: the top-level keys are the rows; the Data Tree dock shows the tree.
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
 	REQUIRE(Object::cast_to<YAMLTreeAdapter>(adapter.ptr()) != nullptr);
-	CHECK(view->get_summary_text(yaml->get_data()) == "Dictionary, 2 keys");
+	CHECK(DataFileInspectorView::get_summary_text(yaml) == "YAML: 2 rows");
 	LocalVector<DataTreeAdapter::Entry> rows;
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
 	REQUIRE(rows.size() == 2);
@@ -747,7 +745,7 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
 
 	// Several documents: one top-level row "Document N" of type Document per document.
 	REQUIRE(yaml->parse("name: knight\n---\nname: archer\n---\n- 1\n") == OK);
-	CHECK(view->get_summary_text(yaml->get_data()) == "3 documents");
+	CHECK(DataFileInspectorView::get_summary_text(yaml) == "YAML: 3 rows"); // One row per document.
 	CHECK(adapter->get_value(PackedStringArray({ "1", "name" })) == Variant("archer"));
 	rows.clear();
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
@@ -760,7 +758,6 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
 	adapter->get_children(PackedStringArray({ "0" }), 0, -1, rows);
 	REQUIRE(rows.size() == 1);
 	CHECK(rows[0].key == "name");
-	memdelete(view);
 }
 
 TEST_CASE("[YAML][DataTreeAdapter] Paths and edits through the YAML API") {

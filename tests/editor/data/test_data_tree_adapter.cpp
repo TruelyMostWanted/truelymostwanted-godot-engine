@@ -41,7 +41,6 @@ TEST_FORCE_LINK(test_data_tree_adapter)
 #include "core/io/xml_format.h"
 #include "core/os/os.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/inspector/csv_inspector_plugin.h"
 
 namespace TestDataTreeAdapter {
 
@@ -594,15 +593,7 @@ TEST_CASE("[DataTreeAdapter] Big data: the first page stays cheap") {
 	const uint64_t ini_usec = OS::get_singleton()->get_ticks_usec() - start;
 	CHECK(ini_adapter->get_kind(path_of({ "units" })) == Adapter::NODE_KIND_INDEXED);
 
-	// 20 000 CSV rows: the preview reads the first 100.
-	Array rows;
-	for (int i = 0; i < 20000; i++) {
-		rows.push_back(PackedStringArray({ vformat("unit_%d", i), "warrior", itos(i % 200), i % 2 ? "true" : "false" }));
-	}
-	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(CSVInspectorView::get_column_chars(PackedStringArray({ "name", "class", "hp", "ranged" }), rows, 100, 32, 24).size() == 4u);
-	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
-	MESSAGE(vformat("First page of 20 000 deep JSON objects: %d us; first page of 10 000 INI list sections (with the build): %d us; CSV preview widths of 20 000 rows: %d us.", json_usec, ini_usec, csv_usec));
+	MESSAGE(vformat("First page of 20 000 deep JSON objects: %d us; first page of 10 000 INI list sections (with the build): %d us.", json_usec, ini_usec));
 }
 
 } // namespace TestDataTreeAdapter
