@@ -485,6 +485,15 @@ void SubtitleEditorPlugin::make_visible(bool p_visible) {
 	}
 }
 
+String SubtitleEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
+	// Not part of a scene: closing a scene does not lose it, the dock keeps it.
+	return p_for_scene.is_empty() ? dock->get_unsaved_status() : String();
+}
+
+void SubtitleEditorPlugin::save_external_data() {
+	dock->save_unsaved();
+}
+
 SubtitleEditorPlugin::SubtitleEditorPlugin() {
 	dock = memnew(SubtitlesDock);
 	EditorDockManager::get_singleton()->add_dock(dock);

@@ -38,7 +38,9 @@
 #include "core/os/os.h"
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/subtitle_segment_panel.h"
+#include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/inspector_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -59,6 +61,7 @@
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -73,8 +76,10 @@
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/cutscene.h"
 #include "scene/resources/video_stream.h"
 #include "scene/scene_string_names.h"
+#include "servers/tts/tts_server.h"
 
 // Table grid
 
@@ -103,6 +108,29 @@ Color SubtitlesTableGrid::_get_cell_background_color(int p_row, int p_column) co
 		return get_theme_color(SNAME("warning_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.3); // Stays readable on a selected row.
 	}
 	return Color(0, 0, 0, 0);
+}
+
+String SubtitlesTableGrid::_get_column_title(int p_column) const {
+	// Readable titles instead of the column names of Subtitle.to_data_table().
+	if (dock == nullptr || dock->table.is_null() || p_column < 0 || p_column >= dock->table->get_column_count()) {
+		return DataTableGrid::_get_column_title(p_column);
+	}
+	const Ref<DataTable> &segments = dock->table;
+	const StringName name = segments->get_column_name(p_column);
+	if (name == SNAME("start_time")) {
+		return TTR("Start");
+	} else if (name == SNAME("end_time")) {
+		return TTR("End");
+	} else if (name == SNAME("text")) {
+		return TTR("Text");
+	} else if (name == SNAME("kind")) {
+		return TTR("Kind");
+	} else if (name == SNAME("speaker")) {
+		return TTR("Speaker");
+	} else if (name == SNAME("translation_context")) {
+		return TTR("Context");
+	}
+	return DataTableGrid::_get_column_title(p_column);
 }
 
 String SubtitlesTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
@@ -169,9 +197,50 @@ bool SubtitlesDock::parse_signed_time(const String &p_text, double &r_seconds) {
 	return true;
 }
 
-bool SubtitlesDock::can_edit(const Object *p_object) {
+bool SubtitlesDock::can_edit(Object *p_object) {
 	// Not for every audio file with a sidecar subtitle: browsing voice lines must not take over the bottom panel.
-	return Object::cast_to<Subtitle>(p_object) != nullptr;
+	return Object::cast_to<Subtitle>(p_object) != nullptr || is_timing_source(p_object);
+}
+
+bool SubtitlesDock::is_timing_source(Object *p_object) {
+	if (p_object == nullptr) {
+		return false;
+	}
+	Cutscene *cutscene = Object::cast_to<Cutscene>(p_object);
+	if (cutscene != nullptr) {
+		return cutscene->get_source() == Cutscene::SOURCE_VIDEO; // Scene cutscenes: the audio keys (Animation dock).
+	}
+	// A line without any voice has nothing to time against.
+	return p_object->is_class("DialogueLineNode") && int(p_object->call(SNAME("get_voice_source"))) != 0;
+}
+
+Ref<Resource> SubtitlesDock::load_source_media(Object *p_source) {
+	Cutscene *cutscene = Object::cast_to<Cutscene>(p_source);
+	if (cutscene != nullptr) {
+		// Checked first: loading a missing file prints errors, and the dock shows the missing file as its state.
+		const String video_path = cutscene->get_video_path();
+		return video_path.is_empty() || !ResourceLoader::exists(video_path, "VideoStream") ? Ref<Resource>() : ResourceLoader::load(video_path, "VideoStream");
+	}
+	if (p_source == nullptr || !p_source->is_class("DialogueLineNode")) {
+		return Ref<Resource>();
+	}
+	const String voice_path = p_source->get(SNAME("voice_path"));
+	return voice_path.is_empty() || !ResourceLoader::exists(voice_path, "AudioStream") ? Ref<Resource>() : Ref<Resource>(p_source->call(SNAME("load_voice")));
+}
+
+Ref<Subtitle> SubtitlesDock::make_source_subtitle(Object *p_source, const Ref<Resource> &p_media) {
+	if (p_source == nullptr || !p_source->is_class("DialogueLineNode")) {
+		Ref<Subtitle> empty;
+		empty.instantiate();
+		return empty;
+	}
+	const Ref<AudioStream> voice = p_media;
+	double duration = voice.is_valid() ? voice->get_length() : 0.0;
+	if (duration <= 0.0) {
+		// TTS, or a voice of unknown length: about 15 characters per second, a calm reading speed.
+		duration = MAX(1.0, String(p_source->get(SNAME("text"))).length() / 15.0);
+	}
+	return p_source->call(SNAME("to_subtitle"), duration);
 }
 
 // Timeline geometry
@@ -196,12 +265,25 @@ double SubtitlesDock::_get_length() const {
 		return video_player->get_stream_length();
 	}
 	// Without a stream: the length set in the dock, else the segments and some room to spot new ones.
-	return custom_length > 0.0 ? custom_length : get_auto_length(subtitle);
+	return custom_length > 0.0 ? custom_length : get_auto_length(subtitle, source.is_valid());
 }
 
-double SubtitlesDock::get_auto_length(const Ref<Subtitle> &p_subtitle) {
+double SubtitlesDock::_get_media_length() const {
+	if (stream.is_valid() && stream->get_length() > 0.0) {
+		return stream->get_length();
+	}
+	if (video.is_valid() && video_player->get_stream_length() > 0.0) {
+		return video_player->get_stream_length();
+	}
+	if (tts_line && source.is_valid()) {
+		return MAX(1.0, String(source->get(SNAME("text"))).length() / 15.0); // The estimate the subtitle was built with (make_source_subtitle()).
+	}
+	return 0.0;
+}
+
+double SubtitlesDock::get_auto_length(const Ref<Subtitle> &p_subtitle, bool p_for_source) {
 	const double end = p_subtitle.is_valid() && p_subtitle->get_segment_count() > 0 ? p_subtitle->get_end_time() : 0.0;
-	return MAX(30.0, end + 5.0);
+	return p_for_source ? MAX(5.0, end + 2.0) : MAX(30.0, end + 5.0);
 }
 
 double SubtitlesDock::_x_to_time(double p_x) const {
@@ -263,6 +345,9 @@ void SubtitlesDock::_queue_update() {
 }
 
 void SubtitlesDock::_subtitle_changed() {
+	if (subtitle.is_valid() && !new_subtitle_path.is_empty() && !subtitle->get_path().is_resource_file() && !subtitle->is_edited()) {
+		subtitle->set_edited(true); // Any change of a new subtitle is unsaved work, not only the ones with an undo step.
+	}
 	if (drag_mode == DRAG_NONE || drag_mode == DRAG_SEEK) {
 		_queue_update();
 	} else {
@@ -289,17 +374,110 @@ void SubtitlesDock::_watch_segments(bool p_watch) {
 	}
 }
 
-void SubtitlesDock::_update_file_label() {
+String SubtitlesDock::get_file_text() const {
 	String file = TTR("No subtitle");
 	if (subtitle.is_valid()) {
-		file = subtitle->get_path().is_resource_file() ? subtitle->get_path().get_file() : TTR("Built-in Subtitle");
+		if (subtitle->get_path().is_resource_file()) {
+			file = subtitle->get_path().get_file();
+		} else if (!missing_media_path.is_empty()) {
+			file = vformat(TTR("New subtitle for %s"), _get_source_title());
+		} else if (!new_subtitle_path.is_empty()) {
+			file = vformat(TTR("%s (new)"), new_subtitle_path.get_file());
+		} else {
+			file = tts_line ? TTR("Line Text (Text to Speech)") : TTR("Built-in Subtitle");
+		}
 		// Set by undo/redo operations on the subtitle, cleared when it is saved (also by Godot's Save).
 		if (subtitle->is_edited()) {
 			file += " (*)";
 		}
 	}
-	file_label->set_text(file);
-	file_label->set_tooltip_text(subtitle.is_valid() ? subtitle->get_path() : String());
+	return file;
+}
+
+void SubtitlesDock::_update_file_label() {
+	if (subtitle.is_valid() && subtitle->get_path().is_resource_file()) {
+		new_subtitle_path = String(); // Saved (first save, or Godot's Save): it has its file now.
+	}
+	file_label->set_text(get_file_text());
+	String tooltip = subtitle.is_valid() ? subtitle->get_path() : String();
+	if (subtitle.is_valid() && !subtitle->get_path().is_resource_file() && !new_subtitle_path.is_empty()) {
+		tooltip = vformat(TTR("Not saved yet. Save writes %s, next to the media, where SubtitlePlayer finds it."), new_subtitle_path);
+	} else if (subtitle.is_valid() && !missing_media_path.is_empty()) {
+		tooltip = vformat(TTR("%s was not found. The subtitle would be saved as %s next to it."), missing_media_path, _get_expected_sidecar());
+	}
+	file_label->set_tooltip_text(tooltip);
+}
+
+bool SubtitlesDock::_can_edit_segments() const {
+	// A missing voice or video has nothing to time against, and no place to save the result.
+	return subtitle.is_valid() && missing_media_path.is_empty();
+}
+
+bool SubtitlesDock::_is_tts_unavailable() const {
+	return tts_line && (TTSServer::get_singleton() == nullptr || !TTSServer::get_singleton()->is_available());
+}
+
+String SubtitlesDock::_get_source_title() const {
+	if (source.is_null()) {
+		return String();
+	}
+	if (Object::cast_to<Cutscene>(source.ptr()) != nullptr) {
+		return missing_media_path.get_file();
+	}
+	// "speaker: text" of a line, short enough for the toolbar.
+	String text = String(source->get(SNAME("text"))).strip_edges().get_slice("\n", 0);
+	if (text.length() > 24) {
+		text = text.left(24).strip_edges() + "...";
+	}
+	const String speaker = source->get(SNAME("speaker"));
+	return speaker.is_empty() ? vformat("\"%s\"", text) : vformat("%s: \"%s\"", speaker, text);
+}
+
+String SubtitlesDock::_get_expected_sidecar() const {
+	return missing_media_path.is_empty() ? String() : missing_media_path.get_basename() + ".srt";
+}
+
+void SubtitlesDock::_set_tool_state(Button *p_button, bool p_disabled, const String &p_reason) {
+	p_button->set_disabled(p_disabled);
+	// The reason replaces the tooltip while the tool is off, so a disabled button says why.
+	p_button->set_tooltip_text(p_disabled && !p_reason.is_empty() ? p_reason : String(p_button->get_meta(SNAME("subtitles_dock_tooltip"), String())));
+}
+
+void SubtitlesDock::_get_status(String &r_status, String &r_save_tooltip) const {
+	r_save_tooltip = TTR("Save the subtitle file in its own format.");
+	if (subtitle.is_null()) {
+		r_status = TTR("Open a Subtitle from the FileSystem dock, or an audio stream with subtitles from its Inspector.");
+		r_save_tooltip = TTR("There is no subtitle to save.");
+		return;
+	}
+	const int count = subtitle->get_segment_count();
+	r_status = vformat(TTRN("%d segment", "%d segments", count), count);
+	if (tts_line) {
+		if (_is_tts_unavailable()) {
+			r_status += ". " + TTR("Text to speech is not available on this system: Play is disabled. The line text is shown over an estimated time.");
+		} else {
+			r_status += ". " + TTR("A text to speech line: Play speaks it with the speaker's persona. Its text is shown while it is spoken, so there is no file to save.");
+		}
+		r_save_tooltip = TTR("A text to speech line has no file to save: its text is the subtitle.");
+	} else if (!missing_media_path.is_empty()) {
+		r_status += ". " + vformat(TTR("%s was not found: the subtitle would be saved as %s next to it. Fix the path in the Inspector."), missing_media_path, _get_expected_sidecar());
+		r_save_tooltip = TTR("The media was not found, so there is no place to save the subtitle. Fix the path in the Inspector.");
+	} else if (video.is_valid()) {
+		r_status += ". " + TTR("A video has no waveform: snapping to silence needs an audio stream.");
+	} else if (stream.is_null()) {
+		r_status += ". " + TTR("Pick an audio or video stream to see and hear it; without one, Play runs a clock.");
+	}
+	const String extension = subtitle->get_path().get_extension().to_lower();
+	if (subtitle->get_time_offset() != 0.0 && Subtitle::get_recognized_extensions().has(extension)) {
+		r_save_tooltip += "\n" + vformat(TTR("Saving as .%s adds the time offset to the written times, because the format has no offset field."), extension);
+	}
+}
+
+String SubtitlesDock::get_status_text() const {
+	String status;
+	String save_tooltip;
+	_get_status(status, save_tooltip);
+	return status;
 }
 
 void SubtitlesDock::_update() {
@@ -312,40 +490,61 @@ void SubtitlesDock::_update() {
 	_update_segment_panel();
 	_update_file_label();
 	_update_history_buttons();
-	for (Button *button : { add_button, spot_start_button, play_button, save_button }) {
-		button->set_disabled(!has_subtitle);
+	const bool can_edit = _can_edit_segments();
+	const String no_media_reason = TTR("The voice or video was not found, so there is nothing to time against. Fix the path in the Inspector.");
+	for (Button *button : { add_button, spot_start_button }) {
+		_set_tool_state(button, !can_edit, no_media_reason);
 	}
 	for (Button *button : { remove_button, spot_end_button, split_button, merge_button }) {
-		button->set_disabled(!has_subtitle || selected < 0);
+		_set_tool_state(button, !can_edit || selected < 0, can_edit ? String() : no_media_reason);
 	}
+	_set_tool_state(timing_menu, !can_edit, no_media_reason);
+	table_view->get_grid()->set_editable(can_edit);
+	_set_tool_state(play_button, !is_play_enabled(), _is_tts_unavailable() ? TTR("Text to speech is not available on this system, so the line cannot be spoken.") : no_media_reason);
+	save_button->set_disabled(!is_save_enabled());
 	stream_picker->set_editable(has_subtitle);
-	timing_menu->set_disabled(!has_subtitle);
+	// Nothing to pick for a spoken line or a missing file: an empty picker only takes room.
+	stream_picker->set_visible(!tts_line && missing_media_path.is_empty());
 	const Ref<Resource> media = stream.is_valid() ? Ref<Resource>(stream) : Ref<Resource>(video);
-	stream_label->set_text(media.is_valid() ? (media->get_path().is_resource_file() ? media->get_path().get_file() : TTR("Built-in Stream")) : TTR("No audio"));
-	stream_label->set_tooltip_text(media.is_valid() ? media->get_path() : String());
+	String media_text = TTR("No audio");
+	if (media.is_valid()) {
+		media_text = media->get_path().is_resource_file() ? media->get_path().get_file() : TTR("Built-in Stream");
+	} else if (tts_line) {
+		media_text = TTR("Text to speech");
+	} else if (!missing_media_path.is_empty()) {
+		media_text = vformat(TTR("Missing: %s"), missing_media_path.get_file());
+	}
+	stream_label->set_text(media_text);
+	stream_label->set_tooltip_text(media.is_valid() ? media->get_path() : missing_media_path);
 	video_box->set_visible(video.is_valid());
 
 	String status;
-	String save_tooltip = TTR("Save the subtitle file in its own format.");
-	if (has_subtitle) {
-		const int count = subtitle->get_segment_count();
-		status = vformat(TTRN("%d segment", "%d segments", count), count);
-		if (!problems.is_empty()) {
-			status += ", " + vformat(TTRN("%d with a problem (highlighted, see the tooltip)", "%d with problems (highlighted, see the tooltips)", problems.size()), problems.size());
+	String save_tooltip;
+	_get_status(status, save_tooltip);
+	if (!status_note.is_empty()) {
+		status = status_note + " " + status;
+		status_note = String();
+	}
+	// Segments with a problem: a button that lists them and selects the first.
+	problem_button->set_visible(!problems.is_empty());
+	if (!problems.is_empty()) {
+		LocalVector<int> indices;
+		for (const KeyValue<int, PackedStringArray> &problem : problems) {
+			indices.push_back(problem.key);
 		}
-		if (video.is_valid()) {
-			status += ". " + TTR("A video has no waveform: snapping to silence needs an audio stream.");
-		} else if (stream.is_null()) {
-			status += ". " + TTR("Pick an audio or video stream to see and hear it; without one, Play runs a clock.");
+		indices.sort();
+		problem_button->set_text(vformat(TTRN("%d segment with a problem", "%d segments with problems", problems.size()), problems.size()));
+		String list;
+		for (uint32_t i = 0; i < indices.size() && i < 8; i++) {
+			list += vformat("#%d  %s\n", indices[i] + 1, String(" / ").join(problems.get(indices[i])));
 		}
-		const String extension = subtitle->get_path().get_extension().to_lower();
-		if (subtitle->get_time_offset() != 0.0 && Subtitle::get_recognized_extensions().has(extension)) {
-			save_tooltip += "\n" + vformat(TTR("Saving as .%s adds the time offset to the written times, because the format has no offset field."), extension);
+		if (indices.size() > 8) {
+			list += "...\n";
 		}
-	} else {
-		status = TTR("Open a Subtitle from the FileSystem dock, or an audio stream with subtitles from its Inspector.");
+		problem_button->set_tooltip_text(list + TTR("Click to select the first segment with a problem."));
 	}
 	status_label->set_text(status);
+	status_label->set_tooltip_text(status); // The text wraps at two lines: the tooltip has all of it.
 	save_button->set_tooltip_text(save_tooltip);
 	_update_length_field();
 	_update_scroll();
@@ -359,16 +558,41 @@ void SubtitlesDock::_set_column_widths() {
 		return;
 	}
 	DataTableGrid *grid = table_view->get_grid();
-	const int widths[] = { 120, 120, 360, 100, 130, 120, 110, 170 }; // In the order of the columns.
-	for (int column = 0; column < table->get_column_count() && column < 8; column++) {
-		grid->set_column_width(column, int(widths[column] * EDSCALE));
+	static const struct {
+		const char *name;
+		int width;
+	} widths[] = { { "start_time", 100 }, { "end_time", 100 }, { "text", 380 }, { "kind", 90 }, { "speaker", 120 }, { "translation_context", 110 } };
+	for (const auto &entry : widths) {
+		const int column = table->find_column(StringName(entry.name));
+		if (column >= 0) {
+			grid->set_column_width(column, int(entry.width * EDSCALE));
+		}
 	}
+}
+
+// The row of a segment without the columns the table leaves out (see _update_table()).
+static Dictionary _subtitles_dock_get_row(const Ref<SubtitleSegment> &p_segment) {
+	Dictionary row = Subtitle::get_segment_row(p_segment);
+	row.erase("off_screen"); // Rarely used: in the segment panel.
+	row.erase("placement");
+	return row;
 }
 
 void SubtitlesDock::_update_table() {
 	updating_table = true;
 	const HashMap<int, PackedStringArray> old_problems(problems);
 	problems = subtitle.is_valid() ? SubtitleEditorHelper::get_problems(subtitle) : HashMap<int, PackedStringArray>();
+	const double media_length = _get_media_length();
+	if (subtitle.is_valid() && media_length > 0.0) {
+		// A segment that ends after the voice, the video or the estimated speech: it would never show completely.
+		for (int i = 0; i < subtitle->get_segment_count(); i++) {
+			const Ref<SubtitleSegment> segment = subtitle->get_segment(i);
+			const double end = segment.is_valid() ? segment->get_end_time() + _get_offset() : 0.0;
+			if (end > media_length + 0.005) {
+				problems[i].push_back(vformat(tts_line ? TTR("ends after the estimated speech (%s s > %s s)") : TTR("ends after the media (%s s > %s s)"), String::num(end, 2), String::num(media_length, 2)));
+			}
+		}
+	}
 	const bool same_segments = subtitle.is_valid() && table.is_valid() && shown_segments == subtitle->get_segment_list();
 	bool problems_changed = !same_segments || old_problems.size() != problems.size();
 	if (same_segments) {
@@ -380,13 +604,14 @@ void SubtitlesDock::_update_table() {
 		}
 		for (int index : changed_rows) {
 			if (index >= 0 && index < table->get_row_count()) {
-				table->set_row(index, Subtitle::get_segment_row(shown_segments[index]));
+				table->set_row(index, _subtitles_dock_get_row(shown_segments[index]));
 			}
 		}
 	} else {
 		_watch_segments(false);
 		shown_segments.clear();
 		if (subtitle.is_null()) {
+			table_view->reset_page_size(); // A page size chosen for the last source does not carry over.
 			table_view->set_table(Ref<DataTable>());
 			table.unref();
 		} else {
@@ -394,12 +619,20 @@ void SubtitlesDock::_update_table() {
 			_watch_segments(true);
 			if (table.is_null()) {
 				table = subtitle->to_data_table();
+				// Off-screen and placement are set for few segments: only the segment panel shows them.
+				for (const char *name : { "placement", "off_screen" }) {
+					const int column = table->find_column(StringName(name));
+					if (column >= 0) {
+						table->remove_column(column);
+					}
+				}
+				table_view->reset_page_size(); // A page size chosen for the last source does not carry over.
 				table_view->set_table(table);
 				callable_mp(this, &SubtitlesDock::_set_column_widths).call_deferred(); // The grid builds its columns first.
 			} else {
 				TypedArray<Dictionary> rows;
 				for (const Ref<SubtitleSegment> &segment : shown_segments) {
-					rows.push_back(Subtitle::get_segment_row(segment));
+					rows.push_back(_subtitles_dock_get_row(segment));
 				}
 				table->set_rows(rows);
 			}
@@ -423,12 +656,37 @@ int SubtitlesDock::_get_history_id() const {
 	return undo_redo->has_history(history) ? history : int(EditorUndoRedoManager::INVALID_HISTORY);
 }
 
-void SubtitlesDock::_update_history_buttons() {
+void SubtitlesDock::_get_history_steps(int &r_undo, int &r_redo) {
+	r_undo = 0;
+	r_redo = 0;
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = _get_history_id();
-	UndoRedo *history_undo_redo = history != int(EditorUndoRedoManager::INVALID_HISTORY) ? undo_redo->get_history_undo_redo(history) : nullptr;
-	table_view->set_undo_enabled(history_undo_redo && history_undo_redo->has_undo());
-	table_view->set_redo_enabled(history_undo_redo && history_undo_redo->has_redo());
+	if (history == int(EditorUndoRedoManager::INVALID_HISTORY)) {
+		history_undo_base = 0;
+		history_redo_base = 0;
+		history_scope_pending = false;
+		return;
+	}
+	const EditorUndoRedoManager::History &steps = undo_redo->get_or_create_history(history);
+	if (history_scope_pending) {
+		// A built-in subtitle shares the history of the edited scene: what was in it before this source was opened is not ours.
+		history_scope_pending = false;
+		history_undo_base = steps.undo_stack.size();
+		history_redo_base = steps.redo_stack.size();
+	}
+	// Steps removed from below (undone elsewhere, or dropped by a new action) lower the base with them.
+	history_undo_base = MIN(history_undo_base, int(steps.undo_stack.size()));
+	history_redo_base = MIN(history_redo_base, int(steps.redo_stack.size()));
+	r_undo = steps.undo_stack.size() - history_undo_base;
+	r_redo = steps.redo_stack.size() - history_redo_base;
+}
+
+void SubtitlesDock::_update_history_buttons() {
+	int undo_steps = 0;
+	int redo_steps = 0;
+	_get_history_steps(undo_steps, redo_steps);
+	table_view->set_undo_enabled(undo_steps > 0);
+	table_view->set_redo_enabled(redo_steps > 0);
 }
 
 void SubtitlesDock::_update_problem_view() {
@@ -456,6 +714,18 @@ void SubtitlesDock::_update_segment_panel() {
 	segment_panel->set_problems(has_problem ? problems.get(selected) : PackedStringArray());
 	side_tabs->set_tab_icon(SIDE_TAB_PROBLEMS, has_problem ? get_editor_theme_icon(SNAME("StatusWarning")) : Ref<Texture2D>());
 	side_tabs->set_tab_tooltip(SIDE_TAB_PROBLEMS, has_problem ? TTR("The selected segment has problems.") : String());
+}
+
+void SubtitlesDock::_problem_button_pressed() {
+	if (problems.is_empty()) {
+		return;
+	}
+	int first = INT_MAX;
+	for (const KeyValue<int, PackedStringArray> &problem : problems) {
+		first = MIN(first, problem.key);
+	}
+	_select(first);
+	_jump_to(first);
 }
 
 void SubtitlesDock::_problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button) {
@@ -514,9 +784,10 @@ void SubtitlesDock::_update_video_text() {
 }
 
 void SubtitlesDock::_update_scroll() {
-	if (fit_pending && timeline->get_size().width > 0) {
-		fit_pending = false;
-		pixels_per_second = CLAMP(timeline->get_size().width / _get_length(), MIN_PIXELS_PER_SECOND * EDSCALE, 100.0 * EDSCALE);
+	if (zoom_fitted && timeline->get_size().width > 0) {
+		// Also on every resize (the dock gets its width after it opens), until the user zooms.
+		view_start = 0.0;
+		pixels_per_second = CLAMP(timeline->get_size().width / _get_length(), MIN_PIXELS_PER_SECOND * EDSCALE, MAX_PIXELS_PER_SECOND * EDSCALE); // A 2 second clip fills the timeline.
 		zoom_widget->set_zoom(float(pixels_per_second / 100.0));
 	}
 	const double visible_seconds = timeline->get_size().width / pixels_per_second;
@@ -534,17 +805,25 @@ void SubtitlesDock::_update_time_label() {
 void SubtitlesDock::_update_length_field() {
 	// With a stream its length, read-only; without one the length of the timeline, set per file.
 	const bool has_stream = stream.is_valid() || video.is_valid();
-	length_spin->set_editable(subtitle.is_valid() && !has_stream);
+	length_spin->set_editable(subtitle.is_valid() && !has_stream && !tts_line);
 	length_spin->set_value_no_signal(_get_length());
-	length_spin->set_tooltip_text(has_stream ? TTR("The length of the audio or video stream.") : TTR("The length of the timeline without a stream, remembered for this file. Segments after it are cut off."));
+	String length_tooltip = TTR("The length of the timeline without a stream, remembered for this file. Segments after it are cut off.");
+	if (subtitle.is_null()) {
+		length_tooltip = TTR("Open a subtitle to set the length of its timeline.");
+	} else if (has_stream) {
+		length_tooltip = TTR("The length of the audio or video stream: it cannot be changed here.");
+	} else if (tts_line) {
+		length_tooltip = TTR("The length of a text to speech line is estimated from its text: it cannot be changed here.");
+	}
+	length_spin->set_tooltip_text(length_tooltip);
 }
 
 void SubtitlesDock::_length_changed(double p_length) {
-	if (subtitle.is_null() || stream.is_valid() || video.is_valid()) {
+	if (subtitle.is_null() || stream.is_valid() || video.is_valid() || tts_line) {
 		return;
 	}
 	// The automatic length again: not stored, so the timeline grows with the segments.
-	const double new_length = Math::is_equal_approx(p_length, get_auto_length(subtitle)) ? 0.0 : p_length;
+	const double new_length = Math::is_equal_approx(p_length, get_auto_length(subtitle, source.is_valid())) ? 0.0 : p_length;
 	if (new_length == custom_length) {
 		return;
 	}
@@ -586,6 +865,7 @@ void SubtitlesDock::_bind_methods() {
 
 void SubtitlesDock::_set_zoom(double p_pixels_per_second, double p_anchor_x) {
 	// Keeps the time under `p_anchor_x` in place.
+	zoom_fitted = false; // A manual zoom stays when the dock is resized.
 	const double time = _x_to_time(p_anchor_x);
 	pixels_per_second = CLAMP(p_pixels_per_second, MIN_PIXELS_PER_SECOND * EDSCALE, MAX_PIXELS_PER_SECOND * EDSCALE);
 	view_start = time - p_anchor_x / pixels_per_second;
@@ -601,7 +881,7 @@ void SubtitlesDock::_zoom_changed(float p_zoom) {
 void SubtitlesDock::_select(int p_index, bool p_scroll_table) {
 	selected = p_index;
 	for (Button *button : { remove_button, spot_end_button, split_button, merge_button }) {
-		button->set_disabled(selected < 0);
+		button->set_disabled(!_can_edit_segments() || selected < 0);
 	}
 	if (p_scroll_table) {
 		DataTableGrid *grid = table_view->get_grid();
@@ -648,9 +928,25 @@ void SubtitlesDock::_commit_times(const String &p_action, int p_index, double p_
 
 void SubtitlesDock::_add_segment() {
 	ERR_FAIL_COND(subtitle.is_null());
+	if (!_can_edit_segments()) {
+		return;
+	}
 	segment_panel->commit_pending();
 	const double start = MAX(0.0, playhead - _get_offset());
-	_commit_segments(TTR("Add Subtitle Segment"), SubtitleEditorHelper::get_segments_with_segment_at(subtitle, start, start + NEW_DURATION), SubtitleEditorHelper::get_insert_index(subtitle, start));
+	double end = start + NEW_DURATION;
+	const double media_end = _get_media_length() - _get_offset();
+	String message;
+	if (_get_media_length() > 0.0) {
+		// Not past the media: the time that remains if it is less than the usual length.
+		if (media_end - start >= MIN_DURATION) {
+			end = MIN(end, media_end);
+		} else {
+			// Nothing remains: the segment is added at the playhead anyway, and the problem list flags it.
+			message = TTR("The playhead is at the end of the media: the new segment ends after it (see the problems).");
+		}
+	}
+	status_note = message; // Shown by the update the commit queues, once.
+	_commit_segments(TTR("Add Subtitle Segment"), SubtitleEditorHelper::get_segments_with_segment_at(subtitle, start, end), SubtitleEditorHelper::get_insert_index(subtitle, start));
 }
 
 void SubtitlesDock::_remove_segment() {
@@ -659,7 +955,7 @@ void SubtitlesDock::_remove_segment() {
 
 void SubtitlesDock::_remove_segments(const PackedInt32Array &p_rows) {
 	segment_panel->commit_pending(); // So undo brings the segments back as typed.
-	if (subtitle.is_null()) {
+	if (!_can_edit_segments()) {
 		return;
 	}
 	PackedInt32Array rows = p_rows;
@@ -679,7 +975,7 @@ void SubtitlesDock::_remove_segments(const PackedInt32Array &p_rows) {
 
 void SubtitlesDock::_spot(bool p_end) {
 	segment_panel->commit_pending();
-	if (subtitle.is_null()) {
+	if (!_can_edit_segments()) {
 		return;
 	}
 	const double time = MAX(0.0, playhead - _get_offset());
@@ -694,7 +990,15 @@ void SubtitlesDock::_spot(bool p_end) {
 	const double start = segment->get_start_time();
 	const double end = segment->get_end_time();
 	if (!p_end) {
+		if (Math::is_equal_approx(time, start)) {
+			status_label->set_text(vformat(TTR("The playhead is already at the start of segment #%d."), selected + 1));
+			return;
+		}
 		_commit_times(TTR("Set Subtitle Segment Start"), selected, time, end > time ? end : time + NEW_DURATION, start, end);
+		return;
+	}
+	if (Math::is_equal_approx(time, end)) {
+		status_label->set_text(vformat(TTR("The playhead is already at the end of segment #%d."), selected + 1));
 		return;
 	}
 	if (time <= start) {
@@ -711,6 +1015,15 @@ void SubtitlesDock::_spot(bool p_end) {
 void SubtitlesDock::_save() {
 	segment_panel->commit_pending();
 	if (subtitle.is_null()) {
+		return;
+	}
+	if (!subtitle->get_path().is_resource_file() && !new_subtitle_path.is_empty()) {
+		// The first save of a line or cutscene subtitle: the sidecar file the game finds next to the media.
+		EditorNode::get_singleton()->save_resource_in_path(subtitle, new_subtitle_path);
+		if (subtitle->get_path().is_resource_file()) {
+			new_subtitle_path = String();
+			_queue_update();
+		}
 		return;
 	}
 	if (!subtitle->get_path().is_resource_file()) {
@@ -739,14 +1052,21 @@ Ref<Subtitle> SubtitlesDock::_make_copy(int p_from, int p_to) const {
 
 void SubtitlesDock::_split_segment() {
 	segment_panel->commit_pending();
-	if (subtitle.is_null() || selected < 0 || selected >= subtitle->get_segment_count()) {
+	if (!_can_edit_segments()) {
+		return;
+	}
+	if (selected < 0 || selected >= subtitle->get_segment_count()) {
 		status_label->set_text(TTR("Select the segment to split, then move the playhead to where it splits."));
 		return;
 	}
 	const Ref<SubtitleSegment> segment = subtitle->get_segment(selected);
 	const double time = playhead - _get_offset();
 	if (segment.is_null() || time <= segment->get_start_time() || time >= segment->get_end_time()) {
-		status_label->set_text(TTR("The playhead must be inside the selected segment to split it."));
+		if (segment.is_valid() && (Math::is_equal_approx(time, segment->get_start_time()) || Math::is_equal_approx(time, segment->get_end_time()))) {
+			status_label->set_text(vformat(TTR("The playhead is at the %s of segment #%d: move it inside the segment to split it."), Math::is_equal_approx(time, segment->get_start_time()) ? TTR("start") : TTR("end"), selected + 1));
+		} else {
+			status_label->set_text(TTR("The playhead must be inside the selected segment to split it."));
+		}
 		return;
 	}
 	const Ref<Subtitle> copy = _make_copy(selected, selected + 1);
@@ -757,7 +1077,10 @@ void SubtitlesDock::_split_segment() {
 
 void SubtitlesDock::_merge_segments() {
 	segment_panel->commit_pending();
-	if (subtitle.is_null() || selected < 0 || selected + 1 >= subtitle->get_segment_count() || subtitle->get_segment(selected).is_null()) {
+	if (!_can_edit_segments()) {
+		return;
+	}
+	if (selected < 0 || selected + 1 >= subtitle->get_segment_count() || subtitle->get_segment(selected).is_null()) {
 		status_label->set_text(TTR("Select a segment that has a next segment to merge with."));
 		return;
 	}
@@ -894,7 +1217,7 @@ void SubtitlesDock::_warn_negative_starts(const Ref<Subtitle> &p_copy) {
 
 void SubtitlesDock::_timing_menu_id_pressed(int p_id) {
 	segment_panel->commit_pending();
-	if (subtitle.is_null()) {
+	if (!_can_edit_segments()) {
 		return;
 	}
 	switch (p_id) {
@@ -999,7 +1322,7 @@ double SubtitlesDock::_snap(double p_time, bool p_onset, double p_radius, int p_
 // Playback
 
 void SubtitlesDock::_play_pause() {
-	if (subtitle.is_null()) {
+	if (subtitle.is_null() || (!playing && !is_play_enabled())) {
 		return;
 	}
 	playing = !playing;
@@ -1012,9 +1335,18 @@ void SubtitlesDock::_play_pause() {
 		} else if (video.is_valid()) {
 			_seek_video();
 			video_player->set_paused(false);
+		} else if (tts_line && !tts_text.is_empty() && TTSServer::get_singleton() && TTSServer::get_singleton()->is_available()) {
+			// Speech cannot seek: the line is spoken from the start, under the speaker id like FlowGraphPlayer does.
+			// The clock only shows the estimate: the end of the utterance ends Play (_tts_utterance_finished()).
+			playhead = 0.0;
+			tts_utterance = TTSServer::get_singleton()->speak_with_persona(tts_text, tts_persona);
 		}
 	} else {
 		player->stop();
+		tts_utterance = -1;
+		if (tts_line && TTSServer::get_singleton()) {
+			TTSServer::get_singleton()->stop();
+		}
 		if (video.is_valid()) {
 			video_player->set_paused(true);
 		}
@@ -1063,6 +1395,13 @@ void SubtitlesDock::_player_finished() {
 		_play_pause();
 		_update_time_label();
 		timeline->queue_redraw();
+	}
+}
+
+void SubtitlesDock::_tts_utterance_finished(int64_t p_id) {
+	if (playing && p_id == tts_utterance) {
+		tts_utterance = -1;
+		_player_finished();
 	}
 }
 
@@ -1254,6 +1593,9 @@ void SubtitlesDock::_timeline_gui_input(const Ref<InputEvent> &p_event) {
 			timeline->grab_focus();
 			DragMode mode;
 			const int index = _get_segment_at(mb->get_position(), mode);
+			if (mode >= DRAG_MOVE && !_can_edit_segments()) {
+				mode = DRAG_SEEK; // Nothing to time against: the segments stay where they are.
+			}
 			drag_mode = mode;
 			drag_from_time = _x_to_time(mb->get_position().x);
 			if (index >= 0) {
@@ -1375,10 +1717,15 @@ void SubtitlesDock::_table_cell_clicked(int p_row, int p_column, const Vector2 &
 	}
 	table_view->get_grid()->select_row(p_row);
 	const int count = subtitle->get_segment_count();
-	for (int id : { TIMING_REMOVE, TIMING_SET_START, TIMING_SET_END, TIMING_SPLIT, TIMING_INSPECT, TIMING_PICK_SPEAKER }) {
-		context_menu->set_item_disabled(context_menu->get_item_index(id), selected < 0 || selected >= count);
+	const bool can_edit = _can_edit_segments();
+	for (int id : { TIMING_REMOVE, TIMING_SET_START, TIMING_SET_END, TIMING_SPLIT, TIMING_PICK_SPEAKER }) {
+		context_menu->set_item_disabled(context_menu->get_item_index(id), !can_edit || selected < 0 || selected >= count);
 	}
-	context_menu->set_item_disabled(context_menu->get_item_index(TIMING_MERGE), selected < 0 || selected + 1 >= count);
+	context_menu->set_item_disabled(context_menu->get_item_index(TIMING_INSPECT), selected < 0 || selected >= count);
+	for (int id : { TIMING_ADD, TIMING_SHIFT }) {
+		context_menu->set_item_disabled(context_menu->get_item_index(id), !can_edit);
+	}
+	context_menu->set_item_disabled(context_menu->get_item_index(TIMING_MERGE), !can_edit || selected < 0 || selected + 1 >= count);
 	context_menu->set_position(table_view->get_grid()->get_screen_position() + p_position);
 	context_menu->reset_size();
 	context_menu->popup();
@@ -1506,7 +1853,10 @@ void SubtitlesDock::_table_cells_pasted(const PackedInt32Array &p_rows, const Pa
 void SubtitlesDock::_undo_requested() {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = _get_history_id();
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_undo()) {
+	int undo_steps = 0;
+	int redo_steps = 0;
+	_get_history_steps(undo_steps, redo_steps);
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_steps > 0) {
 		undo_redo->undo_history(history);
 	}
 }
@@ -1514,7 +1864,10 @@ void SubtitlesDock::_undo_requested() {
 void SubtitlesDock::_redo_requested() {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = _get_history_id();
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_redo()) {
+	int undo_steps = 0;
+	int redo_steps = 0;
+	_get_history_steps(undo_steps, redo_steps);
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && redo_steps > 0) {
 		undo_redo->redo_history(history);
 	}
 }
@@ -1553,6 +1906,22 @@ void SubtitlesDock::_resources_reloaded(const Vector<String> &p_files) {
 	callable_mp(status_label, &Label::set_text).call_deferred(TTR("The file changed on disk and was reloaded. Undo brings back the segments from before."));
 	if (had_changes) {
 		EditorToaster::get_singleton()->popup_str(vformat(TTR("%s changed on disk and was reloaded, replacing the unsaved changes in the Subtitles dock. Undo brings them back."), subtitle->get_path().get_file()), EditorToaster::SEVERITY_WARNING);
+	}
+}
+
+void SubtitlesDock::_inspector_object_changed() {
+	Object *object = InspectorDock::get_inspector_singleton()->get_edited_object();
+	if (!is_timing_source(object) || object == source.ptr()) {
+		return;
+	}
+	edit(Ref<Resource>(Object::cast_to<Resource>(object)));
+	// The FlowGraph dock usually shares the bottom panel: open the tab next to it instead of hiding the graph that
+	// is being clicked in. Shown at once when the slot shows nothing else, or when the dock floats or sits elsewhere.
+	EditorDockManager::get_singleton()->open_dock(this, false);
+	const TabContainer *slot = Object::cast_to<TabContainer>(get_parent());
+	const Control *current = slot != nullptr ? slot->get_current_tab_control() : nullptr;
+	if (current == nullptr || current == this || !current->is_visible_in_tree()) {
+		make_visible();
 	}
 }
 
@@ -1606,6 +1975,15 @@ void SubtitlesDock::_notification(int p_what) {
 			}
 			// Connected after EditorNode, which reloads changed resources in place first.
 			EditorFileSystem::get_singleton()->connect(SNAME("resources_reload"), callable_mp(this, &SubtitlesDock::_resources_reloaded));
+			connect(SNAME("closed"), callable_mp(this, &SubtitlesDock::_dock_closed));
+			if (TTSServer::get_singleton()) {
+				TTSServer::get_singleton()->connect(SNAME("utterance_ended"), callable_mp(this, &SubtitlesDock::_tts_utterance_finished));
+				TTSServer::get_singleton()->connect(SNAME("utterance_canceled"), callable_mp(this, &SubtitlesDock::_tts_utterance_finished));
+			}
+			// The FlowGraph dock shows a selected node in the Inspector only, so no plugin is asked to edit it.
+			if (InspectorDock::get_singleton()) {
+				InspectorDock::get_inspector_singleton()->connect(SNAME("edited_object_changed"), callable_mp(this, &SubtitlesDock::_inspector_object_changed));
+			}
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
 			play_button->set_button_icon(get_editor_theme_icon(playing ? SNAME("Pause") : SNAME("MainPlay")));
@@ -1631,7 +2009,11 @@ void SubtitlesDock::_notification(int p_what) {
 			} else if (stream.is_null()) {
 				playhead += get_process_delta_time(); // No stream: a clock, to spot segments against video or speech elsewhere.
 				if (playhead >= _get_length()) {
-					_player_finished();
+					if (tts_utterance >= 0) {
+						playhead = _get_length(); // The speech is longer than the estimate: its end stops Play, not this clock.
+					} else {
+						_player_finished();
+					}
 				}
 			}
 			// Follow the playhead.
@@ -1663,21 +2045,130 @@ void SubtitlesDock::_notification(int p_what) {
 	}
 }
 
+String SubtitlesDock::_get_source_key(Object *p_source) {
+	const Cutscene *cutscene = Object::cast_to<Cutscene>(p_source);
+	if (cutscene != nullptr) {
+		return cutscene->get_video_path();
+	}
+	if (p_source == nullptr || !p_source->is_class("DialogueLineNode")) {
+		return String();
+	}
+	return vformat("%d|%s", int(p_source->call(SNAME("get_voice_source"))), String(p_source->get(SNAME("voice_path"))));
+}
+
+void SubtitlesDock::_source_changed() {
+	if (source.is_null()) {
+		return;
+	}
+	// A line or cutscene edited in the Inspector (voice, voice source, speaker, text, video): read it again. The view
+	// stays when the media is the same; the text only rebuilds a subtitle that has nothing of its own yet.
+	const String text = source->is_class("DialogueLineNode") ? String(source->get(SNAME("text"))) : String();
+	const bool built = subtitle.is_valid() && !subtitle->get_path().is_resource_file() && !subtitle->is_edited();
+	if (_get_source_key(source.ptr()) != source_key || (built && text != source_text)) {
+		const Ref<Resource> current = source;
+		_load(current);
+		return;
+	}
+	if (tts_line) {
+		tts_text = String(source->call(SNAME("get_translated_text")));
+		tts_persona = StringName(source->get(SNAME("speaker")));
+	}
+	_queue_update();
+}
+
+bool SubtitlesDock::_is_new_unsaved() const {
+	return subtitle.is_valid() && !new_subtitle_path.is_empty() && !subtitle->get_path().is_resource_file() && subtitle->is_edited();
+}
+
+void SubtitlesDock::_warn_unsaved() const {
+	if (_is_new_unsaved() && EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("The timing for %s was not saved."), new_subtitle_path.get_file()), EditorToaster::SEVERITY_WARNING);
+	}
+}
+
+void SubtitlesDock::_dock_closed() {
+	if (playing) {
+		_play_pause();
+	}
+	_warn_unsaved();
+}
+
+String SubtitlesDock::get_unsaved_status() const {
+	if (!_is_new_unsaved()) {
+		return String();
+	}
+	return vformat(TTR("Save the new subtitle %s before quitting?"), new_subtitle_path);
+}
+
+void SubtitlesDock::save_unsaved() {
+	if (_is_new_unsaved()) {
+		_save();
+	}
+}
+
+bool SubtitlesDock::is_save_enabled() const {
+	// A TTS line has no file; a missing voice or video has no place to put one.
+	return subtitle.is_valid() && !tts_line && missing_media_path.is_empty();
+}
+
 void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
+	if (p_resource.is_valid() && p_resource == source) {
+		_source_changed(); // The same line or cutscene again (also selected in the Inspector after the plugin): keep the view.
+		return;
+	}
+	_load(p_resource);
+}
+
+void SubtitlesDock::_load(const Ref<Resource> &p_resource) {
 	Ref<Subtitle> new_subtitle = Ref<Subtitle>(Object::cast_to<Subtitle>(p_resource.ptr()));
 	Ref<Resource> new_stream;
-	if (Object::cast_to<AudioStream>(p_resource.ptr()) || Object::cast_to<VideoStream>(p_resource.ptr())) {
+	const bool timing_source = is_timing_source(p_resource.ptr());
+	if (timing_source) {
+		new_stream = load_source_media(p_resource.ptr());
+	} else if (Object::cast_to<AudioStream>(p_resource.ptr()) || Object::cast_to<VideoStream>(p_resource.ptr())) {
 		new_stream = p_resource;
 	}
+	String save_path;
 	if (new_stream.is_valid()) {
 		const String path = SubtitlePlayer::get_stream_subtitle_path(new_stream.ptr());
-		new_subtitle = path.is_empty() ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
+		// A subtitle_path whose file does not exist yet is where a new subtitle goes.
+		new_subtitle = path.is_empty() || !ResourceLoader::exists(path, "Subtitle") ? Ref<Subtitle>() : Ref<Subtitle>(ResourceLoader::load(path, "Subtitle"));
+		if (new_subtitle.is_null() && timing_source) {
+			save_path = SubtitlePlayer::get_stream_sidecar_path(new_stream.ptr());
+		}
+	}
+	if (timing_source && new_subtitle.is_null()) {
+		new_subtitle = make_source_subtitle(p_resource.ptr(), new_stream);
+	}
+	if (new_subtitle != subtitle) {
+		_warn_unsaved();
+	}
+	const Callable source_callback = callable_mp(this, &SubtitlesDock::_source_changed);
+	if (source.is_valid() && source->is_connected(CoreStringName(changed), source_callback)) {
+		source->disconnect_changed(source_callback);
+	}
+	source = timing_source ? p_resource : Ref<Resource>();
+	if (source.is_valid()) {
+		source->connect_changed(source_callback); // Inspector edits of the voice, text, speaker, video.
+	}
+	new_subtitle_path = save_path;
+	source_key = _get_source_key(source.ptr());
+	source_text = source.is_valid() && source->is_class("DialogueLineNode") ? String(source->get(SNAME("text"))) : String();
+	// A TTS line is told by its voice source, not by the missing media: a recorded line whose file is gone is not one.
+	tts_line = source.is_valid() && Object::cast_to<Cutscene>(source.ptr()) == nullptr && int(source->call(SNAME("get_voice_source"))) == 2; // VOICE_SOURCE_TTS.
+	tts_text = tts_line ? String(source->call(SNAME("get_translated_text"))) : String();
+	tts_persona = tts_line ? StringName(source->get(SNAME("speaker"))) : StringName();
+	missing_media_path = String();
+	if (source.is_valid() && !tts_line && new_stream.is_null()) {
+		const Cutscene *cutscene = Object::cast_to<Cutscene>(source.ptr());
+		missing_media_path = cutscene != nullptr ? cutscene->get_video_path() : String(source->get(SNAME("voice_path")));
 	}
 	if (new_subtitle.is_valid() && new_subtitle == subtitle) {
 		// The same subtitle again (back from inspecting a segment, or the Inspector button): keep the view.
 		if (new_stream.is_valid() && new_stream.ptr() != stream.ptr() && new_stream.ptr() != video.ptr()) {
 			_set_stream(new_stream);
 		}
+		_queue_update();
 		return;
 	}
 	if (playing) {
@@ -1694,6 +2185,7 @@ void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 		}
 	}
 	subtitle = new_subtitle;
+	history_scope_pending = true; // A fresh source starts with Undo and Redo off.
 	custom_length = 0.0;
 	if (subtitle.is_valid()) {
 		subtitle->connect_changed(callback);
@@ -1705,7 +2197,7 @@ void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 	selected = -1;
 	playhead = 0.0;
 	view_start = 0.0;
-	fit_pending = true;
+	zoom_fitted = true;
 	_set_stream(new_stream);
 }
 
@@ -1716,6 +2208,7 @@ static Button *_subtitles_dock_make_button(Control *p_context, const String &p_t
 	button->set_theme_type_variation(SceneStringName(FlatButton));
 	button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	button->set_tooltip_text(p_tooltip);
+	button->set_meta(SNAME("subtitles_dock_tooltip"), p_tooltip); // Back after a reason for a disabled tool.
 	if (!p_shortcut.is_empty()) {
 		button->set_shortcut(ED_GET_SHORTCUT(p_shortcut));
 		button->set_shortcut_context(p_context);
@@ -1756,7 +2249,8 @@ SubtitlesDock::SubtitlesDock() {
 	VBoxContainer *main_vbox = memnew(VBoxContainer);
 	add_child(main_vbox);
 
-	HBoxContainer *toolbar = memnew(HBoxContainer);
+	// A flow container: in a narrow dock the tools wrap to a second line instead of widening the dock.
+	HFlowContainer *toolbar = memnew(HFlowContainer);
 	main_vbox->add_child(toolbar);
 	file_label = memnew(Label);
 	file_label->set_mouse_filter(MOUSE_FILTER_PASS);
@@ -1765,7 +2259,7 @@ SubtitlesDock::SubtitlesDock() {
 
 	stream_picker = memnew(EditorResourcePicker);
 	stream_picker->set_base_type("AudioStream,VideoStream");
-	stream_picker->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
+	stream_picker->set_custom_minimum_size(Size2(140, 0) * EDSCALE);
 	stream_picker->set_tooltip_text(TTR("The audio for the waveform and playback. Found as an audio file with the subtitle's name, or the stream the dock was opened for; a stream picked here is not saved."));
 	stream_picker->connect("resource_changed", callable_mp(this, &SubtitlesDock::_stream_picked));
 	toolbar->add_child(stream_picker);
@@ -1813,6 +2307,7 @@ SubtitlesDock::SubtitlesDock() {
 	timing_menu->set_text(TTR("Timing"));
 	timing_menu->set_flat(true);
 	timing_menu->set_tooltip_text(TTR("Shift, sync, split and merge segments, and snapping to silence."));
+	timing_menu->set_meta(SNAME("subtitles_dock_tooltip"), timing_menu->get_tooltip_text());
 	PopupMenu *timing_popup = timing_menu->get_popup();
 	timing_popup->add_item(TTR("Shift All Segments..."), TIMING_SHIFT);
 	timing_popup->set_item_tooltip(-1, TTR("Move every segment earlier or later by the same time."));
@@ -1835,11 +2330,24 @@ SubtitlesDock::SubtitlesDock() {
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_save));
 	toolbar->add_child(save_button);
 
+	// Below the toolbar, so a long state ("the voice was not found...") has the whole width: two lines, the tooltip has all of it.
+	HBoxContainer *status_row = memnew(HBoxContainer);
+	main_vbox->add_child(status_row);
 	status_label = memnew(Label);
 	status_label->set_h_size_flags(SIZE_EXPAND_FILL);
+	status_label->set_custom_minimum_size(Size2(160, 0) * EDSCALE);
+	status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	status_label->set_max_lines_visible(2);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	status_label->set_mouse_filter(MOUSE_FILTER_PASS);
-	toolbar->add_child(status_label);
+	status_row->add_child(status_label);
+	problem_button = memnew(Button);
+	problem_button->set_theme_type_variation(SceneStringName(FlatButton));
+	problem_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	problem_button->set_accessibility_name(TTRC("Segments with Problems"));
+	problem_button->hide();
+	problem_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_problem_button_pressed));
+	status_row->add_child(problem_button);
 
 	// The picture of a video stream left of the timeline and table, with the segments at the playhead over it.
 	// Timeline and table on the left, the side panel on the right; the dock remembers the width of the panel.
@@ -1900,17 +2408,20 @@ SubtitlesDock::SubtitlesDock() {
 	timeline->connect(SceneStringName(gui_input), callable_mp(this, &SubtitlesDock::_timeline_gui_input));
 	timeline->connect(SceneStringName(resized), callable_mp(this, &SubtitlesDock::_update_scroll));
 	timeline_vbox->add_child(timeline);
-	// Zoom buttons in the corner of the timeline, below the ruler, like the 2D editor.
+	// Zoom buttons left of the scroll bar: in a corner of the timeline they covered the waveform.
+	HBoxContainer *scroll_row = memnew(HBoxContainer);
+	timeline_vbox->add_child(scroll_row);
 	zoom_widget = memnew(EditorZoomWidget);
-	zoom_widget->set_position(Point2(4, 18 + 4) * EDSCALE);
 	zoom_widget->setup_zoom_limits(float(MIN_PIXELS_PER_SECOND * EDSCALE / 100.0), float(MAX_PIXELS_PER_SECOND * EDSCALE / 100.0));
 	zoom_widget->set_zoom(float(pixels_per_second / 100.0));
 	zoom_widget->set_shortcut_context(this);
 	zoom_widget->connect("zoom_changed", callable_mp(this, &SubtitlesDock::_zoom_changed));
-	timeline->add_child(zoom_widget);
+	scroll_row->add_child(zoom_widget);
 	timeline_scroll = memnew(HScrollBar);
+	timeline_scroll->set_h_size_flags(SIZE_EXPAND_FILL);
+	timeline_scroll->set_v_size_flags(SIZE_SHRINK_CENTER);
 	timeline_scroll->connect(SceneStringName(value_changed), callable_mp(this, &SubtitlesDock::_scroll_changed));
-	timeline_vbox->add_child(timeline_scroll);
+	scroll_row->add_child(timeline_scroll);
 
 	SubtitlesTableGrid *table_grid = memnew(SubtitlesTableGrid);
 	table_grid->set_dock(this);
@@ -1925,7 +2436,8 @@ SubtitlesDock::SubtitlesDock() {
 	table_view->connect("redo_requested", callable_mp(this, &SubtitlesDock::_redo_requested));
 	DataTableGrid *grid = table_view->get_grid();
 	grid->set_commit_edits(false);
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
+	grid->set_column_types_visible(false); // Start and End are plainly times: the types only take room in the titles.
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_ROW);
 	grid->connect("selection_changed", callable_mp(this, &SubtitlesDock::_table_selection_changed));
 	grid->connect("cell_edited", callable_mp(this, &SubtitlesDock::_table_cell_edited));
 	grid->connect("cell_clicked", callable_mp(this, &SubtitlesDock::_table_cell_clicked));
@@ -2027,6 +2539,10 @@ SubtitlesDock::SubtitlesDock() {
 
 SubtitlesDock::~SubtitlesDock() {
 	_watch_segments(false);
+	const Callable source_callback = callable_mp(this, &SubtitlesDock::_source_changed);
+	if (source.is_valid() && source->is_connected(CoreStringName(changed), source_callback)) {
+		source->disconnect_changed(source_callback);
+	}
 	if (singleton == this) {
 		singleton = nullptr;
 	}

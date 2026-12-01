@@ -34,6 +34,7 @@
 #include "core/io/data_table.h"
 #include "core/templates/hash_map.h"
 #include "scene/gui/control.h"
+#include "scene/gui/data_table_row_ranges.h"
 #include "scene/resources/text_line.h"
 
 class ConfirmationDialog;
@@ -49,11 +50,11 @@ class DataTableGrid : public Control {
 	GDCLASS(DataTableGrid, Control);
 
 public:
-	enum SelectMode {
-		SELECT_MODE_ROW,
-		SELECT_MODE_ROWS,
-		SELECT_MODE_CELLS,
-		SELECT_MODE_NONE,
+	enum SelectionKind {
+		SELECTION_KIND_ROW,
+		SELECTION_KIND_ROWS,
+		SELECTION_KIND_CELLS,
+		SELECTION_KIND_NONE,
 	};
 
 	enum ColumnAction {
@@ -63,12 +64,12 @@ public:
 		COLUMN_ACTION_REMOVE,
 	};
 
-	enum ColumnEdit {
-		COLUMN_EDIT_NONE = 0,
-		COLUMN_EDIT_RENAME = 1,
-		COLUMN_EDIT_RETYPE = 2,
-		COLUMN_EDIT_STRUCTURE = 4,
-		COLUMN_EDIT_RESIZE = 8,
+	enum ColumnPermission {
+		COLUMN_PERMISSION_NONE = 0,
+		COLUMN_PERMISSION_RENAME = 1,
+		COLUMN_PERMISSION_RETYPE = 2,
+		COLUMN_PERMISSION_STRUCTURE = 4,
+		COLUMN_PERMISSION_RESIZE = 8,
 	};
 
 	static constexpr int SORT_COLUMN_NONE = -1;
@@ -104,7 +105,7 @@ private:
 
 	Ref<DataTable> table;
 	bool editable = true;
-	SelectMode select_mode = SELECT_MODE_ROWS;
+	SelectionKind select_mode = SELECTION_KIND_ROWS;
 	bool commit_edits = true;
 	bool sortable = true;
 	bool row_numbers_visible = true;
@@ -112,7 +113,7 @@ private:
 	bool column_types_visible = true;
 	int sort_column = SORT_COLUMN_NONE;
 	DataTable::SortOrder sort_order = DataTable::SORT_ORDER_ASCENDING;
-	BitField<ColumnEdit> column_edit = COLUMN_EDIT_RESIZE;
+	BitField<ColumnPermission> column_edit = COLUMN_PERMISSION_RESIZE;
 	String filter_text;
 	int filter_column = FILTER_ALL_COLUMNS;
 	bool filter_case_sensitive = false;
@@ -134,10 +135,22 @@ private:
 	LocalVector<uint8_t> row_hidden;
 	int hidden_count = 0;
 
-	// Selection in table rows. In SELECT_MODE_CELLS the selection is the rectangle of view cells from the
-	// anchor to the cursor.
-	LocalVector<uint8_t> row_selected;
-	int selected_count = 0;
+	// The rows shown: view rows [row_offset, row_offset + row_limit) of the sorted, filtered view; row_limit 0 shows
+	// all rows from the offset.
+	int row_offset = 0;
+	int row_limit = 0;
+
+	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECTION_KIND_CELLS
+	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
+	// knows (rows inserted and removed shift the selection); row_scratch: reused when a sorted range is selected.
+	DataTableRowRanges selected_rows;
+	int row_total = 0;
+	LocalVector<int32_t> row_scratch;
+	// The view rows of the selection a shift step made (anchor to cursor), -1 if the selection was changed another way: the next shift step then
+	// only adds and removes the rows between the old and the new cursor instead of selecting the whole range again.
+	int extent_first = -1;
+	int extent_last = -1;
+	static constexpr int EXTEND_STEP_ROWS = 256;
 	int cursor_row = -1;
 	int cursor_column = -1;
 	int anchor_row = -1;
@@ -162,6 +175,7 @@ private:
 	PopupMenu *type_submenu = nullptr; // "Change Type" of the column menu.
 	int menu_column = -1;
 	ConfirmationDialog *retype_dialog = nullptr;
+	ConfirmationDialog *removal_dialog = nullptr;
 	int retype_column = -1;
 	Variant::Type retype_type = Variant::NIL;
 
@@ -227,6 +241,10 @@ private:
 	void _invalidate_text(int p_row, int p_count);
 
 	void _ensure_sorted() const;
+	// The first view row of the page and one past its last row (see row_offset and row_limit).
+	int _get_page_first() const;
+	int _get_page_end() const;
+	void _row_range_changed();
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
 
@@ -244,7 +262,7 @@ private:
 	int _get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const;
 	Rect2 _get_title_rect(int p_column) const;
 	TitleLayout _get_title_layout(int p_column) const;
-	bool _can_edit_header(ColumnEdit p_edit, int p_column) const;
+	bool _can_edit_header(ColumnPermission p_edit, int p_column) const;
 	PackedInt32Array _get_type_choices(int p_column) const;
 	void _fill_type_menu(PopupMenu *p_menu, int p_column) const;
 	void _open_type_menu(int p_column, const Point2 &p_position);
@@ -263,6 +281,10 @@ private:
 
 	bool _is_view_cell_selected(int p_view_row, int p_column) const;
 	void _set_row_selected(int p_row, bool p_selected);
+	void _select_view_range(int p_first, int p_last);
+	void _extend_selection(int p_from, int p_view_row);
+	void _clamp_row_range();
+	void _removal_confirmed();
 	void _set_all_rows_selected(bool p_selected);
 	void _emit_selection_changed();
 	void _move_cursor_column(int p_column, bool p_extend);
@@ -318,6 +340,8 @@ protected:
 	// Whether the cell can be edited; false activates it instead (cell_activated), as for a not editable column.
 	// C++ only, not exposed to scripts.
 	virtual bool _is_cell_editable(int p_row, int p_column) const { return true; }
+	// The name drawn in a column title; the default is the column name. A subclass shows readable titles here.
+	virtual String _get_column_title(int p_column) const;
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
 	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).
@@ -356,8 +380,8 @@ public:
 	Ref<DataTable> get_table() const { return table; }
 	void set_editable(bool p_editable);
 	bool is_editable() const { return editable; }
-	void set_select_mode(SelectMode p_mode);
-	SelectMode get_select_mode() const { return select_mode; }
+	void set_select_mode(SelectionKind p_mode);
+	SelectionKind get_select_mode() const { return select_mode; }
 	void set_commit_edits(bool p_commit);
 	bool is_commit_edits() const { return commit_edits; }
 	void set_sortable(bool p_sortable);
@@ -372,8 +396,8 @@ public:
 	int get_sort_column() const { return sort_column; }
 	void set_sort_order(DataTable::SortOrder p_order);
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
-	void set_column_edit(BitField<ColumnEdit> p_edit);
-	BitField<ColumnEdit> get_column_edit() const { return column_edit; }
+	void set_column_edit(BitField<ColumnPermission> p_edit);
+	BitField<ColumnPermission> get_column_edit() const { return column_edit; }
 
 	void set_filter_text(const String &p_text);
 	String get_filter_text() const { return filter_text; }
@@ -383,8 +407,13 @@ public:
 	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
 	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
 	int get_shown_row_count() const { return _get_view_row_count(); }
+	void set_row_offset(int p_offset);
+	int get_row_offset() const { return row_offset; }
+	void set_row_limit(int p_limit);
+	int get_row_limit() const { return row_limit; }
+	void set_row_range(int p_offset, int p_limit);
 
-	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_EDIT_*).
+	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_PERMISSION_*).
 	bool apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
 	bool begin_rename_column(int p_column);
 	PopupMenu *get_column_menu();
@@ -401,6 +430,12 @@ public:
 	int get_table_row(int p_view_row) const;
 
 	PackedInt32Array get_selected_rows() const;
+	int get_selected_row_count() const;
+	int get_selected_row_count_on_page() const; // Of the selected rows, those on the shown page. C++ only.
+	// Emits rows_removal_requested for the selected rows; with rows on other pages it asks the user first. C++ only.
+	void request_rows_removal();
+	// A count with the thousands separated for the locale (100,000), cheap enough for every status update. C++ only.
+	static String format_count(int p_count);
 	Vector2i get_selected_cell() const { return Vector2i(cursor_column, cursor_row); }
 	bool is_row_selected(int p_row) const;
 	void select_cell(int p_row, int p_column);
@@ -427,6 +462,6 @@ public:
 	DataTableGrid();
 };
 
-VARIANT_ENUM_CAST(DataTableGrid::SelectMode);
+VARIANT_ENUM_CAST(DataTableGrid::SelectionKind);
 VARIANT_ENUM_CAST(DataTableGrid::ColumnAction);
-VARIANT_BITFIELD_CAST(DataTableGrid::ColumnEdit);
+VARIANT_BITFIELD_CAST(DataTableGrid::ColumnPermission);

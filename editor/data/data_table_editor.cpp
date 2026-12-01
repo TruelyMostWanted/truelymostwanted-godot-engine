@@ -888,13 +888,14 @@ void DataTableEditor::_update() {
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 
 	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
+		container->reset_page_size(); // A page size chosen for the last source does not carry over.
 		container->set_table(table.is_valid() ? table->get_table() : Ref<DataTable>());
 		grid->set_source(table);
 	}
 	const bool editable = table.is_valid();
 	container->set_editable(editable);
 	// Catalogs edit their locale and note columns through the column menu of the dock.
-	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_EDIT_RESIZE : DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE | DataTableGrid::COLUMN_EDIT_RESIZE);
+	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_PERMISSION_RESIZE : DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
 	}
@@ -1403,7 +1404,7 @@ DataTableEditor::DataTableEditor() {
 	toolbar->add_child(schema_picker);
 
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->set_sortable(true);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);

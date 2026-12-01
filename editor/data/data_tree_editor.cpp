@@ -653,6 +653,7 @@ void DataTreeEditor::_update() {
 	const bool editable = table.is_valid() && error.is_empty();
 	const Ref<DataFileTable> shown = editable ? table : Ref<DataFileTable>();
 	if (grid->get_table() != (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
+		container->reset_page_size(); // A page size chosen for the last source does not carry over.
 		container->set_table(shown.is_valid() ? shown->get_table() : Ref<DataTable>());
 		grid->set_source(shown);
 	}
@@ -981,7 +982,7 @@ DataTreeEditor::DataTreeEditor() {
 	toolbar->add_child(schema_picker);
 
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; a nested container is read-only, double-click selects it in the tree. Insert adds a row, Delete removes the selected rows."));
