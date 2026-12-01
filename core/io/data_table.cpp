@@ -2523,6 +2523,11 @@ Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_opti
 	return _write_file(p_path, context, RowSource(*this));
 }
 
+Error DataTable::save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options) const {
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	return _write_file(p_path, context, p_source);
+}
+
 Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
 	Ref<DataTable> table;
 	table.instantiate();

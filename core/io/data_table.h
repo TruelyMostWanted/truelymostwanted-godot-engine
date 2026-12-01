@@ -278,6 +278,8 @@ public:
 	// The format from the file extension. The current schema gives the types of the matching columns.
 	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	// Writes `p_source` (rows streamed by the caller, DataTableView #557) to a file in the format of the path, with the table name and key column of this table. Not bound.
+	Error save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
 	static String take_last_load_error() {
 		const String error = last_load_error;
 		last_load_error = String();
