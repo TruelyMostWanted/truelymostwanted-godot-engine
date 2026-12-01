@@ -222,6 +222,25 @@ Ref<TileSet> TileMapPathGraph::_get_tile_set() const {
 	return layer ? layer->get_tile_set() : Ref<TileSet>();
 }
 
+uint8_t TileMapPathGraph::_get_tile_neighbors(const TileData *p_tile_data) const {
+	// Unpainted custom data is 0, so 0 means "not set": all exits.
+	if (p_tile_data && neighbors_layer_index >= 0) {
+		const int mask = int(p_tile_data->get_custom_data_by_layer_id(neighbors_layer_index)) & NEIGHBORS_ALL;
+		if (mask != 0) {
+			return uint8_t(mask);
+		}
+	}
+	return NEIGHBORS_ALL;
+}
+
+uint8_t TileMapPathGraph::get_tile_neighbors(const Vector2i &p_cell) const {
+	const TileMapLayer *layer = _get_layer_or_null();
+	if (!layer || layer->get_cell_source_id(p_cell) == TileSet::INVALID_SOURCE) {
+		return NEIGHBORS_ALL;
+	}
+	return _get_tile_neighbors(layer->get_cell_tile_data(p_cell));
+}
+
 void TileMapPathGraph::_compute_cell(const TileMapLayer *p_layer, const Dictionary &p_painted, const Vector2i &p_cell, bool &r_blocked, real_t &r_cost, uint8_t &r_neighbors) const {
 	const bool empty = p_layer->get_cell_source_id(p_cell) == TileSet::INVALID_SOURCE;
 	TileData *tile_data = empty ? nullptr : p_layer->get_cell_tile_data(p_cell);
@@ -246,14 +265,8 @@ void TileMapPathGraph::_compute_cell(const TileMapLayer *p_layer, const Dictiona
 	}
 	r_cost = MAX(r_cost, (real_t)0); // AStar rejects negative weights.
 
-	// Unpainted custom data is 0, so 0 means "not set": all exits. A painted cell replaces the tile's mask.
-	r_neighbors = NEIGHBORS_ALL;
-	if (tile_data && neighbors_layer_index >= 0) {
-		const int mask = int(tile_data->get_custom_data_by_layer_id(neighbors_layer_index)) & NEIGHBORS_ALL;
-		if (mask != 0) {
-			r_neighbors = uint8_t(mask);
-		}
-	}
+	// A painted cell replaces the tile's mask.
+	r_neighbors = _get_tile_neighbors(tile_data);
 	if (!p_painted.is_empty()) {
 		const Variant *painted = p_painted.getptr(p_cell);
 		if (painted) {

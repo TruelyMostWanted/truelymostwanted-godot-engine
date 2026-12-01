@@ -134,6 +134,7 @@ private:
 	static int _resolve_data_layer(const Ref<TileSet> &p_tile_set, const String &p_name, String &r_warned, const char *p_fallback);
 	TileMapLayer *_get_layer_or_null() const;
 	Ref<TileSet> _get_tile_set() const;
+	uint8_t _get_tile_neighbors(const TileData *p_tile_data) const;
 	void _compute_cell(const TileMapLayer *p_layer, const Dictionary &p_painted, const Vector2i &p_cell, bool &r_blocked, real_t &r_cost, uint8_t &r_neighbors) const;
 	void _apply_cell(const Vector2i &p_cell, bool p_blocked, real_t p_cost);
 	void _apply_neighbors(const Vector2i &p_cell, uint8_t p_neighbors);
@@ -165,6 +166,7 @@ public:
 
 	void set_cell_neighbors(const Vector2i &p_cell, BitField<Neighbors> p_neighbors);
 	BitField<Neighbors> get_cell_neighbors(const Vector2i &p_cell) const;
+	uint8_t get_tile_neighbors(const Vector2i &p_cell) const; // The mask of the tile alone, without a painted or runtime override. For the editor.
 	BitField<Neighbors> get_neighbor_bit(TileSet::CellNeighbor p_neighbor) const;
 	TileSet::CellNeighbor get_bit_neighbor(BitField<Neighbors> p_bit) const;
 

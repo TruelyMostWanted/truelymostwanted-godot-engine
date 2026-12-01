@@ -45,6 +45,8 @@ class TileMapLayer;
 class TileMapPathGraphEditor : public HBoxContainer {
 	GDCLASS(TileMapPathGraphEditor, HBoxContainer);
 
+	static constexpr int MAX_ARROW_CELLS = 4096; // More cells on screen show a hint instead of arrows.
+
 	Button *toggle_button = nullptr;
 	Button *neighbors_button = nullptr;
 	EditorResourcePicker *options_picker = nullptr;
@@ -53,13 +55,17 @@ class TileMapPathGraphEditor : public HBoxContainer {
 	bool graph_dirty = true;
 	Vector2i path_cells[2];
 	int path_cell_count = 0;
+	bool left_press_consumed = false; // The left button press was handled here, so its motion and release are too.
 
 	void _toggled(bool p_pressed);
 	void _options_picked(const Ref<Resource> &p_options);
 	int _get_edges(const Vector2i &p_cell, Vector2i *r_neighbor_cells, int *r_bits) const;
 	bool _toggle_exit(TileMapLayer *p_layer, const Vector2 &p_local, bool p_both_sides);
+	int _get_painted_mask(const TileMapLayer *p_layer, const Vector2i &p_cell) const;
+	void _set_painted_mask(Object *p_layer, const Vector2i &p_cell, int p_mask);
 
 protected:
+	static void _bind_methods();
 	void _notification(int p_what);
 
 public:
