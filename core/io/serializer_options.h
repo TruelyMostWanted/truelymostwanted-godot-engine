@@ -87,6 +87,7 @@ private:
 	XmlCellMarkup xml_cell_style = XML_CELL_MARKUP_ELEMENTS;
 	SqliteWriteMode sqlite_mode = SQLITE_WRITE_MODE_REPLACE;
 	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
+	int64_t max_record_size = 16 * 1024 * 1024;
 
 protected:
 	static void _bind_methods();
@@ -139,6 +140,9 @@ public:
 
 	void set_binary_layout(TableLayout p_layout);
 	TableLayout get_binary_layout() const;
+
+	void set_max_record_size(int64_t p_bytes);
+	int64_t get_max_record_size() const;
 };
 
 VARIANT_ENUM_CAST(SerializerOptions::IniValueSyntax);
