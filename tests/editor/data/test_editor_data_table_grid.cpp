@@ -101,7 +101,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to th
 	}
 
 	SUBCASE("Selection and paste use the shown rows") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(0, 0); // Hidden: no selection.
 		CHECK(grid->get_selected_rows().is_empty());
 		grid->select_cell(1, 0);
@@ -292,7 +292,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the c
 	Ref<CSV> csv;
 	Ref<DataFileTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->select_cell(4, 1);
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
 	// The Script tab parses a shorter text: the table reloads without rows_removed.

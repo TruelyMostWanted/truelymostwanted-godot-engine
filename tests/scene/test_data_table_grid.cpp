@@ -143,7 +143,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Selection is kept in table rows") {
 	DataTableGrid *grid = make_grid(table);
 
 	SUBCASE("Rows mode") {
-		CHECK_EQ(grid->get_select_mode(), DataTableGrid::SELECT_MODE_ROWS);
+		CHECK_EQ(grid->get_select_mode(), DataTableGrid::SELECTION_KIND_ROWS);
 		grid->select_row(1);
 		grid->select_row(3, false);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 1, 3 }));
@@ -169,14 +169,14 @@ TEST_CASE("[SceneTree][DataTableGrid] Selection is kept in table rows") {
 	}
 
 	SUBCASE("Row mode keeps one row") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_ROW);
 		grid->select_row(1);
 		grid->select_row(3, false);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 3 }));
 	}
 
 	SUBCASE("Cells mode selects the rows of the cells") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(2, 1);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
 		grid->select_row(4);
@@ -324,7 +324,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Keyboard, clipboard and requests") {
 	}
 
 	SUBCASE("Copy and paste tab-separated cells") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(0, 0);
 		SEND_GUI_KEY_EVENT(Key::RIGHT | KeyModifierMask::SHIFT);
 		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
@@ -578,7 +578,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	SIGNAL_WATCH(grid, "column_edit_requested");
 
 	SUBCASE("Nothing is allowed by default") {
-		CHECK_EQ(int(grid->get_column_edit()), int(DataTableGrid::COLUMN_EDIT_RESIZE));
+		CHECK_EQ(int(grid->get_column_edit()), int(DataTableGrid::COLUMN_PERMISSION_RESIZE));
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
 		CHECK_FALSE(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::FLOAT)));
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_REMOVE));
@@ -588,7 +588,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	}
 
 	SUBCASE("Committed to the table") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 
 		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "  title "));
 		CHECK(table->get_column_name(0) == StringName("title"));
@@ -619,7 +619,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 
 	SUBCASE("Without commit_edits the request is only reported") {
 		grid->set_commit_edits(false);
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
 		CHECK(table->get_column_name(0) == StringName("name"));
 		Array args;
@@ -632,7 +632,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	}
 
 	SUBCASE("Invalid names, read-only grids and columns are refused") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp")); // Exists.
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, " ")); // Empty.
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "name")); // Unchanged.
@@ -660,7 +660,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 	}
 
 	SUBCASE("Enter applies, Escape cancels") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
 		send_click(grid, title, true);
 		LineEdit *editor = find_internal_child<LineEdit>(grid);
 		REQUIRE(editor != nullptr);
@@ -682,7 +682,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 	}
 
 	SUBCASE("F2 with Shift renames the column of the cursor") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
 		grid->select_cell(1, 2);
 		grid->grab_focus();
 		SEND_GUI_KEY_EVENT(Key::F2 | KeyModifierMask::SHIFT);
@@ -697,7 +697,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 TEST_CASE("[SceneTree][DataTableGrid] The type menu retypes a column and asks before cells are lost") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
-	grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE);
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE);
 	const Rect2 cell = grid->get_cell_rect(0, 0);
 	const Vector2 type_position(cell.get_end().x - 10, 6);
 
@@ -741,7 +741,7 @@ TEST_CASE("[SceneTree][DataTableGrid] The column menu and the offered types") {
 	CHECK_EQ(grid->get_column_menu(), menu);
 	CHECK_GT(menu->get_item_count(), 5);
 
-	grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 	send_click(grid, Vector2(grid->get_cell_rect(0, 1).position.x + 8, 6), false, MouseButton::RIGHT);
 	CHECK_EQ(grid->get_column_menu_column(), 1);
 	// Insert left creates a column at the clicked place.
@@ -754,7 +754,7 @@ TEST_CASE("[SceneTree][DataTableGrid] The column menu and the offered types") {
 	text_grid->set_size(Size2(400, 300));
 	text_grid->set_table(make_table());
 	SceneTree::get_singleton()->get_root()->add_child(text_grid);
-	text_grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE);
+	text_grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE);
 	send_click(text_grid, Vector2(text_grid->get_cell_rect(0, 0).get_end().x - 10, 6));
 	PopupMenu *type_menu = find_internal_child<PopupMenu>(text_grid);
 	REQUIRE(type_menu != nullptr);
@@ -861,12 +861,12 @@ TEST_CASE("[SceneTree][DataTableGrid] A script or subclass decides which rows ma
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataTableGrid] SELECT_MODE_NONE selects nothing") {
+TEST_CASE("[SceneTree][DataTableGrid] SELECTION_KIND_NONE selects nothing") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
 	grid->select_row(1);
 	CHECK_EQ(grid->get_selected_rows().size(), 1);
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_NONE);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_NONE);
 	CHECK(grid->get_selected_rows().is_empty());
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(-1, -1));
 
@@ -1018,7 +1018,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Plural forms are text, never PackedStringA
 	table->add_row(Dictionary{ { "key", "apple" }, { "en", PackedStringArray({ "apple", "apples" }) } });
 	DataTableGrid *grid = make_grid(table);
 	grid->set_size(Size2(600, 300));
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 1).get_center()) == "apple\napples");
 
 	grid->grab_focus();
@@ -1156,7 +1156,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Select all is one range and counts without
 	}
 
 	SUBCASE("Cells mode counts the rows of the rectangle") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(5, 0);
 		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
 		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);

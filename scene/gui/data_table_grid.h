@@ -50,11 +50,11 @@ class DataTableGrid : public Control {
 	GDCLASS(DataTableGrid, Control);
 
 public:
-	enum SelectMode {
-		SELECT_MODE_ROW,
-		SELECT_MODE_ROWS,
-		SELECT_MODE_CELLS,
-		SELECT_MODE_NONE,
+	enum SelectionKind {
+		SELECTION_KIND_ROW,
+		SELECTION_KIND_ROWS,
+		SELECTION_KIND_CELLS,
+		SELECTION_KIND_NONE,
 	};
 
 	enum ColumnAction {
@@ -64,12 +64,12 @@ public:
 		COLUMN_ACTION_REMOVE,
 	};
 
-	enum ColumnEdit {
-		COLUMN_EDIT_NONE = 0,
-		COLUMN_EDIT_RENAME = 1,
-		COLUMN_EDIT_RETYPE = 2,
-		COLUMN_EDIT_STRUCTURE = 4,
-		COLUMN_EDIT_RESIZE = 8,
+	enum ColumnPermission {
+		COLUMN_PERMISSION_NONE = 0,
+		COLUMN_PERMISSION_RENAME = 1,
+		COLUMN_PERMISSION_RETYPE = 2,
+		COLUMN_PERMISSION_STRUCTURE = 4,
+		COLUMN_PERMISSION_RESIZE = 8,
 	};
 
 	static constexpr int SORT_COLUMN_NONE = -1;
@@ -105,7 +105,7 @@ private:
 
 	Ref<DataTable> table;
 	bool editable = true;
-	SelectMode select_mode = SELECT_MODE_ROWS;
+	SelectionKind select_mode = SELECTION_KIND_ROWS;
 	bool commit_edits = true;
 	bool sortable = true;
 	bool row_numbers_visible = true;
@@ -113,7 +113,7 @@ private:
 	bool column_types_visible = true;
 	int sort_column = SORT_COLUMN_NONE;
 	DataTable::SortOrder sort_order = DataTable::SORT_ORDER_ASCENDING;
-	BitField<ColumnEdit> column_edit = COLUMN_EDIT_RESIZE;
+	BitField<ColumnPermission> column_edit = COLUMN_PERMISSION_RESIZE;
 	String filter_text;
 	int filter_column = FILTER_ALL_COLUMNS;
 	bool filter_case_sensitive = false;
@@ -140,7 +140,7 @@ private:
 	int row_offset = 0;
 	int row_limit = 0;
 
-	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECT_MODE_CELLS
+	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECTION_KIND_CELLS
 	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
 	// knows (rows inserted and removed shift the selection); row_scratch: reused when a sorted range is selected.
 	DataTableRowRanges selected_rows;
@@ -262,7 +262,7 @@ private:
 	int _get_title_column_at(const Point2 &p_pos, bool &r_on_edge) const;
 	Rect2 _get_title_rect(int p_column) const;
 	TitleLayout _get_title_layout(int p_column) const;
-	bool _can_edit_header(ColumnEdit p_edit, int p_column) const;
+	bool _can_edit_header(ColumnPermission p_edit, int p_column) const;
 	PackedInt32Array _get_type_choices(int p_column) const;
 	void _fill_type_menu(PopupMenu *p_menu, int p_column) const;
 	void _open_type_menu(int p_column, const Point2 &p_position);
@@ -380,8 +380,8 @@ public:
 	Ref<DataTable> get_table() const { return table; }
 	void set_editable(bool p_editable);
 	bool is_editable() const { return editable; }
-	void set_select_mode(SelectMode p_mode);
-	SelectMode get_select_mode() const { return select_mode; }
+	void set_select_mode(SelectionKind p_mode);
+	SelectionKind get_select_mode() const { return select_mode; }
 	void set_commit_edits(bool p_commit);
 	bool is_commit_edits() const { return commit_edits; }
 	void set_sortable(bool p_sortable);
@@ -396,8 +396,8 @@ public:
 	int get_sort_column() const { return sort_column; }
 	void set_sort_order(DataTable::SortOrder p_order);
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
-	void set_column_edit(BitField<ColumnEdit> p_edit);
-	BitField<ColumnEdit> get_column_edit() const { return column_edit; }
+	void set_column_edit(BitField<ColumnPermission> p_edit);
+	BitField<ColumnPermission> get_column_edit() const { return column_edit; }
 
 	void set_filter_text(const String &p_text);
 	String get_filter_text() const { return filter_text; }
@@ -413,7 +413,7 @@ public:
 	int get_row_limit() const { return row_limit; }
 	void set_row_range(int p_offset, int p_limit);
 
-	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_EDIT_*).
+	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_PERMISSION_*).
 	bool apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
 	bool begin_rename_column(int p_column);
 	PopupMenu *get_column_menu();
@@ -462,6 +462,6 @@ public:
 	DataTableGrid();
 };
 
-VARIANT_ENUM_CAST(DataTableGrid::SelectMode);
+VARIANT_ENUM_CAST(DataTableGrid::SelectionKind);
 VARIANT_ENUM_CAST(DataTableGrid::ColumnAction);
-VARIANT_BITFIELD_CAST(DataTableGrid::ColumnEdit);
+VARIANT_BITFIELD_CAST(DataTableGrid::ColumnPermission);
