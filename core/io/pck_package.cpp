@@ -37,6 +37,7 @@
 #include "core/io/file_access_pack.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/templates/hash_set.h"
 
 // Smallest directory entry: path length, offset, size, MD5 and flags.
 static constexpr uint64_t PCK_MIN_ENTRY_SIZE = 4 + 8 + 8 + 16 + 4;
@@ -445,6 +446,20 @@ Error PCKPackage::set_from_data_table(const Ref<DataTable> &p_table) {
 			pack_sources.insert(_source_text(kv.value), &kv.value);
 		}
 	}
+	// Data in memory has no source text: a row takes the data of the file in the same row of `to_data_table()` if the
+	// destination path of that file is no longer in the table (the file was renamed).
+	Vector<const Entry *> listed;
+	for (const KeyValue<String, Entry> &kv : entries) {
+		if (!kv.value.removal) {
+			listed.push_back(&kv.value);
+		}
+	}
+	HashSet<String> table_destinations;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		if (p_table->has_cell(row, destination_column)) {
+			table_destinations.insert(_key_path(String(p_table->get_cell(row, destination_column))));
+		}
+	}
 	HashMap<String, Entry> new_entries;
 	int skipped = 0;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
@@ -469,8 +484,10 @@ Error PCKPackage::set_from_data_table(const Ref<DataTable> &p_table) {
 			entry.source_type = SOURCE_FILE;
 			entry.source_path = source;
 			entry.pending = true;
+		} else if (source.is_empty() && row < listed.size() && listed[row]->source_type == SOURCE_DATA && !table_destinations.has(listed[row]->path)) {
+			entry = *listed[row];
 		} else {
-			skipped++; // Data in memory can't be read from a table: only a row of the same path keeps it.
+			skipped++;
 			continue;
 		}
 		entry.path = destination;

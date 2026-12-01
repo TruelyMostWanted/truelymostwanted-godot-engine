@@ -479,7 +479,8 @@ TEST_CASE("[PCKPackage] set_from_data_table round trip, edits and errors") {
 
 	SUBCASE("The unchanged table keeps data and removals") {
 		CHECK(package->set_from_data_table(package->to_data_table()) == OK);
-		CHECK(package->get_file_paths() == PackedStringArray({ "res://a.txt", "res://data.bin", "res://gone.txt" }));
+		CHECK(package->get_file_paths() == PackedStringArray({ "res://a.txt", "res://data.bin" }));
+		CHECK(package->has_file("gone.txt"));
 		const Ref<PCKPackageEntry> data_entry = package->get_entries()[1];
 		CHECK(data_entry->get_source_type() == PCKPackage::SOURCE_DATA);
 		CHECK(data_entry->get_size() == 3);
@@ -507,6 +508,17 @@ TEST_CASE("[PCKPackage] set_from_data_table round trip, edits and errors") {
 		CHECK(second->get_source_type() == PCKPackage::SOURCE_FILE);
 		CHECK(second->is_encrypted());
 		CHECK(package->has_file("gone.txt"));
+	}
+
+	SUBCASE("Renamed data in memory keeps its data") {
+		const Ref<DataTable> table = package->to_data_table();
+		table->set_cell(1, 2, "res://renamed.bin");
+		CHECK(package->set_from_data_table(table) == OK);
+		CHECK_FALSE(package->has_file("data.bin"));
+		const Ref<PCKPackageEntry> renamed = package->get_entries()[1];
+		CHECK(renamed->get_destination_path() == "res://renamed.bin");
+		CHECK(renamed->get_source_type() == PCKPackage::SOURCE_DATA);
+		CHECK(renamed->get_size() == 3);
 	}
 
 	SUBCASE("A file of the base pack keeps its source under a new destination path") {
