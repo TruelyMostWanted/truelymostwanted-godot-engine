@@ -152,6 +152,28 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="create_matrix" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="row_keys" type="Array" />
+			<param index="1" name="column_keys" type="PackedStringArray" />
+			<param index="2" name="type" type="int" enum="Variant.Type" />
+			<param index="3" name="default" type="Variant" default="null" />
+			<param index="4" name="key_column" type="StringName" default="&amp;&quot;&quot;" />
+			<param index="5" name="key_type" type="int" enum="Variant.Type" default="4" />
+			<description>
+				Creates a matrix table: a [member key_column] named [param key_column] ([code]Key[/code] if empty) of [param key_type] with one row per entry of [param row_keys], and one column of [param type] per entry of [param column_keys]. Every cell is [param default], or absent if it is [code]null[/code]. The table's own schema has [constant DataTableSchema.EXTRA_COLUMN_POLICY_MATCH_TEMPLATE] with an [member DataTableSchema.extra_column_template] of [param type], so [method set_value] adds columns of that type. [param key_type] must be [constant TYPE_STRING] or [constant TYPE_INT]; otherwise an error is printed and [code]null[/code] is returned.
+				[codeblocks]
+				[gdscript]
+				var levels := DataTable.create_matrix(range(1, 51), ["hp", "attack"], TYPE_INT, 0, &amp;"Level", TYPE_INT)
+				levels.set_value(10, &amp;"hp", 420)
+				[/gdscript]
+				[csharp]
+				var levels = DataTable.CreateMatrix(new Godot.Collections.Array { 1, 2, 3 }, ["hp", "attack"], Variant.Type.Int, 0, "Level", Variant.Type.Int);
+				levels.SetValue(2, "hp", 420);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="erase_cell">
 			<return type="void" />
 			<param index="0" name="row" type="int" />
@@ -238,7 +260,7 @@
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="DataTable.Format" />
 			<description>
-				Returns an empty [String] if the table fits [param format]; otherwise why not: the format has no codec in this build, or a column is nested ([Array], [Dictionary]) and the format is flat (CSV, XML, SQLite store such cells as text), e.g. [code]column 'stats' is nested, CSV is flat[/code]; a column name that is no XML name ([code]Max HP[/code]; it is written escaped); or the first column [code]Key[/code] is the key column and a row has no [code]Key[/code] or a repeated one, so the table cannot be written as a dictionary of records (JSON, YAML, TOML, INI).
+				Returns an empty [String] if the table fits [param format]; otherwise why not: the format has no codec in this build, or a column is nested ([Array], [Dictionary]) and the format is flat (CSV, XML, SQLite store such cells as text), e.g. [code]column 'stats' is nested, CSV is flat[/code]; a column name that is no XML name ([code]Max HP[/code]; it is written escaped); or the table has a [member key_column] and a row has no key or a repeated one, so the table cannot be written as a dictionary of records (JSON, YAML, TOML, INI).
 			</description>
 		</method>
 		<method name="get_row" qualifiers="const">
@@ -262,12 +284,29 @@
 				Returns the row indices in the order of the cells of [param column], without changing the data. The order is the one of [method sort_rows]: stable, absent cells last in both orders. [DataTableGrid] uses it to sort its view.
 			</description>
 		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="row_key" type="Variant" />
+			<param index="1" name="column" type="StringName" />
+			<param index="2" name="default" type="Variant" default="null" />
+			<description>
+				Returns the cell of the row whose [member key_column] cell is [param row_key] in the column [param column], or [param default] if there is no such row, no such column, or the cell is absent. [param row_key] is converted to the type of the key column, so [code]3[/code] and [code]"3"[/code] find the same row. Uses the index of [method find_row]: fast after the first call.
+			</description>
+		</method>
 		<method name="has_cell" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
 				Returns [code]true[/code] if the cell is present, [code]false[/code] if it is absent.
+			</description>
+		</method>
+		<method name="has_value" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="row_key" type="Variant" />
+			<param index="1" name="column" type="StringName" />
+			<description>
+				Returns [code]true[/code] if the row of [param row_key] has a cell in the column [param column]. See [method get_value].
 			</description>
 		</method>
 		<method name="insert_row">
@@ -377,6 +416,14 @@
 				Replaces the cells of the row with [param values]: the cells of columns that [param values] does not have become absent.
 			</description>
 		</method>
+		<method name="set_value">
+			<param index="0" name="row_key" type="Variant" />
+			<param index="1" name="column" type="StringName" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Sets the cell of the row whose [member key_column] cell is [param row_key] in the column [param column]. A new key adds a row. An unknown column is added with the type of the [member DataTableSchema.extra_column_template] when the schema has [constant DataTableSchema.EXTRA_COLUMN_POLICY_MATCH_TEMPLATE] (a matrix, see [method create_matrix]); otherwise an error is printed. Prints an error if the table has no key column.
+			</description>
+		</method>
 		<method name="sort_rows">
 			<return type="void" />
 			<param index="0" name="column" type="int" />
@@ -400,7 +447,7 @@
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns the table in [param format]. The text is canonical: no comments, the order and indent of [param options]. Absent cells are left out (an empty CSV field, [code]NULL[/code] in SQLite); an empty text in CSV is [code]""[/code]. Cells of other types than [bool], [int], [float], [String], [Array] and [Dictionary] are written as Godot Variant text (e.g. [code]Vector2(1, 2)[/code]); read back with a schema, a table is restored exactly, with these limits: a [float] is written with the shortest text that reads back as the same number (CSV, INI and XML also keep [code]inf[/code] and [code]nan[/code], CSV and XML [code]-0.0[/code]; JSON writes [code]-0.0[/code] as [code]0.0[/code] and [code]nan[/code] as [code]null[/code]; numbers below about [code]1e-307[/code] are not exact); a table with a repeated or absent [code]Key[/code] cannot be written as a dictionary of records (error); CSV and XML are flat, see [method get_format_issue]. In XML, characters that are not allowed in a name are written as [code]_xHHHH_[/code] ([code]Max HP[/code] is [code]Max_x0020_HP[/code]) and read back.
-				The shapes: JSON a list of records (under [member table_name] with [member SerializerOptions.json_root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member SerializerOptions.ini_list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member SerializerOptions.xml_cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table whose first column is [code]Key[/code] and the schema's key column is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]); CSV, XML and SQLite keep [code]Key[/code] as a normal column. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
+				The shapes: JSON a list of records (under [member table_name] with [member SerializerOptions.json_root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member SerializerOptions.ini_list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member SerializerOptions.xml_cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table with a [member key_column] (at any position) is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]) and as keyed elements in XML, without the key field in the records; read back without a schema the column is [code]Key[/code]. CSV keeps the key column as a normal column; an empty first header cell ([code],en,de[/code]) is read as the key column [code]Key[/code]. The binary format marks the key column (version 1.1), SQLite writes it as [code]PRIMARY KEY[/code] of a [code]WITHOUT ROWID[/code] table. Text keys become [int] keys when every key is an integer without a leading zero ([code]7[/code], not [code]007[/code]), unless a schema gives the type. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
 				[codeblocks]
 				[gdscript]
 				var table = DataTable.load_table("res://data/items.yaml")
@@ -427,6 +474,9 @@
 		<member name="columns" type="DataTableColumn[]" setter="set_columns" getter="get_columns" default="[]">
 			The columns of the table, in order: the [member DataTableSchema.columns] of [member schema]. Setting them prints an error and changes nothing if an entry is [code]null[/code] or two columns have the same name; otherwise it sets the columns of the schema (creating the table's own schema if it has none); cells of a column that stays, or of a column with the same name, are kept and converted. The getter returns a copy of the list, so change it and assign it back.
 			[b]Note:[/b] Not saved on its own: the columns are saved with [member schema].
+		</member>
+		<member name="key_column" type="StringName" setter="set_key_column" getter="get_key_column">
+			The column whose cells are the row keys: [method find_row], [method get_value] and the row header of [DataTableGrid] use it, and keyed formats write it as a dictionary of records. A proxy to [member DataTableSchema.key_column] of [member schema]: without a schema the table's own schema is created, and a saved schema shared with other tables is duplicated first, so the other tables do not change. Only [String], [StringName], [int] and untyped columns can be key columns; an unknown column or another type prints an error. Empty: no key column. [method rename_column] keeps it on the renamed column.
 		</member>
 		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
 			The name of one row, such as [code]Item[/code]. Formats that name each row use it, such as an XML element per row. Empty: the format's default.
