@@ -43,6 +43,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/os/os.h"
 #include "core/string/string_builder.h"
 #include "scene/gui/container.h"
+#include "scene/gui/flex_container.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/scene_tree.h"
@@ -551,6 +552,15 @@ void Control::_get_property_list(List<PropertyInfo> *p_list) const {
 }
 
 void Control::_validate_property(PropertyInfo &p_property) const {
+	// The per-child flex settings only make sense below a FlexContainer.
+	if (Engine::get_singleton()->is_editor_hint() && !Object::cast_to<FlexContainer>(get_parent())) {
+		if (p_property.name.begins_with("flex_")) {
+			p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+		} else if (p_property.name == "Flex Sizing" && (p_property.usage & PROPERTY_USAGE_SUBGROUP)) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	}
+
 	// Update theme type variation options.
 	if (Engine::get_singleton()->is_editor_hint() && p_property.name == "theme_type_variation") {
 		List<StringName> names;
@@ -2404,6 +2414,55 @@ void Control::set_stretch_ratio(real_t p_ratio) {
 real_t Control::get_stretch_ratio() const {
 	ERR_READ_THREAD_GUARD_V(0);
 	return data.expand;
+}
+
+void Control::set_flex_shrink(real_t p_shrink) {
+	ERR_MAIN_THREAD_GUARD;
+	p_shrink = MAX(p_shrink, 0);
+	if (data.flex_shrink == p_shrink) {
+		return;
+	}
+
+	data.flex_shrink = p_shrink;
+	emit_signal(SceneStringName(size_flags_changed));
+}
+
+real_t Control::get_flex_shrink() const {
+	ERR_READ_THREAD_GUARD_V(0);
+	return data.flex_shrink;
+}
+
+void Control::set_flex_basis(real_t p_basis) {
+	ERR_MAIN_THREAD_GUARD;
+	ERR_FAIL_COND(!Math::is_finite(p_basis));
+	p_basis = p_basis < 0 ? -1 : p_basis;
+	if (data.flex_basis == p_basis) {
+		return;
+	}
+
+	data.flex_basis = p_basis;
+	emit_signal(SceneStringName(size_flags_changed));
+}
+
+real_t Control::get_flex_basis() const {
+	ERR_READ_THREAD_GUARD_V(-1);
+	return data.flex_basis;
+}
+
+void Control::set_flex_align_self(FlexAlign p_align) {
+	ERR_MAIN_THREAD_GUARD;
+	ERR_FAIL_INDEX(p_align, 5);
+	if (data.flex_align_self == p_align) {
+		return;
+	}
+
+	data.flex_align_self = p_align;
+	emit_signal(SceneStringName(size_flags_changed));
+}
+
+Control::FlexAlign Control::get_flex_align_self() const {
+	ERR_READ_THREAD_GUARD_V(FLEX_ALIGN_AUTO);
+	return data.flex_align_self;
 }
 
 // Offset transform.
@@ -4799,6 +4858,11 @@ void Control::_notification(int p_notification) {
 
 			_update_focus_behavior_recursive();
 			_update_mouse_behavior_recursive();
+
+			// The flex_* properties are only shown below a FlexContainer.
+			if (Engine::get_singleton()->is_editor_hint()) {
+				notify_property_list_changed();
+			}
 		} break;
 
 		case NOTIFICATION_UNPARENTED: {
@@ -4806,6 +4870,10 @@ void Control::_notification(int p_notification) {
 			data.parent_window = nullptr;
 
 			data.theme_owner->clear_theme_on_unparented(this);
+
+			if (Engine::get_singleton()->is_editor_hint()) {
+				notify_property_list_changed();
+			}
 		} break;
 
 		case NOTIFICATION_ENTER_TREE: {
@@ -5039,6 +5107,12 @@ void Control::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_stretch_ratio", "ratio"), &Control::set_stretch_ratio);
 	ClassDB::bind_method(D_METHOD("get_stretch_ratio"), &Control::get_stretch_ratio);
+	ClassDB::bind_method(D_METHOD("set_flex_shrink", "shrink"), &Control::set_flex_shrink);
+	ClassDB::bind_method(D_METHOD("get_flex_shrink"), &Control::get_flex_shrink);
+	ClassDB::bind_method(D_METHOD("set_flex_basis", "basis"), &Control::set_flex_basis);
+	ClassDB::bind_method(D_METHOD("get_flex_basis"), &Control::get_flex_basis);
+	ClassDB::bind_method(D_METHOD("set_flex_align_self", "align"), &Control::set_flex_align_self);
+	ClassDB::bind_method(D_METHOD("get_flex_align_self"), &Control::get_flex_align_self);
 
 	ClassDB::bind_method(D_METHOD("set_v_size_flags", "flags"), &Control::set_v_size_flags);
 	ClassDB::bind_method(D_METHOD("get_v_size_flags"), &Control::get_v_size_flags);
@@ -5277,6 +5351,11 @@ void Control::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "size_flags_vertical", PROPERTY_HINT_FLAGS, "Fill:1,Expand:2,Shrink Center:4,Shrink End:8,Maximize:16"), "set_v_size_flags", "get_v_size_flags");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "size_flags_stretch_ratio", PROPERTY_HINT_RANGE, "0,20,0.01,or_greater"), "set_stretch_ratio", "get_stretch_ratio");
 
+	ADD_SUBGROUP("Flex Sizing", "flex_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "flex_shrink", PROPERTY_HINT_RANGE, "0,20,0.01,or_greater"), "set_flex_shrink", "get_flex_shrink");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "flex_basis", PROPERTY_HINT_RANGE, "-1,4096,1,or_greater,suffix:px"), "set_flex_basis", "get_flex_basis");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "flex_align_self", PROPERTY_HINT_ENUM, "Auto,Start,Center,End,Stretch"), "set_flex_align_self", "get_flex_align_self");
+
 	ADD_GROUP("Offset Transform", "offset_transform_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "offset_transform_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_offset_transform_enabled", "is_offset_transform_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "offset_transform_position", PROPERTY_HINT_NONE, "suffix:px"), "set_offset_transform_position", "get_offset_transform_position");
@@ -5404,6 +5483,12 @@ void Control::_bind_methods() {
 	BIND_BITFIELD_FLAG(SIZE_SHRINK_CENTER);
 	BIND_BITFIELD_FLAG(SIZE_SHRINK_END);
 	BIND_BITFIELD_FLAG(SIZE_MAXIMIZE);
+
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_AUTO);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_START);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_CENTER);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_END);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_STRETCH);
 
 	BIND_ENUM_CONSTANT(MOUSE_FILTER_STOP);
 	BIND_ENUM_CONSTANT(MOUSE_FILTER_PASS);
