@@ -152,7 +152,7 @@ TEST_CASE("[DataTreeAdapter][JSON] Paging, long values and search") {
 	CHECK(adapter->find(String(), 10).is_empty());
 }
 
-TEST_CASE("[DataTreeAdapter][JSON] Edits change `data` and drop the kept text") {
+TEST_CASE("[DataTreeAdapter][JSON] Edits change `data` and patch the kept text") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("{\"a\": 1, \"b\": {\"c\": 2}, \"list\": [{\"x\": 1}, {\"x\": 2}]}", true) == OK);
@@ -160,7 +160,7 @@ TEST_CASE("[DataTreeAdapter][JSON] Edits change `data` and drop the kept text") 
 	const Ref<Adapter> adapter = Adapter::create_for(json);
 
 	CHECK(adapter->set_value(path_of({ "a" }), "one") == OK);
-	CHECK(json->get_parsed_text().is_empty());
+	CHECK(json->get_parsed_text().contains("\"a\": \"one\""));
 	CHECK(Dictionary(json->get_data())["a"] == Variant("one"));
 	CHECK(adapter->set_value(path_of({ "missing" }), 1) == ERR_DOES_NOT_EXIST);
 	CHECK(adapter->add_value(path_of({ "b" }), "d", 3) == OK);
