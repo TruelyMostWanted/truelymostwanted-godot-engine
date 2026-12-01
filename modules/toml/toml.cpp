@@ -45,7 +45,7 @@ static constexpr int TOML_MAX_DEPTH = 512;
 
 namespace {
 
-struct TOMLReader {
+struct TOMLTextParser {
 	const char32_t *src = nullptr;
 	int len = 0;
 	int pos = 0;
@@ -183,7 +183,7 @@ struct TOMLReader {
 	int read_digits(int p_count);
 };
 
-bool TOMLReader::parse(const String &p_text) {
+bool TOMLTextParser::parse(const String &p_text) {
 	src = p_text.ptr();
 	len = p_text.length();
 	current = root;
@@ -230,7 +230,7 @@ static String _join_key(const LocalVector<String> &p_parts, uint32_t p_count) {
 	return result;
 }
 
-bool TOMLReader::parse_header() {
+bool TOMLTextParser::parse_header() {
 	advance(); // [
 	const bool array = peek() == '[';
 	if (array) {
@@ -315,7 +315,7 @@ bool TOMLReader::parse_header() {
 	return true;
 }
 
-bool TOMLReader::parse_key(LocalVector<String> &r_parts) {
+bool TOMLTextParser::parse_key(LocalVector<String> &r_parts) {
 	while (true) {
 		skip_ws();
 		String part;
@@ -352,7 +352,7 @@ bool TOMLReader::parse_key(LocalVector<String> &r_parts) {
 	}
 }
 
-bool TOMLReader::assign(Dictionary &p_table, const LocalVector<String> &p_parts, const Variant &p_value) {
+bool TOMLTextParser::assign(Dictionary &p_table, const LocalVector<String> &p_parts, const Variant &p_value) {
 	Dictionary table = p_table;
 	for (uint32_t i = 0; i + 1 < p_parts.size(); i++) {
 		Variant *value = table.getptr(p_parts[i]);
@@ -379,7 +379,7 @@ bool TOMLReader::assign(Dictionary &p_table, const LocalVector<String> &p_parts,
 	return true;
 }
 
-bool TOMLReader::parse_key_value(Dictionary &p_table) {
+bool TOMLTextParser::parse_key_value(Dictionary &p_table) {
 	LocalVector<String> parts;
 	if (!parse_key(parts)) {
 		return false;
@@ -397,7 +397,7 @@ bool TOMLReader::parse_key_value(Dictionary &p_table) {
 	return assign(p_table, parts, value);
 }
 
-bool TOMLReader::parse_value(Variant &r_value, int p_depth) {
+bool TOMLTextParser::parse_value(Variant &r_value, int p_depth) {
 	if (p_depth > TOML_MAX_DEPTH) {
 		return fail("The value is nested too deeply.");
 	}
@@ -448,7 +448,7 @@ bool TOMLReader::parse_value(Variant &r_value, int p_depth) {
 	return fail(vformat("Unexpected character '%s' at the start of a value.", String::chr(c)));
 }
 
-bool TOMLReader::parse_escape(String &r_text) {
+bool TOMLTextParser::parse_escape(String &r_text) {
 	advance(); // Backslash.
 	const char32_t c = peek();
 	switch (c) {
@@ -499,7 +499,7 @@ bool TOMLReader::parse_escape(String &r_text) {
 	return true;
 }
 
-bool TOMLReader::parse_basic_string(String &r_text) {
+bool TOMLTextParser::parse_basic_string(String &r_text) {
 	advance(); // "
 	while (true) {
 		const char32_t c = peek();
@@ -524,7 +524,7 @@ bool TOMLReader::parse_basic_string(String &r_text) {
 	}
 }
 
-bool TOMLReader::parse_literal_string(String &r_text) {
+bool TOMLTextParser::parse_literal_string(String &r_text) {
 	advance(); // '
 	while (true) {
 		const char32_t c = peek();
@@ -543,7 +543,7 @@ bool TOMLReader::parse_literal_string(String &r_text) {
 	}
 }
 
-bool TOMLReader::parse_multiline_basic_string(String &r_text) {
+bool TOMLTextParser::parse_multiline_basic_string(String &r_text) {
 	for (int i = 0; i < 3; i++) {
 		advance();
 	}
@@ -604,7 +604,7 @@ bool TOMLReader::parse_multiline_basic_string(String &r_text) {
 	}
 }
 
-bool TOMLReader::parse_multiline_literal_string(String &r_text) {
+bool TOMLTextParser::parse_multiline_literal_string(String &r_text) {
 	for (int i = 0; i < 3; i++) {
 		advance();
 	}
@@ -643,7 +643,7 @@ bool TOMLReader::parse_multiline_literal_string(String &r_text) {
 	}
 }
 
-bool TOMLReader::parse_array(Variant &r_value, int p_depth) {
+bool TOMLTextParser::parse_array(Variant &r_value, int p_depth) {
 	advance(); // [
 	Array array;
 	while (true) {
@@ -677,7 +677,7 @@ bool TOMLReader::parse_array(Variant &r_value, int p_depth) {
 	return true;
 }
 
-bool TOMLReader::parse_inline_table(Variant &r_value, int p_depth) {
+bool TOMLTextParser::parse_inline_table(Variant &r_value, int p_depth) {
 	advance(); // {
 	Dictionary table;
 	skip_ws();
@@ -721,7 +721,7 @@ bool TOMLReader::parse_inline_table(Variant &r_value, int p_depth) {
 }
 
 // Reads exactly p_count digits; returns -1 if they are missing.
-int TOMLReader::read_digits(int p_count) {
+int TOMLTextParser::read_digits(int p_count) {
 	int value = 0;
 	for (int i = 0; i < p_count; i++) {
 		if (!is_digit(peek())) {
@@ -733,7 +733,7 @@ int TOMLReader::read_digits(int p_count) {
 	return value;
 }
 
-bool TOMLReader::parse_date_time(Variant &r_value) {
+bool TOMLTextParser::parse_date_time(Variant &r_value) {
 	const int start = pos;
 	bool has_date = false;
 	bool has_time = false;
@@ -808,7 +808,7 @@ bool TOMLReader::parse_date_time(Variant &r_value) {
 	return true;
 }
 
-bool TOMLReader::parse_number_or_date(Variant &r_value) {
+bool TOMLTextParser::parse_number_or_date(Variant &r_value) {
 	// Dates start with four digits and '-', times with two digits and ':'.
 	if ((is_digit(peek(0)) && is_digit(peek(1)) && is_digit(peek(2)) && is_digit(peek(3)) && peek(4) == '-') ||
 			(is_digit(peek(0)) && is_digit(peek(1)) && peek(2) == ':')) {
@@ -869,7 +869,7 @@ static bool _strip_digits(const String &p_text, int p_base, String &r_digits) {
 	return true;
 }
 
-bool TOMLReader::parse_number(const String &p_token, Variant &r_value) {
+bool TOMLTextParser::parse_number(const String &p_token, Variant &r_value) {
 	String text = p_token;
 	bool negative = false;
 	bool has_sign = false;
@@ -985,7 +985,7 @@ bool TOMLReader::parse_number(const String &p_token, Variant &r_value) {
 /////////////////////////////////////////////////////////////////////////////
 // Writer.
 
-struct TOMLWriter {
+struct TOMLTextEmitter {
 	String error;
 	HashSet<const void *> stack;
 
@@ -994,7 +994,7 @@ struct TOMLWriter {
 			return false;
 		}
 		for (int i = 0; i < p_key.length(); i++) {
-			if (!TOMLReader::is_bare_key_char(p_key[i])) {
+			if (!TOMLTextParser::is_bare_key_char(p_key[i])) {
 				return false;
 			}
 		}
@@ -1102,7 +1102,7 @@ struct TOMLWriter {
 	bool write_table(const Dictionary &p_table, const String &p_path, String &r_text);
 };
 
-bool TOMLWriter::write_value(const Variant &p_value, const String &p_where, String &r_text) {
+bool TOMLTextEmitter::write_value(const Variant &p_value, const String &p_where, String &r_text) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
 			// TOML has no null (null keys of tables are left out; in arrays, null is written as "").
@@ -1175,7 +1175,7 @@ bool TOMLWriter::write_value(const Variant &p_value, const String &p_where, Stri
 	return false;
 }
 
-bool TOMLWriter::write_table(const Dictionary &p_table, const String &p_path, String &r_text) {
+bool TOMLTextEmitter::write_table(const Dictionary &p_table, const String &p_path, String &r_text) {
 	const String where = p_path.is_empty() ? String("root") : p_path;
 	if (!enter(p_table.id(), where)) {
 		return false;
@@ -1229,7 +1229,7 @@ bool TOMLWriter::write_table(const Dictionary &p_table, const String &p_path, St
 // TOML.
 
 Error TOML::parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column) {
-	TOMLReader reader;
+	TOMLTextParser reader;
 	if (!reader.parse(p_text)) {
 		r_data = Dictionary();
 		r_error = reader.error;
@@ -1245,7 +1245,7 @@ Error TOML::parse_text(const String &p_text, Dictionary &r_data, String &r_error
 }
 
 Error TOML::write_text(const Dictionary &p_data, String &r_text, String &r_error) {
-	TOMLWriter writer;
+	TOMLTextEmitter writer;
 	String text;
 	if (!writer.write_table(p_data, String(), text)) {
 		r_error = writer.error;

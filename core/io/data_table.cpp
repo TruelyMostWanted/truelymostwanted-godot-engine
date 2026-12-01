@@ -1483,7 +1483,10 @@ Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, 
 	_data_table_expect(context, p_schema);
 	RowSink sink;
 	Error err = ERR_UNAVAILABLE;
-	if (p_input.get_type() == Variant::PACKED_BYTE_ARRAY && codec->read_bytes) {
+	if (codec->create_reader) {
+		const PackedByteArray bytes = p_input.get_type() == Variant::PACKED_BYTE_ARRAY ? PackedByteArray(p_input) : String(p_input).to_utf8_buffer();
+		err = DataTableRecordIO::read_with(*codec, String(), &bytes, context, sink);
+	} else if (p_input.get_type() == Variant::PACKED_BYTE_ARRAY && codec->read_bytes) {
 		err = codec->read_bytes(p_input, context, sink);
 	} else if (codec->read_text) {
 		if (p_input.get_type() == Variant::PACKED_BYTE_ARRAY) {
@@ -1512,10 +1515,24 @@ static DataTableCodecContext _data_table_write_context(const DataTable &p_table,
 String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_options) const {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, String(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
-	ERR_FAIL_NULL_V_MSG(codec->write_text, String(), vformat("%s is no text format.", get_format_name(p_format)));
+	ERR_FAIL_COND_V_MSG(!codec->write_text && !codec->create_writer, String(), vformat("%s is no text format.", get_format_name(p_format)));
 	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
 	String text;
-	const Error err = codec->write_text(RowSource(*this), context, text);
+	Error err = OK;
+	if (codec->create_writer) {
+		Ref<RecordWriter> writer = codec->create_writer();
+		err = writer->open_bytes(context.options);
+		if (err == OK) {
+			err = DataTableRecordIO::write(*writer.ptr(), RowSource(*this), context, codec->keyed);
+		}
+		if (err == OK) {
+			text = writer->get_text();
+		} else if (context.error.is_empty()) {
+			context.error = writer->get_error_message();
+		}
+	} else {
+		err = codec->write_text(RowSource(*this), context, text);
+	}
 	ERR_FAIL_COND_V_MSG(err != OK, String(), vformat("Cannot write the table as %s: %s", get_format_name(p_format), context.error));
 	return text;
 }
@@ -1523,6 +1540,16 @@ String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_optio
 PackedByteArray DataTable::to_bytes(Format p_format, const Ref<SerializerOptions> &p_options) const {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, PackedByteArray(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
+	if (!codec->write_bytes && codec->create_writer) {
+		DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+		Ref<RecordWriter> writer = codec->create_writer();
+		Error err = writer->open_bytes(context.options);
+		if (err == OK) {
+			err = DataTableRecordIO::write(*writer.ptr(), RowSource(*this), context, codec->keyed);
+		}
+		ERR_FAIL_COND_V_MSG(err != OK, PackedByteArray(), vformat("Cannot write the table as %s: %s", get_format_name(p_format), context.error));
+		return writer->get_buffer();
+	}
 	if (!codec->write_bytes) {
 		return to_text(p_format, p_options).to_utf8_buffer();
 	}
@@ -1548,7 +1575,9 @@ Error DataTable::_read_file(const String &p_path, DataTableCodecContext &r_conte
 	r_codec = &codec;
 	r_context.extension = p_path.get_extension().to_lower();
 	Error err = OK;
-	if (codec.read_file) {
+	if (codec.create_reader) {
+		err = DataTableRecordIO::read_with(codec, p_path, nullptr, r_context, r_sink);
+	} else if (codec.read_file) {
 		err = codec.read_file(p_path, r_context, r_sink);
 	} else if (codec.read_text) {
 		const String text = FileAccess::get_file_as_string(p_path, &err);
@@ -1572,6 +1601,17 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	const DataTableCodec &codec = codecs[format];
 	r_context.extension = p_path.get_extension().to_lower();
 	Error err = OK;
+	if (codec.create_writer) {
+		Ref<RecordWriter> writer = codec.create_writer();
+		err = writer->open_file(p_path, r_context.options, r_context.extension);
+		if (err == OK) {
+			err = DataTableRecordIO::write(*writer.ptr(), p_source, r_context, codec.keyed);
+		} else {
+			r_context.error = writer->get_error_message();
+		}
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));
+		return OK;
+	}
 	if (codec.write_file) {
 		err = codec.write_file(p_source, r_context, p_path);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));

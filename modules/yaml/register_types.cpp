@@ -33,6 +33,7 @@
 #include "resource_format_yaml.h"
 #include "yaml.h"
 #include "yaml_data_table_codec.h"
+#include "yaml_records.h"
 
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
@@ -80,6 +81,8 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(YAML);
+	GDREGISTER_CLASS(YAMLReader);
+	GDREGISTER_CLASS(YAMLWriter);
 #ifdef TOOLS_ENABLED
 	DataTreeAdapter::register_adapter("YAML", &YAMLTreeAdapter::create);
 #endif // TOOLS_ENABLED

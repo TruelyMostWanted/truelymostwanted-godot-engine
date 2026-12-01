@@ -33,6 +33,7 @@
 #include "resource_format_toml.h"
 #include "toml.h"
 #include "toml_data_table_codec.h"
+#include "toml_records.h"
 
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
@@ -82,6 +83,8 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(TOML);
+	GDREGISTER_CLASS(TOMLReader);
+	GDREGISTER_CLASS(TOMLWriter);
 #ifdef TOOLS_ENABLED
 	DataTreeAdapter::register_adapter("TOML", &TOMLTreeAdapter::create);
 #endif // TOOLS_ENABLED

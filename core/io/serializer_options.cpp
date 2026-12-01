@@ -181,6 +181,15 @@ SerializerOptions::TableLayout SerializerOptions::get_binary_layout() const {
 	return binary_layout;
 }
 
+void SerializerOptions::set_max_record_size(int64_t p_bytes) {
+	max_record_size = MAX(p_bytes, int64_t(1));
+	emit_changed();
+}
+
+int64_t SerializerOptions::get_max_record_size() const {
+	return max_record_size;
+}
+
 void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &SerializerOptions::set_indent);
 	ClassDB::bind_method(D_METHOD("get_indent"), &SerializerOptions::get_indent);
@@ -214,6 +223,8 @@ void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_sqlite_mode"), &SerializerOptions::get_sqlite_mode);
 	ClassDB::bind_method(D_METHOD("set_binary_layout", "layout"), &SerializerOptions::set_binary_layout);
 	ClassDB::bind_method(D_METHOD("get_binary_layout"), &SerializerOptions::get_binary_layout);
+	ClassDB::bind_method(D_METHOD("set_max_record_size", "bytes"), &SerializerOptions::set_max_record_size);
+	ClassDB::bind_method(D_METHOD("get_max_record_size"), &SerializerOptions::get_max_record_size);
 
 	ADD_GROUP("Common", "");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
@@ -238,6 +249,7 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
 	ADD_GROUP("Binary", "binary_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns,Raw"), "set_binary_layout", "get_binary_layout");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_record_size", PROPERTY_HINT_RANGE, "1,1073741824,1,or_greater,suffix:B"), "set_max_record_size", "get_max_record_size");
 
 	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_PLAIN);
 	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_GODOT_VARIANT);
