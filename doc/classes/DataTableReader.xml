@@ -82,11 +82,11 @@
 				Opens the file at [param path] in the format of its extension and closes the previous file. [param options] are the options of [method DataTable.load] ([code]null[/code]: the defaults). [param schema] gives the types of the columns of the same name, and the columns of a [constant SerializerOptions.TABLE_LAYOUT_RAW] file. Returns [constant ERR_CANT_OPEN] and prints an error if the file cannot be read.
 			</description>
 		</method>
-		<method name="read_into">
+		<method name="read_object">
 			<return type="int" enum="Error" />
 			<param index="0" name="target" type="Object" />
 			<description>
-				Reads the next row and sets the property of [param target] of each present cell (cells without a property are ignored). Returns [constant ERR_FILE_EOF] at the end.
+				Reads the next row and sets the property of [param target] for each cell that is present in the row. Returns [constant ERR_FILE_EOF] at the end of the file.
 			</description>
 		</method>
 		<method name="read_row">
@@ -96,10 +96,12 @@
 			</description>
 		</method>
 		<method name="read_rows">
-			<return type="Dictionary[]" />
-			<param index="0" name="count" type="int" />
-			<description>
-				Reads up to [param count] rows; fewer at the end of the file.
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<param index="1" name="max_rows" type="int" default="4096" />
+			<param index="2" name="max_usec" type="int" default="0" />
+						<description>
+				Reads up to [param max_rows] rows into [param table], and stops after [param max_usec] microseconds if that is greater than [code]0[/code]. Missing columns are added; their types follow the cells (an int and a float give a float, a number or bool with a String gives a String) and are set before the rows arrive. Each call emits one [code]rows_inserted[/code] signal of [DataTable]. Returns [constant OK] when more rows follow, [constant ERR_FILE_EOF] at the end, or the error code of a read error; the rows read before an error stay in [param table] and the reader closes.
 			</description>
 		</method>
 		<method name="seek_row">
