@@ -66,6 +66,9 @@ bool CSVReader::_read_cells() {
 				if (window.peek() == '"') {
 					window.next();
 					record_bytes.push_back('"');
+					if (!_check_size(record_bytes.size())) {
+						return false;
+					}
 				} else {
 					in_quotes = false;
 				}

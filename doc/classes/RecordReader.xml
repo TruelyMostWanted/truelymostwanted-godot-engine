@@ -94,6 +94,12 @@
 				Returns the name of the table as the file gives it: the key a JSON or YAML list is under, the root element of an XML file, the section prefix of an INI file. Returns an empty string if the file does not name its table (a JSON list at the root, CSV).
 			</description>
 		</method>
+		<method name="get_warning" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns why the reader does not stream (the file is read whole once, see [method is_streamed]), or an empty string.
+			</description>
+		</method>
 		<method name="is_eof" qualifiers="const">
 			<return type="bool" />
 			<description>

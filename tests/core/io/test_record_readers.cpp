@@ -277,4 +277,138 @@ TEST_CASE("[RecordReader] max_record_size") {
 	CHECK(json->get_error() == ERR_OUT_OF_MEMORY);
 }
 
+static PackedByteArray utf8_bytes(const String &p_text) {
+	return p_text.to_utf8_buffer();
+}
+
+// Reads every record of `p_reader` without printing errors; the number of records read.
+static int read_all(const Ref<RecordReader> &p_reader) {
+	int count = 0;
+	ERR_PRINT_OFF;
+	while (!p_reader->is_eof()) {
+		if (p_reader->read_record().is_empty() && p_reader->get_error() != OK) {
+			break;
+		}
+		count++;
+	}
+	ERR_PRINT_ON;
+	return count;
+}
+
+TEST_CASE("[RecordReader] JSON accepts a raw line break inside a string like JSON.parse()") {
+	Ref<JSONReader> json = JSONReader::open_buffer(utf8_bytes("[{\"d\": \"line1\nline2\"}, {\"d\": \"x\"}]"));
+	REQUIRE(json.is_valid());
+	CHECK(String(json->read_record()["d"]) == "line1\nline2");
+	CHECK(String(json->read_record()["d"]) == "x");
+	CHECK(json->get_error() == OK);
+}
+
+TEST_CASE("[RecordReader] max_record_size also bounds XML text, CSV quote pairs and unclosed markup") {
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_max_record_size(64);
+	const String filler = String("a").repeat(500);
+	{
+		// Text without '<' after a start tag.
+		Ref<XMLReader> xml;
+		xml.instantiate();
+		ERR_PRINT_OFF;
+		CHECK(xml->open_bytes(utf8_bytes("<Items><Row>" + filler), options) == OK);
+		CHECK(xml->read_record().is_empty());
+		ERR_PRINT_ON;
+		CHECK(xml->get_error() == ERR_OUT_OF_MEMORY);
+	}
+	{
+		// Escaped quotes in one quoted cell.
+		Ref<CSVReader> csv;
+		csv.instantiate();
+		ERR_PRINT_OFF;
+		CHECK(csv->open_bytes(utf8_bytes("Id,Name\n1,\"" + String("\"\"").repeat(100) + "\"\n"), options) == OK);
+		CHECK(csv->read_record().is_empty());
+		ERR_PRINT_ON;
+		CHECK(csv->get_error() == ERR_OUT_OF_MEMORY);
+	}
+}
+
+TEST_CASE("[RecordReader] Unterminated tag, quote and flow value end with an error") {
+	{
+		Ref<XMLReader> xml = XMLReader::open_buffer(utf8_bytes("<Items><Item Id=\"1"));
+		REQUIRE(xml.is_valid());
+		CHECK(read_all(xml) == 0);
+		CHECK(xml->get_error() != OK);
+	}
+	{
+		Ref<CSVReader> csv = CSVReader::open_buffer(utf8_bytes("Id,Name\n1,\"abc"));
+		REQUIRE(csv.is_valid());
+		CHECK(read_all(csv) == 0);
+		CHECK(csv->get_error() != OK);
+	}
+#ifdef MODULE_YAML_ENABLED
+	{
+		Ref<YAMLReader> yaml = YAMLReader::open_buffer(utf8_bytes("Items:\n  - Name: \"abc\n  - Name: b\n"));
+		REQUIRE(yaml.is_valid());
+		CHECK(read_all(yaml) == 0);
+		CHECK(yaml->get_error() != OK);
+	}
+#endif
+}
+
+TEST_CASE("[RecordReader] count_records of a reader that reads whole once, and of a reopened reader") {
+	ERR_PRINT_OFF;
+	Ref<INIReader> ini = INIReader::open_buffer(utf8_bytes("[Items.0]\nId=1\n[Items.1]\nId=2\n[Items.0.Stats]\nHp=3\n"));
+	ERR_PRINT_ON;
+	REQUIRE(ini.is_valid());
+	CHECK_FALSE(ini->is_streamed());
+	CHECK_FALSE(ini->get_warning().is_empty());
+	CHECK(ini->count_records() == 2);
+	CHECK(ini->get_record_index() == 0);
+	// The same object opened on another source: no count of the first one is left.
+	Ref<JSONReader> json = JSONReader::open_buffer(utf8_bytes("[{\"a\": 1}, {\"a\": 2}, {\"a\": 3}]"));
+	REQUIRE(json.is_valid());
+	CHECK(json->count_records() == 3);
+	REQUIRE(json->open_bytes(utf8_bytes("[{\"a\": 1}]"), Ref<SerializerOptions>()) == OK);
+	CHECK(json->count_records() == 1);
+	// Seek backwards over the record index: the same records come again.
+	REQUIRE(json->open_bytes(utf8_bytes("[{\"a\": 1}, {\"a\": 2}, {\"a\": 3}]"), Ref<SerializerOptions>()) == OK);
+	CHECK(int(json->read_record()["a"]) == 1);
+	CHECK(int(json->read_record()["a"]) == 2);
+	CHECK(json->seek_record(0) == OK);
+	CHECK(int(json->read_record()["a"]) == 1);
+}
+
+#ifdef MODULE_TOML_ENABLED
+TEST_CASE("[RecordReader] TOML: quotes in comments and strings, and sub-tables apart from their record") {
+	{
+		// Triple quotes that start no multi-line string.
+		const String text =
+				"[[Items]]\nId = 1\n# \"\"\" in a comment\n"
+				"[[Items]]\nId = 2\na = \"'''\"\n"
+				"[[Items]]\nId = 3\nb = '\"\"\"'\n"
+				"[[Items]]\nId = 4\ns = \"\"\"x \\\"\"\" y\"\"\"\n"
+				"[[Items]]\nId = 5\n";
+		Ref<TOMLReader> toml = TOMLReader::open_buffer(utf8_bytes(text));
+		REQUIRE(toml.is_valid());
+		CHECK(toml->is_streamed());
+		CHECK(toml->count_records() == 5);
+		for (int id = 1; id <= 5; id++) {
+			const Dictionary record = toml->read_record();
+			CHECK(int(record["Id"]) == id);
+		}
+		CHECK(toml->get_error() == OK);
+	}
+	{
+		// [Items.a], [Items.b], [Items.a.sub] is valid TOML: read whole once, a keeps its sub-table.
+		ERR_PRINT_OFF;
+		Ref<TOMLReader> toml = TOMLReader::open_buffer(utf8_bytes("[Items.a]\nx = 1\n[Items.b]\nx = 2\n[Items.a.sub]\ny = 3\n"));
+		ERR_PRINT_ON;
+		REQUIRE(toml.is_valid());
+		CHECK_FALSE(toml->is_streamed());
+		CHECK(toml->count_records() == 2);
+		const Dictionary first = toml->read_record();
+		CHECK(String(first["Key"]) == "a");
+		CHECK(Dictionary(first["sub"]).has("y"));
+	}
+}
+#endif
+
 } // namespace TestRecordReaders

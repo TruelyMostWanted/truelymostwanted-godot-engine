@@ -42,6 +42,8 @@ class YAMLReader : public RecordReader {
 	// The indentation of the record lines and whether they are sequence items ("- ").
 	int record_indent = 0;
 	bool sequence = true;
+	// The text of the record being read (kept for the next one).
+	LocalVector<uint8_t> slice_bytes;
 
 	bool _read_line(String &r_line, int &r_indent, bool &r_content);
 	Error _read_whole(const String &p_reason);

@@ -254,10 +254,10 @@ bool XMLReader::_read_next() {
 		if (c != '<') {
 			while (c >= 0 && c != '<') {
 				record_bytes.push_back((uint8_t)window.next());
+				if (int64_t(record_bytes.size()) > max_record_size && !_check_size(record_bytes.size())) {
+					return false;
+				}
 				c = window.peek();
-			}
-			if (!_check_size(record_bytes.size())) {
-				return false;
 			}
 			continue;
 		}

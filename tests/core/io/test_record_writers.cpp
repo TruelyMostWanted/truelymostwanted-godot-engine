@@ -276,4 +276,74 @@ TEST_CASE("[RecordWriter] Atomic file, freed writer, errors, close twice, buffer
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
+TEST_CASE("[RecordWriter] A key issue of the table leaves the existing file untouched") {
+	const String path = TestUtils::get_temp_path("record_writer_key.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		file->store_string("old");
+	}
+	const Ref<DataTable> table = make_items(true);
+	table->add_row(Dictionary{ { "Key", "k3" }, { "Id", 9 } }); // k3 is the key of row 0 already.
+	DataTableCodecContext context;
+	context.key_column = DataTableCodecContext::KEY_COLUMN;
+	const TableSource source(*table.ptr());
+	Ref<JSONWriter> writer = JSONWriter::open(path);
+	REQUIRE(writer.is_valid());
+	CHECK(DataTableRecordIO::write(*writer.ptr(), source, context, true) == ERR_INVALID_DATA);
+	CHECK(context.error.contains("repeated"));
+	CHECK_FALSE(writer->is_open());
+	CHECK(writer->get_error() == ERR_INVALID_DATA);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	CHECK(FileAccess::get_file_as_string(path) == "old");
+	CHECK(DirAccess::remove_absolute(path) == OK);
+}
+
+TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with columns, clear() of a file writer") {
+	// A row without set_columns() is refused, the writer stays usable.
+	Ref<CSVWriter> csv = CSVWriter::open_buffer();
+	ERR_PRINT_OFF;
+	CHECK(csv->write_row(Array{ 1 }) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(csv->is_open());
+	csv->set_columns({ "a" });
+	CHECK(csv->write_row(Array{ 1 }) == OK);
+	// A CSV writer freed without a record writes its header.
+	const String path = TestUtils::get_temp_path("record_writer_header.csv");
+	{
+		Ref<CSVWriter> writer = CSVWriter::open(path);
+		writer->set_columns({ "a", "b" });
+	}
+	CHECK(FileAccess::get_file_as_string(path) == "a,b\n");
+	CHECK(DirAccess::remove_absolute(path) == OK);
+	// A non-ASCII delimiter cannot be read back: refused.
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_csv_delimiter(String::utf8("ä"));
+	Ref<CSVWriter> utf8_writer = CSVWriter::open_buffer(options);
+	utf8_writer->set_columns({ "a" });
+	ERR_PRINT_OFF;
+	CHECK(utf8_writer->write_row(Array{ 1 }) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	// clear() on a writer that writes a file does not finalize the file.
+	const String xml_path = TestUtils::get_temp_path("record_writer_clear.xml");
+	{
+		Ref<FileAccess> file = FileAccess::open(xml_path, FileAccess::WRITE);
+		file->store_string("old");
+	}
+	{
+		Ref<XMLWriter> writer;
+		writer.instantiate();
+		CHECK(writer->open_file(xml_path, Ref<SerializerOptions>()) == OK);
+		ERR_PRINT_OFF;
+		writer->clear();
+		ERR_PRINT_ON;
+		CHECK(writer->is_open());
+		CHECK(FileAccess::get_file_as_string(xml_path) == "old");
+		writer->abort("test");
+	}
+	CHECK(FileAccess::get_file_as_string(xml_path) == "old");
+	CHECK_FALSE(FileAccess::exists(xml_path + ".tmp"));
+	CHECK(DirAccess::remove_absolute(xml_path) == OK);
+}
+
 } // namespace TestRecordWriters

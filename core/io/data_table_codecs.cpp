@@ -388,7 +388,7 @@ Error DataTableRecordIO::write(RecordWriter &r_writer, const DataTableRowSource 
 	const String issue = p_keyed ? DataTableRecords::get_key_issue(p_source, r_context) : String();
 	if (!issue.is_empty()) {
 		r_context.error = issue;
-		r_writer.close();
+		r_writer.abort(issue);
 		return ERR_INVALID_DATA;
 	}
 	r_writer.set_table_name(r_context.table_name);

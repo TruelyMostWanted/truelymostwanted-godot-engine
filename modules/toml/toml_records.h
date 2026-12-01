@@ -43,6 +43,8 @@ class TOMLReader : public RecordReader {
 	String record_key;
 	// Inside a multi-line string ("""/''') while scanning lines.
 	int multiline = 0;
+	// The text of the record being read (kept for the next one).
+	LocalVector<uint8_t> slice_bytes;
 
 	bool _header(const LocalVector<uint8_t> &p_line, bool &r_array, Vector<String> &r_parts);
 	void _track_multiline(const LocalVector<uint8_t> &p_line);

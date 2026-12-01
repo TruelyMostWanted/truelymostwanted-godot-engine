@@ -230,7 +230,10 @@ Error XMLWriter::save(const String &p_path) const {
 }
 
 void XMLWriter::clear() {
-	if (is_open() && _is_buffer_mode()) {
+	if (is_open() && !_is_buffer_mode()) {
+		ERR_FAIL_MSG("clear() works on a buffer writer; this writer writes the file, close() it first.");
+	}
+	if (is_open()) {
 		_clear_output();
 	} else {
 		open_bytes(options);

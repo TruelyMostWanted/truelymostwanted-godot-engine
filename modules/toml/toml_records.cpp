@@ -78,12 +78,51 @@ bool TOMLReader::_header(const LocalVector<uint8_t> &p_line, bool &r_array, Vect
 	return false;
 }
 
+// Follows the strings of one line: a comment and a single-line string hide triple quotes, a backslash escapes in a basic
+// string; `multiline` carries an open multi-line string to the next line.
 void TOMLReader::_track_multiline(const LocalVector<uint8_t> &p_line) {
-	for (int i = 0; i + 2 < (int)p_line.size(); i++) {
+	const int size = int(p_line.size());
+	int i = 0;
+	while (i < size) {
 		const uint8_t c = p_line[i];
-		if ((c == '"' || c == '\'') && p_line[i + 1] == c && p_line[i + 2] == c && (multiline == 0 || multiline == c)) {
-			multiline = multiline == 0 ? c : 0;
-			i += 2;
+		const bool triple = i + 2 < size && p_line[i + 1] == c && p_line[i + 2] == c;
+		if (multiline == '"') {
+			if (c == '\\') {
+				i += 2;
+			} else if (c == '"' && triple) {
+				multiline = 0;
+				i += 3;
+				while (i < size && p_line[i] == '"') {
+					i++; // Up to two quotes of the text may come before the closing ones.
+				}
+			} else {
+				i++;
+			}
+		} else if (multiline == '\'') {
+			if (c == '\'' && triple) {
+				multiline = 0;
+				i += 3;
+				while (i < size && p_line[i] == '\'') {
+					i++;
+				}
+			} else {
+				i++;
+			}
+		} else if (c == '#') {
+			return;
+		} else if (c == '"' || c == '\'') {
+			if (triple) {
+				multiline = c;
+				i += 3;
+				continue;
+			}
+			i++;
+			while (i < size && p_line[i] != c) {
+				i += (c == '"' && p_line[i] == '\\') ? 2 : 1;
+			}
+			i++;
+		} else {
+			i++;
 		}
 	}
 }
@@ -131,6 +170,8 @@ Error TOMLReader::_start() {
 	bool other = false;
 	bool in_record = false;
 	String last_key;
+	HashSet<uint64_t> seen_keys;
+	bool together = true;
 	String root_key;
 	int content_lines = 0;
 	bool too_long = false;
@@ -151,6 +192,10 @@ Error TOMLReader::_start() {
 				in_record = false; // `[T]` before the keyed records.
 			} else if (!array && parts[1] != last_key) {
 				last_key = parts[1];
+				if (seen_keys.has(last_key.hash64())) {
+					together = false; // `[T.a]`, `[T.b]`, `[T.a.sub]`: valid TOML, but not a record per block.
+				}
+				seen_keys.insert(last_key.hash64());
 				keyed_records++;
 				in_record = true;
 			}
@@ -190,6 +235,9 @@ Error TOMLReader::_start() {
 		window.jump(window.file->get_length(), 1);
 		return OK;
 	}
+	if (!together) {
+		return _read_whole("the sub-tables of a record are not together.");
+	}
 	if (other || (arrays > 0 && keyed_records > 0) || top.is_empty()) {
 		return _read_whole("the records are not [[T]] or [T.key] tables of one name.");
 	}
@@ -220,7 +268,8 @@ bool TOMLReader::_has_next() {
 
 bool TOMLReader::_read_next() {
 	const int start_line = window.line;
-	LocalVector<uint8_t> slice;
+	LocalVector<uint8_t> &slice = slice_bytes;
+	slice.clear();
 	bool too_long = false;
 	bool first = true;
 	multiline = 0;

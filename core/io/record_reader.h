@@ -109,6 +109,11 @@ private:
 	bool from_bytes = false;
 	bool opened = false;
 
+	// Where the first record starts after _start() (the prolog and the pre-scan are not repeated on a reopen).
+	bool start_valid = false;
+	int64_t first_record_position = 0;
+	int first_record_line = 1;
+
 	// Offset and line of records 0, INDEX_STEP, 2 * INDEX_STEP, ... that were reached.
 	LocalVector<int64_t> index_positions;
 	LocalVector<int> index_lines;
@@ -122,8 +127,16 @@ private:
 		LocalVector<String> names;
 		HashMap<String, int> columns;
 		Dictionary record;
+		// The records of a parse-once fallback are collected here, not handed out one by one.
+		bool collect = false;
+		Array records;
 		virtual int add_column(const StringName &p_name, Variant::Type p_type = Variant::NIL) override;
-		virtual void add_row() override { record = Dictionary(); }
+		virtual void add_row() override {
+			record = Dictionary();
+			if (collect) {
+				records.push_back(record);
+			}
+		}
 		virtual void set_cell(int p_column, const Variant &p_value) override { record[names[p_column]] = p_value; }
 	};
 	DictionarySink dictionary_sink;
@@ -247,10 +260,6 @@ class INIReader : public RecordReader {
 
 	String prefix;
 	bool listed = false;
-	// The section line read ahead: the start of the next record.
-	String pending_section;
-	bool has_pending = false;
-	int pending_line = 0;
 
 	bool _read_section_line(String &r_section, int &r_line);
 	bool _section_id(const String &p_section, String &r_id, String &r_sub) const;

@@ -147,29 +147,6 @@ int RecordReader::DictionarySink::add_column(const StringName &p_name, Variant::
 	return names.size() - 1;
 }
 
-// Collects the records of a parse-once fallback.
-class RecordCollector : public DataTableRowSink {
-public:
-	LocalVector<String> names;
-	HashMap<String, int> columns;
-	Array records;
-	virtual int add_column(const StringName &p_name, Variant::Type p_type = Variant::NIL) override {
-		const String name = p_name;
-		const int *found = columns.getptr(name);
-		if (found) {
-			return *found;
-		}
-		names.push_back(name);
-		columns.insert(name, names.size() - 1);
-		return names.size() - 1;
-	}
-	virtual void add_row() override { records.push_back(Dictionary()); }
-	virtual void set_cell(int p_column, const Variant &p_value) override {
-		Dictionary record = records[records.size() - 1];
-		record[names[p_column]] = p_value;
-	}
-};
-
 void RecordReader::_fail(Error p_error, const String &p_message, int p_line) {
 	if (error != OK) {
 		return;
@@ -207,6 +184,7 @@ String RecordReader::_read_all_text() {
 void RecordReader::_fall_back_records(const Array &p_records, const String &p_reason) {
 	fallback_records = p_records;
 	streamed = false;
+	record_total = p_records.size();
 	warning = vformat("%s reads \"%s\" whole once: %s", get_class(), from_bytes ? String("the buffer") : path, p_reason);
 	WARN_PRINT(warning);
 	window.close();
@@ -216,7 +194,8 @@ Error RecordReader::_fall_back(const Variant &p_document, const String &p_reason
 	DataTableCodecContext context;
 	context.table_name = table_hint;
 	context.options = options;
-	RecordCollector collector;
+	DictionarySink collector;
+	collector.collect = true;
 	const Error err = DataTableRecords::read(p_document, context, collector);
 	if (err != OK) {
 		_fail(err, context.error, 0);
@@ -320,6 +299,11 @@ Error RecordReader::_reopen() {
 	error = OK;
 	error_message = String();
 	error_line = 0;
+	if (start_valid && !streamed) {
+		// Read whole once: the records are in memory, the file is not needed again.
+		eof = fallback_records.is_empty();
+		return OK;
+	}
 	Ref<FileAccess> file;
 	if (from_bytes) {
 		Ref<FileAccessMemory> memory;
@@ -335,11 +319,19 @@ Error RecordReader::_reopen() {
 		}
 	}
 	window.open(file);
-	const Error err = _start();
-	if (err != OK || error != OK) {
-		_fail(err, "The file cannot be read.", window.line);
-		window.close();
-		return error;
+	if (start_valid) {
+		// The prolog and the pre-scan were done on open: jump to the first record.
+		window.jump(first_record_position, first_record_line);
+	} else {
+		const Error err = _start();
+		if (err != OK || error != OK) {
+			_fail(err, "The file cannot be read.", window.line);
+			window.close();
+			return error;
+		}
+		start_valid = true;
+		first_record_position = window.is_open() ? window.get_position() : 0;
+		first_record_line = window.line;
 	}
 	if (streamed) {
 		eof = !_has_next();
@@ -372,6 +364,8 @@ Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, 
 	streamed = true;
 	warning = String();
 	table_name = table_hint;
+	record_total = -1;
+	start_valid = false;
 	opened = true;
 	const Error err = _reopen();
 	if (err != OK) {
@@ -555,6 +549,7 @@ void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_record_index"), &RecordReader::get_record_index);
 	ClassDB::bind_method(D_METHOD("get_line"), &RecordReader::get_line);
 	ClassDB::bind_method(D_METHOD("get_table_name"), &RecordReader::get_table_name);
+	ClassDB::bind_method(D_METHOD("get_warning"), &RecordReader::get_warning);
 	ClassDB::bind_method(D_METHOD("get_error"), &RecordReader::get_error);
 	ClassDB::bind_method(D_METHOD("get_error_message"), &RecordReader::get_error_message);
 	ClassDB::bind_method(D_METHOD("get_error_line"), &RecordReader::get_error_line);
@@ -854,7 +849,8 @@ bool JSONReader::_scan_string(LocalVector<uint8_t> *r_bytes) {
 	}
 	while (true) {
 		const int c = window.next();
-		if (c < 0 || c == '\n') {
+		// A raw line break inside a string is accepted like JSON.parse() does (max_record_size bounds an unclosed string).
+		if (c < 0) {
 			_fail(ERR_PARSE_ERROR, vformat("Line %d: the string is not closed.", start_line), start_line);
 			return false;
 		}

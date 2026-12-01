@@ -97,6 +97,7 @@ protected:
 	void _write_utf8(const char *p_utf8, int p_length);
 	void _write_ascii(const char *p_text) { _write_utf8(p_text, int(strlen(p_text))); }
 	Error _fail(Error p_error, const String &p_message);
+	Error _fail_file(const String &p_message);
 	bool _is_begun() const { return begun; }
 	bool _is_buffer_mode() const { return buffer_mode; }
 	// Buffer mode: drops the output written so far.
@@ -135,6 +136,8 @@ public:
 	Error write_row_from(const DataTableRowSource &p_source, int p_row);
 	// C++: the keys were checked before (DataTableRecords::get_key_issue()); no set of the written keys is kept.
 	void set_keys_checked(bool p_checked) { keys_checked = p_checked; }
+	// C++: ends the writer with an error without writing the end: the `.tmp` file is removed, the original stays.
+	Error abort(const String &p_message);
 
 	void set_table_name(const String &p_name);
 	String get_table_name() const { return table_name; }
@@ -169,6 +172,7 @@ class CSVWriter : public RecordWriter {
 
 	char32_t delimiter = ',';
 	void _write_field(const String &p_field);
+	void _write_delimiter();
 
 protected:
 	static void _bind_methods();
@@ -179,6 +183,7 @@ protected:
 public:
 	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	virtual ~CSVWriter() override { close(); }
 };
 
 // INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and SerializerOptions.ini_list_separator).
@@ -196,6 +201,7 @@ protected:
 public:
 	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	virtual ~INIWriter() override { close(); }
 };
 
 // JSON: `[ {...}, ... ]`, or `{ "key": {...}, ... }` with a key column; under the table name with

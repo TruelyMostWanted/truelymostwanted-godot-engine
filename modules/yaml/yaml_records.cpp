@@ -191,7 +191,8 @@ bool YAMLReader::_has_next() {
 
 bool YAMLReader::_read_next() {
 	const int start_line = window.line;
-	LocalVector<uint8_t> slice;
+	LocalVector<uint8_t> &slice = slice_bytes;
+	slice.clear();
 	bool too_long = false;
 	bool first = true;
 	while (true) {

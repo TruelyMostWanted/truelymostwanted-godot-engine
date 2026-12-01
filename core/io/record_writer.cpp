@@ -98,6 +98,20 @@ Error RecordWriter::_fail(Error p_error, const String &p_message) {
 	return error;
 }
 
+Error RecordWriter::_fail_file(const String &p_message) {
+	DirAccess::remove_absolute(temp_path);
+	output.reset();
+	opened = false;
+	_release();
+	error = ERR_FILE_CANT_WRITE;
+	error_message = p_message;
+	return error;
+}
+
+Error RecordWriter::abort(const String &p_message) {
+	return _fail(ERR_INVALID_DATA, p_message);
+}
+
 Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options) {
 	close();
 	error = OK;
@@ -272,9 +286,7 @@ Error RecordWriter::write_record(const Dictionary &p_record) {
 
 Error RecordWriter::write_row(const Array &p_values) {
 	ERR_FAIL_COND_V_MSG(!opened, error != OK ? error : ERR_UNCONFIGURED, "The writer is closed.");
-	if (p_values.size() > int(columns.size())) {
-		return _fail(ERR_INVALID_PARAMETER, vformat("The row has %d values, but the writer has %d columns (set_columns()).", p_values.size(), columns.size()));
-	}
+	ERR_FAIL_COND_V_MSG(p_values.size() > int(columns.size()), ERR_INVALID_PARAMETER, vformat("The row has %d values, but the writer has %d columns (set_columns() first).", p_values.size(), columns.size()));
 	cells.resize(columns.size());
 	present.resize(columns.size());
 	for (uint32_t column = 0; column < columns.size(); column++) {
@@ -314,36 +326,26 @@ Error RecordWriter::close() {
 	}
 	if (!begun) {
 		begun = true;
-		if (_write_begin() != OK) {
-			return _fail(ERR_INVALID_DATA, error_message);
+		const Error begin_error = _write_begin();
+		if (begin_error != OK) {
+			return _fail(begin_error, error_message.is_empty() ? String("The beginning cannot be written.") : error_message);
 		}
 	}
-	if (_write_end() != OK) {
-		return _fail(ERR_INVALID_DATA, error_message);
+	const Error end_error = _write_end();
+	if (end_error != OK) {
+		return _fail(end_error, error_message.is_empty() ? String("The end cannot be written.") : error_message);
 	}
 	if (!buffer_mode) {
 		_flush();
 		const Error file_error = file->get_error();
 		file.unref();
 		if (file_error != OK && file_error != ERR_FILE_EOF) {
-			DirAccess::remove_absolute(temp_path);
-			opened = false;
-			_release();
-			error = ERR_FILE_CANT_WRITE;
-			error_message = vformat("Cannot write \"%s\".", temp_path);
-			return error;
+			return _fail_file(vformat("Cannot write \"%s\".", temp_path));
 		}
+		// The rename replaces the original in one step (it is removed by the rename itself on Windows).
 		Ref<DirAccess> dir = DirAccess::create_for_path(path);
-		if (dir->file_exists(path)) {
-			dir->remove(path);
-		}
 		if (dir->rename(temp_path, path) != OK) {
-			DirAccess::remove_absolute(temp_path);
-			opened = false;
-			_release();
-			error = ERR_FILE_CANT_WRITE;
-			error_message = vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path);
-			return error;
+			return _fail_file(vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
 		}
 		output.reset();
 	}
@@ -411,18 +413,27 @@ void CSVWriter::_write_field(const String &p_field) {
 	_write_ascii("\"");
 }
 
+void CSVWriter::_write_delimiter() {
+	const char text = char(delimiter);
+	_write_utf8(&text, 1);
+}
+
 Error CSVWriter::_write_begin() {
 	const String text = options->get_csv_delimiter();
 	delimiter = text.is_empty() ? ',' : text[0];
 	if (extension == "tsv" && text == ",") {
 		delimiter = '\t';
 	}
+	if (delimiter > 0x7F) {
+		error_message = "CSVWriter needs an ASCII delimiter (the CSVReader reads no other).";
+		return ERR_INVALID_PARAMETER;
+	}
 	if (!options->is_csv_headers()) {
 		return OK;
 	}
 	for (uint32_t column = 0; column < columns.size(); column++) {
 		if (column > 0) {
-			_write(String::chr(delimiter));
+			_write_delimiter();
 		}
 		_write_field(columns[column]);
 	}
@@ -431,10 +442,9 @@ Error CSVWriter::_write_begin() {
 }
 
 Error CSVWriter::_write_record() {
-	const String separator = String::chr(delimiter);
 	for (uint32_t column = 0; column < columns.size(); column++) {
 		if (column > 0) {
-			_write(separator);
+			_write_delimiter();
 		}
 		if (present[column]) {
 			_write_field(DataTableColumn::value_to_text(cells[column]));

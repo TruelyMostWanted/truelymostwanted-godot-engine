@@ -234,6 +234,7 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "sort_keys"), "set_sort_keys", "is_sort_keys");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "full_precision_floats"), "set_full_precision_floats", "is_full_precision_floats");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "infer_types"), "set_infer_types", "is_infer_types");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_record_size", PROPERTY_HINT_RANGE, "1,1073741824,1,or_greater,suffix:B"), "set_max_record_size", "get_max_record_size");
 	ADD_GROUP("JSON", "json_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "json_root_key"), "set_json_root_key", "is_json_root_key");
 	ADD_GROUP("CSV", "csv_");
@@ -249,7 +250,6 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
 	ADD_GROUP("Binary", "binary_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns,Raw"), "set_binary_layout", "get_binary_layout");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_record_size", PROPERTY_HINT_RANGE, "1,1073741824,1,or_greater,suffix:B"), "set_max_record_size", "get_max_record_size");
 
 	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_PLAIN);
 	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_GODOT_VARIANT);
