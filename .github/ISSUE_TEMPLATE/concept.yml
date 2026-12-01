@@ -1,6 +1,6 @@
 name: Concept
 description: "Work out a design before features are cut from it."
-title: "[Concept] "
+title: "CONCEPT 💡 Design "
 labels: ["type: concept"]
 body:
   - type: markdown
