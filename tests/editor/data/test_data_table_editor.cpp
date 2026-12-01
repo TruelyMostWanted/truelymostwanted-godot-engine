@@ -283,6 +283,31 @@ TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited t
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
 }
+
+TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level key again") {
+	Ref<TextDataFormat> yaml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	REQUIRE(yaml.is_valid());
+	const String text = "# The game.\ntitle: units # shown in the menu\n\nconfig:\n  # Inside the edited key.\n  units:\n    - name: knight\n    - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
+	REQUIRE(yaml->parse(text, true) == OK);
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(yaml);
+	REQUIRE(tables.size() == 1);
+	CHECK(tables[0].key == Variant("config/units"));
+	const Ref<DataFileTable> file = DataFileTable::create_for(yaml, tables[0]);
+	file->get_table()->set_cell(1, 0, "mage");
+	file->flush();
+	CHECK(file->take_last_error() == OK);
+	const String saved = yaml->get_parsed_text();
+	// Outside the top-level key `config`: untouched, comments included.
+	CHECK(saved.begins_with("# The game.\ntitle: units # shown in the menu\n\nconfig:"));
+	CHECK(saved.contains("# Settings below.\nsettings:\n  volume: 3 # loud\n"));
+	CHECK(saved.contains("mage"));
+	CHECK_FALSE(saved.contains("archer"));
+	// Inside the edited key the encoder writes no comments: this is the documented limit.
+	CHECK_FALSE(saved.contains("# Inside the edited key."));
+	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	REQUIRE(again->parse(saved) == OK);
+	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
+}
 #endif // MODULE_YAML_ENABLED
 
 #ifdef MODULE_TOML_ENABLED
@@ -319,6 +344,28 @@ TEST_CASE("[DataTableEditor] A TOML edit keeps the comments outside the edited t
 	CHECK(saved.contains("# Audio settings."));
 	CHECK(saved.contains("volume = 3 # loud"));
 	CHECK(saved.contains("hp = 90"));
+	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	REQUIRE(again->parse(saved) == OK);
+	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));
+}
+
+TEST_CASE("[DataTableEditor] A TOML edit at depth 2 writes only its top-level key again") {
+	Ref<TextDataFormat> toml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	REQUIRE(toml.is_valid());
+	const String text = "# Header comment.\ntitle = \"game\" # the title\n\n[game]\n# Inside the edited key.\nname = \"g\"\n\n[[game.unit]]\nname = \"knight\"\nhp = 100\n\n[[game.unit]]\nname = \"archer\"\nhp = 80\n\n# Audio settings.\n[audio]\nvolume = 3 # loud\n";
+	REQUIRE(toml->parse(text, true) == OK);
+	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(toml);
+	REQUIRE(tables.size() == 1);
+	CHECK(tables[0].key == Variant("game/unit"));
+	const Ref<DataFileTable> file = DataFileTable::create_for(toml, tables[0]);
+	file->get_table()->set_cell(1, 1, 90);
+	file->flush();
+	CHECK(file->take_last_error() == OK);
+	const String saved = toml->get_parsed_text();
+	CHECK(saved.begins_with("# Header comment.\ntitle = \"game\" # the title\n"));
+	CHECK(saved.contains("# Audio settings.\n[audio]\nvolume = 3 # loud\n"));
+	CHECK(saved.contains("hp = 90"));
+	CHECK_FALSE(saved.contains("# Inside the edited key."));
 	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));

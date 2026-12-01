@@ -55,7 +55,7 @@ class SQLiteTableFile : public DataFileTable {
 
 	static String _get_path(const Ref<Resource> &p_resource);
 	static Ref<SQLiteDatabase> _open(const String &p_path, SQLiteDatabase::OpenMode p_mode);
-	// The edits of the table as the difference to the stored rows, in the format of DatabaseEditor::apply_changes().
+	// The edits of the table as the difference to the stored rows, in the format of apply_changes().
 	void _get_changes(Dictionary &r_updates, PackedInt32Array &r_deleted, Array &r_inserts) const;
 
 protected:

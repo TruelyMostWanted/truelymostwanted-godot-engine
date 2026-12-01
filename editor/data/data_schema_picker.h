@@ -58,8 +58,8 @@ protected:
 	void _notification(int p_what);
 
 public:
-	// Lists a schema file in `filesystem/data/schema_files` (once) and saves the project settings.
-	static void add_schema_file(const String &p_path);
+	// Lists a schema file in `filesystem/data/schema_files` (once) and saves the project settings; the error of the save.
+	static Error add_schema_file(const String &p_path);
 
 	virtual void set_create_options(Object *p_menu_node) override;
 	virtual bool handle_menu_selected(int p_which) override;

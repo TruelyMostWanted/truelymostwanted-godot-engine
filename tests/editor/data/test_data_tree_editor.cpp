@@ -34,11 +34,13 @@ TEST_FORCE_LINK(test_data_tree_editor)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
 #include "core/object/undo_redo.h"
+#include "editor/data/data_schema_picker.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
@@ -385,6 +387,16 @@ TEST_CASE("[SceneTree][DataTreeEditor] Nested containers are read-only cells tha
 	CHECK(grid->edit_cell(0, units->find_column("n")));
 	grid->cancel_cell_edit();
 	memdelete(grid);
+}
+
+TEST_CASE("[DataTreeEditor] A schema file is listed once") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant old_value = settings->has_setting("filesystem/data/schema_files") ? settings->get_setting("filesystem/data/schema_files") : Variant();
+	settings->set_setting("filesystem/data/schema_files", PackedStringArray({ "res://a.tres", "res://b.tres" }));
+	// Already listed: no change and no write of the project settings.
+	CHECK(EditorDataSchemaPicker::add_schema_file("res://b.tres") == OK);
+	CHECK(PackedStringArray(settings->get_setting("filesystem/data/schema_files")) == PackedStringArray({ "res://a.tres", "res://b.tres" }));
+	settings->set_setting("filesystem/data/schema_files", old_value);
 }
 
 TEST_CASE("[DataTreeEditor] The tree label counts the rows") {

@@ -628,8 +628,9 @@ Variant DataTreeAdapter::get_container(const PackedStringArray &p_path) const {
 }
 
 // Text of a top-level key in the kept text of a YAML or TOML file (#481, #477): the encoder writes the whole file
-// again, so an edit of a container would lose every comment. Only the lines of the edited key are replaced, the rest of
-// the text stays as it is. Comments inside the edited key are lost (the encoder does not write them).
+// again, so an edit of a container would lose every comment. Only the lines of the top-level key that holds the edited
+// container are replaced, the rest of the text stays as it is. Comments inside that key are lost (the encoder does not
+// write them).
 static bool _data_tree_adapter_is_yaml_key_line(const String &p_line, const String &p_key) {
 	if (p_line.is_empty() || p_line[0] == ' ' || p_line[0] == '\t' || p_line[0] == '#' || p_line[0] == '-') {
 		return false;
@@ -685,8 +686,42 @@ static bool _data_tree_adapter_is_blank_or_comment(const String &p_line) {
 	return line.is_empty() || line.begins_with("#");
 }
 
-// True when the lines of `p_key` were replaced and the result parses to the expected data; false changes nothing.
-static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const String &p_key, const Variant &p_value) {
+// Sets the container at p_path[p_index..] inside p_node (shared, not copied): a Dictionary key or an Array index.
+static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStringArray &p_path, int p_index, const Variant &p_value) {
+	const String &segment = p_path[p_index];
+	const bool last = p_index == p_path.size() - 1;
+	if (p_node.get_type() == Variant::DICTIONARY) {
+		Dictionary dictionary = p_node;
+		for (const KeyValue<Variant, Variant> &kv : dictionary) {
+			if (String(kv.key) == segment) {
+				if (last) {
+					dictionary[kv.key] = p_value;
+					return true;
+				}
+				return _data_tree_adapter_set_nested(kv.value, p_path, p_index + 1, p_value);
+			}
+		}
+		return false;
+	}
+	if (p_node.get_type() == Variant::ARRAY && segment.is_valid_int()) {
+		Array array = p_node;
+		const int index = segment.to_int();
+		if (index < 0 || index >= array.size()) {
+			return false;
+		}
+		if (last) {
+			array[index] = p_value;
+			return true;
+		}
+		return _data_tree_adapter_set_nested(array[index], p_path, p_index + 1, p_value);
+	}
+	return false;
+}
+
+// True when the lines of the top-level key of `p_path` were replaced and the result parses to the expected data; false
+// changes nothing. A deeper path changes the container inside the value of its first segment: that key is written again.
+static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const PackedStringArray &p_path, const Variant &p_container) {
+	const String key = p_path[0];
 	const String class_name = p_format->get_class();
 	const bool yaml = class_name == "YAML";
 	if ((!yaml && class_name != "TOML") || p_format->get_data().get_type() != Variant::DICTIONARY) {
@@ -694,16 +729,23 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Strin
 	}
 	const String text = p_format->get_parsed_text();
 	Dictionary expected = Dictionary(p_format->get_data()).duplicate(true);
-	if (text.is_empty() || !expected.has(p_key)) {
+	if (text.is_empty() || !expected.has(key)) {
 		return false;
 	}
-	expected[p_key] = p_value;
+	Variant value = p_container;
+	if (p_path.size() > 1) {
+		value = Variant(expected[key]).duplicate(true);
+		if (!_data_tree_adapter_set_nested(value, p_path, 1, p_container)) {
+			return false;
+		}
+	}
+	expected[key] = value;
 	const Vector<String> lines = text.split("\n", true);
 	int first = -1;
 	int last = -1;
 	if (yaml) {
 		for (int idx = 0; idx < lines.size() && first < 0; idx++) {
-			first = _data_tree_adapter_is_yaml_key_line(lines[idx], p_key) ? idx : -1;
+			first = _data_tree_adapter_is_yaml_key_line(lines[idx], key) ? idx : -1;
 		}
 		if (first < 0) {
 			return false;
@@ -722,7 +764,7 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Strin
 		for (int idx = 0; idx < lines.size(); idx++) {
 			bool is_header = false;
 			const String name = _data_tree_adapter_get_toml_header(lines[idx], is_header);
-			if (is_header && name == p_key) {
+			if (is_header && name == key) {
 				if (first >= 0 && !in_block) {
 					return false; // The tables of the key are not together.
 				}
@@ -743,7 +785,7 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Strin
 				if (is_header) {
 					break;
 				}
-				if (line.begins_with(p_key) && line.substr(p_key.length()).strip_edges().begins_with("=")) {
+				if (line.begins_with(key) && line.substr(key.length()).strip_edges().begins_with("=")) {
 					first = last = idx;
 					break;
 				}
@@ -762,7 +804,7 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Strin
 	Ref<TextDataFormat> encoder(raw);
 	encoder->set_options(p_format->get_options());
 	Dictionary single;
-	single[p_key] = p_value;
+	single[key] = value;
 	encoder->set_data(single);
 	const String node_text = encoder->encode_to_text();
 	if (node_text.strip_edges().is_empty()) {
@@ -793,7 +835,7 @@ Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Vari
 		return _set_root(p_data);
 	}
 	TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
-	if (format && p_path.size() == 1 && _data_tree_adapter_splice_text(format, p_path[0], p_data)) {
+	if (format && _data_tree_adapter_splice_text(format, p_path, p_data)) {
 		return OK;
 	}
 	return set_value(p_path, p_data);

@@ -821,6 +821,22 @@ void DataTableEditor::_update_status() {
 	container->update_status();
 }
 
+void DataTableEditor::_show_error(Error p_error) {
+	switch (p_error) {
+		case OK:
+			return;
+		case ERR_ALREADY_EXISTS:
+			message = TTR("This Key is used by another row: the edit was not applied.");
+			break;
+		case ERR_INVALID_DATA:
+			message = TTR("The file's format cannot hold this edit, it was not applied.");
+			break;
+		default:
+			message = TTR("The edit was not applied. The resource says why in the console.");
+			break;
+	}
+}
+
 void DataTableEditor::_resource_changed() {
 	// A message of an earlier action is stale now.
 	message = String();
@@ -890,6 +906,9 @@ void DataTableEditor::_update() {
 		container->set_empty_text(error.is_empty() ? TTR("This file has no table-shaped data: an array of dictionaries (JSON, YAML, TOML), INI sections, or XML elements of one tag with attributes or text-only child elements.") : vformat(TTR("The text can't be parsed: %s"), error));
 	} else {
 		container->set_empty_text(String());
+	}
+	if (table.is_valid()) {
+		_show_error(table->take_last_error()); // A write-back that failed (a Key that is taken, a resource that said no).
 	}
 
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();

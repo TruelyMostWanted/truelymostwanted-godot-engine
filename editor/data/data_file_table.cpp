@@ -43,7 +43,6 @@
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/gui/editor_toaster.h"
 #include "servers/subtitle/subtitle.h"
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
@@ -336,6 +335,13 @@ protected:
 			reload_after_commit = true;
 			return;
 		}
+		// The codec gives one record per row; anything else would shift the rows against their origin.
+		const int record_count = keyed ? Dictionary(data).size() : Array(data).size();
+		if (record_count != table->get_row_count() || (int)origin.size() < table->get_row_count()) {
+			last_error = ERR_INVALID_DATA;
+			reload_after_commit = true;
+			return;
+		}
 		// Elements that were plain values (and still are) are stored as plain values.
 		LocalVector<bool> next_plain;
 		bool all_plain = plain.size() > 0;
@@ -490,9 +496,7 @@ protected:
 		if (err != OK) {
 			// The resource did not take the table: the edit stays in the table and is written again with the next one.
 			dirty = true;
-			if (EditorToaster::get_singleton()) {
-				EditorToaster::get_singleton()->popup_str(vformat(TTR("The edit was not applied (%s). Check the table: the resource says why in the console."), error_names[err]), EditorToaster::SEVERITY_ERROR);
-			}
+			last_error = err; // The dock shows it; the resource says why in the console.
 		}
 	}
 

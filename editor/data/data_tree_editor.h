@@ -109,6 +109,8 @@ class DataTreeEditor : public EditorDock {
 	ConfirmationDialog *close_dialog = nullptr;
 
 	static String _get_error(const Resource *p_resource);
+	// The adapter of a resource the dock can show (an INI file only with a recognized path), or null.
+	static Ref<DataTreeAdapter> _create_adapter(const Object *p_object);
 
 	OpenFile *_get_current_file();
 	bool _is_unsaved(const OpenFile &p_file) const;

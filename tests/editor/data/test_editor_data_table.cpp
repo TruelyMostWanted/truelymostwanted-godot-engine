@@ -396,6 +396,88 @@ TEST_CASE("[EditorDataTable] Document of a path CSV") {
 	CHECK(Array(csv->get_data()).size() == 4);
 }
 
+TEST_CASE("[EditorDataTable] An edit of one container keeps the rest of every file") {
+	// INI: the text outside the edited section is byte for byte the same.
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
+	Ref<DataFileTable> items = open_table(ini);
+	REQUIRE(items->get_row_count() == 2);
+	items->get_table()->set_cell(1, 0, "bow");
+	items->flush();
+	CHECK(ini->get_parsed_text() == "; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"bow\"\n");
+	CHECK(int(ini->get_value("player", "hp")) == 100);
+
+	// XML: the declaration, the comment, the other elements and the indentation stay.
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse("<?xml version=\"1.0\"?>\n<!-- The game. -->\n<root>\n\t<title>Game</title>\n\t<units>\n\t\t<unit id=\"a\"/>\n\t\t<unit id=\"b\"/>\n\t</units>\n</root>\n", true) == OK);
+	Ref<DataFileTable> units = open_table(xml);
+	REQUIRE(units->get_row_count() == 2);
+	units->get_table()->set_cell(1, 0, "c");
+	units->flush();
+	const String xml_text = xml->encode_to_text();
+	CHECK(xml_text.contains("<!-- The game. -->"));
+	CHECK(xml_text.contains("\n\t<title>Game</title>\n"));
+	CHECK(xml_text.contains("\n\t\t<unit id=\"a\"/>\n\t\t<unit id=\"c\"/>\n"));
+	CHECK_FALSE(xml_text.contains("\"b\""));
+
+	// JSON: the other keys keep their values and their order.
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"a": 1, "list": [{"x": 1}, {"x": 2}], "b": {"c": [true, null]}, "z": "end"})", true) == OK);
+	Ref<DataFileTable> list = open_table(json);
+	list->get_table()->set_cell(0, 0, 5);
+	list->flush();
+	const Dictionary data = json->get_data();
+	CHECK(Array(data.keys()) == Array({ "a", "list", "b", "z" }));
+	CHECK(double(data["a"]) == 1.0);
+	CHECK(Dictionary(Array(data["list"])[0])["x"] == Variant(5));
+	CHECK(Variant(data["b"]) == Variant(Dictionary{ { "c", Array({ true, Variant() }) } }));
+	CHECK(String(data["z"]) == "end");
+
+	// A path CSV: the rows of the other paths stay as they are, in their place.
+	Ref<CSV> csv;
+	csv.instantiate();
+	csv->set_header(PackedStringArray({ "Path", "Key", "Value" }));
+	Array rows;
+	rows.push_back(PackedStringArray({ "world", "seed", "7" }));
+	rows.push_back(PackedStringArray({ "player", "hp", "100" }));
+	rows.push_back(PackedStringArray({ "audio", "volume", "3" }));
+	csv->set_data(rows);
+	DataFileTable::Location player;
+	player.kind = "document";
+	player.key = "player";
+	Ref<DataFileTable> values = DataFileTable::create_for(csv, player);
+	values->get_table()->set_cell(0, 1, "90");
+	values->flush();
+	REQUIRE(csv->get_row_count() == 3);
+	CHECK(csv->get_row(0) == PackedStringArray({ "world", "seed", "7" }));
+	CHECK(csv->get_row(1) == PackedStringArray({ "player", "hp", "90" }));
+	CHECK(csv->get_row(2) == PackedStringArray({ "audio", "volume", "3" }));
+}
+
+TEST_CASE("[EditorDataTable] Document of JSON: rows of a plain list") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"tags": [1, 2, 3]})", true) == OK);
+	DataFileTable::Location location;
+	location.kind = "document";
+	location.key = "tags";
+	Ref<DataFileTable> table = DataFileTable::create_for(json, location);
+	REQUIRE(table->get_row_count() == 3);
+	table->get_table()->add_row(Dictionary{ { "value", 4 } });
+	table->flush();
+	CHECK(Array(Dictionary(json->get_data())["tags"]) == Array({ 1, 2, 3, 4 })); // Stays a list of plain values.
+	// A new row without a value is a null element, not an empty record.
+	table->get_table()->add_row();
+	table->flush();
+	const Array tags = Dictionary(json->get_data())["tags"];
+	REQUIRE(tags.size() == 5);
+	CHECK(tags[4].get_type() == Variant::NIL);
+	CHECK(tags[3] == Variant(4));
+}
+
 TEST_CASE("[EditorDataTable] Localization catalog") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();

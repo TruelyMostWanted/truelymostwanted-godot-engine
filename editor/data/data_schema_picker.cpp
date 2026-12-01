@@ -34,16 +34,18 @@
 #include "core/object/callable_mp.h"
 #include "editor/editor_node.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/popup_menu.h"
 
-void EditorDataSchemaPicker::add_schema_file(const String &p_path) {
+Error EditorDataSchemaPicker::add_schema_file(const String &p_path) {
 	PackedStringArray schema_files = GLOBAL_GET("filesystem/data/schema_files");
-	if (!schema_files.has(p_path)) {
-		schema_files.push_back(p_path);
-		ProjectSettings::get_singleton()->set_setting("filesystem/data/schema_files", schema_files);
-		ProjectSettings::get_singleton()->save();
+	if (schema_files.has(p_path)) {
+		return OK;
 	}
+	schema_files.push_back(p_path);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data/schema_files", schema_files);
+	return ProjectSettings::get_singleton()->save();
 }
 
 void EditorDataSchemaPicker::_resource_selected(const Ref<Resource> &p_resource, bool p_inspect) {
@@ -61,7 +63,9 @@ void EditorDataSchemaPicker::_new_schema_path_selected(const String &p_path) {
 	if (schema->get_path() != p_path) {
 		return; // The editor showed why it could not be saved.
 	}
-	add_schema_file(p_path);
+	if (add_schema_file(p_path) != OK) {
+		EditorToaster::get_singleton()->popup_str(TTR("The schema is saved, but the project settings could not be written: add it to filesystem/data/schema_files by hand."), EditorToaster::SEVERITY_WARNING);
+	}
 	set_edited_resource(schema);
 	emit_signal(SNAME("resource_changed"), schema);
 	EditorNode::get_singleton()->edit_resource(schema);

@@ -83,24 +83,33 @@ String DataTreeEditor::_get_error(const Resource *p_resource) {
 	return String();
 }
 
+Ref<DataTreeAdapter> DataTreeEditor::_create_adapter(const Object *p_object) {
+	const Resource *resource = Object::cast_to<Resource>(p_object);
+	if (!resource) {
+		return Ref<DataTreeAdapter>();
+	}
+	const INI *ini = Object::cast_to<INI>(p_object);
+	if (ini && !ini->is_recognized_path(ini->get_path())) {
+		return Ref<DataTreeAdapter>(); // No path: nothing to save from the dock.
+	}
+	return DataTreeAdapter::create_for(Ref<Resource>(const_cast<Resource *>(resource)));
+}
+
 bool DataTreeEditor::can_edit(const Object *p_object) {
+	return _create_adapter(p_object).is_valid();
+}
+
+bool DataTreeEditor::can_open_automatically(const Object *p_object) {
 	const Resource *resource = Object::cast_to<Resource>(p_object);
 	if (!resource) {
 		return false;
 	}
-	const INI *ini = Object::cast_to<INI>(p_object);
-	if (ini && !ini->is_recognized_path(ini->get_path())) {
-		return false; // No path: nothing to save from the dock.
-	}
-	return DataTreeAdapter::create_for(Ref<Resource>(const_cast<Resource *>(resource))).is_valid();
-}
-
-bool DataTreeEditor::can_open_automatically(const Object *p_object) {
-	if (!can_edit(p_object) || DataTableEditor::can_open_automatically(p_object)) {
+	// The cheap checks first: the adapters are built only for a file the dock would take.
+	const String path = resource->get_path();
+	if (path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > DataFileTable::AUTO_OPEN_SIZE) {
 		return false;
 	}
-	const String path = Object::cast_to<Resource>(p_object)->get_path();
-	return !(path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > DataFileTable::AUTO_OPEN_SIZE);
+	return can_edit(p_object) && !DataTableEditor::can_open_automatically(p_object);
 }
 
 DataTreeEditor::OpenFile *DataTreeEditor::_get_current_file() {
@@ -841,7 +850,7 @@ void DataTreeEditor::edit(const Ref<Resource> &p_resource, const Variant &p_docu
 		}
 	}
 	if (index < 0) {
-		const Ref<DataTreeAdapter> adapter = can_edit(p_resource.ptr()) ? DataTreeAdapter::create_for(p_resource) : Ref<DataTreeAdapter>();
+		const Ref<DataTreeAdapter> adapter = _create_adapter(p_resource.ptr());
 		if (adapter.is_null()) {
 			return;
 		}
