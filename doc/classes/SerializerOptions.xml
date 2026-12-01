@@ -67,8 +67,11 @@
 		<member name="json_root_key" type="bool" setter="set_json_root_key" getter="is_json_root_key" default="false">
 			If [code]true[/code], [method DataTable.to_text] writes the JSON records under the table name ([code]{"Items": [...]}[/code]) instead of a list at the root.
 		</member>
+		<member name="max_record_size" type="int" setter="set_max_record_size" getter="get_max_record_size" default="16777216">
+			The largest record, in bytes, that a [RecordReader] reads (and the codecs of [method DataTable.load] for the text formats): the length of a CSV row, an INI section, a JSON, YAML or TOML record or an XML record element. A larger record stops the reader with [constant ERR_OUT_OF_MEMORY], so a file without line breaks or with a missing closing bracket cannot fill the memory. Raise it for tables with very large cells.
+		</member>
 		<member name="sort_keys" type="bool" setter="set_sort_keys" getter="is_sort_keys" default="false">
-			JSON, INI, XML and TOML: if [code]true[/code], the keys of every object, section and element are written in alphabetical order (also the keys of [Dictionary] properties), which keeps diffs in version control small. If [code]false[/code], properties are written in property order. CSV columns always keep the property order.
+			JSON, INI, XML and TOML: if [code]true[/code], the keys of every object, section and element are written in alphabetical order (also the keys of [Dictionary] properties), which keeps diffs in version control small. The records of a [DataTable] are not reordered: a keyed JSON table and the INI sections keep the order of the rows. If [code]false[/code], properties are written in property order. CSV columns always keep the property order.
 		</member>
 		<member name="sqlite_mode" type="int" setter="set_sqlite_mode" getter="get_sqlite_mode" enum="SerializerOptions.SqliteWriteMode" default="0">
 			What [method DataTable.save] does with an existing table of the same name in an SQLite database: replace it, or append the rows.
