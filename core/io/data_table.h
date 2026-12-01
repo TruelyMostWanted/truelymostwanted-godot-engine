@@ -42,6 +42,8 @@
 // packed array for int, float and bool columns, one UTF-8 buffer plus offsets (StringColumn) for String and
 // StringName columns, a Variant array for every other type. A cell that a row does not have is absent (not null); a
 // column marks absent cells with one bit per row, allocated with its first absent cell.
+struct DataTableChunk;
+
 class DataTable : public Resource {
 	GDCLASS(DataTable, Resource);
 
@@ -204,6 +206,9 @@ public:
 	void add_rows(const TypedArray<Dictionary> &p_rows);
 	void insert_row(int p_row, const Dictionary &p_values = Dictionary());
 	void insert_rows(int p_at, const TypedArray<Dictionary> &p_rows);
+	// C++ (DataTableReader::append_chunk()): appends the rows of a chunk, column by column (`p_columns`: the table column
+	// of each chunk column), with one rows_inserted.
+	void append_chunk(const DataTableChunk &p_chunk, const LocalVector<int> &p_columns);
 	void remove_rows(int p_row, int p_count = 1);
 	void clear_rows();
 	Dictionary get_row(int p_row) const;

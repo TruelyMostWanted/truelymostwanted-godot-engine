@@ -36,7 +36,10 @@ TEST_FORCE_LINK(test_data_table_container)
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
+#include "core/io/file_access.h"
+#include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
+#include "core/os/os.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -50,6 +53,8 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
+#include "tests/test_utils.h"
 
 namespace TestDataTableContainer {
 
@@ -535,6 +540,89 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 
 	memdelete(box);
 	translation_server->set_locale(old_locale);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table off the main thread") {
+	const String path = TestUtils::get_temp_path("container_load.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 10000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	SIGNAL_WATCH(box, "load_finished");
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_loading());
+	CHECK_FALSE(box->get_grid()->is_editable());
+	// set_editable() during the load is applied at its end.
+	CHECK(box->is_editable());
+	box->set_editable(false);
+	CHECK_FALSE(box->is_editable());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK_FALSE(box->is_loading());
+	// The grid shows the loaded rows (#554 playtest: the dock showed "No table").
+	CHECK(box->get_grid()->get_table() == box->get_table());
+	CHECK(box->get_grid()->get_shown_row_count() > 0);
+	CHECK_FALSE(box->is_editable());
+	box->set_editable(true);
+	CHECK(box->get_grid()->is_editable());
+	CHECK(box->get_table()->get_row_count() == 10000);
+	Array finished;
+	finished.push_back(Array({ OK }));
+	SIGNAL_CHECK("load_finished", finished);
+
+	SUBCASE("Cancel ends the load with ERR_SKIP") {
+		REQUIRE(box->load_table(path) == OK);
+		box->cancel_load();
+		CHECK_FALSE(box->is_loading());
+		Array skipped;
+		skipped.push_back(Array({ ERR_SKIP }));
+		SIGNAL_CHECK("load_finished", skipped);
+		// The cancelled chunk task ends on its own; its rows are dropped.
+		const int rows = box->get_table()->get_row_count();
+		for (int i = 0; i < 1000; i++) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(100);
+		}
+		CHECK(box->get_table()->get_row_count() == rows);
+	}
+
+	SUBCASE("A missing file is an error and keeps the running load") {
+		REQUIRE(box->load_table(path) == OK);
+		CHECK(box->load_table(path + ".missing") == ERR_FILE_NOT_FOUND);
+		CHECK(box->is_loading());
+		box->cancel_load();
+	}
+
+	SIGNAL_UNWATCH(box, "load_finished");
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is connected once") {
+	// The editor grid's set_source() sets the grid's table itself; the container then sets the same table.
+	Ref<DataTable> table = make_table();
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	ErrorDetector errors;
+	box->set_table(table);
+	box->get_grid()->set_table(Ref<DataTable>());
+	box->set_table(table);
+	CHECK_FALSE(errors.has_error);
+	box->get_grid()->set_table(table);
+	box->set_table(table);
+	CHECK_FALSE(errors.has_error);
+	CHECK(box->get_grid()->get_table() == table);
+	// Closing the source: the pager follows the empty grid.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(errors.has_error);
+	CHECK(box->get_grid()->get_table().is_null());
+	CHECK(box->get_page_count() <= 1);
+	memdelete(box);
 }
 
 } // namespace TestDataTableContainer

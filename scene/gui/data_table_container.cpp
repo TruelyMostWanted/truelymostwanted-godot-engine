@@ -33,6 +33,8 @@
 #include "core/input/input_event.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
+#include "core/io/data_table_load_task.h"
+#include "core/io/data_table_reader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -93,6 +95,12 @@ String DataTableContainer::_get_status_text() const {
 		return text;
 	}
 	const Ref<DataTable> table = grid->get_table();
+	if (is_loading() && load_task->is_reading_file()) {
+		return vformat(RTR("Reading %s"), load_file);
+	}
+	if (is_loading()) {
+		return vformat(RTR("Loading %s  %s rows  %d%%"), load_file, _format_count(table.is_valid() ? table->get_row_count() : 0), int(load_task->get_progress() * 100));
+	}
 	const int selected = grid->get_selected_row_count();
 	const int on_page = grid->get_selected_row_count_on_page();
 	const String shown = _format_count(grid->get_shown_row_count());
@@ -551,6 +559,11 @@ void DataTableContainer::shortcut_input(const Ref<InputEvent> &p_event) {
 	if (!focus || !is_ancestor_of(focus)) {
 		return;
 	}
+	if (is_loading() && p_event->is_action("ui_cancel", true)) {
+		cancel_load();
+		accept_event();
+		return;
+	}
 	const bool in_text = Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus);
 	const bool plain_command = key->is_command_or_control_pressed() && !key->is_alt_pressed() && !key->is_shift_pressed() && !in_text;
 	if (p_event->is_action("ui_undo", true) && !in_text) {
@@ -574,6 +587,11 @@ void DataTableContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			set_process_shortcut_input(true);
+		} break;
+
+		case NOTIFICATION_PREDELETE: {
+			// A running chunk task outlives the container: it must not call back into it.
+			cancel_load();
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
@@ -656,18 +674,22 @@ void DataTableContainer::_validate_property(PropertyInfo &p_property) const {
 }
 
 void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
-	const Ref<DataTable> old_table = grid->get_table();
-	if (old_table == p_table) {
+	if (is_loading() && p_table != load_task->get_table()) {
+		cancel_load();
+	}
+	// The connected table, not the grid's: a subclass (the editor grid's set_source()) may set the grid's table itself.
+	if (connected_table == p_table && grid->get_table() == p_table) {
 		return;
 	}
-	if (old_table.is_valid()) {
-		old_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
-		old_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+	if (connected_table.is_valid()) {
+		connected_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+		connected_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
 	}
 	if (UndoRedo *undo_redo = _get_undo_redo()) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
+	connected_table = p_table;
 	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.
@@ -681,12 +703,72 @@ Ref<DataTable> DataTableContainer::get_table() const {
 	return grid->get_table();
 }
 
+Error DataTableContainer::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	// A missing file or an unknown extension fails before the running load is touched.
+	const Error err = DataTableLoadTask::check_path(p_path);
+	if (err != OK) {
+		return err;
+	}
+	cancel_load();
+	Ref<DataTable> table;
+	table.instantiate();
+	if (p_schema.is_valid()) {
+		table->set_schema(p_schema);
+	}
+	Ref<DataTableLoadTask> task;
+	task.instantiate();
+	const Error start_err = task->start(p_path, p_options, p_schema, table, callable_mp(this, &DataTableContainer::_load_chunk), callable_mp(this, &DataTableContainer::_load_end));
+	ERR_FAIL_COND_V(start_err != OK, start_err);
+	set_table(table);
+	load_task = task;
+	load_file = p_path.get_file();
+	editable_before_load = grid->is_editable();
+	sortable_before_load = grid->is_sortable();
+	grid->set_editable(false);
+	grid->set_sortable(false);
+	search->set_editable(false);
+	_update_status();
+	return OK;
+}
+
+bool DataTableContainer::is_loading() const {
+	return load_task.is_valid() && load_task->is_loading();
+}
+
+void DataTableContainer::cancel_load() {
+	if (is_loading()) {
+		load_task->cancel(); // Ends with _load_end(ERR_SKIP).
+	}
+}
+
+float DataTableContainer::get_load_progress() const {
+	return is_loading() ? load_task->get_progress() : 1.0f;
+}
+
+void DataTableContainer::_load_chunk(int p_rows) {
+	_update_status();
+	emit_signal(SNAME("load_progressed"), load_task->get_progress());
+}
+
+void DataTableContainer::_load_end(Error p_error) {
+	const Ref<DataTableLoadTask> task = load_task; // Kept until the signal is out.
+	grid->set_editable(editable_before_load);
+	grid->set_sortable(sortable_before_load);
+	search->set_editable(true);
+	_update_status();
+	emit_signal(SNAME("load_finished"), p_error);
+}
+
 void DataTableContainer::set_editable(bool p_editable) {
+	if (is_loading()) {
+		editable_before_load = p_editable; // Applied when the load ends.
+		return;
+	}
 	grid->set_editable(p_editable);
 }
 
 bool DataTableContainer::is_editable() const {
-	return grid->is_editable();
+	return is_loading() ? editable_before_load : grid->is_editable();
 }
 
 void DataTableContainer::set_toolbar_visible(bool p_visible) {
@@ -752,6 +834,10 @@ void DataTableContainer::set_redo_enabled(bool p_enabled) {
 
 void DataTableContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_table", "table"), &DataTableContainer::set_table);
+	ClassDB::bind_method(D_METHOD("load_table", "path", "schema", "options"), &DataTableContainer::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("is_loading"), &DataTableContainer::is_loading);
+	ClassDB::bind_method(D_METHOD("cancel_load"), &DataTableContainer::cancel_load);
+	ClassDB::bind_method(D_METHOD("get_load_progress"), &DataTableContainer::get_load_progress);
 	ClassDB::bind_method(D_METHOD("get_table"), &DataTableContainer::get_table);
 	ClassDB::bind_method(D_METHOD("set_editable", "editable"), &DataTableContainer::set_editable);
 	ClassDB::bind_method(D_METHOD("is_editable"), &DataTableContainer::is_editable);
@@ -793,6 +879,8 @@ void DataTableContainer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "undo_redo", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE, "UndoRedo"), "set_undo_redo", "get_undo_redo");
 
 	ADD_SIGNAL(MethodInfo("undo_requested"));
+	ADD_SIGNAL(MethodInfo("load_progressed", PropertyInfo(Variant::FLOAT, "progress")));
+	ADD_SIGNAL(MethodInfo("load_finished", PropertyInfo(Variant::INT, "error")));
 	ADD_SIGNAL(MethodInfo("redo_requested"));
 
 	BIND_BITFIELD_FLAG(TOOLBAR_ADD_ROW);

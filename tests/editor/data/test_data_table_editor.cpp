@@ -34,7 +34,9 @@ TEST_FORCE_LINK(test_data_table_editor)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
@@ -42,9 +44,12 @@ TEST_FORCE_LINK(test_data_table_editor)
 #include "core/io/text_data_format.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/import/resource_importer_csv_dataset.h"
 #include "scene/resources/text_file.h"
 #include "tests/test_utils.h"
@@ -408,6 +413,47 @@ TEST_CASE("[DataTableEditor] Modules register extensions before the dock exists"
 	CHECK(DataTableEditor::get_extension_count() == before + 1);
 	DataTableEditor::unregister_extension(&create_test_extension);
 	CHECK(DataTableEditor::get_extension_count() == before);
+}
+
+TEST_CASE("[DataTableEditor] A table file above the document limit loads as a read-only table") {
+	const String path = TestUtils::get_temp_path("large.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[{\"n\":1},{\"n\":2}]");
+	}
+	const String text = TestUtils::get_temp_path("large.txt");
+	{
+		Ref<FileAccess> file = FileAccess::open(text, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[{\"n\":1}]");
+	}
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	CHECK_FALSE(EditorDataFile::is_large(path)); // 4 MiB: a small file opens as text.
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	CHECK(EditorDataFile::is_large(path));
+	CHECK_FALSE(EditorDataFile::is_large(path + ".missing"));
+	CHECK_FALSE(EditorDataFile::is_large(text)); // No table format.
+	CHECK_FALSE(EditorDataFile::is_large("res://scene.tscn::JSON_1"));
+	// Without the dock (no editor), the caller opens the file as before.
+	CHECK_FALSE(DataTableEditor::open_large(path));
+
+	Ref<EditorDataFile> data_file = EditorDataFile::open(path);
+	REQUIRE(data_file.is_valid());
+	CHECK(data_file->get_table()->get_path() == path);
+	CHECK(data_file->is_loading());
+	for (int i = 0; i < 100000 && data_file->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK(data_file->get_load_error() == OK);
+	CHECK(data_file->get_table()->get_row_count() == 2);
+	ERR_PRINT_OFF;
+	CHECK(EditorDataFile::open(path + ".missing").is_null());
+	ERR_PRINT_ON;
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(text);
 }
 
 TEST_CASE("[DataTableEditor] Only a source with its own Save has pending edits") {

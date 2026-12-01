@@ -33,6 +33,7 @@
 #include "core/io/data_table.h"
 #include "core/io/record_reader.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 
 // The formats without a cursor: the file is read once into a table, whose rows are then iterated.
 class DataTableWholeCursor : public DataTableRowCursor {
@@ -134,6 +135,9 @@ void DataTableReader::_sync_columns() {
 	for (uint32_t column = keys.size(); column < names.size(); column++) {
 		keys.push_back(String(names[column]));
 		types.push_back(_get_column_type(column));
+		// A declared type is the column's type from the start; else the cells decide.
+		running_types.push_back(types[column] != Variant::NIL ? types[column] : Variant::VARIANT_MAX);
+		applied_types.push_back(Variant::VARIANT_MAX);
 	}
 }
 
@@ -214,6 +218,8 @@ void DataTableReader::close() {
 	names.clear();
 	keys.clear();
 	types.clear();
+	running_types.clear();
+	applied_types.clear();
 	capture.values.clear();
 	capture.present.clear();
 	row_index = 0;
@@ -252,7 +258,10 @@ Error DataTableReader::_read_next(bool p_convert) {
 	const Error err = cursor->read_row(capture, context);
 	if (err != OK) {
 		const String message = vformat("Cannot read row %d of \"%s\": %s", row_index, path, context.error);
-		close();
+		// Only the cursor closes: the columns stay until the next open(), so the rows read before can still be
+		// appended (read_rows(), the load task's last chunk).
+		memdelete(cursor);
+		cursor = nullptr;
 		ERR_FAIL_V_MSG(err, message);
 	}
 	_sync_columns();
@@ -282,6 +291,11 @@ Error DataTableReader::_read_next(bool p_convert) {
 			capture.present[i] = 0;
 		}
 	}
+	for (uint32_t i = 0; i < capture.values.size(); i++) {
+		if (capture.present[i] && types[i] == Variant::NIL) {
+			running_types[i] = widen_type(running_types[i], capture.values[i].get_type());
+		}
+	}
 	return OK;
 }
 
@@ -306,19 +320,108 @@ Dictionary DataTableReader::read_row() {
 	return _read_next(true) == OK ? _get_row() : Dictionary();
 }
 
-TypedArray<Dictionary> DataTableReader::read_rows(int p_count) {
-	ERR_FAIL_COND_V(p_count < 0, TypedArray<Dictionary>());
-	TypedArray<Dictionary> rows;
-	for (int i = 0; i < p_count && !is_eof(); i++) {
-		if (_read_next(true) != OK) {
-			break;
-		}
-		rows.push_back(_get_row());
+void DataTableChunk::clear() {
+	for (Cells &cells : columns) {
+		cells.values.clear();
+		cells.present.clear();
 	}
-	return rows;
+	rows = 0;
 }
 
-Error DataTableReader::read_into(Object *p_target) {
+int64_t DataTableReader::get_byte_position() const {
+	return cursor ? cursor->get_byte_position() : -1;
+}
+
+Variant::Type DataTableReader::widen_type(Variant::Type p_a, Variant::Type p_b) {
+	if (p_a == Variant::VARIANT_MAX || p_a == p_b) {
+		return p_b;
+	}
+	if (p_b == Variant::VARIANT_MAX) {
+		return p_a;
+	}
+	const bool a_number = p_a == Variant::INT || p_a == Variant::FLOAT;
+	const bool b_number = p_b == Variant::INT || p_b == Variant::FLOAT;
+	if (a_number && b_number) {
+		return Variant::FLOAT;
+	}
+	const bool a_scalar = a_number || p_a == Variant::BOOL;
+	const bool b_scalar = b_number || p_b == Variant::BOOL;
+	if ((p_a == Variant::STRING && b_scalar) || (p_b == Variant::STRING && a_scalar)) {
+		return Variant::STRING;
+	}
+	return Variant::NIL;
+}
+
+Error DataTableReader::read_chunk(DataTableChunk &r_chunk, int p_max_rows, uint64_t p_max_usec, const SafeFlag *p_cancel) {
+	ERR_FAIL_NULL_V_MSG(cursor, ERR_UNCONFIGURED, "The DataTableReader is closed.");
+	r_chunk.clear();
+	const uint64_t start = p_max_usec > 0 ? OS::get_singleton()->get_ticks_usec() : 0;
+	while (r_chunk.rows < p_max_rows) {
+		if ((r_chunk.rows & 255) == 255) {
+			if (p_cancel && p_cancel->is_set()) {
+				return OK;
+			}
+			if (p_max_usec > 0 && OS::get_singleton()->get_ticks_usec() - start >= p_max_usec) {
+				return OK;
+			}
+		}
+		const Error err = _read_next(true);
+		if (err != OK) {
+			return err;
+		}
+		if (r_chunk.columns.size() < names.size()) {
+			r_chunk.columns.resize(names.size());
+		}
+		for (uint32_t i = 0; i < r_chunk.columns.size(); i++) {
+			DataTableChunk::Cells &cells = r_chunk.columns[i];
+			// A column that appeared in this chunk has no cells for its earlier rows.
+			cells.values.resize(r_chunk.rows);
+			cells.present.resize_initialized(r_chunk.rows);
+			const bool present = i < capture.values.size() && capture.present[i];
+			cells.values.push_back(present ? capture.values[i] : Variant());
+			cells.present.push_back(present ? 1 : 0);
+		}
+		r_chunk.rows++;
+	}
+	return is_eof() ? ERR_FILE_EOF : OK;
+}
+
+void DataTableReader::append_chunk(const Ref<DataTable> &p_table, const DataTableChunk &p_chunk) {
+	ERR_FAIL_COND(p_table.is_null());
+	LocalVector<int> table_columns;
+	table_columns.resize(p_chunk.columns.size());
+	for (uint32_t i = 0; i < p_chunk.columns.size(); i++) {
+		int column = p_table->find_column(names[i]);
+		const Variant::Type type = running_types[i] == Variant::VARIANT_MAX ? Variant::NIL : running_types[i];
+		if (column == -1) {
+			p_table->add_column(names[i], type);
+			column = p_table->get_column_count() - 1;
+			applied_types[i] = running_types[i];
+		} else if (applied_types[i] != running_types[i] && p_table->get_column_type(column) != type) {
+			// The cells widened the column since the last chunk: retype it before the rows arrive.
+			p_table->set_column_type(column, type);
+			applied_types[i] = running_types[i];
+		}
+		table_columns[i] = column;
+	}
+	if (p_table->get_row_count() == 0 && p_table->get_key_column() == StringName() && context.key_column != StringName()) {
+		p_table->set_key_column(context.key_column);
+	}
+	p_table->append_chunk(p_chunk, table_columns);
+}
+
+Error DataTableReader::read_rows(const Ref<DataTable> &p_table, int p_max_rows, int p_max_usec) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	ERR_FAIL_COND_V(p_max_rows <= 0, ERR_INVALID_PARAMETER);
+	DataTableChunk chunk;
+	const Error err = read_chunk(chunk, p_max_rows, uint64_t(MAX(p_max_usec, 0)));
+	if (chunk.rows > 0) {
+		append_chunk(p_table, chunk);
+	}
+	return err;
+}
+
+Error DataTableReader::read_object(Object *p_target) {
 	ERR_FAIL_NULL_V(p_target, ERR_INVALID_PARAMETER);
 	const Error err = _read_next(true);
 	if (err != OK) {
@@ -537,8 +640,8 @@ void DataTableReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_row_count"), &DataTableReader::get_row_count);
 	ClassDB::bind_method(D_METHOD("get_row_index"), &DataTableReader::get_row_index);
 	ClassDB::bind_method(D_METHOD("read_row"), &DataTableReader::read_row);
-	ClassDB::bind_method(D_METHOD("read_rows", "count"), &DataTableReader::read_rows);
-	ClassDB::bind_method(D_METHOD("read_into", "target"), &DataTableReader::read_into);
+	ClassDB::bind_method(D_METHOD("read_rows", "table", "max_rows", "max_usec"), &DataTableReader::read_rows, DEFVAL(4096), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("read_object", "target"), &DataTableReader::read_object);
 	ClassDB::bind_method(D_METHOD("read_each_into", "target", "callback", "count"), &DataTableReader::read_each_into, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("read_columns", "count"), &DataTableReader::read_columns);
 	ClassDB::bind_method(D_METHOD("get_absent_cells", "column"), &DataTableReader::get_absent_cells);

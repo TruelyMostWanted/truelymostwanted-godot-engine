@@ -34,6 +34,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/plugins/editor_plugin.h"
@@ -130,6 +131,7 @@ private:
 		HashMap<String, Ref<DataFileTable>> tables; // The tables opened so far (pending edits of a database stay).
 		Vector<DataFileTable::Location> locations; // The tables of the file, as the side bar shows them.
 		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
+		Ref<EditorDataFile> data_file; // A file above the document limit (#554): its DataTable, shown read-only.
 	};
 
 	static inline DataTableEditor *singleton = nullptr;
@@ -220,6 +222,8 @@ private:
 	void _update_side_bar();
 	void _update_status();
 	void _resource_changed();
+	bool _open_large_file(const String &p_path);
+	void _load_finished(Error p_error, const String &p_path);
 	void _queue_update();
 	void _restore_focus(ObjectID p_focus_owner);
 	void _update();
@@ -261,6 +265,10 @@ public:
 	// data tree, see DataTreeAdapter::join_path(); empty for the top level) it shows that container as a table, also
 	// when the file has no table-shaped data (the Data Tree's "Open as Table").
 	void edit(const Ref<Resource> &p_resource, const Variant &p_document_key = Variant());
+	// The one entry of the editor for data files above application/data_tables/document_limit_mb (#554): opens a large
+	// table file in the dock, loading in the background, and returns true; false for any other file or on an error (the
+	// caller opens it as before).
+	static bool open_large(const String &p_path, bool p_toast = false);
 
 	// For the extensions of modules.
 	HBoxContainer *get_toolbar() const;

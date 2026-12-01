@@ -110,6 +110,8 @@ public:
 	virtual Variant::Type get_column_type(int p_column) const = 0;
 	// -1 if unknown until the end (a streamed file).
 	virtual int64_t get_row_count() const = 0;
+	// The bytes of the file read so far, -1 if the cursor does not tell (progress by rows then).
+	virtual int64_t get_byte_position() const { return -1; }
 	virtual bool is_eof() const = 0;
 	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;

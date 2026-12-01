@@ -33,6 +33,7 @@
 #include "core/input/input_event.h"
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
@@ -253,6 +254,9 @@ bool DataTableEditor::_can_edit() {
 }
 
 void DataTableEditor::_open_table(OpenFile &p_file, const DataFileTable::Location &p_location) {
+	if (p_file.data_file.is_valid()) {
+		return; // Shown read-only from the model's table: a DataFileTable would copy every row.
+	}
 	if (p_file.table.is_valid()) {
 		p_file.table->get_table()->disconnect_changed(callable_mp(this, &DataTableEditor::_queue_update));
 	}
@@ -542,6 +546,9 @@ void DataTableEditor::_save() {
 
 Error DataTableEditor::_save_file(OpenFile &p_file) {
 	OpenFile *file = &p_file;
+	if (file->data_file.is_valid()) {
+		return OK; // Read-only: nothing to write.
+	}
 	// A module writes its own files (a database: the pending edits of all tables in one transaction).
 	if (DataTableEditorExtension *extension = _get_extension(file->resource)) {
 		Vector<Ref<DataFileTable>> pending;
@@ -736,6 +743,10 @@ void DataTableEditor::_close_file(int p_index) {
 	if (file.table.is_valid()) {
 		file.table->get_table()->disconnect_changed(callable_mp(this, &DataTableEditor::_queue_update));
 	}
+	if (file.data_file.is_valid()) {
+		file.data_file->disconnect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(file.data_file->get_path()));
+		file.data_file->close(); // The last view cancels a running load.
+	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	if (DataTableActions::release_history(file.history_id) && undo_redo->has_history(file.history_id)) {
 		undo_redo->discard_history(file.history_id); // No other dock has the file open.
@@ -847,6 +858,19 @@ void DataTableEditor::_update_status() {
 	if (file) {
 		parts.push_back(file->resource->get_path().get_file() + (_is_unsaved(*file) ? "(*)" : ""));
 	}
+	if (file && file->data_file.is_valid()) {
+		const Ref<EditorDataFile> data_file = file->data_file;
+		const int64_t rows = data_file->get_table()->get_row_count();
+		if (data_file->is_reading_file()) {
+			parts.push_back(TTR("Reading the file..."));
+		} else if (data_file->is_loading()) {
+			parts.push_back(vformat(TTR("Loading: %d rows, %d%%"), rows, int(data_file->get_progress() * 100.0f)));
+		} else if (data_file->get_load_error() != OK) {
+			parts.push_back(vformat(TTR("Loading stopped after %d rows: %s"), rows, error_names[data_file->get_load_error()]));
+		} else {
+			parts.push_back(vformat(TTR("%d rows, read-only (larger than %s)"), rows, String::humanize_size(DataTableLoadTask::get_document_limit())));
+		}
+	}
 	if (file && file->table.is_valid()) {
 		const Ref<LocalizationCatalog> catalog = _get_catalog();
 		if (catalog.is_valid()) {
@@ -927,14 +951,19 @@ void DataTableEditor::_update() {
 	}
 	_update_side_bar();
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
+	// A file above the document limit shows the table of its model, growing while it loads.
+	const Ref<EditorDataFile> data_file = file ? file->data_file : Ref<EditorDataFile>();
+	const Ref<DataTable> shown = table.is_valid() ? table->get_table() : (data_file.is_valid() ? data_file->get_table() : Ref<DataTable>());
 
-	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
+	if (grid->get_table() != shown) {
 		container->reset_page_size(); // A page size chosen for the last source does not carry over.
-		container->set_table(table.is_valid() ? table->get_table() : Ref<DataTable>());
+		// The source first: set_source() also sets the grid's table (none for a file above the document limit).
 		grid->set_source(table);
+		container->set_table(shown);
 	}
 	const bool editable = table.is_valid();
 	container->set_editable(editable);
+	grid->set_sortable(!(data_file.is_valid() && data_file->is_loading()));
 	// Catalogs edit their locale and note columns through the column menu of the dock.
 	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_PERMISSION_RESIZE : DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
@@ -942,7 +971,7 @@ void DataTableEditor::_update() {
 	}
 	if (!file) {
 		container->set_empty_text(TTR("Open a data file in the FileSystem dock: a CSV file (data or translations), a localization catalog, a database, a .gdtable file, or a JSON, YAML, TOML, INI or XML file with table-shaped data. Double-click it, or use \"Open in Data Table Dock\" in its context menu."));
-	} else if (table.is_null()) {
+	} else if (table.is_null() && data_file.is_null()) {
 		// A parse error leaves no data; the Script tab shows where.
 		const String error = _get_error(_get_data(*file).ptr());
 		container->set_empty_text(error.is_empty() ? TTR("This file has no table-shaped data: an array of dictionaries (JSON, YAML, TOML), INI sections, or XML elements of one tag with attributes or text-only child elements.") : vformat(TTR("The text can't be parsed: %s"), error));
@@ -958,8 +987,13 @@ void DataTableEditor::_update() {
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
 	add_locale_button->set_visible(_get_catalog().is_valid());
-	save_button->set_disabled(!file);
+	save_button->set_disabled(!file || data_file.is_valid());
 	file_menu->set_disabled(!file);
+	// A file above the document limit has no text and is read-only (#554).
+	for (PopupMenu *popup : { file_menu->get_popup(), side_bar_menu }) {
+		popup->set_item_disabled(popup->get_item_index(FILE_SAVE), data_file.is_valid());
+		popup->set_item_disabled(popup->get_item_index(FILE_OPEN_TEXT), data_file.is_valid());
+	}
 	table_menu->set_disabled(table.is_null());
 	schema_picker->set_visible(table.is_valid() && editable && !file->translation);
 	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
@@ -1404,6 +1438,41 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 	_queue_update();
 }
 
+bool DataTableEditor::_open_large_file(const String &p_path) {
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (open_files[idx].data_file.is_valid() && open_files[idx].data_file->get_path() == p_path) {
+			current = idx;
+			message = String();
+			_queue_update();
+			return true;
+		}
+	}
+	const Ref<EditorDataFile> data_file = EditorDataFile::open(p_path);
+	if (data_file.is_null()) {
+		return false;
+	}
+	open_files.push_back(OpenFile());
+	OpenFile &file = open_files[open_files.size() - 1];
+	file.resource = data_file->get_table();
+	file.data_file = data_file;
+	file.history_id = DataTableActions::acquire_history(file.resource);
+	// Every appended chunk emits `changed`: the dock redraws at most once per frame.
+	file.resource->connect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
+	data_file->connect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(p_path));
+	current = open_files.size() - 1;
+	message = String();
+	_queue_update();
+	return true;
+}
+
+void DataTableEditor::_load_finished(Error p_error, const String &p_path) {
+	if (p_error != OK && p_error != ERR_SKIP) {
+		// Not silent: a large file that is no table (or broken) says why.
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" can't be shown as a table: %s."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_WARNING);
+	}
+	_queue_update();
+}
+
 DataTableEditor::DataTableEditor() {
 	singleton = this;
 	set_name(TTRC("Data Table"));
@@ -1623,9 +1692,34 @@ DataTableEditor::~DataTableEditor() {
 	}
 }
 
+bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
+	if (!EditorDataFile::is_large(p_path)) {
+		return false;
+	}
+	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
+	if (data_table_editor == nullptr || !data_table_editor->_open_large_file(p_path)) {
+		return false; // The caller opens the file as before (the console has the error).
+	}
+	data_table_editor->make_visible();
+	if (p_toast) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Table dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
+	}
+	return true;
+}
+
 void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	// A file above the document limit is too large for the text editor (a 14 MiB line hangs it): the dock shows it.
+	if (EditorDataFile::is_large(selected[0])) {
+		const String size = String::humanize_size(FileAccess::get_size(selected[0]));
+		if (DataTableEditor::open_large(selected[0])) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens read-only in the Data Table dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
+		} else {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s) and can't be opened as a table."), selected[0].get_file(), size), EditorToaster::SEVERITY_WARNING);
+		}
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	if (resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true)) {
 		EditorInterface::get_singleton()->set_main_screen_editor("Script");
@@ -1635,6 +1729,9 @@ void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], false)) {
+		return;
+	}
 	// Any table, also of INI files and translation CSVs: the item names the dock it opens.
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
@@ -1656,6 +1753,9 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 void EditorContextMenuPluginDataTable::_open_data_tree(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], true)) {
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	DataTreeEditor *data_tree_editor = DataTreeEditor::get_singleton();
 	if (data_tree_editor && DataTreeEditor::can_edit(resource.ptr())) {

@@ -243,7 +243,7 @@ TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
 		CHECK(Ref<DataTableColumn>(columns[0])->get_value_type() == Variant::INT);
 		CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
 		CHECK(reader->read_row() == Dictionary{ { "n", 1 }, { "text", "1" } });
-		CHECK(reader->read_rows(3).size() == 3);
+		CHECK(reader->read_rows(Ref<DataTable>(memnew(DataTable)), 3) == OK);
 		CHECK(reader->get_row_index() == 5);
 		CHECK(reader->seek_row(2500) == OK);
 		CHECK(reader->read_row() == Dictionary{ { "n", 2500 }, { "text", "2500" } });
@@ -299,9 +299,12 @@ TEST_CASE("[DataTableReader] A read error closes the reader") {
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(path) == OK);
+	Ref<DataTable> rows;
+	rows.instantiate();
 	ERR_PRINT_OFF;
-	CHECK(reader->read_rows(20).size() == 9);
+	CHECK(reader->read_rows(rows, 20) != OK);
 	ERR_PRINT_ON;
+	CHECK(rows->get_row_count() == 9);
 	CHECK_FALSE(reader->is_open());
 	CHECK(live_cursors() == 0);
 
@@ -353,7 +356,7 @@ TEST_CASE("[DataTableReader] CSV streams through CSVReader, typed by a schema") 
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
-TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets properties") {
+TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets properties") {
 	const TempFile temp("reader.json");
 	const String path = temp.path;
 	Ref<DataTable> table;
@@ -368,9 +371,9 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets prope
 	CHECK(reader->get_row_count() == -1); // JSON streams (#537): the count is known at the end.
 	Ref<DataTableColumn> target;
 	target.instantiate();
-	CHECK(reader->read_into(target.ptr()) == OK);
+	CHECK(reader->read_object(target.ptr()) == OK);
 	CHECK(target->get_column_name() == StringName("Hp"));
-	CHECK(reader->read_into(target.ptr()) == ERR_FILE_EOF);
+	CHECK(reader->read_object(target.ptr()) == ERR_FILE_EOF);
 	CHECK(live_cursors() == 1);
 	reader->close();
 	CHECK(live_cursors() == 0);
@@ -442,7 +445,7 @@ TEST_CASE("[DataTableReader] The reader owns its cursor; a cursor that cannot se
 	reader.instantiate();
 	REQUIRE(reader->open("user://rows.counting") == OK);
 	CHECK(live_cursors() == 1);
-	CHECK(reader->read_rows(3).size() == 3);
+	CHECK(reader->read_rows(Ref<DataTable>(memnew(DataTable)), 3) == OK);
 	CHECK(reader->seek_row(1) == OK);
 	CHECK(live_cursors() == 1);
 	CHECK(reader->get_row_index() == 1);
