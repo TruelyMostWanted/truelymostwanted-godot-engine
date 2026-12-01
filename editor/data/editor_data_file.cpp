@@ -36,6 +36,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/data/data_file_table.h"
 
 bool EditorDataFile::is_large(const String &p_path) {
 	if (p_path.contains("::") || DataTableLoadTask::check_path(p_path) != OK) {
@@ -52,7 +53,8 @@ Ref<EditorDataFile> EditorDataFile::open(const String &p_path) {
 	Ref<EditorDataFile> file;
 	file.instantiate();
 	file->path = p_path;
-	file->table.instantiate();
+	file->file_table.instantiate();
+	file->table = file->file_table->get_table();
 	file->table->set_path_cache(p_path); // Not in ResourceCache: the JSON/CSV resource of the path stays its own.
 	file->load.instantiate();
 	const Error err = file->load->start(p_path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), file->table, Callable(), callable_mp(file.ptr(), &EditorDataFile::_load_end));
@@ -83,10 +85,44 @@ void EditorDataFile::_load_end(Error p_error) {
 	emit_signal(SNAME("load_finished"), p_error);
 }
 
+Error EditorDataFile::save() {
+	ERR_FAIL_COND_V_MSG(is_loading() || saving, ERR_BUSY, vformat("\"%s\" is loading or saving.", path));
+	const Ref<DataTable> snapshot = table->create_snapshot();
+	saving = true;
+#ifdef THREADS_ENABLED
+	save_task = WorkerThreadPool::get_singleton()->add_task(callable_mp_static(&EditorDataFile::_save_run).bind(snapshot, path, get_instance_id()), true, "Save table file");
+#else
+	_save_run(snapshot, path, get_instance_id());
+#endif
+	return OK;
+}
+
+void EditorDataFile::_save_run(const Ref<DataTable> &p_snapshot, const String &p_path, ObjectID p_file) {
+	const Error err = p_snapshot->save(p_path);
+	callable_mp_static(&EditorDataFile::_save_end).call_deferred(p_file, err);
+}
+
+void EditorDataFile::_save_end(ObjectID p_file, Error p_error) {
+	EditorDataFile *file = ObjectDB::get_instance<EditorDataFile>(p_file);
+	if (!file) {
+		return; // Closed while saving: the destructor waited for the task.
+	}
+	if (file->save_task != WorkerThreadPool::INVALID_TASK_ID) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(file->save_task); // Done already.
+		file->save_task = WorkerThreadPool::INVALID_TASK_ID;
+	}
+	file->saving = false;
+	file->emit_signal(SNAME("save_finished"), p_error);
+}
+
 EditorDataFile::~EditorDataFile() {
 	close();
+	if (save_task != WorkerThreadPool::INVALID_TASK_ID) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(save_task);
+	}
 }
 
 void EditorDataFile::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("load_finished", PropertyInfo(Variant::INT, "error")));
+	ADD_SIGNAL(MethodInfo("save_finished", PropertyInfo(Variant::INT, "error")));
 }

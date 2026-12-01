@@ -1225,6 +1225,29 @@ void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	emit_changed();
 }
 
+Ref<DataTable> DataTable::create_snapshot() const {
+	Ref<DataTable> copy;
+	copy.instantiate();
+	Ref<DataTableSchema> own;
+	own.instantiate();
+	TypedArray<DataTableColumn> fields;
+	for (const Column &column : columns) {
+		copy->columns.push_back(Column(column));
+		Column &copied = copy->columns[copy->columns.size() - 1];
+		if (copied.field.is_valid()) {
+			copied.field = copied.field->duplicate();
+		}
+		fields.push_back(copied.field);
+	}
+	own->set_columns(fields);
+	own->set_key_column(get_key_column());
+	copy->schema = own;
+	copy->table_name = table_name;
+	copy->row_name = row_name;
+	copy->row_count = row_count;
+	return copy;
+}
+
 Error DataTable::apply_operation(const Ref<DataOperation> &p_operation) {
 	ERR_FAIL_COND_V(p_operation.is_null(), ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V_MSG(load_running, ERR_BUSY, "The table is loading: operations can be applied when the load ends.");

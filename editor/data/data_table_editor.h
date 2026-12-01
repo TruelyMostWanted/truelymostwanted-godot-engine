@@ -120,6 +120,8 @@ private:
 		COLUMN_REMOVE_LOCALE,
 	};
 
+	void _large_file_saved(Error p_error, int p_history_id, const String &p_path);
+
 	struct OpenFile {
 		Ref<Resource> resource; // As opened: a format resource, a catalog, a database, or a TextFile of a CSV.
 		Ref<CSV> text_csv; // A TextFile: the CSV parsed from its text, the resource of the table.
@@ -131,7 +133,7 @@ private:
 		HashMap<String, Ref<DataFileTable>> tables; // The tables opened so far (pending edits of a database stay).
 		Vector<DataFileTable::Location> locations; // The tables of the file, as the side bar shows them.
 		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
-		Ref<EditorDataFile> data_file; // A file above the document limit (#554): its DataTable, shown read-only.
+		Ref<EditorDataFile> data_file; // A file above the document limit (#554): its DataFileTable without a resource (#555).
 	};
 
 	static inline DataTableEditor *singleton = nullptr;
