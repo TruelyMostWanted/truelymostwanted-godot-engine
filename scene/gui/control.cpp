@@ -736,9 +736,48 @@ void Control::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+static bool _is_theme_constant_property(const StringName &p_name) {
+	return p_name == SNAME("separation") || p_name == SNAME("h_separation") || p_name == SNAME("v_separation") ||
+			p_name == SNAME("margin_left") || p_name == SNAME("margin_top") || p_name == SNAME("margin_right") || p_name == SNAME("margin_bottom");
+}
+
+int Control::_get_theme_constant_inherited(const StringName &p_name) const {
+	// The value without the override; resolves the theme without being in the tree and without the "too early" warning.
+	Vector<StringName> theme_types;
+	data.theme_owner->get_theme_type_dependencies(this, StringName(), theme_types);
+	return data.theme_owner->get_theme_item_in_types(Theme::DATA_TYPE_CONSTANT, p_name, theme_types);
+}
+
+int Control::_get_theme_constant_property(const StringName &p_name) const {
+	const int *constant = data.theme_constant_override.getptr(p_name);
+	if (constant) {
+		return *constant;
+	}
+	return _get_theme_constant_inherited(p_name);
+}
+
+void Control::_set_theme_constant_property(const StringName &p_name, int p_value) {
+	// Inside the tree the theme is resolved: the value the theme provides removes the override (same as the revert arrow).
+	if (is_inside_tree() && p_value == _get_theme_constant_inherited(p_name)) {
+		if (has_theme_constant_override(p_name)) {
+			remove_theme_constant_override(p_name);
+		}
+		return;
+	}
+	add_theme_constant_override(p_name, p_value);
+}
+
+void Control::_strip_theme_constant_property_storage(PropertyInfo &p_property) {
+	// Only the override `theme_override_constants/<name>` is saved, never the proxy property.
+	p_property.usage &= ~PROPERTY_USAGE_STORAGE;
+}
+
 bool Control::_property_can_revert(const StringName &p_name) const {
 	if (p_name == "layout_mode" || p_name == "anchors_preset") {
 		return true;
+	}
+	if (_is_theme_constant_property(p_name)) {
+		return has_theme_constant_override(p_name);
 	}
 
 	return false;
@@ -750,6 +789,9 @@ bool Control::_property_get_revert(const StringName &p_name, Variant &r_property
 		return true;
 	} else if (p_name == "anchors_preset") {
 		r_property = LayoutPreset::PRESET_TOP_LEFT;
+		return true;
+	} else if (_is_theme_constant_property(p_name) && has_theme_constant_override(p_name)) {
+		r_property = _get_theme_constant_inherited(p_name);
 		return true;
 	}
 

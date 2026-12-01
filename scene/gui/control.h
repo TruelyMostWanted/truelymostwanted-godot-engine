@@ -453,6 +453,13 @@ protected:
 	bool _property_can_revert(const StringName &p_name) const;
 	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
 
+	// Theme constants as properties (separation, margins): proxy of the theme constant override, not stored itself.
+
+	int _get_theme_constant_inherited(const StringName &p_name) const;
+	int _get_theme_constant_property(const StringName &p_name) const;
+	void _set_theme_constant_property(const StringName &p_name, int p_value);
+	static void _strip_theme_constant_property_storage(PropertyInfo &p_property);
+
 	// Localization
 
 	virtual StringName _get_translation_context_with_override(const StringName &p_context) const override;
