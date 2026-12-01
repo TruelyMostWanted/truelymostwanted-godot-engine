@@ -120,8 +120,6 @@ private:
 		COLUMN_REMOVE_LOCALE,
 	};
 
-	void _large_file_saved(Error p_error, int p_history_id, const String &p_path);
-
 	struct OpenFile {
 		Ref<Resource> resource; // As opened: a format resource, a catalog, a database, or a TextFile of a CSV.
 		Ref<CSV> text_csv; // A TextFile: the CSV parsed from its text, the resource of the table.
@@ -226,6 +224,7 @@ private:
 	void _resource_changed();
 	bool _open_large_file(const String &p_path);
 	void _load_finished(Error p_error, const String &p_path);
+	void _large_file_saved(Error p_error, int p_history_id, const String &p_path);
 	void _queue_update();
 	void _restore_focus(ObjectID p_focus_owner);
 	void _update();

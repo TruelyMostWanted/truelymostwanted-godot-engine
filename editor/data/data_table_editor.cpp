@@ -970,7 +970,9 @@ void DataTableEditor::_update() {
 		container->set_table(shown);
 	}
 	// A file above the document limit is edited once it is loaded (#555).
-	const bool editable = table.is_valid() && !(data_file.is_valid() && data_file->is_loading());
+	// A load that stopped with an error holds part of the file: it stays read-only and can't be saved.
+	const bool data_file_partial = data_file.is_valid() && data_file->get_load_error() != OK;
+	const bool editable = table.is_valid() && !(data_file.is_valid() && data_file->is_loading()) && !data_file_partial;
 	container->set_editable(editable);
 	grid->set_sortable(!(data_file.is_valid() && data_file->is_loading()));
 	// Catalogs edit their locale and note columns through the column menu of the dock.
@@ -996,7 +998,7 @@ void DataTableEditor::_update() {
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
 	add_locale_button->set_visible(_get_catalog().is_valid());
-	const bool data_file_busy = data_file.is_valid() && (data_file->is_loading() || data_file->is_saving());
+	const bool data_file_busy = data_file.is_valid() && (data_file->is_loading() || data_file->is_saving() || data_file_partial);
 	save_button->set_disabled(!file || data_file_busy);
 	file_menu->set_disabled(!file);
 	// A file above the document limit has no text (#554); it saves when it is not loading or saving (#555).

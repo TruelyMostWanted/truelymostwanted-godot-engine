@@ -56,7 +56,7 @@ Ref<DataOperation> DataOperation::insert_rows(int p_at, const TypedArray<Diction
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_ROWS;
-	operation->records = p_rows;
+	operation->_extra().records = p_rows;
 	for (int i = 0; i < p_rows.size(); i++) {
 		operation->rows.push_back(p_at + i);
 	}
@@ -69,7 +69,7 @@ Ref<DataOperation> DataOperation::remove_rows(const PackedInt32Array &p_rows) {
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_ROWS;
-	operation->removal = true;
+	operation->_extra().removal = true;
 	for (int i = 0; i < sorted.size(); i++) {
 		ERR_FAIL_COND_V_MSG(sorted[i] < 0, Ref<DataOperation>(), "A row to remove is negative.");
 		if (i == 0 || sorted[i] != sorted[i - 1]) {
@@ -99,9 +99,9 @@ Ref<DataOperation> DataOperation::insert_column(const StringName &p_name, Varian
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_INSERT_COLUMN;
-	operation->name = p_name;
-	operation->type = p_type;
-	operation->column = p_at;
+	operation->_extra().name = p_name;
+	operation->_extra().type = p_type;
+	operation->_extra().column = p_at;
 	return operation;
 }
 
@@ -110,7 +110,7 @@ Ref<DataOperation> DataOperation::remove_column(int p_column) {
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_REMOVE_COLUMN;
-	operation->column = p_column;
+	operation->_extra().column = p_column;
 	return operation;
 }
 
@@ -119,8 +119,8 @@ Ref<DataOperation> DataOperation::move_column(int p_from, int p_to) {
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_MOVE_COLUMN;
-	operation->column = p_from;
-	operation->target = p_to;
+	operation->_extra().column = p_from;
+	operation->_extra().target = p_to;
 	return operation;
 }
 
@@ -130,8 +130,8 @@ Ref<DataOperation> DataOperation::rename_column(int p_column, const StringName &
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_RENAME_COLUMN;
-	operation->column = p_column;
-	operation->name = p_name;
+	operation->_extra().column = p_column;
+	operation->_extra().name = p_name;
 	return operation;
 }
 
@@ -141,8 +141,8 @@ Ref<DataOperation> DataOperation::set_column_type(int p_column, Variant::Type p_
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_SET_COLUMN_TYPE;
-	operation->column = p_column;
-	operation->type = p_type;
+	operation->_extra().column = p_column;
+	operation->_extra().type = p_type;
 	return operation;
 }
 
@@ -153,73 +153,141 @@ Ref<DataOperation> DataOperation::group(const TypedArray<DataOperation> &p_opera
 	for (int i = 0; i < p_operations.size(); i++) {
 		const Ref<DataOperation> part = p_operations[i];
 		ERR_FAIL_COND_V_MSG(part.is_null(), Ref<DataOperation>(), "A group needs operations.");
-		operation->operations.push_back(part);
+		operation->_extra().operations.push_back(part);
 	}
 	return operation;
 }
 
+bool DataOperation::can_merge(const Ref<DataOperation> &p_next) const {
+	return p_next.is_valid() && kind == KIND_CELLS && p_next->kind == KIND_CELLS && rows.size() == 1 && p_next->rows.size() == 1 && rows[0] == p_next->rows[0] && columns[0] == p_next->columns[0];
+}
+
 bool DataOperation::merge(const Ref<DataOperation> &p_next) {
-	if (p_next.is_null() || kind != KIND_CELLS || p_next->kind != KIND_CELLS || rows.size() != 1 || p_next->rows.size() != 1 || rows[0] != p_next->rows[0] || columns[0] != p_next->columns[0]) {
+	if (!can_merge(p_next)) {
 		return false;
 	}
 	values[0] = p_next->values[0]; // The old value stays the first one.
 	return true;
 }
 
+int64_t DataOperation::_column_bytes(const DataTable::Column &p_column) {
+	return int64_t(p_column.ints.size()) * sizeof(int64_t) + int64_t(p_column.floats.size()) * sizeof(double) + p_column.bools.size() + int64_t(p_column.values.size()) * sizeof(Variant) + int64_t(p_column.texts.get_memory_usage()) + int64_t(p_column.absent_bits.size()) * sizeof(uint64_t);
+}
+
 int64_t DataOperation::get_memory_usage() const {
 	int64_t bytes = sizeof(DataOperation) + (rows.size() + columns.size()) * sizeof(int32_t) + (values.size() + old_values.size()) * sizeof(Variant);
-	if (payload.is_valid()) {
-		bytes += int64_t(payload->get_row_count()) * payload->get_column_count() * sizeof(Variant);
+	if (!extra) {
+		return bytes;
 	}
-	if (kept) {
-		bytes += kept->ints.size() * sizeof(int64_t) + kept->floats.size() * sizeof(double) + kept->bools.size() + kept->values.size() * sizeof(Variant) + int64_t(kept->texts.size()) * 8 + kept->absent_bits.size() * sizeof(uint64_t);
+	bytes += sizeof(Extra);
+	if (extra->payload.is_valid()) {
+		for (const DataTable::Column &column : extra->payload->columns) {
+			bytes += _column_bytes(column);
+		}
 	}
-	for (const Ref<DataOperation> &part : operations) {
+	if (extra->kept) {
+		bytes += _column_bytes(*extra->kept);
+	}
+	for (const Ref<DataOperation> &part : extra->operations) {
 		bytes += part->get_memory_usage();
 	}
 	return bytes;
 }
 
+int64_t DataOperation::estimate_kept_bytes(const DataTable *p_table) const {
+	ERR_FAIL_NULL_V(p_table, 0);
+	if (applied) {
+		return get_memory_usage();
+	}
+	switch (kind) {
+		case KIND_ROWS: {
+			if (!extra->removal || p_table->row_count == 0) {
+				break;
+			}
+			// The removed rows at the average size of a row of each column.
+			int64_t bytes = 0;
+			for (const DataTable::Column &column : p_table->columns) {
+				bytes += _column_bytes(column) * int64_t(rows.size()) / p_table->row_count;
+			}
+			return get_memory_usage() + bytes;
+		}
+		case KIND_REMOVE_COLUMN:
+		case KIND_SET_COLUMN_TYPE:
+			if (extra->column < (int)p_table->columns.size()) {
+				return get_memory_usage() + _column_bytes(p_table->columns[extra->column]);
+			}
+			break;
+		case KIND_GROUP: {
+			int64_t bytes = sizeof(DataOperation) + sizeof(Extra);
+			for (const Ref<DataOperation> &part : extra->operations) {
+				bytes += part->estimate_kept_bytes(p_table);
+			}
+			return bytes;
+		}
+		default:
+			break;
+	}
+	return get_memory_usage();
+}
+
 // Checks against the table, before anything changes.
 
-Error DataOperation::_check(const DataTable *p_table) const {
+// A refused operation reports its reason without printing: the editor shows it in a toast, apply() prints it.
+#define DATA_OPERATION_REFUSE_IF(m_cond, m_err, m_msg) \
+	if (unlikely(m_cond)) { \
+		if (r_message) { \
+			*r_message = m_msg; \
+		} \
+		return m_err; \
+	}
+
+Error DataOperation::check(const DataTable *p_table, String *r_message) const {
+	ERR_FAIL_NULL_V(p_table, ERR_INVALID_PARAMETER);
 	const int row_count = p_table->get_row_count();
 	const int column_count = p_table->get_column_count();
 	switch (kind) {
 		case KIND_CELLS:
 			for (uint32_t i = 0; i < rows.size(); i++) {
-				ERR_FAIL_COND_V_MSG(rows[i] >= row_count || columns[i] >= column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Cell (%d, %d) is out of range (%d rows, %d columns).", rows[i], columns[i], row_count, column_count));
+				DATA_OPERATION_REFUSE_IF(rows[i] >= row_count || columns[i] >= column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Cell (%d, %d) is out of range (%d rows, %d columns).", rows[i], columns[i], row_count, column_count));
 				Variant typed;
-				ERR_FAIL_COND_V_MSG(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTableColumn::value_to_text(values[i]), p_table->get_column_name(columns[i])));
+				DATA_OPERATION_REFUSE_IF(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTableColumn::value_to_text(values[i]), p_table->get_column_name(columns[i])));
 			}
 			break;
 		case KIND_ROWS:
-			if (removal) {
-				ERR_FAIL_COND_V_MSG(!rows.is_empty() && rows[rows.size() - 1] >= row_count, ERR_PARAMETER_RANGE_ERROR, vformat("Row %d is out of range (%d rows).", rows[rows.size() - 1], row_count));
+			if (extra->removal) {
+				DATA_OPERATION_REFUSE_IF(!rows.is_empty() && rows[rows.size() - 1] >= row_count, ERR_PARAMETER_RANGE_ERROR, vformat("Row %d is out of range (%d rows).", rows[rows.size() - 1], row_count));
 			} else {
-				ERR_FAIL_COND_V_MSG(!rows.is_empty() && rows[0] > row_count, ERR_PARAMETER_RANGE_ERROR, vformat("Row %d to insert at is out of range (%d rows).", rows[0], row_count));
+				DATA_OPERATION_REFUSE_IF(!rows.is_empty() && rows[0] > row_count, ERR_PARAMETER_RANGE_ERROR, vformat("Row %d to insert at is out of range (%d rows).", rows[0], row_count));
+				// Before the first apply builds the payload: every key names a column, so nothing changes on error.
+				for (int i = 0; i < extra->records.size(); i++) {
+					for (const Variant &key : Dictionary(extra->records[i]).keys()) {
+						DATA_OPERATION_REFUSE_IF(p_table->find_column(key) == -1, ERR_INVALID_PARAMETER, vformat("Row %d has the key \"%s\", which is no column of the table.", i, key));
+					}
+				}
 			}
 			break;
 		case KIND_ORDER_ROWS:
-			ERR_FAIL_COND_V_MSG((int)rows.size() != row_count, ERR_INVALID_DATA, vformat("The order has %d rows, the table %d.", rows.size(), row_count));
+			DATA_OPERATION_REFUSE_IF((int)rows.size() != row_count, ERR_INVALID_DATA, vformat("The order has %d rows, the table %d.", rows.size(), row_count));
 			break;
 		case KIND_INSERT_COLUMN:
-			ERR_FAIL_COND_V_MSG(column > column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Column %d to insert at is out of range (%d columns).", column, column_count));
-			ERR_FAIL_COND_V_MSG(p_table->find_column(name) != -1, ERR_ALREADY_EXISTS, vformat("The table already has a column \"%s\".", name));
+			DATA_OPERATION_REFUSE_IF(extra->column > column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Column %d to insert at is out of range (%d columns).", extra->column, column_count));
+			DATA_OPERATION_REFUSE_IF(p_table->find_column(extra->name) != -1, ERR_ALREADY_EXISTS, vformat("The table already has a column \"%s\".", extra->name));
 			break;
 		case KIND_MOVE_COLUMN:
 		case KIND_REMOVE_COLUMN:
 		case KIND_RENAME_COLUMN:
 		case KIND_SET_COLUMN_TYPE:
-			ERR_FAIL_COND_V_MSG(column >= column_count || (kind == KIND_MOVE_COLUMN && target >= column_count), ERR_PARAMETER_RANGE_ERROR, vformat("Column %d is out of range (%d columns).", MAX(column, target), column_count));
-			ERR_FAIL_COND_V_MSG(kind == KIND_RENAME_COLUMN && p_table->find_column(name) != -1, ERR_ALREADY_EXISTS, vformat("The table already has a column \"%s\".", name));
-			ERR_FAIL_COND_V_MSG(kind != KIND_RENAME_COLUMN && kind != KIND_MOVE_COLUMN && kind != KIND_REMOVE_COLUMN && p_table->columns[column].field.is_null(), ERR_UNAVAILABLE, "The column has no field in the schema.");
+			DATA_OPERATION_REFUSE_IF(extra->column >= column_count || (kind == KIND_MOVE_COLUMN && extra->target >= column_count), ERR_PARAMETER_RANGE_ERROR, vformat("Column %d is out of range (%d columns).", MAX(extra->column, extra->target), column_count));
+			DATA_OPERATION_REFUSE_IF(kind == KIND_RENAME_COLUMN && p_table->find_column(extra->name) != -1, ERR_ALREADY_EXISTS, vformat("The table already has a column \"%s\".", extra->name));
+			DATA_OPERATION_REFUSE_IF(kind != KIND_RENAME_COLUMN && kind != KIND_MOVE_COLUMN && kind != KIND_REMOVE_COLUMN && p_table->columns[extra->column].field.is_null(), ERR_UNAVAILABLE, "The column has no field in the schema.");
 			break;
 		case KIND_GROUP:
 			break;
 	}
 	return OK;
 }
+
+#undef DATA_OPERATION_REFUSE_IF
 
 // Cells and rows.
 
@@ -272,14 +340,12 @@ static Ref<DataTable> _data_operation_payload(const DataTable *p_table) {
 }
 
 void DataOperation::_build_payload(DataTable *p_table) {
-	payload = _data_operation_payload(p_table);
-	payload->_insert_rows(0, records.size());
-	for (int i = 0; i < records.size(); i++) {
-		if (!payload->_write_row(i, records[i], false)) {
-			ERR_PRINT("Some keys of the row are not columns of the table; they were ignored.");
-		}
+	extra->payload = _data_operation_payload(p_table);
+	extra->payload->_insert_rows(0, extra->records.size());
+	for (int i = 0; i < extra->records.size(); i++) {
+		extra->payload->_write_row(i, extra->records[i], false); // check() found every key.
 	}
-	records.clear();
+	extra->records.clear();
 }
 
 void DataOperation::_insert_payload(DataTable *p_table) {
@@ -294,25 +360,25 @@ void DataOperation::_insert_payload(DataTable *p_table) {
 		p_table->_insert_rows(rows[i], end - i + 1);
 		for (uint32_t j = i; j <= end; j++) {
 			for (int c = 0; c < column_count; c++) {
-				if (payload->_has_cell(j, c)) {
-					p_table->_set_cell(rows[j], c, payload->_get_cell(j, c));
+				if (extra->payload->_has_cell(j, c)) {
+					p_table->_set_cell(rows[j], c, extra->payload->_get_cell(j, c));
 				}
 			}
 		}
 		p_table->emit_signal(SNAME("rows_inserted"), rows[i], int(end - i + 1));
 		i = end + 1;
 	}
-	payload.unref(); // The table holds the cells again.
+	extra->payload.unref(); // The table holds the cells again.
 }
 
 void DataOperation::_remove_into_payload(DataTable *p_table) {
 	const int column_count = p_table->get_column_count();
-	payload = _data_operation_payload(p_table);
-	payload->_insert_rows(0, rows.size());
+	extra->payload = _data_operation_payload(p_table);
+	extra->payload->_insert_rows(0, rows.size());
 	for (uint32_t j = 0; j < rows.size(); j++) {
 		for (int c = 0; c < column_count; c++) {
 			if (p_table->_has_cell(rows[j], c)) {
-				payload->_set_cell(j, c, p_table->_get_cell(rows[j], c));
+				extra->payload->_set_cell(j, c, p_table->_get_cell(rows[j], c));
 			}
 		}
 	}
@@ -357,10 +423,10 @@ void DataOperation::_order(DataTable *p_table, const LocalVector<int32_t> &p_ord
 // Columns: a removed or moved column keeps its storage and field.
 
 void DataOperation::_take_column(DataTable *p_table, int p_column) {
-	kept_key = p_table->get_key_column() == p_table->get_column_name(p_column);
-	kept = memnew(DataTable::Column(std::move(p_table->columns[p_column])));
+	extra->kept_key = p_table->get_key_column() == p_table->get_column_name(p_column);
+	extra->kept = memnew(DataTable::Column(std::move(p_table->columns[p_column])));
 	p_table->_key_rows_changed();
-	p_table->_watch_field(kept->field, false);
+	p_table->_watch_field(extra->kept->field, false);
 	p_table->columns.remove_at(p_column);
 	p_table->updating_schema = true;
 	p_table->schema->remove_column(p_column);
@@ -368,18 +434,18 @@ void DataOperation::_take_column(DataTable *p_table, int p_column) {
 }
 
 void DataOperation::_put_column(DataTable *p_table, int p_column) {
-	const Ref<DataTableColumn> field = kept->field;
+	const Ref<DataTableColumn> field = extra->kept->field;
 	TypedArray<DataTableColumn> fields = p_table->schema->get_columns();
 	fields.insert(p_column, field);
 	p_table->updating_schema = true;
 	p_table->schema->set_columns(fields);
-	if (kept_key) {
+	if (extra->kept_key) {
 		p_table->schema->set_key_column(field->get_column_name());
 	}
 	p_table->updating_schema = false;
-	p_table->columns.insert(p_column, std::move(*kept));
-	memdelete(kept);
-	kept = nullptr;
+	p_table->columns.insert(p_column, std::move(*extra->kept));
+	memdelete(extra->kept);
+	extra->kept = nullptr;
 	p_table->_key_rows_changed();
 	p_table->_watch_field(field, true);
 }
@@ -392,10 +458,10 @@ Error DataOperation::_apply(DataTable *p_table) {
 			_apply_cells(p_table, false);
 			break;
 		case KIND_ROWS:
-			if (removal) {
+			if (extra->removal) {
 				_remove_into_payload(p_table);
 			} else {
-				if (payload.is_null()) {
+				if (extra->payload.is_null()) {
 					_build_payload(p_table);
 				}
 				_insert_payload(p_table);
@@ -405,33 +471,33 @@ Error DataOperation::_apply(DataTable *p_table) {
 			_order(p_table, rows);
 			break;
 		case KIND_INSERT_COLUMN:
-			target = column < 0 ? p_table->get_column_count() : column;
-			p_table->add_column(name, type, target); // Emits columns_changed and changed.
+			extra->target = extra->column < 0 ? p_table->get_column_count() : extra->column;
+			p_table->add_column(extra->name, extra->type, extra->target); // Emits columns_changed and changed.
 			return OK;
 		case KIND_REMOVE_COLUMN:
-			_take_column(p_table, column);
+			_take_column(p_table, extra->column);
 			p_table->_emit_columns_changed();
 			return OK;
 		case KIND_MOVE_COLUMN:
-			_take_column(p_table, column);
-			_put_column(p_table, target);
+			_take_column(p_table, extra->column);
+			_put_column(p_table, extra->target);
 			p_table->_emit_columns_changed();
 			return OK;
 		case KIND_SET_COLUMN_TYPE:
 			// The old column is kept as it is: its packed arrays are shared until one side writes.
-			kept = memnew(DataTable::Column(p_table->columns[column]));
-			p_table->set_column_type(column, type);
+			extra->kept = memnew(DataTable::Column(p_table->columns[extra->column]));
+			p_table->set_column_type(extra->column, extra->type);
 			return OK;
 		case KIND_RENAME_COLUMN:
-			old_name = p_table->get_column_name(column);
-			p_table->rename_column(column, name);
+			extra->old_name = p_table->get_column_name(extra->column);
+			p_table->rename_column(extra->column, extra->name);
 			return OK;
 		case KIND_GROUP:
-			for (uint32_t i = 0; i < operations.size(); i++) {
-				const Error err = operations[i]->apply(p_table);
+			for (uint32_t i = 0; i < extra->operations.size(); i++) {
+				const Error err = extra->operations[i]->apply(p_table);
 				if (err != OK) {
 					for (int j = int(i) - 1; j >= 0; j--) {
-						operations[j]->revert(p_table);
+						extra->operations[j]->revert(p_table);
 					}
 					return err;
 				}
@@ -448,7 +514,7 @@ Error DataOperation::_revert(DataTable *p_table) {
 			_apply_cells(p_table, true);
 			break;
 		case KIND_ROWS:
-			if (removal) {
+			if (extra->removal) {
 				_insert_payload(p_table);
 			} else {
 				_remove_into_payload(p_table);
@@ -463,33 +529,33 @@ Error DataOperation::_revert(DataTable *p_table) {
 			_order(p_table, inverse);
 		} break;
 		case KIND_INSERT_COLUMN:
-			p_table->remove_column(target);
+			p_table->remove_column(extra->target);
 			return OK;
 		case KIND_REMOVE_COLUMN:
-			_put_column(p_table, column);
+			_put_column(p_table, extra->column);
 			p_table->_emit_columns_changed();
 			return OK;
 		case KIND_MOVE_COLUMN:
-			_take_column(p_table, target);
-			_put_column(p_table, column);
+			_take_column(p_table, extra->target);
+			_put_column(p_table, extra->column);
 			p_table->_emit_columns_changed();
 			return OK;
 		case KIND_SET_COLUMN_TYPE:
 			// The old column comes back as it was, also the cells that did not convert to the new type.
 			p_table->updating_schema = true;
-			kept->field->set_value_type(kept->type);
+			extra->kept->field->set_value_type(extra->kept->type);
 			p_table->updating_schema = false;
-			p_table->columns[column] = std::move(*kept);
-			memdelete(kept);
-			kept = nullptr;
+			p_table->columns[extra->column] = std::move(*extra->kept);
+			memdelete(extra->kept);
+			extra->kept = nullptr;
 			p_table->_emit_columns_changed();
 			return OK;
 		case KIND_RENAME_COLUMN:
-			p_table->rename_column(column, old_name);
+			p_table->rename_column(extra->column, extra->old_name);
 			return OK;
 		case KIND_GROUP:
-			for (int i = int(operations.size()) - 1; i >= 0; i--) {
-				const Error err = operations[i]->revert(p_table);
+			for (int i = int(extra->operations.size()) - 1; i >= 0; i--) {
+				const Error err = extra->operations[i]->revert(p_table);
 				ERR_FAIL_COND_V(err != OK, err);
 			}
 			return OK;
@@ -501,10 +567,10 @@ Error DataOperation::_revert(DataTable *p_table) {
 Error DataOperation::apply(DataTable *p_table) {
 	ERR_FAIL_NULL_V(p_table, ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V_MSG(applied, ERR_ALREADY_IN_USE, "The operation is applied already: revert it first.");
-	Error err = _check(p_table);
-	if (err == OK) {
-		err = _apply(p_table);
-	}
+	String message;
+	Error err = check(p_table, &message);
+	ERR_FAIL_COND_V_MSG(err != OK, err, message);
+	err = _apply(p_table);
 	if (err != OK) {
 		return err;
 	}
@@ -526,8 +592,11 @@ Error DataOperation::revert(DataTable *p_table) {
 }
 
 DataOperation::~DataOperation() {
-	if (kept) {
-		memdelete(kept);
+	if (extra) {
+		if (extra->kept) {
+			memdelete(extra->kept);
+		}
+		memdelete(extra);
 	}
 }
 

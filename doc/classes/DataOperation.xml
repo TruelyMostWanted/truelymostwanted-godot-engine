@@ -61,7 +61,7 @@
 			<param index="0" name="at" type="int" />
 			<param index="1" name="rows" type="Dictionary[]" />
 			<description>
-				Returns an operation that inserts [param rows] (records by column name; a missing key is an absent cell) before the row [param at].
+				Returns an operation that inserts [param rows] (records by column name; a missing key is an absent cell) before the row [param at]. [method DataTable.apply_operation] refuses it with [constant ERR_INVALID_PARAMETER] while a key names no column of the table.
 			</description>
 		</method>
 		<method name="is_applied" qualifiers="const">

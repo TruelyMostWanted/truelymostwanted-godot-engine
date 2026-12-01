@@ -1063,6 +1063,11 @@ protected:
 	Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override {
 		return p_column == 0 && p_text.ends_with("ms") ? Variant(p_text.trim_suffix("ms").to_float() / 1000.0) : Variant();
 	}
+
+	// The float column is shown in milliseconds: it is edited as text, not in a SpinBox.
+	bool _has_own_float_text(int p_column) const override {
+		return p_column == 0;
+	}
 };
 
 TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in its own text format") {
@@ -1108,6 +1113,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A float column without a range edits in a 
 	SpinBox *spin = find_internal_child<SpinBox>(grid);
 	REQUIRE(spin != nullptr);
 	CHECK(spin->get_value() == doctest::Approx(1.23456)); // Not rounded to the arrow step.
+	CHECK(spin->get_line_edit()->get_text() == "1.23456"); // All decimals shown, none added.
 	CHECK(spin->get_custom_arrow_step() == doctest::Approx(0.001));
 	CHECK(spin->is_greater_allowed());
 	CHECK(spin->is_lesser_allowed());

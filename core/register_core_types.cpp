@@ -560,6 +560,8 @@ void register_core_settings() {
 
 	// Data files above this size open as a table streamed in chunks (DataTableLoadTask, #554).
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/document_limit_mb", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:MiB"), 4);
+	// An edit in the data docks that keeps more for undo asks first (DataOperation::estimate_kept_bytes(), #555).
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/undo_confirm_mb", PROPERTY_HINT_RANGE, "0,4096,1,or_greater,suffix:MiB"), 32);
 	GLOBAL_DEF("threading/worker_pool/max_threads", -1);
 	GLOBAL_DEF("threading/worker_pool/low_priority_thread_ratio", 0.3);
 

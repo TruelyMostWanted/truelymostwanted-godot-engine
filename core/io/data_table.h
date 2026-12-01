@@ -257,7 +257,6 @@ public:
 	// C++: a copy for a background save (EditorDataFile): packed columns are shared until one side writes, text
 	// columns and the fields are copied, so edits of this table during the save do not reach the copy.
 	Ref<DataTable> create_snapshot() const;
-	bool is_load_running() const { return load_running; }
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
@@ -296,10 +295,10 @@ public:
 	// FORMAT_MAX if no codec reads the extension of `p_path`.
 	static Format get_format_from_path(const String &p_path);
 	static String get_format_name(Format p_format);
-	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
-	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
 	// A value as a cell of a column of `p_type` (set_cell() rules); false if it does not convert.
 	static bool convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
+	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
+	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
 	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
 
 	DataTable();

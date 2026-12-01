@@ -963,6 +963,16 @@ String DataFileTable::_get_text() const {
 	return String();
 }
 
+String DataFileTable::get_kept_text() const {
+	if (const JSON *json = Object::cast_to<JSON>(resource.ptr())) {
+		return json->get_parsed_text();
+	}
+	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+		return format->get_parsed_text();
+	}
+	return String();
+}
+
 bool DataFileTable::_set_text(const String &p_text) {
 	Error err = ERR_UNAVAILABLE;
 	writing = true;

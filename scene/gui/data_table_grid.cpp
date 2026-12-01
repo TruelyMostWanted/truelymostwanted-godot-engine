@@ -1754,6 +1754,10 @@ Color DataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	return color;
 }
 
+bool DataTableGrid::_has_own_float_text(int p_column) const {
+	return GDVIRTUAL_IS_OVERRIDDEN(_get_cell_text);
+}
+
 Variant DataTableGrid::_parse_cell_text(int p_row, int p_column, const String &p_text) const {
 	Variant value;
 	GDVIRTUAL_CALL(_parse_cell_text, p_row, p_column, p_text, value);
@@ -1782,8 +1786,7 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		return option;
 	}
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
-	// A subclass that shows floats in its own text format (subtitle times) keeps the text editor.
-	const bool own_float_text = type == Variant::FLOAT && _get_cell_text(p_row, p_column) != DataTableGrid::_get_cell_text(p_row, p_column);
+	const bool own_float_text = type == Variant::FLOAT && _has_own_float_text(p_column);
 	if (type == Variant::INT || (type == Variant::FLOAT && !own_float_text)) {
 		SpinBox *spin = memnew(SpinBox);
 		spin->set_allow_greater(true);
@@ -1799,11 +1802,17 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 				spin->set_step(range[2].to_float());
 			}
 		} else if (type == Variant::FLOAT) {
-			// No limits and no rounding of typed values: the arrows step by 0.001 (a range relative to a far minimum
-			// would round away the decimals).
+			// No limits; the arrows step by 0.001 (a range relative to a far minimum would round away the decimals). The
+			// step is the finest that still shows the value as typed: a step of 0 shows 16 decimals (1.2345600000000001),
+			// so it keeps the 15 significant digits of a double, at most 9 decimals (the most a SpinBox shows).
+			int digits = 0; // Before the point, less one.
+			for (double magnitude = Math::abs(double(edit_value)); magnitude >= 10.0 && digits < 15; magnitude /= 10.0) {
+				digits++;
+			}
+			const int decimals = CLAMP(14 - digits, 3, 9);
 			spin->set_min(0.0);
 			spin->set_max(1.0);
-			spin->set_step(0.0);
+			spin->set_step(Math::pow(10.0, -decimals));
 			spin->set_custom_arrow_step(0.001);
 		} else {
 			spin->set_min(-1e15);

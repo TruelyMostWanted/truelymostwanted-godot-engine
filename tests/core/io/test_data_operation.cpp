@@ -34,8 +34,8 @@ TEST_FORCE_LINK(test_data_operation)
 
 #include "core/io/data_operation.h"
 #include "core/io/data_table.h"
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
-#include "tests/signal_watcher.h"
 
 namespace TestDataOperation {
 
@@ -65,6 +65,18 @@ static Ref<DataTable> make_table() {
 	return table;
 }
 
+// SignalWatcher supports at most three arguments; cells_changed has four.
+static LocalVector<Vector4i> cells_changed_events;
+
+static void record_cells_changed(int p_row, int p_column, int p_row_count, int p_column_count) {
+	cells_changed_events.push_back(Vector4i(p_row, p_column, p_row_count, p_column_count));
+}
+
+// The bytes of an operation beyond the RefCounted every object carries (MSVC: about 330 B of Object state).
+static int64_t own_bytes(const Ref<DataOperation> &p_operation) {
+	return p_operation->get_memory_usage() - int64_t(sizeof(RefCounted));
+}
+
 TEST_CASE("[DataOperation] Cells: apply, revert, redo, absent cells") {
 	Ref<DataTable> table = make_table();
 	Array values;
@@ -72,13 +84,13 @@ TEST_CASE("[DataOperation] Cells: apply, revert, redo, absent cells") {
 	values.push_back(Variant());
 	Ref<DataOperation> op = DataOperation::set_cells(PackedInt32Array({ 1, 0 }), PackedInt32Array({ 2, 2 }), values);
 	REQUIRE(op.is_valid());
-	SIGNAL_WATCH(table.ptr(), SNAME("cells_changed"));
+	cells_changed_events.clear();
+	table->connect("cells_changed", callable_mp_static(&record_cells_changed));
 	CHECK(table->apply_operation(op) == OK);
+	table->disconnect("cells_changed", callable_mp_static(&record_cells_changed));
 	// One signal for the box of the changed cells.
-	Array box;
-	box.push_back(Array({ 0, 2, 2, 1 }));
-	SIGNAL_CHECK(SNAME("cells_changed"), box);
-	SIGNAL_UNWATCH(table.ptr(), SNAME("cells_changed"));
+	REQUIRE(cells_changed_events.size() == 1);
+	CHECK(cells_changed_events[0] == Vector4i(0, 2, 2, 1));
 	CHECK(double(table->get_cell(1, 2)) == 9.25);
 	CHECK_FALSE(table->has_cell(0, 2));
 	CHECK(table->revert_operation(op) == OK);
@@ -86,7 +98,8 @@ TEST_CASE("[DataOperation] Cells: apply, revert, redo, absent cells") {
 	CHECK(double(table->get_cell(0, 2)) == 1.5);
 	CHECK(table->apply_operation(op) == OK);
 	CHECK(double(table->get_cell(1, 2)) == 9.25);
-	CHECK(op->get_memory_usage() < 400);
+	// The concept's < 200 B is for one cell (see the next case); each more cell adds 56 B (2 indices, 2 values).
+	CHECK(own_bytes(op) - 56 < 200);
 }
 
 TEST_CASE("[DataOperation] Merge keeps the first old value") {
@@ -233,9 +246,64 @@ TEST_CASE("[DataOperation] One cell at 100,000 rows") {
 	CHECK(table->revert_operation(op) == OK);
 	CHECK(table->apply_operation(op) == OK);
 	const uint64_t usec = OS::get_singleton()->get_ticks_usec() - start;
-	MESSAGE(vformat("Edit, undo and redo of one cell at 100,000 rows: %d us, operation %d bytes.", usec, op->get_memory_usage()));
+	MESSAGE(vformat("Edit, undo and redo of one cell at 100,000 rows: %d us, operation %d bytes (%d B RefCounted + %d B own).", usec, op->get_memory_usage(), int64_t(sizeof(RefCounted)), own_bytes(op)));
 	CHECK(int(table->get_cell(50000, 0)) == 1000);
-	CHECK(op->get_memory_usage() < 400);
+	CHECK(own_bytes(op) < 200);
+}
+
+TEST_CASE("[DataOperation] Kept bytes are estimated before the apply") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("n", Variant::INT);
+	PackedInt64Array numbers;
+	numbers.resize(100000);
+	for (int i = 0; i < numbers.size(); i++) {
+		numbers.set(i, i);
+	}
+	REQUIRE(table->set_column_values(0, numbers) == OK);
+	numbers = PackedInt64Array();
+
+	// A removed int column keeps 8 bytes per row.
+	Ref<DataOperation> column = DataOperation::remove_column(0);
+	const int64_t estimate = column->estimate_kept_bytes(table.ptr());
+	CHECK(estimate >= 800000);
+	CHECK(estimate < 800000 + 4096);
+	CHECK(table->apply_operation(column) == OK);
+	CHECK(column->get_memory_usage() == estimate);
+	CHECK(table->revert_operation(column) == OK);
+
+	// Removed rows: their share of each column.
+	PackedInt32Array rows;
+	for (int i = 0; i < 10000; i++) {
+		rows.push_back(i);
+	}
+	Ref<DataOperation> remove = DataOperation::remove_rows(rows);
+	const int64_t rows_estimate = remove->estimate_kept_bytes(table.ptr());
+	CHECK(rows_estimate >= 80000);
+	CHECK(rows_estimate < 80000 + 64 * 1024); // Plus the row list (4 B per row).
+	MESSAGE(vformat("Kept for undo, estimated before the apply: remove a column of 100,000 int rows %d B, remove 10,000 of the rows %d B.", estimate, rows_estimate));
+
+	// A group adds its parts; a cell edit keeps only its values.
+	Ref<DataOperation> cell = DataOperation::set_cells(PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ 5 });
+	CHECK(cell->estimate_kept_bytes(table.ptr()) == cell->get_memory_usage());
+	Ref<DataOperation> both = DataOperation::group(TypedArray<DataOperation>({ cell, DataOperation::remove_column(0) }));
+	CHECK(both->estimate_kept_bytes(table.ptr()) > estimate);
+}
+
+TEST_CASE("[DataOperation] check() tells the reason without printing") {
+	Ref<DataTable> table = make_table();
+	String message;
+	Ref<DataOperation> rename = DataOperation::rename_column(0, "name");
+	CHECK(rename->check(table.ptr(), &message) == ERR_ALREADY_EXISTS);
+	CHECK(message.contains("name"));
+	Ref<DataOperation> cell = DataOperation::set_cells(PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ "not a number" });
+	CHECK(cell->check(table.ptr(), &message) == ERR_INVALID_DATA);
+	Dictionary row;
+	row["level"] = 3;
+	Ref<DataOperation> insert = DataOperation::insert_rows(0, TypedArray<Dictionary>({ row }));
+	CHECK(insert->check(table.ptr(), &message) == ERR_INVALID_PARAMETER); // An unknown key: nothing changes.
+	CHECK(table->get_row_count() == 3);
+	CHECK(DataOperation::rename_column(0, "key")->check(table.ptr()) == OK);
 }
 
 } // namespace TestDataOperation

@@ -33,6 +33,7 @@
 #include "core/core_string_names.h"
 #include "core/io/data_operation.h"
 #include "core/io/data_table_reader.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/xml_writer.h"
@@ -2473,12 +2474,26 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	String text;
 	err = codec.write_bytes ? codec.write_bytes(p_source, r_context, bytes) : codec.write_text(p_source, r_context, text);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", p_path));
+	// Written to <path>.tmp and renamed, like the record writers: a failed write leaves the old file as it was.
+	const String temp_path = p_path + ".tmp";
+	Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", temp_path));
 	if (codec.write_bytes) {
 		file->store_buffer(bytes);
 	} else {
 		file->store_string(text);
+	}
+	file->flush();
+	const Error file_error = file->get_error();
+	file.unref();
+	if (file_error != OK && file_error != ERR_FILE_EOF) {
+		DirAccess::remove_absolute(temp_path);
+		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
+	}
+	Ref<DirAccess> dir = DirAccess::create_for_path(p_path);
+	if (dir->rename(temp_path, p_path) != OK) {
+		DirAccess::remove_absolute(temp_path);
+		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path));
 	}
 	return OK;
 }

@@ -87,12 +87,17 @@ void EditorDataFile::_load_end(Error p_error) {
 
 Error EditorDataFile::save() {
 	ERR_FAIL_COND_V_MSG(is_loading() || saving, ERR_BUSY, vformat("\"%s\" is loading or saving.", path));
+	// A load that stopped holds part of the file: saving it would cut the file there.
+	if (get_load_error() != OK) {
+		return ERR_FILE_CORRUPT;
+	}
 	const Ref<DataTable> snapshot = table->create_snapshot();
 	saving = true;
 #ifdef THREADS_ENABLED
 	save_task = WorkerThreadPool::get_singleton()->add_task(callable_mp_static(&EditorDataFile::_save_run).bind(snapshot, path, get_instance_id()), true, "Save table file");
 #else
-	_save_run(snapshot, path, get_instance_id());
+	// Without threads (Web) the save runs on the main thread: one frame later, so "Saving" shows first.
+	callable_mp_static(&EditorDataFile::_save_run).call_deferred(snapshot, path, get_instance_id());
 #endif
 	return OK;
 }

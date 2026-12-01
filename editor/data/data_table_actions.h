@@ -57,7 +57,8 @@ class DataTableActions {
 	// The last one-cell edit of each history, while it is the history's newest step: the next edit of the same cell
 	// merges into it (one undo step for typing in one cell).
 	struct LastCell {
-		Ref<DataOperation> operation;
+		ObjectID operation; // The history's action holds the operation; a static Ref would outlive ObjectDB at exit.
+		Array text_change; // The same Array the action holds (see _text_change()): a merge updates it.
 		ObjectID table; // The DataFileTable it was applied to (a history can hold several tables of one file).
 		uint64_t version = 0;
 	};
@@ -66,11 +67,23 @@ class DataTableActions {
 	static Variant _pack(const Variant &p_snapshot);
 	static void _restore(const Ref<DataFileTable> &p_table, const Variant &p_snapshot);
 	static void _call(const Ref<DataFileTable> &p_table, const Callable &p_callable);
-	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+	// The text change of an edit of a text source as [from, old text, new text], only the part that differs (empty when
+	// the source keeps no text). Undo and redo splice it in when the patched text differs: a reverted cell or a row
+	// that comes back is written by the adapter in its own spelling, the file gets its exact text back.
+	static Array _text_change(const String &p_before, const String &p_after);
+	static bool _splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
+	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change);
 	// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
-	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin);
+	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change);
 	static UndoRedo *_get_history(int p_history_id);
 	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+
+	// The undo cap (application/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog.
+	static inline ObjectID confirm_dialog;
+	static void _large_edit_confirmed();
+	static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+	// True when the dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
+	static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 
 public:
 	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
@@ -91,8 +104,10 @@ public:
 	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
 	static String step_history(int p_history_id, bool p_redo);
 	// Applies `p_operation` to the table and records it as one action of the history. False (nothing recorded) when the
-	// operation does not apply.
-	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+	// operation does not apply (the reason shows in a toast), when the source refuses it (take_last_error()) or, with
+	// `p_ask`, when it keeps more than application/data_tables/undo_confirm_mb for undo: then a dialog asks and OK
+	// applies it. Without an editor (unit tests) nothing asks.
+	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false);
 	// A whole-file action: runs `p_do` on the table and records it with snapshots of the file when the source has them,
 	// else with `p_undo` (Data Tree container edits, SQLite Revert Edits). Records nothing and returns false when a
 	// snapshot shows that nothing changed.

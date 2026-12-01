@@ -253,6 +253,62 @@ TEST_CASE("[DataTableActions] Typing in one cell is one undo step") {
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[DataTableActions] Column actions are undone, refused edits record nothing") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<DataTable> source;
+	source.instantiate();
+	source->add_column("name", Variant::STRING);
+	source->add_column("hp", Variant::STRING);
+	Dictionary knight;
+	knight["name"] = "knight";
+	knight["hp"] = "100";
+	Dictionary archer;
+	archer["name"] = "archer";
+	archer["hp"] = "many";
+	source->add_rows(TypedArray<Dictionary>({ knight, archer }));
+	Ref<DataFileTable> table = open_table(source);
+	REQUIRE(table.is_valid());
+
+	DataTableActions::add_column(0, table, "mp", Variant::INT, -1);
+	CHECK(table->get_column_count() == 3);
+	DataTableActions::remove_column(0, table, 2);
+	CHECK(table->get_column_count() == 2);
+	// "many" does not convert to int; undo brings the text back.
+	DataTableActions::retype_column(0, table, 1, Variant::INT);
+	CHECK(table->get_column_type(1) == Variant::INT);
+	CHECK(int(table->get_cell(0, 1)) == 100);
+	CHECK(undo_redo->get_history_count() == 3);
+
+	// Refused: nothing changes, nothing is recorded, nothing is printed (the editor shows a toast).
+	CHECK_FALSE(DataTableActions::apply(0, "Rename Column", table, DataOperation::rename_column(1, "name")));
+	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "lots" }));
+	// A one-cell edit that would merge but does not convert leaves the step as it was.
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120 }));
+	CHECK_FALSE(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "lots" }));
+	CHECK(int(table->get_cell(0, 1)) == 120);
+	CHECK(undo_redo->get_history_count() == 4);
+
+	CHECK(undo_redo->undo());
+	CHECK(int(table->get_cell(0, 1)) == 100);
+	CHECK(undo_redo->undo());
+	CHECK(table->get_column_type(1) == Variant::STRING);
+	CHECK(table->get_cell(1, 1) == Variant("many"));
+	CHECK(undo_redo->undo());
+	CHECK(table->get_column_count() == 3);
+	CHECK(table->get_column_name(2) == StringName("mp"));
+	CHECK(undo_redo->undo());
+	CHECK(table->get_column_count() == 2);
+	while (undo_redo->redo()) {
+	}
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_column_type(1) == Variant::INT);
+	CHECK(int(table->get_cell(0, 1)) == 120);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 } // namespace TestDataTableActions
 
 #endif // TOOLS_ENABLED

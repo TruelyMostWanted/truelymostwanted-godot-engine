@@ -142,12 +142,17 @@ public:
 	void flush();
 	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
+	// The text a JSON or text format resource keeps (its parsed text, as patched by the edits), empty otherwise.
+	// DataTableActions keeps the text change of each edit, so undo gives the file its exact text back.
+	String get_kept_text() const;
+	bool set_kept_text(const String &p_text) { return _set_text(p_text); }
 	const Location &get_location() const { return location; }
 	// True when the file changed on disk since the source read it (SQLite); the dock then reloads.
 	virtual bool is_outdated() const { return false; }
 	// True while edits wait for a Save of their own (SQLite); the other sources write to the resource at once.
 	virtual bool has_pending_changes() const { return false; }
 	// The error of the last write-back (a Key that is taken: ERR_ALREADY_EXISTS), then OK again.
+	Error get_last_error() const { return last_error; }
 	Error take_last_error() {
 		const Error err = last_error;
 		last_error = OK;
