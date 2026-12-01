@@ -150,7 +150,7 @@ The model is [godot-proposals](https://github.com/godotengine/godot-proposals/is
 
 Legend: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
-- **Prefix:** every title starts with a role word and its symbol, then the title: `TRACKER ⏱️` · `MILESTONE 🎯` · `FEATURE 📦` (parent) · `CONCEPT 💡` · `CODE 💻` (implementation) · `PERF ⚡` (measurement, optimization) · `REVIEW 📝` · `PLAYTEST 🎮` · `BUGFIX 🔨` (wrong behaviour) · `ERROR ❌` (error message, exception, crash). All but tracker, milestone and feature are children of a feature and/or concept.
+- **Prefix:** every title starts with a role word and its symbol, then the title: `TRACKER ⏱️` · `MILESTONE 🎯` · `FEATURE 📦` (parent) · `CONCEPT 💡` · `CODE 💻` (implementation) · `PERF ⚡` (measurement, optimization) · `TESTS ✅` (unit tests, test-project checks) · `REVIEW 📝` · `PLAYTEST 🎮` · `BUGFIX 🔨` (wrong behaviour) · `ERROR ❌` (error message, exception, crash). All but tracker, milestone and feature are children of a feature and/or concept.
 - **Children are real sub-issues** of their parent and are done in the parent's order.
 - **Title:** prefix, a verb, the user-visible thing: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`, `ERROR ❌ Fix "UndoRedo history mismatch" when setting a row header`.
 - **Tag line:** the first line of the body repeats the prefix and links the parent and the legend: `> CODE 💻 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
