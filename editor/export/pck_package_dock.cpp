@@ -70,10 +70,10 @@ void PCKPackageTableGrid::set_folder(const String &p_folder, bool p_subfolders) 
 }
 
 bool PCKPackageTableGrid::_filter_row(int p_row, const String &p_text, int p_column) const {
-	const Ref<DataTable> data = get_table();
-	if (!folder.is_empty() && data.is_valid()) {
-		const int column = data->find_column(column_name);
-		const String path = column >= 0 && data->has_cell(p_row, column) ? String(data->get_cell(p_row, column)) : String();
+	const Ref<DataTable> rows = get_table();
+	if (!folder.is_empty() && rows.is_valid()) {
+		const int column = rows->find_column(column_name);
+		const String path = column >= 0 && rows->has_cell(p_row, column) ? String(rows->get_cell(p_row, column)) : String();
 		if (!path.begins_with(folder) || (!subfolders && path.find("/", folder.length()) != -1)) {
 			return false;
 		}
@@ -82,9 +82,9 @@ bool PCKPackageTableGrid::_filter_row(int p_row, const String &p_text, int p_col
 }
 
 String PCKPackageTableGrid::_get_cell_text(int p_row, int p_column) const {
-	const Ref<DataTable> data = get_table();
-	if (data.is_valid() && p_column == data->find_column(SNAME("size")) && data->has_cell(p_row, p_column)) {
-		return String::humanize_size(uint64_t(int64_t(data->get_cell(p_row, p_column))));
+	const Ref<DataTable> rows = get_table();
+	if (rows.is_valid() && p_column == rows->find_column(SNAME("size")) && rows->has_cell(p_row, p_column)) {
+		return String::humanize_size(uint64_t(int64_t(rows->get_cell(p_row, p_column))));
 	}
 	return DataTableGrid::_get_cell_text(p_row, p_column);
 }

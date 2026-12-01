@@ -79,11 +79,6 @@ class PCKPackageDock : public EditorDock {
 		FILE_ACTION_ADD_REMOVALS,
 	};
 
-	enum DropKind {
-		DROP_ADD_FILES,
-		DROP_MOVE_FOLDER,
-	};
-
 	static inline PCKPackageDock *singleton = nullptr;
 
 	Ref<PCKPackage> package;
