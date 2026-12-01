@@ -34,6 +34,8 @@
 #include "editor/data/data_file_table.h"
 
 class Button;
+class Control;
+class DataTableContainer;
 class TextEditorBase;
 class UndoRedo;
 
@@ -110,4 +112,7 @@ public:
 	// A toolbar button of the data docks, like the Subtitles dock's: flat, an icon (set on theme changes), a tooltip,
 	// no keyboard focus (the keys stay with the table).
 	static Button *make_tool_button(const String &p_tooltip);
+	// The add, remove, undo and redo buttons of a container's toolbar as flat icon buttons whose tooltip names the key
+	// (the same look as the other toolbar buttons of the data docks). Call it again when the theme changes.
+	static void style_toolbar(DataTableContainer *p_container, const Control *p_theme_owner);
 };

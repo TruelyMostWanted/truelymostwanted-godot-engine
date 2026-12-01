@@ -52,7 +52,7 @@ public:
 	};
 
 	// The file formats of to_text(), load() and save(): one codec each (DataTableCodec), registered by core and the
-	// modules (YAML, TOML, SQLite). BINARY has no codec yet.
+	// modules (YAML, TOML, SQLite).
 	enum Format {
 		FORMAT_JSON,
 		FORMAT_CSV,
@@ -71,12 +71,17 @@ private:
 
 	static inline DataTableCodec codecs[FORMAT_MAX];
 	static void _register_core_codecs();
+	static void _register_binary_codec();
 	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options);
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
+	// Moves the dense cells of a sink column into the table column of the same type.
+	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
 	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
 	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
+	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
+	static inline thread_local String last_load_error;
 	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
@@ -237,6 +242,11 @@ public:
 	// The format from the file extension. The current schema gives the types of the matching columns.
 	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	static String take_last_load_error() {
+		const String error = last_load_error;
+		last_load_error = String();
+		return error;
+	}
 	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
 	String get_format_issue(Format p_format) const;
@@ -249,6 +259,9 @@ public:
 	// FORMAT_MAX if no codec reads the extension of `p_path`.
 	static Format get_format_from_path(const String &p_path);
 	static String get_format_name(Format p_format);
+	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
+	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
+	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
 
 	DataTable();
 };

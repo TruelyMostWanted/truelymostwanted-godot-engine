@@ -171,6 +171,16 @@ SerializerOptions::SqliteMode SerializerOptions::get_sqlite_mode() const {
 	return sqlite_mode;
 }
 
+void SerializerOptions::set_binary_layout(TableLayout p_layout) {
+	ERR_FAIL_INDEX(p_layout, TABLE_LAYOUT_MAX);
+	binary_layout = p_layout;
+	emit_changed();
+}
+
+SerializerOptions::TableLayout SerializerOptions::get_binary_layout() const {
+	return binary_layout;
+}
+
 void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &SerializerOptions::set_indent);
 	ClassDB::bind_method(D_METHOD("get_indent"), &SerializerOptions::get_indent);
@@ -202,6 +212,8 @@ void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_xml_cell_style"), &SerializerOptions::get_xml_cell_style);
 	ClassDB::bind_method(D_METHOD("set_sqlite_mode", "mode"), &SerializerOptions::set_sqlite_mode);
 	ClassDB::bind_method(D_METHOD("get_sqlite_mode"), &SerializerOptions::get_sqlite_mode);
+	ClassDB::bind_method(D_METHOD("set_binary_layout", "layout"), &SerializerOptions::set_binary_layout);
+	ClassDB::bind_method(D_METHOD("get_binary_layout"), &SerializerOptions::get_binary_layout);
 
 	ADD_GROUP("Common", "");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
@@ -224,6 +236,8 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "xml_cell_style", PROPERTY_HINT_ENUM, "Elements,Attributes"), "set_xml_cell_style", "get_xml_cell_style");
 	ADD_GROUP("SQLite", "sqlite_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
+	ADD_GROUP("Binary", "binary_");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns,Raw"), "set_binary_layout", "get_binary_layout");
 
 	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_PLAIN);
 	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_GODOT_VARIANT);
@@ -234,4 +248,8 @@ void SerializerOptions::_bind_methods() {
 	BIND_ENUM_CONSTANT(SQLITE_MODE_REPLACE);
 	BIND_ENUM_CONSTANT(SQLITE_MODE_APPEND);
 	BIND_ENUM_CONSTANT(SQLITE_MODE_MAX);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_ROWS);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_COLUMNS);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_RAW);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_MAX);
 }

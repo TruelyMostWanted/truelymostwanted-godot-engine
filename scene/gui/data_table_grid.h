@@ -315,6 +315,9 @@ protected:
 	// value with set_cell_edit_value() (applied on Enter, Tab or when the focus leaves the editor) or with
 	// submit_cell_edit() (applied at once).
 	virtual Control *_create_cell_editor(int p_row, int p_column);
+	// Whether the cell can be edited; false activates it instead (cell_activated), as for a not editable column.
+	// C++ only, not exposed to scripts.
+	virtual bool _is_cell_editable(int p_row, int p_column) const { return true; }
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
 	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).

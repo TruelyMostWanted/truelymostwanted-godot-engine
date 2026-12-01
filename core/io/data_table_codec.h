@@ -31,6 +31,8 @@
 #pragma once
 
 #include "core/io/serializer_options.h"
+#include "core/templates/safe_refcount.h"
+#include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
 // The rows a codec writes: a DataTable, or any other row container (a typed array, #497).
@@ -54,6 +56,14 @@ public:
 	virtual void add_row() = 0;
 	// A cell of the current row. Text formats pass the cell text; the sink converts it to the column type.
 	virtual void set_cell(int p_column, const Variant &p_value) = 0;
+	// Typed cells of the current row (binary): same as set_cell() with the value, but a sink may store them without a Variant.
+	// `set_text()` takes UTF-8 bytes that are valid until it returns. A sink that does not override them gets set_cell().
+	virtual void set_int(int p_column, int64_t p_value) { set_cell(p_column, p_value); }
+	virtual void set_float(int p_column, double p_value) { set_cell(p_column, p_value); }
+	virtual void set_bool(int p_column, bool p_value) { set_cell(p_column, p_value); }
+	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) { set_cell(p_column, String::utf8(p_utf8, p_length)); }
+	// The number of rows that follow, when the file tells it before the rows: storage can be reserved once.
+	virtual void reserve_rows(int64_t p_rows) {}
 	virtual ~DataTableRowSink() {}
 };
 
@@ -69,6 +79,9 @@ struct DataTableCodecContext {
 	Ref<SerializerOptions> options;
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
 	String extension;
+	// The columns the caller expects, in order (a schema, or the class of load_array()): column name to Variant.Type.
+	// Layouts without a header read them (binary RAW).
+	Dictionary expected_columns;
 	String error;
 	// Readers set it when they changed or dropped something of the file; DataTable prints it after reading.
 	String warning;
@@ -81,6 +94,26 @@ struct DataTableCodecContext {
 	StringName get_row_name_or_default() const { return row_name == StringName() ? StringName(DEFAULT_ROW_NAME) : row_name; }
 	// True when the table is written as a dictionary of records (keyed by its first column `Key`).
 	bool is_keyed(const DataTableRowSource &p_source) const;
+};
+
+// Reads the rows of a file one at a time (DataTableReader): bounded memory for large files. A codec that can stream sets
+// DataTableCodec::open_cursor. The cursor owns its file; deleting it closes the file and frees its buffers.
+class DataTableRowCursor {
+public:
+	virtual int get_column_count() const = 0;
+	virtual StringName get_column_name(int p_column) const = 0;
+	// The type the file declares, NIL if none.
+	virtual Variant::Type get_column_type(int p_column) const = 0;
+	// -1 if unknown until the end (a streamed file).
+	virtual int64_t get_row_count() const = 0;
+	virtual bool is_eof() const = 0;
+	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
+	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
+	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) = 0;
+	// The cursors alive: every cursor must be freed (checked by the unit tests).
+	static inline SafeNumeric<int> live_count;
+	DataTableRowCursor() { live_count.increment(); }
+	virtual ~DataTableRowCursor() { live_count.decrement(); }
 };
 
 // One file format of DataTable. Registered per DataTable::Format with DataTable::register_codec(); modules register theirs
@@ -104,10 +137,15 @@ struct DataTableCodec {
 	Error (*write_bytes)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) = nullptr;
 	Error (*read_file)(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_file)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) = nullptr;
+	// Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure. Null
+	// function: DataTableReader reads the whole file once.
+	DataTableRowCursor *(*open_cursor)(const String &p_path, DataTableCodecContext &r_context) = nullptr;
 };
 
 // Shared rules of the nested formats (JSON, YAML, TOML): a list of records, or a dictionary of records keyed by `Key`.
 namespace DataTableRecords {
+// The column of the elements that are no records (as_records()).
+constexpr const char *VALUE_COLUMN = "value";
 // A cell as a value of a JSON-like tree: bool, int, float, String, Array and Dictionary stay, other types become their
 // text (Godot Variant syntax), null for nothing.
 Variant to_tree_value(const Variant &p_value);
@@ -122,6 +160,11 @@ bool is_record_map(const Dictionary &p_dictionary);
 // records without a `Key` or with a repeated one and counts them in `r_dropped`.
 Array to_list(const Dictionary &p_map);
 Dictionary to_map(const Array &p_list, int *r_dropped = nullptr);
+// The shape rule of every container the editor shows as a table (Data Tree, Data Table): an Array is one row per element, a
+// Dictionary one row per entry with its key in the column `Key`. An element that is no record becomes the record `{ value: element }`,
+// so plain values are the column `value`. Returns the Array or Dictionary of records that read_records() reads; anything
+// else is returned as it is.
+Variant as_records(const Variant &p_container);
 // Finds the records in a parsed document: an Array at the root, a dictionary of records at the root, or either under one
 // root key (that key, or `table_name` if set, becomes the table name). Then reads them into the sink.
 Error read(const Variant &p_document, DataTableCodecContext &r_context, DataTableRowSink &r_sink);

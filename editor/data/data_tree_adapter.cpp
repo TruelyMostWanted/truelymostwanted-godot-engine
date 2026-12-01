@@ -32,13 +32,16 @@
 
 #include "core/core_string_names.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table_codec.h"
 #include "core/io/data_table_column.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/text_data_format.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "editor/script/data_table_schema_lookup.h"
 
 // The index of p_segment in an Array of p_size items, -1 if it is not one.
@@ -580,6 +583,264 @@ Error DataTreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 	return OK;
 }
 
+Variant DataTreeAdapter::_get_data(const Variant &p_node) const {
+	if (p_node.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_node;
+		if (_get_kind(p_node) == NODE_KIND_INDEXED) {
+			Array list;
+			for (const Variant &item : get_list_values(dictionary)) {
+				list.push_back(_get_data(item));
+			}
+			return list;
+		}
+		Dictionary copy;
+		for (const KeyValue<Variant, Variant> &kv : dictionary) {
+			copy[kv.key] = _get_data(kv.value);
+		}
+		return copy;
+	}
+	if (p_node.get_type() == Variant::ARRAY) {
+		Array copy;
+		for (const Variant &item : Array(p_node)) {
+			copy.push_back(_get_data(item));
+		}
+		return copy;
+	}
+	return p_node;
+}
+
+Error DataTreeAdapter::_set_root(const Variant &p_data) {
+	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
+		json->set_data(p_data);
+		json->emit_changed();
+		return OK;
+	}
+	if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+		format->set_data(p_data);
+		return OK;
+	}
+	return ERR_UNAVAILABLE;
+}
+
+Variant DataTreeAdapter::get_container(const PackedStringArray &p_path) const {
+	Variant node;
+	return _resolve(p_path, node) ? _get_data(node) : Variant();
+}
+
+// Text of a top-level key in the kept text of a YAML or TOML file (#481, #477): the encoder writes the whole file
+// again, so an edit of a container would lose every comment. Only the lines of the top-level key that holds the edited
+// container are replaced, the rest of the text stays as it is. Comments inside that key are lost (the encoder does not
+// write them).
+static bool _data_tree_adapter_is_yaml_key_line(const String &p_line, const String &p_key) {
+	if (p_line.is_empty() || p_line[0] == ' ' || p_line[0] == '\t' || p_line[0] == '#' || p_line[0] == '-') {
+		return false;
+	}
+	String name;
+	int colon = -1;
+	if (p_line[0] == '"' || p_line[0] == '\'') {
+		const int close = p_line.find_char(p_line[0], 1);
+		if (close < 0) {
+			return false;
+		}
+		name = p_line.substr(1, close - 1);
+		colon = close + 1;
+		while (colon < p_line.length() && p_line[colon] == ' ') {
+			colon++;
+		}
+		if (colon >= p_line.length() || p_line[colon] != ':') {
+			return false;
+		}
+	} else {
+		for (int idx = 0; idx < p_line.length(); idx++) {
+			if (p_line[idx] == ':' && (idx + 1 == p_line.length() || p_line[idx + 1] == ' ' || p_line[idx + 1] == '\r')) {
+				colon = idx;
+				break;
+			}
+		}
+		if (colon < 0) {
+			return false;
+		}
+		name = p_line.substr(0, colon).strip_edges();
+	}
+	return name == p_key;
+}
+
+// The first segment of a TOML header line ("[[items.sub]]" is "items"), or an empty String for any other line.
+static String _data_tree_adapter_get_toml_header(const String &p_line, bool &r_is_header) {
+	const String line = p_line.strip_edges();
+	r_is_header = line.begins_with("[");
+	if (!r_is_header) {
+		return String();
+	}
+	String inner = line.trim_prefix("[").trim_prefix("[").strip_edges();
+	if (inner.begins_with("\"") || inner.begins_with("'")) {
+		const int close = inner.find_char(inner[0], 1);
+		return close < 0 ? String() : inner.substr(1, close - 1);
+	}
+	const int end = MIN(inner.find_char('.') < 0 ? inner.length() : inner.find_char('.'), inner.find_char(']') < 0 ? inner.length() : inner.find_char(']'));
+	return inner.substr(0, end).strip_edges();
+}
+
+static bool _data_tree_adapter_is_blank_or_comment(const String &p_line) {
+	const String line = p_line.strip_edges();
+	return line.is_empty() || line.begins_with("#");
+}
+
+// Sets the container at p_path[p_index..] inside p_node (shared, not copied): a Dictionary key or an Array index.
+static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStringArray &p_path, int p_index, const Variant &p_value) {
+	const String &segment = p_path[p_index];
+	const bool last = p_index == p_path.size() - 1;
+	if (p_node.get_type() == Variant::DICTIONARY) {
+		Dictionary dictionary = p_node;
+		for (const KeyValue<Variant, Variant> &kv : dictionary) {
+			if (String(kv.key) == segment) {
+				if (last) {
+					dictionary[kv.key] = p_value;
+					return true;
+				}
+				return _data_tree_adapter_set_nested(kv.value, p_path, p_index + 1, p_value);
+			}
+		}
+		return false;
+	}
+	if (p_node.get_type() == Variant::ARRAY && segment.is_valid_int()) {
+		Array array = p_node;
+		const int index = segment.to_int();
+		if (index < 0 || index >= array.size()) {
+			return false;
+		}
+		if (last) {
+			array[index] = p_value;
+			return true;
+		}
+		return _data_tree_adapter_set_nested(array[index], p_path, p_index + 1, p_value);
+	}
+	return false;
+}
+
+// True when the lines of the top-level key of `p_path` were replaced and the result parses to the expected data; false
+// changes nothing. A deeper path changes the container inside the value of its first segment: that key is written again.
+static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const PackedStringArray &p_path, const Variant &p_container) {
+	const String key = p_path[0];
+	const String class_name = p_format->get_class();
+	const bool yaml = class_name == "YAML";
+	if ((!yaml && class_name != "TOML") || p_format->get_data().get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const String text = p_format->get_parsed_text();
+	Dictionary expected = Dictionary(p_format->get_data()).duplicate(true);
+	if (text.is_empty() || !expected.has(key)) {
+		return false;
+	}
+	Variant value = p_container;
+	if (p_path.size() > 1) {
+		value = Variant(expected[key]).duplicate(true);
+		if (!_data_tree_adapter_set_nested(value, p_path, 1, p_container)) {
+			return false;
+		}
+	}
+	expected[key] = value;
+	const Vector<String> lines = text.split("\n", true);
+	int first = -1;
+	int last = -1;
+	if (yaml) {
+		for (int idx = 0; idx < lines.size() && first < 0; idx++) {
+			first = _data_tree_adapter_is_yaml_key_line(lines[idx], key) ? idx : -1;
+		}
+		if (first < 0) {
+			return false;
+		}
+		last = first;
+		for (int idx = first + 1; idx < lines.size(); idx++) {
+			const String &line = lines[idx];
+			if (line.strip_edges().is_empty() || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || line == "-" || line.begins_with("- ") || line.begins_with("-\r")) {
+				last = idx;
+			} else {
+				break;
+			}
+		}
+	} else {
+		bool in_block = false;
+		for (int idx = 0; idx < lines.size(); idx++) {
+			bool is_header = false;
+			const String name = _data_tree_adapter_get_toml_header(lines[idx], is_header);
+			if (is_header && name == key) {
+				if (first >= 0 && !in_block) {
+					return false; // The tables of the key are not together.
+				}
+				first = first < 0 ? idx : first;
+				in_block = true;
+			} else if (is_header) {
+				in_block = false;
+			}
+			if (in_block) {
+				last = idx;
+			}
+		}
+		if (first < 0) {
+			// A key before the first header, on one line.
+			for (int idx = 0; idx < lines.size(); idx++) {
+				const bool is_header = lines[idx].strip_edges().begins_with("[");
+				const String line = lines[idx].strip_edges();
+				if (is_header) {
+					break;
+				}
+				if (line.begins_with(key) && line.substr(key.length()).strip_edges().begins_with("=")) {
+					first = last = idx;
+					break;
+				}
+			}
+			if (first < 0) {
+				return false;
+			}
+		}
+	}
+	// Comments and blank lines after the key belong to what follows.
+	while (last > first && _data_tree_adapter_is_blank_or_comment(lines[last])) {
+		last--;
+	}
+	TextDataFormat *raw = Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name));
+	ERR_FAIL_NULL_V(raw, false);
+	Ref<TextDataFormat> encoder(raw);
+	encoder->set_options(p_format->get_options());
+	Dictionary single;
+	single[key] = value;
+	encoder->set_data(single);
+	const String node_text = encoder->encode_to_text();
+	if (node_text.strip_edges().is_empty()) {
+		return false;
+	}
+	PackedStringArray result;
+	for (int idx = 0; idx < first; idx++) {
+		result.push_back(lines[idx]);
+	}
+	result.push_back(node_text.trim_suffix("\n"));
+	for (int idx = last + 1; idx < lines.size(); idx++) {
+		result.push_back(lines[idx]);
+	}
+	const String new_text = String("\n").join(result);
+	// Only a result that reads back as exactly the edited data is used.
+	Ref<TextDataFormat> checker(Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name)));
+	checker->set_options(p_format->get_options());
+	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
+		return false;
+	}
+	p_format->parse(new_text, true);
+	p_format->emit_changed();
+	return true;
+}
+
+Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
+	if (p_path.is_empty()) {
+		return _set_root(p_data);
+	}
+	TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
+	if (format && _data_tree_adapter_splice_text(format, p_path, p_data)) {
+		return OK;
+	}
+	return set_value(p_path, p_data);
+}
+
 // JSONTreeAdapter
 
 Variant JSONTreeAdapter::_get_root() const {
@@ -710,6 +971,157 @@ void FlatDataTreeAdapter::_commit() {
 	_flatten(root, PackedStringArray(), names, values);
 	dirty = true;
 	_write_flat(names, values);
+}
+
+// The data of a list item or a value: a record is a container, so is a list of records.
+static bool _data_tree_adapter_is_container_data(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		return true;
+	}
+	if (p_value.get_type() != Variant::ARRAY || Array(p_value).is_empty()) {
+		return false;
+	}
+	for (const Variant &item : Array(p_value)) {
+		if (item.get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static PackedStringArray _data_tree_adapter_child_path(const PackedStringArray &p_path, const String &p_segment) {
+	PackedStringArray child = p_path;
+	child.push_back(p_segment);
+	return child;
+}
+
+Error FlatDataTreeAdapter::_add_child(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) {
+	if (!_data_tree_adapter_is_container_data(p_value)) {
+		return add_value(p_path, p_key, p_value);
+	}
+	const Error err = add_container(p_path, p_key, p_value.get_type() == Variant::ARRAY ? NODE_KIND_INDEXED : NODE_KIND_NAMED);
+	if (err != OK) {
+		return err;
+	}
+	// An item of a list has no key: it is the last one.
+	return set_container(_data_tree_adapter_child_path(p_path, p_key.is_empty() ? itos(get_child_count(p_path) - 1) : p_key), p_value);
+}
+
+Error FlatDataTreeAdapter::_set_child(const PackedStringArray &p_path, const Variant &p_value, NodeKind p_old_kind) {
+	const bool container_data = _data_tree_adapter_is_container_data(p_value);
+	if (p_old_kind != NODE_KIND_VALUE && container_data) {
+		return set_container(p_path, p_value);
+	}
+	if (p_old_kind == NODE_KIND_VALUE && !container_data) {
+		const Variant old_value = get_value(p_path);
+		return old_value.get_type() == p_value.get_type() && old_value == p_value ? OK : set_value(p_path, p_value);
+	}
+	// A value became a container or the other way round: the node is replaced.
+	const Error err = remove(p_path);
+	return err != OK ? err : _add_child(parent_of(p_path), p_path[p_path.size() - 1], p_value);
+}
+
+Error FlatDataTreeAdapter::_set_named(const PackedStringArray &p_path, const Dictionary &p_data, const PackedInt32Array &p_origin) {
+	LocalVector<Entry> old;
+	get_children(p_path, 0, -1, old);
+	const Array keys = p_data.keys();
+	HashSet<String> new_keys;
+	for (const Variant &key : keys) {
+		new_keys.insert(String(key));
+	}
+	Error first = OK;
+	// A key that changed keeps its place and content.
+	for (int row = 0; row < keys.size() && row < p_origin.size(); row++) {
+		if (p_origin[row] < 0 || p_origin[row] >= (int)old.size()) {
+			continue;
+		}
+		const String from = old[p_origin[row]].segment;
+		const String to = keys[row];
+		if (from != to && !new_keys.has(from)) {
+			const Error err = rename(_data_tree_adapter_child_path(p_path, from), to);
+			first = first == OK ? err : first;
+			old[p_origin[row]].segment = to;
+		}
+	}
+	HashMap<String, NodeKind> kinds;
+	for (const Entry &entry : old) {
+		if (new_keys.has(entry.segment)) {
+			kinds[entry.segment] = entry.kind;
+		} else {
+			const Error err = remove(_data_tree_adapter_child_path(p_path, entry.segment));
+			first = first == OK ? err : first;
+		}
+	}
+	for (const Variant &key : keys) {
+		const String segment = key;
+		const NodeKind *kind = kinds.getptr(segment);
+		const Error err = kind ? _set_child(_data_tree_adapter_child_path(p_path, segment), p_data[key], *kind) : _add_child(p_path, segment, p_data[key]);
+		first = first == OK ? err : first;
+	}
+	return first;
+}
+
+Error FlatDataTreeAdapter::_set_list(const PackedStringArray &p_path, const Array &p_data, const PackedInt32Array &p_origin) {
+	LocalVector<Entry> old;
+	get_children(p_path, 0, -1, old);
+	const int old_count = old.size();
+	LocalVector<int> origin;
+	HashSet<int> kept;
+	for (int row = 0; row < p_data.size(); row++) {
+		int from = row < p_origin.size() ? p_origin[row] : (p_origin.is_empty() ? row : -1);
+		from = from < old_count ? from : -1;
+		origin.push_back(from);
+		if (from >= 0) {
+			kept.insert(from);
+		}
+	}
+	Error first = OK;
+	for (int item = old_count - 1; item >= 0; item--) {
+		if (!kept.has(item)) {
+			const Error err = remove(_data_tree_adapter_child_path(p_path, itos(item)));
+			first = first == OK ? err : first;
+		}
+	}
+	// The old items that stay, in the order they have now; rows take them one by one, new items are added at the end.
+	LocalVector<int> current;
+	for (int item = 0; item < old_count; item++) {
+		if (kept.has(item)) {
+			current.push_back(item);
+		}
+	}
+	for (int row = 0; row < p_data.size(); row++) {
+		Error err = OK;
+		int position = origin[row] >= 0 ? current.find(origin[row]) : (int)current.size();
+		if (origin[row] < 0) {
+			// The first item of an empty container makes it a list: it is added under "0".
+			err = _add_child(p_path, current.is_empty() ? String("0") : String(), p_data[row]);
+			current.push_back(-1);
+		}
+		if (position != row) {
+			err = err == OK ? move(_data_tree_adapter_child_path(p_path, itos(position)), row) : err;
+			current.remove_at(position);
+			current.insert(row, origin[row]);
+		}
+		if (origin[row] >= 0) {
+			err = err == OK ? _set_child(_data_tree_adapter_child_path(p_path, itos(row)), p_data[row], old[origin[row]].kind) : err;
+		}
+		first = first == OK ? err : first;
+	}
+	return first;
+}
+
+Error FlatDataTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
+	Variant node;
+	if (!_resolve(p_path, node) || !_is_container(node)) {
+		return ERR_DOES_NOT_EXIST;
+	}
+	if (p_data.get_type() == Variant::ARRAY) {
+		return _set_list(p_path, p_data, p_origin);
+	}
+	if (p_data.get_type() == Variant::DICTIONARY) {
+		return _set_named(p_path, p_data, p_origin);
+	}
+	return ERR_INVALID_PARAMETER;
 }
 
 // INITreeAdapter
@@ -1651,6 +2063,209 @@ Error XMLTreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 		children.insert(target, moved);
 	}
 	Ref<XML> xml = resource;
+	xml->notify_tree_changed();
+	return OK;
+}
+
+// XML containers as data (get_container(), set_container()): an element is the record of its attributes and text-only
+// child elements, a text-only element is its text.
+
+static bool _xml_adapter_is_text_element(const Variant &p_node) {
+	if (p_node.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary element = p_node;
+	if (!Dictionary(element.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
+		return false;
+	}
+	for (const Variant &child : Array(element.get(XML::KEY_CHILDREN, Array()))) {
+		if (child.get_type() == Variant::DICTIONARY) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static int _xml_adapter_find_text_child(const Dictionary &p_element, const String &p_name) {
+	const Array children = p_element.get(XML::KEY_CHILDREN, Array());
+	for (int i = 0; i < children.size(); i++) {
+		if (_xml_adapter_is_text_element(children[i]) && Dictionary(children[i]).get(XML::KEY_NAME, String()) == p_name) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// The names (escaped) of the text-only child elements that are no attributes.
+static void _xml_adapter_collect_element_names(const Dictionary &p_element, HashSet<String> &r_names) {
+	const Dictionary attributes = p_element.get(XML::KEY_ATTRIBUTES, Dictionary());
+	for (const Variant &child : Array(p_element.get(XML::KEY_CHILDREN, Array()))) {
+		if (_xml_adapter_is_text_element(child)) {
+			const String name = Dictionary(child).get(XML::KEY_NAME, String());
+			if (!attributes.has(name)) {
+				r_names.insert(name);
+			}
+		}
+	}
+}
+
+// Writes the data of a row onto its element: cells of the record are written where the element has them (attribute or
+// child element), a new cell as the kind of its column (p_element_names); what the record lacks is erased.
+static void _xml_adapter_apply(const Variant &p_data, Dictionary p_element, const HashSet<String> &p_element_names) {
+	if (!p_element.has(XML::KEY_ATTRIBUTES)) {
+		p_element[XML::KEY_ATTRIBUTES] = Dictionary();
+	}
+	if (!p_element.has(XML::KEY_CHILDREN)) {
+		p_element[XML::KEY_CHILDREN] = Array();
+	}
+	Dictionary attributes = p_element[XML::KEY_ATTRIBUTES];
+	Array children = p_element[XML::KEY_CHILDREN];
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		const String text = DataTableColumn::value_to_text(p_data);
+		p_element[XML::KEY_CHILDREN] = text.is_empty() ? Array() : Array({ text });
+		p_element[XML::KEY_TEXT] = text;
+		return;
+	}
+	const Dictionary record = p_data;
+	HashSet<String> current;
+	for (const KeyValue<Variant, Variant> &kv : record) {
+		current.insert(DataTableXml::escape_name(String(kv.key)));
+	}
+	for (const Variant &name : attributes.keys()) {
+		if (!current.has(String(name))) {
+			attributes.erase(name);
+		}
+	}
+	for (int i = children.size() - 1; i >= 0; i--) {
+		if (_xml_adapter_is_text_element(children[i]) && !current.has(String(Dictionary(children[i]).get(XML::KEY_NAME, String())))) {
+			children.remove_at(i);
+		}
+	}
+	for (const KeyValue<Variant, Variant> &kv : record) {
+		const String name = DataTableXml::escape_name(String(kv.key));
+		const String text = DataTableColumn::value_to_text(kv.value);
+		const int child = _xml_adapter_find_text_child(p_element, name);
+		if (attributes.has(name) || (child < 0 && !p_element_names.has(name))) {
+			attributes[name] = text;
+		} else if (child >= 0) {
+			Dictionary element = children[child];
+			element[XML::KEY_CHILDREN] = text.is_empty() ? Array() : Array({ text });
+			element[XML::KEY_TEXT] = text;
+		} else {
+			Dictionary element;
+			element[XML::KEY_NAME] = name;
+			element[XML::KEY_ATTRIBUTES] = Dictionary();
+			element[XML::KEY_CHILDREN] = text.is_empty() ? Array() : Array({ text });
+			element[XML::KEY_TEXT] = text;
+			children.push_back(element);
+		}
+	}
+}
+
+Variant XMLTreeAdapter::_get_item_data(const Variant &p_node) const {
+	if (p_node.get_type() != Variant::DICTIONARY) {
+		return p_node;
+	}
+	const Dictionary element = p_node;
+	if (_get_kind(element) == NODE_KIND_VALUE) {
+		return String(element.get(XML::KEY_TEXT, String()));
+	}
+	Dictionary record;
+	for (const KeyValue<Variant, Variant> &kv : Dictionary(element.get(XML::KEY_ATTRIBUTES, Dictionary()))) {
+		record[String(DataTableXml::unescape_name(String(kv.key)))] = String(kv.value);
+	}
+	for (const Variant &child : Array(element.get(XML::KEY_CHILDREN, Array()))) {
+		if (_xml_adapter_is_text_element(child)) {
+			const String name = String(DataTableXml::unescape_name(String(Dictionary(child).get(XML::KEY_NAME, String()))));
+			if (!record.has(name)) {
+				record[name] = String(Dictionary(child).get(XML::KEY_TEXT, String()));
+			}
+		}
+	}
+	return record;
+}
+
+Variant XMLTreeAdapter::get_container(const PackedStringArray &p_path) const {
+	Variant node;
+	if (!_resolve(p_path, node) || node.get_type() != Variant::DICTIONARY) {
+		return Variant();
+	}
+	if (!_is_list(node)) {
+		return _get_item_data(node);
+	}
+	LocalVector<Child> children;
+	_collect(node, children);
+	Array items;
+	for (const Child &child : children) {
+		items.push_back(_get_item_data(child.node));
+	}
+	return items;
+}
+
+Error XMLTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
+	Variant node;
+	Ref<XML> xml = resource;
+	if (xml.is_null() || !_resolve(p_path, node) || node.get_type() != Variant::DICTIONARY) {
+		return ERR_DOES_NOT_EXIST;
+	}
+	Dictionary element = node;
+	if (p_data.get_type() == Variant::DICTIONARY) {
+		HashSet<String> element_names;
+		_xml_adapter_collect_element_names(element, element_names);
+		_xml_adapter_apply(p_data, element, element_names);
+		xml->notify_tree_changed();
+		return OK;
+	}
+	if (p_data.get_type() != Variant::ARRAY) {
+		return ERR_INVALID_PARAMETER;
+	}
+	// A list: the row elements, in the order of the rows, take the places of the old ones; further rows follow the last.
+	LocalVector<Child> items;
+	if (_is_list(element)) {
+		_collect(element, items);
+	}
+	const String tag = _get_item_tag(element);
+	HashSet<String> element_names;
+	for (const Child &item : items) {
+		_xml_adapter_collect_element_names(item.node, element_names);
+	}
+	const Array data = p_data;
+	Array rows;
+	for (int row = 0; row < data.size(); row++) {
+		const int from = row < p_origin.size() ? p_origin[row] : (p_origin.is_empty() ? row : -1);
+		Dictionary item;
+		if (from >= 0 && from < (int)items.size()) {
+			item = items[from].node;
+		} else {
+			item[XML::KEY_NAME] = tag;
+			item[XML::KEY_TEXT] = String();
+		}
+		_xml_adapter_apply(data[row], item, element_names);
+		rows.push_back(item);
+	}
+	Array merged;
+	int next = 0;
+	int after_last = -1;
+	for (const Variant &child : Array(element.get(XML::KEY_CHILDREN, Array()))) {
+		if (child.get_type() == Variant::DICTIONARY && Dictionary(child).get(XML::KEY_NAME, String()) == tag) {
+			if (next < rows.size()) {
+				merged.push_back(rows[next++]);
+			}
+			after_last = merged.size();
+		} else {
+			merged.push_back(child);
+		}
+	}
+	for (after_last = after_last < 0 ? merged.size() : after_last; next < rows.size(); next++) {
+		merged.insert(after_last++, rows[next]);
+	}
+	if (element.has(XML::KEY_CHILDREN)) {
+		Array children = element[XML::KEY_CHILDREN];
+		children.clear();
+		children.append_array(merged);
+	} else {
+		element[XML::KEY_CHILDREN] = merged;
+	}
 	xml->notify_tree_changed();
 	return OK;
 }

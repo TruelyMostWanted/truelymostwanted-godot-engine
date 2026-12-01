@@ -38,7 +38,9 @@ class EditorProperty;
 // DataTableGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
 // titles show Variant type icons, and the look follows the editor theme of Tree. With a DataFileTable (#481),
 // the cells show its DataFileTable::get_cell_state(): invalid cells in the error color, missing translations in
-// the warning color, pending SQLite edits in the accent color, each with its message as tooltip.
+// the warning color, pending SQLite edits in the accent color, each with its message as tooltip. A cell the source
+// locks (a nested Array or Dictionary of a document) is not edited but activated (`cell_activated`) and shows a
+// summary: `{3 keys}` or `[4 items]`.
 // The filter text of the grid is cleared when it gets another table.
 class EditorDataTableGrid : public DataTableGrid {
 	GDCLASS(EditorDataTableGrid, DataTableGrid);
@@ -49,12 +51,15 @@ class EditorDataTableGrid : public DataTableGrid {
 
 	void _property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing);
 	Color _get_state_color(int p_row, int p_column) const;
+	bool _has_source() const;
 
 protected:
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	bool _set(const StringName &p_name, const Variant &p_value);
 
 	virtual Control *_create_cell_editor(int p_row, int p_column) override;
+	virtual bool _is_cell_editable(int p_row, int p_column) const override;
+	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
