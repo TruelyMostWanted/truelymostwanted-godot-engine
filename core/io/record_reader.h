@@ -33,6 +33,7 @@
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/record_scan.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
@@ -85,6 +86,23 @@ public:
 	// The next line without its "\n" or "\r\n"; false at the end of the file. Longer than `p_max` bytes: false with
 	// `r_too_long` set.
 	bool read_line(LocalVector<uint8_t> &r_line, int64_t p_max, bool &r_too_long);
+	// The bytes from the position on in one piece of memory: `r_available` of them, at least `p_min` unless the file ends
+	// (then fewer). Reads on and moves the rest of the chunk to the front when needed; the pointer is valid until the
+	// next call on the window. Scanners work on it, then call advance() with what they used.
+	const char *view(int p_min, int &r_available);
+	// Moves over `p_count` bytes of the last view(), counting lines.
+	void advance(int p_count);
+	// The size to ask view() for next when `p_available` bytes did not hold one whole record: twice as many, at most half of
+	// INT32_MAX (computed in 64 bit). False when the record cannot grow any more (more than `p_max` bytes, or the largest
+	// window is reached): the caller gives up.
+	static bool grow_want(int p_available, int64_t p_max, int &r_want) {
+		constexpr int64_t LIMIT = INT32_MAX / 2;
+		if (int64_t(p_available) > p_max || int64_t(p_available) >= LIMIT) {
+			return false;
+		}
+		r_want = int(MIN(int64_t(p_available) * 2, LIMIT));
+		return true;
+	}
 
 	RecordWindow() = default;
 	RecordWindow(const RecordWindow &) = delete;
@@ -199,6 +217,86 @@ protected:
 	// The file as one String (parse-once fallback), from the start.
 	String _read_all_text();
 	bool _check_size(int64_t p_size);
+	// Calls `p_each(begin, end, line)` for every line from the window position on, in the window's memory without a copy
+	// (`end` is before the "\n" and a "\r" in front of it; `line` is the 1-based line number). `p_each` returns false to stop,
+	// the window is then at the start of that line. False when a line is longer than max_record_size (the error is set).
+	template <typename F>
+	bool _for_each_line(F &&p_each) {
+		constexpr int LOOKAHEAD = 65536;
+		int want = LOOKAHEAD;
+		int line_number = window.line;
+		while (true) {
+			int available = 0;
+			const char *data = window.view(want, available);
+			if (available <= 0) {
+				return true;
+			}
+			const bool at_end = available < want;
+			const char *p = data;
+			const char *end = data + available;
+			bool stopped = false;
+			while (p < end) {
+				const char *newline = (const char *)memchr(p, '\n', end - p);
+				if (newline == nullptr && !at_end) {
+					break; // The line goes on beyond the view.
+				}
+				const char *line_end = newline ? newline : end;
+				const char *text_end = line_end > p && line_end[-1] == '\r' ? line_end - 1 : line_end;
+				if (text_end - p > max_record_size) {
+					window.advance(int(p - data));
+					return _check_size(max_record_size + 1);
+				}
+				if (!p_each(p, text_end, line_number)) {
+					stopped = true;
+					break;
+				}
+				line_number++;
+				p = newline ? newline + 1 : end;
+			}
+			if (p == data && !stopped && !at_end) {
+				if (!RecordWindow::grow_want(available, max_record_size, want)) {
+					return _check_size(max_record_size + 1); // Not one whole line in the view and no room to grow.
+				}
+				continue;
+			}
+			window.advance(int(p - data));
+			if (stopped || at_end) {
+				return true;
+			}
+			want = LOOKAHEAD;
+		}
+	}
+
+	// The cells of one record collected before they reach the sink: a scanner that may have to read the record again (more
+	// bytes needed, or a shape only the generic parser reads) emits nothing until the record is complete. Names and texts
+	// point into the window or into `arena`; both stay valid until _pending_flush().
+	struct PendingCell {
+		enum Kind : uint8_t {
+			TEXT,
+			ARENA_TEXT,
+			INT,
+			FLOAT,
+			BOOL,
+			NIL
+		};
+		const char *name = nullptr;
+		uint32_t name_length = 0;
+		uint32_t length = 0;
+		Kind kind = TEXT;
+		union {
+			const char *text;
+			int64_t integer;
+			double number;
+		};
+	};
+	LocalVector<PendingCell> pending;
+	LocalVector<char> arena;
+	// Starts the record and hands every pending cell to the sink; the list is empty afterwards.
+	void _pending_flush();
+	// One pending cell to the sink.
+	void _emit_cell(const PendingCell &p_cell);
+	// Adds the cell of a value classified by RecordScan::classify() (text in the arena or in the window); false for GENERIC.
+	bool _pending_value(const char *p_name, uint32_t p_name_length, const RecordScan::Value &p_value);
 
 	void _begin_record();
 	int _column(const char *p_utf8, int p_length);
@@ -223,6 +321,9 @@ protected:
 	}
 
 public:
+	// Tests: false makes every reader take its generic path (the fast scanners read what the generic path reads, #597).
+	// Atomic: background loaders (DataTableLoadTask) read it on every record while a test may set it.
+	static inline std::atomic<bool> fast_scan{ true };
 	// The bytes read so far (DataTableLoadTask progress).
 	int64_t get_byte_position() const { return window.get_position(); }
 	// C++ (codecs): the table to choose and the file extension, before opening with open_file() or open_bytes().
@@ -266,8 +367,28 @@ class INIReader : public RecordReader {
 	String prefix;
 	bool listed = false;
 
-	bool _read_section_line(String &r_section, int &r_line);
-	bool _section_id(const String &p_section, String &r_id, String &r_sub) const;
+	CharString prefix_utf8;
+	// The last line given to _classify_line() was told from its bytes (not by the String code).
+	bool line_fast = false;
+	LocalVector<char> name_scratch;
+
+	enum LineKind {
+		LINE_SKIP, // A blank line or a comment.
+		LINE_SECTION,
+		LINE_KEY,
+		LINE_ERROR, // The error is set.
+		LINE_SLOW // Only for _classify_fast(): the String code decides.
+	};
+	// The kind of the line; a section line gives its name (without the brackets) as bytes.
+	LineKind _classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const;
+	LineKind _classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end);
+	// Reads one line into record_bytes; false at the end or on an error.
+	bool _read_line_bytes(int &r_line);
+	bool _read_ini_cell();
+	// The id and the sub-section of a section name (bytes); false if it is no record section.
+	bool _section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const;
+	// The record at the window in the window's memory (plain values only). False: the generic code reads it.
+	bool _read_record_view();
 
 protected:
 	static void _bind_methods();
@@ -288,6 +409,15 @@ class JSONReader : public RecordReader {
 	uint8_t container = 0;
 	Ref<JSON> parser;
 
+	// What _scan_record() found: a complete record, a record that goes on beyond the bytes it was given, or one that
+	// only the generic parser reads (nesting, an unusual escape or number).
+	enum ScanResult {
+		SCAN_DONE,
+		SCAN_MORE,
+		SCAN_GENERIC
+	};
+	ScanResult _scan_record(const char *p_begin, const char *p_end, int &r_used);
+	bool _read_flat();
 	bool _skip_space();
 	bool _scan_value(LocalVector<uint8_t> *r_bytes);
 	bool _scan_string(LocalVector<uint8_t> *r_bytes);

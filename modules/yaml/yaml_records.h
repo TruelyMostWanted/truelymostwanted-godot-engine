@@ -47,6 +47,12 @@ class YAMLReader : public RecordReader {
 
 	bool _read_line(String &r_line, int &r_indent, bool &r_content);
 	Error _read_whole(const String &p_reason);
+	bool _read_flat(const LocalVector<uint8_t> &p_slice);
+	// One trimmed field line of a flat record (its first line starts with "- "); `r_field_indent` is the indentation of the
+	// fields, -1 before the first line. False if the line is not a plain `key: value`.
+	bool _flat_line(const char *p_begin, const char *p_end, int p_indent, int &r_field_indent);
+	// The record at the window in the window's memory (plain values only). False: the generic code reads it.
+	bool _read_record_view();
 
 protected:
 	static void _bind_methods();
