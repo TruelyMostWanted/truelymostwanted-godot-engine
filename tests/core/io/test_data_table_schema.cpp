@@ -164,7 +164,7 @@ TEST_CASE("[DataTableSchema] Dictionary validation reports every issue kind with
 	CHECK(has_issue(result, DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, "id"));
 	CHECK_FALSE(has_issue(result, DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, "colour"));
 
-	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMNS_ALLOW);
+	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMN_POLICY_ALLOW);
 	data["colour"] = "red";
 	CHECK_FALSE(has_issue(schema->validate(data), DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, "colour"));
 }
@@ -297,7 +297,7 @@ TEST_CASE("[DataTableSchema] INI sections as fields, template for every section,
 	every_section->set_schema(DataTableSchema::create_from_dictionary(section));
 	Ref<DataTableSchema> schema;
 	schema.instantiate();
-	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMNS_MATCH_TEMPLATE);
+	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMN_POLICY_MATCH_TEMPLATE);
 	schema->set_extra_column_template(every_section);
 
 	Ref<DataTableValidationOptions> options;
@@ -393,7 +393,7 @@ TEST_CASE("[DataTableSchema] create_from_resource describes the stored propertie
 	sample->add_column(make_field("id", Variant::INT));
 	const Ref<DataTableSchema> schema = DataTableSchema::create_from_resource(sample);
 	REQUIRE(schema.is_valid());
-	CHECK(schema->get_extra_columns() == DataTableSchema::EXTRA_COLUMNS_ALLOW);
+	CHECK(schema->get_extra_columns() == DataTableSchema::EXTRA_COLUMN_POLICY_ALLOW);
 
 	const Ref<DataTableColumn> extra = schema->get_column("extra_columns");
 	REQUIRE(extra.is_valid());

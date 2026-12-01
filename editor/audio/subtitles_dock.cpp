@@ -611,6 +611,7 @@ void SubtitlesDock::_update_table() {
 		_watch_segments(false);
 		shown_segments.clear();
 		if (subtitle.is_null()) {
+			table_view->reset_page_size(); // A page size chosen for the last source does not carry over.
 			table_view->set_table(Ref<DataTable>());
 			table.unref();
 		} else {
@@ -625,6 +626,7 @@ void SubtitlesDock::_update_table() {
 						table->remove_column(column);
 					}
 				}
+				table_view->reset_page_size(); // A page size chosen for the last source does not carry over.
 				table_view->set_table(table);
 				callable_mp(this, &SubtitlesDock::_set_column_widths).call_deferred(); // The grid builds its columns first.
 			} else {
@@ -2435,7 +2437,7 @@ SubtitlesDock::SubtitlesDock() {
 	DataTableGrid *grid = table_view->get_grid();
 	grid->set_commit_edits(false);
 	grid->set_column_types_visible(false); // Start and End are plainly times: the types only take room in the titles.
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_ROW);
 	grid->connect("selection_changed", callable_mp(this, &SubtitlesDock::_table_selection_changed));
 	grid->connect("cell_edited", callable_mp(this, &SubtitlesDock::_table_cell_edited));
 	grid->connect("cell_clicked", callable_mp(this, &SubtitlesDock::_table_cell_clicked));
