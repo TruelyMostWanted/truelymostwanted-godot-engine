@@ -152,20 +152,6 @@ int DataTableContainer::get_page() const {
 // Applies page_size to the grid and keeps the page inside the shown rows; after rows or the filter changed.
 void DataTableContainer::_update_paging() {
 	const int rows = grid->get_shown_row_count();
-	if (page_size_auto) {
-		// By the rows of the table, not the shown ones, so a filter does not flap the size; with hysteresis around the limit.
-		const Ref<DataTable> table = grid->get_table();
-		const int total = table.is_valid() ? table->get_row_count() : 0;
-		if (auto_decide) {
-			auto_paged = total >= AUTO_PAGE_ROWS;
-			auto_decide = false;
-		} else if (!auto_paged && total >= AUTO_PAGE_ROWS) {
-			auto_paged = true;
-		} else if (auto_paged && total < AUTO_PAGE_ROWS_BACK) {
-			auto_paged = false;
-		}
-		page_size = auto_paged ? AUTO_PAGE_SIZE : 0;
-	}
 	const int offset = page_size > 0 ? MIN(grid->get_row_offset() / page_size, calculate_page_count(rows, page_size) - 1) * page_size : 0;
 	grid->set_row_range(offset, page_size);
 	_update_page_bar();
@@ -249,22 +235,17 @@ void DataTableContainer::_update_page_bar() {
 	}
 	page_size_button->select(index);
 	// Worth showing when a page can be shorter than the table, or already is.
-	page_bar->set_visible(page_size > 0 || rows > 100);
+	page_bar->set_visible(rows > 100);
 }
 
 void DataTableContainer::set_page_size(int p_size) {
 	ERR_FAIL_COND(p_size < 0);
-	page_size_auto = false;
 	page_size = p_size;
 	_update_paging();
 }
 
 void DataTableContainer::reset_page_size() {
-	if (!page_size_auto) {
-		page_size_auto = true;
-		auto_decide = true;
-		_update_paging();
-	}
+	set_page_size(DEFAULT_PAGE_SIZE);
 }
 
 void DataTableContainer::set_page(int p_page) {
@@ -659,11 +640,9 @@ Size2 DataTableContainer::get_minimum_size() const {
 
 // Properties.
 
-// A scene saves page_size only when it was set (the automatic size is decided again on load) and never the page.
+// A scene never saves the page.
 void DataTableContainer::_validate_property(PropertyInfo &p_property) const {
-	if (p_property.name == "page_size" && page_size_auto) {
-		p_property.usage &= ~PROPERTY_USAGE_STORAGE;
-	} else if (p_property.name == "page") {
+	if (p_property.name == "page") {
 		p_property.usage = PROPERTY_USAGE_EDITOR;
 	}
 }
@@ -681,7 +660,6 @@ void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
-	auto_decide = true;
 	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.
