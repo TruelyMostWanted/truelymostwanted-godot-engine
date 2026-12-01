@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/serializer_options.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
@@ -101,7 +102,10 @@ public:
 	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) = 0;
-	virtual ~DataTableRowCursor() {}
+	// The cursors alive: every cursor must be freed (checked by the unit tests).
+	static inline SafeNumeric<int> live_count;
+	DataTableRowCursor() { live_count.increment(); }
+	virtual ~DataTableRowCursor() { live_count.decrement(); }
 };
 
 // One file format of DataTable. Registered per DataTable::Format with DataTable::register_codec(); modules register theirs

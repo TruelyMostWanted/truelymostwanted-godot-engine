@@ -86,7 +86,7 @@
 		<method name="read_row">
 			<return type="Dictionary" />
 			<description>
-				Reads the next row: the present cells keyed by column name. Returns an empty [Dictionary] at the end. On a read error, prints it, closes the reader and returns an empty [Dictionary].
+				Reads the next row: the present cells keyed by column name. Returns an empty [Dictionary] at the end, and also for a row whose cells are all absent: use [method is_eof] to tell them apart. On a read error, prints it, closes the reader and returns an empty [Dictionary].
 			</description>
 		</method>
 		<method name="read_rows">
@@ -100,7 +100,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="row" type="int" />
 			<description>
-				Moves to [param row], so the next [method read_row] returns it. Binary rows jump to the nearest known 1024th row and read forward from there; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end.
+				Moves to [param row], so the next [method read_row] returns it. Binary rows jump to the nearest known 1024th row and read forward from there; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end; the reader then stays at its row. If the file cannot be read up to [param row], prints the error and closes the reader.
 			</description>
 		</method>
 	</methods>

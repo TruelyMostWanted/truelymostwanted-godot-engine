@@ -38,7 +38,9 @@
 class DataTableCSVCursor : public DataTableRowCursor {
 	Ref<CSVReader> reader;
 	LocalVector<StringName> names;
+	// The row read ahead and its index.
 	PackedStringArray next;
+	int64_t row = 0;
 
 	void _read_ahead() {
 		next = reader->read_row();
@@ -81,16 +83,24 @@ public:
 		for (int i = 0; i < next.size(); i++) {
 			r_sink.set_cell(i, next[i]);
 		}
+		row++;
 		_read_ahead();
 		return OK;
 	}
 
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override {
 		const Error err = reader->seek_row(p_row);
-		if (err != OK) {
+		if (err == ERR_FILE_EOF && reader->seek_row(row) == OK) {
+			// After the end: back to the row read ahead.
 			r_context.error = vformat("Row %d is after the end of the file.", p_row);
-			return err;
+			_read_ahead();
+			return ERR_PARAMETER_RANGE_ERROR;
 		}
+		if (err != OK) {
+			r_context.error = vformat("The CSV file cannot be read up to row %d.", p_row);
+			return err == ERR_FILE_EOF ? ERR_FILE_CORRUPT : err;
+		}
+		row = p_row;
 		_read_ahead();
 		return OK;
 	}
@@ -349,30 +359,46 @@ Error DataTableReader::read_into(Object *p_target) {
 	return OK;
 }
 
-Error DataTableReader::seek_row(int64_t p_row) {
-	ERR_FAIL_NULL_V_MSG(cursor, ERR_UNCONFIGURED, "The DataTableReader is closed.");
-	ERR_FAIL_COND_V_MSG(p_row < 0, ERR_PARAMETER_RANGE_ERROR, "The row must not be negative.");
-	Error err = cursor->seek_row(p_row, context);
-	if (err == OK) {
-		row_index = p_row;
-		return OK;
+Error DataTableReader::_skip_to(int64_t p_row) {
+	if (cursor) {
+		memdelete(cursor);
 	}
-	if (err != ERR_UNAVAILABLE) {
-		ERR_FAIL_V_MSG(err, vformat("Cannot seek row %d of \"%s\": %s", p_row, path, context.error));
-	}
-	// The cursor cannot seek: open it again and skip the rows before.
-	memdelete(cursor);
 	cursor = _open_cursor();
 	row_index = 0;
 	ERR_FAIL_NULL_V_MSG(cursor, ERR_CANT_OPEN, vformat("Cannot open \"%s\" again: %s", path, context.error));
 	while (row_index < p_row) {
-		err = _read_next(nullptr);
+		const Error err = _read_next(nullptr);
 		if (err != OK) {
-			ERR_FAIL_COND_V_MSG(err == ERR_FILE_EOF, ERR_PARAMETER_RANGE_ERROR, vformat("Row %d is after the end of \"%s\".", p_row, path));
-			return err;
+			return err == ERR_FILE_EOF ? ERR_PARAMETER_RANGE_ERROR : err;
 		}
 	}
 	return OK;
+}
+
+Error DataTableReader::seek_row(int64_t p_row) {
+	ERR_FAIL_NULL_V_MSG(cursor, ERR_UNCONFIGURED, "The DataTableReader is closed.");
+	ERR_FAIL_COND_V_MSG(p_row < 0, ERR_PARAMETER_RANGE_ERROR, "The row must not be negative.");
+	const int64_t previous = row_index;
+	Error err = cursor->seek_row(p_row, context);
+	if (err == ERR_UNAVAILABLE) {
+		// The cursor cannot seek: open it again and skip the rows before; past the end, back to the previous row.
+		err = _skip_to(p_row);
+		if (err == ERR_PARAMETER_RANGE_ERROR && _skip_to(previous) != OK) {
+			close();
+		}
+	}
+	if (err == OK) {
+		row_index = p_row;
+		return OK;
+	}
+	if (err == ERR_PARAMETER_RANGE_ERROR) {
+		// The reader stays at its row.
+		ERR_FAIL_V_MSG(err, vformat("Cannot seek row %d of \"%s\": it is after the end.", p_row, path));
+	}
+	// An error of the file leaves the cursor in the middle of a row: the reader closes.
+	const String message = vformat("Cannot seek row %d of \"%s\": %s", p_row, path, context.error);
+	close();
+	ERR_FAIL_V_MSG(err, message);
 }
 
 DataTableReader::~DataTableReader() {

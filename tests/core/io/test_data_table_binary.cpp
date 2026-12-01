@@ -92,6 +92,22 @@ static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataT
 	return DataTable::create_from_bytes(p_bytes, DataTable::FORMAT_BINARY, p_schema, layout(p_layout));
 }
 
+// Removes its temp file at the end of the scope, also when a REQUIRE fails.
+struct TempFile {
+	String path;
+	explicit TempFile(const String &p_name) :
+			path(TestUtils::get_temp_path(p_name)) {}
+	~TempFile() {
+		if (FileAccess::exists(path)) {
+			DirAccess::remove_absolute(path);
+		}
+	}
+};
+
+static int live_cursors() {
+	return DataTableRowCursor::live_count.get();
+}
+
 static String write_file(const String &p_name, const PackedByteArray &p_bytes) {
 	const String path = TestUtils::get_temp_path(p_name);
 	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
@@ -188,7 +204,8 @@ TEST_CASE("[DataTable][Binary] RAW layout: count, then the cells; read with a sc
 
 TEST_CASE("[DataTable][Binary] Save and load by extension") {
 	const Ref<DataTable> items = make_items();
-	const String path = TestUtils::get_temp_path("items.gdtable");
+	const TempFile temp("items.gdtable");
+	const String path = temp.path;
 	REQUIRE(items->save(path) == OK);
 	check_same(DataTable::load_table(path), items);
 	REQUIRE(items->save(path, layout(SerializerOptions::BINARY_LAYOUT_COLUMNS)) == OK);
@@ -209,7 +226,8 @@ static Ref<DataTable> make_numbers(int p_count) {
 
 TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
 	for (const SerializerOptions::BinaryLayout file_layout : { SerializerOptions::BINARY_LAYOUT_ROWS, SerializerOptions::BINARY_LAYOUT_COLUMNS }) {
-		const String path = TestUtils::get_temp_path("numbers.gdtable");
+		const TempFile temp("numbers.gdtable");
+		const String path = temp.path;
 		REQUIRE(make_numbers(3000)->save(path, layout(file_layout)) == OK);
 		Ref<DataTableReader> reader;
 		reader.instantiate();
@@ -234,23 +252,30 @@ TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
 		CHECK(reader->is_eof());
 		CHECK(reader->read_row().is_empty());
 		ERR_PRINT_OFF;
-		CHECK(reader->seek_row(3001) != OK);
+		CHECK(reader->seek_row(3001) == ERR_PARAMETER_RANGE_ERROR);
 		ERR_PRINT_ON;
+		CHECK(reader->is_open());
+		CHECK(reader->get_row_index() == 3000);
+		CHECK(live_cursors() == 1);
 		reader->close();
 		CHECK_FALSE(reader->is_open());
+		CHECK(live_cursors() == 0);
 		CHECK(DirAccess::remove_absolute(path) == OK);
 	}
 }
 
 TEST_CASE("[DataTableReader] Freed mid-file and a bad header release the file") {
-	const String path = TestUtils::get_temp_path("mid.gdtable");
+	const TempFile temp("mid.gdtable");
+	const String path = temp.path;
 	REQUIRE(make_numbers(10)->save(path) == OK);
 	{
 		Ref<DataTableReader> reader;
 		reader.instantiate();
 		REQUIRE(reader->open(path) == OK);
 		CHECK_FALSE(reader->read_row().is_empty());
+		CHECK(live_cursors() == 1);
 	}
+	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 
 	const String bad = write_file("bad.gdtable", PackedByteArray({ 'N', 'O', 'P', 'E', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }));
@@ -261,6 +286,7 @@ TEST_CASE("[DataTableReader] Freed mid-file and a bad header release the file") 
 	ERR_PRINT_ON;
 	CHECK_FALSE(reader->is_open());
 	CHECK(reader->is_eof());
+	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(bad) == OK);
 }
 
@@ -274,11 +300,21 @@ TEST_CASE("[DataTableReader] A read error closes the reader") {
 	CHECK(reader->read_rows(20).size() == 9);
 	ERR_PRINT_ON;
 	CHECK_FALSE(reader->is_open());
+	CHECK(live_cursors() == 0);
+
+	// A seek that cannot read the file up to the row closes the reader.
+	REQUIRE(reader->open(path) == OK);
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(10) == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK_FALSE(reader->is_open());
+	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
 TEST_CASE("[DataTableReader] CSV streams through CSVReader, typed by a schema") {
 	const PackedByteArray text = String("Id,Name\n1,Sword\n2,7\n").to_utf8_buffer();
+	const TempFile temp("reader.csv");
 	const String path = write_file("reader.csv", text);
 	Ref<DataTableReader> reader;
 	reader.instantiate();
@@ -298,12 +334,25 @@ TEST_CASE("[DataTableReader] CSV streams through CSVReader, typed by a schema") 
 	REQUIRE(reader->open(path, Ref<SerializerOptions>(), schema) == OK);
 	CHECK(reader->seek_row(1) == OK);
 	CHECK(reader->read_row() == Dictionary{ { "Id", 2 }, { "Name", "7" } });
+
+	// After the end: the reader stays at its row.
+	REQUIRE(reader->open(path) == OK);
+	CHECK_FALSE(reader->read_row().is_empty());
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(5) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(reader->is_open());
+	CHECK(reader->get_row_index() == 1);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 2 }, { "Name", 7 } });
+	CHECK(live_cursors() == 1);
 	reader.unref();
+	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
 TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets properties") {
-	const String path = TestUtils::get_temp_path("reader.json");
+	const TempFile temp("reader.json");
+	const String path = temp.path;
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("name", Variant::STRING);
@@ -319,13 +368,16 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets prope
 	CHECK(reader->read_into(target.ptr()) == OK);
 	CHECK(target->get_column_name() == StringName("Hp"));
 	CHECK(reader->read_into(target.ptr()) == ERR_FILE_EOF);
+	CHECK(live_cursors() == 1);
 	reader->close();
+	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
 #ifdef MODULE_SQLITE_ENABLED
 TEST_CASE("[DataTableReader] SQLite steps through the table") {
-	const String path = TestUtils::get_temp_path("reader.db");
+	const TempFile temp("reader.db");
+	const String path = temp.path;
 	DirAccess::remove_absolute(path);
 	REQUIRE(make_numbers(20)->save(path) == OK);
 	Ref<DataTableReader> reader;
@@ -335,20 +387,23 @@ TEST_CASE("[DataTableReader] SQLite steps through the table") {
 	CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
 	CHECK(reader->seek_row(15) == OK);
 	CHECK(reader->read_row() == Dictionary{ { "n", 15 }, { "text", "15" } });
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(21) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(reader->get_row_index() == 16);
+	CHECK(reader->read_row() == Dictionary{ { "n", 16 }, { "text", "16" } });
+	CHECK(live_cursors() == 1);
 	reader.unref();
+	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 #endif // MODULE_SQLITE_ENABLED
 
-// A codec whose cursor counts its instances and cannot seek: the reader opens it again and skips forward.
-static int live_cursors = 0;
-
+// A codec whose cursor cannot seek: the reader opens it again and skips forward.
 class CountingCursor : public DataTableRowCursor {
 	int64_t row = 0;
 
 public:
-	CountingCursor() { live_cursors++; }
-	virtual ~CountingCursor() override { live_cursors--; }
 	virtual int get_column_count() const override { return 1; }
 	virtual StringName get_column_name(int p_column) const override { return "n"; }
 	virtual Variant::Type get_column_type(int p_column) const override { return Variant::INT; }
@@ -383,10 +438,10 @@ TEST_CASE("[DataTableReader] The reader owns its cursor; a cursor that cannot se
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open("user://rows.counting") == OK);
-	CHECK(live_cursors == 1);
+	CHECK(live_cursors() == 1);
 	CHECK(reader->read_rows(3).size() == 3);
 	CHECK(reader->seek_row(1) == OK);
-	CHECK(live_cursors == 1);
+	CHECK(live_cursors() == 1);
 	CHECK(reader->get_row_index() == 1);
 	CHECK(reader->read_row() == Dictionary{ { "n", 1 } });
 	CHECK(reader->seek_row(4) == OK);
@@ -394,23 +449,108 @@ TEST_CASE("[DataTableReader] The reader owns its cursor; a cursor that cannot se
 	ERR_PRINT_OFF;
 	CHECK(reader->seek_row(6) == ERR_PARAMETER_RANGE_ERROR);
 	ERR_PRINT_ON;
+	CHECK(reader->is_open());
+	CHECK(reader->get_row_index() == 5);
 	REQUIRE(reader->open("user://again.counting") == OK);
-	CHECK(live_cursors == 1);
+	CHECK(live_cursors() == 1);
 	reader->close();
-	CHECK(live_cursors == 0);
+	CHECK(live_cursors() == 0);
 	ERR_PRINT_OFF;
 	CHECK(reader->open("user://bad.counting") == ERR_CANT_OPEN);
 	ERR_PRINT_ON;
-	CHECK(live_cursors == 0);
+	CHECK(live_cursors() == 0);
 	REQUIRE(reader->open("user://rows.counting") == OK);
 	reader.unref();
-	CHECK(live_cursors == 0);
+	CHECK(live_cursors() == 0);
 
 	if (existing) {
 		DataTable::register_codec(DataTable::FORMAT_TOML, saved);
 	} else {
 		DataTable::unregister_codec(DataTable::FORMAT_TOML);
 	}
+}
+
+TEST_CASE("[DataTable][Binary] Counts of corrupt files are checked before anything is allocated") {
+	ERR_PRINT_OFF;
+	// No columns, but 0xFFFFFFFE rows.
+	const PackedByteArray empty_columns = { 'G', 'D', 'T', 'B', 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0xFE, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	CHECK(from_bytes(empty_columns).is_null());
+	// Column-major with a row count far beyond the cells.
+	PackedByteArray columns = to_bytes(make_items(), SerializerOptions::BINARY_LAYOUT_COLUMNS);
+	encode_uint32(0x7FFFFFFF, columns.ptrw() + 16);
+	CHECK(from_bytes(columns).is_null());
+	encode_uint32(200, columns.ptrw() + 16);
+	CHECK(from_bytes(columns).is_null());
+	// RAW with a row count larger than the file.
+	Ref<DataTable> ids;
+	ids.instantiate();
+	ids->add_column("Id", Variant::INT);
+	CHECK(from_bytes(PackedByteArray({ 0xFF, 0xFF, 0xFF, 0x7F, 7, 0, 0, 0 }), ids->get_schema(), SerializerOptions::BINARY_LAYOUT_RAW).is_null());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[DataTable][Binary] A truncated variant length and an unsupported column type fail") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Tags", Variant::ARRAY);
+	table->add_row(Dictionary{ { "Tags", Array{ "a" } } });
+	PackedByteArray bytes = to_bytes(table);
+	int length = 0;
+	REQUIRE(encode_variant(Array{ "a" }, nullptr, length) == OK);
+	encode_uint32(0xFFFFFFF0, bytes.ptrw() + bytes.size() - length - 4);
+	ERR_PRINT_OFF;
+	CHECK(from_bytes(bytes).is_null());
+	ERR_PRINT_ON;
+
+	// The type byte of the first column: header 20, empty table name 4, name "Tags" 8.
+	bytes = to_bytes(table);
+	REQUIRE(bytes[32] == Variant::ARRAY);
+	ERR_PRINT_OFF;
+	bytes.set(32, 200);
+	CHECK(from_bytes(bytes).is_null());
+	bytes.set(32, Variant::OBJECT);
+	CHECK(from_bytes(bytes).is_null());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[DataTable][Binary] Objects are refused, also nested") {
+	const Ref<RefCounted> object = memnew(RefCounted);
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Value", Variant::NIL);
+	table->add_row(Dictionary{ { "Value", Array{ 1, object } } });
+	ERR_PRINT_OFF;
+	CHECK(to_bytes(table).is_empty());
+	table->set_cell(0, 0, Dictionary{ { "inner", Dictionary{ { "deep", object } } } });
+	CHECK(to_bytes(table).is_empty());
+	ERR_PRINT_ON;
+	table->set_cell(0, 0, Array{ 1, "two" });
+	const Ref<DataTable> read = from_bytes(to_bytes(table));
+	REQUIRE(read.is_valid());
+	CHECK(read->get_cell(0, 0) == Variant(Array{ 1, "two" }));
+}
+
+TEST_CASE("[DataTableReader] A streamed file: seeking after the end keeps the row") {
+	PackedByteArray bytes = to_bytes(make_numbers(5));
+	encode_uint32(0xFFFFFFFF, bytes.ptrw() + 16);
+	const TempFile temp("streamed.gdtable");
+	const String path = write_file("streamed.gdtable", bytes);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->get_row_count() == -1);
+	CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(100) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(reader->is_open());
+	CHECK(reader->get_row_index() == 1);
+	CHECK(reader->read_row() == Dictionary{ { "n", 1 }, { "text", "1" } });
+	CHECK(reader->seek_row(4) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "n", 4 }, { "text", "4" } });
+	CHECK(reader->is_eof());
+	reader.unref();
+	CHECK(live_cursors() == 0);
 }
 
 } // namespace TestDataTableBinary

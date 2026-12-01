@@ -59,6 +59,8 @@ class DataTableReader : public RefCounted {
 	Variant::Type _get_column_type(int p_column) const;
 	// The next row; a null row skips it. A read error closes the reader.
 	Error _read_next(Dictionary *r_row);
+	// Opens the cursor again and reads forward to `p_row` (cursors that cannot seek).
+	Error _skip_to(int64_t p_row);
 
 protected:
 	static void _bind_methods();
