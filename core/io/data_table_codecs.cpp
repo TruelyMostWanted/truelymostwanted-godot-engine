@@ -706,7 +706,7 @@ static Error _data_table_read_xml(const String &p_text, DataTableCodecContext &r
 }
 
 static Error _data_table_write_xml(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
-	const bool attributes = r_context.options->get_xml_cell_style() == SerializerOptions::XML_CELL_STYLE_ATTRIBUTES;
+	const bool attributes = r_context.options->get_xml_cell_style() == SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES;
 	const String row_name = DataTableXml::escape_name(r_context.get_row_name_or_default());
 	const int column_count = p_source.get_column_count();
 	const int row_count = p_source.get_row_count();

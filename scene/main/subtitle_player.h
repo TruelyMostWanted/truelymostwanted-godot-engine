@@ -92,6 +92,9 @@ public:
 	// The subtitle file of an audio or video stream: its `subtitle_path`, else a sidecar `.srt`/`.vtt` next to the
 	// stream file, else empty. Also used by the Subtitles dock and the Animation dock.
 	static String get_stream_subtitle_path(const Resource *p_stream);
+	// Where a new subtitle of the stream is saved so that get_stream_subtitle_path() finds it: that path if there is
+	// one, else `.srt` next to the stream file; empty for a built-in stream.
+	static String get_stream_sidecar_path(const Resource *p_stream);
 
 	void set_subtitle(const Ref<Subtitle> &p_subtitle);
 	Ref<Subtitle> get_subtitle() const;
