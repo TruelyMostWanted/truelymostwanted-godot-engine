@@ -83,7 +83,6 @@ private:
 	static inline Factory factories[MAX_FACTORIES];
 	static inline int factory_count = 0;
 
-	// The kind of p_node; the root (p_root) is a container whenever it is a Dictionary or an Array.
 	struct Patch {
 		String text;
 		int from = -1;
@@ -103,6 +102,7 @@ private:
 
 	bool _verify_patch(const String &p_text, int p_from, int p_to, const Variant &p_fragment) const;
 	void _flush_edit(bool p_ok, const String &p_text, bool p_had_text);
+	// The kind of p_node; the root (p_root) is a container whenever it is a Dictionary or an Array.
 	NodeKind _get_kind_at(const Variant &p_node, bool p_root) const;
 	void _find_in(const Variant &p_node, const String &p_query, int p_max, PackedStringArray &r_path, Vector<PackedStringArray> &r_paths) const;
 
@@ -157,8 +157,8 @@ protected:
 	// Forgets the kept text, so a save writes the data.
 	virtual void _drop_kept_text() {}
 	// Parses p_text as a whole / a part of a text of the format into r_data; false if the format cannot.
-	virtual bool _parse_text(const String &p_text, Variant &r_data) const { return false; }
-	virtual bool _parse_fragment(const String &p_text, Variant &r_data) const { return false; }
+	virtual bool _parse_text(const String &p_text, Variant &r_data) const { ERR_FAIL_V_MSG(false, "The format keeps no text to patch."); }
+	virtual bool _parse_fragment(const String &p_text, Variant &r_data) const { ERR_FAIL_V_MSG(false, "The format keeps no text to patch."); }
 	// True if both are the same data (numbers by value, as a text file cannot tell an int from a float).
 	virtual bool _is_same_data(const Variant &p_a, const Variant &p_b) const;
 	// Emits `changed` of the resource.

@@ -42,7 +42,6 @@
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "editor/data/data_file_table.h"
 #include "editor/script/data_table_schema_lookup.h"
 
 // The index of p_segment in an Array of p_size items, -1 if it is not one.
@@ -680,6 +679,10 @@ bool DataTreeAdapter::_begin_patch(String &r_text) {
 		return false;
 	}
 	patch.had_text = true;
+	if (r_text.length() > MAX_PATCH_SIZE) {
+		_fail_patch(); // Too big to patch: the text is dropped, before anything is located.
+		return false;
+	}
 	return true;
 }
 
@@ -1205,6 +1208,15 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 	}
 	const String unit = _json_tree_indent_unit(text);
 	const JSONTreeMember &member = location.member;
+	// Above 256 KiB only a fragment is verified: the located entry must be the one of the path.
+	if (!p_path.is_empty() && location.index >= 0) {
+		const String &last = p_path[p_path.size() - 1];
+		const bool same = location.parent.object ? _json_tree_key_of(text, member) == last : location.index == _data_tree_adapter_index_of(last, location.parent.members.size());
+		if (!same) {
+			_fail_patch();
+			return;
+		}
+	}
 	// Remove and move change a container: above 256 KiB the container must read as its data.
 	Variant fragment;
 	JSONTreeContainer container;
@@ -1225,22 +1237,43 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 	switch (p_kind) {
 		case PATCH_SET_VALUE: {
 			const int length = _splice(result, member.val_from, member.val_to, _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, member.from)));
+			if (result.length() != text.length() - (member.val_to - member.val_from) + length) {
+				_fail_patch();
+				return;
+			}
 			_stage_patch(result, member.val_from, member.val_from + length, p_value);
 			return;
 		}
 		case PATCH_RENAME: {
 			const int length = _splice(result, member.key_from, member.key_to, JSON::stringify(p_key));
+			if (result.length() != text.length() - (member.key_to - member.key_from) + length) {
+				_fail_patch();
+				return;
+			}
+			// A repeated key (the old or the new one) makes the fragment say less than the whole: parse the whole.
+			if (text.length() > WHOLE_VERIFY_SIZE) {
+				for (int i = 0; i < (int)location.parent.members.size(); i++) {
+					const String other = _json_tree_key_of(text, location.parent.members[i]);
+					if (i != location.index && (other == p_path[p_path.size() - 1] || other == p_key)) {
+						_fail_patch();
+						return;
+					}
+				}
+			}
 			_stage_patch(result, member.key_from, member.key_from + length, p_key);
 			return;
 		}
 		case PATCH_ADD: {
 			const String entry_key = container.object ? JSON::stringify(p_key) : String();
+			int inserted = 0;
+			int removed = 0;
 			if (container.members.is_empty()) {
 				// A pretty-printed file gets the entry on a line of its own, a compact one stays compact.
 				const String parent_indent = _json_tree_line_indent(text, container.open);
 				const String inner = unit.is_empty() ? String() : parent_indent + unit;
 				const String entry = (container.object ? entry_key + (unit.is_empty() ? ":" : ": ") : String()) + _json_tree_value_text(p_value, unit, inner);
-				_splice(result, container.open + 1, container.close, unit.is_empty() ? entry : "\n" + inner + entry + "\n" + parent_indent);
+				removed = container.close - container.open - 1;
+				inserted = _splice(result, container.open + 1, container.close, unit.is_empty() ? entry : "\n" + inner + entry + "\n" + parent_indent);
 			} else {
 				// Like the last entry: the white space before it and around its colon.
 				const JSONTreeMember &last = container.members[container.members.size() - 1];
@@ -1250,7 +1283,11 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 				}
 				const String gap = container.object ? text.substr(last.key_to, last.val_from - last.key_to) : String();
 				const String entry = entry_key + gap + _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, last.from));
-				_splice(result, last.to, last.to, "," + text.substr(lead, last.from - lead) + entry);
+				inserted = _splice(result, last.to, last.to, "," + text.substr(lead, last.from - lead) + entry);
+			}
+			if (result.length() != text.length() - removed + inserted) {
+				_fail_patch();
+				return;
 			}
 			// The new value is the last member of the container: only it is parsed again above 256 KiB.
 			JSONTreeContainer changed;

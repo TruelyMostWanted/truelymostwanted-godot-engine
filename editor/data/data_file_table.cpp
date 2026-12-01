@@ -422,13 +422,74 @@ protected:
 		for (int row = 0; row < table->get_row_count(); row++) {
 			rows_origin.push_back(origin[row]);
 		}
-		const Error err = adapter->set_container(path, keyed ? Variant(map) : Variant(list), rows_origin);
+		const Error err = _patch_cells(keyed ? Variant(map) : Variant(list), rows_origin) ? OK : adapter->set_container(path, keyed ? Variant(map) : Variant(list), rows_origin);
 		if (err != OK) {
 			last_error = err;
 		}
 		plain = next_plain;
 		// A Dictionary keeps its order in the file by key: the rows are read again.
 		reload_after_commit = reload_after_commit || keyed || err != OK;
+	}
+
+	// JSON keeps its text: when the rows are the rows of the file (same count, same keys, same order), only the
+	// cells that differ are patched, so the spelling of the other cells (1.50, escapes) stays. False: not applicable.
+	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
+		if (!Object::cast_to<JSON>(resource.ptr())) {
+			return false;
+		}
+		const Variant old_data = adapter->get_container(path);
+		if (old_data.get_type() != p_data.get_type()) {
+			return false;
+		}
+		const bool is_map = p_data.get_type() == Variant::DICTIONARY;
+		const int count = is_map ? Dictionary(p_data).size() : Array(p_data).size();
+		if (count != (is_map ? Dictionary(old_data).size() : Array(old_data).size()) || (int)p_origin.size() != count) {
+			return false;
+		}
+		const Array old_keys = is_map ? Dictionary(old_data).keys() : Array();
+		const Array new_keys = is_map ? Dictionary(p_data).keys() : Array();
+		for (int row = 0; row < count; row++) {
+			if (p_origin[row] != row || (is_map && String(old_keys[row]) != String(new_keys[row]))) {
+				return false;
+			}
+		}
+		adapter->begin_batch();
+		Error result = OK;
+		for (int row = 0; row < count && result == OK; row++) {
+			PackedStringArray row_path = path;
+			row_path.push_back(is_map ? String(new_keys[row]) : itos(row));
+			const Variant before = is_map ? Dictionary(old_data)[old_keys[row]] : Array(old_data)[row];
+			const Variant after = is_map ? Dictionary(p_data)[new_keys[row]] : Array(p_data)[row];
+			if (before.get_type() != Variant::DICTIONARY || after.get_type() != Variant::DICTIONARY) {
+				if (before != after) {
+					result = adapter->set_value(row_path, after);
+				}
+				continue;
+			}
+			const Dictionary before_record = before;
+			const Dictionary after_record = after;
+			for (const KeyValue<Variant, Variant> &kv : after_record) {
+				PackedStringArray cell_path = row_path;
+				cell_path.push_back(String(kv.key));
+				if (!before_record.has(kv.key)) {
+					result = adapter->add_value(row_path, String(kv.key), kv.value);
+				} else if (before_record[kv.key] != kv.value) {
+					result = adapter->set_value(cell_path, kv.value);
+				}
+				if (result != OK) {
+					break;
+				}
+			}
+			for (const Variant &key : before_record.keys()) {
+				if (result == OK && !after_record.has(key)) {
+					PackedStringArray cell_path = row_path;
+					cell_path.push_back(String(key));
+					result = adapter->remove(cell_path);
+				}
+			}
+		}
+		adapter->end_batch();
+		return result == OK;
 	}
 
 	// New rows without a Key get one, so a row can be added before its Key is typed.

@@ -36,8 +36,12 @@ TEST_FORCE_LINK(test_data_tree_json_patch)
 
 #include "core/core_string_names.h"
 #include "core/io/json.h"
+#include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
+#include "core/object/undo_redo.h"
 #include "core/os/os.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_actions.h"
 #include "editor/data/data_tree_adapter.h"
 
 namespace TestDataTreeJSONPatch {
@@ -360,6 +364,102 @@ TEST_CASE("[DataTreeAdapter][JSON][Patch][Measure] One bulk edit of 1 000 rows")
 	CHECK(f.reads_as_data());
 	CHECK(f.adapter->get_text_notice().is_empty());
 	MESSAGE(vformat("MEASURE bulk 1000 set_value in one batch (%d chars): %d us, one verify, one changed.", text.length(), usec));
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] A repeated key above 256 KiB is parsed as a whole") {
+	int items = 0;
+	String text = big_text(300 * 1024, items);
+	REQUIRE(text.length() > 256 * 1024);
+	text = text.replace("\"version\": 1.50,", "\"version\": 1.50,\n\t\"dup\": 1,").replace("\n\t]\n}\n", "\n\t],\n\t\"dup\": 2\n}\n");
+	Fixture f(text);
+	// Setting the last of the repeated keys reads back as the fragment.
+	CHECK(f.adapter->set_value(path_of({ "dup" }), 5) == OK);
+	CHECK_FALSE(f.text().is_empty());
+	CHECK(f.text().ends_with("\"dup\": 5\n}\n"));
+	CHECK(f.adapter->get_text_notice().is_empty());
+	// Renaming it shows the first `dup` again: the fragment cannot tell, so the text is dropped.
+	CHECK(f.adapter->rename(path_of({ "dup" }), "other") == OK);
+	CHECK(f.text().is_empty());
+	CHECK_FALSE(f.adapter->get_text_notice().is_empty());
+	CHECK(Dictionary(f.json->get_data()).has("other"));
+	CHECK_FALSE(Dictionary(f.json->get_data()).has("dup"));
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] Untouched parts of a 1 MiB file stay byte-identical") {
+	int items = 0;
+	const String text = big_text(1024 * 1024, items);
+	Fixture f(text);
+	const String old_name = "\"item_1000\"";
+	const int at = text.find(old_name);
+	REQUIRE(at > 0);
+	CHECK(f.adapter->set_value(path_of({ "items", "1000", "name" }), "patched") == OK);
+	const String patched = f.text();
+	REQUIRE_FALSE(patched.is_empty());
+	CHECK(patched.substr(0, at) == text.substr(0, at));
+	CHECK(patched.substr(at, 9) == "\"patched\"");
+	CHECK(patched.substr(at + 9) == text.substr(at + old_name.length()));
+	CHECK(f.adapter->get_text_notice().is_empty());
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] Escaped keys are located and renamed") {
+	const String key = "a\"b";
+	const String accent = String::chr(0xE9);
+	Fixture f("{\"a\\\"b\": 1, \"\\u00e9\": 2, \"c\": 3}");
+	CHECK(f.adapter->set_value(path_of({ key }), 5) == OK);
+	CHECK(f.adapter->set_value(path_of({ accent }), 6) == OK);
+	CHECK(f.text() == "{\"a\\\"b\": 5, \"\\u00e9\": 6, \"c\": 3}");
+	CHECK(f.adapter->rename(path_of({ key }), "x\"y") == OK);
+	CHECK(f.text() == "{\"x\\\"y\": 5, \"\\u00e9\": 6, \"c\": 3}");
+	CHECK(f.adapter->get_text_notice().is_empty());
+	CHECK(f.reads_as_data());
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] Values JSON cannot spell fall back to the notice") {
+	const Variant values[] = { Variant(Math::NaN), Variant(Vector2(1, 2)) };
+	for (const Variant &value : values) {
+		Fixture f;
+		CHECK(f.adapter->set_value(path_of({ "hp" }), value) == OK);
+		CHECK(f.text().is_empty());
+		CHECK_FALSE(f.adapter->get_text_notice().is_empty());
+	}
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] Infinity is kept only when the text reads back as it") {
+	Fixture f;
+	CHECK(f.adapter->set_value(path_of({ "hp" }), Math::INF) == OK);
+	if (f.text().is_empty()) {
+		CHECK_FALSE(f.adapter->get_text_notice().is_empty());
+	} else {
+		CHECK(f.reads_as_data());
+	}
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] Too big a text is dropped before it is located") {
+	int items = 0;
+	Fixture f(big_text(4 * 1024 * 1024 + 1024, items));
+	CHECK(f.adapter->remove(path_of({ "items", "0" })) == OK);
+	CHECK(f.text().is_empty());
+	CHECK_FALSE(f.adapter->get_text_notice().is_empty());
+}
+
+TEST_CASE("[DataTreeAdapter][JSON][Patch] A table edit keeps the spelling of the other cells") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\", \"hp\": 1.50 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n", true) == OK);
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(json);
+	REQUIRE_FALSE(locations.is_empty());
+	Ref<DataFileTable> table = DataFileTable::create_for(json, locations[0]);
+	REQUIRE(table.is_valid());
+	DataTableActions::set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 0 }), Array{ "ranger" });
+	const String text = json->get_parsed_text();
+	CHECK(text.contains("\"hp\": 1.50"));
+	CHECK(text.contains("\"ranger\""));
+	CHECK_FALSE(text.contains("\"archer\""));
+	CHECK(text.begins_with("[\n\t{ \"name\": \"knight\""));
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
 }
 
 } // namespace TestDataTreeJSONPatch
