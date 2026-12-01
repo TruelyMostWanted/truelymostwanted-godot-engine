@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_subtitles_dock)
 #include "editor/audio/animation_subtitle_strip.h"
 #include "editor/audio/subtitle_segment_panel.h"
 #include "editor/audio/subtitles_dock.h"
+#include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
@@ -350,6 +351,13 @@ static SubtitlesDock *make_dock() {
 	return memnew(SubtitlesDock);
 }
 
+static void free_dock(SubtitlesDock *p_dock) {
+	memdelete(p_dock);
+	MessageQueue::get_singleton()->flush(); // The updates the dock queued for itself.
+	// The dock's shortcut commands created the command palette, which the EditorNode owns in the editor.
+	memdelete(EditorCommandPalette::get_singleton());
+}
+
 // The tests below use lines without a loaded media file: the stream picker of the dock needs the EditorNode for a
 // loaded stream. The first save to the sidecar is covered by the editor playtest (pt_487).
 TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to save, the Inspector changes follow") {
@@ -407,8 +415,7 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to s
 	CHECK_FALSE(dock->is_tts_line());
 	CHECK(dock->get_subtitle().is_null());
 
-	memdelete(dock);
-	MessageQueue::get_singleton()->flush(); // The updates the dock queued for itself.
+	free_dock(dock);
 	SubtitleServer::get_singleton()->set_speakers(previous);
 }
 
@@ -433,8 +440,7 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A video cutscene whose file
 	ERR_PRINT_ON;
 	CHECK(dock->get_missing_media_path() == "res://missing_other.ogv");
 
-	memdelete(dock);
-	MessageQueue::get_singleton()->flush(); // The updates the dock queued for itself.
+	free_dock(dock);
 }
 #endif // MODULE_FLOW_GRAPH_ENABLED
 
