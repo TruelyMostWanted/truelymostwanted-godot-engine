@@ -35,6 +35,9 @@
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
+class RecordReader;
+class RecordWriter;
+
 // The rows a codec writes: a DataTable, or any other row container (a typed array, #497).
 class DataTableRowSource {
 public:
@@ -140,7 +143,21 @@ struct DataTableCodec {
 	// Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure. Null
 	// function: DataTableReader reads the whole file once.
 	DataTableRowCursor *(*open_cursor)(const String &p_path, DataTableCodecContext &r_context) = nullptr;
+	// The record reader and writer of a text format (new instances): files, bytes and text are
+	// read and written through them, and DataTableReader streams the file with the reader.
+	Ref<RecordReader> (*create_reader)() = nullptr;
+	Ref<RecordWriter> (*create_writer)() = nullptr;
 };
+
+// Reading and writing a table through the record reader and writer of a format.
+namespace DataTableRecordIO {
+// Reads every record of an opened reader into the sink; sets the table, row and key names of the context.
+Error read(RecordReader &r_reader, DataTableCodecContext &r_context, DataTableRowSink &r_sink);
+// Opens the reader of the codec on a file (`p_bytes` null) or on bytes and reads it.
+Error read_with(const DataTableCodec &p_codec, const String &p_path, const PackedByteArray *p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink);
+// Writes the rows to an opened writer (column names, table name, key column from the context) and closes it.
+Error write(RecordWriter &r_writer, const DataTableRowSource &p_source, DataTableCodecContext &r_context, bool p_keyed);
+} //namespace DataTableRecordIO
 
 // Shared rules of the nested formats (JSON, YAML, TOML): a list of records, or a dictionary of records keyed by `Key`.
 namespace DataTableRecords {
