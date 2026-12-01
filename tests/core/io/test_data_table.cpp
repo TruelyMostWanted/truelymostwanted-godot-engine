@@ -673,6 +673,119 @@ TEST_CASE("[DataTable] Text columns after erase, small batches, clear and a reso
 	CHECK(table->get_column_values(0) == Variant(PackedStringArray({ "again" })));
 }
 
+// The stored data of a text column (#534): [UTF-8 bytes, offsets], no String per cell.
+static Ref<DataTable> make_text_table(int p_rows) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("text", Variant::STRING);
+	table->add_column("id", Variant::STRING_NAME);
+	table->add_column("n", Variant::INT);
+	const String texts[] = { "", "ab", String::utf8("Ã¤Ã¶"), String::utf8("â¬ uro"), String::utf8("ð") };
+	for (int i = 0; i < p_rows; i++) {
+		table->add_row(Dictionary{ { "text", texts[i % 5] }, { "id", StringName(texts[(i + 1) % 5]) }, { "n", i } });
+	}
+	return table;
+}
+
+TEST_CASE("[DataTable] Text columns are stored as UTF-8 bytes and offsets") {
+	Ref<DataTable> table = make_text_table(10);
+	table->erase_cell(2, 0);
+	table->erase_cell(3, 1);
+	const Array data = table->call("_get_data");
+	REQUIRE(data.size() == 10);
+	const Array cells = data[2];
+	REQUIRE(cells.size() == 2);
+	CHECK(cells[0].get_type() == Variant::PACKED_BYTE_ARRAY);
+	CHECK(cells[1].get_type() == Variant::PACKED_INT32_ARRAY);
+	CHECK(PackedInt32Array(cells[1]).size() == 11);
+	CHECK(data[5].get_type() == Variant::ARRAY);
+	CHECK(data[8].get_type() == Variant::PACKED_INT64_ARRAY);
+
+	Ref<DataTable> copy = make_text_table(0);
+	copy->call("_set_data", data);
+	REQUIRE(copy->get_row_count() == 10);
+	for (int row = 0; row < 10; row++) {
+		for (int column = 0; column < 3; column++) {
+			CHECK(copy->has_cell(row, column) == table->has_cell(row, column));
+			CHECK(copy->get_cell(row, column) == table->get_cell(row, column));
+		}
+	}
+	CHECK(copy->get_cell(1, 1).get_type() == Variant::STRING_NAME);
+	copy->set_cell(2, 0, "again after load");
+	CHECK(copy->get_cell(2, 0) == Variant("again after load"));
+}
+
+TEST_CASE("[DataTable] Text columns: 0 rows, a whole absent column, old layout, bad offsets") {
+	Ref<DataTable> empty = make_text_table(0);
+	Ref<DataTable> loaded = make_text_table(3);
+	loaded->call("_set_data", empty->call("_get_data"));
+	CHECK(loaded->get_row_count() == 0);
+
+	Ref<DataTable> table = make_text_table(4);
+	for (int row = 0; row < 4; row++) {
+		table->erase_cell(row, 0);
+	}
+	Ref<DataTable> copy = make_text_table(0);
+	copy->call("_set_data", table->call("_get_data"));
+	for (int row = 0; row < 4; row++) {
+		CHECK_FALSE(copy->has_cell(row, 0));
+		CHECK(copy->get_cell(row, 1) == table->get_cell(row, 1));
+	}
+
+	// Old layout: a PackedStringArray, or an Array of StringNames.
+	Array old;
+	old.push_back(2);
+	old.push_back(StringName("text"));
+	old.push_back(PackedStringArray({ "x", String::utf8("Ã¤") }));
+	old.push_back(PackedInt32Array());
+	old.push_back(StringName("id"));
+	old.push_back(Array({ StringName("a"), StringName("b") }));
+	old.push_back(PackedInt32Array({ 1 }));
+	Ref<DataTable> old_table = make_text_table(0);
+	old_table->call("_set_data", old);
+	REQUIRE(old_table->get_row_count() == 2);
+	CHECK(old_table->get_cell(1, 0) == Variant(String::utf8("Ã¤")));
+	CHECK(old_table->get_cell(0, 1) == Variant(StringName("a")));
+	CHECK_FALSE(old_table->has_cell(1, 1));
+
+	// Bad offsets: the column is dropped (cells absent), the other columns load.
+	const PackedByteArray bytes = String("abcd").to_utf8_buffer();
+	const PackedInt32Array bad_offsets[] = { PackedInt32Array({ 0, 3, 2, 4 }), PackedInt32Array({ 0, 2, 9 }), PackedInt32Array({ 1, 2, 4 }), PackedInt32Array({ 0, 4 }), PackedInt32Array({ 0, -1, 4 }) };
+	for (const PackedInt32Array &offsets : bad_offsets) {
+		Array bad;
+		bad.push_back(2);
+		bad.push_back(StringName("text"));
+		bad.push_back(Array({ bytes, offsets }));
+		bad.push_back(PackedInt32Array());
+		bad.push_back(StringName("n"));
+		bad.push_back(PackedInt64Array({ 7, 8 }));
+		bad.push_back(PackedInt32Array());
+		Ref<DataTable> bad_table = make_text_table(0);
+		ERR_PRINT_OFF;
+		bad_table->call("_set_data", bad);
+		ERR_PRINT_ON;
+		REQUIRE(bad_table->get_row_count() == 2);
+		CHECK(bad_table->get_cell(1, 2) == Variant(8));
+		CHECK(bad_table->get_column_values(0) == Variant(PackedStringArray({ "", "" })));
+	}
+}
+
+TEST_CASE("[DataTable] 100k text rows round trip through .res and .tres") {
+	Ref<DataTable> table = make_text_table(100000);
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	for (const String path : { String("user://test_data_table_100k.res"), String("user://test_data_table_100k.tres") }) {
+		REQUIRE(ResourceSaver::save(table, path) == OK);
+		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DirAccess::remove_absolute(path);
+		REQUIRE(loaded.is_valid());
+		REQUIRE(loaded->get_row_count() == 100000);
+		CHECK(loaded->get_cell(99999, 0) == table->get_cell(99999, 0));
+		CHECK(loaded->get_cell(50003, 1) == table->get_cell(50003, 1));
+		CHECK(loaded->get_column_values(0) == table->get_column_values(0));
+		CHECK(loaded->get_column_values(1) == table->get_column_values(1));
+	}
+}
+
 TEST_CASE("[DataTable] find_row() sees every kind of change, also without signals") {
 	Ref<DataTable> table = make_units();
 	table->get_schema()->set_key_column("id");

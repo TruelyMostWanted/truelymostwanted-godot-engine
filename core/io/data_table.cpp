@@ -2234,7 +2234,10 @@ String DataTable::get_format_name(Format p_format) {
 	return names[p_format];
 }
 
-// Saved as [row count, then per column: name, cells (absent cells hold the default), absent rows].
+// Saved as [row count, then per column: name, cells, absent rows]. The cells of a String or StringName column are
+// [UTF-8 bytes (PackedByteArray), offsets (PackedInt32Array, rows + 1)] (#534): no UTF-32 String per cell. Absent cells
+// have length 0. The cells of every other column are one packed array or an Array of the column type, absent cells
+// hold the default.
 Array DataTable::_get_data() const {
 	Array data;
 	const int rows = get_row_count();
@@ -2247,7 +2250,39 @@ Array DataTable::_get_data() const {
 			}
 		}
 		data.push_back(get_column_name(column));
-		data.push_back(get_column_values(column));
+		const Column &source = columns[column];
+		if (source.type == Variant::STRING || source.type == Variant::STRING_NAME) {
+			const StringColumn &texts = source.texts;
+			uint64_t total = 0;
+			for (int row = 0; row < rows; row++) {
+				total += _has_cell(row, column) ? texts.get_length(row) : 0;
+			}
+			ERR_CONTINUE_MSG(total > INT32_MAX, vformat("The text of column \"%s\" is over 2 GiB; it is not saved.", get_column_name(column)));
+			PackedByteArray bytes;
+			bytes.resize(total);
+			PackedInt32Array offsets;
+			offsets.resize(rows + 1);
+			uint8_t *bytes_w = bytes.ptrw();
+			int32_t *offsets_w = offsets.ptrw();
+			uint32_t at = 0;
+			for (int row = 0; row < rows; row++) {
+				offsets_w[row] = at;
+				if (_has_cell(row, column)) {
+					const uint32_t length = texts.get_length(row);
+					if (length > 0) {
+						memcpy(bytes_w + at, texts.get_ptr(row), length);
+						at += length;
+					}
+				}
+			}
+			offsets_w[rows] = at;
+			Array cells;
+			cells.push_back(bytes);
+			cells.push_back(offsets);
+			data.push_back(cells);
+		} else {
+			data.push_back(get_column_values(column));
+		}
 		data.push_back(absent);
 	}
 	return data;
@@ -2266,10 +2301,53 @@ void DataTable::_set_data(const Array &p_data) {
 		const StringName column_name = p_data[i];
 		const int column = find_column(column_name);
 		ERR_CONTINUE_MSG(column == -1, vformat("The saved column \"%s\" is not in the schema; its cells are dropped.", column_name));
-		const Array values = p_data[i + 1];
-		const PackedInt32Array absent = p_data[i + 2];
-		ERR_CONTINUE(values.size() != rows);
 		const Variant::Type column_type = columns[column].type;
+		const PackedInt32Array absent = p_data[i + 2];
+		if ((column_type == Variant::STRING || column_type == Variant::STRING_NAME) && p_data[i + 1].get_type() == Variant::ARRAY) {
+			const Array cells = p_data[i + 1];
+			if (cells.size() == 2 && cells[0].get_type() == Variant::PACKED_BYTE_ARRAY && cells[1].get_type() == Variant::PACKED_INT32_ARRAY) {
+				// UTF-8 bytes and offsets.
+				const PackedByteArray bytes = cells[0];
+				const PackedInt32Array offsets = cells[1];
+				ERR_CONTINUE_MSG(offsets.size() != rows + 1 || bytes.size() > INT32_MAX, vformat("The saved text of column \"%s\" does not fit its rows; it is dropped.", column_name));
+				LocalVector<uint32_t> new_offsets;
+				new_offsets.resize(offsets.size());
+				for (int row = 0; row < offsets.size(); row++) {
+					new_offsets[row] = MAX(offsets[row], 0);
+				}
+				LocalVector<char> new_bytes;
+				new_bytes.resize(bytes.size());
+				if (!bytes.is_empty()) {
+					memcpy(new_bytes.ptr(), bytes.ptr(), bytes.size());
+				}
+				bool valid = true;
+				for (int row = 0; row < offsets.size(); row++) {
+					valid = valid && offsets[row] >= 0;
+				}
+				Column &target = columns[column];
+				if (!valid || !target.texts.set_compact_data(std::move(new_offsets), std::move(new_bytes))) {
+					target.texts.resize(rows); // Empty cells; the rows stay absent.
+					ERR_PRINT(vformat("The saved text offsets of column \"%s\" are not valid; it is dropped.", column_name));
+					continue;
+				}
+				// Present rows lose their absent bit (inserted rows are absent).
+				int absent_index = 0;
+				for (int row = 0; row < rows; row++) {
+					if (absent_index < absent.size() && absent[absent_index] == row) {
+						absent_index++;
+						continue;
+					}
+					if (target.absent_count > 0 && _data_table_get_bit(target.absent_bits, row)) {
+						_data_table_set_bit(target.absent_bits, row, false);
+						target.absent_count--;
+					}
+				}
+				continue;
+			}
+		}
+		// Older files: the cells as a PackedStringArray or an Array of the column type.
+		const Array values = p_data[i + 1];
+		ERR_CONTINUE(values.size() != rows);
 		int absent_index = 0;
 		for (int row = 0; row < rows; row++) {
 			if (absent_index < absent.size() && absent[absent_index] == row) {
