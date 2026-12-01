@@ -2063,9 +2063,50 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 	return ini->parse(new_text, true) == OK;
 }
 
+// Scans the keys of p_section for a move: r_line is the first key p_key (a list: the item with that number), r_last
+// the last other key, r_first the first line of every key (a list: of every item number).
+static void _ini_tree_scan_keys(const LocalVector<INITreeTextLine> &p_info, const String &p_section, const String &p_key, bool p_list, int &r_line, int &r_last, HashMap<String, int> &r_first) {
+	for (int i = 0; i < (int)p_info.size(); i++) {
+		if (p_info[i].kind != INITreeTextLine::KIND_KEY || p_info[i].section != p_section || (p_list && !p_info[i].key.is_valid_int())) {
+			continue;
+		}
+		const String id = p_list ? itos(p_info[i].key.to_int()) : p_info[i].key;
+		if (!r_first.has(id)) {
+			r_first[id] = i;
+		}
+		if (id == p_key && r_line < 0) {
+			r_line = i;
+		} else {
+			r_last = i;
+		}
+	}
+}
+
+// The lines p_from .. p_to - 1 move: a flag per line.
+static void _ini_tree_mark(LocalVector<bool> &r_moving, int p_from, int p_to) {
+	for (int i = p_from; i < p_to; i++) {
+		r_moving[i] = true;
+	}
+}
+
+static LocalVector<bool> _ini_tree_no_flags(int p_count) {
+	LocalVector<bool> flags;
+	flags.resize(p_count);
+	for (int i = 0; i < p_count; i++) {
+		flags[i] = false;
+	}
+	return flags;
+}
+
 bool INITreeAdapter::_has_kept_text() const {
 	const Ref<INI> ini = resource;
 	return ini.is_valid() && !ini->get_parsed_text().is_empty() && ini->get_error_message().is_empty();
+}
+
+void INITreeAdapter::_note_lost_text(bool p_had_text, Error p_error) {
+	if (p_error == OK && p_had_text) {
+		_set_lost_notice();
+	}
 }
 
 bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
@@ -2149,20 +2190,14 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 			LocalVector<int> starts;
 			bool spaced = false;
 			_ini_tree_headers(lines, info, headers, starts, spaced);
-			LocalVector<bool> moving;
-			moving.resize(count);
-			for (int i = 0; i < count; i++) {
-				moving[i] = false;
-			}
+			LocalVector<bool> moving = _ini_tree_no_flags(count);
 			HashMap<int, int> first_start;
 			int last_end = -1;
 			for (uint32_t j = 0; j < headers.size(); j++) {
 				const int item = info[headers[j]].section == section ? -1 : _ini_tree_item_of(info[headers[j]].section, section);
 				const int stop = j + 1 < headers.size() ? starts[j + 1] : end;
 				if (item == to) {
-					for (int i = starts[j]; i < stop; i++) {
-						moving[i] = true;
-					}
+					_ini_tree_mark(moving, starts[j], stop);
 				} else if (item >= 0) {
 					if (!first_start.has(item)) {
 						first_start[item] = starts[j];
@@ -2179,24 +2214,12 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 		} else {
 			int line = -1;
 			int last = -1;
-			HashMap<int, int> first;
-			for (int i = 0; i < count; i++) {
-				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == section && info[i].key.is_valid_int()) {
-					const int index = info[i].key.to_int();
-					if (index == to && line < 0) {
-						line = i;
-					} else {
-						last = i;
-					}
-					if (!first.has(index)) {
-						first[index] = i;
-					}
-				}
-			}
+			HashMap<String, int> first;
+			_ini_tree_scan_keys(info, section, itos(to), true, line, last, first);
 			if (line < 0) {
 				return false;
 			}
-			const int *next = first.getptr(to + 1);
+			const int *next = first.getptr(itos(to + 1));
 			const int at = next ? _ini_tree_block_start(lines, info, *next) : last + 1;
 			if (at <= 0) {
 				return false;
@@ -2208,18 +2231,7 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 		int line = -1;
 		int last = -1;
 		HashMap<String, int> first;
-		for (int i = 0; i < (int)lines.size(); i++) {
-			if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == section) {
-				if (!first.has(info[i].key)) {
-					first[info[i].key] = i;
-				}
-				if (info[i].key == segment && line < 0) {
-					line = i;
-				} else {
-					last = i;
-				}
-			}
-		}
+		_ini_tree_scan_keys(info, section, segment, false, line, last, first);
 		if (line < 0) {
 			return false;
 		}
@@ -2244,11 +2256,7 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 		LocalVector<int> starts;
 		bool spaced = false;
 		_ini_tree_headers(lines, info, headers, starts, spaced);
-		LocalVector<bool> moving;
-		moving.resize(count);
-		for (int i = 0; i < count; i++) {
-			moving[i] = false;
-		}
+		LocalVector<bool> moving = _ini_tree_no_flags(count);
 		// Where each sibling section starts in the text, and where its last block ends.
 		HashMap<String, int> first_start;
 		HashMap<String, int> last_end;
@@ -2256,9 +2264,7 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 			const String &header = info[headers[j]].section;
 			const int stop = j + 1 < headers.size() ? starts[j + 1] : end;
 			if (_ini_tree_in_section(header, name)) {
-				for (int i = starts[j]; i < stop; i++) {
-					moving[i] = true;
-				}
+				_ini_tree_mark(moving, starts[j], stop);
 				continue;
 			}
 			const String child = header.begins_with(prefix) ? header.substr(prefix.length()).get_slicec('/', 0) : String();
@@ -2349,9 +2355,7 @@ Error INITreeAdapter::set_value(const PackedStringArray &p_path, const Variant &
 	if (!_edit_text(INI_TEXT_SET_VALUE, section, key, String(), p_value)) {
 		Ref<INI> ini = resource;
 		ini->set_value(section, key, p_value);
-		if (had_text) {
-			_set_lost_notice();
-		}
+		_note_lost_text(had_text);
 	}
 	return OK;
 }
@@ -2378,9 +2382,7 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 	if (!_edit_text(INI_TEXT_ADD_KEY, section, p_key, String(), p_value)) {
 		Ref<INI> ini = resource;
 		ini->set_value(section, p_key, p_value);
-		if (had_text) {
-			_set_lost_notice();
-		}
+		_note_lost_text(had_text);
 	}
 	return OK;
 }
@@ -2403,9 +2405,7 @@ Error INITreeAdapter::add_container(const PackedStringArray &p_path, const Strin
 	}
 	const bool had_text = _has_kept_text();
 	const Error err = FlatDataTreeAdapter::add_container(p_path, p_key, p_kind);
-	if (err == OK && had_text) {
-		_set_lost_notice();
-	}
+	_note_lost_text(had_text, err);
 	return err;
 }
 
@@ -2436,9 +2436,7 @@ Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_ke
 	}
 	const bool had_text = _has_kept_text();
 	const Error err = DataTreeAdapter::rename(p_path, p_key);
-	if (err == OK && had_text) {
-		_set_lost_notice();
-	}
+	_note_lost_text(had_text, err);
 	return err;
 }
 
@@ -2471,9 +2469,7 @@ Error INITreeAdapter::remove(const PackedStringArray &p_path) {
 		Ref<INI> ini = resource;
 		ini->erase_section_key(section, key);
 	}
-	if (err == OK && had_text) {
-		_set_lost_notice();
-	}
+	_note_lost_text(had_text, err);
 	return err;
 }
 
@@ -2483,9 +2479,7 @@ Error INITreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 		return OK;
 	}
 	const Error err = DataTreeAdapter::move(p_path, p_index);
-	if (err == OK && had_text) {
-		_set_lost_notice();
-	}
+	_note_lost_text(had_text, err);
 	return err;
 }
 

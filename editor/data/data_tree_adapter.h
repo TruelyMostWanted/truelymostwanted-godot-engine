@@ -337,8 +337,9 @@ public:
 // While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
 // (the edits of the former INI dock, #424): comments, blank lines and formatting stay; so they do when a key, a
 // section or a list item is moved (#578): the comment lines directly above a key or a header move with it. An edit
-// that cannot be done in the text, and an INI without kept text, write the whole file (and set the notice). Keys with `=`, a leading `#` or a line break and section names with a
-// line break are refused (ERR_INVALID_DATA): they would not read back as written.
+// that cannot be done in the text, and an INI without kept text, write the whole file (and set the notice). Keys with
+// `=`, a leading `#` or a line break and section names with a line break are refused (ERR_INVALID_DATA): they would
+// not read back as written.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
 
@@ -360,6 +361,8 @@ class INITreeAdapter : public FlatDataTreeAdapter {
 	bool _is_named_section(const PackedStringArray &p_path) const;
 	// True if the INI keeps text that parsed without an error.
 	bool _has_kept_text() const;
+	// Sets the notice when an edit that succeeded (p_error) could not keep the text that p_had_text says was kept.
+	void _note_lost_text(bool p_had_text, Error p_error = OK);
 	// Moves the node at p_path to p_index among its siblings in the kept text, after checking that the new text reads as
 	// the moved tree. False (nothing done) when it cannot; true also when the node already is at p_index.
 	bool _move_text(const PackedStringArray &p_path, int p_index);
