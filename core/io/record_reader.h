@@ -223,6 +223,8 @@ protected:
 	}
 
 public:
+	// The bytes read so far (DataTableLoadTask progress).
+	int64_t get_byte_position() const { return window.get_position(); }
 	// C++ (codecs): the table to choose and the file extension, before opening with open_file() or open_bytes().
 	void set_table_hint(const String &p_table) { table_hint = p_table; }
 	void set_extension(const String &p_extension) { extension = p_extension; }
@@ -327,6 +329,7 @@ public:
 	virtual StringName get_column_name(int p_column) const override { return columns.names[p_column]; }
 	virtual Variant::Type get_column_type(int p_column) const override { return Variant::NIL; }
 	virtual int64_t get_row_count() const override { return reader->is_eof() ? reader->get_record_index() : -1; }
+	virtual int64_t get_byte_position() const override { return reader->get_byte_position(); }
 	virtual bool is_eof() const override { return reader->is_eof(); }
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override;
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override;

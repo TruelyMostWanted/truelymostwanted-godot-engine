@@ -554,6 +554,8 @@ void register_core_settings() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "network/limits/packet_peer_stream/max_buffer_po2", PROPERTY_HINT_RANGE, "8,64,1,or_greater"), (16));
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "network/tls/certificate_bundle_override", PROPERTY_HINT_FILE, "*.crt"), "");
 
+	// Data files above this size open as a table streamed in chunks (DataTableLoadTask, #554).
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/document_limit_mb", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:MiB"), 4);
 	GLOBAL_DEF("threading/worker_pool/max_threads", -1);
 	GLOBAL_DEF("threading/worker_pool/low_priority_thread_ratio", 0.3);
 

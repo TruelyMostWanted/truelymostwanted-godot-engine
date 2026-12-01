@@ -35,6 +35,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
 
 // The cells of one row, in the order of the cursor's columns. The buffers are reused by every row: a cursor that sets typed
@@ -62,6 +63,20 @@ public:
 			names(p_names) {}
 };
 
+class DataTable;
+
+// Rows read without touching an Object (DataTableLoadTask reads one on a worker): the converted cells per reader column
+// (plain Variants, no Objects) and whether each cell is present. The buffers are reused by the next chunk.
+struct DataTableChunk {
+	struct Cells {
+		LocalVector<Variant> values;
+		LocalVector<uint8_t> present;
+	};
+	LocalVector<Cells> columns;
+	int rows = 0;
+	void clear();
+};
+
 // Reads a table file row by row. BINARY, CSV and SQLite stream from the file (memory bounded by a row and the read
 // buffer); the other formats are parsed once and iterated. Not a Resource.
 class DataTableReader : public RefCounted {
@@ -82,6 +97,10 @@ class DataTableReader : public RefCounted {
 	LocalVector<Variant> keys;
 	LocalVector<Variant::Type> types;
 	DataTableRowCapture capture{ names };
+	// The running type of each column over the rows read so far (widened INT -> FLOAT -> STRING, else NIL); VARIANT_MAX
+	// before the first cell. `applied_types` is what append_chunk() has given the table's columns.
+	LocalVector<Variant::Type> running_types;
+	LocalVector<Variant::Type> applied_types;
 
 	DataTableRowCursor *_open_cursor();
 	void _sync_columns();
@@ -102,6 +121,7 @@ public:
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;
+	String get_path() const { return path; }
 
 	TypedArray<DataTableColumn> get_columns() const;
 	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.
@@ -114,9 +134,23 @@ public:
 	// are in the order of get_columns(); `r_present` is 0 for a cell the row does not have. Valid until the next read.
 	Error read_row_cells(const LocalVector<Variant> *&r_cells, const LocalVector<uint8_t> *&r_present);
 
+	// The bytes of the file read so far, -1 if the format does not tell (parsed once, binary, SQLite).
+	int64_t get_byte_position() const;
+	// The wider of two cell types: INT and FLOAT give FLOAT, a number or bool and STRING give STRING, others NIL.
+	// VARIANT_MAX stands for "no cell yet".
+	static Variant::Type widen_type(Variant::Type p_a, Variant::Type p_b);
+
+	// Reads up to `p_max_rows` rows into `r_chunk` (cleared first), stopping after `p_max_usec` (0: no limit) or when
+	// `p_cancel` is set (checked every 256 rows). Touches only the reader: safe on a worker that owns it. OK = more rows,
+	// ERR_FILE_EOF = the end was reached (the chunk may still hold rows).
+	Error read_chunk(DataTableChunk &r_chunk, int p_max_rows, uint64_t p_max_usec = 0, const SafeFlag *p_cancel = nullptr);
+	// Main thread: appends the chunk to `p_table`, adding the columns it lacks and widening a column whose running type
+	// grew (one columns_changed) before the rows are appended (one rows_inserted).
+	void append_chunk(const Ref<DataTable> &p_table, const DataTableChunk &p_chunk);
+
 	Dictionary read_row();
-	TypedArray<Dictionary> read_rows(int p_count);
-	Error read_into(Object *p_target);
+	Error read_rows(const Ref<DataTable> &p_table, int p_max_rows = 4096, int p_max_usec = 0);
+	Error read_object(Object *p_target);
 	Error seek_row(int64_t p_row);
 
 	~DataTableReader();

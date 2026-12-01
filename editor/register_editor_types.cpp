@@ -42,6 +42,7 @@
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
@@ -218,6 +219,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(EditorDataTableGrid); // Fork: DataTableGrid with Inspector cell editors (#479).
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(DataFileTable);
+	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);

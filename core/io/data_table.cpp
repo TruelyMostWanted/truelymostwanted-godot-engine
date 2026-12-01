@@ -31,6 +31,7 @@
 #include "data_table.h"
 
 #include "core/core_string_names.h"
+#include "core/io/data_table_reader.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/xml_writer.h"
@@ -744,6 +745,35 @@ void DataTable::insert_rows(int p_at, const TypedArray<Dictionary> &p_rows) {
 		ERR_PRINT(vformat("%d rows have keys that are not columns of the table; they were ignored.", unknown_keys));
 	}
 	emit_signal(SNAME("rows_inserted"), p_at, count);
+	emit_changed();
+}
+
+void DataTable::append_chunk(const DataTableChunk &p_chunk, const LocalVector<int> &p_columns) {
+	ERR_FAIL_COND(p_columns.size() != p_chunk.columns.size());
+	if (p_chunk.rows == 0) {
+		return;
+	}
+	const int at = get_row_count();
+	_insert_rows(at, p_chunk.rows);
+	if (get_row_count() != at + p_chunk.rows) {
+		return; // The source refused the rows (it printed why).
+	}
+	Variant typed;
+	for (uint32_t i = 0; i < p_columns.size(); i++) {
+		const int column = p_columns[i];
+		ERR_CONTINUE(column < 0 || column >= get_column_count());
+		const DataTableChunk::Cells &cells = p_chunk.columns[i];
+		const Variant::Type type = columns[column].type;
+		for (int row = 0; row < p_chunk.rows; row++) {
+			if (row < (int)cells.present.size() && cells.present[row] && _data_table_convert(type, cells.values[row], typed)) {
+				_set_cell(at + row, column, typed);
+			}
+		}
+	}
+	if (p_chunk.rows * 2 >= at) {
+		_compact_texts();
+	}
+	emit_signal(SNAME("rows_inserted"), at, p_chunk.rows);
 	emit_changed();
 }
 

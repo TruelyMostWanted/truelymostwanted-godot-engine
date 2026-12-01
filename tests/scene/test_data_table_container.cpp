@@ -36,7 +36,10 @@ TEST_FORCE_LINK(test_data_table_container)
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
+#include "core/io/file_access.h"
+#include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
+#include "core/os/os.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -50,6 +53,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_utils.h"
 
 namespace TestDataTableContainer {
 
@@ -535,6 +539,53 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 
 	memdelete(box);
 	translation_server->set_locale(old_locale);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table off the main thread") {
+	const String path = TestUtils::get_temp_path("container_load.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 10000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	SIGNAL_WATCH(box, "load_finished");
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_loading());
+	CHECK_FALSE(box->is_editable());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK_FALSE(box->is_loading());
+	CHECK(box->is_editable());
+	CHECK(box->get_table()->get_row_count() == 10000);
+	Array finished;
+	finished.push_back(Array({ OK }));
+	SIGNAL_CHECK("load_finished", finished);
+
+	SUBCASE("Cancel ends the load with ERR_SKIP") {
+		REQUIRE(box->load_table(path) == OK);
+		box->cancel_load();
+		CHECK_FALSE(box->is_loading());
+		Array skipped;
+		skipped.push_back(Array({ ERR_SKIP }));
+		SIGNAL_CHECK("load_finished", skipped);
+		MessageQueue::get_singleton()->flush();
+	}
+
+	SUBCASE("A missing file is an error") {
+		ERR_PRINT_OFF;
+		CHECK(box->load_table(path + ".missing") != OK);
+		ERR_PRINT_ON;
+		CHECK_FALSE(box->is_loading());
+	}
+
+	SIGNAL_UNWATCH(box, "load_finished");
+	memdelete(box);
 }
 
 } // namespace TestDataTableContainer
