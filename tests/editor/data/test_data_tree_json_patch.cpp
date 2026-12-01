@@ -294,7 +294,7 @@ static String big_text(int p_size, int &r_items) {
 	lines.push_back("{\n\t\"version\": 1.50,\n\t\"items\": [");
 	int length = lines[0].length();
 	int i = 0;
-	while (length < p_size) {
+	while (length < p_size - 160) { // Ends below p_size with the last item.
 		const String line = vformat("\t\t{\"id\": %d, \"name\": \"item_%d\", \"tags\": [\"a\", \"b\"], \"weight\": 0.25},", i, i);
 		length += line.length() + 1;
 		lines.push_back(line);
@@ -320,12 +320,20 @@ TEST_CASE("[DataTreeAdapter][JSON][Patch][Measure] Verify cost by file size") {
 		start = OS::get_singleton()->get_ticks_usec();
 		CHECK(f.adapter->add_value(path_of({ "items" }), String(), 1) == OK);
 		const uint64_t add_usec = OS::get_singleton()->get_ticks_usec() - start;
+		start = OS::get_singleton()->get_ticks_usec();
+		CHECK(f.adapter->rename(path_of({ "version" }), "ver") == OK);
+		const uint64_t rename_usec = OS::get_singleton()->get_ticks_usec() - start;
+		start = OS::get_singleton()->get_ticks_usec();
+		CHECK(f.adapter->remove(path_of({ "items", "0" })) == OK); // The worst case: the container is parsed again.
+		const uint64_t remove_usec = OS::get_singleton()->get_ticks_usec() - start;
+		CHECK_FALSE(f.text().is_empty());
 		// A whole parse at every size: the text reads as the data.
 		CHECK(f.reads_as_data());
+		CHECK(f.adapter->get_text_notice().is_empty());
 		start = OS::get_singleton()->get_ticks_usec();
 		const String encoded = JSON::stringify(f.json->get_data(), "\t", false, true);
 		const uint64_t encode_usec = OS::get_singleton()->get_ticks_usec() - start;
-		MESSAGE(vformat("MEASURE %d KiB (%d chars, %d items): set_value %d us, add_value %d us, encode %d us (%d chars)", size / 1024, text.length(), items, set_usec, add_usec, encode_usec, encoded.length()));
+		MESSAGE(vformat("MEASURE %d KiB (%d chars, %d items): set_value %d us, add_value %d us, rename %d us, remove %d us, encode %d us (%d chars)", size / 1024, text.length(), items, set_usec, add_usec, rename_usec, remove_usec, encode_usec, encoded.length()));
 	}
 
 	// Above the limit the text is dropped: the same notice as a file that is too large to patch.

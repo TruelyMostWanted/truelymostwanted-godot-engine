@@ -1205,7 +1205,7 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 	}
 	const String unit = _json_tree_indent_unit(text);
 	const JSONTreeMember &member = location.member;
-	// The container the edit changes: the changed part of the text must read as its data.
+	// Remove and move change a container: above 256 KiB the container must read as its data.
 	Variant fragment;
 	JSONTreeContainer container;
 	if (p_kind == PATCH_ADD) {
@@ -1213,7 +1213,6 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 			_fail_patch();
 			return;
 		}
-		_resolve(p_path, fragment);
 	} else if (p_kind != PATCH_SET_VALUE) {
 		if (p_path.is_empty() || (p_kind == PATCH_RENAME && !location.parent.object)) {
 			_fail_patch();
@@ -1230,8 +1229,10 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 			return;
 		}
 		case PATCH_RENAME: {
-			_splice(result, member.key_from, member.key_to, JSON::stringify(p_key));
-		} break;
+			const int length = _splice(result, member.key_from, member.key_to, JSON::stringify(p_key));
+			_stage_patch(result, member.key_from, member.key_from + length, p_key);
+			return;
+		}
 		case PATCH_ADD: {
 			const String entry_key = container.object ? JSON::stringify(p_key) : String();
 			if (container.members.is_empty()) {
@@ -1251,7 +1252,16 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 				const String entry = entry_key + gap + _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, last.from));
 				_splice(result, last.to, last.to, "," + text.substr(lead, last.from - lead) + entry);
 			}
-		} break;
+			// The new value is the last member of the container: only it is parsed again above 256 KiB.
+			JSONTreeContainer changed;
+			if (!_json_tree_scan(result.ptr(), result.length(), container.open, changed) || changed.members.is_empty()) {
+				_fail_patch();
+				return;
+			}
+			const JSONTreeMember &added = changed.members[changed.members.size() - 1];
+			_stage_patch(result, added.val_from, added.val_to, p_value);
+			return;
+		}
 		case PATCH_REMOVE: {
 			const int count = container.members.size();
 			if (count == 1) {
