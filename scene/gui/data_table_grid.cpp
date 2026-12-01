@@ -407,7 +407,7 @@ void DataTableGrid::_set_rows_hidden(const LocalVector<uint8_t> &p_hidden) {
 		cursor_row = -1;
 		anchor_row = -1;
 		selection_changed = true;
-	} else if (is_hidden(anchor_row) || (select_mode == SELECT_MODE_CELLS && anchor_row != cursor_row)) {
+	} else if (is_hidden(anchor_row) || (select_mode == SELECTION_KIND_CELLS && anchor_row != cursor_row)) {
 		// A cell rectangle spans view rows, which now are other rows: it shrinks to the cursor cell.
 		anchor_row = cursor_row;
 		anchor_column = cursor_column;
@@ -1017,7 +1017,7 @@ void DataTableGrid::_notification(int p_what) {
 				const int row = get_table_row(view_row);
 				const float y = content.position.y + title_height + (view_row - page_first) * row_height - scroll_y;
 				const Rect2 row_rect(content.position.x, y, content.size.x, row_height);
-				const bool row_selected_now = select_mode != SELECT_MODE_CELLS && is_row_selected(row);
+				const bool row_selected_now = select_mode != SELECTION_KIND_CELLS && is_row_selected(row);
 				if (row_selected_now) {
 					draw_style_box(focused ? theme_cache.selected_focus_style : theme_cache.selected_style, row_rect);
 				} else if (view_row == hovered_view_row && theme_cache.hovered_style.is_valid()) {
@@ -1025,7 +1025,7 @@ void DataTableGrid::_notification(int p_what) {
 				}
 				for (int column = first_column; column < last_column; column++) {
 					const Rect2 cell(edges[column], y, edges[column + 1] - edges[column], row_height);
-					const bool cell_selected = row_selected_now || (select_mode == SELECT_MODE_CELLS && _is_view_cell_selected(view_row, column));
+					const bool cell_selected = row_selected_now || (select_mode == SELECTION_KIND_CELLS && _is_view_cell_selected(view_row, column));
 					if (cell_selected && !row_selected_now) {
 						draw_style_box(focused ? theme_cache.selected_focus_style : theme_cache.selected_style, cell);
 					}
@@ -1071,7 +1071,7 @@ void DataTableGrid::_notification(int p_what) {
 						draw_texture((sort_order == DataTable::SORT_ORDER_ASCENDING ? theme_cache.sort_ascending : theme_cache.sort_descending), layout.arrow.position, theme_cache.title_button_color);
 					}
 					if (layout.type.has_area()) {
-						if (theme_cache.title_type_chip_style.is_valid() && _can_edit_header(COLUMN_EDIT_RETYPE, column)) {
+						if (theme_cache.title_type_chip_style.is_valid() && _can_edit_header(COLUMN_PERMISSION_RETYPE, column)) {
 							draw_style_box(theme_cache.title_type_chip_style, layout.type.grow(2));
 						}
 						if (layout.type_icon.is_valid()) {
@@ -1240,7 +1240,7 @@ void DataTableGrid::_update_accessibility() {
 			const bool cell_editable = editable && column_views[column].editable;
 			server->update_set_table_cell_position(cell_element, view_row - page_first, column);
 			server->update_set_bounds(cell_element, Rect2(content.position.x + column_edges[column] - scroll_x, y, column_edges[column + 1] - column_edges[column], row_height));
-			server->update_set_list_item_selected(cell_element, select_mode == SELECT_MODE_CELLS ? _is_view_cell_selected(view_row, column) : is_row_selected(row));
+			server->update_set_list_item_selected(cell_element, select_mode == SELECTION_KIND_CELLS ? _is_view_cell_selected(view_row, column) : is_row_selected(row));
 			server->update_set_flag(cell_element, AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY, !cell_editable);
 			server->update_set_tooltip(cell_element, _get_cell_tooltip(row, column));
 			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS, callable_mp(this, &DataTableGrid::_accessibility_action_focus).bind(row, column));
@@ -1325,7 +1325,7 @@ bool DataTableGrid::_is_view_cell_selected(int p_view_row, int p_column) const {
 bool DataTableGrid::is_row_selected(int p_row) const {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), false);
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		if (cursor_row < 0 || anchor_row < 0) {
 			return false;
 		}
@@ -1341,7 +1341,7 @@ int DataTableGrid::get_selected_row_count() const {
 	if (table.is_null()) {
 		return 0;
 	}
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		if (cursor_row < 0 || anchor_row < 0) {
 			return 0;
 		}
@@ -1360,7 +1360,7 @@ int DataTableGrid::get_selected_row_count_on_page() const {
 	if (end <= first) {
 		return 0;
 	}
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		const int view_a = get_view_row(anchor_row);
 		const int view_b = get_view_row(cursor_row);
 		return MAX(0, MIN(MAX(view_a, view_b), end - 1) - MAX(MIN(view_a, view_b), first) + 1);
@@ -1382,7 +1382,7 @@ PackedInt32Array DataTableGrid::get_selected_rows() const {
 	if (table.is_null()) {
 		return result;
 	}
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		if (cursor_row < 0 || anchor_row < 0) {
 			return result;
 		}
@@ -1491,7 +1491,7 @@ void DataTableGrid::_set_all_rows_selected(bool p_selected) {
 
 void DataTableGrid::_move_cursor(int p_view_row, int p_column, bool p_extend, bool p_toggle) {
 	const int view_rows = _get_view_row_count();
-	if (view_rows == 0 || select_mode == SELECT_MODE_NONE) {
+	if (view_rows == 0 || select_mode == SELECTION_KIND_NONE) {
 		return;
 	}
 	const int view_row = CLAMP(p_view_row, 0, view_rows - 1);
@@ -1502,12 +1502,12 @@ void DataTableGrid::_move_cursor(int p_view_row, int p_column, bool p_extend, bo
 	const int old_anchor_row = anchor_row;
 	const int old_anchor_column = anchor_column;
 	selection_touched = false;
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		if (!p_extend || anchor_row < 0) {
 			anchor_row = row;
 			anchor_column = column;
 		}
-	} else if (select_mode == SELECT_MODE_ROW || (!p_extend && !p_toggle)) {
+	} else if (select_mode == SELECTION_KIND_ROW || (!p_extend && !p_toggle)) {
 		if (selected_rows.get_count() != 1 || !selected_rows.has(row)) {
 			_set_all_rows_selected(false);
 			_set_row_selected(row, true);
@@ -1532,7 +1532,7 @@ void DataTableGrid::_move_cursor_column(int p_column, bool p_extend) {
 	if (_get_view_row_count() == 0 || column_views.is_empty()) {
 		return;
 	}
-	if (select_mode == SELECT_MODE_CELLS || cursor_row < 0) {
+	if (select_mode == SELECTION_KIND_CELLS || cursor_row < 0) {
 		_move_cursor(cursor_row >= 0 ? get_view_row(cursor_row) : 0, p_column, p_extend, false);
 		return;
 	}
@@ -1561,16 +1561,16 @@ void DataTableGrid::select_cell(int p_row, int p_column) {
 void DataTableGrid::select_row(int p_row, bool p_single) {
 	ERR_FAIL_COND(table.is_null());
 	ERR_FAIL_INDEX(p_row, table->get_row_count());
-	if (get_view_row(p_row) < 0 || select_mode == SELECT_MODE_NONE) {
+	if (get_view_row(p_row) < 0 || select_mode == SELECTION_KIND_NONE) {
 		return; // Hidden by the filter, or nothing can be selected.
 	}
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		anchor_row = p_row;
 		anchor_column = 0;
 		cursor_row = p_row;
 		cursor_column = int(column_views.size()) - 1;
 	} else {
-		if (p_single || select_mode == SELECT_MODE_ROW) {
+		if (p_single || select_mode == SELECTION_KIND_ROW) {
 			_set_all_rows_selected(false);
 		}
 		_set_row_selected(p_row, true);
@@ -1765,7 +1765,7 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 			cancel_cell_edit();
 		}
 	}
-	if (select_mode == SELECT_MODE_ROWS && is_row_selected(p_row)) {
+	if (select_mode == SELECTION_KIND_ROWS && is_row_selected(p_row)) {
 		// A row of the selection: only the cursor moves, so an edit keeps the other selected rows.
 		if (cursor_row != p_row || cursor_column != p_column) {
 			cursor_row = p_row;
@@ -1949,7 +1949,7 @@ void DataTableGrid::drop_data(const Point2 &p_point, const Variant &p_data) {
 // Header editing: rename, retype, insert and remove columns (column_edit), by the title, the type menu and the
 // column menu. With commit_edits the table changes, always column_edit_requested is emitted.
 
-bool DataTableGrid::_can_edit_header(ColumnEdit p_edit, int p_column) const {
+bool DataTableGrid::_can_edit_header(ColumnPermission p_edit, int p_column) const {
 	return editable && table.is_valid() && column_edit.has_flag(p_edit) && p_column >= 0 && p_column < int(column_views.size()) && column_views[p_column].editable;
 }
 
@@ -1974,7 +1974,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 			value = StringName(String(p_value).strip_edges());
 			const StringName name = value;
-			if (!_can_edit_header(COLUMN_EDIT_RENAME, p_column) || name == StringName() || name == table->get_column_name(p_column) || table->find_column(name) >= 0) {
+			if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || name == StringName() || name == table->get_column_name(p_column) || table->find_column(name) >= 0) {
 				return false;
 			}
 			if (commit_edits) {
@@ -1985,7 +1985,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 			const Variant::Type type = Variant::Type(int(p_value));
 			ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
-			if (!_can_edit_header(COLUMN_EDIT_RETYPE, p_column) || type == table->get_column_type(p_column)) {
+			if (!_can_edit_header(COLUMN_PERMISSION_RETYPE, p_column) || type == table->get_column_type(p_column)) {
 				return false;
 			}
 			if (commit_edits) {
@@ -1994,7 +1994,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 		} break;
 		case COLUMN_ACTION_INSERT: {
 			ERR_FAIL_INDEX_V(p_column, table->get_column_count() + 1, false);
-			if (!editable || !column_edit.has_flag(COLUMN_EDIT_STRUCTURE)) {
+			if (!editable || !column_edit.has_flag(COLUMN_PERMISSION_STRUCTURE)) {
 				return false;
 			}
 			const Dictionary options = p_value.get_type() == Variant::DICTIONARY ? Dictionary(p_value) : Dictionary();
@@ -2015,7 +2015,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 		} break;
 		case COLUMN_ACTION_REMOVE: {
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
-			if (!_can_edit_header(COLUMN_EDIT_STRUCTURE, p_column)) {
+			if (!_can_edit_header(COLUMN_PERMISSION_STRUCTURE, p_column)) {
 				return false;
 			}
 			if (commit_edits) {
@@ -2029,7 +2029,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 
 // A retype that loses cells asks first: the cells that do not convert become absent (set_column_type()).
 void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
-	if (!_can_edit_header(COLUMN_EDIT_RETYPE, p_column) || p_type == table->get_column_type(p_column)) {
+	if (!_can_edit_header(COLUMN_PERMISSION_RETYPE, p_column) || p_type == table->get_column_type(p_column)) {
 		return;
 	}
 	int lost = 0;
@@ -2180,17 +2180,17 @@ PopupMenu *DataTableGrid::get_column_menu() {
 void DataTableGrid::_open_column_menu(int p_column, const Point2 &p_position) {
 	get_column_menu();
 	menu_column = p_column;
-	const bool structure = editable && column_edit.has_flag(COLUMN_EDIT_STRUCTURE);
+	const bool structure = editable && column_edit.has_flag(COLUMN_PERMISSION_STRUCTURE);
 	auto enable = [&](int p_id, bool p_enabled) {
 		column_menu->set_item_disabled(column_menu->get_item_index(p_id), !p_enabled);
 	};
 	enable(MENU_SORT_ASCENDING, sortable);
 	enable(MENU_SORT_DESCENDING, sortable);
-	enable(MENU_RENAME, _can_edit_header(COLUMN_EDIT_RENAME, p_column));
-	enable(MENU_CHANGE_TYPE, _can_edit_header(COLUMN_EDIT_RETYPE, p_column));
+	enable(MENU_RENAME, _can_edit_header(COLUMN_PERMISSION_RENAME, p_column));
+	enable(MENU_CHANGE_TYPE, _can_edit_header(COLUMN_PERMISSION_RETYPE, p_column));
 	enable(MENU_INSERT_LEFT, structure);
 	enable(MENU_INSERT_RIGHT, structure);
-	enable(MENU_REMOVE, _can_edit_header(COLUMN_EDIT_STRUCTURE, p_column));
+	enable(MENU_REMOVE, _can_edit_header(COLUMN_PERMISSION_STRUCTURE, p_column));
 	_fill_type_menu(type_submenu, p_column);
 	column_menu->set_position(get_screen_position() + p_position);
 	column_menu->reset_size();
@@ -2231,7 +2231,7 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 bool DataTableGrid::begin_rename_column(int p_column) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
-	if (!_can_edit_header(COLUMN_EDIT_RENAME, p_column) || _get_title_height() == 0 || !is_inside_tree()) {
+	if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || _get_title_height() == 0 || !is_inside_tree()) {
 		return false;
 	}
 	cancel_cell_edit();
@@ -2326,7 +2326,7 @@ void DataTableGrid::_copy_selection() const {
 	int first_column = 0;
 	int last_column = int(column_views.size()) - 1;
 	PackedInt32Array view_rows;
-	if (select_mode == SELECT_MODE_CELLS) {
+	if (select_mode == SELECTION_KIND_CELLS) {
 		const int view_a = get_view_row(anchor_row);
 		const int view_b = get_view_row(cursor_row);
 		for (int view_row = MIN(view_a, view_b); view_row <= MAX(view_a, view_b); view_row++) {
@@ -2399,7 +2399,7 @@ void DataTableGrid::_paste() {
 	}
 	int first_view_row = get_view_row(cursor_row);
 	int first_column = cursor_column;
-	if (select_mode == SELECT_MODE_CELLS && anchor_row >= 0) {
+	if (select_mode == SELECTION_KIND_CELLS && anchor_row >= 0) {
 		first_view_row = MIN(first_view_row, get_view_row(anchor_row));
 		first_column = MIN(first_column, anchor_column);
 	}
@@ -2522,7 +2522,7 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 	bool on_edge = false;
 	const int title_column = _get_title_column_at(position, on_edge);
 	if (title_column >= 0) {
-		if (index == MouseButton::LEFT && column_types_visible && !on_edge && _can_edit_header(COLUMN_EDIT_RETYPE, title_column) && _get_title_layout(title_column).type.grow(2).has_point(position)) {
+		if (index == MouseButton::LEFT && column_types_visible && !on_edge && _can_edit_header(COLUMN_PERMISSION_RETYPE, title_column) && _get_title_layout(title_column).type.grow(2).has_point(position)) {
 			_open_type_menu(title_column, position);
 			return true;
 		}
@@ -2532,7 +2532,7 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 		if (index == MouseButton::LEFT && sortable) {
 			_cycle_sort(title_column);
 		}
-		if (index == MouseButton::RIGHT && editable && (int(column_edit) & (COLUMN_EDIT_RENAME | COLUMN_EDIT_RETYPE | COLUMN_EDIT_STRUCTURE)) != 0) {
+		if (index == MouseButton::RIGHT && editable && (int(column_edit) & (COLUMN_PERMISSION_RENAME | COLUMN_PERMISSION_RETYPE | COLUMN_PERMISSION_STRUCTURE)) != 0) {
 			_open_column_menu(title_column, position);
 		}
 		emit_signal(SNAME("column_title_clicked"), title_column, position, int(index));
@@ -2551,7 +2551,7 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 	const int row = get_table_row(view_row);
 	if (column < 0) {
 		// Row number: the whole row.
-		if (select_mode == SELECT_MODE_CELLS) {
+		if (select_mode == SELECTION_KIND_CELLS) {
 			select_row(row);
 		} else {
 			_move_cursor(view_row, MAX(cursor_column, 0), p_button->is_shift_pressed(), p_button->is_command_or_control_pressed());
@@ -2675,7 +2675,7 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 		grab_focus();
 		bool on_edge = false;
 		const int title_column = _get_title_column_at(button->get_position(), on_edge);
-		if (title_column >= 0 && on_edge && index == MouseButton::LEFT && column_edit.has_flag(COLUMN_EDIT_RESIZE)) {
+		if (title_column >= 0 && on_edge && index == MouseButton::LEFT && column_edit.has_flag(COLUMN_PERMISSION_RESIZE)) {
 			resizing_column = title_column;
 			resize_from_x = button->get_position().x;
 			resize_from_width = _get_column_x(title_column + 1) - _get_column_x(title_column);
@@ -2725,7 +2725,7 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 		accept_event();
 		return;
 	}
-	if (select_mode == SELECT_MODE_NONE) {
+	if (select_mode == SELECTION_KIND_NONE) {
 		// Nothing to select: the keys scroll.
 		const double step = _get_row_height();
 		if (p_event->is_action("ui_up")) {
@@ -2766,10 +2766,10 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 	} else if (p_event->is_action("ui_end")) {
 		_move_cursor(page_last, cursor_column, extend, false);
 	} else if (p_event->is_action("ui_text_select_all")) {
-		if (rows == 0 || select_mode == SELECT_MODE_ROW || select_mode == SELECT_MODE_NONE) {
+		if (rows == 0 || select_mode == SELECTION_KIND_ROW || select_mode == SELECTION_KIND_NONE) {
 			return;
 		}
-		if (select_mode == SELECT_MODE_CELLS) {
+		if (select_mode == SELECTION_KIND_CELLS) {
 			anchor_row = get_table_row(0);
 			anchor_column = 0;
 			cursor_row = get_table_row(rows - 1);
@@ -2798,7 +2798,7 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 			return;
 		}
 	} else if (cursor_column >= 0 && key.is_valid() && ((key->get_keycode() == Key::MENU) || (key->is_shift_pressed() && key->get_keycode() == Key::F10))) {
-		if (!editable || !(int(column_edit) & (COLUMN_EDIT_RENAME | COLUMN_EDIT_RETYPE | COLUMN_EDIT_STRUCTURE))) {
+		if (!editable || !(int(column_edit) & (COLUMN_PERMISSION_RENAME | COLUMN_PERMISSION_RETYPE | COLUMN_PERMISSION_STRUCTURE))) {
 			return;
 		}
 		const Rect2 title = _get_title_rect(cursor_column);
@@ -2846,7 +2846,7 @@ String DataTableGrid::get_tooltip(const Point2 &p_pos) const {
 
 Control::CursorShape DataTableGrid::get_cursor_shape(const Point2 &p_pos) const {
 	bool on_edge = false;
-	if (resizing_column >= 0 || (_get_title_column_at(p_pos, on_edge) >= 0 && on_edge && column_edit.has_flag(COLUMN_EDIT_RESIZE))) {
+	if (resizing_column >= 0 || (_get_title_column_at(p_pos, on_edge) >= 0 && on_edge && column_edit.has_flag(COLUMN_PERMISSION_RESIZE))) {
 		return CURSOR_HSIZE;
 	}
 	return Control::get_cursor_shape(p_pos);
@@ -2905,8 +2905,8 @@ void DataTableGrid::set_editable(bool p_editable) {
 	}
 }
 
-void DataTableGrid::set_select_mode(SelectMode p_mode) {
-	ERR_FAIL_INDEX(p_mode, SELECT_MODE_NONE + 1);
+void DataTableGrid::set_select_mode(SelectionKind p_mode) {
+	ERR_FAIL_INDEX(p_mode, SELECTION_KIND_NONE + 1);
 	if (select_mode == p_mode) {
 		return;
 	}
@@ -2914,12 +2914,12 @@ void DataTableGrid::set_select_mode(SelectMode p_mode) {
 	_set_all_rows_selected(false);
 	anchor_row = cursor_row;
 	anchor_column = cursor_column;
-	if (select_mode == SELECT_MODE_NONE) {
+	if (select_mode == SELECTION_KIND_NONE) {
 		cursor_row = -1;
 		cursor_column = -1;
 		anchor_row = -1;
 		anchor_column = -1;
-	} else if (select_mode != SELECT_MODE_CELLS && cursor_row >= 0) {
+	} else if (select_mode != SELECTION_KIND_CELLS && cursor_row >= 0) {
 		_set_row_selected(cursor_row, true);
 	}
 	queue_redraw();
@@ -2978,9 +2978,9 @@ void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	queue_redraw();
 }
 
-void DataTableGrid::set_column_edit(BitField<ColumnEdit> p_edit) {
+void DataTableGrid::set_column_edit(BitField<ColumnPermission> p_edit) {
 	column_edit = p_edit;
-	if (title_editor && !_can_edit_header(COLUMN_EDIT_RENAME, title_edit_column)) {
+	if (title_editor && !_can_edit_header(COLUMN_PERMISSION_RENAME, title_edit_column)) {
 		_close_title_editor();
 	}
 	queue_redraw();
@@ -3129,19 +3129,19 @@ void DataTableGrid::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("filter_changed"));
 	ADD_SIGNAL(MethodInfo("row_range_changed"));
 
-	BIND_ENUM_CONSTANT(SELECT_MODE_ROW);
-	BIND_ENUM_CONSTANT(SELECT_MODE_ROWS);
-	BIND_ENUM_CONSTANT(SELECT_MODE_CELLS);
-	BIND_ENUM_CONSTANT(SELECT_MODE_NONE);
+	BIND_ENUM_CONSTANT(SELECTION_KIND_ROW);
+	BIND_ENUM_CONSTANT(SELECTION_KIND_ROWS);
+	BIND_ENUM_CONSTANT(SELECTION_KIND_CELLS);
+	BIND_ENUM_CONSTANT(SELECTION_KIND_NONE);
 	BIND_ENUM_CONSTANT(COLUMN_ACTION_RENAME);
 	BIND_ENUM_CONSTANT(COLUMN_ACTION_RETYPE);
 	BIND_ENUM_CONSTANT(COLUMN_ACTION_INSERT);
 	BIND_ENUM_CONSTANT(COLUMN_ACTION_REMOVE);
-	BIND_BITFIELD_FLAG(COLUMN_EDIT_NONE);
-	BIND_BITFIELD_FLAG(COLUMN_EDIT_RENAME);
-	BIND_BITFIELD_FLAG(COLUMN_EDIT_RETYPE);
-	BIND_BITFIELD_FLAG(COLUMN_EDIT_STRUCTURE);
-	BIND_BITFIELD_FLAG(COLUMN_EDIT_RESIZE);
+	BIND_BITFIELD_FLAG(COLUMN_PERMISSION_NONE);
+	BIND_BITFIELD_FLAG(COLUMN_PERMISSION_RENAME);
+	BIND_BITFIELD_FLAG(COLUMN_PERMISSION_RETYPE);
+	BIND_BITFIELD_FLAG(COLUMN_PERMISSION_STRUCTURE);
+	BIND_BITFIELD_FLAG(COLUMN_PERMISSION_RESIZE);
 	BIND_CONSTANT(SORT_COLUMN_NONE);
 	BIND_CONSTANT(FILTER_ALL_COLUMNS);
 

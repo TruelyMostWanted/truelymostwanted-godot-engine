@@ -238,7 +238,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 
 	SUBCASE("Column edits") {
 		CHECK(box->get_grid()->get_column_edit() != 0);
-		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		CHECK(box->get_grid()->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
 		CHECK(table->get_column_name(0) == StringName("title"));
 		undo_redo->undo();
@@ -279,7 +279,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 	}
 
 	SUBCASE("Column settings survive retype and removal") {
-		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		const Ref<DataTableColumn> hp = Array(table->get_columns())[1];
 		hp->set_pattern("^[0-9]+$");
 		hp->set_required(true);

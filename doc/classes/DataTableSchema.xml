@@ -130,9 +130,9 @@
 			The columns, in file order (the column order of a CSV file without header). A [DataTable] that uses this schema has these columns (see [member DataTable.columns]).
 		</member>
 		<member name="extra_column_template" type="DataTableColumn" setter="set_extra_column_template" getter="get_extra_column_template">
-			With [constant EXTRA_COLUMNS_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this column. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
+			With [constant EXTRA_COLUMN_POLICY_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this column. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
 		</member>
-		<member name="extra_columns" type="int" setter="set_extra_columns" getter="get_extra_columns" enum="DataTableSchema.ExtraColumns" default="0">
+		<member name="extra_columns" type="int" setter="set_extra_columns" getter="get_extra_columns" enum="DataTableSchema.ExtraColumnPolicy" default="0">
 			What happens with keys and columns that are not in [member columns].
 		</member>
 		<member name="file_patterns" type="PackedStringArray" setter="set_file_patterns" getter="get_file_patterns" default="PackedStringArray()">
@@ -143,17 +143,17 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="EXTRA_COLUMNS_REJECT" value="0" enum="ExtraColumns">
+		<constant name="EXTRA_COLUMN_POLICY_REJECT" value="0" enum="ExtraColumnPolicy">
 			Keys and columns that are not in [member columns] are reported as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN]. Catches typos.
 		</constant>
-		<constant name="EXTRA_COLUMNS_ALLOW" value="1" enum="ExtraColumns">
+		<constant name="EXTRA_COLUMN_POLICY_ALLOW" value="1" enum="ExtraColumnPolicy">
 			Keys and columns that are not in [member columns] are accepted without checks.
 		</constant>
-		<constant name="EXTRA_COLUMNS_MATCH_TEMPLATE" value="2" enum="ExtraColumns">
+		<constant name="EXTRA_COLUMN_POLICY_MATCH_TEMPLATE" value="2" enum="ExtraColumnPolicy">
 			Keys and columns that are not in [member columns] are validated against [member extra_column_template].
 		</constant>
-		<constant name="EXTRA_COLUMNS_MAX" value="3" enum="ExtraColumns">
-			Represents the size of the [enum ExtraColumns] enum.
+		<constant name="EXTRA_COLUMN_POLICY_MAX" value="3" enum="ExtraColumnPolicy">
+			Represents the size of the [enum ExtraColumnPolicy] enum.
 		</constant>
 	</constants>
 </class>

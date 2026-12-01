@@ -116,7 +116,7 @@ void DataTableSchema::_validate_dictionary(const Dictionary &p_data, const Strin
 		}
 		_check_value(field, key, *value, p_path, p_row, DataTableValidation::POSITION_NONE, r_validation, typed);
 	}
-	if (extra_columns == EXTRA_COLUMNS_ALLOW) {
+	if (extra_columns == EXTRA_COLUMN_POLICY_ALLOW) {
 		return;
 	}
 	for (const KeyValue<Variant, Variant> &entry : p_data) {
@@ -127,7 +127,7 @@ void DataTableSchema::_validate_dictionary(const Dictionary &p_data, const Strin
 		if (find_column(key) >= 0) {
 			continue;
 		}
-		if (extra_columns == EXTRA_COLUMNS_MATCH_TEMPLATE && extra_column_template.is_valid()) {
+		if (extra_columns == EXTRA_COLUMN_POLICY_MATCH_TEMPLATE && extra_column_template.is_valid()) {
 			_check_value(extra_column_template.ptr(), key, entry.value, p_path, p_row, DataTableValidation::POSITION_NONE, r_validation, typed);
 		} else {
 			r_validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, vformat("Unknown field \"%s\".", key), key, DataTableValidation::join_path(p_path, key), p_row);
@@ -167,7 +167,7 @@ const DataTableColumn *DataTableSchema::get_column_field(const PackedStringArray
 	if (index >= 0 && index < fields.size()) {
 		return _get_field_ptr(index);
 	}
-	return extra_columns == EXTRA_COLUMNS_MATCH_TEMPLATE ? extra_column_template.ptr() : nullptr;
+	return extra_columns == EXTRA_COLUMN_POLICY_MATCH_TEMPLATE ? extra_column_template.ptr() : nullptr;
 }
 
 void DataTableSchema::validate_table(const Array &p_rows, const PackedStringArray &p_header, DataTableValidation *r_validation) const {
@@ -192,7 +192,7 @@ void DataTableSchema::validate_table(const Array &p_rows, const PackedStringArra
 	for (int column = 0; column < column_count; column++) {
 		const DataTableColumn *field = get_column_field(p_header, column);
 		const StringName column_name = !p_header.is_empty() ? StringName(p_header[column]) : (field && field != extra_column_template.ptr() ? field->get_column_name() : StringName(itos(column)));
-		if (!field && extra_columns != EXTRA_COLUMNS_ALLOW) {
+		if (!field && extra_columns != EXTRA_COLUMN_POLICY_ALLOW) {
 			r_validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, vformat("Unknown column \"%s\".", column_name), column_name, String(), DataTableValidation::POSITION_NONE, column);
 		}
 		column_fields.push_back(field);
@@ -242,8 +242,8 @@ void DataTableSchema::set_columns(const TypedArray<DataTableColumn> &p_fields) {
 	emit_changed();
 }
 
-void DataTableSchema::set_extra_columns(ExtraColumns p_extra_columns) {
-	ERR_FAIL_INDEX(p_extra_columns, EXTRA_COLUMNS_MAX);
+void DataTableSchema::set_extra_columns(ExtraColumnPolicy p_extra_columns) {
+	ERR_FAIL_INDEX(p_extra_columns, EXTRA_COLUMN_POLICY_MAX);
 	extra_columns = p_extra_columns;
 	emit_changed();
 }
@@ -438,7 +438,7 @@ static Ref<DataTableColumn> _schema_field_from_property(const Object *p_object, 
 static Ref<DataTableSchema> _schema_from_resource(const Ref<Resource> &p_resource, bool p_enums_as_names, int p_depth) {
 	Ref<DataTableSchema> schema;
 	schema.instantiate();
-	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMNS_ALLOW);
+	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMN_POLICY_ALLOW);
 	LocalVector<PropertyInfo> properties;
 	ResourceTextSerializer::get_serialized_properties(p_resource.ptr(), properties);
 	for (const PropertyInfo &info : properties) {
@@ -571,8 +571,8 @@ void DataTableSchema::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "file_patterns"), "set_file_patterns", "get_file_patterns");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column"), "set_key_column", "get_key_column");
 
-	BIND_ENUM_CONSTANT(EXTRA_COLUMNS_REJECT);
-	BIND_ENUM_CONSTANT(EXTRA_COLUMNS_ALLOW);
-	BIND_ENUM_CONSTANT(EXTRA_COLUMNS_MATCH_TEMPLATE);
-	BIND_ENUM_CONSTANT(EXTRA_COLUMNS_MAX);
+	BIND_ENUM_CONSTANT(EXTRA_COLUMN_POLICY_REJECT);
+	BIND_ENUM_CONSTANT(EXTRA_COLUMN_POLICY_ALLOW);
+	BIND_ENUM_CONSTANT(EXTRA_COLUMN_POLICY_MATCH_TEMPLATE);
+	BIND_ENUM_CONSTANT(EXTRA_COLUMN_POLICY_MAX);
 }

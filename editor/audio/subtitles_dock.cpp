@@ -2437,7 +2437,7 @@ SubtitlesDock::SubtitlesDock() {
 	DataTableGrid *grid = table_view->get_grid();
 	grid->set_commit_edits(false);
 	grid->set_column_types_visible(false); // Start and End are plainly times: the types only take room in the titles.
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_ROW);
 	grid->connect("selection_changed", callable_mp(this, &SubtitlesDock::_table_selection_changed));
 	grid->connect("cell_edited", callable_mp(this, &SubtitlesDock::_table_cell_edited));
 	grid->connect("cell_clicked", callable_mp(this, &SubtitlesDock::_table_cell_clicked));
