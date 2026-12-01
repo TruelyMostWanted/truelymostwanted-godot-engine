@@ -265,14 +265,10 @@ public:
 	// data tree, see DataTreeAdapter::join_path(); empty for the top level) it shows that container as a table, also
 	// when the file has no table-shaped data (the Data Tree's "Open as Table").
 	void edit(const Ref<Resource> &p_resource, const Variant &p_document_key = Variant());
-	// Opens a file by path: a table file above application/data_tables/document_limit_mb loads in the background
-	// (EditorDataFile, shown while it loads), any other file as edit() of its resource. False when nothing opened.
 	// The one entry of the editor for data files above application/data_tables/document_limit_mb (#554): opens a large
 	// table file in the dock, loading in the background, and returns true; false for any other file or on an error (the
 	// caller opens it as before).
 	static bool open_large(const String &p_path, bool p_toast = false);
-	// Set while "Open as Text" opens a file: the Script editor does not route it to the dock.
-	static inline bool opening_as_text = false;
 
 	// For the extensions of modules.
 	HBoxContainer *get_toolbar() const;

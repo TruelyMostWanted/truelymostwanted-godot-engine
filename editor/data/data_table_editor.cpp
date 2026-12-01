@@ -1467,8 +1467,8 @@ bool DataTableEditor::_open_large_file(const String &p_path) {
 
 void DataTableEditor::_load_finished(Error p_error, const String &p_path) {
 	if (p_error != OK && p_error != ERR_SKIP) {
-		// Not silent: a large file that is no table (or broken) says why; "Open as Text" in the FileSystem still opens it.
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" can't be shown as a table: %s. Use \"Open as Text\" in the FileSystem dock."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_WARNING);
+		// Not silent: a large file that is no table (or broken) says why.
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" can't be shown as a table: %s."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_WARNING);
 	}
 	_queue_update();
 }
@@ -1710,12 +1710,18 @@ bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
 void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
-	// Asked for text: also a file above the document limit opens as text.
+	// A file above the document limit is too large for the text editor (a 14 MiB line hangs it): the dock shows it.
+	if (EditorDataFile::is_large(selected[0])) {
+		const String size = String::humanize_size(FileAccess::get_size(selected[0]));
+		if (DataTableEditor::open_large(selected[0])) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens read-only in the Data Table dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
+		} else {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s) and can't be opened as a table."), selected[0].get_file(), size), EditorToaster::SEVERITY_WARNING);
+		}
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
-	DataTableEditor::opening_as_text = true;
-	const bool opened = resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true);
-	DataTableEditor::opening_as_text = false;
-	if (opened) {
+	if (resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true)) {
 		EditorInterface::get_singleton()->set_main_screen_editor("Script");
 	}
 }

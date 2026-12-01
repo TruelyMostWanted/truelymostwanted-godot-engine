@@ -2493,8 +2493,8 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 		return false;
 	}
 	// Truely (#554): every other way into the Script editor (Find in Files, File > Open, drag and drop, edit_resource())
-	// shows a table file above the document limit in the Data Table dock; only "Open as Text" opens it as text.
-	if (!DataTableEditor::opening_as_text && (Object::cast_to<JSON>(p_resource.ptr()) || Object::cast_to<TextDataFormat>(p_resource.ptr())) && DataTableEditor::open_large(p_resource->get_path())) {
+	// shows a table file above the document limit in the Data Table dock: the text editor never gets it.
+	if ((Object::cast_to<JSON>(p_resource.ptr()) || Object::cast_to<TextDataFormat>(p_resource.ptr())) && DataTableEditor::open_large(p_resource->get_path())) {
 		return true;
 	}
 
@@ -3538,13 +3538,14 @@ void DocumentEditorContainer::set_window_layout(Ref<ConfigFile> p_layout) {
 			}
 		}
 
+		// Truely (#554): a data file above the document limit is never restored as a text tab (script or TextFile); it
+		// loads in the background in the Data Table dock instead of blocking the editor start.
+		if (EditorDataFile::is_large(path)) {
+			callable_mp_static(&DataTableEditor::open_large).call_deferred(path, false);
+			continue;
+		}
+
 		if (is_script) {
-			// Truely (#554): a data file above the document limit is not restored as a text tab; it loads in the
-			// background in the Data Table dock instead of blocking the editor start.
-			if (EditorDataFile::is_large(path)) {
-				callable_mp_static(&DataTableEditor::open_large).call_deferred(path, false);
-				continue;
-			}
 			Ref<Resource> scr = ResourceLoader::load(path);
 			// Truely (#346): a data file listed in a catalog manifest loads as its catalog, which has no document
 			// editor (it opens in the inspector): the tab is not restored.
