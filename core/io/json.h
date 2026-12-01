@@ -87,6 +87,8 @@ protected:
 public:
 	Error parse(const String &p_json_string, bool p_keep_text = false);
 	String get_parsed_text() const;
+	// Truely: keeps p_text as the parsed text without parsing it; the caller has checked that it reads as `data` (#577). Not bound.
+	void set_parsed_text(const String &p_text) { text = p_text; }
 
 	static String stringify(const Variant &p_var, const String &p_indent = "", bool p_sort_keys = true, bool p_full_precision = false);
 	static Variant parse_string(const String &p_json_string);
