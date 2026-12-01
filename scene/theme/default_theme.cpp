@@ -1332,6 +1332,8 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("autohide", "SplitContainer", 1);
 	theme->set_constant("autohide", "HSplitContainer", 1);
 	theme->set_constant("autohide", "VSplitContainer", 1);
+	theme->set_constant("gap", "FlexContainer", Math::round(4 * scale));
+	theme->set_constant("line_gap", "FlexContainer", Math::round(4 * scale));
 	theme->set_constant("h_separation", "FlowContainer", Math::round(4 * scale));
 	theme->set_constant("v_separation", "FlowContainer", Math::round(4 * scale));
 	theme->set_constant("h_separation", "HFlowContainer", Math::round(4 * scale));

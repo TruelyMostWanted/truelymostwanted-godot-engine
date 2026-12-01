@@ -87,6 +87,14 @@ public:
 		SIZE_EXPAND_FILL = SIZE_EXPAND | SIZE_FILL,
 	};
 
+	enum FlexAlign {
+		FLEX_ALIGN_AUTO,
+		FLEX_ALIGN_START,
+		FLEX_ALIGN_CENTER,
+		FLEX_ALIGN_END,
+		FLEX_ALIGN_STRETCH,
+	};
+
 	enum MouseFilter {
 		MOUSE_FILTER_STOP,
 		MOUSE_FILTER_PASS,
@@ -279,6 +287,9 @@ private:
 		BitField<SizeFlags> h_size_flags = SIZE_FILL;
 		BitField<SizeFlags> v_size_flags = SIZE_FILL;
 		real_t expand = 1.0;
+		real_t flex_shrink = 1.0;
+		real_t flex_basis = -1.0;
+		FlexAlign flex_align_self = FLEX_ALIGN_AUTO;
 		Size2 custom_maximum_size = Size2(-1, -1);
 		Size2 custom_minimum_size;
 
@@ -668,6 +679,12 @@ public:
 	BitField<SizeFlags> get_v_size_flags() const;
 	void set_stretch_ratio(real_t p_ratio);
 	real_t get_stretch_ratio() const;
+	void set_flex_shrink(real_t p_shrink);
+	real_t get_flex_shrink() const;
+	void set_flex_basis(real_t p_basis);
+	real_t get_flex_basis() const;
+	void set_flex_align_self(FlexAlign p_align);
+	FlexAlign get_flex_align_self() const;
 
 	// Offset transform.
 
@@ -896,6 +913,7 @@ VARIANT_ENUM_CAST(Control::FocusMode);
 VARIANT_ENUM_CAST(Control::FocusBehaviorRecursive);
 VARIANT_ENUM_CAST(Control::MouseBehaviorRecursive);
 VARIANT_BITFIELD_CAST(Control::SizeFlags);
+VARIANT_ENUM_CAST(Control::FlexAlign);
 VARIANT_ENUM_CAST(Control::CursorShape);
 VARIANT_ENUM_CAST(Control::LayoutPreset);
 VARIANT_ENUM_CAST(Control::LayoutPresetMode);

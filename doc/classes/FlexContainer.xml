@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FlexContainer" inherits="Container" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A container that lays out its children on lines like a CSS flexbox: wrap, distributed spacing, grow and shrink.
+	</brief_description>
+	<description>
+		A container that lays out its children in a row or a column, optionally wrapped onto several lines.
+		The size of each child on the main axis starts from its [member Control.flex_basis] (or its desired size). Free space is handed to children that have [constant Control.SIZE_EXPAND] on the main axis, in proportion to [member Control.size_flags_stretch_ratio]. When the children do not fit, they shrink in proportion to [member Control.flex_shrink] and their size, but never below their minimum size. Free space that is left over is distributed according to [member justify]. On the cross axis, children are aligned according to [member align_items] or their own [member Control.flex_align_self].
+		[codeblock]
+		var row = FlexContainer.new()
+		row.wrap = FlexContainer.WRAP_WRAP
+		row.justify = FlexContainer.JUSTIFY_SPACE_BETWEEN
+		row.gap = 8
+		[/codeblock]
+		[b]Note:[/b] Only the main axis accepts [constant Control.SIZE_EXPAND]. The size flags of the cross axis are replaced by [member align_items] and [member Control.flex_align_self].
+		[b]Note:[/b] Lines are packed at the start of the cross axis (the end for [constant WRAP_REVERSE]). The size of a line is the size of its largest child.
+	</description>
+	<tutorials>
+		<link title="Using Containers">$DOCS_URL/tutorials/ui/gui_containers.html</link>
+	</tutorials>
+	<methods>
+		<method name="get_line_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of lines of the last layout.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="align_items" type="int" setter="set_align_items" getter="get_align_items" enum="FlexContainer.AlignMode" default="3">
+			How children are aligned on the cross axis inside their line. Can be overridden per child with [member Control.flex_align_self].
+		</member>
+		<member name="direction" type="int" setter="set_direction" getter="get_direction" enum="FlexContainer.DirectionMode" default="0">
+			The main axis and the order of the children.
+		</member>
+		<member name="gap" type="int" setter="set_gap" getter="get_gap" default="4">
+			The space in pixels between two children of a line. A view of the theme constant [theme_item gap]: it returns the theme override if one is set, otherwise the theme value, and setting it sets the theme override. Set a negative value to remove the override.
+		</member>
+		<member name="justify" type="int" setter="set_justify" getter="get_justify" enum="FlexContainer.JustifyMode" default="0">
+			How the space left on the main axis (after grow and shrink) is distributed on each line. Without free space it has no effect.
+		</member>
+		<member name="line_gap" type="int" setter="set_line_gap" getter="get_line_gap" default="4">
+			The space in pixels between two lines. A view of the theme constant [theme_item line_gap], like [member gap].
+		</member>
+		<member name="wrap" type="int" setter="set_wrap" getter="get_wrap" enum="FlexContainer.WrapMode" default="0">
+			If children that do not fit on a line move to a new line.
+		</member>
+	</members>
+	<constants>
+		<constant name="DIRECTION_ROW" value="0" enum="DirectionMode">
+			Children are placed from left to right (right to left for RTL layout).
+		</constant>
+		<constant name="DIRECTION_ROW_REVERSE" value="1" enum="DirectionMode">
+			Children are placed from right to left (left to right for RTL layout).
+		</constant>
+		<constant name="DIRECTION_COLUMN" value="2" enum="DirectionMode">
+			Children are placed from top to bottom.
+		</constant>
+		<constant name="DIRECTION_COLUMN_REVERSE" value="3" enum="DirectionMode">
+			Children are placed from bottom to top.
+		</constant>
+		<constant name="WRAP_NONE" value="0" enum="WrapMode">
+			All children stay on one line, even if they do not fit.
+		</constant>
+		<constant name="WRAP_WRAP" value="1" enum="WrapMode">
+			Children that do not fit move to a new line. New lines are added after the previous one.
+		</constant>
+		<constant name="WRAP_REVERSE" value="2" enum="WrapMode">
+			Like [constant WRAP_WRAP], but new lines are added before the previous one (the first line is at the end of the cross axis).
+		</constant>
+		<constant name="JUSTIFY_START" value="0" enum="JustifyMode">
+			Children are packed at the start of the line.
+		</constant>
+		<constant name="JUSTIFY_CENTER" value="1" enum="JustifyMode">
+			Children are packed in the center of the line.
+		</constant>
+		<constant name="JUSTIFY_END" value="2" enum="JustifyMode">
+			Children are packed at the end of the line.
+		</constant>
+		<constant name="JUSTIFY_SPACE_BETWEEN" value="3" enum="JustifyMode">
+			The free space is distributed between the children. The first and last child touch the edges. A single child is placed at the start.
+		</constant>
+		<constant name="JUSTIFY_SPACE_AROUND" value="4" enum="JustifyMode">
+			The free space is distributed around the children: every child gets the same space on both sides, so the space at the edges is half of the space between children.
+		</constant>
+		<constant name="JUSTIFY_SPACE_EVENLY" value="5" enum="JustifyMode">
+			The free space is distributed so that the space between children and at the edges is the same.
+		</constant>
+		<constant name="ALIGN_START" value="0" enum="AlignMode">
+			Children are aligned with the start of the cross axis (top in a row, left in a column).
+		</constant>
+		<constant name="ALIGN_CENTER" value="1" enum="AlignMode">
+			Children are centered on the cross axis.
+		</constant>
+		<constant name="ALIGN_END" value="2" enum="AlignMode">
+			Children are aligned with the end of the cross axis (bottom in a row, right in a column).
+		</constant>
+		<constant name="ALIGN_STRETCH" value="3" enum="AlignMode">
+			Children are stretched to the size of their line on the cross axis, up to their maximum size.
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="gap" data_type="constant" type="int" default="4">
+			The space between two children of a line.
+		</theme_item>
+		<theme_item name="line_gap" data_type="constant" type="int" default="4">
+			The space between two lines.
+		</theme_item>
+	</theme_items>
+</class>
