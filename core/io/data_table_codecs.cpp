@@ -375,7 +375,7 @@ Error DataTableRecordIO::read(RecordReader &r_reader, DataTableCodecContext &r_c
 		r_context.row_name = r_reader.get_row_name();
 	}
 	if (r_reader.is_keyed()) {
-		r_context.key_column = DataTableCodecContext::KEY_COLUMN;
+		r_context.key_column = r_reader.get_key_name();
 	}
 	return OK;
 }
@@ -411,6 +411,8 @@ Error DataTableRecordIO::write(RecordWriter &r_writer, const DataTableRowSource 
 	if (p_keyed && r_context.is_keyed(p_source)) {
 		r_writer.set_key_column(r_context.key_column);
 		r_writer.set_keys_checked(true);
+	} else if (r_context.is_keyed(p_source)) {
+		r_writer.set_marked_key(r_context.key_column);
 	}
 	const int row_count = p_source.get_row_count();
 	for (int row = 0; row < row_count; row++) {

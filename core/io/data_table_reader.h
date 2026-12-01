@@ -104,6 +104,8 @@ public:
 	bool is_eof() const;
 
 	TypedArray<DataTableColumn> get_columns() const;
+	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.
+	StringName get_key_column() const { return context.key_column; }
 	// -1 if the file does not tell before its end (a streamed .gdtable).
 	int64_t get_row_count() const;
 	int64_t get_row_index() const { return row_index; }

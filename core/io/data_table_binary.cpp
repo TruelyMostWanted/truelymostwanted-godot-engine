@@ -745,7 +745,7 @@ class Cursor : public DataTableRowCursor {
 			columns[i].type = Variant::Type(type);
 			columns[i].flags = stream.ptr()[1];
 			stream.advance(2);
-			if ((columns[i].flags & COLUMN_KEY) && r_context.key_column == StringName()) {
+			if ((columns[i].flags & COLUMN_KEY) && r_context.key_column == StringName() && DataTable::is_key_type(columns[i].type)) {
 				r_context.key_column = columns[i].name;
 			}
 			if ((flags & FLAG_HAS_ABSENT) && (columns[i].flags & COLUMN_NULLABLE)) {

@@ -165,6 +165,8 @@ protected:
 	String row_name;
 	// The records carry their key in the field Key (a dictionary of records, INI sections by name).
 	bool keyed = false;
+	// The name of the key column when it is not `Key` (XML: the root attribute `key`).
+	String key_name;
 	bool streamed = true;
 	String warning;
 
@@ -229,6 +231,7 @@ public:
 	// Reads the next record into the sink: add_row(), then add_column() and set_text()/set_cell() for its fields.
 	Error read_into(DataTableRowSink &r_sink);
 	bool is_keyed() const { return keyed; }
+	String get_key_name() const { return key_name.is_empty() ? String(DataTableCodecContext::KEY_COLUMN) : key_name; }
 	String get_row_name() const { return row_name; }
 	String get_warning() const { return warning; }
 

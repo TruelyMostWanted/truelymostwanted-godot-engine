@@ -75,6 +75,7 @@ protected:
 	String table_name;
 	String row_name;
 	String key_column;
+	String marked_key;
 	LocalVector<String> columns;
 	HashMap<String, int> column_indices;
 	// The column whose text is the key of each record (a dictionary of records), -1 if none.
@@ -134,6 +135,9 @@ public:
 	Error open_bytes(const Ref<SerializerOptions> &p_options);
 	// C++: the cells of a row straight from a table, without a Dictionary.
 	Error write_row_from(const DataTableRowSource &p_source, int p_row);
+	// C++: the key column of a table whose format has no dictionary of records: CSV leaves the first header cell empty, XML
+	// writes the root attribute `key`. The readers take it back as the key column (RecordReader::get_key_name()).
+	void set_marked_key(const String &p_column) { marked_key = p_column; }
 	// C++: the keys were checked before (DataTableRecords::get_key_issue()); no set of the written keys is kept.
 	void set_keys_checked(bool p_checked) { keys_checked = p_checked; }
 	// C++: ends the writer with an error without writing the end: the `.tmp` file is removed, the original stays.

@@ -139,7 +139,7 @@
 			<description>
 				Creates a table from [param text] in [param format], or returns [code]null[/code] and prints the error. The columns are those of the file, in order; [member table_name] and [member row_name] are the names found in the file.
 				A column of [param schema] with the same name is copied into the table's schema with its type and rules, and the cells are converted to its type. Other columns get the type of their cells: one type, or [float] for [int] and [float] cells. Text cells (CSV, INI, XML) count as the type of their literal (with [member SerializerOptions.infer_types]); only a text that writes back unchanged is a number or a [bool] (the texts [code]01234[/code], [code]+5[/code], [code]-0[/code], [code]TRUE[/code] and [code]inf[/code] stay [String]s, and an [code]inf[/code] or [code]nan[/code] needs a schema); JSON numbers that are all whole become an [int] column. A cell that does not convert is absent; a warning reports how many.
-				A dictionary of records ([code]{"sword": {...}}[/code]) gives a first column [code]Key[/code] with the dictionary keys, which becomes the schema's [member DataTableSchema.key_column]. Records can be at the root or under one key ([code]{"Items": [...]}[/code]); INI sections can be [code][Items.0][/code] or [code][Items/0][/code]; XML cells can be child elements or attributes.
+				A dictionary of records ([code]{"sword": {...}}[/code]) gives a first column [code]Key[/code] with the dictionary keys, which becomes the schema's [member DataTableSchema.key_column]. Records can be at the root or under one key ([code]{"Items": [...]}[/code]); INI sections can be [code][Items.0][/code] or [code][Items/0][/code]; XML cells can be child elements or attributes. [member key_column] is saved by the formats without dictionaries of records as a marker: CSV leaves the first header cell empty (when the key column is the first column), XML writes the attribute [code]key="Name"[/code] on the root element; the readers take them back. An INI file whose section names are all numbers ([code][Rows.1][/code], [code][Rows.2][/code]) is read as a list of records, so int keys of an INI file are not kept as the key column.
 				[codeblocks]
 				[gdscript]
 				var table = DataTable.create_from_text("[{\"Id\": 1, \"Name\": \"Sword\"}]", DataTable.FORMAT_JSON)
@@ -417,6 +417,7 @@
 			</description>
 		</method>
 		<method name="set_value">
+			<return type="void" />
 			<param index="0" name="row_key" type="Variant" />
 			<param index="1" name="column" type="StringName" />
 			<param index="2" name="value" type="Variant" />

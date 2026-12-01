@@ -35,9 +35,11 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
+#include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml, sqlite.
 
@@ -786,7 +788,14 @@ TEST_CASE("[DataTable][Formats] A matrix round trip in every format keeps its ke
 	// The keyed formats write a dictionary of records keyed by the key column, also when it is not called Key.
 	CHECK(armor->to_text(DataTable::FORMAT_JSON).begins_with("{"));
 	CHECK(armor->to_text(DataTable::FORMAT_INI).contains("[Rows.Fire]"));
-	CHECK(armor->to_text(DataTable::FORMAT_CSV).begins_with("Damage,Plate,Leather"));
+	CHECK(armor->to_text(DataTable::FORMAT_CSV).begins_with(",Plate,Leather"));
+	// The key column of the formats without dictionaries of records is marked: CSV by the empty corner cell, XML by the root attribute.
+	CHECK(armor->to_text(DataTable::FORMAT_XML).contains("key=\"Damage\""));
+	const Ref<DataTable> csv_back = DataTable::create_from_text(armor->to_text(DataTable::FORMAT_CSV), DataTable::FORMAT_CSV);
+	CHECK(csv_back->get_key_column() == StringName("Key"));
+	const Ref<DataTable> xml_back = DataTable::create_from_text(armor->to_text(DataTable::FORMAT_XML), DataTable::FORMAT_XML);
+	CHECK(xml_back->get_key_column() == StringName("Damage"));
+	CHECK(double(xml_back->get_value("Ice", "Leather")) == 0.8);
 	// Without a schema the keyed formats read the key column as Key; the binary format keeps its name.
 	CHECK(DataTable::create_from_text(armor->to_text(DataTable::FORMAT_JSON), DataTable::FORMAT_JSON)->get_key_column() == StringName("Key"));
 	CHECK(DataTable::create_from_bytes(armor->to_bytes(DataTable::FORMAT_BINARY), DataTable::FORMAT_BINARY)->get_key_column() == StringName("Damage"));
@@ -833,7 +842,6 @@ TEST_CASE("[DataTable][Formats] A .gdtable 1.0 file loads and the key flag is ve
 	CHECK(back->get_key_column() == StringName("Damage"));
 }
 
-#ifdef MODULE_SQLITE_ENABLED
 TEST_CASE("[DataTable][Formats] The hint schema sets the column order on read") {
 	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
 	const Ref<DataTable> table = DataTable::create_from_text("id,name,hp\n1,Archer,40\n", DataTable::FORMAT_CSV, hint);
@@ -845,6 +853,7 @@ TEST_CASE("[DataTable][Formats] The hint schema sets the column order on read") 
 	CHECK(table->get_cell(0, 2) == Variant(1));
 }
 
+#ifdef MODULE_SQLITE_ENABLED
 TEST_CASE("[DataTable][Formats] SQLite keyed tables have no rowid") {
 	const Ref<DataTable> armor = make_armor();
 	CHECK(armor->to_text(DataTable::FORMAT_SQLITE).contains("\"Damage\" TEXT PRIMARY KEY, \"Plate\" REAL, \"Leather\" REAL) WITHOUT ROWID;"));
@@ -860,5 +869,71 @@ TEST_CASE("[DataTable][Formats] SQLite keyed tables have no rowid") {
 	CHECK(int(levels->get_value(1, "hp")) == 10);
 }
 #endif
+
+TEST_CASE("[DataTable][Formats] Int keys round trip in the .gdtable and CSV formats") {
+	const Ref<DataTable> levels = DataTable::create_matrix(Array{ 1, 2, 10 }, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::INT);
+	REQUIRE(levels.is_valid());
+	levels->set_value(2, "hp", 20);
+	for (DataTable::Format format : { DataTable::FORMAT_BINARY, DataTable::FORMAT_CSV }) {
+		INFO(DataTable::get_format_name(format));
+		const Ref<DataTable> back = DataTable::create_from_bytes(levels->to_bytes(format), format, levels->get_schema());
+		REQUIRE(back.is_valid());
+		CHECK(back->get_key_column() == StringName("Level"));
+		CHECK(back->get_column_type(back->find_column("Level")) == Variant::INT);
+		CHECK(int(back->get_value(2, "hp")) == 20);
+	}
+}
+
+TEST_CASE("[DataTable][Formats] The key cache follows set_key_column() and rename_column()") {
+	const Ref<DataTable> table = DataTable::create_from_text(",hp\na,1\nb,2\n", DataTable::FORMAT_CSV);
+	REQUIRE(table.is_valid());
+	CHECK(table->find_row("b") == 1);
+	table->set_key_column(StringName());
+	table->add_column("name", Variant::STRING);
+	table->set_cell(0, 2, "x");
+	table->set_cell(1, 2, "y");
+	table->set_key_column("name");
+	CHECK(table->find_row("y") == 1);
+	table->rename_column(2, "label");
+	CHECK(table->get_key_column() == StringName("label"));
+	CHECK(table->find_row("x") == 0);
+}
+
+TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema alone") {
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
+	shared->set_key_column("id");
+	shared->set_path_cache("res://shared_test_schema.tres");
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_schema(shared);
+	table->rename_column(0, "name");
+	CHECK(table->get_key_column() == StringName("name"));
+	CHECK(shared->get_key_column() == StringName("id"));
+	CHECK(shared->find_column("id") != -1);
+	shared->set_path_cache("");
+}
+
+TEST_CASE("[DataTableReader] The key column of a keyed file") {
+	const Ref<DataTable> armor = make_armor();
+	for (const String extension : { "json", "csv", "gdtable", "xml" }) {
+		INFO(extension);
+		const String path = TestUtils::get_temp_path("keyed_reader." + extension);
+		REQUIRE(armor->save(path) == OK);
+		Ref<DataTableReader> reader;
+		reader.instantiate();
+		REQUIRE(reader->open(path) == OK);
+		CHECK(reader->get_key_column() != StringName());
+		reader->close();
+		DirAccess::remove_absolute(path);
+	}
+	const String plain = TestUtils::get_temp_path("plain_reader.csv");
+	REQUIRE(make_items()->save(plain) == OK);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(plain) == OK);
+	CHECK(reader->get_key_column() == StringName());
+	reader->close();
+	DirAccess::remove_absolute(plain);
+}
 
 } // namespace TestDataTableFormats

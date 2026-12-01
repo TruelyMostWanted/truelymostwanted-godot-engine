@@ -658,6 +658,9 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 	}
 	_key_rows_changed();
 	const bool key = get_key_column() == get_column_name(p_column);
+	if (schema.is_valid() && !schema->is_built_in()) {
+		_own_schema(); // A shared schema keeps its column names.
+	}
 	updating_schema = true;
 	columns[p_column].field->set_column_name(p_name);
 	if (key) {
@@ -2087,7 +2090,7 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 
 	const StringName key = hint_key != StringName() ? hint_key : read_key;
 	const int key_column = key != StringName() ? find_column(key) : -1;
-	if (key_column != -1 && schema.is_valid()) {
+	if (key_column != -1 && schema.is_valid() && is_key_type(columns[key_column].type)) {
 		// Keys read as text without a type of the schema or the file are int when every key is an int literal (`7`, not `007`).
 		const bool typed = (hint_key != StringName() && p_hint->find_column(key) != -1) || (p_sink.cells[key_column].type != Variant::NIL && !p_sink.cells[key_column].autotype);
 		if (!typed && infer && columns[key_column].type == Variant::STRING && row_count > 0) {
@@ -2540,7 +2543,7 @@ void DataTable::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "columns", PROPERTY_HINT_ARRAY_TYPE, "DataTableColumn", PROPERTY_USAGE_EDITOR), "set_columns", "get_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rows", PROPERTY_HINT_ARRAY_TYPE, "Dictionary", PROPERTY_USAGE_NONE), "set_rows", "get_rows");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR), "set_key_column", "get_key_column");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_key_column", "get_key_column");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");
 
 	ADD_SIGNAL(MethodInfo("cells_changed", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::INT, "row_count"), PropertyInfo(Variant::INT, "column_count")));

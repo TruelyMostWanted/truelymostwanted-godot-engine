@@ -233,6 +233,7 @@ private:
 		Color font_disabled_color;
 		Color title_button_color;
 		Color guide_color;
+		Color row_header_duplicate_color;
 
 		Ref<Texture2D> checked;
 		Ref<Texture2D> unchecked;

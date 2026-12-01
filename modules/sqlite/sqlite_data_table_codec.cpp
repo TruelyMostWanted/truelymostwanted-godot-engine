@@ -209,7 +209,7 @@ static Error _sqlite_find_table(sqlite3 *p_db, DataTableCodecContext &r_context)
 	r_context.table_name = table;
 
 	const CharString table_utf8 = table.utf8();
-	sqlite3_prepare_v2(p_db, "SELECT p.name, upper(p.type) = 'TEXT' OR (SELECT upper(sql) FROM sqlite_master WHERE type = 'table' AND name = ?1) LIKE '%WITHOUT ROWID%' "
+	sqlite3_prepare_v2(p_db, "SELECT p.name, upper(p.type) = 'TEXT' OR (SELECT rtrim(upper(sql), ' ;' || char(9) || char(10) || char(13)) FROM sqlite_master WHERE type = 'table' AND name = ?1) LIKE '%) WITHOUT ROWID' "
 							 "FROM pragma_table_info(?1) AS p WHERE p.pk = 1 AND (SELECT count(*) FROM pragma_table_info(?1) WHERE pk > 0) = 1",
 			-1, &statement, nullptr);
 	sqlite3_bind_text(statement, 1, table_utf8.get_data(), table_utf8.length(), SQLITE_TRANSIENT);

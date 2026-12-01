@@ -43,6 +43,12 @@
 				Returns the columns found so far: a copy of the schema column of the same name, else a new column with the type the file declares ([constant @GlobalScope.TYPE_NIL] for a Variant column).
 			</description>
 		</method>
+		<method name="get_key_column" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the column that holds the row keys of the file (the key column of [member DataTable.key_column]), or an empty name if the file has none. Keyed JSON, YAML, TOML, XML and INI files, CSV files with an empty first header cell, SQLite tables [code]WITHOUT ROWID[/code] and [code].gdtable[/code]/binary files with a key column declare one. Valid after [method open].
+			</description>
+		</method>
 		<method name="get_row_count" qualifiers="const">
 			<return type="int" />
 			<description>

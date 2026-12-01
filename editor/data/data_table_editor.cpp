@@ -1067,6 +1067,7 @@ void DataTableEditor::_set_row_header(bool p_use, int p_column) {
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action_for_history(p_use ? TTR("Use Column as Row Header") : TTR("No Row Header"), file->history_id);
+	undo_redo->force_fixed_history();
 	undo_redo->add_do_method(table.ptr(), "set_key_column", new_key);
 	undo_redo->add_undo_method(table.ptr(), "set_key_column", old_key);
 	undo_redo->commit_action();

@@ -651,6 +651,9 @@ Rect2 DataTableGrid::_get_content_rect() const {
 
 int DataTableGrid::get_column_width(int p_column) const {
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), 0);
+	if (p_column == _get_row_header_column()) {
+		return 0; // The key column is the row header, not a column of the grid.
+	}
 	ColumnView &view = column_views[p_column];
 	if (view.width > 0) {
 		return view.width;
@@ -1152,7 +1155,7 @@ void DataTableGrid::_notification(int p_what) {
 					const Ref<Font> &key_font = theme_cache.title_button_font;
 					const int key_size = theme_cache.title_button_font_size;
 					const float baseline = y + (row_height - key_font->get_height(key_size)) / 2 + key_font->get_ascent(key_size);
-					key_font->draw_string(get_canvas_item(), Point2(gutter.position.x + theme_cache.h_separation, baseline), _get_row_header_text(get_table_row(view_row), header_column), HORIZONTAL_ALIGNMENT_LEFT, number_width - theme_cache.h_separation * 2, key_size, _is_duplicate_key(get_table_row(view_row), header_column) ? Color(1, 0.45, 0.4) : theme_cache.title_button_color, TextServer::JUSTIFICATION_NONE, TextServer::DIRECTION_AUTO, TextServer::ORIENTATION_HORIZONTAL);
+					key_font->draw_string(get_canvas_item(), Point2(gutter.position.x + theme_cache.h_separation, baseline), _get_row_header_text(get_table_row(view_row), header_column), HORIZONTAL_ALIGNMENT_LEFT, number_width - theme_cache.h_separation * 2, key_size, _is_duplicate_key(get_table_row(view_row), header_column) ? theme_cache.row_header_duplicate_color : theme_cache.title_button_color, TextServer::JUSTIFICATION_NONE, TextServer::DIRECTION_AUTO, TextServer::ORIENTATION_HORIZONTAL);
 					draw_line(Point2(gutter.position.x, y + row_height), Point2(gutter.get_end().x, y + row_height), theme_cache.guide_color);
 				}
 			}
@@ -3337,6 +3340,7 @@ void DataTableGrid::_bind_methods() {
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_disabled_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_button_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, guide_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_header_duplicate_color);
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, checked);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, unchecked);
