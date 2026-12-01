@@ -91,7 +91,7 @@ TEST_CASE("[PCKPackageServer] Open, list, read and verify without mounting") {
 	REQUIRE(entries.size() == 2);
 	const Ref<PCKPackageEntry> first = entries[0];
 	REQUIRE(first.is_valid());
-	CHECK(first->get_path() == "res://a.txt");
+	CHECK(first->get_destination_path() == "res://a.txt");
 	CHECK(first->get_size() == 5);
 	CHECK(first->get_md5() == String("Alpha").md5_text());
 	CHECK_FALSE(first->is_encrypted());

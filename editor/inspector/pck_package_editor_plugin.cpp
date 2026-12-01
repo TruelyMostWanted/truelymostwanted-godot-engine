@@ -66,8 +66,8 @@ enum {
 
 // PCKPackageEditorHelper
 
-String PCKPackageEditorHelper::to_target_path(const String &p_source, const String &p_root) {
-	// A folder is not a target.
+String PCKPackageEditorHelper::to_destination_path(const String &p_source, const String &p_root) {
+	// A folder is not a destination.
 	if (p_source.ends_with("/") || p_source.ends_with("\\")) {
 		return String();
 	}
@@ -80,7 +80,7 @@ String PCKPackageEditorHelper::to_target_path(const String &p_source, const Stri
 		path = path.substr(root.length());
 	}
 	path = path.trim_prefix("res://");
-	// Any other absolute path (`user://`, `C:/`) can't be turned into a target.
+	// Any other absolute path (`user://`, `C:/`) can't be turned into a destination path.
 	if (path.contains("://") || path.get_slice("/", 0).contains(":")) {
 		return String();
 	}
@@ -144,7 +144,7 @@ int PCKPackageEditorHelper::find_file(const Array &p_files, const String &p_targ
 			continue;
 		}
 		const Dictionary entry = p_files[i];
-		if (String(entry.get("path", String())) == p_target) {
+		if (String(entry.get("destination_path", String())) == p_target) {
 			return i;
 		}
 	}
@@ -163,12 +163,12 @@ Array PCKPackageEditorHelper::add_sources(const Array &p_files, const PackedStri
 			source_files.push_back(source_path);
 		}
 		for (const String &file : source_files) {
-			const String target = to_target_path(file, p_root);
+			const String target = to_destination_path(file, p_root);
 			if (target.is_empty() || !is_packable(target)) {
 				continue;
 			}
 			Dictionary entry;
-			entry["path"] = target;
+			entry["destination_path"] = target;
 			entry["source"] = file;
 			if (p_encrypt) {
 				entry["encrypt"] = true;
@@ -191,13 +191,13 @@ Array PCKPackageEditorHelper::add_sources(const Array &p_files, const PackedStri
 Array PCKPackageEditorHelper::remove_files(const Array &p_files, const PackedStringArray &p_targets) {
 	PackedStringArray targets;
 	for (const String &target : p_targets) {
-		targets.push_back(to_target_path(target));
+		targets.push_back(to_destination_path(target));
 	}
 	Array result;
 	for (int i = 0; i < p_files.size(); i++) {
 		if (p_files[i].get_type() == Variant::DICTIONARY) {
 			const Dictionary entry = p_files[i];
-			if (targets.has(String(entry.get("path", String())))) {
+			if (targets.has(String(entry.get("destination_path", String())))) {
 				continue;
 			}
 		}
@@ -207,8 +207,8 @@ Array PCKPackageEditorHelper::remove_files(const Array &p_files, const PackedStr
 }
 
 Array PCKPackageEditorHelper::rename_file(const Array &p_files, const String &p_from, const String &p_to, Error *r_error) {
-	const String from = to_target_path(p_from);
-	const String to = to_target_path(p_to);
+	const String from = to_destination_path(p_from);
+	const String to = to_destination_path(p_to);
 	Error err = OK;
 	const int index = find_file(p_files, from);
 	if (to.is_empty()) {
@@ -224,7 +224,7 @@ Array PCKPackageEditorHelper::rename_file(const Array &p_files, const String &p_
 	Array result = p_files.duplicate(true);
 	if (err == OK && from != to) {
 		Dictionary entry = result[index];
-		entry["path"] = to;
+		entry["destination_path"] = to;
 	}
 	return result;
 }
@@ -248,7 +248,7 @@ Array PCKPackageEditorHelper::move_sources(const Array &p_files, const Dictionar
 
 Array PCKPackageEditorHelper::set_encrypt(const Array &p_files, const String &p_target, bool p_encrypt) {
 	Array result = p_files.duplicate(true);
-	const int index = find_file(result, to_target_path(p_target));
+	const int index = find_file(result, to_destination_path(p_target));
 	if (index >= 0) {
 		Dictionary entry = result[index];
 		if (p_encrypt) {
@@ -263,7 +263,7 @@ Array PCKPackageEditorHelper::set_encrypt(const Array &p_files, const String &p_
 PackedStringArray PCKPackageEditorHelper::add_removals(const PackedStringArray &p_removals, const PackedStringArray &p_paths) {
 	PackedStringArray result = p_removals;
 	for (const String &path : p_paths) {
-		const String target = to_target_path(path);
+		const String target = to_destination_path(path);
 		if (!target.is_empty() && !result.has(target)) {
 			result.push_back(target);
 		}
@@ -274,7 +274,7 @@ PackedStringArray PCKPackageEditorHelper::add_removals(const PackedStringArray &
 PackedStringArray PCKPackageEditorHelper::remove_removals(const PackedStringArray &p_removals, const PackedStringArray &p_targets) {
 	PackedStringArray targets;
 	for (const String &target : p_targets) {
-		targets.push_back(to_target_path(target));
+		targets.push_back(to_destination_path(target));
 	}
 	PackedStringArray result;
 	for (const String &removal : p_removals) {
@@ -298,7 +298,7 @@ void PCKPackageEditor::_queue_update() {
 void PCKPackageEditor::_update_tree() {
 	update_queued = false;
 	tree->clear();
-	tree->set_column_title(COLUMN_TARGET, TTR("Target Path"));
+	tree->set_column_title(COLUMN_TARGET, TTR("Destination Path"));
 	tree->set_column_title(COLUMN_SOURCE, read_only ? TTR("MD5") : TTR("Source"));
 	tree->set_column_title(COLUMN_SIZE, TTR("Size"));
 	tree->set_column_title(COLUMN_ENCRYPT, TTR("Encrypt"));
@@ -547,12 +547,12 @@ void PCKPackageEditor::_tree_item_edited() {
 			if (err == ERR_ALREADY_EXISTS) {
 				EditorToaster::get_singleton()->popup_str(vformat(TTR("The pack already has a file \"%s\"."), new_target), EditorToaster::SEVERITY_WARNING);
 			} else {
-				EditorToaster::get_singleton()->popup_str(vformat(TTR("Invalid target path \"%s\"."), new_target), EditorToaster::SEVERITY_WARNING);
+				EditorToaster::get_singleton()->popup_str(vformat(TTR("Invalid destination path \"%s\"."), new_target), EditorToaster::SEVERITY_WARNING);
 			}
 			_queue_update();
 			return;
 		}
-		if (PCKPackageEditorHelper::to_target_path(new_target) == target) {
+		if (PCKPackageEditorHelper::to_destination_path(new_target) == target) {
 			_queue_update();
 			return;
 		}

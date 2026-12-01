@@ -38,7 +38,7 @@ class PCKPackageEntry;
 
 // A `.pck` file as a resource. Opened from a `.pck` (`PCKPackageServer::open()`, `load("x.pck")`), it holds
 // the directory of that pack plus edits in memory. Created with `PCKPackage.new()` or loaded from a
-// `.tres`/`.res`, it is a pack description: target paths mapped to sources, built with `PCKPackageServer::build()`.
+// `.tres`/`.res`, it is a pack description: destination paths mapped to sources, built with `PCKPackageServer::build()`.
 // The key is a runtime member only and is never stored. Not thread-safe: use one package from one thread at a time.
 class PCKPackage : public Resource {
 	GDCLASS(PCKPackage, Resource);
@@ -137,8 +137,8 @@ public:
 	int get_file_count() const;
 	bool has_file(const String &p_path) const;
 
-	Error add_file(const String &p_target_path, const String &p_source_path, bool p_encrypt = false);
-	Error add_file_from_buffer(const String &p_target_path, const Vector<uint8_t> &p_data, bool p_encrypt = false);
+	Error add_file(const String &p_destination_path, const String &p_source_path, bool p_encrypt = false);
+	Error add_file_from_buffer(const String &p_destination_path, const Vector<uint8_t> &p_data, bool p_encrypt = false);
 	Error remove_file(const String &p_path);
 	Error rename_file(const String &p_from, const String &p_to);
 	Error add_removal(const String &p_path);
@@ -156,7 +156,7 @@ class PCKPackageEntry : public RefCounted {
 
 	friend class PCKPackage;
 
-	String path;
+	String destination_path;
 	int64_t size = 0;
 	int64_t offset = 0;
 	String md5;
@@ -171,7 +171,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	String get_path() const { return path; }
+	String get_destination_path() const { return destination_path; }
 	int64_t get_size() const { return size; }
 	int64_t get_offset() const { return offset; }
 	String get_md5() const { return md5; }

@@ -44,14 +44,14 @@ class LineEdit;
 class Tree;
 
 // Edits of a pack description, as pure functions on its storage properties: `files` (an array of dictionaries
-// with `path` and one of `source`, `data` or `from_pack`, plus `encrypt`) and `removals` (target paths).
+// with `destination_path` and one of `source`, `data` or `from_pack`, plus `encrypt`) and `removals` (destination paths).
 // The Inspector applies the results with undo/redo; without editor state, they are unit-tested.
 class PCKPackageEditorHelper {
 public:
-	// Turns a source path into a target path inside the pack: `\` becomes `/`, the path is simplified,
-	// `p_root` (or `res://`) and leading slashes are removed. Returns an empty string for an invalid target
+	// Turns a source path into a destination path inside the pack: `\` becomes `/`, the path is simplified,
+	// `p_root` (or `res://`) and leading slashes are removed. Returns an empty string for an invalid destination
 	// (empty, a folder, or with `..`).
-	static String to_target_path(const String &p_source, const String &p_root = "res://");
+	static String to_destination_path(const String &p_source, const String &p_root = "res://");
 	// False for files that must not be packed as sources: `.import` and `.uid` sidecars, hidden files and
 	// folders, and everything below `.godot/`.
 	static bool is_packable(const String &p_target);

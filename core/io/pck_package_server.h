@@ -63,7 +63,7 @@ public:
 	Ref<PCKPackage> open(const String &p_path, const String &p_key = String(), uint64_t p_offset = 0);
 	Vector<uint8_t> read_file(const Ref<PCKPackage> &p_package, const String &p_path);
 	Error verify(const Ref<PCKPackage> &p_package);
-	Error build(const Ref<PCKPackage> &p_package, const String &p_target_path, const String &p_key = String());
+	Error build(const Ref<PCKPackage> &p_package, const String &p_destination_path, const String &p_key = String());
 	// Writes the files of `p_package` below `p_target_dir`. `p_paths` filters (files, folders or `*`/`?` patterns;
 	// empty: all files). Sidecars (`.import`, `.uid`) are selected with their source file and follow its decision.
 	Ref<PCKExtractResult> extract(const Ref<PCKPackage> &p_package, const String &p_target_dir, const PackedStringArray &p_paths = PackedStringArray(), ExtractPolicy p_policy = EXTRACT_SKIP, bool p_skip_engine_files = true);

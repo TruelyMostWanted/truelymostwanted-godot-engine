@@ -6,9 +6,9 @@
 	<description>
 		A [PCKPackage] holds the file list of a pack. It has two forms:
 		- An [b]opened pack[/b] is read from a [code].pck[/code] file by [method PCKPackageServer.open] or by [code]load("res://dlc.pck")[/code]. Only the header and the directory are read, and the pack is never mounted (see [method PCKPackageServer.mount]). [member pack_path] is the pack file.
-		- A [b]pack description[/b] is created with [code]PCKPackage.new()[/code] or loaded from a [code].tres[/code] or [code].res[/code] file. It maps target paths to sources: files on disk ([method add_file]), data in memory ([method add_file_from_buffer]) or files of the [member base_pack]. Saved as [code].tres[/code], it is plain text that can be versioned. [method is_description] returns [code]true[/code].
+		- A [b]pack description[/b] is created with [code]PCKPackage.new()[/code] or loaded from a [code].tres[/code] or [code].res[/code] file. It maps destination paths to sources: files on disk ([method add_file]), data in memory ([method add_file_from_buffer]) or files of the [member base_pack]. Saved as [code].tres[/code], it is plain text that can be versioned. [method is_description] returns [code]true[/code].
 		Files can be added, removed and renamed in memory in both forms. [method PCKPackageServer.build] writes the result as a new pack, and so does [code]ResourceSaver.save(package, "user://patch.pck")[/code]. Reading file data and verifying go through [PCKPackageServer].
-		A description stores [member base_pack], [member alignment], [member encrypted_directory] and two storage-only properties: [code]files[/code], an [Array] of [Dictionary] with the keys [code skip-lint]path[/code] and one of [code]source[/code] (a file path), [code]data[/code] (a [PackedByteArray]) or [code]from_pack[/code] (a path in [member base_pack]), plus [code]encrypt[/code] if the file is encrypted; and [code]removals[/code], a [PackedStringArray] of removal entries. An opened pack saved as [code].tres[/code] becomes a description whose files come from the pack. The key set with [method set_key] is never stored.
+		A description stores [member base_pack], [member alignment], [member encrypted_directory] and two storage-only properties: [code]files[/code], an [Array] of [Dictionary] with the keys [code]destination_path[/code] and one of [code]source[/code] (a file path), [code]data[/code] (a [PackedByteArray]) or [code]from_pack[/code] (a path in [member base_pack]), plus [code]encrypt[/code] if the file is encrypted; and [code]removals[/code], a [PackedStringArray] of removal entries. An opened pack saved as [code].tres[/code] becomes a description whose files come from the pack. The key set with [method set_key] is never stored.
 		Paths inside a package can be given with or without [code]res://[/code]; they are always listed with [code]res://[/code].
 		[codeblocks]
 		[gdscript]
@@ -46,21 +46,21 @@
 	<methods>
 		<method name="add_file">
 			<return type="int" enum="Error" />
-			<param index="0" name="target_path" type="String" />
+			<param index="0" name="destination_path" type="String" />
 			<param index="1" name="source_path" type="String" />
 			<param index="2" name="encrypt" type="bool" default="false" />
 			<description>
-				Adds the file [param source_path] to the package as [param target_path], or replaces the entry with that path. Only the source path is recorded: the file does not need to exist yet, and its data is read when the pack is built. [method PCKPackageServer.build] fails with [constant ERR_FILE_NOT_FOUND] and lists all sources that are missing then. The size and MD5 sum of the entry stay [code]0[/code] until the pack is built. If [param encrypt] is [code]true[/code], the file is encrypted with the key used by [method PCKPackageServer.build].
-				Returns [constant ERR_INVALID_PARAMETER] if [param target_path] is empty or a folder, or if [param source_path] is empty.
+				Adds the file [param source_path] to the package as [param destination_path], or replaces the entry with that path. Only the source path is recorded: the file does not need to exist yet, and its data is read when the pack is built. [method PCKPackageServer.build] fails with [constant ERR_FILE_NOT_FOUND] and lists all sources that are missing then. The size and MD5 sum of the entry stay [code]0[/code] until the pack is built. If [param encrypt] is [code]true[/code], the file is encrypted with the key used by [method PCKPackageServer.build].
+				Returns [constant ERR_INVALID_PARAMETER] if [param destination_path] is empty or a folder, or if [param source_path] is empty.
 			</description>
 		</method>
 		<method name="add_file_from_buffer">
 			<return type="int" enum="Error" />
-			<param index="0" name="target_path" type="String" />
+			<param index="0" name="destination_path" type="String" />
 			<param index="1" name="data" type="PackedByteArray" />
 			<param index="2" name="encrypt" type="bool" default="false" />
 			<description>
-				Adds [param data] to the package as the file [param target_path], or replaces the entry with that path. If [param encrypt] is [code]true[/code], the file is encrypted with the key used by [method PCKPackageServer.build]. A description saved as [code].tres[/code] stores the data in the file.
+				Adds [param data] to the package as the file [param destination_path], or replaces the entry with that path. If [param encrypt] is [code]true[/code], the file is encrypted with the key used by [method PCKPackageServer.build]. A description saved as [code].tres[/code] stores the data in the file.
 			</description>
 		</method>
 		<method name="add_removal">
