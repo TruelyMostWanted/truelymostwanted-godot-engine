@@ -154,6 +154,9 @@ private:
 	void _set_data(const Array &p_data);
 	Array _get_data() const;
 	void _compact_texts();
+	// The table's own schema before a change that only this table should see: created if none, a shared saved schema is
+	// duplicated first (as _duplicate()).
+	void _own_schema();
 
 	// Storage: the cells are kept in memory. Indices are checked before; _set_cell() gets a value of the column type;
 	// _insert_rows() and _insert_column() add absent cells; the column of _insert_column() and _remove_column()
@@ -218,6 +221,17 @@ public:
 	PackedInt32Array find_rows(int p_column, const Variant &p_value) const;
 	// The first row whose cell in the schema's key_column is `p_key`, or -1.
 	int find_row(const Variant &p_key) const;
+	// The key column (row header): a proxy to the schema's key_column. String (StringName, untyped) or int columns only.
+	void set_key_column(const StringName &p_column);
+	StringName get_key_column() const;
+	// ConfigFile-like access by row key and column name; the key converts to the key column type (`3` and `"3"` find the same row).
+	Variant get_value(const Variant &p_row_key, const StringName &p_column, const Variant &p_default = Variant()) const;
+	// A new key adds a row; an unknown column is added with the template type in a matrix (EXTRA_COLUMN_POLICY_MATCH_TEMPLATE).
+	void set_value(const Variant &p_row_key, const StringName &p_column, const Variant &p_value);
+	bool has_value(const Variant &p_row_key, const StringName &p_column) const;
+	// A keyed table with one column of `p_type` per column key; the schema adds further columns of that type.
+	static Ref<DataTable> create_matrix(const Array &p_row_keys, const PackedStringArray &p_column_keys, Variant::Type p_type, const Variant &p_default = Variant(), const StringName &p_key_column = StringName(), Variant::Type p_key_type = Variant::STRING);
+	static bool is_key_type(Variant::Type p_type) { return p_type == Variant::STRING || p_type == Variant::STRING_NAME || p_type == Variant::INT || p_type == Variant::NIL; }
 	// The table rows in the order of `p_column`, without changing the data (for views that sort).
 	PackedInt32Array get_sorted_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING) const;
 	void sort_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING);
