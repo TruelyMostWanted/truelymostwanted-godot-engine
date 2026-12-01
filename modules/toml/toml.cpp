@@ -178,6 +178,7 @@ struct TOMLTextParser {
 	bool parse_array(Variant &r_value, int p_depth);
 	bool parse_inline_table(Variant &r_value, int p_depth);
 	bool parse_number_or_date(Variant &r_value);
+	bool parse_plain_number(int p_start, Variant &r_value) const;
 	bool parse_date_time(Variant &r_value);
 	bool parse_number(const String &p_token, Variant &r_value);
 	int read_digits(int p_count);
@@ -380,6 +381,30 @@ bool TOMLTextParser::assign(Dictionary &p_table, const LocalVector<String> &p_pa
 }
 
 bool TOMLTextParser::parse_key_value(Dictionary &p_table) {
+	// One bare key (`name = value`), the usual line: no list of key parts. Anything else starts again below.
+	const int key_start = pos;
+	if (is_bare_key_char(peek())) {
+		while (is_bare_key_char(peek())) {
+			pos++;
+		}
+		const int key_end = pos;
+		skip_ws();
+		if (peek() == '=') {
+			const String key = String::utf32(Span(src + key_start, key_end - key_start));
+			advance();
+			skip_ws();
+			Variant value;
+			if (!parse_value(value, 0)) {
+				return false;
+			}
+			if (p_table.has(key)) {
+				return fail(vformat("The key '%s' is defined twice.", key));
+			}
+			p_table[key] = value;
+			return true;
+		}
+		pos = key_start;
+	}
 	LocalVector<String> parts;
 	if (!parse_key(parts)) {
 		return false;
@@ -499,6 +524,11 @@ bool TOMLTextParser::parse_escape(String &r_text) {
 	return true;
 }
 
+// A character that ends a run of plain characters in a one-line string (never a line break that is counted).
+static bool _is_string_stop(char32_t p_c, char32_t p_quote) {
+	return p_c == p_quote || p_c == '\\' || p_c == '\n' || p_c == '\r' || (p_c < 0x20 && p_c != '\t') || p_c == 0x7F;
+}
+
 bool TOMLTextParser::parse_basic_string(String &r_text) {
 	advance(); // "
 	while (true) {
@@ -519,8 +549,12 @@ bool TOMLTextParser::parse_basic_string(String &r_text) {
 		if ((c < 0x20 && c != '\t') || c == 0x7F) {
 			return fail("Control characters must be escaped in strings.");
 		}
-		r_text += c;
-		advance();
+		// The run of plain characters up to the next quote, backslash, line break or control character in one append.
+		const int start = pos++;
+		while (pos < len && !_is_string_stop(src[pos], '"')) {
+			pos++;
+		}
+		r_text += String::utf32(Span(src + start, pos - start));
 	}
 }
 
@@ -538,8 +572,11 @@ bool TOMLTextParser::parse_literal_string(String &r_text) {
 		if ((c < 0x20 && c != '\t') || c == 0x7F) {
 			return fail("Control characters are not allowed in literal strings.");
 		}
-		r_text += c;
-		advance();
+		const int start = pos++;
+		while (pos < len && !_is_string_stop(src[pos], '\'')) {
+			pos++;
+		}
+		r_text += String::utf32(Span(src + start, pos - start));
 	}
 }
 
@@ -808,6 +845,52 @@ bool TOMLTextParser::parse_date_time(Variant &r_value) {
 	return true;
 }
 
+// A decimal integer of up to 18 digits or a decimal float without exponent (`-12`, `0`, `3.25`) from src[p_start, pos), the
+// plain forms of parse_number() without its Strings. False for everything else (signs, underscores, exponents, long numbers,
+// leading zeros), which parse_number() reads or rejects.
+bool TOMLTextParser::parse_plain_number(int p_start, Variant &r_value) const {
+	int at = p_start;
+	const bool negative = src[at] == '-';
+	if (negative) {
+		at++;
+	}
+	const int first = at;
+	while (at < pos && src[at] >= '0' && src[at] <= '9') {
+		at++;
+	}
+	const int integer_digits = at - first;
+	if (integer_digits == 0 || (integer_digits > 1 && src[first] == '0')) {
+		return false;
+	}
+	if (at == pos) {
+		if (integer_digits > 18) {
+			return false;
+		}
+		int64_t number = 0;
+		for (int i = first; i < pos; i++) {
+			number = number * 10 + (src[i] - '0');
+		}
+		r_value = negative ? -number : number;
+		return true;
+	}
+	if (src[at] != '.' || at + 1 >= pos || pos - first >= 31) {
+		return false;
+	}
+	for (int i = at + 1; i < pos; i++) {
+		if (src[i] < '0' || src[i] > '9') {
+			return false;
+		}
+	}
+	char32_t number[32];
+	for (int i = first; i < pos; i++) {
+		number[i - first] = src[i];
+	}
+	number[pos - first] = 0;
+	const double value = String::to_float(number);
+	r_value = negative ? -value : value;
+	return true;
+}
+
 bool TOMLTextParser::parse_number_or_date(Variant &r_value) {
 	// Dates start with four digits and '-', times with two digits and ':'.
 	if ((is_digit(peek(0)) && is_digit(peek(1)) && is_digit(peek(2)) && is_digit(peek(3)) && peek(4) == '-') ||
@@ -817,6 +900,9 @@ bool TOMLTextParser::parse_number_or_date(Variant &r_value) {
 	const int start = pos;
 	while (is_ascii_alphanumeric_char(peek()) || peek() == '_' || peek() == '.' || peek() == '+' || peek() == '-') {
 		advance();
+	}
+	if (is_value_end(peek()) && parse_plain_number(start, r_value)) {
+		return true;
 	}
 	const String token = String::utf32(Span(src + start, pos - start));
 	if (!is_value_end(peek())) {

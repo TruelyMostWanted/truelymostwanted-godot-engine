@@ -449,4 +449,216 @@ TEST_CASE("[DataTable] Shape rule: containers as records") {
 	CHECK(Variant(DataTableRecords::as_records(5)) == Variant(5));
 }
 
+// The streamed load types a column that no schema types while the cells arrive (#537). The reference below states the rules of
+// `infer_types` (#526) per cell and per column, independent of the load.
+static Variant::Type reference_literal_type(const String &p_text) {
+	if (p_text == "true" || p_text == "false") {
+		return Variant::BOOL;
+	}
+	if (p_text.is_empty() || p_text != p_text.strip_edges() || p_text[0] == '+') {
+		return Variant::STRING;
+	}
+	const int digits = p_text[0] == '-' ? 1 : 0;
+	if (p_text.length() > digits + 1 && p_text[digits] == '0' && is_digit(p_text[digits + 1])) {
+		return Variant::STRING;
+	}
+	if (p_text.is_valid_int()) {
+		return String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
+	}
+	return p_text.is_valid_float() ? Variant::FLOAT : Variant::STRING;
+}
+
+static Variant::Type reference_column_type(const Vector<String> &p_cells) {
+	Variant::Type result = Variant::NIL;
+	for (const String &cell : p_cells) {
+		if (cell.is_empty()) {
+			continue; // Absent.
+		}
+		const Variant::Type type = reference_literal_type(cell);
+		if (result == Variant::NIL || result == type) {
+			result = type;
+		} else if ((result == Variant::INT || result == Variant::FLOAT) && (type == Variant::INT || type == Variant::FLOAT)) {
+			result = Variant::FLOAT;
+		} else {
+			return Variant::STRING;
+		}
+	}
+	return result;
+}
+
+static const char *const CELL_POOL[] = { "0", "1", "-7", "42", "007", "-0", "+5", "1.5", "1.50", "2.", ".5", "1e5", "1e999", "0.1", "-3.25",
+	"12.50", "100.0", "5.00", "123456789012345678", "1234567890123456789", "9007199254740993", "-9007199254740993", "true", "false", "TRUE",
+	"x", "hello world", "d\xc3\xa4s", "0.000001", "123456789.12345", "1234567890.123456", "7", "8", "1.25" };
+
+TEST_CASE("[DataTable][Formats] A streamed CSV load infers the same column types as the rules for the whole text") {
+	constexpr int COLUMNS = 9;
+	constexpr int ROWS = 48;
+	uint32_t state = 20260101;
+	const auto next = [&state](uint32_t p_range) {
+		state = state * 1664525u + 1013904223u;
+		return (state >> 8) % p_range;
+	};
+	for (int round = 0; round < 40; round++) {
+		Vector<Vector<String>> columns;
+		columns.resize(COLUMNS);
+		for (int column = 0; column < COLUMNS; column++) {
+			// Profiles: whole numbers, numbers, numbers with one text, bools, anything.
+			const int profile = column % 5;
+			const uint32_t odd_row = next(ROWS);
+			for (int row = 0; row < ROWS; row++) {
+				String cell;
+				switch (profile) {
+					case 0:
+						cell = next(5) == 0 ? "" : String::num_int64(int64_t(next(2000)) - 1000);
+						break;
+					case 1:
+						cell = next(6) == 0 ? "" : (next(3) == 0 ? String::num(next(100) * 0.25) : String::num_int64(next(100)));
+						break;
+					case 2:
+						cell = row == (int)odd_row ? String::utf8(CELL_POOL[next(sizeof(CELL_POOL) / sizeof(CELL_POOL[0]))]) : String::num_int64(next(100)) + (next(2) == 0 ? ".50" : "");
+						break;
+					case 3:
+						cell = next(4) == 0 ? "" : (next(2) == 0 ? "true" : "false");
+						if (row == (int)odd_row && next(2) == 0) {
+							cell = "1";
+						}
+						break;
+					default:
+						cell = next(8) == 0 ? "" : String::utf8(CELL_POOL[next(sizeof(CELL_POOL) / sizeof(CELL_POOL[0]))]);
+						break;
+				}
+				columns.write[column].push_back(cell);
+			}
+		}
+		String text;
+		for (int column = 0; column < COLUMNS; column++) {
+			text += vformat(column == 0 ? "c%d" : ",c%d", column);
+		}
+		text += "\n";
+		for (int row = 0; row < ROWS; row++) {
+			for (int column = 0; column < COLUMNS; column++) {
+				text += (column == 0 ? "" : ",") + columns[column][row];
+			}
+			text += "\n";
+		}
+		const Ref<DataTable> table = DataTable::create_from_text(text, DataTable::FORMAT_CSV);
+		REQUIRE(table.is_valid());
+		REQUIRE(table->get_column_count() == COLUMNS);
+		REQUIRE(table->get_row_count() == ROWS);
+		for (int column = 0; column < COLUMNS; column++) {
+			INFO(vformat("round %d column %d", round, column));
+			const Variant::Type type = reference_column_type(columns[column]);
+			CHECK(table->get_column_type(column) == type);
+			for (int row = 0; row < ROWS; row++) {
+				const String &cell = columns[column][row];
+				REQUIRE(table->has_cell(row, column) == !cell.is_empty());
+				if (cell.is_empty()) {
+					continue;
+				}
+				Variant expected = cell;
+				if (type == Variant::INT) {
+					expected = cell.to_int();
+				} else if (type == Variant::FLOAT) {
+					expected = cell.to_float();
+				} else if (type == Variant::BOOL) {
+					expected = cell == "true";
+				}
+				const Variant value = table->get_cell(row, column);
+				CHECK(value.get_type() == expected.get_type());
+				CHECK(value == expected);
+			}
+		}
+	}
+}
+
+TEST_CASE("[DataTable][Formats] A column that turns to text keeps the text of its earlier cells") {
+	const Ref<DataTable> csv = DataTable::create_from_text("a,b,c\n1,1.50,true\n2,2,false\n1e5,3.0,2\n9007199254740993,x,y\nx,z,w\n", DataTable::FORMAT_CSV);
+	REQUIRE(csv.is_valid());
+	CHECK(csv->get_column_type(0) == Variant::STRING);
+	CHECK(csv->get_cell(0, 0) == Variant("1"));
+	CHECK(csv->get_cell(2, 0) == Variant("1e5"));
+	CHECK(csv->get_cell(3, 0) == Variant("9007199254740993"));
+	CHECK(csv->get_column_type(1) == Variant::STRING);
+	CHECK(csv->get_cell(0, 1) == Variant("1.50"));
+	CHECK(csv->get_cell(1, 1) == Variant("2"));
+	CHECK(csv->get_cell(2, 1) == Variant("3.0"));
+	CHECK(csv->get_column_type(2) == Variant::STRING);
+	CHECK(csv->get_cell(1, 2) == Variant("false"));
+	CHECK(csv->get_cell(2, 2) == Variant("2"));
+	// Gaps stay absent; the column of numbers that never meets a text stays FLOAT with the numbers.
+	const Ref<DataTable> gaps = DataTable::create_from_text("a,b\n1,\n,2.50\n3,x\n4,\n", DataTable::FORMAT_CSV);
+	CHECK(gaps->get_column_type(0) == Variant::INT);
+	CHECK_FALSE(gaps->has_cell(1, 0));
+	CHECK(gaps->get_cell(3, 0) == Variant(4));
+	CHECK(gaps->get_column_type(1) == Variant::STRING);
+	CHECK_FALSE(gaps->has_cell(0, 1));
+	CHECK(gaps->get_cell(1, 1) == Variant("2.50"));
+	const Ref<DataTable> numbers = DataTable::create_from_text("a\n1\n2.50\n3\n", DataTable::FORMAT_CSV);
+	CHECK(numbers->get_column_type(0) == Variant::FLOAT);
+	CHECK(numbers->get_cell(0, 0) == Variant(1.0));
+	CHECK(numbers->get_cell(1, 0) == Variant(2.5));
+	// The same rules for the other formats of text cells.
+	const Ref<DataTable> xml = DataTable::create_from_text("<T><R><a>1</a><b>x</b></R><R><a>1.50</a><b>2</b></R><R><a>x</a></R></T>", DataTable::FORMAT_XML);
+	REQUIRE(xml.is_valid());
+	CHECK(xml->get_column_type(0) == Variant::STRING);
+	CHECK(xml->get_cell(0, 0) == Variant("1"));
+	CHECK(xml->get_cell(1, 0) == Variant("1.50"));
+	CHECK(xml->get_column_type(1) == Variant::STRING);
+	CHECK(xml->get_cell(1, 1) == Variant("2"));
+	CHECK_FALSE(xml->has_cell(2, 1));
+	const Ref<DataTable> ini = DataTable::create_from_text("[Items.0]\nn=1\nm=2\n\n[Items.1]\nn=2.50\nm=3\n\n[Items.2]\nn=x\nm=4\n", DataTable::FORMAT_INI);
+	REQUIRE(ini.is_valid());
+	CHECK(ini->get_column_type(ini->find_column("n")) == Variant::STRING);
+	CHECK(ini->get_cell(0, ini->find_column("n")) == Variant("1"));
+	CHECK(ini->get_cell(1, ini->find_column("n")) == Variant("2.5")); // INI passes the number it parsed.
+	CHECK(ini->get_column_type(ini->find_column("m")) == Variant::INT);
+	CHECK(ini->get_cell(2, ini->find_column("m")) == Variant(4));
+}
+
+TEST_CASE("[DataTable][Formats] Typed cells without a schema keep their types and mixed columns stay Variants") {
+	const Ref<DataTable> json = DataTable::create_from_text("[{\"a\":1,\"b\":1.5,\"c\":\"x\",\"m\":1,\"w\":2},{\"a\":2,\"b\":2,\"c\":\"y\",\"m\":\"z\",\"w\":2.5},{\"a\":3,\"c\":\"w\",\"m\":true,\"t\":true}]", DataTable::FORMAT_JSON);
+	REQUIRE(json.is_valid());
+	CHECK(json->get_column_type(json->find_column("a")) == Variant::INT);
+	CHECK(json->get_cell(2, json->find_column("a")) == Variant(3));
+	CHECK(json->get_column_type(json->find_column("b")) == Variant::FLOAT);
+	CHECK(json->get_cell(1, json->find_column("b")) == Variant(2.0));
+	CHECK_FALSE(json->has_cell(2, json->find_column("b")));
+	CHECK(json->get_column_type(json->find_column("c")) == Variant::STRING);
+	CHECK(json->get_column_type(json->find_column("m")) == Variant::NIL);
+	CHECK(json->get_cell(0, json->find_column("m")).get_type() == Variant::FLOAT);
+	CHECK(json->get_cell(1, json->find_column("m")) == Variant("z"));
+	CHECK(json->get_cell(2, json->find_column("m")) == Variant(true));
+	CHECK(json->get_column_type(json->find_column("w")) == Variant::FLOAT);
+	CHECK(json->get_column_type(json->find_column("t")) == Variant::BOOL);
+	CHECK_FALSE(json->has_cell(1, json->find_column("t")));
+	// A column of whole numbers stays INT with a gap before the first cell and nulls and arrays make a Variant column.
+	const Ref<DataTable> odd = DataTable::create_from_text("[{\"a\":1},{\"b\":2},{\"a\":3,\"b\":null},{\"a\":[1]}]", DataTable::FORMAT_JSON);
+	REQUIRE(odd.is_valid());
+	CHECK(odd->get_column_type(odd->find_column("a")) == Variant::NIL);
+	CHECK(odd->get_cell(3, odd->find_column("a")) == Variant(Array{ 1.0 }));
+	CHECK(odd->get_column_type(odd->find_column("b")) == Variant::NIL);
+	CHECK_FALSE(odd->has_cell(0, odd->find_column("b")));
+	CHECK(odd->get_cell(1, odd->find_column("b")) == Variant(2.0));
+#ifdef MODULE_YAML_ENABLED
+	const Ref<DataTable> yaml = DataTable::create_from_text("Items:\n- a: 1\n  b: 1\n  c: x\n- a: 2\n  b: 2.5\n  c: 3\n", DataTable::FORMAT_YAML);
+	REQUIRE(yaml.is_valid());
+	CHECK(yaml->get_column_type(yaml->find_column("a")) == Variant::INT);
+	CHECK(yaml->get_column_type(yaml->find_column("b")) == Variant::NIL);
+	CHECK(yaml->get_cell(0, yaml->find_column("b")) == Variant(1));
+	CHECK(yaml->get_cell(0, yaml->find_column("b")).get_type() == Variant::INT);
+	CHECK(yaml->get_cell(1, yaml->find_column("b")).get_type() == Variant::FLOAT);
+	CHECK(yaml->get_column_type(yaml->find_column("c")) == Variant::NIL);
+#endif
+#ifdef MODULE_TOML_ENABLED
+	const Ref<DataTable> toml = DataTable::create_from_text("[[Items]]\na = 1\nb = 1.5\nc = \"x\"\nd = true\n\n[[Items]]\na = 2\nb = 2.5\nc = \"y\"\n", DataTable::FORMAT_TOML);
+	REQUIRE(toml.is_valid());
+	CHECK(toml->get_column_type(toml->find_column("a")) == Variant::INT);
+	CHECK(toml->get_column_type(toml->find_column("b")) == Variant::FLOAT);
+	CHECK(toml->get_column_type(toml->find_column("c")) == Variant::STRING);
+	CHECK(toml->get_column_type(toml->find_column("d")) == Variant::BOOL);
+	CHECK_FALSE(toml->has_cell(1, toml->find_column("d")));
+	CHECK(toml->get_cell(1, toml->find_column("b")) == Variant(2.5));
+#endif
+}
+
 } // namespace TestDataTableFormats

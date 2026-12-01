@@ -155,12 +155,23 @@ Error TOMLReader::_start() {
 				in_record = true;
 			}
 		} else if (!was_multiline) {
-			const String text = String::utf8((const char *)record_bytes.ptr(), record_bytes.size()).strip_edges();
-			if (!text.is_empty() && text[0] != '#') {
-				content_lines++;
-				if (!in_record) {
-					other = true;
-					root_key = text;
+			// A blank line or a comment is no content: found from the bytes, the text is built only for a line outside a record.
+			uint32_t first = 0;
+			while (first < record_bytes.size() && ((record_bytes[first] >= 9 && record_bytes[first] <= 13) || record_bytes[first] == ' ')) {
+				first++;
+			}
+			if (first < record_bytes.size() && record_bytes[first] != '#') {
+				if (in_record && record_bytes[first] < 0x80) {
+					content_lines++;
+				} else {
+					const String text = String::utf8((const char *)record_bytes.ptr(), record_bytes.size()).strip_edges();
+					if (!text.is_empty() && text[0] != '#') {
+						content_lines++;
+						if (!in_record) {
+							other = true;
+							root_key = text;
+						}
+					}
 				}
 			}
 		}
