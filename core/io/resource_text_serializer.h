@@ -96,6 +96,8 @@ public:
 	static void get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
 	// True if an integer property is written as an enum name (enum hint or enum class).
 	static bool is_enum_property(const PropertyInfo &p_info);
+	// The names and values of an enum property (enum hint or enum class), or false.
+	static bool get_enum_values(const PropertyInfo &p_info, Dictionary &r_values);
 
 	// Type names.
 	static bool is_resource_type(const String &p_type);

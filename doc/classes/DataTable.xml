@@ -214,6 +214,13 @@
 				Returns the rows whose cell in [param column] equals [param value], converted to the column type first. Absent cells never match.
 			</description>
 		</method>
+		<method name="get_absent_cells" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the absent cells of [param column] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Use it with [method get_column_values], whose absent cells hold the default of the type.
+			</description>
+		</method>
 		<method name="get_cell" qualifiers="const">
 			<return type="Variant" />
 			<param index="0" name="row" type="int" />
@@ -338,8 +345,11 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="target" type="Array" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="validation" type="DataTableValidation" default="null" />
 			<description>
-				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of resources without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
+				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of your own classes without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
+				A column is matched to a stored property of the element class by name ([code]@export[/code] in GDScript, [code][Export][/code] in C#). Values are written with the setter of the property, so setters and [code]_set()[/code] run. Integer properties with an enum (an enum hint or an enum type) also read the name of a member, in any spelling ([code]"TWO_HANDED"[/code], [code]"two handed"[/code]), or its number.
+				A column without a property, a property without a column and a cell that does not convert are not errors: they are reported once per column, as a warning, or as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN], [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] and [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] in [param validation] if you pass one. [param validation] is ignored when [param target] is an [code]Array[Dictionary][/code] or untyped: records have no properties to compare with. A property that rejects a value (a typed array, a resource of another class, a setter that keeps the old value of another type) counts as a cell that does not convert; a setter that only adjusts the value (a clamp) is accepted. Enum names are matched without case, spaces, underscores and dashes; if two names of one enum are the same after that, the first one is used and a warning is printed. Use [method DataTableArrayIndex.create] to find the loaded elements by a key.
 			</description>
 		</method>
 		<method name="load_table" qualifiers="static">
@@ -406,6 +416,15 @@
 			<param index="1" name="type" type="int" enum="Variant.Type" />
 			<description>
 				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataTableValidation] lists them as [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
+			</description>
+		</method>
+		<method name="set_column_values">
+			<return type="int" enum="Error" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="values" type="Variant" />
+			<param index="2" name="absent" type="PackedInt64Array" default="PackedInt64Array()" />
+			<description>
+				Replaces all cells of [param column] with [param values], without a [Dictionary] per row. The array has the type [method get_column_values] returns for the column: [PackedInt64Array] for an [int] column, [PackedFloat64Array] for [float], [PackedByteArray] of [code]0[/code] and [code]1[/code] for [bool], [PackedStringArray] for [String] and [Array] for any other column. [param absent] is a bitmap as [method get_absent_cells] returns it: a set bit makes that cell absent. A table without rows takes its rows from the array (the other columns get absent cells); else the array must have one value per row. Returns [constant ERR_INVALID_PARAMETER] for a wrong array type and [constant ERR_PARAMETER_RANGE_ERROR] for a wrong size.
 			</description>
 		</method>
 		<method name="set_row">

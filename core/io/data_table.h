@@ -222,6 +222,12 @@ public:
 	bool has_cell(int p_row, int p_column) const;
 	void erase_cell(int p_row, int p_column);
 	Variant get_column_values(int p_column) const;
+	// The absent cells of a column as a bitmap (bit `row` of word `row / 64`); empty if every cell is present.
+	PackedInt64Array get_absent_cells(int p_column) const;
+	// Replaces all cells of a column with a typed array (PackedInt64Array for INT, PackedFloat64Array, PackedByteArray for BOOL,
+	// PackedStringArray, else Array); `p_absent` (the bitmap of get_absent_cells()) marks the cells without a value. A table
+	// without rows takes its rows from the array.
+	Error set_column_values(int p_column, const Variant &p_values, const PackedInt64Array &p_absent = PackedInt64Array());
 
 	PackedInt32Array find_rows(int p_column, const Variant &p_value) const;
 	// The first row whose cell in the schema's key_column is `p_key`, or -1.
@@ -251,7 +257,7 @@ public:
 	Error fill_array(Array p_target) const;
 	// Like save() and load_table() + fill_array(), without the intermediate table.
 	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableValidation> &p_validation = Ref<DataTableValidation>());
 
 	// Formats. The text written is canonical: no comments, the order and indent of the options.
 	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
