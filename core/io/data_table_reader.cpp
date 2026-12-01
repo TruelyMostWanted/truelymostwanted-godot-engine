@@ -30,87 +30,9 @@
 
 #include "data_table_reader.h"
 
-#include "core/io/csv_reader.h"
 #include "core/io/data_table.h"
+#include "core/io/record_reader.h"
 #include "core/object/class_db.h"
-
-// The rows of a CSV file through CSVReader. CSVReader knows its end only after a read, so one row is read ahead.
-class DataTableCSVCursor : public DataTableRowCursor {
-	Ref<CSVReader> reader;
-	LocalVector<StringName> names;
-	// The row read ahead and its index.
-	PackedStringArray next;
-	int64_t row = 0;
-
-	void _read_ahead() {
-		next = reader->read_row();
-		for (int i = names.size(); i < next.size(); i++) {
-			names.push_back(vformat("column_%d", i + 1));
-		}
-	}
-
-public:
-	bool open(const String &p_path, DataTableCodecContext &r_context) {
-		Ref<SerializerOptions> options = r_context.options;
-		if (r_context.extension == "tsv" && options->get_csv_delimiter() == ",") {
-			options = options->duplicate();
-			options->set_csv_delimiter("\t");
-		}
-		reader = CSVReader::open(p_path, options);
-		if (reader.is_null()) {
-			r_context.error = "The CSV file cannot be read.";
-			return false;
-		}
-		for (const String &name : reader->get_header()) {
-			names.push_back(name.is_empty() ? StringName(vformat("column_%d", names.size() + 1)) : StringName(name));
-		}
-		_read_ahead();
-		return true;
-	}
-
-	virtual int get_column_count() const override { return names.size(); }
-	virtual StringName get_column_name(int p_column) const override { return names[p_column]; }
-	virtual Variant::Type get_column_type(int p_column) const override { return Variant::NIL; }
-	virtual int64_t get_row_count() const override { return -1; }
-	// A row has one cell at least; no cells is the end (or a read error).
-	virtual bool is_eof() const override { return next.is_empty(); }
-
-	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override {
-		if (next.is_empty()) {
-			return ERR_FILE_EOF;
-		}
-		r_sink.add_row();
-		for (int i = 0; i < next.size(); i++) {
-			r_sink.set_cell(i, next[i]);
-		}
-		row++;
-		_read_ahead();
-		return OK;
-	}
-
-	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override {
-		const Error err = reader->seek_row(p_row);
-		if (err == ERR_FILE_EOF && reader->seek_row(row) == OK) {
-			// After the end: back to the row read ahead.
-			r_context.error = vformat("Row %d is after the end of the file.", p_row);
-			_read_ahead();
-			return ERR_PARAMETER_RANGE_ERROR;
-		}
-		if (err != OK) {
-			r_context.error = vformat("The CSV file cannot be read up to row %d.", p_row);
-			return err == ERR_FILE_EOF ? ERR_FILE_CORRUPT : err;
-		}
-		row = p_row;
-		_read_ahead();
-		return OK;
-	}
-
-	virtual ~DataTableCSVCursor() override {
-		if (reader.is_valid()) {
-			reader->close();
-		}
-	}
-};
 
 // The formats without a cursor: the file is read once into a table, whose rows are then iterated.
 class DataTableWholeCursor : public DataTableRowCursor {
@@ -236,13 +158,14 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	if (codec->open_cursor) {
 		return codec->open_cursor(path, context);
 	}
-	if (format == DataTable::FORMAT_CSV) {
-		DataTableCSVCursor *csv = memnew(DataTableCSVCursor);
-		if (!csv->open(path, context)) {
-			memdelete(csv);
+	if (codec->create_reader) {
+		Ref<RecordReader> reader = codec->create_reader();
+		reader->set_extension(path.get_extension().to_lower());
+		if (reader->open_file(path, context.options) != OK) {
+			context.error = reader->get_error_message();
 			return nullptr;
 		}
-		return csv;
+		return memnew(RecordReaderCursor(reader));
 	}
 	const Ref<DataTable> table = DataTable::load_table(path, schema, context.options);
 	if (table.is_null()) {

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioDeviceOptionButton" inherits="OptionButton" api_type="core" keywords="audio, device, output, input, microphone, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the output or input audio devices of the system.
+	</brief_description>
+	<description>
+		[AudioDeviceOptionButton] is an [OptionButton] that fills itself with [code]Default[/code] and the audio devices of the system: [method AudioServer.get_output_device_list] or [method AudioServer.get_input_device_list], by [member device_kind]. The list is built when the button enters the scene tree and again each time its popup opens, so a device that was plugged in meanwhile shows up. From 8 entries on, the popup has a search field.
+		Selecting an entry emits [signal device_selected]. With [member apply_to_settings] it also sets [method AudioDeviceSettingsServer.set_output_device] or [method AudioDeviceSettingsServer.set_input_device] (the choice is saved and applied again on the next start), and the selection follows their [signal AudioDeviceSettingsServer.output_device_changed] and [signal AudioDeviceSettingsServer.input_device_changed] signals. A stored [member device] that the system does not report (for example an unplugged headset) stays in the list instead of becoming [code]Default[/code].
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+		[b]Note:[/b] On the Web the list has only [code]Default[/code]; the browser chooses the devices. On platforms whose audio driver cannot switch devices ([method AudioDeviceSettingsServer.is_device_selection_supported]), the settings keep [code]Default[/code].
+		[codeblocks]
+		[gdscript]
+		var menu = AudioDeviceOptionButton.new()
+		menu.device_kind = AudioDeviceOptionButton.KIND_OUTPUT
+		menu.apply_to_settings = true
+		menu.device_selected.connect(func(name): print("Output: ", name))
+		add_child(menu)
+		[/gdscript]
+		[csharp]
+		var menu = new AudioDeviceOptionButton();
+		menu.DeviceKind = AudioDeviceOptionButton.Kind.Output;
+		menu.ApplyToSettings = true;
+		menu.DeviceSelected += (name) =&gt; GD.Print("Output: ", name);
+		AddChild(menu);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_devices" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the device names of the entries, in the order of the list.
+			</description>
+		</method>
+		<method name="get_system_devices" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="kind" type="int" enum="AudioDeviceOptionButton.Kind" />
+			<description>
+				Returns the devices of the system for [param kind]: [code]Default[/code] first, then the devices of the audio driver, each name once.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Builds the list again from the devices of the system and selects the entry of [member device]. It runs by itself when the button enters the tree, when its popup opens and when a property that changes the list is set. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="apply_to_settings" type="bool" setter="set_apply_to_settings" getter="is_applying_to_settings" default="false">
+			If [code]true[/code], selecting an entry sets the device in [AudioDeviceSettingsServer], and the button shows the device of the settings. Settings refuse names that the audio driver does not know; the button then shows the device that is active.
+		</member>
+		<member name="auto_translate_mode" type="int" setter="set_auto_translate_mode" getter="get_auto_translate_mode" overrides="Node" enum="Node.AutoTranslateMode" default="2" />
+		<member name="device" type="String" setter="set_device" getter="get_device" default="&quot;Default&quot;">
+			The name of the selected device. An empty string is [code]Default[/code]. A name that is not in the list is added to it.
+		</member>
+		<member name="device_kind" type="int" setter="set_device_kind" getter="get_device_kind" enum="AudioDeviceOptionButton.Kind" default="0">
+			Whether the list shows the output or the input devices.
+		</member>
+		<member name="search_bar_enabled" type="bool" setter="set_search_bar_enabled" getter="is_search_bar_enabled" overrides="OptionButton" default="true" />
+		<member name="search_bar_min_item_count" type="int" setter="set_search_bar_min_item_count" getter="get_search_bar_min_item_count" overrides="OptionButton" default="8" />
+	</members>
+	<signals>
+		<signal name="device_selected">
+			<param index="0" name="device" type="String" />
+			<description>
+				Emitted when the player selects an entry, after the device was set in the settings if [member apply_to_settings] is [code]true[/code].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="KIND_OUTPUT" value="0" enum="Kind">
+			The list shows the output devices ([method AudioServer.get_output_device_list]).
+		</constant>
+		<constant name="KIND_INPUT" value="1" enum="Kind">
+			The list shows the input devices ([method AudioServer.get_input_device_list]).
+		</constant>
+	</constants>
+</class>

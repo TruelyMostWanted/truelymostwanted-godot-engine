@@ -48,9 +48,7 @@ class DataTableContainer : public Container {
 	GDCLASS(DataTableContainer, Container);
 
 public:
-	static constexpr int AUTO_PAGE_ROWS = 10000;
-	static constexpr int AUTO_PAGE_SIZE = 1000;
-	static constexpr int AUTO_PAGE_ROWS_BACK = 9000; // Below this many rows a table shown in pages goes back to all rows (no flapping around 10,000).
+	static constexpr int DEFAULT_PAGE_SIZE = 100;
 
 	enum ToolbarButton {
 		TOOLBAR_ADD_ROW = 1,
@@ -81,11 +79,8 @@ private:
 	Button *page_next_button = nullptr;
 	Button *page_last_button = nullptr;
 	OptionButton *page_size_button = nullptr;
-	int page_size = 0;
-	bool auto_paged = false; // The automatic size pages the table (AUTO_PAGE_SIZE rows). Decided on a new table, then with hysteresis.
-	bool auto_decide = true; // Decide auto_paged afresh at the next update (a new table, or the automatic size came back).
+	int page_size = DEFAULT_PAGE_SIZE;
 	float status_text_width = 0; // The width of the status text, measured when the text or the theme changes.
-	bool page_size_auto = true; // Until page_size is set: all rows under AUTO_PAGE_ROWS rows, else AUTO_PAGE_SIZE.
 
 	bool toolbar_visible = true;
 	bool search_visible = true;
@@ -157,7 +152,7 @@ public:
 	void set_toolbar_buttons(BitField<ToolbarButton> p_buttons);
 	BitField<ToolbarButton> get_toolbar_buttons() const { return toolbar_buttons; }
 	void set_page_size(int p_size);
-	void reset_page_size(); // Back to the automatic size; a host calls it when it shows another source. C++ only.
+	void reset_page_size(); // Back to 100 rows; a host calls it when it shows another source. C++ only.
 	int get_page_size() const { return page_size; }
 	void set_page(int p_page);
 	int get_page() const;

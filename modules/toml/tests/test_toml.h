@@ -441,6 +441,62 @@ TEST_CASE("[TOML] Errors with line and column") {
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[TOML] Plain keys, numbers and strings (the short paths) read like the general ones") {
+	// A bare key with spaces around the `=`, a dotted key and a quoted key go to the general key parser.
+	const Dictionary keys = TOML::parse_string("a=1\n  b\t=\t2\nc.d = 3\n\"e f\" = 4\n'g' = 5\nh-i_j9 = 6\n");
+	CHECK(int(keys["a"]) == 1);
+	CHECK(int(keys["b"]) == 2);
+	CHECK(int(Dictionary(keys["c"])["d"]) == 3);
+	CHECK(int(keys["e f"]) == 4);
+	CHECK(int(keys["g"]) == 5);
+	CHECK(int(keys["h-i_j9"]) == 6);
+	// Plain and other number forms.
+	const Dictionary numbers = TOML::parse_string("zero = 0\nneg = -12\nbig = 999999999999999999\nbigger = 1234567890123456789\nneg0 = -0\nf1 = 3.25\nf2 = -0.5\nf3 = 0.0\nf4 = 123456.789012\nf5 = 1.5e3\nf6 = 1_0.5\nlong = 1.12345678901234567890123456789\n");
+	CHECK(numbers["zero"] == Variant(0));
+	CHECK(numbers["neg"] == Variant(-12));
+	CHECK(numbers["big"] == Variant(int64_t(999999999999999999)));
+	CHECK(numbers["bigger"] == Variant(int64_t(1234567890123456789)));
+	CHECK(numbers["neg0"] == Variant(0));
+	CHECK(numbers["neg0"].get_type() == Variant::INT);
+	CHECK(double(numbers["f1"]) == doctest::Approx(3.25));
+	CHECK(double(numbers["f2"]) == doctest::Approx(-0.5));
+	CHECK(numbers["f3"].get_type() == Variant::FLOAT);
+	CHECK(double(numbers["f4"]) == doctest::Approx(123456.789012));
+	CHECK(double(numbers["f5"]) == doctest::Approx(1500.0));
+	CHECK(double(numbers["f6"]) == 10.5);
+	CHECK(double(numbers["long"]) == doctest::Approx(1.1234567890123457));
+	// Strings: runs of plain characters around escapes and non-ASCII text, empty strings, a tab.
+	const Dictionary strings = TOML::parse_string(String::utf8("a = \"plain\"\nb = \"x\\ty\\\\z\"\nc = \"\\u00E9 \xC3\xA4\xC3\xB6 end\"\nd = ''\nf =\"tab\there\"\ng = \"\"\n"));
+	CHECK(String(strings["a"]) == "plain");
+	CHECK(String(strings["b"]) == "x\ty\\z");
+	CHECK(String(strings["c"]) == String::utf8("\xC3\xA9 \xC3\xA4\xC3\xB6 end"));
+	CHECK(String(strings["d"]).is_empty());
+	CHECK(String(strings["f"]) == "tab\there");
+	CHECK(String(strings["g"]).is_empty());
+	// The errors keep their position.
+	struct Case {
+		const char *text;
+		int line;
+		int column;
+	};
+	const Case cases[] = {
+		{ "a = 1\nb = 01\n", 2, 5 }, // Leading zero: the start of the number.
+		{ "a = 1\nbb = 1.\n", 2, 6 },
+		{ "a = \"ab\x01 c\"\n", 1, 8 }, // Control character: its own position.
+		{ "a = 'ab\x7f' \n", 1, 8 },
+		{ "a = \"abc\n", 1, 9 },
+		{ "k = 1\nk = 2\n", 2, 6 }, // Duplicate key (reported after the value).
+		{ "k 1\n", 1, 3 },
+		{ "k\n", 1, 2 },
+	};
+	for (const Case &c : cases) {
+		TOML toml;
+		CHECK_MESSAGE(toml.parse(String(c.text)) == ERR_PARSE_ERROR, c.text);
+		CHECK_MESSAGE(toml.get_error_line() == c.line, c.text);
+		CHECK_MESSAGE(toml.get_error_column() == c.column, c.text);
+	}
+}
+
 TEST_CASE("[TOML] Stringify keeps key order and reads back") {
 	Dictionary data;
 	data["name"] = "Game";
