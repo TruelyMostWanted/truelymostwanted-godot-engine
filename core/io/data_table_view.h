@@ -32,7 +32,6 @@
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_reader.h"
-#include "core/object/worker_thread_pool.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
@@ -94,7 +93,7 @@ private:
 	Kind kind = KIND_INDEX;
 	ObjectID view_id;
 	Ref<DataTableViewScan> self_ref; // Set while a worker task runs.
-	WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
+	int64_t task_id = -1; // The WorkerThreadPool task, -1: none.
 	bool threaded = false;
 
 	// The input (copied: the view may change while the scan runs).
@@ -121,11 +120,20 @@ private:
 	int64_t rows_total = -1;
 	DataTableChunk chunk;
 	bool opened = false;
-	bool second_pass = false; // Reading the texts of rows whose sort keys tie.
+	bool second_pass = false; // Refining a text sort: reading the next bytes of the rows whose sort keys tie.
 	Error error = OK;
 	int64_t rows = 0;
-	HashSet<int32_t> wanted; // Second pass: the rows whose text is read.
-	HashMap<int32_t, String> texts;
+	// A text sort sorts by the first 8 bytes of the text; runs of rows that tie on them are refined in passes over the file:
+	// each pass reads the next `slice_step` bytes of the rows of the runs (a slice, zero padded), sorts the runs by it and
+	// leaves the runs that still tie. The slices of a pass take about `refine_budget` bytes, never the whole texts.
+	int64_t refine_budget = 0;
+	uint64_t prefix_offset = 0; // The bytes of the text the sorted order is correct for.
+	uint32_t slice_step = 8;
+	LocalVector<int32_t> wanted_ids; // The rows of the runs, ascending (rows of the file and inserted rows).
+	uint32_t wanted_next = 0;
+	uint32_t wanted_file_count = 0; // The wanted_ids that are rows of the file (the first ones).
+	LocalVector<uint8_t> slices; // slice_step bytes per wanted id.
+	LocalVector<uint8_t> slice_more; // The text goes on after the slice.
 
 	// The result: the row ids in view order.
 	LocalVector<int32_t> ids;
@@ -148,9 +156,14 @@ private:
 	void _add_row(int32_t p_id, int p_row);
 	void _process_chunk();
 	void _process_texts();
+	void _read_slice(uint32_t p_slot, int32_t p_id, int p_row);
+	void _begin_pass();
+	bool _accepts(int32_t p_id, int p_row);
+	void _push_keys(int32_t p_id, int p_row);
 	void _add_inserted_rows();
 	void _sort();
-	void _resolve_texts();
+	void _resolve_pass();
+	void _start_pass();
 	void _build_result();
 	void _finish_reading();
 	void _work(uint64_t p_usec);
@@ -187,6 +200,7 @@ public:
 		STATE_INDEXING,
 		STATE_READY,
 		STATE_SCANNING,
+		STATE_ERROR, // The indexing failed: the view takes no page, edit or save; close() it.
 	};
 
 	static constexpr int DEFAULT_PAGE_SIZE = 1024; // The index step of the record readers: a page is one seek.
@@ -214,6 +228,16 @@ private:
 	String filter_text;
 	int filter_column = FILTER_ALL_COLUMNS;
 	bool filter_case_sensitive = false;
+	// The sort and filter of the rows in `view_ids`: a cancelled or failed scan goes back to them.
+	struct ViewSpec {
+		int sort_column = -1;
+		DataTable::SortOrder sort_order = DataTable::SORT_ORDER_ASCENDING;
+		String filter_text;
+		int filter_column = FILTER_ALL_COLUMNS;
+		bool filter_case_sensitive = false;
+	};
+	ViewSpec committed;
+	int64_t refine_budget = 0; // 0: a quarter of the memory budget.
 	DataTableChanges changes;
 	bool threaded = true;
 	bool frame_connected = false;
@@ -233,15 +257,19 @@ private:
 	void _scan_finished(const Ref<DataTableViewScan> &p_scan);
 	void _materialize();
 	void _rebuild_view();
+	void _commit_spec();
+	void _restore_spec();
+	Error _apply_view_after_index();
 	void _file_order(LocalVector<int32_t> &r_order) const;
 	int32_t _get_id(int p_view_row) const;
 	int _find_page_row(int32_t p_id) const;
 	void _sync_reader_columns();
 	void _sync_columns();
+	void _sync_key_column();
 	Error _fetch();
 	Error _check_editable() const;
 	void _compute_remap(const LocalVector<int32_t> &p_order, DataTableRowRemap &r_remap) const;
-	Dictionary _row_values(int32_t p_id, bool p_source_only);
+	Dictionary _row_values(int32_t p_id);
 
 protected:
 	static void _bind_methods();
@@ -250,7 +278,7 @@ public:
 	// The project setting application/data_tables/memory_budget_mb in bytes (0: never page).
 	static int64_t get_memory_budget();
 	// What the file costs as a DataTable, by its size and format; -1 if the file does not exist.
-	static int64_t estimate_table_bytes(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static int64_t estimate_table_bytes(const String &p_path);
 	// Whether a file of this format is paged: CSV and the other text records, and the binary rows layout.
 	static bool is_pageable(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	// True when the file is pageable and its estimate is above the budget (a budget of 0 never pages).
@@ -269,6 +297,8 @@ public:
 	Ref<DataTable> get_table() const { return table; }
 	// C++ only (tests): false reads on the frame path.
 	void set_threaded(bool p_threaded) { threaded = p_threaded; }
+	// C++ only (tests): the bytes of the texts a refining pass of a text sort holds (0: a quarter of the memory budget).
+	void set_refine_budget(int64_t p_bytes) { refine_budget = p_bytes; }
 	// Frame path: reads for up to `p_usec` and delivers a finished scan.
 	void step(uint64_t p_usec = DataTableViewScan::FRAME_BUDGET_USEC);
 
@@ -307,14 +337,17 @@ public:
 	Dictionary get_row_values(int p_row_id);
 	// The view row of a row id, -1 if the row is not in the view.
 	int find_view_row(int p_row_id) const;
+	// The same for many ids in one pass over the view (C++: the undo history); -1 for a row that is not in the view.
+	PackedInt32Array find_view_rows(const PackedInt32Array &p_row_ids) const;
 	// Inserts a row with the cells of `p_values` at a view row; returns its id. A removed and saved row comes back this way.
 	int insert_row_at(int p_view_row, const Dictionary &p_values);
 	bool is_modified() const { return !changes.is_empty(); }
 	// True for a row of this generation that was removed and not saved yet (C++: an undo step gives it back).
 	bool is_row_removed(int p_row_id) const { return changes.removed.has(p_row_id); }
 
-	// Writes the file with the edits (state STATE_READY needed): `<name>.view-save.<ext>`, then the file is replaced, reopened and
-	// indexed again. The edits are gone, the row ids are renumbered (generation + 1).
+	// Writes the file with the edits (state STATE_READY needed) to `.<name>.view-save.<ext>` (hidden from the editor file scan), then
+	// the file is replaced, reopened and indexed again. The edits are gone, the row ids are renumbered (generation + 1); the sort and
+	// the filter stay and are applied to the saved file (state SCANNING after the indexing).
 	Error save();
 	int get_generation() const { return generation; }
 	// The id a row id of an older generation has now, -1 if the row is not in the file (removed and saved).

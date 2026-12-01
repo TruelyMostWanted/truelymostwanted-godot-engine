@@ -40,7 +40,7 @@
 		<method name="cancel">
 			<return type="void" />
 			<description>
-				Stops a running scan; the view keeps the order and filter it had. While the file is indexed, this closes the view.
+				Stops a running scan; the view keeps the page, the order and the filter it had before the scan ([method get_sort_column] and [method get_filter_text] report them again). While the file is indexed, this closes the view.
 			</description>
 		</method>
 		<method name="clear_history">
@@ -66,7 +66,6 @@
 		<method name="estimate_table_bytes" qualifiers="static">
 			<return type="int" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns what the file costs as a [DataTable] in bytes (an estimate from its size and format), or [code]-1[/code] if the file does not exist.
 			</description>
@@ -247,7 +246,7 @@
 		<method name="save">
 			<return type="int" enum="Error" />
 			<description>
-				Writes the file with the edits: the rows are streamed through the writer of the format into a temporary file next to it, which then replaces the file. On an error the file stays as it was. The view then indexes the new file; the edits are gone, the sort and filter are reset and the row ids are renumbered ([method get_generation] grows by one). Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned.
+				Writes the file with the edits: the rows are streamed through the writer of the format into a temporary file next to it, which then replaces the file. On an error the file stays as it was. The view then indexes the new file; the edits are gone and the row ids are renumbered ([method get_generation] grows by one). The sort and the filter stay: they are applied to the new file, so the view is [constant STATE_SCANNING] after the indexing. The temporary file is hidden (its name starts with a dot). Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned.
 				[b]Note:[/b] This call writes the file on the calling thread. Call it from a thread on large files. On the Web the file must be in [code]user://[/code].
 			</description>
 		</method>
@@ -321,6 +320,9 @@
 		</constant>
 		<constant name="STATE_SCANNING" value="3" enum="State">
 			A [method sort] or [method filter] reads the file. The page table shows the rows of the previous view until the scan ends; edits return [constant @GlobalScope.ERR_BUSY].
+		</constant>
+		<constant name="STATE_ERROR" value="4" enum="State">
+			The indexing failed (a file that ends in the middle of a row, a read error). The view shows no rows and takes no edit or save; call [method close].
 		</constant>
 		<constant name="FILTER_ALL_COLUMNS" value="-1">
 			The column of [method filter] that searches every column.

@@ -107,6 +107,7 @@ private:
 	bool editable_before_view = true;
 	int column_edit_before_view = 0;
 	bool view_load_signaled = false;
+	int64_t view_estimate = 0; // What the file costs as a DataTable, read once when the view is attached.
 	bool view_owned = true; // False: the Data Table dock owns the view (attach_view()); closing the container only lets go.
 	void _setup_view(const Ref<DataTableView> &p_view);
 	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);

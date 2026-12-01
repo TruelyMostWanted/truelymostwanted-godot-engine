@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/templates/sort_array.h"
@@ -86,11 +87,15 @@ static bool _data_table_view_less(double p_a, double p_b) {
 static bool _data_table_view_less(uint64_t p_a, uint64_t p_b) {
 	return p_a < p_b;
 }
+// Values of different types order by their type; values of one type that cannot be compared tie (the order stays strict weak).
 static bool _data_table_view_less(const Variant &p_a, const Variant &p_b) {
+	if (p_a.get_type() != p_b.get_type()) {
+		return p_a.get_type() < p_b.get_type();
+	}
 	Variant result;
 	bool valid = false;
 	Variant::evaluate(Variant::OP_LESS, p_a, p_b, result, valid);
-	return valid ? result.booleanize() : p_a.get_type() < p_b.get_type();
+	return valid && result.booleanize();
 }
 
 template <typename K>
@@ -118,31 +123,79 @@ struct DataTableViewKeyOrder {
 	}
 };
 
-// The order of the rows of a run of equal text keys, by their whole text.
-struct DataTableViewTextOrder {
+// The order of the rows of a run of equal text keys, by the next bytes of their texts (a slice per row, zero padded).
+struct DataTableViewSliceOrder {
+	struct Entry {
+		int32_t index; // In `ids`.
+		int32_t slot; // The slice.
+	};
+	const uint8_t *slices = nullptr;
+	uint32_t step = 8;
 	const LocalVector<int32_t> *ids = nullptr;
-	const HashMap<int32_t, String> *texts = nullptr;
 	bool descending = false;
 
-	bool operator()(int32_t p_a, int32_t p_b) const {
-		const String *text_a = texts->getptr((*ids)[p_a]);
-		const String *text_b = texts->getptr((*ids)[p_b]);
-		const String empty;
-		if (!text_a) {
-			text_a = &empty;
+	bool operator()(const Entry &p_a, const Entry &p_b) const {
+		const int difference = memcmp(slices + size_t(p_a.slot) * step, slices + size_t(p_b.slot) * step, step);
+		if (difference != 0) {
+			return descending ? difference > 0 : difference < 0;
 		}
-		if (!text_b) {
-			text_b = &empty;
-		}
-		if (*text_a < *text_b) {
-			return !descending;
-		}
-		if (*text_b < *text_a) {
-			return descending;
-		}
-		return (*ids)[p_a] < (*ids)[p_b];
+		return (*ids)[p_a.index] < (*ids)[p_b.index];
 	}
 };
+
+// The rows inserted since the last save that the view lists, in file order: (the row of the file each comes before, INT32_MAX
+// for the end, and its id). Removed rows are left out. Only the rows with inserted neighbors are walked.
+static void _data_table_view_inserted_order(int32_t p_source_rows, const DataTableChanges &p_changes, LocalVector<Vector2i> &r_out) {
+	r_out.clear();
+	if (p_changes.inserted.is_empty()) {
+		return;
+	}
+	// Rows before a row, in creation order; -1: at the end.
+	HashMap<int32_t, LocalVector<int32_t>> before_lists;
+	for (const DataTableChanges::Inserted &inserted : p_changes.inserted) {
+		before_lists[inserted.before].push_back(inserted.id);
+	}
+	struct Frame {
+		int32_t id;
+		uint32_t next;
+	};
+	LocalVector<Frame> stack;
+	const auto emit = [&](int32_t p_root, int32_t p_at) {
+		stack.push_back({ p_root, 0 });
+		while (!stack.is_empty()) {
+			Frame &top = stack[stack.size() - 1];
+			const LocalVector<int32_t> *list = before_lists.getptr(top.id);
+			if (list && top.next < list->size()) {
+				const int32_t child = (*list)[top.next++];
+				stack.push_back({ child, 0 });
+				continue;
+			}
+			if (top.id >= p_source_rows && !p_changes.removed.has(top.id)) {
+				r_out.push_back(Vector2i(p_at, top.id));
+			}
+			stack.remove_at(stack.size() - 1);
+		}
+	};
+	LocalVector<int32_t> roots;
+	for (const KeyValue<int32_t, LocalVector<int32_t>> &entry : before_lists) {
+		if (entry.key >= 0 && entry.key < p_source_rows) {
+			roots.push_back(entry.key);
+		}
+	}
+	if (roots.size() > 1) {
+		SortArray<int32_t> sorter;
+		sorter.sort(roots.ptr(), roots.size());
+	}
+	for (const int32_t root : roots) {
+		emit(root, root);
+	}
+	const LocalVector<int32_t> *end_list = before_lists.getptr(-1);
+	if (end_list) {
+		for (const int32_t id : *end_list) {
+			emit(id, INT32_MAX);
+		}
+	}
+}
 
 // The first 8 bytes of the UTF-8 text, big-endian: their order is the code point order of String <.
 static uint64_t _data_table_view_text_key(const String &p_text, bool &r_long) {
@@ -235,13 +288,14 @@ bool DataTableViewScan::_matches(int32_t p_id, int p_row) {
 	return false;
 }
 
-void DataTableViewScan::_add_row(int32_t p_id, int p_row) {
+bool DataTableViewScan::_accepts(int32_t p_id, int p_row) {
 	if (changes.removed.has(p_id)) {
-		return;
+		return false;
 	}
-	if (!filter_text.is_empty() && !_matches(p_id, p_row)) {
-		return;
-	}
+	return filter_text.is_empty() || _matches(p_id, p_row);
+}
+
+void DataTableViewScan::_push_keys(int32_t p_id, int p_row) {
 	ids.push_back(p_id);
 	if (sort_column < 0) {
 		return;
@@ -249,6 +303,9 @@ void DataTableViewScan::_add_row(int32_t p_id, int p_row) {
 	Variant raw;
 	Variant value;
 	bool has = _cell(p_id, sort_column, p_row, raw) && _data_table_view_convert(sort_type, raw, value);
+	if (has && value.get_type() == Variant::FLOAT && Math::is_nan(double(value))) {
+		has = false; // NaN has no place in an order: it is absent, last in both orders.
+	}
 	present.push_back(has ? 1 : 0);
 	switch (sort_type) {
 		case Variant::INT:
@@ -272,33 +329,84 @@ void DataTableViewScan::_add_row(int32_t p_id, int p_row) {
 	}
 }
 
+void DataTableViewScan::_add_row(int32_t p_id, int p_row) {
+	if (_accepts(p_id, p_row)) {
+		_push_keys(p_id, p_row);
+	}
+}
+
 void DataTableViewScan::_process_chunk() {
 	if (kind == KIND_VIEW) {
 		for (int row = 0; row < chunk.rows; row++) {
-			_add_row(int32_t(rows + row), row);
+			const int64_t id = rows + row;
+			if (id >= source_rows) {
+				break; // The file grew after the indexing: its new rows would collide with the ids of inserted rows.
+			}
+			_add_row(int32_t(id), row);
 		}
 	}
 	rows += chunk.rows;
 	rows_done.set(rows);
 }
 
-void DataTableViewScan::_process_texts() {
+// The slice of a row of a refining pass: the bytes of its text from `prefix_offset` on.
+void DataTableViewScan::_read_slice(uint32_t p_slot, int32_t p_id, int p_row) {
 	Variant raw;
 	Variant value;
-	for (int row = 0; row < chunk.rows; row++) {
-		const int32_t id = int32_t(rows + row);
-		if (wanted.has(id) && _cell(id, sort_column, row, raw) && _data_table_view_convert(sort_type, raw, value)) {
-			texts[id] = String(value);
-		}
+	if (!_cell(p_id, sort_column, p_row, raw) || !_data_table_view_convert(sort_type, raw, value)) {
+		return;
 	}
-	rows += chunk.rows;
+	const CharString utf8 = String(value).utf8();
+	const uint64_t length = uint64_t(utf8.length());
+	if (length > prefix_offset) {
+		memcpy(slices.ptr() + size_t(p_slot) * slice_step, utf8.get_data() + prefix_offset, size_t(MIN(length - prefix_offset, uint64_t(slice_step))));
+	}
+	slice_more[p_slot] = length > prefix_offset + slice_step ? 1 : 0;
+}
+
+void DataTableViewScan::_process_texts() {
+	const int64_t end = rows + chunk.rows;
+	while (wanted_next < wanted_file_count && wanted_ids[wanted_next] < end) {
+		const int32_t id = wanted_ids[wanted_next];
+		if (id >= rows) {
+			_read_slice(wanted_next, id, int(id - rows));
+		}
+		wanted_next++;
+	}
+	rows = end;
 	rows_done.set(rows);
 }
 
 void DataTableViewScan::_add_inserted_rows() {
-	for (const DataTableChanges::Inserted &inserted : changes.inserted) {
-		_add_row(inserted.id, -1);
+	if (changes.inserted.is_empty()) {
+		return;
 	}
+	LocalVector<Vector2i> placed; // (the row of the file the row comes before, its id), in file order.
+	_data_table_view_inserted_order(source_rows, changes, placed);
+	if (sort_column >= 0) {
+		for (const Vector2i &entry : placed) {
+			_add_row(entry.y, -1);
+		}
+		return;
+	}
+	// Unsorted: each inserted row stands before the row it was inserted before, as in the saved file.
+	LocalVector<int32_t> merged;
+	uint32_t next = 0;
+	for (const int32_t id : ids) {
+		while (next < placed.size() && placed[next].x <= id) {
+			if (_accepts(placed[next].y, -1)) {
+				merged.push_back(placed[next].y);
+			}
+			next++;
+		}
+		merged.push_back(id);
+	}
+	for (; next < placed.size(); next++) {
+		if (_accepts(placed[next].y, -1)) {
+			merged.push_back(placed[next].y);
+		}
+	}
+	_data_table_view_assign(ids, merged);
 }
 
 void DataTableViewScan::_sort() {
@@ -327,7 +435,7 @@ void DataTableViewScan::_sort() {
 			SortArray<int32_t, DataTableViewKeyOrder<uint64_t>> sorter;
 			sorter.compare = { &text_keys, &present, &ids, descending };
 			sorter.sort(order.ptr(), count);
-			// Rows with equal keys and a text over 8 bytes may differ later in the text: their whole texts decide.
+			// Rows with equal keys and a text over 8 bytes may differ later in the text: the refining passes decide.
 			int i = 0;
 			while (i < count) {
 				const int32_t first = order[i];
@@ -342,9 +450,6 @@ void DataTableViewScan::_sort() {
 				}
 				if (j > i && has_long) {
 					runs.push_back(Vector2i(i, j));
-					for (int k = i; k <= j; k++) {
-						wanted.insert(ids[order[k]]);
-					}
 				}
 				i = j + 1;
 			}
@@ -357,19 +462,85 @@ void DataTableViewScan::_sort() {
 	}
 }
 
-void DataTableViewScan::_resolve_texts() {
-	Variant value;
-	Variant converted;
-	for (const int32_t id : wanted) {
-		if (id >= source_rows && _cell(id, sort_column, -1, value) && _data_table_view_convert(sort_type, value, converted)) {
-			texts[id] = String(converted);
+// Prepares a refining pass: the rows of the runs, the size of a slice and the slices of the inserted rows.
+void DataTableViewScan::_begin_pass() {
+	wanted_ids.clear();
+	for (const Vector2i &run : runs) {
+		for (int k = run.x; k <= run.y; k++) {
+			wanted_ids.push_back(ids[order[k]]);
 		}
 	}
-	for (const Vector2i &run : runs) {
-		SortArray<int32_t, DataTableViewTextOrder> sorter;
-		sorter.compare = { &ids, &texts, descending };
-		sorter.sort(order.ptr() + run.x, run.y - run.x + 1);
+	if (wanted_ids.size() > 1) {
+		SortArray<int32_t> sorter;
+		sorter.sort(wanted_ids.ptr(), wanted_ids.size());
 	}
+	wanted_file_count = _data_table_view_bound(wanted_ids, source_rows, false);
+	wanted_next = 0;
+	const int64_t per_row = refine_budget / MAX(int64_t(wanted_ids.size()), int64_t(1));
+	slice_step = uint32_t(CLAMP(per_row, int64_t(8), int64_t(4096))) / 8 * 8;
+	slices.resize(size_t(wanted_ids.size()) * slice_step);
+	if (!slices.is_empty()) {
+		memset(slices.ptr(), 0, slices.size());
+	}
+	slice_more.resize(wanted_ids.size());
+	if (!slice_more.is_empty()) {
+		memset(slice_more.ptr(), 0, slice_more.size());
+	}
+	for (uint32_t slot = wanted_file_count; slot < wanted_ids.size(); slot++) {
+		_read_slice(slot, wanted_ids[slot], -1);
+	}
+}
+
+// Sorts every run by the slices of the pass; the runs that still tie and go on are the runs of the next pass.
+void DataTableViewScan::_resolve_pass() {
+	LocalVector<Vector2i> next_runs;
+	for (const Vector2i &run : runs) {
+		const int count = run.y - run.x + 1;
+		LocalVector<DataTableViewSliceOrder::Entry> entries;
+		entries.resize(count);
+		for (int k = 0; k < count; k++) {
+			const int32_t index = order[run.x + k];
+			entries[k] = { index, int32_t(_data_table_view_bound(wanted_ids, ids[index], false)) };
+		}
+		SortArray<DataTableViewSliceOrder::Entry, DataTableViewSliceOrder> sorter;
+		sorter.compare = { slices.ptr(), slice_step, &ids, descending };
+		sorter.sort(entries.ptr(), count);
+		for (int k = 0; k < count; k++) {
+			order[run.x + k] = entries[k].index;
+		}
+		int i = 0;
+		while (i < count) {
+			int j = i;
+			bool more = slice_more[entries[i].slot] != 0;
+			const uint8_t *first = slices.ptr() + size_t(entries[i].slot) * slice_step;
+			while (j + 1 < count && memcmp(first, slices.ptr() + size_t(entries[j + 1].slot) * slice_step, slice_step) == 0) {
+				j++;
+				more = more || slice_more[entries[j].slot] != 0;
+			}
+			if (j > i && more) {
+				next_runs.push_back(Vector2i(run.x + i, run.x + j));
+			}
+			i = j + 1;
+		}
+	}
+	runs = next_runs;
+	if (runs.is_empty()) {
+		_build_result();
+		finished.set();
+		return;
+	}
+	prefix_offset += slice_step;
+	_start_pass();
+}
+
+void DataTableViewScan::_start_pass() {
+	_begin_pass();
+	if (wanted_file_count == 0) {
+		_resolve_pass(); // Only inserted rows tie: no file to read.
+		return;
+	}
+	opened = false;
+	reader.unref();
 }
 
 void DataTableViewScan::_build_result() {
@@ -388,20 +559,17 @@ void DataTableViewScan::_build_result() {
 
 void DataTableViewScan::_finish_reading() {
 	if (second_pass) {
-		_resolve_texts();
-		_build_result();
-		finished.set();
+		_resolve_pass();
 		return;
 	}
 	if (kind == KIND_VIEW) {
 		_add_inserted_rows();
 		if (sort_column >= 0) {
 			_sort();
-			if (!wanted.is_empty()) {
-				// A second pass reads the whole texts of the rows that tie.
+			if (!runs.is_empty()) {
 				second_pass = true;
-				opened = false;
-				reader.unref();
+				prefix_offset = 8;
+				_start_pass();
 				return;
 			}
 		}
@@ -447,8 +615,8 @@ void DataTableViewScan::_work(uint64_t p_usec) {
 	if (cancelled.is_set()) {
 		error = ERR_SKIP;
 		finished.set();
-	} else if (err == ERR_FILE_EOF) {
-		_finish_reading();
+	} else if (err == ERR_FILE_EOF || (second_pass && wanted_next >= wanted_file_count)) {
+		_finish_reading(); // A refining pass ends with the last row it needs.
 	} else if (err != OK) {
 		error = err;
 		finished.set();
@@ -480,9 +648,9 @@ void DataTableViewScan::_task_done(ObjectID p_scan) {
 }
 
 void DataTableViewScan::_wait_task() {
-	if (task_id != WorkerThreadPool::INVALID_TASK_ID) {
+	if (task_id != int64_t(WorkerThreadPool::INVALID_TASK_ID)) {
 		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
-		task_id = WorkerThreadPool::INVALID_TASK_ID;
+		task_id = int64_t(WorkerThreadPool::INVALID_TASK_ID);
 	}
 }
 
@@ -540,7 +708,7 @@ int64_t DataTableView::get_memory_budget() {
 	return int64_t(MAX(megabytes, 0)) * 1024 * 1024;
 }
 
-int64_t DataTableView::estimate_table_bytes(const String &p_path, const Ref<SerializerOptions> &p_options) {
+int64_t DataTableView::estimate_table_bytes(const String &p_path) {
 	if (!FileAccess::exists(p_path)) {
 		return -1;
 	}
@@ -563,7 +731,7 @@ bool DataTableView::is_pageable(const String &p_path, const Ref<SerializerOption
 
 bool DataTableView::needs_view(const String &p_path, const Ref<SerializerOptions> &p_options) {
 	const int64_t budget = get_memory_budget();
-	return budget > 0 && is_pageable(p_path, p_options) && estimate_table_bytes(p_path, p_options) > budget;
+	return budget > 0 && is_pageable(p_path, p_options) && estimate_table_bytes(p_path) > budget;
 }
 
 void DataTableView::_set_state(State p_state) {
@@ -654,8 +822,9 @@ Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_
 	if (count >= 0) {
 		source_rows = int32_t(count);
 		next_row_id = source_rows;
+		const Error fetched = _fetch();
 		_set_state(STATE_READY);
-		return _fetch();
+		return fetched;
 	}
 	_start_index();
 	return OK;
@@ -683,6 +852,8 @@ void DataTableView::close() {
 	sort_column = -1;
 	filter_text = String();
 	filter_column = FILTER_ALL_COLUMNS;
+	filter_case_sensitive = false;
+	committed = ViewSpec();
 	changes.clear();
 	page = 0;
 	generation = 0;
@@ -695,11 +866,33 @@ void DataTableView::cancel() {
 	if (state == STATE_INDEXING) {
 		close();
 	} else if (state == STATE_SCANNING) {
-		scan->cancel();
-		scan.unref();
+		if (scan.is_valid()) {
+			scan->cancel();
+			scan.unref();
+		}
 		_set_frame_connected(false);
+		// The rows are those of the sort and filter before the scan.
+		_restore_spec();
+		page = CLAMP(page, 0, get_page_count() - 1);
+		_fetch();
 		_set_state(STATE_READY);
 	}
+}
+
+void DataTableView::_commit_spec() {
+	committed.sort_column = sort_column;
+	committed.sort_order = sort_order;
+	committed.filter_text = filter_text;
+	committed.filter_column = filter_column;
+	committed.filter_case_sensitive = filter_case_sensitive;
+}
+
+void DataTableView::_restore_spec() {
+	sort_column = committed.sort_column;
+	sort_order = committed.sort_order;
+	filter_text = committed.filter_text;
+	filter_column = committed.filter_column;
+	filter_case_sensitive = committed.filter_case_sensitive;
 }
 
 void DataTableView::_start_index() {
@@ -738,6 +931,7 @@ void DataTableView::_start_view_scan() {
 	scan->filter_case_sensitive = filter_case_sensitive;
 	scan->changes = changes;
 	scan->source_rows = source_rows;
+	scan->refine_budget = refine_budget > 0 ? refine_budget : MAX(get_memory_budget() / 4, int64_t(8) * 1024 * 1024);
 	_set_state(STATE_SCANNING);
 	scan->start(threaded);
 	_set_frame_connected(true);
@@ -754,18 +948,49 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 		ERR_PRINT(vformat("Cannot read \"%s\": %s.", path, error_names[done->error]));
 	}
 	if (done->kind == DataTableViewScan::KIND_INDEX) {
+		if (done->error != OK) {
+			// The rows counted are part of the file: nothing is shown or saved from them.
+			source_rows = 0;
+			next_row_id = 0;
+			identity = true;
+			view_ids.clear();
+			page = 0;
+			table->clear_rows();
+			_set_state(STATE_ERROR);
+			return;
+		}
 		source_rows = int32_t(MIN(done->rows, int64_t(INT32_MAX)));
 		next_row_id = source_rows;
-	} else if (done->error == OK) {
+		_sync_reader_columns();
+		_apply_view_after_index();
+		return;
+	}
+	if (done->error == OK) {
 		_data_table_view_assign(view_ids, done->result);
 		identity = false;
+		_commit_spec();
+		page = 0;
+	} else {
+		_restore_spec(); // The rows stay those of the sort and filter before the scan.
 	}
 	page = CLAMP(page, 0, get_page_count() - 1);
-	if (done->kind == DataTableViewScan::KIND_INDEX) {
-		_sync_reader_columns();
-	}
-	_set_state(STATE_READY);
 	_fetch();
+	_set_state(STATE_READY);
+}
+
+// The file is indexed (after open() or save()): the unsorted file, then the scan of the sort and filter that are set.
+Error DataTableView::_apply_view_after_index() {
+	identity = true;
+	view_ids.clear();
+	page = 0;
+	committed = ViewSpec();
+	const Error err = _fetch();
+	if (sort_column >= 0 || !filter_text.is_empty()) {
+		_start_view_scan();
+	} else {
+		_set_state(STATE_READY);
+	}
+	return err;
 }
 
 int DataTableView::get_row_count() const {
@@ -837,6 +1062,19 @@ void DataTableView::_sync_reader_columns() {
 			table->add_column(column->get_column_name(), column->get_value_type());
 		}
 	}
+	_sync_key_column();
+}
+
+// The key column a file of a dictionary of records declares: the saved file stays a dictionary of records.
+void DataTableView::_sync_key_column() {
+	if (reader.is_null() || table.is_null() || table->get_key_column() != StringName()) {
+		return;
+	}
+	const StringName key = reader->get_key_column();
+	const int column = key != StringName() ? table->find_column(key) : -1;
+	if (column != -1 && DataTable::is_key_type(table->get_column_type(column))) {
+		table->set_key_column(key);
+	}
 }
 
 void DataTableView::_sync_columns() {
@@ -849,10 +1087,11 @@ void DataTableView::_sync_columns() {
 			table->set_column_type(column, scratch->get_column_type(i));
 		}
 	}
+	_sync_key_column();
 }
 
 Error DataTableView::_fetch() {
-	ERR_FAIL_COND_V(state == STATE_CLOSED || table.is_null(), ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(table.is_null() || reader.is_null(), ERR_UNCONFIGURED);
 	table->clear_rows();
 	scratch->clear_rows();
 	const int rows = get_row_count();
@@ -953,44 +1192,19 @@ void DataTableView::_materialize() {
 
 void DataTableView::_file_order(LocalVector<int32_t> &r_order) const {
 	r_order.clear();
-	// Rows before a row, in creation order; -1: at the end.
-	HashMap<int32_t, LocalVector<int32_t>> before_lists;
-	for (const DataTableChanges::Inserted &inserted : changes.inserted) {
-		before_lists[inserted.before].push_back(inserted.id);
-	}
-	struct Frame {
-		int32_t id;
-		uint32_t next;
-	};
-	LocalVector<Frame> stack;
-	const auto emit = [&](int32_t p_root) {
-		stack.push_back({ p_root, 0 });
-		while (!stack.is_empty()) {
-			Frame &top = stack[stack.size() - 1];
-			const LocalVector<int32_t> *list = before_lists.getptr(top.id);
-			if (list && top.next < list->size()) {
-				const int32_t child = (*list)[top.next++];
-				stack.push_back({ child, 0 });
-				continue;
-			}
-			if (!changes.removed.has(top.id)) {
-				r_order.push_back(top.id);
-			}
-			stack.remove_at(stack.size() - 1);
-		}
-	};
+	LocalVector<Vector2i> placed;
+	_data_table_view_inserted_order(source_rows, changes, placed);
+	uint32_t next = 0;
 	for (int32_t id = 0; id < source_rows; id++) {
-		if (before_lists.is_empty() && changes.removed.is_empty()) {
+		while (next < placed.size() && placed[next].x <= id) {
+			r_order.push_back(placed[next++].y);
+		}
+		if (!changes.removed.has(id)) {
 			r_order.push_back(id);
-		} else {
-			emit(id);
 		}
 	}
-	const LocalVector<int32_t> *end_list = before_lists.getptr(-1);
-	if (end_list) {
-		for (const int32_t id : *end_list) {
-			emit(id);
-		}
+	for (; next < placed.size(); next++) {
+		r_order.push_back(placed[next].y);
 	}
 }
 
@@ -1000,7 +1214,6 @@ void DataTableView::_rebuild_view() {
 		scan.unref();
 		_set_frame_connected(false);
 	}
-	page = 0;
 	if (sort_column < 0 && filter_text.is_empty()) {
 		if (changes.is_empty()) {
 			identity = true;
@@ -1009,10 +1222,13 @@ void DataTableView::_rebuild_view() {
 			_file_order(view_ids);
 			identity = false;
 		}
-		_set_state(STATE_READY);
+		page = 0;
+		_commit_spec();
 		_fetch();
+		_set_state(STATE_READY);
 		return;
 	}
+	// The page and the rows stay those of the last finished scan until this one ends or is cancelled.
 	_start_view_scan();
 }
 
@@ -1022,6 +1238,7 @@ Error DataTableView::sort(int p_column, DataTable::SortOrder p_order) {
 	if (state == STATE_INDEXING) {
 		return ERR_BUSY;
 	}
+	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	sort_column = p_column;
 	sort_order = p_order;
 	_rebuild_view();
@@ -1034,6 +1251,7 @@ Error DataTableView::filter(const String &p_text, int p_column, bool p_case_sens
 	if (state == STATE_INDEXING) {
 		return ERR_BUSY;
 	}
+	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	filter_text = p_text;
 	filter_column = p_column;
 	filter_case_sensitive = p_case_sensitive;
@@ -1044,6 +1262,9 @@ Error DataTableView::filter(const String &p_text, int p_column, bool p_case_sens
 Error DataTableView::_check_editable() const {
 	if (state == STATE_CLOSED) {
 		return ERR_UNCONFIGURED;
+	}
+	if (state == STATE_ERROR) {
+		return ERR_UNAVAILABLE;
 	}
 	return state == STATE_READY ? OK : ERR_BUSY;
 }
@@ -1159,11 +1380,40 @@ Error DataTableView::restore_rows(const PackedInt32Array &p_row_ids, const Packe
 		return err;
 	}
 	ERR_FAIL_COND_V(p_row_ids.size() != p_view_rows.size(), ERR_INVALID_PARAMETER);
-	_materialize();
+	// Only rows that are removed come back, each once.
+	LocalVector<int32_t> back_ids;
+	LocalVector<int32_t> back_rows;
 	for (int i = 0; i < p_row_ids.size(); i++) {
-		changes.removed.erase(p_row_ids[i]);
-		view_ids.insert(CLAMP(p_view_rows[i], 0, int(view_ids.size())), p_row_ids[i]);
+		if (changes.removed.has(p_row_ids[i])) {
+			changes.removed.erase(p_row_ids[i]);
+			back_ids.push_back(p_row_ids[i]);
+			back_rows.push_back(p_view_rows[i]);
+		}
 	}
+	if (back_ids.is_empty()) {
+		return OK;
+	}
+	_materialize();
+	// One merge pass: the row ids go to strictly rising view rows (as if inserted one after the other, top to bottom).
+	const uint32_t old_count = view_ids.size();
+	const uint32_t total = old_count + back_ids.size();
+	LocalVector<int64_t> targets;
+	for (uint32_t k = 0; k < back_ids.size(); k++) {
+		const int64_t wanted_row = CLAMP(int64_t(back_rows[k]), int64_t(0), int64_t(old_count + k));
+		targets.push_back(k == 0 ? wanted_row : MAX(wanted_row, targets[k - 1] + 1));
+	}
+	LocalVector<int32_t> merged;
+	merged.resize(total);
+	uint32_t next = 0;
+	uint32_t from = 0;
+	for (uint32_t position = 0; position < total; position++) {
+		if (next < back_ids.size() && int64_t(position) == targets[next]) {
+			merged[position] = back_ids[next++];
+		} else {
+			merged[position] = view_ids[from++];
+		}
+	}
+	_data_table_view_assign(view_ids, merged);
 	_fetch();
 	return OK;
 }
@@ -1180,12 +1430,36 @@ int DataTableView::find_view_row(int p_row_id) const {
 	return -1;
 }
 
-Dictionary DataTableView::_row_values(int32_t p_id, bool p_source_only) {
+PackedInt32Array DataTableView::find_view_rows(const PackedInt32Array &p_row_ids) const {
+	PackedInt32Array rows;
+	rows.resize(p_row_ids.size());
+	rows.fill(-1);
+	if (identity) {
+		for (int i = 0; i < p_row_ids.size(); i++) {
+			rows.write[i] = p_row_ids[i] >= 0 && p_row_ids[i] < source_rows ? p_row_ids[i] : -1;
+		}
+		return rows;
+	}
+	HashMap<int32_t, int> wanted;
+	for (int i = 0; i < p_row_ids.size(); i++) {
+		wanted[p_row_ids[i]] = i;
+	}
+	for (uint32_t i = 0; i < view_ids.size() && !wanted.is_empty(); i++) {
+		const HashMap<int32_t, int>::Iterator found = wanted.find(view_ids[i]);
+		if (found) {
+			rows.write[found->value] = int(i);
+			wanted.remove(found);
+		}
+	}
+	return rows;
+}
+
+Dictionary DataTableView::_row_values(int32_t p_id) {
 	Dictionary values;
 	if (p_id < source_rows && reader.is_valid() && reader->seek_row(p_id) == OK) {
 		values = reader->read_row();
 	}
-	const HashMap<int, DataTableChanges::Cell> *edits = p_source_only ? nullptr : changes.cells.getptr(p_id);
+	const HashMap<int, DataTableChanges::Cell> *edits = changes.cells.getptr(p_id);
 	if (edits) {
 		for (const KeyValue<int, DataTableChanges::Cell> &edit : *edits) {
 			if (edit.key >= 0 && edit.key < table->get_column_count()) {
@@ -1201,9 +1475,9 @@ Dictionary DataTableView::_row_values(int32_t p_id, bool p_source_only) {
 }
 
 Dictionary DataTableView::get_row_values(int p_row_id) {
-	ERR_FAIL_COND_V(state == STATE_INDEXING || state == STATE_CLOSED, Dictionary());
+	ERR_FAIL_COND_V(state == STATE_INDEXING || state == STATE_CLOSED || state == STATE_ERROR, Dictionary());
 	ERR_FAIL_COND_V(p_row_id < 0 || p_row_id >= next_row_id, Dictionary());
-	return _row_values(p_row_id, false);
+	return _row_values(p_row_id);
 }
 
 // The rows of a save are written in file order; the source is read forward once.
@@ -1332,6 +1606,22 @@ void DataTableView::_compute_remap(const LocalVector<int32_t> &p_order, DataTabl
 	}
 }
 
+// Puts the saved file in place of the file: the old file is moved aside first and moved back when the new one cannot be moved,
+// so a failure never loses it (the rename of Windows removes an existing target before it moves).
+static Error _data_table_view_replace(const String &p_path, const String &p_temp) {
+	const String backup = p_temp + ".bak";
+	DirAccess::remove_absolute(backup);
+	if (DirAccess::rename_absolute(p_path, backup) != OK) {
+		return ERR_FILE_CANT_WRITE;
+	}
+	if (DirAccess::rename_absolute(p_temp, p_path) != OK) {
+		DirAccess::rename_absolute(backup, p_path);
+		return ERR_FILE_CANT_WRITE;
+	}
+	DirAccess::remove_absolute(backup);
+	return OK;
+}
+
 Error DataTableView::save() {
 	const Error check = _check_editable();
 	if (check != OK) {
@@ -1342,8 +1632,8 @@ Error DataTableView::save() {
 	}
 	LocalVector<int32_t> order;
 	_file_order(order);
-	const String extension = path.get_extension();
-	const String temp_path = path.get_basename() + ".view-save." + extension;
+	// Next to the file, hidden from the file system scan of the editor (a name with a leading dot).
+	const String temp_path = path.get_base_dir().path_join("." + path.get_file().get_basename() + ".view-save." + path.get_extension());
 	Error err = OK;
 	{
 		DataTableViewSaveSource source(*table.ptr(), changes, order, path, options, schema, source_rows);
@@ -1358,7 +1648,7 @@ Error DataTableView::save() {
 	reader.unref();
 	DataTableRowRemap remap;
 	_compute_remap(order, remap);
-	err = DirAccess::rename_absolute(temp_path, path);
+	err = _data_table_view_replace(path, temp_path);
 	if (err != OK) {
 		DirAccess::remove_absolute(temp_path);
 	}
@@ -1371,20 +1661,18 @@ Error DataTableView::save() {
 	remaps.push_back(remap);
 	generation++;
 	changes.clear();
-	sort_column = -1;
-	filter_text = String();
-	identity = true;
-	view_ids.clear();
-	page = 0;
 	source_rows = int32_t(MIN(int64_t(order.size()), int64_t(INT32_MAX)));
 	next_row_id = source_rows;
+	_sync_reader_columns();
 	const int64_t count = reader->get_row_count();
 	if (count >= 0) {
 		source_rows = int32_t(count);
 		next_row_id = source_rows;
-		_set_state(STATE_READY);
-		return _fetch();
+		return _apply_view_after_index(); // The sort and the filter stay: they are applied to the saved file.
 	}
+	identity = true;
+	view_ids.clear();
+	page = 0;
 	_start_index();
 	return OK;
 }
@@ -1427,7 +1715,7 @@ DataTableView::~DataTableView() {
 
 void DataTableView::_bind_methods() {
 	ClassDB::bind_static_method("DataTableView", D_METHOD("get_memory_budget"), &DataTableView::get_memory_budget);
-	ClassDB::bind_static_method("DataTableView", D_METHOD("estimate_table_bytes", "path", "options"), &DataTableView::estimate_table_bytes, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTableView", D_METHOD("estimate_table_bytes", "path"), &DataTableView::estimate_table_bytes);
 	ClassDB::bind_static_method("DataTableView", D_METHOD("is_pageable", "path", "options"), &DataTableView::is_pageable, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTableView", D_METHOD("needs_view", "path", "options"), &DataTableView::needs_view, DEFVAL(Ref<SerializerOptions>()));
 
@@ -1474,13 +1762,14 @@ void DataTableView::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "page_size", PROPERTY_HINT_RANGE, "1,65536,1,or_greater"), "set_page_size", "get_page_size");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "page", PROPERTY_HINT_RANGE, "0,65536,1,or_greater"), "set_page", "get_page");
 
-	ADD_SIGNAL(MethodInfo("state_changed", PropertyInfo(Variant::INT, "state", PROPERTY_HINT_ENUM, "Closed,Indexing,Ready,Scanning")));
+	ADD_SIGNAL(MethodInfo("state_changed", PropertyInfo(Variant::INT, "state", PROPERTY_HINT_ENUM, "Closed,Indexing,Ready,Scanning,Error")));
 	ADD_SIGNAL(MethodInfo("progressed", PropertyInfo(Variant::FLOAT, "progress")));
 
 	BIND_ENUM_CONSTANT(STATE_CLOSED);
 	BIND_ENUM_CONSTANT(STATE_INDEXING);
 	BIND_ENUM_CONSTANT(STATE_READY);
 	BIND_ENUM_CONSTANT(STATE_SCANNING);
+	BIND_ENUM_CONSTANT(STATE_ERROR);
 	BIND_CONSTANT(FILTER_ALL_COLUMNS);
 	BIND_CONSTANT(DEFAULT_PAGE_SIZE);
 }

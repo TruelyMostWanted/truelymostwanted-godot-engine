@@ -183,6 +183,10 @@ void EditorDataFile::_view_state_changed(int p_state) {
 		view_load_signaled = true;
 		load_error = OK;
 		emit_signal(SNAME("load_finished"), int(OK));
+	} else if (p_state == DataTableView::STATE_ERROR && !view_load_signaled) {
+		view_load_signaled = true;
+		load_error = ERR_FILE_CORRUPT;
+		emit_signal(SNAME("load_finished"), int(ERR_FILE_CORRUPT));
 	}
 }
 

@@ -903,6 +903,9 @@ void DataTableEditor::_update_status() {
 				case DataTableView::STATE_SCANNING:
 					parts.push_back(vformat(TTR("Scanning: %d%%"), int(view->get_progress() * 100.0f)));
 					break;
+				case DataTableView::STATE_ERROR:
+					parts.push_back(TTR("The file cannot be read"));
+					break;
 				default:
 					parts.push_back(vformat(TTR("%d rows, paged (larger than %s in memory)"), view->get_row_count(), String::humanize_size(DataTableView::get_memory_budget())));
 					break;

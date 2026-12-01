@@ -83,6 +83,7 @@ public:
 	LocalVector<CellEdit> cells;
 	LocalVector<RowEdit> rows;
 	bool is_removal = false; // Rows: apply() removes them (an insert reverts by removing them).
+	Vector<bool> waiting; // Edits that wait for the end of an indexing pass (revert or apply), in order.
 
 	void set_cells(bool p_revert) {
 		for (const CellEdit &cell : cells) {
@@ -94,16 +95,26 @@ public:
 	}
 
 	void remove_rows() {
+		// The ids of the rows in the view, then their view rows in one pass over the view.
+		LocalVector<int> candidates;
+		PackedInt32Array candidate_ids;
+		for (uint32_t i = 0; i < rows.size(); i++) {
+			const int id = view->translate_row_id(rows[i].id, rows[i].generation);
+			if (id >= 0) {
+				candidates.push_back(i);
+				candidate_ids.push_back(id);
+			}
+		}
+		const PackedInt32Array view_rows = view->find_view_rows(candidate_ids);
 		PackedInt32Array ids;
-		for (RowEdit &row : rows) {
-			const int id = view->translate_row_id(row.id, row.generation);
-			const int view_row = id >= 0 ? view->find_view_row(id) : -1;
-			if (view_row < 0) {
+		for (uint32_t i = 0; i < candidates.size(); i++) {
+			if (view_rows[i] < 0) {
 				continue; // Not in the view (a filter hides it, or it is gone already).
 			}
-			row.view_row = view_row;
-			row.values = view->get_row_values(id);
-			ids.push_back(id);
+			RowEdit &row = rows[candidates[i]];
+			row.view_row = view_rows[i];
+			row.values = view->get_row_values(candidate_ids[i]);
+			ids.push_back(candidate_ids[i]);
 		}
 		view->remove_row_ids(ids);
 	}
@@ -136,23 +147,61 @@ public:
 		}
 	}
 
-	void apply() {
+	void _run(bool p_revert) {
 		if (!cells.is_empty()) {
-			set_cells(false);
-		} else if (is_removal) {
+			set_cells(p_revert);
+		} else if (is_removal != p_revert) {
 			remove_rows();
 		} else {
 			restore_rows();
 		}
 	}
 
+	// The view takes an edit when it is ready. A scan of a sort or filter is cancelled (the view keeps its order from before);
+	// an indexing pass after a save cannot be: the edit waits for it. The editor-wide Undo and Redo cannot refuse a step, so
+	// the step is not lost.
+	void _run_when_ready(bool p_revert) {
+		if (view->get_state() == DataTableView::STATE_SCANNING && waiting.is_empty()) {
+			view->cancel();
+		}
+		if (view->get_state() == DataTableView::STATE_READY && waiting.is_empty()) {
+			_run(p_revert);
+			return;
+		}
+		if (view->get_state() == DataTableView::STATE_CLOSED || view->get_state() == DataTableView::STATE_ERROR) {
+			return;
+		}
+		if (waiting.is_empty()) {
+			view->connect(SNAME("state_changed"), callable_mp(this, &DataTableViewEdit::_on_state));
+		}
+		waiting.push_back(p_revert);
+	}
+
+	void _on_state(int p_state) {
+		if (p_state == DataTableView::STATE_INDEXING || p_state == DataTableView::STATE_SCANNING) {
+			return;
+		}
+		view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableViewEdit::_on_state));
+		const Vector<bool> queue = waiting;
+		waiting.clear();
+		if (p_state == DataTableView::STATE_READY) {
+			for (const bool revert : queue) {
+				_run(revert);
+			}
+		}
+	}
+
+	void apply() {
+		_run_when_ready(false);
+	}
+
 	void revert() {
-		if (!cells.is_empty()) {
-			set_cells(true);
-		} else if (is_removal) {
-			restore_rows();
-		} else {
-			remove_rows();
+		_run_when_ready(true);
+	}
+
+	~DataTableViewEdit() {
+		if (!waiting.is_empty() && view.is_valid()) {
+			view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableViewEdit::_on_state));
 		}
 	}
 };

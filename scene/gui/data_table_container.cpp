@@ -105,10 +105,12 @@ String DataTableContainer::_get_status_text() const {
 				return vformat(RTR("Indexing %s  %d%%"), file, percent);
 			case DataTableView::STATE_SCANNING:
 				return vformat(RTR("Scanning %s  %d%%"), file, percent);
+			case DataTableView::STATE_ERROR:
+				return vformat(RTR("Cannot read %s"), file);
 			default:
 				break;
 		}
-		return vformat(RTR("%s rows, %s selected, paged: %s over the %s budget"), _format_count(view->get_row_count()), _format_count(grid->get_selected_row_count()), String::humanize_size(DataTableView::estimate_table_bytes(view->get_path())), String::humanize_size(DataTableView::get_memory_budget()));
+		return vformat(RTR("%s rows, %s selected, paged: %s over the %s budget"), _format_count(view->get_row_count()), _format_count(grid->get_selected_row_count()), String::humanize_size(view_estimate), String::humanize_size(DataTableView::get_memory_budget()));
 	}
 	if (is_loading() && load_task->is_reading_file()) {
 		return vformat(RTR("Reading %s"), load_file);
@@ -869,6 +871,7 @@ void DataTableContainer::attach_view(const Ref<DataTableView> &p_view) {
 
 void DataTableContainer::_setup_view(const Ref<DataTableView> &p_view) {
 	view = p_view;
+	view_estimate = DataTableView::estimate_table_bytes(view->get_path());
 	view_load_signaled = view->get_state() == DataTableView::STATE_READY && !view_owned;
 	view->connect(SNAME("state_changed"), callable_mp(this, &DataTableContainer::_view_state_changed));
 	view->connect(SNAME("progressed"), callable_mp(this, &DataTableContainer::_view_progressed));
@@ -910,11 +913,26 @@ void DataTableContainer::_close_view() {
 void DataTableContainer::_view_state_changed(int p_state) {
 	const bool ready = p_state == DataTableView::STATE_READY;
 	grid->set_editable(ready && editable_before_view);
+	if (ready) {
+		// A cancelled or failed scan leaves the view as it was: the sort arrow and the search text show what the view applies.
+		if (grid->get_sort_column() != view->get_sort_column()) {
+			grid->set_sort_order(view->get_sort_order());
+			grid->set_sort_column(view->get_sort_column());
+		} else if (grid->get_sort_order() != view->get_sort_order() && view->get_sort_column() >= 0) {
+			grid->set_sort_order(view->get_sort_order());
+		}
+		if ((filter_timer == nullptr || filter_timer->is_stopped()) && search->get_text() != view->get_filter_text()) {
+			search->set_text(view->get_filter_text());
+		}
+	}
 	_update_paging();
 	_update_status();
 	if (ready && !view_load_signaled) {
 		view_load_signaled = true;
 		emit_signal(SNAME("load_finished"), int(OK));
+	} else if (p_state == DataTableView::STATE_ERROR && !view_load_signaled) {
+		view_load_signaled = true;
+		emit_signal(SNAME("load_finished"), int(ERR_FILE_CORRUPT));
 	}
 }
 
