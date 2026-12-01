@@ -140,11 +140,22 @@ The model is [godot-proposals](https://github.com/godotengine/godot-proposals/is
 
 | Kind | Template | Title | Label | Headings |
 |---|---|---|---|---|
-| New feature | `feature_request.yml` | `[Feature] ...` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
-| Refactoring | `refactoring.yml` | `[Refactoring] ...` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
-| Concept | `concept.yml` | `[Concept] ...` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
-| Bug | `bug_report.yml` | `[Bug] ...` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
-| Organization, tracker | `task.yml` | `[Task] ...` | `type: task` | Goal · Checklist · References |
+| New feature | `feature_request.yml` | `📦 Add ...` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
+| Refactoring | `refactoring.yml` | `💻 Rework ...` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
+| Concept | `concept.yml` | `💡 Design ...` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
+| Bug | `bug_report.yml` | `❌ Fix ...` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
+| Organization, tracker | `task.yml` | `⏱️ Track ...` / `💻 ...` | `type: task` | Goal · Checklist · References |
+
+### 3.0 Issue symbols and titles
+
+Legend: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
+
+- **One symbol** starts every title, for the role of the issue: ⏱️ tracker · 🎯 milestone · 📦 feature (parent) · 💡 concept · 💻 implementation · ⚡ measurement/optimization · 📝 review · 🎮 playtest · ❌ bugfix. All but ⏱️ 🎯 📦 are children of a feature and/or concept.
+- **Children are real sub-issues** of their parent and are done in the parent's order.
+- **Title:** symbol, a verb, the user-visible thing: `📦 Support large data tables in the editor`, `💻 Load tables in the background in the Data Table dock`, `❌ Fix duplicate keys not shown in the row header`.
+- **Tag line:** the first line of the body repeats the role and links the parent and the legend: `> 💻 **Implementation** · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaking`.
+- **Headings** in issues and comments: `Open Questions`, `Follow-up Questions`, `Thinking`; measurements as `Expected | Measured`.
 
 ### 3.1 Writing
 
