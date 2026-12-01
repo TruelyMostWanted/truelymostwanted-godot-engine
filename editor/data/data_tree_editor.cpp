@@ -982,7 +982,7 @@ DataTreeEditor::DataTreeEditor() {
 	toolbar->add_child(schema_picker);
 
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->set_row_numbers_visible(true);
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; a nested container is read-only, double-click selects it in the tree. Insert adds a row, Delete removes the selected rows."));

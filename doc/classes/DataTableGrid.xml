@@ -148,7 +148,7 @@
 			<return type="bool" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Opens the inline name editor over the title of [param column]: Enter applies it (as [constant COLUMN_ACTION_RENAME]), Escape or a click elsewhere cancels. A double click on a title and [kbd]Shift + F2[/kbd] do the same. Returns [code]false[/code] if [member column_edit] has no [constant COLUMN_EDIT_RENAME], the grid or the column is not editable, or the titles are hidden.
+				Opens the inline name editor over the title of [param column]: Enter applies it (as [constant COLUMN_ACTION_RENAME]), Escape or a click elsewhere cancels. A double click on a title and [kbd]Shift + F2[/kbd] do the same. Returns [code]false[/code] if [member column_edit] has no [constant COLUMN_PERMISSION_RENAME], the grid or the column is not editable, or the titles are hidden.
 			</description>
 		</method>
 		<method name="cancel_cell_edit">
@@ -168,7 +168,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Selects the cell and opens its editor. In [constant SELECT_MODE_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]) or no editor could be created.
+				Selects the cell and opens its editor. In [constant SELECTION_KIND_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]) or no editor could be created.
 			</description>
 		</method>
 		<method name="ensure_cell_visible">
@@ -221,13 +221,13 @@
 		<method name="get_selected_row_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of selected rows without building the list of [method get_selected_rows]. The selection is kept as ranges of rows, so this and [kbd]Ctrl + A[/kbd] take the same time for 100 and for 100,000 rows. In [constant SELECT_MODE_CELLS], it is the number of rows of the selected cells.
+				Returns the number of selected rows without building the list of [method get_selected_rows]. The selection is kept as ranges of rows, so this and [kbd]Ctrl + A[/kbd] take the same time for 100 and for 100,000 rows. In [constant SELECTION_KIND_CELLS], it is the number of rows of the selected cells.
 			</description>
 		</method>
 		<method name="get_selected_rows" qualifiers="const">
 			<return type="PackedInt32Array" />
 			<description>
-				Returns the selected table rows in ascending order. In [constant SELECT_MODE_CELLS], these are the rows of the selected cells.
+				Returns the selected table rows in ascending order. In [constant SELECTION_KIND_CELLS], these are the rows of the selected cells.
 			</description>
 		</method>
 		<method name="get_shown_row_count" qualifiers="const">
@@ -282,7 +282,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Selects the cell at [param row] and [param column] and scrolls to it. In [constant SELECT_MODE_ROW] and [constant SELECT_MODE_ROWS], its row becomes the only selected row. Emits [signal selection_changed]. Does nothing while the table has no columns.
+				Selects the cell at [param row] and [param column] and scrolls to it. In [constant SELECTION_KIND_ROW] and [constant SELECTION_KIND_ROWS], its row becomes the only selected row. Emits [signal selection_changed]. Does nothing while the table has no columns.
 			</description>
 		</method>
 		<method name="select_row">
@@ -290,7 +290,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="single" type="bool" default="true" />
 			<description>
-				Selects the table row [param row]. If [param single] is [code]true[/code] (or in [constant SELECT_MODE_ROW]), the other rows are deselected. In [constant SELECT_MODE_CELLS], selects all cells of the row. Emits [signal selection_changed].
+				Selects the table row [param row]. If [param single] is [code]true[/code] (or in [constant SELECTION_KIND_ROW]), the other rows are deselected. In [constant SELECTION_KIND_CELLS], selects all cells of the row. Emits [signal selection_changed].
 			</description>
 		</method>
 		<method name="set_cell_edit_value">
@@ -342,8 +342,8 @@
 	</methods>
 	<members>
 		<member name="clip_contents" type="bool" setter="set_clip_contents" getter="is_clipping_contents" overrides="Control" default="true" />
-		<member name="column_edit" type="int" setter="set_column_edit" getter="get_column_edit" enum="DataTableGrid.ColumnEdit" is_bitfield="true" default="8">
-			The header edits the grid offers, a combination of [enum ColumnEdit] flags. Rename, type and structure edits also need [member editable] and an editable column (see [method set_column_editable]).
+		<member name="column_edit" type="int" setter="set_column_edit" getter="get_column_edit" enum="DataTableGrid.ColumnPermission" is_bitfield="true" default="8">
+			The header edits the grid offers, a combination of [enum ColumnPermission] flags. Rename, type and structure edits also need [member editable] and an editable column (see [method set_column_editable]).
 		</member>
 		<member name="column_titles_visible" type="bool" setter="set_column_titles_visible" getter="is_column_titles_visible" default="true">
 			If [code]true[/code], the column titles are shown above the rows.
@@ -376,7 +376,7 @@
 		<member name="row_offset" type="int" setter="set_row_offset" getter="get_row_offset" default="0">
 			The first view row shown (a position in the sorted and filtered order, not a table row). Setting it scrolls the grid to the top and emits [signal row_range_changed]. An offset after the last row shows no rows. With a [DataTableContainer], set [member DataTableContainer.page_size] and [member DataTableContainer.page] instead.
 		</member>
-		<member name="select_mode" type="int" setter="set_select_mode" getter="get_select_mode" enum="DataTableGrid.SelectMode" default="1">
+		<member name="select_mode" type="int" setter="set_select_mode" getter="get_select_mode" enum="DataTableGrid.SelectionKind" default="1">
 			How rows and cells are selected.
 		</member>
 		<member name="sort_column" type="int" setter="set_sort_column" getter="get_sort_column" default="-1">
@@ -477,16 +477,16 @@
 		</signal>
 	</signals>
 	<constants>
-		<constant name="SELECT_MODE_ROW" value="0" enum="SelectMode">
+		<constant name="SELECTION_KIND_ROW" value="0" enum="SelectionKind">
 			One row is selected at a time.
 		</constant>
-		<constant name="SELECT_MODE_ROWS" value="1" enum="SelectMode">
+		<constant name="SELECTION_KIND_ROWS" value="1" enum="SelectionKind">
 			Several rows can be selected: [kbd]Ctrl[/kbd] + click toggles a row, [kbd]Shift[/kbd] + click or [kbd]Shift[/kbd] + arrow selects a range.
 		</constant>
-		<constant name="SELECT_MODE_CELLS" value="2" enum="SelectMode">
+		<constant name="SELECTION_KIND_CELLS" value="2" enum="SelectionKind">
 			A rectangle of cells is selected, from the cell where the selection started to the selected cell, as in a spreadsheet.
 		</constant>
-		<constant name="SELECT_MODE_NONE" value="3" enum="SelectMode">
+		<constant name="SELECTION_KIND_NONE" value="3" enum="SelectionKind">
 			Nothing can be selected: clicks and keys select nothing and the keys only scroll. Clicks are still reported by [signal cell_clicked], so a read-only list such as a leaderboard works.
 		</constant>
 		<constant name="COLUMN_ACTION_RENAME" value="0" enum="ColumnAction">
@@ -501,19 +501,19 @@
 		<constant name="COLUMN_ACTION_REMOVE" value="3" enum="ColumnAction">
 			Removes the column.
 		</constant>
-		<constant name="COLUMN_EDIT_NONE" value="0" enum="ColumnEdit" is_bitfield="true">
+		<constant name="COLUMN_PERMISSION_NONE" value="0" enum="ColumnPermission" is_bitfield="true">
 			No header edits.
 		</constant>
-		<constant name="COLUMN_EDIT_RENAME" value="1" enum="ColumnEdit" is_bitfield="true">
+		<constant name="COLUMN_PERMISSION_RENAME" value="1" enum="ColumnPermission" is_bitfield="true">
 			The user can rename a column: double click on its title or [kbd]Shift + F2[/kbd] edits the name in place.
 		</constant>
-		<constant name="COLUMN_EDIT_RETYPE" value="2" enum="ColumnEdit" is_bitfield="true">
+		<constant name="COLUMN_PERMISSION_RETYPE" value="2" enum="ColumnPermission" is_bitfield="true">
 			The user can change the type of a column: the type in the title opens a menu of the types of [method _get_column_types]. A change that loses cells asks first.
 		</constant>
-		<constant name="COLUMN_EDIT_STRUCTURE" value="4" enum="ColumnEdit" is_bitfield="true">
+		<constant name="COLUMN_PERMISSION_STRUCTURE" value="4" enum="ColumnPermission" is_bitfield="true">
 			The user can insert and remove columns with the column menu.
 		</constant>
-		<constant name="COLUMN_EDIT_RESIZE" value="8" enum="ColumnEdit" is_bitfield="true">
+		<constant name="COLUMN_PERMISSION_RESIZE" value="8" enum="ColumnPermission" is_bitfield="true">
 			The user can drag the right edge of a title to change the width of the column.
 		</constant>
 		<constant name="SORT_COLUMN_NONE" value="-1">
@@ -594,7 +594,7 @@
 			Background of the column titles and the row numbers.
 		</theme_item>
 		<theme_item name="title_type_chip" data_type="style" type="StyleBox">
-			The background of the type in a title when [constant COLUMN_EDIT_RETYPE] is on.
+			The background of the type in a title when [constant COLUMN_PERMISSION_RETYPE] is on.
 		</theme_item>
 	</theme_items>
 </class>
