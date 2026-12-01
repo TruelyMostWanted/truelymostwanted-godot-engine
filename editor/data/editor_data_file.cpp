@@ -32,6 +32,7 @@
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
+#include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
@@ -126,6 +127,21 @@ Ref<EditorDataFile> EditorDataFile::open(const String &p_path) {
 	file->options = _detect_options(p_path);
 	file->file_table.instantiate();
 	file->table = file->file_table->get_table();
+	// Above the memory budget the file is paged: the table of the view is the page (CSV, JSON, binary rows). A file that
+	// cannot be paged (not table-shaped) loads as before, which reports the error.
+	if (DataTableView::needs_view(p_path, file->options)) {
+		Ref<DataTableView> view;
+		view.instantiate();
+		if (view->open(p_path, file->options) == OK) {
+			file->view = view;
+			file->file_table->use_table(view->get_table());
+			file->table = view->get_table();
+			file->table->set_path_cache(p_path);
+			view->connect(SNAME("state_changed"), callable_mp(file.ptr(), &EditorDataFile::_view_state_changed));
+			file->view_load_signaled = view->get_state() == DataTableView::STATE_READY; // A binary file knows its rows.
+			return file;
+		}
+	}
 	file->table->set_path_cache(p_path); // Not in ResourceCache: the JSON/CSV resource of the path stays its own.
 	file->load.instantiate();
 	const Error err = file->load->start(p_path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), file->table, Callable(), callable_mp(file.ptr(), &EditorDataFile::_load_end));
@@ -137,9 +153,16 @@ void EditorDataFile::close() {
 	if (load.is_valid()) {
 		load->cancel();
 	}
+	if (view.is_valid()) {
+		view->disconnect(SNAME("state_changed"), callable_mp(this, &EditorDataFile::_view_state_changed));
+		view->close();
+	}
 }
 
 bool EditorDataFile::is_loading() const {
+	if (view.is_valid()) {
+		return view->get_state() == DataTableView::STATE_INDEXING;
+	}
 	return load.is_valid() && load->is_loading();
 }
 
@@ -148,7 +171,19 @@ bool EditorDataFile::is_reading_file() const {
 }
 
 float EditorDataFile::get_progress() const {
+	if (view.is_valid()) {
+		return is_loading() ? view->get_progress() : 1.0f;
+	}
 	return is_loading() ? load->get_progress() : 1.0f;
+}
+
+// The indexing of a paged file ends: the rows are counted and the first page is shown.
+void EditorDataFile::_view_state_changed(int p_state) {
+	if (p_state == DataTableView::STATE_READY && !view_load_signaled) {
+		view_load_signaled = true;
+		load_error = OK;
+		emit_signal(SNAME("load_finished"), int(OK));
+	}
 }
 
 void EditorDataFile::_load_end(Error p_error) {
@@ -157,6 +192,13 @@ void EditorDataFile::_load_end(Error p_error) {
 }
 
 Error EditorDataFile::save() {
+	if (view.is_valid()) {
+		// Synchronous: the view writes the changed file next to the file and replaces it (the page reader is closed first).
+		ERR_FAIL_COND_V_MSG(view->get_state() != DataTableView::STATE_READY, ERR_BUSY, vformat("\"%s\" is indexing or scanning.", path));
+		const Error err = view->save();
+		emit_signal(SNAME("save_finished"), int(err));
+		return err;
+	}
 	ERR_FAIL_COND_V_MSG(is_loading() || saving, ERR_BUSY, vformat("\"%s\" is loading or saving.", path));
 	// A load that stopped holds part of the file: saving it would cut the file there.
 	if (get_load_error() != OK) {

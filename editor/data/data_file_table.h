@@ -140,6 +140,9 @@ public:
 	void reload();
 	// Writes the edits of the table to the resource.
 	void flush();
+	// The table of this one becomes a table that something else fills and owns, the page of a DataTableView (#557): no
+	// row of it is tracked, flush() has nothing to write.
+	void use_table(const Ref<DataTable> &p_table);
 	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
 	// The text a JSON or text format resource keeps (its parsed text, as patched by the edits), empty otherwise.

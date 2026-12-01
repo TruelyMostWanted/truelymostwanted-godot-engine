@@ -107,6 +107,8 @@ private:
 	bool editable_before_view = true;
 	int column_edit_before_view = 0;
 	bool view_load_signaled = false;
+	bool view_owned = true; // False: the Data Table dock owns the view (attach_view()); closing the container only lets go.
+	void _setup_view(const Ref<DataTableView> &p_view);
 	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
 	void _close_view();
 	void _view_state_changed(int p_state);
@@ -174,6 +176,9 @@ public:
 	// True when load_table() opened the file as a DataTableView (it is above the memory budget).
 	bool is_paged() const { return view.is_valid(); }
 	Ref<DataTableView> get_view() const { return view; }
+	// Shows the page table of a view that another owner opened (the Data Table dock, #557): the paging bar, the search and the
+	// column titles scan the file; the edits are the owner's (commit_edits off: the grid's signals only report them).
+	void attach_view(const Ref<DataTableView> &p_view);
 	void cancel_load();
 	float get_load_progress() const;
 	void set_editable(bool p_editable);

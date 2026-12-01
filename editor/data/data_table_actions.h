@@ -37,6 +37,8 @@
 class Button;
 class Control;
 class DataTableContainer;
+class DataTableView;
+class DataTableViewEdit;
 class TextEditorBase;
 class UndoRedo;
 
@@ -85,6 +87,11 @@ class DataTableActions {
 	// True when the dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
 	static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 
+	// The edits of a paged file (#557): one DataTableViewEdit per action, applied to the view by row id.
+	static void _view_apply(const Ref<DataTableViewEdit> &p_edit);
+	static void _view_revert(const Ref<DataTableViewEdit> &p_edit);
+	static bool _view_record(int p_history_id, const String &p_name, const Ref<DataTableViewEdit> &p_edit);
+
 public:
 	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
 	static inline UndoRedo *test_undo_redo = nullptr;
@@ -117,6 +124,14 @@ public:
 	// (and records nothing) when there are none, so the dock can tell the user. A one-cell edit of the cell of the
 	// newest step of the history merges into that step.
 	static bool set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// The edits of a file above the memory budget, shown as a DataTableView (#557): the rows are page rows of the view's
+	// table. The actions keep row ids and the generation of the view, so undo and redo work on rows of other pages, after
+	// a sort or a filter and after a save of the file (the view translates the ids). A value of Variant() erases the cell.
+	static bool view_set_cells(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Inserts an empty row before a page row; returns the page row of the new row, -1 when the view refused it.
+	static int view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row);
+	static void view_remove_rows(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows);
+
 	// Inserts an empty row before `p_row`; returns the row added.
 	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row);
 	static void remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);

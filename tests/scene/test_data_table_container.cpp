@@ -674,6 +674,42 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	memdelete(box);
 }
 
+TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the owner of the view") {
+	const String path = TestUtils::get_temp_path("container_attached.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 300; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	view->set_page_size(100);
+	REQUIRE(view->open(path) == OK);
+	for (int i = 0; i < 100000 && view->is_loading(); i++) {
+		view->step();
+	}
+	REQUIRE(view->get_state() == DataTableView::STATE_READY);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	box->get_grid()->set_commit_edits(false); // A dock answers the grid's signals itself.
+	box->attach_view(view);
+	CHECK(box->is_paged());
+	CHECK(box->get_view() == view);
+	CHECK(box->get_page_count() == 3);
+	box->set_page(1);
+	CHECK(view->get_page() == 1);
+	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
+	CHECK_FALSE(view->is_modified());
+	// Another table lets go of the view without closing it.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(box->is_paged());
+	CHECK(view->get_state() == DataTableView::STATE_READY);
+	memdelete(box);
+}
+
 } // namespace TestDataTableContainer
 
 #endif // ADVANCED_GUI_DISABLED

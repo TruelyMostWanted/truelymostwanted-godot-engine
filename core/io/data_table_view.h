@@ -236,6 +236,7 @@ private:
 	void _file_order(LocalVector<int32_t> &r_order) const;
 	int32_t _get_id(int p_view_row) const;
 	int _find_page_row(int32_t p_id) const;
+	void _sync_reader_columns();
 	void _sync_columns();
 	Error _fetch();
 	Error _check_editable() const;
@@ -296,6 +297,8 @@ public:
 	int insert_row(int p_page_row, const Dictionary &p_values = Dictionary());
 	// Removes rows of the page; returns their row ids.
 	PackedInt32Array remove_rows(const PackedInt32Array &p_page_rows);
+	// Removes rows by row id, on a page or not (C++: the undo history of the Data Table dock); returns the ids removed.
+	PackedInt32Array remove_row_ids(const PackedInt32Array &p_row_ids);
 	// The same by row id (the operations of an undo history): any row of the view, on a page or not.
 	Error set_row_cell(int p_row_id, int p_column, const Variant &p_value, bool p_present = true);
 	// Gives removed rows back at these view rows (ascending), as before remove_rows().
@@ -307,6 +310,8 @@ public:
 	// Inserts a row with the cells of `p_values` at a view row; returns its id. A removed and saved row comes back this way.
 	int insert_row_at(int p_view_row, const Dictionary &p_values);
 	bool is_modified() const { return !changes.is_empty(); }
+	// True for a row of this generation that was removed and not saved yet (C++: an undo step gives it back).
+	bool is_row_removed(int p_row_id) const { return changes.removed.has(p_row_id); }
 
 	// Writes the file with the edits (state STATE_READY needed): `<name>.view-save.<ext>`, then the file is replaced, reopened and
 	// indexed again. The edits are gone, the row ids are renumbered (generation + 1).

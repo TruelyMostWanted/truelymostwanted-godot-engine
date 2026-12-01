@@ -399,7 +399,9 @@ void DataTableContainer::_remove_pressed() {
 
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
 	if (view.is_valid()) {
-		view->set_cell(p_row, p_column, p_value);
+		if (_applies_edits()) {
+			view->set_cell(p_row, p_column, p_value); // Else the owner of the view answers the signal (the dock: undo steps).
+		}
 		return;
 	}
 	const bool synced = _sync_commit();
@@ -424,7 +426,7 @@ void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_
 
 void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
 	if (view.is_valid()) {
-		for (int i = 0; i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
+		for (int i = 0; _applies_edits() && i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
 			view->set_cell(p_rows[i], p_columns[i], p_values[i]);
 		}
 		return;
@@ -457,7 +459,9 @@ void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 
 void DataTableContainer::_row_add_requested(int p_row) {
 	if (view.is_valid()) {
-		view->insert_row(p_row);
+		if (_applies_edits()) {
+			view->insert_row(p_row);
+		}
 		return;
 	}
 	_sync_commit();
@@ -478,7 +482,9 @@ void DataTableContainer::_row_add_requested(int p_row) {
 
 void DataTableContainer::_rows_removal_requested(const PackedInt32Array &p_rows) {
 	if (view.is_valid()) {
-		view->remove_rows(p_rows);
+		if (_applies_edits()) {
+			view->remove_rows(p_rows);
+		}
 		return;
 	}
 	_sync_commit();
@@ -838,12 +844,28 @@ Error DataTableContainer::_open_view(const String &p_path, const Ref<DataTableSc
 	if (err != OK) {
 		return err;
 	}
-	view = opened;
-	view_load_signaled = false;
+	view_owned = true;
+	_setup_view(opened);
+	return OK;
+}
+
+void DataTableContainer::attach_view(const Ref<DataTableView> &p_view) {
+	ERR_FAIL_COND(p_view.is_null());
+	if (view == p_view) {
+		return;
+	}
+	_close_view();
+	view_owned = false;
+	_setup_view(p_view);
+}
+
+void DataTableContainer::_setup_view(const Ref<DataTableView> &p_view) {
+	view = p_view;
+	view_load_signaled = view->get_state() == DataTableView::STATE_READY && !view_owned;
 	view->connect(SNAME("state_changed"), callable_mp(this, &DataTableContainer::_view_state_changed));
 	view->connect(SNAME("progressed"), callable_mp(this, &DataTableContainer::_view_progressed));
 	set_table(view->get_table());
-	load_file = p_path.get_file();
+	load_file = view->get_path().get_file();
 	editable_before_view = grid->is_editable();
 	column_edit_before_view = int(grid->get_column_edit());
 	grid->set_column_edit(BitField<DataTableGrid::ColumnPermission>(column_edit_before_view & int(DataTableGrid::COLUMN_PERMISSION_RESIZE)));
@@ -855,7 +877,6 @@ Error DataTableContainer::_open_view(const String &p_path, const Ref<DataTableSc
 		add_child(filter_timer, false, INTERNAL_MODE_BACK);
 	}
 	_view_state_changed(view->get_state());
-	return OK;
 }
 
 void DataTableContainer::_close_view() {
@@ -867,8 +888,11 @@ void DataTableContainer::_close_view() {
 	if (filter_timer) {
 		filter_timer->stop();
 	}
-	view->close();
+	if (view_owned) {
+		view->close();
+	}
 	view.unref();
+	view_owned = true;
 	grid->set_editable(editable_before_view);
 	grid->set_row_number_offset(0);
 	grid->set_column_edit(BitField<DataTableGrid::ColumnPermission>(column_edit_before_view));

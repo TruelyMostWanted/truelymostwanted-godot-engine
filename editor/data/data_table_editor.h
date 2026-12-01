@@ -44,6 +44,7 @@ class Button;
 class ConfirmationDialog;
 class DataTableContainer;
 class DataTableEditor;
+class DataTableView;
 class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
@@ -181,6 +182,8 @@ private:
 
 	OpenFile *_get_current_file();
 	Ref<DataFileTable> _get_table() const;
+	// The view of the current file when it is above the memory budget (#557): its edits are DataTableActions.view_*().
+	Ref<DataTableView> _get_view() const;
 	Ref<LocalizationCatalog> _get_catalog() const;
 	DataTableEditorExtension *_get_extension(const Ref<Resource> &p_resource) const;
 	void _set_message(const String &p_message);

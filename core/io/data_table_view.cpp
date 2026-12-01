@@ -645,13 +645,7 @@ Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_
 		close();
 		return err;
 	}
-	const TypedArray<DataTableColumn> columns = reader->get_columns();
-	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
-		if (column.is_valid() && table->find_column(column->get_column_name()) == -1) {
-			table->add_column(column->get_column_name(), column->get_value_type());
-		}
-	}
+	_sync_reader_columns();
 	const int64_t count = reader->get_row_count();
 	if (count > INT32_MAX) {
 		close();
@@ -767,6 +761,9 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 		identity = false;
 	}
 	page = CLAMP(page, 0, get_page_count() - 1);
+	if (done->kind == DataTableViewScan::KIND_INDEX) {
+		_sync_reader_columns();
+	}
 	_set_state(STATE_READY);
 	_fetch();
 }
@@ -827,6 +824,21 @@ int DataTableView::_find_page_row(int32_t p_id) const {
 	return -1;
 }
 
+// The columns the reader knows: at once for a CSV header or a binary file, for JSON records only once rows were read (the
+// indexing pass has read them all). Columns that appear later are added by _sync_columns() from the rows of a page.
+void DataTableView::_sync_reader_columns() {
+	if (reader.is_null() || table.is_null()) {
+		return;
+	}
+	const TypedArray<DataTableColumn> columns = reader->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataTableColumn> column = columns[i];
+		if (column.is_valid() && table->find_column(column->get_column_name()) == -1) {
+			table->add_column(column->get_column_name(), column->get_value_type());
+		}
+	}
+}
+
 void DataTableView::_sync_columns() {
 	for (int i = 0; i < scratch->get_column_count(); i++) {
 		const StringName name = scratch->get_column_name(i);
@@ -883,6 +895,11 @@ Error DataTableView::_fetch() {
 	}
 	if (result != OK) {
 		ERR_PRINT(vformat("Cannot read the page of \"%s\": %s.", path, error_names[result]));
+		// A read error of the file closes the reader (seeking after the end leaves it open): open it again, without the
+		// sparse index, so the next page can be read (a file that changed on disk shows an empty page, not a dead view).
+		if (reader.is_null() || reader->is_eof()) {
+			_open_reader();
+		}
 		return result;
 	}
 	_sync_columns();
@@ -1098,14 +1115,21 @@ int DataTableView::insert_row(int p_page_row, const Dictionary &p_values) {
 }
 
 PackedInt32Array DataTableView::remove_rows(const PackedInt32Array &p_page_rows) {
+	PackedInt32Array ids;
+	for (const int page_row : p_page_rows) {
+		ids.push_back(get_row_id(page_row));
+	}
+	return remove_row_ids(ids);
+}
+
+PackedInt32Array DataTableView::remove_row_ids(const PackedInt32Array &p_row_ids) {
 	PackedInt32Array removed_ids;
 	if (_check_editable() != OK) {
 		return removed_ids;
 	}
 	HashSet<int32_t> gone;
-	for (const int page_row : p_page_rows) {
-		const int id = get_row_id(page_row);
-		if (id >= 0 && !gone.has(id)) {
+	for (const int id : p_row_ids) {
+		if (id >= 0 && id < next_row_id && !changes.removed.has(id) && !gone.has(id)) {
 			gone.insert(id);
 			removed_ids.push_back(id);
 		}
