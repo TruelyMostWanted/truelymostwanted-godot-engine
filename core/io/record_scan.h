@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/hashfuncs.h"
 #include "core/templates/local_vector.h"
 #include "core/typedefs.h"
 
@@ -37,6 +38,11 @@
 
 // Scanners shared by the record readers (#597): numbers and bytes straight from the window's memory, no String.
 namespace RecordScan {
+
+// A 64-bit hash of the bytes (two 32-bit hashes with different seeds): a set of ids of a file without String keys.
+inline uint64_t hash64(const char *p_bytes, size_t p_length) {
+	return (uint64_t(hash_murmur3_buffer(p_bytes, int(p_length))) << 32) | hash_murmur3_buffer(p_bytes, int(p_length), 0x9E3779B9u);
+}
 
 // `-?` and 1 to 18 digits. False for anything else (the caller takes the generic path).
 inline bool parse_int(const char *p_begin, const char *p_end, int64_t &r_value) {

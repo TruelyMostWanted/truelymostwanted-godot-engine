@@ -206,6 +206,56 @@ protected:
 	// The file as one String (parse-once fallback), from the start.
 	String _read_all_text();
 	bool _check_size(int64_t p_size);
+	// Calls `p_each(begin, end, line)` for every line from the window position on, in the window's memory without a copy
+	// (`end` is before the "\n" and a "\r" in front of it; `line` is the 1-based line number). `p_each` returns false to stop,
+	// the window is then at the start of that line. False when a line is longer than max_record_size (the error is set).
+	template <typename F>
+	bool _for_each_line(F &&p_each) {
+		constexpr int LOOKAHEAD = 65536;
+		int want = LOOKAHEAD;
+		int line_number = window.line;
+		while (true) {
+			int available = 0;
+			const char *data = window.view(want, available);
+			if (available <= 0) {
+				return true;
+			}
+			const bool at_end = available < want;
+			const char *p = data;
+			const char *end = data + available;
+			bool stopped = false;
+			while (p < end) {
+				const char *newline = (const char *)memchr(p, '\n', end - p);
+				if (newline == nullptr && !at_end) {
+					break; // The line goes on beyond the view.
+				}
+				const char *line_end = newline ? newline : end;
+				const char *text_end = line_end > p && line_end[-1] == '\r' ? line_end - 1 : line_end;
+				if (text_end - p > max_record_size) {
+					window.advance(int(p - data));
+					return _check_size(max_record_size + 1);
+				}
+				if (!p_each(p, text_end, line_number)) {
+					stopped = true;
+					break;
+				}
+				line_number++;
+				p = newline ? newline + 1 : end;
+			}
+			if (p == data && !stopped && !at_end) {
+				if (int64_t(available) > max_record_size) {
+					return _check_size(max_record_size + 1);
+				}
+				want = available * 2; // Not one whole line in the view.
+				continue;
+			}
+			window.advance(int(p - data));
+			if (stopped || at_end) {
+				return true;
+			}
+			want = LOOKAHEAD;
+		}
+	}
 
 	// The cells of one record collected before they reach the sink: a scanner that may have to read the record again (more
 	// bytes needed, or a shape only the generic parser reads) emits nothing until the record is complete. Names and texts
@@ -307,11 +357,28 @@ class INIReader : public RecordReader {
 	String prefix;
 	bool listed = false;
 
-	// The last line read by _read_section_line() is a `key=value` line (its bytes are in record_bytes, r_section is empty).
-	bool line_is_key = false;
-	bool _read_section_line(String &r_section, int &r_line);
+	CharString prefix_utf8;
+	// The last line given to _classify_line() was told from its bytes (not by the String code).
+	bool line_fast = false;
+	LocalVector<char> name_scratch;
+
+	enum LineKind {
+		LINE_SKIP, // A blank line or a comment.
+		LINE_SECTION,
+		LINE_KEY,
+		LINE_ERROR, // The error is set.
+		LINE_SLOW // Only for _classify_fast(): the String code decides.
+	};
+	// The kind of the line; a section line gives its name (without the brackets) as bytes.
+	LineKind _classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const;
+	LineKind _classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end);
+	// Reads one line into record_bytes; false at the end or on an error.
+	bool _read_line_bytes(int &r_line);
 	bool _read_ini_cell();
-	bool _section_id(const String &p_section, String &r_id, String &r_sub) const;
+	// The id and the sub-section of a section name (bytes); false if it is no record section.
+	bool _section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const;
+	// The record at the window in the window's memory (plain values only). False: the generic code reads it.
+	bool _read_record_view();
 
 protected:
 	static void _bind_methods();
