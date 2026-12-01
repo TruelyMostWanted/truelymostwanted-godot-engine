@@ -35,7 +35,7 @@
 
 // A set of row indices kept as sorted, non-touching, inclusive ranges and a count. Select all is one range, a
 // shift selection in an unsorted view is one range, so the cost of every call depends on the number of ranges and
-// never on the number of rows (except remove_where() and add_visible(), which read the hidden-row flags once).
+// never on the number of rows (except remove_where() and set_visible(), which read the hidden-row flags once).
 class DataTableRowRanges {
 public:
 	struct Range {
@@ -98,6 +98,15 @@ public:
 	bool has(int p_row) const {
 		const int i = _lower(p_row);
 		return i < int(ranges.size()) && ranges[i].first <= p_row;
+	}
+
+	// How many of the rows p_first..p_last (inclusive) are in the set.
+	int count_range(int p_first, int p_last) const {
+		int count = 0;
+		for (int i = _lower(p_first); i < int(ranges.size()) && ranges[i].first <= p_last; i++) {
+			count += MIN(ranges[i].last, p_last) - MAX(ranges[i].first, p_first) + 1;
+		}
+		return count;
 	}
 
 	// Adds rows p_first..p_last (inclusive), merging with the ranges it touches.

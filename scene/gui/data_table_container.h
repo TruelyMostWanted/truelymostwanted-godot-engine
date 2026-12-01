@@ -50,6 +50,7 @@ class DataTableContainer : public Container {
 public:
 	static constexpr int AUTO_PAGE_ROWS = 10000;
 	static constexpr int AUTO_PAGE_SIZE = 1000;
+	static constexpr int AUTO_PAGE_ROWS_BACK = 9000; // Below this many rows a table shown in pages goes back to all rows (no flapping around 10,000).
 
 	enum ToolbarButton {
 		TOOLBAR_ADD_ROW = 1,
@@ -81,6 +82,9 @@ private:
 	Button *page_last_button = nullptr;
 	OptionButton *page_size_button = nullptr;
 	int page_size = 0;
+	bool auto_paged = false; // The automatic size pages the table (AUTO_PAGE_SIZE rows). Decided on a new table, then with hysteresis.
+	bool auto_decide = true; // Decide auto_paged afresh at the next update (a new table, or the automatic size came back).
+	float status_text_width = 0; // The width of the status text, measured when the text or the theme changes.
 	bool page_size_auto = true; // Until page_size is set: all rows under AUTO_PAGE_ROWS rows, else AUTO_PAGE_SIZE.
 
 	bool toolbar_visible = true;
@@ -110,6 +114,9 @@ private:
 
 	void _update_paging();
 	void _update_page_bar();
+	void _update_page_size_items();
+	void _update_status_text_width();
+	void _filter_changed();
 	float _get_page_bar_width(int p_level) const;
 	void _update_status_widths(float p_width);
 	void _page_pressed(int p_which);
@@ -129,6 +136,7 @@ private:
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 
 	// The text on the left of the status bar; the default is "12 / 340 rows, 2 selected".

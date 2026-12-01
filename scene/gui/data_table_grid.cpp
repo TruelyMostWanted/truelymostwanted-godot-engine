@@ -37,6 +37,8 @@
 #include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/string/text_insertion_server.h"
+#include "core/string/translation_server.h"
 #include "scene/gui/color_picker.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/line_edit.h"
@@ -172,6 +174,8 @@ void DataTableGrid::_table_rows_removed(int p_row, int p_count) {
 // Row indices moved: mapping, text, hover, layout (row number width) and accessibility rows are stale.
 void DataTableGrid::_rows_changed() {
 	sort_dirty = true;
+	extent_first = -1;
+	_clamp_row_range();
 	text_cache.clear();
 	hovered_view_row = -1;
 	_free_accessibility_rows();
@@ -343,6 +347,20 @@ void DataTableGrid::_row_range_changed() {
 	queue_redraw();
 	queue_accessibility_update();
 	emit_signal(SNAME("row_range_changed"));
+}
+
+// The page stays inside the shown rows when rows are removed or the filter shrinks them (the last page, or the first without rows).
+void DataTableGrid::_clamp_row_range() {
+	const int rows = row_total - hidden_count; // The shown rows, known without sorting.
+	if (row_offset < rows || row_offset == 0) {
+		return;
+	}
+	int offset = MAX(0, rows - 1);
+	if (row_limit > 0) {
+		offset = offset / row_limit * row_limit;
+	}
+	row_offset = offset;
+	_row_range_changed();
 }
 
 void DataTableGrid::set_row_offset(int p_offset) {
@@ -1071,7 +1089,7 @@ void DataTableGrid::_notification(int p_what) {
 				}
 			}
 
-			if (page_rows == 0 && hidden_count > 0 && _get_view_row_count() == 0) {
+			if (page_rows == 0 && hidden_count > 0) {
 				const String message = RTR("No rows match");
 				const Size2 message_size = theme_cache.font->get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size);
 				draw_string(theme_cache.font, Point2((content.size.x - message_size.x) / 2, content.position.y + title_height + (content.size.y - title_height + theme_cache.font->get_ascent(theme_cache.font_size)) / 2), message, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);
@@ -1337,11 +1355,22 @@ int DataTableGrid::get_selected_row_count_on_page() const {
 	const int first = _get_page_first();
 	const int end = _get_page_end();
 	if (total == 0 || (first == 0 && end >= _get_view_row_count())) {
-		return total;
+		return total; // The page covers every row.
+	}
+	if (end <= first) {
+		return 0;
+	}
+	if (select_mode == SELECT_MODE_CELLS) {
+		const int view_a = get_view_row(anchor_row);
+		const int view_b = get_view_row(cursor_row);
+		return MAX(0, MIN(MAX(view_a, view_b), end - 1) - MAX(MIN(view_a, view_b), first) + 1);
+	}
+	if (!view_mapped) {
+		return selected_rows.count_range(first, end - 1); // View rows are table rows.
 	}
 	int count = 0;
 	for (int view_row = first; view_row < end && count < total; view_row++) {
-		if (is_row_selected(get_table_row(view_row))) {
+		if (selected_rows.has(view_to_table[view_row])) {
 			count++;
 		}
 	}
@@ -1371,6 +1400,7 @@ PackedInt32Array DataTableGrid::get_selected_rows() const {
 }
 
 void DataTableGrid::_set_row_selected(int p_row, bool p_selected) {
+	extent_first = -1;
 	if (p_row < 0 || p_row >= row_total || selected_rows.has(p_row) == p_selected) {
 		return;
 	}
@@ -1400,6 +1430,45 @@ void DataTableGrid::_select_view_range(int p_first, int p_last) {
 	selection_touched = selection_touched || selected_rows.get_count() != before;
 }
 
+// The selection becomes the view rows between p_from (the anchor) and p_view_row (the cursor). A shift step in a sorted or filtered view
+// only adds and removes the rows between the old and the new cursor (a few rows), not the whole range again.
+void DataTableGrid::_extend_selection(int p_from, int p_view_row) {
+	_ensure_sorted();
+	const int first = MIN(p_from, p_view_row);
+	const int last = MAX(p_from, p_view_row);
+	if (view_mapped && extent_first >= 0 && (p_from == extent_first || p_from == extent_last)) {
+		// Old extent [extent_first, extent_last] -> new [first, last]: the rows that left and the rows that joined.
+		const int old_first = extent_first;
+		const int old_last = extent_last;
+		const int left = MAX(0, MIN(old_last, first - 1) - old_first + 1) + MAX(0, old_last - MAX(old_first, last + 1) + 1);
+		const int joined = MAX(0, MIN(last, old_first - 1) - first + 1) + MAX(0, last - MAX(first, old_last + 1) + 1);
+		if (left + joined <= EXTEND_STEP_ROWS) {
+			const auto set_rows = [&](int p_a, int p_b, bool p_selected) {
+				for (int view_row = p_a; view_row <= p_b; view_row++) {
+					const int row = view_to_table[view_row];
+					if (p_selected) {
+						selected_rows.add(row);
+					} else {
+						selected_rows.remove(row);
+					}
+				}
+			};
+			set_rows(old_first, MIN(old_last, first - 1), false);
+			set_rows(MAX(old_first, last + 1), old_last, false);
+			set_rows(first, MIN(last, old_first - 1), true);
+			set_rows(MAX(first, old_last + 1), last, true);
+			selection_touched = selection_touched || left + joined > 0;
+			extent_first = first;
+			extent_last = last;
+			return;
+		}
+	}
+	_set_all_rows_selected(false);
+	_select_view_range(first, last);
+	extent_first = first;
+	extent_last = last;
+}
+
 void DataTableGrid::_emit_selection_changed() {
 	queue_redraw();
 	queue_accessibility_update();
@@ -1407,6 +1476,7 @@ void DataTableGrid::_emit_selection_changed() {
 }
 
 void DataTableGrid::_set_all_rows_selected(bool p_selected) {
+	extent_first = -1;
 	const int count = p_selected ? row_total - hidden_count : 0;
 	if (selected_rows.get_count() == count) {
 		return;
@@ -1447,9 +1517,7 @@ void DataTableGrid::_move_cursor(int p_view_row, int p_column, bool p_extend, bo
 		_set_row_selected(row, !is_row_selected(row));
 		anchor_row = row;
 	} else {
-		_set_all_rows_selected(false);
-		const int from = anchor_row >= 0 ? get_view_row(anchor_row) : view_row;
-		_select_view_range(MIN(from, view_row), MAX(from, view_row));
+		_extend_selection(anchor_row >= 0 ? get_view_row(anchor_row) : view_row, view_row);
 	}
 	cursor_row = row;
 	cursor_column = column_views.is_empty() ? -1 : column;
@@ -1981,6 +2049,67 @@ void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
 	retype_type = p_type;
 	retype_dialog->set_text(vformat(RTR("%d cells of the column \"%s\" do not convert to %s and become empty. Change the type anyway?"), lost, table->get_column_name(p_column), Variant::get_type_name(p_type)));
 	retype_dialog->popup_centered();
+}
+
+void DataTableGrid::request_rows_removal() {
+	const int selected = get_selected_row_count();
+	if (!editable || selected == 0) {
+		return;
+	}
+	const int elsewhere = selected - get_selected_row_count_on_page();
+	if (elsewhere <= 0) {
+		emit_signal(SNAME("rows_removal_requested"), get_selected_rows());
+		return;
+	}
+	// The user sees only the page: ask before rows go that are not on it.
+	if (!removal_dialog) {
+		removal_dialog = memnew(ConfirmationDialog);
+		removal_dialog->set_title(RTR("Remove Rows"));
+		removal_dialog->connect(SceneStringName(confirmed), callable_mp(this, &DataTableGrid::_removal_confirmed));
+		add_child(removal_dialog, false, INTERNAL_MODE_BACK);
+	}
+	removal_dialog->set_text(vformat(RTR("Remove %s rows? %s of them are on other pages."), format_count(selected), format_count(elsewhere)));
+	removal_dialog->popup_centered();
+}
+
+void DataTableGrid::_removal_confirmed() {
+	if (editable && get_selected_row_count() > 0) {
+		emit_signal(SNAME("rows_removal_requested"), get_selected_rows());
+	}
+}
+
+String DataTableGrid::format_count(int p_count) {
+	// The separator of the locale is read once per locale from the {n:number} modifier of the TextInsertionServer; digits are grouped here.
+	static String locale;
+	static bool initialized = false;
+	static bool plain = true; // False: the locale uses other digits or another layout, ask the server every time.
+	static char32_t separator = U',';
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	TextInsertionServer *server = TextInsertionServer::get_singleton();
+	const String current = translation_server ? translation_server->get_locale() : String();
+	if (!initialized || locale != current) {
+		initialized = true;
+		locale = current;
+		plain = true;
+		separator = U',';
+		if (server) {
+			Dictionary args;
+			args["n"] = 1234567;
+			const String sample = server->insert("{n:number}", args);
+			plain = sample.length() == 9 && sample[0] == U'1' && sample[1] != U'1' && sample[1] == sample[5] && sample.substr(2, 3) == "234" && sample.substr(6, 3) == "567";
+			separator = plain ? sample[1] : U',';
+		}
+	}
+	if (!plain) {
+		Dictionary args;
+		args["n"] = p_count;
+		return server->insert("{n:number}", args);
+	}
+	String digits = itos(p_count < 0 ? -int64_t(p_count) : int64_t(p_count));
+	for (int i = int(digits.length()) - 3; i > 0; i -= 3) {
+		digits = digits.insert(i, String::chr(separator));
+	}
+	return p_count < 0 ? "-" + digits : digits;
 }
 
 void DataTableGrid::_retype_confirmed() {
@@ -2579,9 +2708,13 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 	const bool extend = key.is_valid() && key->is_shift_pressed();
 	if (row_limit > 0 && key.is_valid() && key->is_command_or_control_pressed() && (key->get_keycode() == Key::PAGEUP || key->get_keycode() == Key::PAGEDOWN)) {
 		// Ctrl+PageUp and Ctrl+PageDown step one page of rows (row_limit), PageUp and PageDown scroll or move inside the page.
-		const int step = key->get_keycode() == Key::PAGEUP ? -row_limit : row_limit;
-		// Steps stay on whole pages: nothing after the last page.
-		const int offset = (step > 0 && int64_t(row_offset) + row_limit >= rows) ? row_offset : MAX(row_offset + step, 0);
+		// Steps stay on the grid of whole pages (also when a script set an offset between): nothing after the last page.
+		int offset = row_offset;
+		if (key->get_keycode() == Key::PAGEUP) {
+			offset = row_offset % row_limit != 0 ? row_offset / row_limit * row_limit : MAX(row_offset - row_limit, 0);
+		} else if (int64_t(row_offset) / row_limit * row_limit + row_limit < rows) {
+			offset = row_offset / row_limit * row_limit + row_limit;
+		}
 		if (offset != row_offset) {
 			set_row_offset(offset);
 		}
@@ -2608,6 +2741,9 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 		}
 		accept_event();
 		return;
+	}
+	if (page_first > page_last && (p_event->is_action("ui_up") || p_event->is_action("ui_down") || p_event->is_action("ui_page_up") || p_event->is_action("ui_page_down") || p_event->is_action("ui_home") || p_event->is_action("ui_end"))) {
+		return; // No row on the page to move to.
 	}
 	if (p_event->is_action("ui_up")) {
 		_move_cursor(CLAMP(view_row - 1, page_first, page_last), cursor_column, extend, false);
@@ -2647,10 +2783,7 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 		}
 		_paste();
 	} else if (p_event->is_action("ui_text_delete")) {
-		if (!editable || get_selected_row_count() == 0) {
-			return;
-		}
-		emit_signal(SNAME("rows_removal_requested"), get_selected_rows());
+		request_rows_removal();
 	} else if (key.is_valid() && key->get_keycode() == Key::INSERT) {
 		if (!editable) {
 			return;
@@ -2737,6 +2870,7 @@ void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	table = p_table;
 	column_views.clear();
 	selected_rows.clear();
+	extent_first = -1;
 	row_total = 0;
 	row_hidden.clear();
 	hidden_count = 0;
@@ -2752,6 +2886,8 @@ void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 		table->connect(SNAME("columns_changed"), callable_mp(this, &DataTableGrid::_table_columns_changed));
 		row_total = table->get_row_count();
 	}
+	extent_first = -1;
+	_clamp_row_range();
 	v_scroll->set_value(0);
 	h_scroll->set_value(0);
 	_table_columns_changed();
@@ -2822,6 +2958,7 @@ void DataTableGrid::set_sort_column(int p_column) {
 	cancel_cell_edit();
 	sort_column = p_column;
 	sort_dirty = true;
+	extent_first = -1;
 	queue_accessibility_update();
 	text_cache.clear();
 	queue_redraw();
@@ -2832,6 +2969,7 @@ void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	cancel_cell_edit();
 	sort_order = p_order;
 	sort_dirty = true;
+	extent_first = -1;
 	queue_accessibility_update();
 	queue_redraw();
 }

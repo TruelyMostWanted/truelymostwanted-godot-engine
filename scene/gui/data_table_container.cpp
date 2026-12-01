@@ -36,7 +36,6 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
-#include "core/string/text_insertion_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_grid.h"
@@ -84,18 +83,8 @@ void DataTableContainer::_update_parts() {
 	queue_sort();
 }
 
-// The thousands separated for the locale (100,000), as the {n:number} modifier of the TextInsertionServer does.
 static String _format_count(int p_count) {
-	if (TextInsertionServer *server = TextInsertionServer::get_singleton()) {
-		Dictionary args;
-		args["n"] = p_count;
-		return server->insert("{n:number}", args);
-	}
-	String digits = itos(p_count);
-	for (int i = int(digits.length()) - 3; i > 0; i -= 3) {
-		digits = digits.insert(i, ",");
-	}
-	return digits;
+	return DataTableGrid::format_count(p_count);
 }
 
 String DataTableContainer::_get_status_text() const {
@@ -116,12 +105,29 @@ String DataTableContainer::_get_status_text() const {
 
 void DataTableContainer::_update_status() {
 	const String text = _get_status_text();
-	status_label->set_text(text);
-	status_label->set_tooltip_text(text);
-	queue_sort(); // The paging bar collapses by the width of the text.
+	if (status_label->get_text() != text) {
+		status_label->set_text(text);
+		status_label->set_tooltip_text(text);
+		_update_status_text_width();
+	}
 	const Ref<DataTable> table = grid->get_table();
 	empty_label->set_text(!empty_text.is_empty() ? empty_text : (table.is_valid() ? RTR("No rows") : RTR("No table")));
 	empty_label->set_visible(table.is_null() || table->get_row_count() == 0);
+}
+
+// The paging bar collapses by the width of the text, so it is measured here and not on every layout.
+void DataTableContainer::_update_status_text_width() {
+	const Ref<Font> font = status_label->get_theme_font(SceneStringName(font));
+	const float width = font->get_string_size(status_label->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, status_label->get_theme_font_size(SceneStringName(font_size))).width + 1;
+	if (width != status_text_width) {
+		status_text_width = width;
+		queue_sort();
+	}
+}
+
+void DataTableContainer::_filter_changed() {
+	_update_paging(); // Before the status: it counts the selection on the page.
+	_update_status();
 }
 
 void DataTableContainer::_table_rows_changed(int p_row, int p_count) {
@@ -147,7 +153,18 @@ int DataTableContainer::get_page() const {
 void DataTableContainer::_update_paging() {
 	const int rows = grid->get_shown_row_count();
 	if (page_size_auto) {
-		page_size = rows >= AUTO_PAGE_ROWS ? AUTO_PAGE_SIZE : 0;
+		// By the rows of the table, not the shown ones, so a filter does not flap the size; with hysteresis around the limit.
+		const Ref<DataTable> table = grid->get_table();
+		const int total = table.is_valid() ? table->get_row_count() : 0;
+		if (auto_decide) {
+			auto_paged = total >= AUTO_PAGE_ROWS;
+			auto_decide = false;
+		} else if (!auto_paged && total >= AUTO_PAGE_ROWS) {
+			auto_paged = true;
+		} else if (auto_paged && total < AUTO_PAGE_ROWS_BACK) {
+			auto_paged = false;
+		}
+		page_size = auto_paged ? AUTO_PAGE_SIZE : 0;
 	}
 	const int offset = page_size > 0 ? MIN(grid->get_row_offset() / page_size, calculate_page_count(rows, page_size) - 1) * page_size : 0;
 	grid->set_row_range(offset, page_size);
@@ -182,8 +199,7 @@ float DataTableContainer::_get_page_bar_width(int p_level) const {
 // first and last), then the message clips.
 void DataTableContainer::_update_status_widths(float p_width) {
 	const float separation = status_bar->get_theme_constant(SNAME("separation"));
-	const Ref<Font> font = status_label->get_theme_font(SceneStringName(font));
-	const float text_width = font->get_string_size(status_label->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, status_label->get_theme_font_size(SceneStringName(font_size))).width + status_label->get_minimum_size().width;
+	const float text_width = status_text_width;
 	float rest = message_label->get_minimum_size().width + separation;
 	if (goto_edit->is_visible()) {
 		rest += goto_edit->get_combined_minimum_size().width + separation;
@@ -204,13 +220,24 @@ void DataTableContainer::_update_status_widths(float p_width) {
 	status_label->set_custom_minimum_size(Size2(CLAMP(p_width - rest, 0.0f, text_width), 0));
 }
 
+// 100, 500, 1,000 and All, with the number format of the status line.
+void DataTableContainer::_update_page_size_items() {
+	for (int i = 0; i < page_size_button->get_item_count(); i++) {
+		const int id = page_size_button->get_item_id(i);
+		page_size_button->set_item_text(i, id > 0 ? _format_count(id) : RTR("All"));
+	}
+}
+
 void DataTableContainer::_update_page_bar() {
 	const int rows = grid->get_shown_row_count();
 	const int first = page_size > 0 ? grid->get_row_offset() : 0;
 	const int last = page_size > 0 ? MIN(first + page_size, rows) : rows;
 	const int pages = calculate_page_count(rows, page_size);
 	const int page = get_page();
-	page_label->set_text(rows == 0 ? String("0 / 0") : vformat(String(U"%s\u2013%s / %s"), _format_count(first + 1), _format_count(last), _format_count(rows)));
+	const String range = rows == 0 ? String("0 / 0") : vformat(String(U"%s\u2013%s / %s"), _format_count(first + 1), _format_count(last), _format_count(rows));
+	if (page_label->get_text() != range) {
+		page_label->set_text(range);
+	}
 	page_first_button->set_disabled(page == 0);
 	page_prev_button->set_disabled(page == 0);
 	page_next_button->set_disabled(page >= pages - 1);
@@ -235,6 +262,7 @@ void DataTableContainer::set_page_size(int p_size) {
 void DataTableContainer::reset_page_size() {
 	if (!page_size_auto) {
 		page_size_auto = true;
+		auto_decide = true;
 		_update_paging();
 	}
 }
@@ -334,9 +362,7 @@ void DataTableContainer::_add_pressed() {
 }
 
 void DataTableContainer::_remove_pressed() {
-	if (grid->is_editable() && grid->get_selected_row_count() > 0) {
-		grid->emit_signal(SNAME("rows_removal_requested"), grid->get_selected_rows());
-	}
+	grid->request_rows_removal();
 }
 
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
@@ -563,9 +589,12 @@ void DataTableContainer::_notification(int p_what) {
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
 			_update_status();
+			_update_page_size_items();
+			_update_page_bar();
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
+			_update_status_text_width();
 			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 10, 0));
 			update_minimum_size();
 			queue_sort();
@@ -630,6 +659,15 @@ Size2 DataTableContainer::get_minimum_size() const {
 
 // Properties.
 
+// A scene saves page_size only when it was set (the automatic size is decided again on load) and never the page.
+void DataTableContainer::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "page_size" && page_size_auto) {
+		p_property.usage &= ~PROPERTY_USAGE_STORAGE;
+	} else if (p_property.name == "page") {
+		p_property.usage = PROPERTY_USAGE_EDITOR;
+	}
+}
+
 void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 	const Ref<DataTable> old_table = grid->get_table();
 	if (old_table == p_table) {
@@ -643,6 +681,7 @@ void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
+	auto_decide = true;
 	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.
@@ -807,8 +846,7 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	grid = p_grid;
 	add_child(grid, false, INTERNAL_MODE_FRONT);
 	grid->connect(SNAME("selection_changed"), callable_mp(this, &DataTableContainer::_update_status));
-	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_update_status));
-	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_update_paging));
+	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_filter_changed));
 	grid->connect(SNAME("row_range_changed"), callable_mp(this, &DataTableContainer::_update_page_bar));
 	grid->connect(SNAME("row_range_changed"), callable_mp(this, &DataTableContainer::_update_status)); // "On this page".
 	grid->connect(SNAME("cell_edited"), callable_mp(this, &DataTableContainer::_cell_edited));
@@ -857,10 +895,11 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	page_last_button = add_page_button(String(U"\u00bb"), RTR("Last page"), 3);
 	page_size_button = memnew(OptionButton);
 	page_size_button->set_tooltip_text(RTR("Rows per page"));
-	page_size_button->add_item("100", 100);
-	page_size_button->add_item("500", 500);
-	page_size_button->add_item("1000", 1000);
-	page_size_button->add_item(RTR("All"), 0);
+	page_size_button->add_item(String(), 100);
+	page_size_button->add_item(String(), 500);
+	page_size_button->add_item(String(), 1000);
+	page_size_button->add_item(String(), 0);
+	_update_page_size_items();
 	page_size_button->connect(SceneStringName(item_selected), callable_mp(this, &DataTableContainer::_page_size_selected));
 	page_bar->add_child(page_size_button);
 	_update_page_bar();

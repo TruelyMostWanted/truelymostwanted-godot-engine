@@ -42,8 +42,10 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/dialogs.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
@@ -408,6 +410,90 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 		CHECK(status->get_text() == "250 / 250 rows, 250 selected (100 on this page)");
 		box->set_page_size(0);
 		CHECK(status->get_text() == "250 / 250 rows, 250 selected");
+	}
+
+	SUBCASE("Removing rows from other pages asks first") {
+		box->set_page_size(100);
+		SIGNAL_WATCH(grid, "rows_removal_requested");
+		grid->grab_focus();
+		grid->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		grid->request_rows_removal();
+		SIGNAL_CHECK_FALSE("rows_removal_requested"); // 150 of the 250 rows are on other pages.
+		TypedArray<Node> dialogs = grid->find_children("*", "ConfirmationDialog", true, false);
+		REQUIRE(dialogs.size() == 1);
+		ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(Object::cast_to<Node>(dialogs[0]));
+		CHECK(dialog->get_text() == "Remove 250 rows? 150 of them are on other pages.");
+		PackedInt32Array all = grid->get_selected_rows();
+		CHECK(all.size() == 250);
+		dialog->emit_signal(SceneStringName(confirmed));
+		Array removed;
+		removed.push_back(all);
+		Array args;
+		args.push_back(removed);
+		SIGNAL_CHECK("rows_removal_requested", args);
+		SIGNAL_UNWATCH(grid, "rows_removal_requested");
+	}
+
+	SUBCASE("Removing rows that are all on the page does not ask") {
+		box->set_page_size(100);
+		SIGNAL_WATCH(grid, "rows_removal_requested");
+		grid->select_row(3);
+		grid->select_row(4, false);
+		grid->request_rows_removal();
+		Array removed;
+		removed.push_back(PackedInt32Array({ 3, 4 }));
+		Array args;
+		args.push_back(removed);
+		SIGNAL_CHECK("rows_removal_requested", args); // At once.
+		SIGNAL_UNWATCH(grid, "rows_removal_requested");
+	}
+
+	SUBCASE("The automatic size is decided with hysteresis and by the rows of the table") {
+		memdelete(box);
+		box = make_container(make_rows_table(9500));
+		CHECK(box->get_page_size() == 0);
+		TypedArray<Dictionary> more;
+		for (int i = 0; i < 600; i++) {
+			more.push_back(Dictionary());
+		}
+		box->get_table()->add_rows(more); // 10,100 rows.
+		CHECK(box->get_page_size() == 1000);
+		box->get_table()->remove_rows(0, 500); // 9,600 rows: between the limits, stays paged.
+		CHECK(box->get_page_size() == 1000);
+		box->get_grid()->set_filter_text("Row 1"); // Few rows shown: the size does not flap.
+		CHECK(box->get_page_size() == 1000);
+		box->get_grid()->set_filter_text("");
+		box->get_table()->remove_rows(0, 700); // 8,900 rows: back to all.
+		CHECK(box->get_page_size() == 0);
+		box->get_table()->add_rows(more); // 9,500 rows: between the limits, stays all.
+		CHECK(box->get_page_size() == 0);
+	}
+
+	SUBCASE("A scene stores page_size only when it was set, and never the page") {
+		const auto usage_of = [&](const String &p_name) {
+			List<PropertyInfo> properties;
+			box->get_property_list(&properties);
+			for (const PropertyInfo &property : properties) {
+				if (property.name == p_name) {
+					return property.usage;
+				}
+			}
+			return uint32_t(0);
+		};
+		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) == 0);
+		CHECK((usage_of("page") & PROPERTY_USAGE_STORAGE) == 0);
+		box->set_page_size(500);
+		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) != 0);
+		CHECK((usage_of("page") & PROPERTY_USAGE_STORAGE) == 0);
+	}
+
+	SUBCASE("The page size list uses the number format") {
+		memdelete(box);
+		box = make_container(make_rows_table(250));
+		OptionButton *sizes = Object::cast_to<OptionButton>(Object::cast_to<Control>(box->get_status_bar()->get_child(3))->get_child(5));
+		REQUIRE(sizes);
+		CHECK(sizes->get_item_text(2) == "1,000");
 	}
 
 	SUBCASE("Numbers in the status line are grouped like the page label") {

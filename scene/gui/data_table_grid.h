@@ -146,6 +146,11 @@ private:
 	DataTableRowRanges selected_rows;
 	int row_total = 0;
 	LocalVector<int32_t> row_scratch;
+	// The view rows of the selection a shift step made (anchor to cursor), -1 if the selection was changed another way: the next shift step then
+	// only adds and removes the rows between the old and the new cursor instead of selecting the whole range again.
+	int extent_first = -1;
+	int extent_last = -1;
+	static constexpr int EXTEND_STEP_ROWS = 256;
 	int cursor_row = -1;
 	int cursor_column = -1;
 	int anchor_row = -1;
@@ -170,6 +175,7 @@ private:
 	PopupMenu *type_submenu = nullptr; // "Change Type" of the column menu.
 	int menu_column = -1;
 	ConfirmationDialog *retype_dialog = nullptr;
+	ConfirmationDialog *removal_dialog = nullptr;
 	int retype_column = -1;
 	Variant::Type retype_type = Variant::NIL;
 
@@ -276,6 +282,9 @@ private:
 	bool _is_view_cell_selected(int p_view_row, int p_column) const;
 	void _set_row_selected(int p_row, bool p_selected);
 	void _select_view_range(int p_first, int p_last);
+	void _extend_selection(int p_from, int p_view_row);
+	void _clamp_row_range();
+	void _removal_confirmed();
 	void _set_all_rows_selected(bool p_selected);
 	void _emit_selection_changed();
 	void _move_cursor_column(int p_column, bool p_extend);
@@ -421,6 +430,10 @@ public:
 	PackedInt32Array get_selected_rows() const;
 	int get_selected_row_count() const;
 	int get_selected_row_count_on_page() const; // Of the selected rows, those on the shown page. C++ only.
+	// Emits rows_removal_requested for the selected rows; with rows on other pages it asks the user first. C++ only.
+	void request_rows_removal();
+	// A count with the thousands separated for the locale (100,000), cheap enough for every status update. C++ only.
+	static String format_count(int p_count);
 	Vector2i get_selected_cell() const { return Vector2i(cursor_column, cursor_row); }
 	bool is_row_selected(int p_row) const;
 	void select_cell(int p_row, int p_column);
