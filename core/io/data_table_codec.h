@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/serializer_options.h"
+#include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
 // The rows a codec writes: a DataTable, or any other row container (a typed array, #497).
@@ -69,6 +70,9 @@ struct DataTableCodecContext {
 	Ref<SerializerOptions> options;
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
 	String extension;
+	// The columns the caller expects, in order (a schema, or the class of load_array()): column name to Variant.Type.
+	// Layouts without a header read them (binary RAW).
+	Dictionary expected_columns;
 	String error;
 	// Readers set it when they changed or dropped something of the file; DataTable prints it after reading.
 	String warning;
@@ -81,6 +85,23 @@ struct DataTableCodecContext {
 	StringName get_row_name_or_default() const { return row_name == StringName() ? StringName(DEFAULT_ROW_NAME) : row_name; }
 	// True when the table is written as a dictionary of records (keyed by its first column `Key`).
 	bool is_keyed(const DataTableRowSource &p_source) const;
+};
+
+// Reads the rows of a file one at a time (DataTableReader): bounded memory for large files. A codec that can stream sets
+// DataTableCodec::open_cursor. The cursor owns its file; deleting it closes the file and frees its buffers.
+class DataTableRowCursor {
+public:
+	virtual int get_column_count() const = 0;
+	virtual StringName get_column_name(int p_column) const = 0;
+	// The type the file declares, NIL if none.
+	virtual Variant::Type get_column_type(int p_column) const = 0;
+	// -1 if unknown until the end (a streamed file).
+	virtual int64_t get_row_count() const = 0;
+	virtual bool is_eof() const = 0;
+	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
+	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
+	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) = 0;
+	virtual ~DataTableRowCursor() {}
 };
 
 // One file format of DataTable. Registered per DataTable::Format with DataTable::register_codec(); modules register theirs
@@ -104,6 +125,9 @@ struct DataTableCodec {
 	Error (*write_bytes)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) = nullptr;
 	Error (*read_file)(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_file)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) = nullptr;
+	// Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure. Null
+	// function: DataTableReader reads the whole file once.
+	DataTableRowCursor *(*open_cursor)(const String &p_path, DataTableCodecContext &r_context) = nullptr;
 };
 
 // Shared rules of the nested formats (JSON, YAML, TOML): a list of records, or a dictionary of records keyed by `Key`.

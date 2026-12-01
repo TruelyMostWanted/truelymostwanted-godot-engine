@@ -1236,10 +1236,36 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	_emit_columns_changed();
 }
 
+bool DataTable::convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value) {
+	if (p_type == Variant::NIL) {
+		const Variant::Type literal = p_text && p_infer && p_value.get_type() == Variant::STRING ? _data_table_literal_type(p_value) : Variant::NIL;
+		if (literal == Variant::NIL || literal == Variant::STRING) {
+			r_value = p_value;
+			return true;
+		}
+		return _data_table_to_cell(literal, p_value, r_value);
+	}
+	return _data_table_to_cell(p_type, p_value, r_value);
+}
+
+// The columns of a schema as the expected columns of a codec (binary RAW).
+static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataTableSchema> &p_schema) {
+	if (p_schema.is_null()) {
+		return;
+	}
+	for (const Variant &field : p_schema->get_columns()) {
+		const Ref<DataTableColumn> column = field;
+		if (column.is_valid()) {
+			r_context.expected_columns[String(column->get_column_name())] = int(column->get_value_type());
+		}
+	}
+}
+
 Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, Ref<DataTable>(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	DataTableCodecContext context = _make_context(p_options);
+	_data_table_expect(context, p_schema);
 	RowSink sink;
 	Error err = ERR_UNAVAILABLE;
 	if (p_input.get_type() == Variant::PACKED_BYTE_ARRAY && codec->read_bytes) {
@@ -1352,6 +1378,7 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options) {
 	DataTableCodecContext context = _make_context(p_options);
 	context.table_name = table_name;
+	_data_table_expect(context, schema);
 	RowSink sink;
 	const DataTableCodec *codec = nullptr;
 	const Error err = _read_file(p_path, context, sink, codec);
@@ -1604,6 +1631,7 @@ void DataTable::_bind_methods() {
 	BIND_ENUM_CONSTANT(FORMAT_MAX);
 
 	_register_core_codecs();
+	_register_binary_codec();
 }
 
 DataTable::DataTable() {
