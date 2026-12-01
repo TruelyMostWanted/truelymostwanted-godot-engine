@@ -1021,7 +1021,7 @@ void DataTableGrid::_notification(int p_what) {
 				}
 				draw_line(Point2(content.position.x, y + row_height), Point2(content.get_end().x, y + row_height), theme_cache.guide_color);
 			}
-			const float rows_bottom = MIN(content.get_end().y, content.position.y + title_height + rows * row_height - scroll_y);
+			const float rows_bottom = MIN(content.get_end().y, content.position.y + title_height + page_rows * row_height - scroll_y);
 			for (int column = first_column; column < last_column; column++) {
 				draw_line(Point2(edges[column + 1], content.position.y), Point2(edges[column + 1], rows_bottom), theme_cache.guide_color);
 			}
@@ -1071,7 +1071,7 @@ void DataTableGrid::_notification(int p_what) {
 				}
 			}
 
-			if (rows == 0 && hidden_count > 0) {
+			if (page_rows == 0 && hidden_count > 0 && _get_view_row_count() == 0) {
 				const String message = RTR("No rows match");
 				const Size2 message_size = theme_cache.font->get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size);
 				draw_string(theme_cache.font, Point2((content.size.x - message_size.x) / 2, content.position.y + title_height + (content.size.y - title_height + theme_cache.font->get_ascent(theme_cache.font_size)) / 2), message, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);

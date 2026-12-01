@@ -152,7 +152,7 @@ public:
 	int get_page() const;
 	int get_page_count() const;
 	// The pages of p_rows rows (at least 1); p_page_size 0 is one page with all rows. C++ only.
-	static int get_page_count(int p_rows, int p_page_size);
+	static int calculate_page_count(int p_rows, int p_page_size);
 	void set_undo_redo(UndoRedo *p_undo_redo);
 	UndoRedo *get_undo_redo() const { return _get_undo_redo(); }
 
