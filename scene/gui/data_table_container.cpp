@@ -662,6 +662,14 @@ void DataTableContainer::_notification(int p_what) {
 		case NOTIFICATION_PREDELETE: {
 			// A running chunk task outlives the container: it must not call back into it.
 			cancel_load();
+			// The members go after the children: a view that is cleared while the Ref is released would
+			// signal rows_removed into a status bar built on the freed grid.
+			if (connected_table.is_valid()) {
+				connected_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+				connected_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+				connected_table.unref();
+			}
+			_close_view();
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {

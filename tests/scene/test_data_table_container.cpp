@@ -710,6 +710,34 @@ TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the
 	memdelete(box);
 }
 
+TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes it before its children are freed") {
+	const String path = TestUtils::get_temp_path("container_deleted.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 30000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	REQUIRE(box->load_table(path) == OK);
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	const Ref<DataTableView> view = box->get_view();
+	REQUIRE(view.is_valid());
+	const Ref<DataTable> table = view->get_table();
+	REQUIRE(table->get_row_count() > 0);
+	// The view clears its table when it closes: the container must not answer rows_removed any more.
+	memdelete(box);
+	CHECK(view->get_state() == DataTableView::STATE_CLOSED);
+	CHECK(table->get_row_count() == 0);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+}
+
 } // namespace TestDataTableContainer
 
 #endif // ADVANCED_GUI_DISABLED
