@@ -1055,7 +1055,9 @@ public:
 };
 
 // The rows a codec reads: the present cells per column, typed into the table by _take_rows() once all are read (the
-// column types of untyped formats come from all of their cells).
+// column types of untyped formats come from all of their cells). A column of a declared type that the codec fills with
+// the typed setters (binary) is kept dense and typed from the start: no Variant per cell, and the storage is handed to the
+// table as it is.
 class DataTable::RowSink : public DataTableRowSink {
 public:
 	struct Cells {
@@ -1063,10 +1065,20 @@ public:
 		Variant::Type type = Variant::NIL;
 		LocalVector<int32_t> rows;
 		LocalVector<Variant> values;
+		// Dense cells: one slot per row up to `filled` (the array of `type`), `absent_bits` marks the rows without a cell.
+		bool dense = false;
+		int filled = 0;
+		LocalVector<int64_t> ints;
+		LocalVector<double> floats;
+		LocalVector<uint8_t> bools;
+		StringColumn texts;
+		LocalVector<uint64_t> absent_bits;
+		int absent_count = 0;
 	};
 	LocalVector<Cells> cells;
 	HashMap<StringName, int> indices;
 	int row_count = 0;
+	int reserved_rows = 0;
 
 	virtual int add_column(const StringName &p_name, Variant::Type p_type) override {
 		const int *index = indices.getptr(p_name);
@@ -1085,10 +1097,17 @@ public:
 		row_count++;
 	}
 
+	virtual void reserve_rows(int64_t p_rows) override {
+		reserved_rows = int(CLAMP(p_rows, int64_t(0), int64_t(INT32_MAX)));
+	}
+
 	virtual void set_cell(int p_column, const Variant &p_value) override {
 		ERR_FAIL_INDEX(p_column, (int)cells.size());
 		ERR_FAIL_COND(row_count == 0);
 		Cells &column = cells[p_column];
+		if (column.dense) {
+			undense(column);
+		}
 		const int32_t row = row_count - 1;
 		if (!column.rows.is_empty() && column.rows[column.rows.size() - 1] == row) {
 			column.values[column.values.size() - 1] = p_value;
@@ -1096,6 +1115,148 @@ public:
 		}
 		column.rows.push_back(row);
 		column.values.push_back(p_value);
+	}
+
+	virtual void set_int(int p_column, int64_t p_value) override {
+		Cells *column = dense_column(p_column, Variant::INT);
+		if (column == nullptr) {
+			set_cell(p_column, p_value);
+		} else if (row_count - 1 < column->filled) {
+			column->ints[row_count - 1] = p_value;
+		} else {
+			fill_gap(*column);
+			column->ints.push_back(p_value);
+			column->filled++;
+		}
+	}
+
+	virtual void set_float(int p_column, double p_value) override {
+		Cells *column = dense_column(p_column, Variant::FLOAT);
+		if (column == nullptr) {
+			set_cell(p_column, p_value);
+		} else if (row_count - 1 < column->filled) {
+			column->floats[row_count - 1] = p_value;
+		} else {
+			fill_gap(*column);
+			column->floats.push_back(p_value);
+			column->filled++;
+		}
+	}
+
+	virtual void set_bool(int p_column, bool p_value) override {
+		Cells *column = dense_column(p_column, Variant::BOOL);
+		if (column == nullptr) {
+			set_cell(p_column, p_value);
+		} else if (row_count - 1 < column->filled) {
+			column->bools[row_count - 1] = p_value ? 1 : 0;
+		} else {
+			fill_gap(*column);
+			column->bools.push_back(p_value ? 1 : 0);
+			column->filled++;
+		}
+	}
+
+	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) override {
+		Cells *column = dense_column(p_column, Variant::STRING);
+		if (column == nullptr) {
+			set_cell(p_column, String::utf8(p_utf8, p_length));
+		} else if (row_count - 1 < column->filled) {
+			column->texts.set(row_count - 1, p_utf8, p_length);
+		} else {
+			fill_gap(*column);
+			if (!column->texts.append(p_utf8, p_length)) {
+				column->texts.append(nullptr, 0); // Over 4 GiB of text in one column.
+			}
+			column->filled++;
+		}
+	}
+
+	// The column as dense cells of `p_type`, or null if it keeps its cells as Variants.
+	Cells *dense_column(int p_column, Variant::Type p_type) {
+		ERR_FAIL_INDEX_V(p_column, (int)cells.size(), nullptr);
+		ERR_FAIL_COND_V(row_count == 0, nullptr);
+		Cells &column = cells[p_column];
+		if (column.type != p_type || (!column.dense && !column.rows.is_empty())) {
+			return nullptr;
+		}
+		if (!column.dense) {
+			column.dense = true;
+			switch (p_type) {
+				case Variant::INT:
+					column.ints.reserve(reserved_rows);
+					break;
+				case Variant::FLOAT:
+					column.floats.reserve(reserved_rows);
+					break;
+				case Variant::BOOL:
+					column.bools.reserve(reserved_rows);
+					break;
+				default:
+					break;
+			}
+		}
+		return &column;
+	}
+
+	// An absent slot at the end of a dense column.
+	static void add_absent_slot(Cells &r_column) {
+		switch (r_column.type) {
+			case Variant::INT:
+				r_column.ints.push_back(0);
+				break;
+			case Variant::FLOAT:
+				r_column.floats.push_back(0);
+				break;
+			case Variant::BOOL:
+				r_column.bools.push_back(0);
+				break;
+			default:
+				r_column.texts.append(nullptr, 0);
+				break;
+		}
+		_data_table_reserve_bits(r_column.absent_bits, r_column.filled + 1);
+		_data_table_set_bit(r_column.absent_bits, r_column.filled, true);
+		r_column.absent_count++;
+		r_column.filled++;
+	}
+
+	// The rows between the last cell of a dense column and the current row have none.
+	void fill_gap(Cells &r_column) const {
+		while (r_column.filled < row_count - 1) {
+			add_absent_slot(r_column);
+		}
+	}
+
+	// The dense cells as the Variant cells of the other path.
+	static void undense(Cells &r_column) {
+		for (int row = 0; row < r_column.filled; row++) {
+			if (r_column.absent_count > 0 && _data_table_get_bit(r_column.absent_bits, row)) {
+				continue;
+			}
+			r_column.rows.push_back(row);
+			switch (r_column.type) {
+				case Variant::INT:
+					r_column.values.push_back(r_column.ints[row]);
+					break;
+				case Variant::FLOAT:
+					r_column.values.push_back(r_column.floats[row]);
+					break;
+				case Variant::BOOL:
+					r_column.values.push_back(r_column.bools[row] != 0);
+					break;
+				default:
+					r_column.values.push_back(r_column.texts.get(row));
+					break;
+			}
+		}
+		r_column.dense = false;
+		r_column.filled = 0;
+		r_column.ints.reset();
+		r_column.floats.reset();
+		r_column.bools.reset();
+		r_column.texts = StringColumn();
+		r_column.absent_bits.reset();
+		r_column.absent_count = 0;
 	}
 };
 
@@ -1170,6 +1331,49 @@ DataTableCodecContext DataTable::_make_context(const Ref<SerializerOptions> &p_o
 	return context;
 }
 
+// The dense cells a sink read into a column of the same type: the storage moves into the column, the rows without a cell
+// are absent.
+void DataTable::_take_dense_cells(int p_column, RowSink &p_sink, int p_rows) {
+	Column &column = columns[p_column];
+	RowSink::Cells &cells = p_sink.cells[p_column];
+	while (cells.filled < p_rows) {
+		RowSink::add_absent_slot(cells);
+	}
+	switch (column.type) {
+		case Variant::INT:
+			column.ints.resize(p_rows);
+			if (p_rows > 0) {
+				memcpy(column.ints.ptrw(), cells.ints.ptr(), sizeof(int64_t) * p_rows);
+			}
+			cells.ints.reset();
+			break;
+		case Variant::FLOAT:
+			column.floats.resize(p_rows);
+			if (p_rows > 0) {
+				memcpy(column.floats.ptrw(), cells.floats.ptr(), sizeof(double) * p_rows);
+			}
+			cells.floats.reset();
+			break;
+		case Variant::BOOL:
+			column.bools.resize(p_rows);
+			if (p_rows > 0) {
+				memcpy(column.bools.ptrw(), cells.bools.ptr(), p_rows);
+			}
+			cells.bools.reset();
+			break;
+		default:
+			column.texts = std::move(cells.texts);
+			break;
+	}
+	column.absent_count = cells.absent_count;
+	column.absent_bits = std::move(cells.absent_bits);
+	if (column.absent_count > 0) {
+		_data_table_reserve_bits(column.absent_bits, p_rows);
+	} else {
+		column.absent_bits.reset();
+	}
+}
+
 void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context) {
 	const bool infer = p_context.options->is_infer_types();
 	_key_rows_changed();
@@ -1197,13 +1401,24 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 		}
 		_insert_field(i, field);
 	}
-	if (p_sink.row_count > 0) {
-		_insert_rows(0, p_sink.row_count);
-	}
+	const int rows = p_sink.row_count;
+	row_count = rows;
 	int failures = 0;
 	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
-		const RowSink::Cells &cells = p_sink.cells[i];
-		const Variant::Type type = columns[i].type;
+		RowSink::Cells &cells = p_sink.cells[i];
+		Column &column = columns[i];
+		if (cells.dense && cells.type == column.type) {
+			_take_dense_cells(i, p_sink, rows);
+			continue;
+		}
+		if (cells.dense) {
+			RowSink::undense(cells);
+		}
+		if (rows > 0) {
+			column.visit([&](auto &r_data) { _data_table_insert_cells(r_data, 0, rows); });
+			_data_table_insert_absent(column.absent_bits, column.absent_count, 0, rows, 0);
+		}
+		const Variant::Type type = column.type;
 		Variant value;
 		for (uint32_t k = 0; k < cells.rows.size(); k++) {
 			if (_data_table_to_cell(type, cells.values[k], value)) {

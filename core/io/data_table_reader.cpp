@@ -151,45 +151,67 @@ public:
 	}
 };
 
-// The cells of one row. Cursors set cells by their column index; columns they add while reading are appended.
-class DataTableRowCapture : public DataTableRowSink {
-public:
-	LocalVector<StringName> &names;
-	LocalVector<Variant> values;
-	LocalVector<bool> present;
-
-	virtual int add_column(const StringName &p_name, Variant::Type p_type) override {
-		for (uint32_t i = 0; i < names.size(); i++) {
-			if (names[i] == p_name) {
-				return i;
-			}
+int DataTableRowCapture::add_column(const StringName &p_name, Variant::Type p_type) {
+	for (uint32_t i = 0; i < names.size(); i++) {
+		if (names[i] == p_name) {
+			return i;
 		}
-		names.push_back(p_name);
-		return names.size() - 1;
 	}
+	names.push_back(p_name);
+	return names.size() - 1;
+}
 
-	virtual void add_row() override {
-		values.clear();
-		present.clear();
+void DataTableRowCapture::add_row() {
+	for (uint8_t &flag : present) {
+		flag = 0;
 	}
+}
 
-	virtual void set_cell(int p_column, const Variant &p_value) override {
-		ERR_FAIL_COND(p_column < 0);
-		if (uint32_t(p_column) >= values.size()) {
-			values.resize(p_column + 1);
-			present.resize_initialized(p_column + 1);
-		}
-		values[p_column] = p_value;
-		present[p_column] = true;
+void DataTableRowCapture::reserve_columns(uint32_t p_count) {
+	if (values.size() < p_count) {
+		values.resize(p_count);
+		present.resize_initialized(p_count);
 	}
+}
 
-	explicit DataTableRowCapture(LocalVector<StringName> &p_names) :
-			names(p_names) {}
-};
+Variant &DataTableRowCapture::slot(int p_column) {
+	reserve_columns(p_column + 1);
+	present[p_column] = 1;
+	return values[p_column];
+}
+
+void DataTableRowCapture::set_cell(int p_column, const Variant &p_value) {
+	ERR_FAIL_COND(p_column < 0);
+	slot(p_column) = p_value;
+}
+
+void DataTableRowCapture::set_int(int p_column, int64_t p_value) {
+	ERR_FAIL_COND(p_column < 0);
+	slot(p_column) = p_value;
+}
+
+void DataTableRowCapture::set_float(int p_column, double p_value) {
+	ERR_FAIL_COND(p_column < 0);
+	slot(p_column) = p_value;
+}
+
+void DataTableRowCapture::set_bool(int p_column, bool p_value) {
+	ERR_FAIL_COND(p_column < 0);
+	slot(p_column) = p_value;
+}
+
+void DataTableRowCapture::set_text(int p_column, const char *p_utf8, uint32_t p_length) {
+	ERR_FAIL_COND(p_column < 0);
+	slot(p_column) = String::utf8(p_utf8, p_length);
+}
 
 void DataTableReader::_sync_columns() {
 	for (int column = names.size(); column < cursor->get_column_count(); column++) {
 		names.push_back(cursor->get_column_name(column));
+	}
+	for (uint32_t column = keys.size(); column < names.size(); column++) {
+		keys.push_back(String(names[column]));
+		types.push_back(_get_column_type(column));
 	}
 }
 
@@ -263,6 +285,10 @@ void DataTableReader::close() {
 		cursor = nullptr;
 	}
 	names.clear();
+	keys.clear();
+	types.clear();
+	capture.values.clear();
+	capture.present.clear();
 	row_index = 0;
 }
 
@@ -291,12 +317,11 @@ int64_t DataTableReader::get_row_count() const {
 	return cursor ? cursor->get_row_count() : 0;
 }
 
-Error DataTableReader::_read_next(Dictionary *r_row) {
+Error DataTableReader::_read_next(bool p_convert) {
 	ERR_FAIL_NULL_V_MSG(cursor, ERR_UNCONFIGURED, "The DataTableReader is closed.");
 	if (cursor->is_eof()) {
 		return ERR_FILE_EOF;
 	}
-	DataTableRowCapture capture(names);
 	const Error err = cursor->read_row(capture, context);
 	if (err != OK) {
 		const String message = vformat("Cannot read row %d of \"%s\": %s", row_index, path, context.error);
@@ -304,57 +329,78 @@ Error DataTableReader::_read_next(Dictionary *r_row) {
 		ERR_FAIL_V_MSG(err, message);
 	}
 	_sync_columns();
+	capture.reserve_columns(names.size());
 	row_index++;
-	if (r_row == nullptr) {
+	if (!p_convert) {
 		return OK;
 	}
 	const bool infer = context.options->is_infer_types();
+	const bool as_is = !text_cells && !float_numbers;
 	Variant value;
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
 		if (!capture.present[i]) {
 			continue;
 		}
-		const Variant::Type type = _get_column_type(i);
-		const Variant &cell = capture.values[i];
-		if (float_numbers && type == Variant::NIL && cell.get_type() == Variant::FLOAT && double(cell) == Math::floor(double(cell)) && Math::abs(double(cell)) < 9007199254740992.0) {
-			value = int64_t(double(cell));
-		} else if (!DataTable::convert_read_cell(type, cell, text_cells, infer, value)) {
-			// Like DataTable.load(): a cell that does not convert to its column type is absent.
-			continue;
+		const Variant::Type type = types[i];
+		Variant &cell = capture.values[i];
+		if (as_is && (type == Variant::NIL || type == cell.get_type())) {
+			continue; // The cell has the type of its column (binary): nothing to convert.
 		}
-		(*r_row)[String(names[i])] = value;
+		if (float_numbers && type == Variant::NIL && cell.get_type() == Variant::FLOAT && double(cell) == Math::floor(double(cell)) && Math::abs(double(cell)) < 9007199254740992.0) {
+			cell = int64_t(double(cell));
+		} else if (DataTable::convert_read_cell(type, cell, text_cells, infer, value)) {
+			cell = value;
+		} else {
+			// Like DataTable.load(): a cell that does not convert to its column type is absent.
+			capture.present[i] = 0;
+		}
 	}
 	return OK;
 }
 
-Dictionary DataTableReader::read_row() {
+Error DataTableReader::read_row_cells(const LocalVector<Variant> *&r_cells, const LocalVector<uint8_t> *&r_present) {
+	const Error err = _read_next(true);
+	r_cells = &capture.values;
+	r_present = &capture.present;
+	return err;
+}
+
+Dictionary DataTableReader::_get_row() const {
 	Dictionary row;
-	_read_next(&row);
+	for (uint32_t i = 0; i < capture.values.size(); i++) {
+		if (capture.present[i]) {
+			row[keys[i]] = capture.values[i];
+		}
+	}
 	return row;
+}
+
+Dictionary DataTableReader::read_row() {
+	return _read_next(true) == OK ? _get_row() : Dictionary();
 }
 
 TypedArray<Dictionary> DataTableReader::read_rows(int p_count) {
 	ERR_FAIL_COND_V(p_count < 0, TypedArray<Dictionary>());
 	TypedArray<Dictionary> rows;
 	for (int i = 0; i < p_count && !is_eof(); i++) {
-		Dictionary row;
-		if (_read_next(&row) != OK) {
+		if (_read_next(true) != OK) {
 			break;
 		}
-		rows.push_back(row);
+		rows.push_back(_get_row());
 	}
 	return rows;
 }
 
 Error DataTableReader::read_into(Object *p_target) {
 	ERR_FAIL_NULL_V(p_target, ERR_INVALID_PARAMETER);
-	Dictionary row;
-	const Error err = _read_next(&row);
+	const Error err = _read_next(true);
 	if (err != OK) {
 		return err;
 	}
-	for (const KeyValue<Variant, Variant> &cell : row) {
-		p_target->set(StringName(cell.key), cell.value);
+	for (uint32_t i = 0; i < capture.values.size(); i++) {
+		if (capture.present[i]) {
+			p_target->set(names[i], capture.values[i]);
+		}
 	}
 	return OK;
 }
@@ -367,7 +413,7 @@ Error DataTableReader::_skip_to(int64_t p_row) {
 	row_index = 0;
 	ERR_FAIL_NULL_V_MSG(cursor, ERR_CANT_OPEN, vformat("Cannot open \"%s\" again: %s", path, context.error));
 	while (row_index < p_row) {
-		const Error err = _read_next(nullptr);
+		const Error err = _read_next(false);
 		if (err != OK) {
 			return err == ERR_FILE_EOF ? ERR_PARAMETER_RANGE_ERROR : err;
 		}

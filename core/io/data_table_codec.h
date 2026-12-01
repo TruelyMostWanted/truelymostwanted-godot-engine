@@ -56,6 +56,14 @@ public:
 	virtual void add_row() = 0;
 	// A cell of the current row. Text formats pass the cell text; the sink converts it to the column type.
 	virtual void set_cell(int p_column, const Variant &p_value) = 0;
+	// Typed cells of the current row (binary): same as set_cell() with the value, but a sink may store them without a Variant.
+	// `set_text()` takes UTF-8 bytes that are valid until it returns. A sink that does not override them gets set_cell().
+	virtual void set_int(int p_column, int64_t p_value) { set_cell(p_column, p_value); }
+	virtual void set_float(int p_column, double p_value) { set_cell(p_column, p_value); }
+	virtual void set_bool(int p_column, bool p_value) { set_cell(p_column, p_value); }
+	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) { set_cell(p_column, String::utf8(p_utf8, p_length)); }
+	// The number of rows that follow, when the file tells it before the rows: storage can be reserved once.
+	virtual void reserve_rows(int64_t p_rows) {}
 	virtual ~DataTableRowSink() {}
 };
 

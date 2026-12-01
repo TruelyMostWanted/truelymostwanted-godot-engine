@@ -593,4 +593,109 @@ TEST_CASE("[DataTable][Binary][Resource] A file that is no table fails to load")
 	CHECK(err != OK);
 }
 
+// Cells and columns that span the chunk buffer of the reader (64 KiB and less), absent cells of every type, a text larger
+// than a chunk.
+static Ref<DataTable> make_wide(int p_count) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->add_column("text", Variant::STRING);
+	table->add_column("flag", Variant::BOOL);
+	table->add_column("value", Variant::FLOAT);
+	table->add_column("tags", Variant::ARRAY);
+	for (int i = 0; i < p_count; i++) {
+		Dictionary row;
+		row["id"] = i;
+		if (i % 5 != 1) {
+			row["text"] = i == 7 ? String("x").repeat(100000) : String::utf8("T\xC3\xA4g ").repeat(i % 40);
+		}
+		if (i % 3 != 0) {
+			row["flag"] = i % 2 == 0;
+		}
+		if (i % 4 != 2) {
+			row["value"] = i * 0.5;
+		}
+		if (i % 6 == 5) {
+			row["tags"] = Array{ i, "t" };
+		}
+		table->add_row(row);
+	}
+	return table;
+}
+
+TEST_CASE("[DataTable][Binary] Cells that span the read buffer, in both layouts, from a file and from bytes") {
+	const Ref<DataTable> wide = make_wide(3000);
+	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
+		const TempFile temp("wide.gdtable");
+		REQUIRE(wide->save(temp.path, layout(file_layout)) == OK);
+		check_same(DataTable::load_table(temp.path), wide);
+		check_same(from_bytes(to_bytes(wide, file_layout)), wide);
+
+		Ref<DataTableReader> reader;
+		reader.instantiate();
+		REQUIRE(reader->open(temp.path) == OK);
+		for (int row = 0; row < 3000; row++) {
+			CHECK(reader->read_row() == wide->get_row(row));
+		}
+		CHECK(reader->is_eof());
+		for (const int row : { 2999, 0, 1500, 7, 8, 1024, 1023, 2048 }) {
+			REQUIRE(reader->seek_row(row) == OK);
+			CHECK(reader->read_row() == wide->get_row(row));
+		}
+		reader.unref();
+		CHECK(live_cursors() == 0);
+	}
+}
+
+TEST_CASE("[DataTable][Binary] Every shorter file fails cleanly, in both layouts") {
+	const Ref<DataTable> items = make_items();
+	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
+		const PackedByteArray bytes = to_bytes(items, file_layout);
+		ERR_PRINT_OFF;
+		for (int size = 0; size < bytes.size(); size++) {
+			CHECK(from_bytes(bytes.slice(0, size)).is_null());
+		}
+		ERR_PRINT_ON;
+		check_same(from_bytes(bytes), items);
+	}
+}
+
+TEST_CASE("[DataTable][Binary] A schema of another type converts the cells of the file") {
+	Ref<DataTable> types;
+	types.instantiate();
+	types->add_column("n", Variant::STRING);
+	types->add_column("text", Variant::STRING);
+	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
+		const Ref<DataTable> table = from_bytes(to_bytes(make_numbers(20), file_layout), types->get_schema());
+		REQUIRE(table.is_valid());
+		REQUIRE(table->get_row_count() == 20);
+		CHECK(table->get_column_type(0) == Variant::STRING);
+		CHECK(table->get_cell(3, 0) == Variant("3"));
+		CHECK(table->get_cell(3, 1) == Variant("3"));
+		CHECK_FALSE(table->has_cell(7, 1));
+		CHECK(table->get_cell(19, 0) == Variant("19"));
+	}
+}
+
+TEST_CASE("[DataTableReader] read_row_cells() reuses its buffers") {
+	const TempFile temp("cells.gdtable");
+	REQUIRE(make_numbers(10)->save(temp.path) == OK);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(temp.path) == OK);
+	const LocalVector<Variant> *cells = nullptr;
+	const LocalVector<uint8_t> *present = nullptr;
+	REQUIRE(reader->read_row_cells(cells, present) == OK);
+	const LocalVector<Variant> *first = cells;
+	CHECK(present->size() == cells->size());
+	CHECK((*present)[0] == 1);
+	CHECK((*cells)[0] == Variant(0));
+	CHECK((*present)[1] == 0); // Row 0 has no text.
+	REQUIRE(reader->read_row_cells(cells, present) == OK);
+	CHECK(cells == first);
+	CHECK((*cells)[0] == Variant(1));
+	CHECK((*cells)[1] == Variant("1"));
+	CHECK((*present)[1] == 1);
+}
+
 } // namespace TestDataTableBinary

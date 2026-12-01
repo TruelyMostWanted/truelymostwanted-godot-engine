@@ -74,6 +74,8 @@ private:
 	static void _register_binary_codec();
 	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options);
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
+	// Moves the dense cells of a sink column into the table column of the same type.
+	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
 	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
 	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.

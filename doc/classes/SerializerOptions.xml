@@ -112,7 +112,7 @@
 			A header, then the cells row by row. [DataTableReader] streams such a file.
 		</constant>
 		<constant name="TABLE_LAYOUT_COLUMNS" value="1" enum="TableLayout">
-			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] reads such a file whole when it opens it.
+			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] streams it with a read buffer per column.
 		</constant>
 		<constant name="TABLE_LAYOUT_RAW" value="2" enum="TableLayout">
 			No header: the row count, then every cell row by row ([int] as 32 bits, [float] as 32 bits, absent cells as the default of their type). Reading needs the columns: a schema, or the class of [method DataTable.load_array].
