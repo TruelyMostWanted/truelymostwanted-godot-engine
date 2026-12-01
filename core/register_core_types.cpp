@@ -51,6 +51,7 @@
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
 #include "core/io/data_table.h"
+#include "core/io/data_table_reader.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/dir_access.h"
 #include "core/io/dtls_server.h"
@@ -407,6 +408,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(DataTableValidationOptions);
 	GDREGISTER_CLASS(DataTableValidation);
 	GDREGISTER_CLASS(DataTable);
+	GDREGISTER_CLASS(DataTableReader);
 	GDREGISTER_CLASS(RegExMatch);
 	GDREGISTER_CLASS(RegEx);
 
