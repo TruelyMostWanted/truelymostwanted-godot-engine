@@ -84,7 +84,7 @@ public:
 		return m_member; \
 	}
 	BENCH_ROW_PROPERTY(int64_t, id, id)
-	BENCH_ROW_PROPERTY(const String &, name, name)
+	BENCH_ROW_PROPERTY(const String &, item_name, name)
 	BENCH_ROW_PROPERTY(const String &, description, description)
 	BENCH_ROW_PROPERTY(int64_t, item_level, item_level)
 	BENCH_ROW_PROPERTY(int64_t, buy_price, buy_price)

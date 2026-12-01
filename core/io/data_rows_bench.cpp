@@ -258,7 +258,7 @@ void DataRowsBench::_bind_methods() {
 
 void BenchRow::_bind_methods() {
 	BENCH_ROW_BIND(Variant::INT, id, "Id")
-	BENCH_ROW_BIND(Variant::STRING, name, "Name")
+	BENCH_ROW_BIND(Variant::STRING, item_name, "Name")
 	BENCH_ROW_BIND(Variant::STRING, description, "Description")
 	BENCH_ROW_BIND(Variant::INT, item_level, "ItemLevel")
 	BENCH_ROW_BIND(Variant::INT, buy_price, "BuyPrice")
