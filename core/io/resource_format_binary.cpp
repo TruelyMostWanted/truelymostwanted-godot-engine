@@ -2086,7 +2086,24 @@ static String _resource_get_class(Ref<Resource> p_resource) {
 	}
 }
 
+// Per thread: how many binary saves run on it (a save can nest, e.g. a saver that saves another resource).
+static thread_local int binary_saves = 0;
+
+namespace {
+// Marks the whole save, scan of the sub-resources and writing of the properties: every exit path resets it, saves on
+// other threads are not affected (#534).
+struct BinarySaveGuard {
+	BinarySaveGuard() { binary_saves++; }
+	~BinarySaveGuard() { binary_saves--; }
+};
+} // namespace
+
+bool ResourceFormatSaverBinary::is_saving() {
+	return binary_saves > 0;
+}
+
 Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
+	BinarySaveGuard guard;
 	Resource::seed_scene_unique_id(p_path.hash());
 
 	Error err;
