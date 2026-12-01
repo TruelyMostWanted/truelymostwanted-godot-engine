@@ -154,7 +154,7 @@ bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &
 		undo_redo->add_do_method(this, "_set_painted_mask", p_layer, changed_cells[i], new_value);
 		undo_redo->add_undo_method(this, "_set_painted_mask", p_layer, changed_cells[i], _get_painted_mask(p_layer, changed_cells[i]));
 	}
-	undo_redo->commit_action(); // version_changed rebuilds the graph.
+	undo_redo->commit_action(); // Do, undo and redo all go through _set_painted_mask(), which marks the graph dirty.
 	return true;
 }
 
@@ -189,6 +189,7 @@ void TileMapPathGraphEditor::_set_painted_mask(Object *p_layer, const Vector2i &
 	} else {
 		layer->set_meta(key, painted);
 	}
+	queue_rebuild(); // version_changed only comes with undo and redo, not with the commit of the action.
 }
 
 void TileMapPathGraphEditor::_bind_methods() {
@@ -268,7 +269,7 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
 			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("Label"));
 			const String hint = TTR("Zoom in to see the neighbor arrows.");
-			const Vector2 hint_pos = Vector2(8, 24) * EDSCALE + Vector2(0, font->get_ascent(font_size));
+			const Vector2 hint_pos = Vector2(8, 80) * EDSCALE + Vector2(0, font->get_ascent(font_size));
 			p_overlay->draw_string(font, hint_pos + Vector2(1, 1), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8));
 			p_overlay->draw_string(font, hint_pos, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 1));
 		} else {
