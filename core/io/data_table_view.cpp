@@ -1234,11 +1234,11 @@ void DataTableView::_rebuild_view() {
 
 Error DataTableView::sort(int p_column, DataTable::SortOrder p_order) {
 	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
 	if (state == STATE_INDEXING) {
 		return ERR_BUSY;
 	}
-	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	sort_column = p_column;
 	sort_order = p_order;
 	_rebuild_view();
@@ -1247,11 +1247,11 @@ Error DataTableView::sort(int p_column, DataTable::SortOrder p_order) {
 
 Error DataTableView::filter(const String &p_text, int p_column, bool p_case_sensitive) {
 	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
 	if (state == STATE_INDEXING) {
 		return ERR_BUSY;
 	}
-	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	filter_text = p_text;
 	filter_column = p_column;
 	filter_case_sensitive = p_case_sensitive;

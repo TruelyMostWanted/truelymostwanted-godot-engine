@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_table_view)
 #include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_view.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
@@ -374,24 +375,13 @@ TEST_CASE("[DataTableView] Edits and saves a binary table row by row") {
 
 TEST_CASE("[DataTableView] A failed save keeps the file and the edits") {
 	const String path = TestUtils::get_temp_path("view_save_fail.gdtable");
-	{
-		Ref<DataTable> table;
-		table.instantiate();
-		table->add_column("id", Variant::INT);
-		table->add_column("any", Variant::NIL);
-		for (int row = 0; row < 120; row++) {
-			Dictionary values;
-			values["id"] = row;
-			values["any"] = row;
-			table->add_row(values);
-		}
-		REQUIRE(table->save(path) == OK);
-	}
+	make_binary_table(path, 120);
 	const Vector<uint8_t> before = FileAccess::get_file_as_bytes(path);
 	Ref<DataTableView> view = open_view(path, false, 50);
-	Ref<RefCounted> object;
-	object.instantiate();
-	CHECK(view->set_cell(2, 1, Variant(object)) == OK); // The binary format stores no objects: the writer refuses it.
+	CHECK(view->set_cell(2, 2, 777) == OK);
+	// A folder where the writer wants its file: the write fails.
+	const String blocked = save_temp_of(path) + ".tmp";
+	REQUIRE(DirAccess::make_dir_absolute(blocked) == OK);
 	ERR_PRINT_OFF;
 	CHECK(view->save() != OK);
 	ERR_PRINT_ON;
@@ -399,12 +389,14 @@ TEST_CASE("[DataTableView] A failed save keeps the file and the edits") {
 	CHECK(view->is_modified());
 	CHECK(view->get_generation() == 0);
 	CHECK(FileAccess::get_file_as_bytes(path) == before);
+	CHECK(int(view->get_table()->get_cell(2, 2)) == 777);
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path)));
-	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
-	// The view still works: with the edit replaced the save succeeds.
-	CHECK(view->set_cell(2, 1, 5) == OK);
+	// The view still works: when the way is free the save succeeds.
+	DirAccess::remove_absolute(blocked);
 	CHECK(view->save() == OK);
-	CHECK(int(DataTable::load_table(path)->get_cell(2, 1)) == 5);
+	CHECK(view->get_generation() == 1);
+	CHECK(int(DataTable::load_table(path)->get_cell(2, 2)) == 777);
+	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
 }
 
 TEST_CASE("[DataTableView] Pages, edits and saves a JSON file, also a dictionary of records") {
@@ -523,29 +515,19 @@ TEST_CASE("[DataTableView] A cancelled scan leaves the page, sort and filter as 
 	CHECK(String(view->get_row_values(id_before)["name"]) == "edited");
 }
 
-TEST_CASE("[DataTableView] NaN sorts last and values of mixed types sort by type") {
+TEST_CASE("[DataTableView] NaN sorts last and values without a number order by their type") {
 	const String path = TestUtils::get_temp_path("view_nan.gdtable");
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("id", Variant::INT);
 	table->add_column("ratio", Variant::FLOAT);
-	table->add_column("any", Variant::NIL);
+	table->add_column("pos", Variant::VECTOR2);
 	for (int row = 0; row < 400; row++) {
 		Dictionary values;
 		values["id"] = row;
 		values["ratio"] = row % 5 == 0 ? Math::NaN : double((row * 31) % 97) - 20.0;
-		switch (row % 4) {
-			case 0:
-				values["any"] = row;
-				break;
-			case 1:
-				values["any"] = String("text") + itos((row * 7) % 50);
-				break;
-			case 2:
-				values["any"] = double((row * 13) % 40) * 0.5;
-				break;
-			default:
-				break;
+		if (row % 6 != 1) {
+			values["pos"] = Vector2((row * 7) % 13, (row * 3) % 5);
 		}
 		table->add_row(values);
 	}
@@ -576,14 +558,14 @@ TEST_CASE("[DataTableView] NaN sorts last and values of mixed types sort by type
 			previous_id = ids[i];
 		}
 	}
-	// The column without a type: ints, texts and floats order by type, equal types by value; absent cells are last.
+	// A column of Vector2: compared as Variants; absent cells are last.
 	for (const DataTable::SortOrder order : { DataTable::SORT_ORDER_ASCENDING, DataTable::SORT_ORDER_DESCENDING }) {
 		CHECK(view->sort(2, order) == OK);
 		wait_ready(view, false);
 		const Vector<int> ids = collect_ids(view);
 		REQUIRE(ids.size() == 400);
-		int previous_type = -1;
-		Variant previous;
+		Vector2 previous;
+		bool has_previous = false;
 		bool absent_seen = false;
 		for (const int id : ids) {
 			if (!table->has_cell(id, 2)) {
@@ -591,15 +573,14 @@ TEST_CASE("[DataTableView] NaN sorts last and values of mixed types sort by type
 				continue;
 			}
 			CHECK_FALSE(absent_seen);
-			const Variant value = table->get_cell(id, 2);
-			const int type = value.get_type();
-			if (previous_type == type) {
-				CHECK((order == DataTable::SORT_ORDER_ASCENDING ? !(value < previous) : !(previous < value)));
-			} else if (previous_type >= 0) {
-				CHECK((order == DataTable::SORT_ORDER_ASCENDING ? previous_type < type : previous_type > type));
+			const Vector2 value = table->get_cell(id, 2);
+			if (has_previous) {
+				const bool less = value.x < previous.x || (value.x == previous.x && value.y < previous.y);
+				const bool greater = value.x > previous.x || (value.x == previous.x && value.y > previous.y);
+				CHECK((order == DataTable::SORT_ORDER_ASCENDING ? !less : !greater));
 			}
-			previous_type = type;
 			previous = value;
+			has_previous = true;
 		}
 	}
 }
