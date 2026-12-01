@@ -167,7 +167,7 @@ class SubtitlesDock : public EditorDock {
 	double view_start = 0.0;
 	double pixels_per_second = 100.0;
 	double custom_length = 0.0; // The timeline length set in the dock without a stream; 0 for the automatic one.
-	bool fit_pending = false; // Zoom out to the whole stream once the timeline has a size.
+	bool zoom_fitted = false; // The whole stream fills the timeline, also after a resize; cleared by a manual zoom.
 	double playhead = 0.0;
 	bool playing = false;
 	bool snap = true;

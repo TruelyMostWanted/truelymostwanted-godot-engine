@@ -782,8 +782,9 @@ void SubtitlesDock::_update_video_text() {
 }
 
 void SubtitlesDock::_update_scroll() {
-	if (fit_pending && timeline->get_size().width > 0) {
-		fit_pending = false;
+	if (zoom_fitted && timeline->get_size().width > 0) {
+		// Also on every resize (the dock gets its width after it opens), until the user zooms.
+		view_start = 0.0;
 		pixels_per_second = CLAMP(timeline->get_size().width / _get_length(), MIN_PIXELS_PER_SECOND * EDSCALE, MAX_PIXELS_PER_SECOND * EDSCALE); // A 2 second clip fills the timeline.
 		zoom_widget->set_zoom(float(pixels_per_second / 100.0));
 	}
@@ -862,6 +863,7 @@ void SubtitlesDock::_bind_methods() {
 
 void SubtitlesDock::_set_zoom(double p_pixels_per_second, double p_anchor_x) {
 	// Keeps the time under `p_anchor_x` in place.
+	zoom_fitted = false; // A manual zoom stays when the dock is resized.
 	const double time = _x_to_time(p_anchor_x);
 	pixels_per_second = CLAMP(p_pixels_per_second, MIN_PIXELS_PER_SECOND * EDSCALE, MAX_PIXELS_PER_SECOND * EDSCALE);
 	view_start = time - p_anchor_x / pixels_per_second;
@@ -2193,7 +2195,7 @@ void SubtitlesDock::_load(const Ref<Resource> &p_resource) {
 	selected = -1;
 	playhead = 0.0;
 	view_start = 0.0;
-	fit_pending = true;
+	zoom_fitted = true;
 	_set_stream(new_stream);
 }
 
