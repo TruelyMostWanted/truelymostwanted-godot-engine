@@ -369,9 +369,9 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 	translation_server->set_locale("en"); // The numbers are grouped for the locale.
 	DataTableContainer *box = make_container(make_rows_table(250));
 	DataTableGrid *grid = box->get_grid();
-	CHECK(box->get_page_size() == 0); // All rows under 10,000 rows.
-	CHECK(grid->get_row_limit() == 0);
-	CHECK(box->get_page_count() == 1);
+	CHECK(box->get_page_size() == 100); // The default, for every table size.
+	CHECK(grid->get_row_limit() == 100);
+	CHECK(box->get_page_count() == 3);
 
 	SUBCASE("A page size cuts the grid to pages and keeps the table whole") {
 		box->set_page_size(100);
@@ -449,28 +449,17 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 		SIGNAL_UNWATCH(grid, "rows_removal_requested");
 	}
 
-	SUBCASE("The automatic size is decided with hysteresis and by the rows of the table") {
+	SUBCASE("Every table size starts with pages of 100 rows") {
 		memdelete(box);
-		box = make_container(make_rows_table(9500));
-		CHECK(box->get_page_size() == 0);
-		TypedArray<Dictionary> more;
-		for (int i = 0; i < 600; i++) {
-			more.push_back(Dictionary());
-		}
-		box->get_table()->add_rows(more); // 10,100 rows.
-		CHECK(box->get_page_size() == 1000);
-		box->get_table()->remove_rows(0, 500); // 9,600 rows: between the limits, stays paged.
-		CHECK(box->get_page_size() == 1000);
-		box->get_grid()->set_filter_text("Row 1"); // Few rows shown: the size does not flap.
-		CHECK(box->get_page_size() == 1000);
-		box->get_grid()->set_filter_text("");
-		box->get_table()->remove_rows(0, 700); // 8,900 rows: back to all.
-		CHECK(box->get_page_size() == 0);
-		box->get_table()->add_rows(more); // 9,500 rows: between the limits, stays all.
-		CHECK(box->get_page_size() == 0);
+		box = make_container(make_rows_table(12000));
+		CHECK(box->get_page_size() == 100);
+		CHECK(box->get_grid()->get_row_limit() == 100);
+		CHECK(box->get_page_count() == 120);
+		box->get_table()->add_row();
+		CHECK(box->get_page_size() == 100);
 	}
 
-	SUBCASE("A scene stores page_size only when it was set, and never the page") {
+	SUBCASE("A scene stores page_size, and never the page") {
 		const auto usage_of = [&](const String &p_name) {
 			List<PropertyInfo> properties;
 			box->get_property_list(&properties);
@@ -481,7 +470,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 			}
 			return uint32_t(0);
 		};
-		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) == 0);
+		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) != 0);
 		CHECK((usage_of("page") & PROPERTY_USAGE_STORAGE) == 0);
 		box->set_page_size(500);
 		CHECK((usage_of("page_size") & PROPERTY_USAGE_STORAGE) != 0);
@@ -505,19 +494,19 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 		box->get_grid()->grab_focus();
 		box->get_grid()->select_cell(0, 0);
 		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
-		CHECK(status->get_text() == "12,000 / 12,000 rows, 12,000 selected (1,000 on this page)");
+		CHECK(status->get_text() == "12,000 / 12,000 rows, 12,000 selected (100 on this page)");
 	}
 
-	SUBCASE("The automatic page size comes back when the host shows another source") {
-		box->set_page_size(100);
-		box->reset_page_size();
-		CHECK(box->get_page_size() == 0);
-		CHECK(grid->get_row_limit() == 0);
-		box->set_table(make_rows_table(12000));
-		CHECK(box->get_page_size() == 1000);
+	SUBCASE("The default page size comes back when the host shows another source") {
 		box->set_page_size(500);
 		box->reset_page_size();
-		CHECK(box->get_page_size() == 1000);
+		CHECK(box->get_page_size() == 100);
+		CHECK(grid->get_row_limit() == 100);
+		box->set_page_size(0);
+		box->set_table(make_rows_table(12000));
+		CHECK(box->get_page_size() == 0); // Set on purpose: stays until reset.
+		box->reset_page_size();
+		CHECK(box->get_page_size() == 100);
 	}
 
 	SUBCASE("A long message clips and the paging bar collapses without growing the minimum width") {
@@ -544,16 +533,6 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 		CHECK(box->get_status_bar()->get_rect().get_end().x <= minimum + 1); // Fits, up to the rounding of the sizes.
 	}
 
-	SUBCASE("Rows added while the size is automatic switch to pages above 10,000 rows") {
-		memdelete(box);
-		box = make_container(make_rows_table(12000));
-		CHECK(box->get_page_size() == 1000);
-		CHECK(box->get_grid()->get_row_limit() == 1000);
-		CHECK(box->get_page_count() == 12);
-		box->set_page_size(0); // Set by hand: stays.
-		box->get_table()->add_row();
-		CHECK(box->get_page_size() == 0);
-	}
 	memdelete(box);
 	translation_server->set_locale(old_locale);
 }
