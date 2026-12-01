@@ -2955,6 +2955,11 @@ void DocumentEditorContainer::_reload_scripts(bool p_refresh_only) {
 }
 
 void DocumentEditorContainer::_auto_format_text(ScriptEditorBase *p_seb) const {
+	// Data files keep the formatting of the user (the Data docks patch the text and keep it).
+	const Ref<Resource> edited = p_seb ? p_seb->get_edited_resource() : Ref<Resource>();
+	if (Object::cast_to<JSON>(edited.ptr()) || Object::cast_to<TextDataFormat>(edited.ptr())) {
+		return;
+	}
 	if (TextEditorBase *teb = Object::cast_to<TextEditorBase>(p_seb)) {
 		if (trim_trailing_whitespace_on_save) {
 			teb->trim_trailing_whitespace();
