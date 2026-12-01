@@ -322,11 +322,11 @@
 		<constant name="STATE_SCANNING" value="3" enum="State">
 			A [method sort] or [method filter] reads the file. The page table shows the rows of the previous view until the scan ends; edits return [constant @GlobalScope.ERR_BUSY].
 		</constant>
-		<constant name="DEFAULT_PAGE_SIZE" value="1024">
-			The default of [member page_size].
-		</constant>
 		<constant name="FILTER_ALL_COLUMNS" value="-1">
 			The column of [method filter] that searches every column.
+		</constant>
+		<constant name="DEFAULT_PAGE_SIZE" value="1024">
+			The default of [member page_size].
 		</constant>
 	</constants>
 </class>
