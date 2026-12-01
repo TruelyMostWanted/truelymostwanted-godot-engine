@@ -129,6 +129,7 @@ void AStarGrid2D::update() {
 
 	points.clear();
 	solid_mask.clear();
+	has_neighbor_masks = false;
 
 	const int32_t end_x = region.get_end().x;
 	const int32_t end_y = region.get_end().y;
@@ -183,6 +184,9 @@ bool AStarGrid2D::is_dirty() const {
 
 void AStarGrid2D::set_jumping_enabled(bool p_enabled) {
 	jumping_enabled = p_enabled;
+	if (jumping_enabled && has_neighbor_masks) {
+		WARN_PRINT_ONCE("AStarGrid2D: point neighbors are ignored while jumping is enabled.");
+	}
 }
 
 bool AStarGrid2D::is_jumping_enabled() const {
@@ -246,6 +250,12 @@ void AStarGrid2D::set_point_neighbors(const Vector2i &p_id, BitField<Neighbors> 
 	ERR_FAIL_COND_MSG(!is_in_boundsv(p_id), vformat("Can't set point's neighbors. Point %s out of bounds %s.", p_id, region));
 	ERR_FAIL_COND_MSG((int64_t(p_neighbors) & ~int64_t(NEIGHBORS_ALL)) != 0, vformat("Invalid neighbors mask %d: only the 8 lowest bits are neighbors.", int64_t(p_neighbors)));
 	_get_point_unchecked(p_id)->neighbors = uint8_t(int64_t(p_neighbors));
+	if (int64_t(p_neighbors) != int64_t(NEIGHBORS_ALL)) {
+		has_neighbor_masks = true;
+		if (jumping_enabled) {
+			WARN_PRINT_ONCE("AStarGrid2D: point neighbors are ignored while jumping is enabled.");
+		}
+	}
 }
 
 BitField<AStarGrid2D::Neighbors> AStarGrid2D::get_point_neighbors(const Vector2i &p_id) const {
