@@ -515,10 +515,14 @@ void DataTreeEditor::_save() {
 		return;
 	}
 	EditorNode::get_singleton()->save_resource(file->resource);
+	if (file->adapter.is_valid()) {
+		file->adapter->clear_text_notice();
+	}
 	TextEditorBase *text_editor = DataTableActions::get_text_editor(file->resource);
 	if (text_editor && !_is_unsaved(*file)) {
 		text_editor->tag_saved_version();
 	}
+	_update_status();
 }
 
 void DataTreeEditor::_close_file(int p_index) {
@@ -617,6 +621,9 @@ void DataTreeEditor::_update_status() {
 	if (file && file->table.is_valid()) {
 		const String key = file->table->get_location().key;
 		parts.push_back(key.is_empty() ? TTR("Top level") : file->adapter->format_path(DataTreeAdapter::split_path(key)));
+	}
+	if (file && file->adapter.is_valid() && !file->adapter->get_text_notice().is_empty()) {
+		parts.push_back(file->adapter->get_text_notice());
 	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();

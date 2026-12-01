@@ -723,13 +723,17 @@ bool DataTreeAdapter::_verify_patch(const String &p_text, int p_from, int p_to, 
 	return _parse_fragment(p_text.substr(p_from, p_to - p_from), parsed) && _is_same_data(parsed, p_fragment);
 }
 
+void DataTreeAdapter::_set_lost_notice() {
+	text_notice = TTR("This edit could not keep the text of the file: comments and formatting will be rewritten on save.");
+}
+
 void DataTreeAdapter::_flush_edit(bool p_ok, const String &p_text, bool p_had_text) {
 	if (p_ok) {
 		_set_kept_text(p_text);
 	} else {
 		_drop_kept_text();
 		if (p_had_text) {
-			text_notice = TTR("This edit could not keep the text of the file: comments and formatting will be rewritten on save.");
+			_set_lost_notice();
 		}
 	}
 	_emit_changed();
@@ -1827,6 +1831,103 @@ static void _ini_tree_remove_lines(Vector<String> &r_lines, const LocalVector<IN
 	}
 }
 
+// The first line of the comment lines directly above line p_index (p_index itself without any): they describe it
+// and move with it.
+static int _ini_tree_block_start(const Vector<String> &p_lines, const LocalVector<INITreeTextLine> &p_info, int p_index) {
+	int start = p_index;
+	while (start > 0 && p_info[start - 1].kind == INITreeTextLine::KIND_OTHER && !p_lines[start - 1].strip_edges().is_empty()) {
+		start--;
+	}
+	return start;
+}
+
+// The index of list item p_index after the item p_from moved to p_to.
+static int _ini_tree_moved_index(int p_index, int p_from, int p_to) {
+	if (p_index == p_from) {
+		return p_to;
+	}
+	if (p_from < p_to && p_index > p_from && p_index <= p_to) {
+		return p_index - 1;
+	}
+	if (p_from > p_to && p_index >= p_to && p_index < p_from) {
+		return p_index + 1;
+	}
+	return p_index;
+}
+
+// The headers of the text (line index and first line with their comments) and whether the file separates its
+// sections with a blank line.
+static void _ini_tree_headers(const Vector<String> &p_lines, const LocalVector<INITreeTextLine> &p_info, LocalVector<int> &r_headers, LocalVector<int> &r_starts, bool &r_spaced) {
+	r_spaced = false;
+	for (int i = 0; i < (int)p_lines.size(); i++) {
+		if (p_info[i].kind == INITreeTextLine::KIND_HEADER) {
+			const int start = _ini_tree_block_start(p_lines, p_info, i);
+			r_headers.push_back(i);
+			r_starts.push_back(start);
+			r_spaced = r_spaced || (start > 0 && p_lines[start - 1].strip_edges().is_empty());
+		}
+	}
+}
+
+// Moves the lines [p_start, p_line] to p_at (a line of the text before the move); the other lines keep their order.
+static void _ini_tree_move_lines(Vector<String> &r_lines, int p_start, int p_line, int p_at) {
+	Vector<String> moved;
+	for (int i = p_start; i <= p_line; i++) {
+		moved.push_back(r_lines[i]);
+	}
+	const int at = p_at > p_line ? p_at - moved.size() : p_at;
+	for (int i = p_line; i >= p_start; i--) {
+		r_lines.remove_at(i);
+	}
+	for (int i = 0; i < moved.size(); i++) {
+		r_lines.insert(at + i, moved[i]);
+	}
+}
+
+// The lines with the ones marked in p_moving moved to p_at (a line of the text before the move, p_end: after the
+// last line with text). A file that separates its sections with blank lines does so after the move, and the blank
+// lines at its end stay the ones it had.
+static Vector<String> _ini_tree_move_blocks(const Vector<String> &p_lines, const LocalVector<bool> &p_moving, int p_at, int p_end, bool p_spaced, const String &p_cr) {
+	Vector<String> moved;
+	Vector<String> kept;
+	int kept_at = -1;
+	for (int i = 0; i < (int)p_lines.size(); i++) {
+		kept_at = i == p_at ? (int)kept.size() : kept_at;
+		if (p_moving[i]) {
+			moved.push_back(p_lines[i]);
+		} else {
+			kept.push_back(p_lines[i]);
+		}
+	}
+	kept_at = kept_at < 0 ? kept.size() : kept_at;
+	while (!moved.is_empty() && moved[moved.size() - 1].strip_edges().is_empty()) {
+		moved.remove_at(moved.size() - 1);
+	}
+	Vector<String> result;
+	for (int i = 0; i < kept_at; i++) {
+		result.push_back(kept[i]);
+	}
+	if (p_spaced && kept_at > 0 && !kept[kept_at - 1].strip_edges().is_empty()) {
+		result.push_back(p_cr);
+	}
+	for (const String &line : moved) {
+		result.push_back(line);
+	}
+	if (p_spaced && kept_at < kept.size() && !kept[kept_at].strip_edges().is_empty()) {
+		result.push_back(p_cr);
+	}
+	for (int i = kept_at; i < kept.size(); i++) {
+		result.push_back(kept[i]);
+	}
+	while (!result.is_empty() && result[result.size() - 1].strip_edges().is_empty()) {
+		result.remove_at(result.size() - 1);
+	}
+	for (int i = p_end; i < (int)p_lines.size(); i++) {
+		result.push_back(p_lines[i]);
+	}
+	return result;
+}
+
 bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value) {
 	Ref<INI> ini = resource;
 	if (ini.is_null() || ini->get_parsed_text().is_empty() || !ini->get_error_message().is_empty()) {
@@ -1962,6 +2063,272 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 	return ini->parse(new_text, true) == OK;
 }
 
+// Scans the keys of p_section for a move: r_line is the first key p_key (a list: the item with that number), r_last
+// the last other key, r_first the first line of every key (a list: of every item number).
+static void _ini_tree_scan_keys(const LocalVector<INITreeTextLine> &p_info, const String &p_section, const String &p_key, bool p_list, int &r_line, int &r_last, HashMap<String, int> &r_first) {
+	for (int i = 0; i < (int)p_info.size(); i++) {
+		if (p_info[i].kind != INITreeTextLine::KIND_KEY || p_info[i].section != p_section || (p_list && !p_info[i].key.is_valid_int())) {
+			continue;
+		}
+		const String id = p_list ? itos(p_info[i].key.to_int()) : p_info[i].key;
+		if (!r_first.has(id)) {
+			r_first[id] = i;
+		}
+		if (id == p_key && r_line < 0) {
+			r_line = i;
+		} else {
+			r_last = i;
+		}
+	}
+}
+
+// The lines p_from .. p_to - 1 move: a flag per line.
+static void _ini_tree_mark(LocalVector<bool> &r_moving, int p_from, int p_to) {
+	for (int i = p_from; i < p_to; i++) {
+		r_moving[i] = true;
+	}
+}
+
+static LocalVector<bool> _ini_tree_no_flags(int p_count) {
+	LocalVector<bool> flags;
+	flags.resize(p_count);
+	for (int i = 0; i < p_count; i++) {
+		flags[i] = false;
+	}
+	return flags;
+}
+
+bool INITreeAdapter::_has_kept_text() const {
+	const Ref<INI> ini = resource;
+	return ini.is_valid() && !ini->get_parsed_text().is_empty() && ini->get_error_message().is_empty();
+}
+
+void INITreeAdapter::_note_lost_text(bool p_had_text, Error p_error) {
+	if (p_error == OK && p_had_text) {
+		_set_lost_notice();
+	}
+}
+
+bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
+	if (!_has_kept_text() || p_path.is_empty()) {
+		return false;
+	}
+	Ref<INI> ini = resource;
+	const PackedStringArray parent_path = parent_of(p_path);
+	Variant node;
+	Variant parent;
+	if (!_resolve(p_path, node) || !_resolve(parent_path, parent)) {
+		return false;
+	}
+	LocalVector<Entry> siblings;
+	get_children(parent_path, 0, -1, siblings);
+	const String segment = p_path[p_path.size() - 1];
+	const bool is_list = _get_kind(parent) == NODE_KIND_INDEXED;
+	// A list is numbered by its keys, whatever the order of its entries.
+	int from = is_list && segment.is_valid_int() ? segment.to_int() : -1;
+	Vector<String> order;
+	HashSet<String> sections; // The siblings that are containers.
+	for (uint32_t i = 0; i < siblings.size(); i++) {
+		order.push_back(siblings[i].segment);
+		if (siblings[i].kind != NODE_KIND_VALUE) {
+			sections.insert(siblings[i].segment);
+		}
+		if (!is_list && siblings[i].segment == segment) {
+			from = i;
+		}
+	}
+	if (from < 0 || from >= (int)siblings.size()) {
+		return false;
+	}
+	const int to = CLAMP(p_index, 0, (int)siblings.size() - 1);
+	if (from == to) {
+		return true;
+	}
+	if (!is_list) {
+		order.remove_at(from);
+		order.insert(to, segment);
+	}
+
+	const String section = _get_container_name(parent_path);
+	const String prefix = section.is_empty() ? String() : section + "/";
+	const String old_text = ini->get_parsed_text();
+	Vector<String> lines = old_text.split("\n");
+	LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
+	const String cr = old_text.contains("\r\n") ? "\r" : "";
+	int end = lines.size(); // The blank lines at the end of the file stay at the end.
+	while (end > 0 && lines[end - 1].strip_edges().is_empty()) {
+		end--;
+	}
+
+	if (is_list) {
+		// The numbers of the items change (keys and headers) ...
+		for (int i = 0; i < (int)lines.size(); i++) {
+			const String line = lines[i].trim_suffix("\r");
+			if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == section && info[i].key.is_valid_int()) {
+				const int index = info[i].key.to_int();
+				const int moved = _ini_tree_moved_index(index, from, to);
+				if (moved != index) {
+					const int start = line.length() - line.strip_edges(true, false).length();
+					const int equal = line.find_char('=');
+					const String spaces = line.substr(start, equal - start);
+					_ini_tree_set_line(lines, i, line.substr(0, start) + itos(moved) + spaces.substr(spaces.strip_edges(false, true).length()) + line.substr(equal));
+				}
+			} else if (info[i].kind == INITreeTextLine::KIND_HEADER && info[i].section != section) {
+				const int index = _ini_tree_item_of(info[i].section, section);
+				const int moved = index < 0 ? index : _ini_tree_moved_index(index, from, to);
+				if (moved != index) {
+					const String rest = info[i].section.substr(prefix.length() + itos(index).length());
+					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + prefix + itos(moved) + rest + "]");
+				}
+			}
+		}
+		// ... and the lines of the moved item go to its new place, as the entries of a list follow the text.
+		info = _ini_tree_scan(lines);
+		const int count = lines.size();
+		if (_is_container(node)) {
+			LocalVector<int> headers;
+			LocalVector<int> starts;
+			bool spaced = false;
+			_ini_tree_headers(lines, info, headers, starts, spaced);
+			LocalVector<bool> moving = _ini_tree_no_flags(count);
+			HashMap<int, int> first_start;
+			int last_end = -1;
+			for (uint32_t j = 0; j < headers.size(); j++) {
+				const int item = info[headers[j]].section == section ? -1 : _ini_tree_item_of(info[headers[j]].section, section);
+				const int stop = j + 1 < headers.size() ? starts[j + 1] : end;
+				if (item == to) {
+					_ini_tree_mark(moving, starts[j], stop);
+				} else if (item >= 0) {
+					if (!first_start.has(item)) {
+						first_start[item] = starts[j];
+					}
+					last_end = MAX(last_end, stop);
+				}
+			}
+			const int *next = first_start.getptr(to + 1);
+			const int at = next ? *next : last_end;
+			if (at < 0) {
+				return false;
+			}
+			lines = _ini_tree_move_blocks(lines, moving, at, end, spaced, cr);
+		} else {
+			int line = -1;
+			int last = -1;
+			HashMap<String, int> first;
+			_ini_tree_scan_keys(info, section, itos(to), true, line, last, first);
+			if (line < 0) {
+				return false;
+			}
+			const int *next = first.getptr(itos(to + 1));
+			const int at = next ? _ini_tree_block_start(lines, info, *next) : last + 1;
+			if (at <= 0) {
+				return false;
+			}
+			_ini_tree_move_lines(lines, _ini_tree_block_start(lines, info, line), line, at);
+		}
+	} else if (!_is_container(node)) {
+		// A key: its lines go before the next key of the section, or after the last one.
+		int line = -1;
+		int last = -1;
+		HashMap<String, int> first;
+		_ini_tree_scan_keys(info, section, segment, false, line, last, first);
+		if (line < 0) {
+			return false;
+		}
+		int at = -1;
+		for (int k = to + 1; k < order.size() && at < 0; k++) {
+			if (!sections.has(order[k]) && first.has(order[k])) {
+				at = _ini_tree_block_start(lines, info, first[order[k]]);
+			}
+		}
+		if (at < 0) {
+			if (last < 0) {
+				return false; // The only key.
+			}
+			at = last + 1;
+		}
+		_ini_tree_move_lines(lines, _ini_tree_block_start(lines, info, line), line, at);
+	} else {
+		// A section: its blocks, with the sections under it, go before the next sibling section, or after the last one.
+		const String name = _get_container_name(p_path);
+		const int count = lines.size();
+		LocalVector<int> headers;
+		LocalVector<int> starts;
+		bool spaced = false;
+		_ini_tree_headers(lines, info, headers, starts, spaced);
+		LocalVector<bool> moving = _ini_tree_no_flags(count);
+		// Where each sibling section starts in the text, and where its last block ends.
+		HashMap<String, int> first_start;
+		HashMap<String, int> last_end;
+		for (uint32_t j = 0; j < headers.size(); j++) {
+			const String &header = info[headers[j]].section;
+			const int stop = j + 1 < headers.size() ? starts[j + 1] : end;
+			if (_ini_tree_in_section(header, name)) {
+				_ini_tree_mark(moving, starts[j], stop);
+				continue;
+			}
+			const String child = header.begins_with(prefix) ? header.substr(prefix.length()).get_slicec('/', 0) : String();
+			if (child.is_empty() || !sections.has(child)) {
+				continue;
+			}
+			if (!first_start.has(child)) {
+				first_start[child] = starts[j];
+			}
+			last_end[child] = stop;
+		}
+		int at = -1;
+		for (int k = to + 1; k < order.size() && at < 0; k++) {
+			const int *start = first_start.getptr(order[k]);
+			at = start ? *start : -1;
+		}
+		if (at < 0) {
+			for (const KeyValue<String, int> &kv : last_end) {
+				at = MAX(at, kv.value);
+			}
+		}
+		if (at < 0) {
+			return false;
+		}
+		lines = _ini_tree_move_blocks(lines, moving, at, end, spaced, cr);
+	}
+
+	const String new_text = String("\n").join(lines);
+	if (new_text == old_text) {
+		return false;
+	}
+	// The new text must read as the same data in the new order, else the whole file is written.
+	Ref<INI> check;
+	check.instantiate();
+	if (check->parse(new_text, true) != OK) {
+		return false;
+	}
+	Ref<INITreeAdapter> tree;
+	tree.instantiate();
+	tree->setup(check);
+	LocalVector<Entry> after;
+	tree->get_children(parent_path, 0, -1, after);
+	if (after.size() != siblings.size()) {
+		return false;
+	}
+	for (uint32_t i = 0; i < after.size(); i++) {
+		if (after[i].segment != (is_list ? itos(i) : order[i])) {
+			return false;
+		}
+	}
+	if (is_list) {
+		Array expected = get_container(parent_path);
+		const Variant item = expected[from];
+		expected.remove_at(from);
+		expected.insert(to, item);
+		if (Variant(expected) != tree->get_container(parent_path)) {
+			return false;
+		}
+	} else if (get_container(PackedStringArray()) != tree->get_container(PackedStringArray())) {
+		return false;
+	}
+	return ini->parse(new_text, true) == OK;
+}
+
 bool INITreeAdapter::_is_named_section(const PackedStringArray &p_path) const {
 	Variant node;
 	Variant parent;
@@ -1979,11 +2346,16 @@ Error INITreeAdapter::set_value(const PackedStringArray &p_path, const Variant &
 	if (_is_container(node)) {
 		return DataTreeAdapter::set_value(p_path, p_value);
 	}
+	if (node.get_type() == p_value.get_type() && node == p_value) {
+		return OK; // The same value: nothing to write.
+	}
 	const String section = _get_container_name(parent_of(p_path));
 	const String key = p_path[p_path.size() - 1];
+	const bool had_text = _has_kept_text();
 	if (!_edit_text(INI_TEXT_SET_VALUE, section, key, String(), p_value)) {
 		Ref<INI> ini = resource;
 		ini->set_value(section, key, p_value);
+		_note_lost_text(had_text);
 	}
 	return OK;
 }
@@ -2006,9 +2378,11 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 		return ERR_ALREADY_EXISTS;
 	}
 	const String section = _get_container_name(p_path);
+	const bool had_text = _has_kept_text();
 	if (!_edit_text(INI_TEXT_ADD_KEY, section, p_key, String(), p_value)) {
 		Ref<INI> ini = resource;
 		ini->set_value(section, p_key, p_value);
+		_note_lost_text(had_text);
 	}
 	return OK;
 }
@@ -2029,7 +2403,10 @@ Error INITreeAdapter::add_container(const PackedStringArray &p_path, const Strin
 			return OK;
 		}
 	}
-	return FlatDataTreeAdapter::add_container(p_path, p_key, p_kind);
+	const bool had_text = _has_kept_text();
+	const Error err = FlatDataTreeAdapter::add_container(p_path, p_key, p_kind);
+	_note_lost_text(had_text, err);
+	return err;
 }
 
 Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_key) {
@@ -2057,7 +2434,10 @@ Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_ke
 	} else if (_edit_text(INI_TEXT_RENAME_KEY, _get_container_name(parent_of(p_path)), from, p_key, Variant())) {
 		return OK;
 	}
-	return DataTreeAdapter::rename(p_path, p_key);
+	const bool had_text = _has_kept_text();
+	const Error err = DataTreeAdapter::rename(p_path, p_key);
+	_note_lost_text(had_text, err);
+	return err;
 }
 
 Error INITreeAdapter::remove(const PackedStringArray &p_path) {
@@ -2081,12 +2461,26 @@ Error INITreeAdapter::remove(const PackedStringArray &p_path) {
 		return OK;
 	}
 	// Without kept text: INI erases a section with its last key, a list renumbers its items. Both write the whole tree.
+	const bool had_text = _has_kept_text();
+	Error err = OK;
 	if (_is_container(node) || item || Dictionary(parent).size() == 1) {
-		return DataTreeAdapter::remove(p_path);
+		err = DataTreeAdapter::remove(p_path);
+	} else {
+		Ref<INI> ini = resource;
+		ini->erase_section_key(section, key);
 	}
-	Ref<INI> ini = resource;
-	ini->erase_section_key(section, key);
-	return OK;
+	_note_lost_text(had_text, err);
+	return err;
+}
+
+Error INITreeAdapter::move(const PackedStringArray &p_path, int p_index) {
+	const bool had_text = _has_kept_text();
+	if (_move_text(p_path, p_index)) {
+		return OK;
+	}
+	const Error err = DataTreeAdapter::move(p_path, p_index);
+	_note_lost_text(had_text, err);
+	return err;
 }
 
 // CSVTreeAdapter

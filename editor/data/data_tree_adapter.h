@@ -163,6 +163,8 @@ protected:
 	virtual bool _is_same_data(const Variant &p_a, const Variant &p_b) const;
 	// Emits `changed` of the resource.
 	void _emit_changed();
+	// An edit could not keep the text of the file: sets the notice (comments and formatting are rewritten on save).
+	void _set_lost_notice();
 
 	// The text to patch in: the kept text, or the text of the running batch. False: nothing to patch (no kept text,
 	// or an earlier edit of the batch failed).
@@ -333,9 +335,11 @@ public:
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
 // the first section are top-level values. Values keep their Variant type.
 // While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
-// (the edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (moves) and an
-// INI without kept text write the whole file. Keys with `=`, a leading `#` or a line break and section names with a
-// line break are refused (ERR_INVALID_DATA): they would not read back as written.
+// (the edits of the former INI dock, #424): comments, blank lines and formatting stay; so they do when a key, a
+// section or a list item is moved (#578): the comment lines directly above a key or a header move with it. An edit
+// that cannot be done in the text, and an INI without kept text, write the whole file (and set the notice). Keys with
+// `=`, a leading `#` or a line break and section names with a line break are refused (ERR_INVALID_DATA): they would
+// not read back as written.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
 
@@ -355,6 +359,13 @@ class INITreeAdapter : public FlatDataTreeAdapter {
 	bool _edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value);
 	// True if p_path is a container under a named container (not a list item): its section can be edited as text.
 	bool _is_named_section(const PackedStringArray &p_path) const;
+	// True if the INI keeps text that parsed without an error.
+	bool _has_kept_text() const;
+	// Sets the notice when an edit that succeeded (p_error) could not keep the text that p_had_text says was kept.
+	void _note_lost_text(bool p_had_text, Error p_error = OK);
+	// Moves the node at p_path to p_index among its siblings in the kept text, after checking that the new text reads as
+	// the moved tree. False (nothing done) when it cannot; true also when the node already is at p_index.
+	bool _move_text(const PackedStringArray &p_path, int p_index);
 
 protected:
 	virtual void _build_flat() const override;
@@ -369,6 +380,7 @@ public:
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
+	virtual Error move(const PackedStringArray &p_path, int p_index) override;
 };
 
 // CSV in path form (header Path,Key,Value): one row per value, Path is the container ("This/Is/A", empty at the
