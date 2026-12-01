@@ -457,7 +457,7 @@ void DataTableGrid::_apply_filter() {
 	}
 	applying_filter = true;
 	LocalVector<uint8_t> hidden;
-	if (!filter_text.is_empty()) {
+	if (!filter_text.is_empty() || _has_row_filter()) {
 		_begin_filter();
 		const int rows = table->get_row_count();
 		hidden.resize_initialized(rows);
@@ -476,6 +476,11 @@ void DataTableGrid::set_filter(const String &p_text, int p_column) {
 	}
 	filter_text = p_text;
 	filter_column = p_column;
+	_apply_filter();
+	emit_signal(SNAME("filter_changed"));
+}
+
+void DataTableGrid::refilter() {
 	_apply_filter();
 	emit_signal(SNAME("filter_changed"));
 }

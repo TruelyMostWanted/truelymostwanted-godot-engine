@@ -57,6 +57,7 @@
 #include "editor/export/editor_export_platform_pc.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/export/pck_export_plugin.h"
+#include "editor/export/pck_package_dock.h"
 #include "editor/export/pck_package_exporter.h"
 #include "editor/export/register_exporters.h"
 #include "editor/export/streaming_assets_export_plugin.h"
@@ -217,6 +218,7 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorSpinSlider);
 	GDREGISTER_INTERNAL_CLASS(SubtitlesTableGrid); // Fork: the segment table of the Subtitles dock (#533).
 	GDREGISTER_INTERNAL_CLASS(EditorDataTableGrid); // Fork: DataTableGrid with Inspector cell editors (#479).
+	GDREGISTER_INTERNAL_CLASS(PCKPackageTableGrid); // Fork: the file table of the PCK Package dock (#465).
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(DataFileTable);
 	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).

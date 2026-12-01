@@ -345,6 +345,9 @@ protected:
 	int _get_view_row_count() const;
 	// After rows were inserted, removed or hidden.
 	virtual void _rows_changed();
+	// True when a subclass hides rows of its own (a folder): _filter_row() is then asked also without filter text.
+	// Call refilter() when what it hides changes. C++ only, not exposed to scripts.
+	virtual bool _has_row_filter() const { return false; }
 	// Called once before _filter_row() is asked for every row of a new filter (sources that search as a whole).
 	// C++ only, not exposed to scripts.
 	virtual void _begin_filter();
@@ -427,6 +430,7 @@ public:
 	void set_filter_column(int p_column);
 	int get_filter_column() const { return filter_column; }
 	void set_filter_case_sensitive(bool p_sensitive);
+	void refilter(); // Asks _filter_row() for every row again. C++ only.
 	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
 	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
 	int get_shown_row_count() const { return _get_view_row_count(); }
