@@ -611,6 +611,7 @@ void SubtitlesDock::_update_table() {
 		_watch_segments(false);
 		shown_segments.clear();
 		if (subtitle.is_null()) {
+			table_view->reset_page_size(); // A page size chosen for the last source does not carry over.
 			table_view->set_table(Ref<DataTable>());
 			table.unref();
 		} else {
@@ -625,6 +626,7 @@ void SubtitlesDock::_update_table() {
 						table->remove_column(column);
 					}
 				}
+				table_view->reset_page_size(); // A page size chosen for the last source does not carry over.
 				table_view->set_table(table);
 				callable_mp(this, &SubtitlesDock::_set_column_widths).call_deferred(); // The grid builds its columns first.
 			} else {

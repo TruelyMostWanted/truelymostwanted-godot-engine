@@ -1092,6 +1092,261 @@ TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in 
 	memdelete(grid);
 }
 
+// A table with one INT column "id" (rows, rows - 1, ... 1), so sorting by id reverses the table rows.
+static Ref<DataTable> make_big_table(int p_rows) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	TypedArray<Dictionary> rows;
+	for (int i = 0; i < p_rows; i++) {
+		Dictionary row;
+		row["id"] = p_rows - i;
+		rows.push_back(row);
+	}
+	table->add_rows(rows);
+	return table;
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] Select all is one range and counts without a row list") {
+	const int rows = 20000;
+	Ref<DataTable> table = make_big_table(rows);
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+	grid->select_cell(0, 0);
+	CHECK(grid->get_selected_row_count() == 1);
+
+	SUBCASE("Ctrl+A selects every row") {
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_selected_row_count() == rows);
+		CHECK(grid->is_row_selected(0));
+		CHECK(grid->is_row_selected(rows - 1));
+		CHECK(grid->get_selected_rows().size() == rows);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(grid->get_selected_row_count() == 1);
+	}
+
+	SUBCASE("The filter takes the hidden rows out and select all skips them") {
+		grid->set_filter_text("1");
+		const int shown = grid->get_shown_row_count();
+		CHECK(shown < rows);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_selected_row_count() == shown);
+		CHECK(grid->get_selected_rows().size() == shown);
+		grid->set_filter_text("");
+		CHECK(grid->get_selected_row_count() == shown); // Rows shown again are not selected.
+	}
+
+	SUBCASE("A shift selection in a sorted view selects the rows it shows") {
+		grid->set_sort_column(0); // Row rows - 1 is the first view row.
+		grid->select_cell(rows - 1, 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		CHECK(grid->get_selected_row_count() == 3);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ rows - 3, rows - 2, rows - 1 }));
+	}
+
+	SUBCASE("Rows removed and inserted keep the count") {
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		table->remove_rows(10, 5);
+		CHECK(grid->get_selected_row_count() == rows - 5);
+		table->insert_row(0);
+		CHECK(grid->get_selected_row_count() == rows - 5); // The new row is not selected.
+		CHECK_FALSE(grid->is_row_selected(0));
+		CHECK(grid->is_row_selected(1));
+	}
+
+	SUBCASE("Cells mode counts the rows of the rectangle") {
+		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->select_cell(5, 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		CHECK(grid->get_selected_row_count() == 3);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_selected_row_count() == rows);
+	}
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] row_offset and row_limit show a page of the view") {
+	Ref<DataTable> table = make_table(); // 5 rows.
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+	CHECK(grid->get_row_offset() == 0);
+	CHECK(grid->get_row_limit() == 0);
+	const float top = grid->get_cell_rect(0, 0).position.y;
+
+	SUBCASE("A page starts at the top and the table keeps all its rows") {
+		grid->set_row_limit(2);
+		grid->set_row_offset(2);
+		CHECK(grid->get_cell_rect(2, 0).position.y == doctest::Approx(top));
+		CHECK(grid->get_cell_rect(3, 0).position.y > grid->get_cell_rect(2, 0).position.y);
+		CHECK(grid->get_shown_row_count() == 5);
+		CHECK(grid->get_table_row(4) == 4);
+	}
+
+	SUBCASE("Sorting covers the whole table, the page is a window of the sorted order") {
+		grid->set_sort_column(1); // hp: 30 (row 2), 35 (3), 40 (0), 50 (4), 55 (1).
+		grid->set_row_limit(2);
+		grid->set_row_offset(2);
+		CHECK(grid->get_table_row(2) == 0);
+		CHECK(grid->get_cell_rect(0, 0).position.y == doctest::Approx(top)); // Table row 0 is the first row of the page.
+	}
+
+	SUBCASE("Keys stay on the page and Ctrl+PageDown and Ctrl+PageUp step pages") {
+		grid->set_row_limit(2);
+		grid->select_cell(1, 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(grid->get_selected_cell().y == 1); // Last row of the page.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(grid->get_selected_cell().y == 2); // First row of the new page.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 4);
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+		SEND_GUI_KEY_EVENT(Key::END);
+		CHECK(grid->get_selected_cell().y == 3);
+		SEND_GUI_KEY_EVENT(Key::HOME);
+		CHECK(grid->get_selected_cell().y == 2);
+	}
+
+	SUBCASE("Ctrl+PageDown stops on the last page") {
+		grid->set_row_limit(3); // Pages 0-2 and 3-4.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 3);
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 3); // Not 4 (the last row).
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 0);
+		grid->set_row_limit(5); // One page: nothing to step to.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 0);
+	}
+
+	SUBCASE("Ctrl+PageUp and Ctrl+PageDown snap to the grid of pages") {
+		grid->set_row_limit(2);
+		grid->set_row_range(1, 2); // A script set an offset between the pages.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+		grid->set_row_offset(3);
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+	}
+
+	SUBCASE("The page follows rows removed from under it") {
+		grid->set_row_limit(2);
+		grid->set_row_offset(4); // The last page holds one row.
+		table->remove_rows(3, 2);
+		CHECK(grid->get_shown_row_count() == 3);
+		CHECK(grid->get_row_offset() == 2); // The new last page.
+		table->remove_rows(0, 3);
+		CHECK(grid->get_row_offset() == 0);
+		CHECK(grid->get_row_limit() == 2);
+	}
+
+	SUBCASE("An empty page does not move the cursor") {
+		grid->set_row_limit(2);
+		grid->select_cell(0, 0);
+		grid->set_row_offset(4);
+		grid->set_row_limit(1);
+		grid->set_row_range(9, 1); // Past the last row (a script).
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		SEND_GUI_KEY_EVENT(Key::END);
+		CHECK(grid->get_selected_cell().y == 0);
+		CHECK(grid->get_row_offset() == 9);
+	}
+
+	SUBCASE("Shift steps in a sorted view extend and shrink the range") {
+		grid->set_sort_column(1); // By hp: table rows 2, 3, 0, 4, 1.
+		const auto rows_of_view = [&](int p_first, int p_last) {
+			PackedInt32Array rows;
+			for (int view_row = p_first; view_row <= p_last; view_row++) {
+				rows.push_back(grid->get_table_row(view_row));
+			}
+			rows.sort();
+			return rows;
+		};
+		const auto selected = [&]() {
+			PackedInt32Array rows = grid->get_selected_rows();
+			rows.sort();
+			return rows;
+		};
+		grid->select_cell(grid->get_table_row(1), 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		CHECK(selected() == rows_of_view(1, 3));
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT);
+		CHECK(selected() == rows_of_view(1, 2));
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT); // Crosses the anchor.
+		CHECK(selected() == rows_of_view(0, 1));
+		SEND_GUI_KEY_EVENT(Key::END | KeyModifierMask::SHIFT);
+		CHECK(selected() == rows_of_view(1, 4));
+		grid->select_row(grid->get_table_row(2), false); // Another way to change the selection: the next step starts afresh.
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT);
+		CHECK(grid->get_selected_row_count() == selected().size());
+		CHECK(grid->get_selected_row_count() >= 2);
+	}
+
+	SUBCASE("The selected rows of the page in a sorted view") {
+		grid->set_sort_column(1);
+		grid->set_sort_order(DataTable::SORT_ORDER_DESCENDING);
+		grid->set_row_limit(2);
+		grid->select_row(0);
+		grid->select_row(1, false);
+		grid->select_row(4, false);
+		int expected = 0;
+		for (const int row : { 0, 1, 4 }) {
+			expected += grid->get_view_row(row) < 2 ? 1 : 0;
+		}
+		CHECK(grid->get_selected_row_count_on_page() == expected);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count_on_page() == 3 - expected - (grid->get_view_row(0) >= 4 || grid->get_view_row(1) >= 4 || grid->get_view_row(4) >= 4 ? 1 : 0));
+	}
+
+	SUBCASE("The selected rows of the page") {
+		grid->set_row_limit(2);
+		CHECK(grid->get_selected_row_count_on_page() == 0);
+		grid->select_row(0);
+		grid->select_row(3, false);
+		CHECK(grid->get_selected_row_count() == 2);
+		CHECK(grid->get_selected_row_count_on_page() == 1);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count_on_page() == 1);
+		grid->set_row_range(0, 0);
+		CHECK(grid->get_selected_row_count_on_page() == 2);
+	}
+
+	SUBCASE("Selecting a row on another page shows its page") {
+		grid->set_row_limit(2);
+		grid->select_row(4);
+		grid->ensure_cell_visible(4, 0);
+		CHECK(grid->get_row_offset() == 4);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 4 }));
+	}
+
+	SUBCASE("The selection stays in table rows across pages") {
+		grid->set_row_limit(2);
+		grid->select_row(0);
+		grid->select_row(1, false);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count() == 2);
+		grid->select_row(3, false);
+		grid->set_row_offset(0);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 0, 1, 3 }));
+	}
+
+	SUBCASE("An offset after the last row shows no rows") {
+		grid->set_row_limit(2);
+		grid->set_row_offset(10);
+		CHECK(grid->get_shown_row_count() == 5);
+		CHECK(grid->get_selected_row_count() == 0);
+	}
+	memdelete(grid);
+}
+
 } // namespace TestDataTableGrid
 
 #endif // ADVANCED_GUI_DISABLED

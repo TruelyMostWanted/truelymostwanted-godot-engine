@@ -39,6 +39,7 @@ class DataTableGrid;
 class HBoxContainer;
 class Label;
 class LineEdit;
+class OptionButton;
 class UndoRedo;
 
 // A DataTableGrid with a toolbar, a search field, a status bar and an empty-state text around it. The parts are
@@ -47,6 +48,10 @@ class DataTableContainer : public Container {
 	GDCLASS(DataTableContainer, Container);
 
 public:
+	static constexpr int AUTO_PAGE_ROWS = 10000;
+	static constexpr int AUTO_PAGE_SIZE = 1000;
+	static constexpr int AUTO_PAGE_ROWS_BACK = 9000; // Below this many rows a table shown in pages goes back to all rows (no flapping around 10,000).
+
 	enum ToolbarButton {
 		TOOLBAR_ADD_ROW = 1,
 		TOOLBAR_REMOVE_ROWS = 2,
@@ -67,6 +72,20 @@ private:
 	Label *message_label = nullptr;
 	LineEdit *goto_edit = nullptr;
 	Label *empty_label = nullptr;
+
+	// The paging bar in the status bar: first, previous, "101-200 / 100,000", next, last, and the page size.
+	HBoxContainer *page_bar = nullptr;
+	Button *page_first_button = nullptr;
+	Button *page_prev_button = nullptr;
+	Label *page_label = nullptr;
+	Button *page_next_button = nullptr;
+	Button *page_last_button = nullptr;
+	OptionButton *page_size_button = nullptr;
+	int page_size = 0;
+	bool auto_paged = false; // The automatic size pages the table (AUTO_PAGE_SIZE rows). Decided on a new table, then with hysteresis.
+	bool auto_decide = true; // Decide auto_paged afresh at the next update (a new table, or the automatic size came back).
+	float status_text_width = 0; // The width of the status text, measured when the text or the theme changes.
+	bool page_size_auto = true; // Until page_size is set: all rows under AUTO_PAGE_ROWS rows, else AUTO_PAGE_SIZE.
 
 	bool toolbar_visible = true;
 	bool search_visible = true;
@@ -93,6 +112,16 @@ private:
 	void _goto_submitted(const String &p_text);
 	void _goto_closed();
 
+	void _update_paging();
+	void _update_page_bar();
+	void _update_page_size_items();
+	void _update_status_text_width();
+	void _filter_changed();
+	float _get_page_bar_width(int p_level) const;
+	void _update_status_widths(float p_width);
+	void _page_pressed(int p_which);
+	void _page_size_selected(int p_index);
+
 	void _undo();
 	void _redo();
 	void _add_pressed();
@@ -107,6 +136,7 @@ private:
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 
 	// The text on the left of the status bar; the default is "12 / 340 rows, 2 selected".
@@ -126,6 +156,14 @@ public:
 	bool is_status_bar_visible() const { return status_bar_visible; }
 	void set_toolbar_buttons(BitField<ToolbarButton> p_buttons);
 	BitField<ToolbarButton> get_toolbar_buttons() const { return toolbar_buttons; }
+	void set_page_size(int p_size);
+	void reset_page_size(); // Back to the automatic size; a host calls it when it shows another source. C++ only.
+	int get_page_size() const { return page_size; }
+	void set_page(int p_page);
+	int get_page() const;
+	int get_page_count() const;
+	// The pages of p_rows rows (at least 1); p_page_size 0 is one page with all rows. C++ only.
+	static int calculate_page_count(int p_rows, int p_page_size);
 	void set_undo_redo(UndoRedo *p_undo_redo);
 	UndoRedo *get_undo_redo() const { return _get_undo_redo(); }
 

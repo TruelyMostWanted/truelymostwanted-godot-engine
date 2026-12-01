@@ -653,6 +653,7 @@ void DataTreeEditor::_update() {
 	const bool editable = table.is_valid() && error.is_empty();
 	const Ref<DataFileTable> shown = editable ? table : Ref<DataFileTable>();
 	if (grid->get_table() != (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
+		container->reset_page_size(); // A page size chosen for the last source does not carry over.
 		container->set_table(shown.is_valid() ? shown->get_table() : Ref<DataTable>());
 		grid->set_source(shown);
 	}
