@@ -422,7 +422,7 @@ TEST_CASE("[DataTable][Formats] SQLite") {
 	Ref<DataTable> items = make_items();
 	items->get_schema()->set_key_column("Id");
 	const String sql = items->to_text(DataTable::FORMAT_SQLITE);
-	CHECK(sql.begins_with("CREATE TABLE \"Items\" (\"Id\" INTEGER PRIMARY KEY, \"Name\" TEXT, \"Price\" REAL, \"Stackable\" BOOLEAN, \"Tags\" Array);\n"));
+	CHECK(sql.begins_with("CREATE TABLE \"Items\" (\"Id\" INTEGER PRIMARY KEY, \"Name\" TEXT, \"Price\" REAL, \"Stackable\" BOOLEAN, \"Tags\" Array) WITHOUT ROWID;\n"));
 	const String path = "user://test_data_table_formats.db";
 	REQUIRE(items->save(path) == OK);
 	const Ref<DataTable> loaded = DataTable::load_table(path);
@@ -660,5 +660,194 @@ TEST_CASE("[DataTable][Formats] Typed cells without a schema keep their types an
 	CHECK(toml->get_cell(1, toml->find_column("b")) == Variant(2.5));
 #endif
 }
+
+// Row header and matrix tables (#552).
+
+static Ref<DataTable> make_armor() {
+	Ref<DataTable> table = DataTable::create_matrix(Array{ "Fire", "Ice" }, PackedStringArray{ "Plate", "Leather" }, Variant::FLOAT, 1.0, "Damage");
+	table->set_value("Fire", "Plate", 0.5);
+	table->set_value("Ice", "Leather", 0.8);
+	return table;
+}
+
+TEST_CASE("[DataTable][Formats] key_column is a proxy of the schema") {
+	Ref<DataTable> table;
+	table.instantiate();
+	ERR_PRINT_OFF;
+	table->set_key_column("Missing");
+	ERR_PRINT_ON;
+	CHECK(table->get_key_column() == StringName());
+	table->add_column("Name", Variant::STRING);
+	table->add_column("Weight", Variant::FLOAT);
+	table->add_row(Dictionary{ { "Name", "sword" }, { "Weight", 3.5 } });
+	ERR_PRINT_OFF;
+	table->set_key_column("Weight"); // Float keys are not allowed.
+	ERR_PRINT_ON;
+	CHECK(table->get_key_column() == StringName());
+	table->set_key_column("Name");
+	CHECK(table->get_schema()->get_key_column() == StringName("Name"));
+	CHECK(table->find_row("sword") == 0);
+	table->rename_column(0, "Item");
+	CHECK(table->get_key_column() == StringName("Item"));
+	table->set_key_column(StringName());
+	CHECK(table->get_key_column() == StringName());
+}
+
+TEST_CASE("[DataTable][Formats] key_column does not change a shared schema") {
+	Ref<DataTableSchema> shared;
+	shared.instantiate();
+	Ref<DataTableColumn> name;
+	name.instantiate();
+	name->set_column_name("Name");
+	name->set_value_type(Variant::STRING);
+	shared->set_columns(TypedArray<DataTableColumn>{ name });
+	shared->set_path_cache("res://test_data_table_shared_schema.tres");
+	Ref<DataTable> first;
+	first.instantiate();
+	first->set_schema(shared);
+	Ref<DataTable> second;
+	second.instantiate();
+	second->set_schema(shared);
+	first->add_row(Dictionary{ { "Name", "a" } });
+	first->set_key_column("Name");
+	CHECK(first->get_key_column() == StringName("Name"));
+	CHECK(first->get_schema() != shared);
+	CHECK(first->get_row_count() == 1);
+	CHECK(shared->get_key_column() == StringName());
+	CHECK(second->get_key_column() == StringName());
+	shared->set_path_cache(String());
+}
+
+TEST_CASE("[DataTable][Formats] get_value(), set_value() and has_value()") {
+	const Ref<DataTable> armor = make_armor();
+	CHECK(armor->get_key_column() == StringName("Damage"));
+	CHECK(armor->get_column_type(0) == Variant::STRING);
+	CHECK(armor->get_column_type(1) == Variant::FLOAT);
+	CHECK(double(armor->get_value("Fire", "Plate")) == 0.5);
+	CHECK(double(armor->get_value("Fire", "Leather")) == 1.0);
+	CHECK(armor->get_value("Poison", "Plate", -1) == Variant(-1));
+	CHECK(armor->get_value("Fire", "Cloth", -1) == Variant(-1));
+	CHECK(armor->has_value("Ice", "Leather"));
+	CHECK_FALSE(armor->has_value("Poison", "Leather"));
+	// A new key adds a row, a new column takes the template type of the matrix.
+	armor->set_value("Poison", "Cloth", 2);
+	CHECK(armor->get_row_count() == 3);
+	CHECK(armor->get_column_type(armor->find_column("Cloth")) == Variant::FLOAT);
+	CHECK(double(armor->get_value("Poison", "Cloth")) == 2.0);
+	CHECK_FALSE(armor->has_value("Poison", "Plate"));
+
+	// Without a matrix template an unknown column fails.
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("Level", Variant::INT);
+	table->add_column("Hp", Variant::INT);
+	table->set_key_column("Level");
+	table->set_value(3, "Hp", 30);
+	CHECK(int(table->get_value("3", "Hp")) == 30); // The key converts to the key type.
+	ERR_PRINT_OFF;
+	table->set_value(3, "Mana", 1);
+	ERR_PRINT_ON;
+	CHECK(table->find_column("Mana") == -1);
+}
+
+TEST_CASE("[DataTable][Formats] create_matrix() with int keys") {
+	Array levels;
+	for (int level = 1; level <= 3; level++) {
+		levels.push_back(level);
+	}
+	const Ref<DataTable> table = DataTable::create_matrix(levels, PackedStringArray{ "hp", "attack" }, Variant::INT, 0, "Level", Variant::INT);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_type(0) == Variant::INT);
+	CHECK(table->get_schema()->get_extra_columns() == DataTableSchema::EXTRA_COLUMN_POLICY_MATCH_TEMPLATE);
+	table->set_value(2, "hp", 420);
+	CHECK(int(table->get_value(2, "hp")) == 420);
+	CHECK(int(table->get_value(1, "attack")) == 0);
+	ERR_PRINT_OFF;
+	CHECK(DataTable::create_matrix(levels, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::FLOAT).is_null());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[DataTable][Formats] A matrix round trip in every format keeps its keys") {
+	const Ref<DataTable> armor = make_armor();
+	Vector<DataTable::Format> formats = { DataTable::FORMAT_JSON, DataTable::FORMAT_CSV, DataTable::FORMAT_INI, DataTable::FORMAT_XML, DataTable::FORMAT_BINARY };
+#ifdef MODULE_YAML_ENABLED
+	formats.push_back(DataTable::FORMAT_YAML);
+#endif
+#ifdef MODULE_TOML_ENABLED
+	formats.push_back(DataTable::FORMAT_TOML);
+#endif
+	for (DataTable::Format format : formats) {
+		INFO(DataTable::get_format_name(format));
+		const Ref<DataTable> back = DataTable::create_from_bytes(armor->to_bytes(format), format, armor->get_schema());
+		check_same(back, armor);
+		CHECK(back->get_key_column() == StringName("Damage"));
+		CHECK(double(back->get_value("Ice", "Leather")) == 0.8);
+	}
+	// The keyed formats write a dictionary of records keyed by the key column, also when it is not called Key.
+	CHECK(armor->to_text(DataTable::FORMAT_JSON).begins_with("{"));
+	CHECK(armor->to_text(DataTable::FORMAT_INI).contains("[Rows.Fire]"));
+	CHECK(armor->to_text(DataTable::FORMAT_CSV).begins_with("Damage,Plate,Leather"));
+	// Without a schema the keyed formats read the key column as Key; the binary format keeps its name.
+	CHECK(DataTable::create_from_text(armor->to_text(DataTable::FORMAT_JSON), DataTable::FORMAT_JSON)->get_key_column() == StringName("Key"));
+	CHECK(DataTable::create_from_bytes(armor->to_bytes(DataTable::FORMAT_BINARY), DataTable::FORMAT_BINARY)->get_key_column() == StringName("Damage"));
+}
+
+TEST_CASE("[DataTable][Formats] Text keys are int only without a leading zero") {
+	const Ref<DataTable> levels = DataTable::create_from_text("{\"1\": {\"hp\": 10}, \"2\": {\"hp\": 20}}", DataTable::FORMAT_JSON);
+	REQUIRE(levels.is_valid());
+	CHECK(levels->get_key_column() == StringName("Key"));
+	CHECK(levels->get_column_type(levels->find_column("Key")) == Variant::INT);
+	CHECK(int(levels->get_value(2, "hp")) == 20);
+	const Ref<DataTable> ids = DataTable::create_from_text("{\"007\": {\"hp\": 10}, \"2\": {\"hp\": 20}}", DataTable::FORMAT_JSON);
+	REQUIRE(ids.is_valid());
+	CHECK(ids->get_column_type(ids->find_column("Key")) == Variant::STRING);
+	CHECK(int(ids->get_value("007", "hp")) == 10);
+}
+
+TEST_CASE("[DataTable][Formats] CSV marks the key column by an empty corner cell") {
+	const Ref<DataTable> keyed = DataTable::create_from_text(",en,de\nsword,Sword,Schwert\n", DataTable::FORMAT_CSV);
+	REQUIRE(keyed.is_valid());
+	CHECK(keyed->get_key_column() == StringName("Key"));
+	CHECK(keyed->get_value("sword", "de") == Variant("Schwert"));
+	// A first column named Key stays a normal column (localization CSVs).
+	const Ref<DataTable> plain = DataTable::create_from_text("Key,en\nsword,Sword\n", DataTable::FORMAT_CSV);
+	REQUIRE(plain.is_valid());
+	CHECK(plain->get_key_column() == StringName());
+}
+
+TEST_CASE("[DataTable][Formats] A .gdtable 1.0 file loads and the key flag is version 1.1") {
+	const Ref<DataTable> armor = make_armor();
+	PackedByteArray bytes = armor->to_bytes(DataTable::FORMAT_BINARY);
+	REQUIRE(bytes.size() > 8);
+	CHECK(bytes[6] == 1); // Minor version.
+	bytes.set(6, 0);
+	const Ref<DataTable> old = DataTable::create_from_bytes(bytes, DataTable::FORMAT_BINARY);
+	REQUIRE(old.is_valid());
+	CHECK(old->get_row_count() == 2);
+	// RAW layout: no names, no flags, the key column comes from the schema.
+	Ref<SerializerOptions> raw;
+	raw.instantiate();
+	raw->set_binary_layout(SerializerOptions::TABLE_LAYOUT_RAW);
+	const Ref<DataTable> back = DataTable::create_from_bytes(armor->to_bytes(DataTable::FORMAT_BINARY, raw), DataTable::FORMAT_BINARY, armor->get_schema(), raw);
+	REQUIRE(back.is_valid());
+	CHECK(back->get_key_column() == StringName("Damage"));
+}
+
+#ifdef MODULE_SQLITE_ENABLED
+TEST_CASE("[DataTable][Formats] SQLite keyed tables have no rowid") {
+	const Ref<DataTable> armor = make_armor();
+	CHECK(armor->to_text(DataTable::FORMAT_SQLITE).contains("\"Damage\" TEXT PRIMARY KEY, \"Plate\" REAL, \"Leather\" REAL) WITHOUT ROWID;"));
+	const Ref<DataTable> ids = DataTable::create_from_text("CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO t VALUES (1, 'x');", DataTable::FORMAT_SQLITE);
+	REQUIRE(ids.is_valid());
+	CHECK(ids->get_key_column() == StringName()); // A rowid id stays a column.
+	const Ref<DataTable> names = DataTable::create_from_text("CREATE TABLE t (name TEXT PRIMARY KEY, a TEXT); INSERT INTO t VALUES ('x', 'y');", DataTable::FORMAT_SQLITE);
+	REQUIRE(names.is_valid());
+	CHECK(names->get_key_column() == StringName("name"));
+	const Ref<DataTable> levels = DataTable::create_from_text("CREATE TABLE t (level INTEGER PRIMARY KEY, hp INTEGER) WITHOUT ROWID; INSERT INTO t VALUES (1, 10);", DataTable::FORMAT_SQLITE);
+	REQUIRE(levels.is_valid());
+	CHECK(levels->get_key_column() == StringName("level"));
+	CHECK(int(levels->get_value(1, "hp")) == 10);
+}
+#endif
 
 } // namespace TestDataTableFormats

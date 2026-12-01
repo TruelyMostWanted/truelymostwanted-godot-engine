@@ -318,6 +318,9 @@ protected:
 			_data_file_table_whole_numbers(sink.names, sink.types, sink.rows);
 		}
 		_fill(sink.names, sink.types, sink.rows);
+		if (keyed && table->find_column(DataTableCodecContext::KEY_COLUMN) != -1) {
+			table->set_key_column(DataTableCodecContext::KEY_COLUMN); // The keys become the row header.
+		}
 	}
 
 	virtual void _commit() override {
