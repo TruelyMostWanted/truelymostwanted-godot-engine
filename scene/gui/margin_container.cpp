@@ -30,6 +30,7 @@
 
 #include "margin_container.h"
 
+#include "core/object/class_db.h"
 #include "scene/theme/theme_db.h"
 
 Size2 MarginContainer::get_minimum_size() const {
@@ -129,7 +130,60 @@ void MarginContainer::_notification(int p_what) {
 	}
 }
 
+void MarginContainer::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == SNAME("margin_left") || p_property.name == SNAME("margin_top") || p_property.name == SNAME("margin_right") || p_property.name == SNAME("margin_bottom")) {
+		_strip_theme_constant_property_storage(p_property);
+	}
+}
+
+void MarginContainer::set_margin_left(int p_margin) {
+	_set_theme_constant_property(SNAME("margin_left"), p_margin);
+}
+
+int MarginContainer::get_margin_left() const {
+	return _get_theme_constant_property(SNAME("margin_left"));
+}
+
+void MarginContainer::set_margin_top(int p_margin) {
+	_set_theme_constant_property(SNAME("margin_top"), p_margin);
+}
+
+int MarginContainer::get_margin_top() const {
+	return _get_theme_constant_property(SNAME("margin_top"));
+}
+
+void MarginContainer::set_margin_right(int p_margin) {
+	_set_theme_constant_property(SNAME("margin_right"), p_margin);
+}
+
+int MarginContainer::get_margin_right() const {
+	return _get_theme_constant_property(SNAME("margin_right"));
+}
+
+void MarginContainer::set_margin_bottom(int p_margin) {
+	_set_theme_constant_property(SNAME("margin_bottom"), p_margin);
+}
+
+int MarginContainer::get_margin_bottom() const {
+	return _get_theme_constant_property(SNAME("margin_bottom"));
+}
+
 void MarginContainer::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_margin_left", "margin"), &MarginContainer::set_margin_left);
+	ClassDB::bind_method(D_METHOD("get_margin_left"), &MarginContainer::get_margin_left);
+	ClassDB::bind_method(D_METHOD("set_margin_top", "margin"), &MarginContainer::set_margin_top);
+	ClassDB::bind_method(D_METHOD("get_margin_top"), &MarginContainer::get_margin_top);
+	ClassDB::bind_method(D_METHOD("set_margin_right", "margin"), &MarginContainer::set_margin_right);
+	ClassDB::bind_method(D_METHOD("get_margin_right"), &MarginContainer::get_margin_right);
+	ClassDB::bind_method(D_METHOD("set_margin_bottom", "margin"), &MarginContainer::set_margin_bottom);
+	ClassDB::bind_method(D_METHOD("get_margin_bottom"), &MarginContainer::get_margin_bottom);
+
+	ADD_GROUP("Margins", "margin_");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "margin_left", PROPERTY_HINT_NONE, "suffix:px"), "set_margin_left", "get_margin_left");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "margin_top", PROPERTY_HINT_NONE, "suffix:px"), "set_margin_top", "get_margin_top");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "margin_right", PROPERTY_HINT_NONE, "suffix:px"), "set_margin_right", "get_margin_right");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "margin_bottom", PROPERTY_HINT_NONE, "suffix:px"), "set_margin_bottom", "get_margin_bottom");
+
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, MarginContainer, margin_left);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, MarginContainer, margin_top);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, MarginContainer, margin_right);

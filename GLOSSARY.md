@@ -233,6 +233,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **SeedServer**: singleton for named, reproducible random streams. In code: `core/math/seed_server.*`. Issues: #11. Wiki: [`Seeds`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Seeds).
 
+**Separation properties** (`separation`, `h_separation`, `v_separation`, `margin_*`): properties on `BoxContainer`, `SplitContainer`, `FlowContainer`, `GridContainer` and `MarginContainer` that are shortcuts for the theme constant override of the same name. The properties are not saved (only `theme_override_constants/*`), the getter falls back to the theme value, the inspector revert arrow removes the override. In code: `Control::_set_theme_constant_property`, `scene/gui/{box,split,flow,grid,margin}_container.*`. Issues: #600 (concept for #472). Wiki: [`Container Separation`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Container-Separation).
+
 **Server** (singleton): a C++ class derived from `Object` with `get_singleton()`, registered with `Engine::add_singleton`, no node, fully bound for scripts. Most features of this fork are servers (`TTSServer`, `SubtitleServer`, `ScreenshotServer`, `PathPrefixServer`, ...). See `truely/CONVENTIONS.md` (1.3).
 
 **Settings domain**: one group of player settings (audio buses, language, input map, window, ...) handled by one `SettingsServer`.

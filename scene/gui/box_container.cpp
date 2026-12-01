@@ -378,6 +378,9 @@ void BoxContainer::_notification(int p_what) {
 }
 
 void BoxContainer::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "separation") {
+		_strip_theme_constant_property_storage(p_property);
+	}
 	if (is_fixed && p_property.name == "vertical") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
@@ -393,6 +396,14 @@ void BoxContainer::set_alignment(AlignmentMode p_alignment) {
 
 BoxContainer::AlignmentMode BoxContainer::get_alignment() const {
 	return alignment;
+}
+
+void BoxContainer::set_separation(int p_separation) {
+	_set_theme_constant_property(SNAME("separation"), p_separation);
+}
+
+int BoxContainer::get_separation() const {
+	return _get_theme_constant_property(SNAME("separation"));
 }
 
 void BoxContainer::set_vertical(bool p_vertical) {
@@ -470,6 +481,8 @@ void BoxContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_spacer", "begin"), &BoxContainer::add_spacer);
 	ClassDB::bind_method(D_METHOD("set_alignment", "alignment"), &BoxContainer::set_alignment);
 	ClassDB::bind_method(D_METHOD("get_alignment"), &BoxContainer::get_alignment);
+	ClassDB::bind_method(D_METHOD("set_separation", "separation"), &BoxContainer::set_separation);
+	ClassDB::bind_method(D_METHOD("get_separation"), &BoxContainer::get_separation);
 	ClassDB::bind_method(D_METHOD("set_vertical", "vertical"), &BoxContainer::set_vertical);
 	ClassDB::bind_method(D_METHOD("is_vertical"), &BoxContainer::is_vertical);
 	ClassDB::bind_method(D_METHOD("set_reverse_sort", "reverse_sort"), &BoxContainer::set_reverse_sort);
@@ -480,6 +493,7 @@ void BoxContainer::_bind_methods() {
 	BIND_ENUM_CONSTANT(ALIGNMENT_END);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "alignment", PROPERTY_HINT_ENUM, "Begin,Center,End"), "set_alignment", "get_alignment");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "separation", PROPERTY_HINT_NONE, "suffix:px"), "set_separation", "get_separation");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "vertical"), "set_vertical", "is_vertical");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "reverse_sort"), "set_reverse_sort", "is_reverse_sort");
 

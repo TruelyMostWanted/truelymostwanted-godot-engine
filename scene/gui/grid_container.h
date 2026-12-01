@@ -48,6 +48,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
 
 public:
@@ -56,5 +57,8 @@ public:
 	virtual Size2 get_minimum_size() const override;
 	virtual Size2 get_desired_size() const override;
 
+	void set_h_separation(int p_separation);
 	int get_h_separation() const;
+	void set_v_separation(int p_separation);
+	int get_v_separation() const;
 };

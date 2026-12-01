@@ -83,6 +83,11 @@ public:
 	void set_last_wrap_alignment(LastWrapAlignmentMode p_last_wrap_alignment);
 	LastWrapAlignmentMode get_last_wrap_alignment() const;
 
+	void set_h_separation(int p_separation);
+	int get_h_separation() const;
+	void set_v_separation(int p_separation);
+	int get_v_separation() const;
+
 	void set_vertical(bool p_vertical);
 	bool is_vertical() const;
 
