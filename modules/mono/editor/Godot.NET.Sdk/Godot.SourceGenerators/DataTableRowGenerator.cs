@@ -19,6 +19,11 @@ namespace Godot.SourceGenerators
         private const string ColumnAttribute = "Godot.DataTableRowColumnAttribute";
         private const string IgnoreAttribute = "Godot.IgnoreMemberAttribute";
 
+        // Inside the partial containing types only the name and the type parameters are written.
+        private static readonly SymbolDisplayFormat NameFormat = new SymbolDisplayFormat(
+            typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameOnly,
+            genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters);
+
         private enum Kind
         {
             Int,
@@ -50,7 +55,7 @@ namespace Godot.SourceGenerators
             foreach (var tree in context.Compilation.SyntaxTrees)
             {
                 SemanticModel? model = null;
-                foreach (var cds in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+                foreach (var cds in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (cds.AttributeLists.Count == 0)
                         continue;
@@ -62,7 +67,7 @@ namespace Godot.SourceGenerators
                     if (!seen.Add(symbol))
                         continue;
 
-                    if (!cds.IsPartial() || symbol.IsGenericType ||
+                    if (cds is not ClassDeclarationSyntax || !cds.IsPartial() || symbol.IsGenericType ||
                         (cds.IsNested() && !cds.AreAllOuterTypesPartial(out _)))
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
@@ -126,7 +131,7 @@ namespace Godot.SourceGenerators
         }
 
         // Members of the base classes first, then the class itself, each in declaration order.
-        private static List<Column> CollectColumns(INamedTypeSymbol symbol)
+        private static List<Column> CollectColumns(GeneratorExecutionContext context, INamedTypeSymbol symbol)
         {
             var chain = new List<INamedTypeSymbol>();
             for (var type = symbol; type != null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
@@ -157,12 +162,36 @@ namespace Godot.SourceGenerators
                     }
 
                     if (!TryGetKind(memberType, out var kind))
+                    {
+                        // Only members of this class are reported, not those of the base classes.
+                        if (SymbolEqualityComparer.Default.Equals(type, symbol))
+                        {
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                Common.DataTableRowMemberTypeNotSupportedRule,
+                                member.Locations.FirstLocationWithSourceTreeOrDefault(),
+                                member.Name, memberType.ToDisplayString()));
+                        }
                         continue;
+                    }
+
+                    // A member that hides a member of a base class with the same name replaces its column.
+                    int hidden = columns.FindIndex(c => c.Member == member.Name);
+                    if (hidden >= 0)
+                    {
+                        names.Remove(columns[hidden].Name);
+                        columns.RemoveAt(hidden);
+                    }
 
                     var attribute = GetAttribute(member, ColumnAttribute);
                     string name = attribute?.ConstructorArguments.FirstOrDefault().Value as string ?? member.Name;
                     if (name.Length == 0 || !names.Add(name))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            Common.DataTableRowDuplicateColumnRule,
+                            member.Locations.FirstLocationWithSourceTreeOrDefault(),
+                            member.Name, name));
                         continue;
+                    }
 
                     columns.Add(new Column { Member = member.Name, Name = name, Kind = kind, Type = memberType });
                 }
@@ -175,7 +204,7 @@ namespace Godot.SourceGenerators
 
         private static void Visit(GeneratorExecutionContext context, INamedTypeSymbol symbol)
         {
-            var columns = CollectColumns(symbol);
+            var columns = CollectColumns(context, symbol);
 
             string key = "";
             var rowAttribute = GetAttribute(symbol, RowAttribute);
@@ -216,14 +245,14 @@ namespace Godot.SourceGenerators
                 source.Append("partial ");
                 source.Append(containingType.GetDeclarationKeyword());
                 source.Append(" ");
-                source.Append(containingType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+                source.Append(containingType.ToDisplayString(NameFormat));
                 source.Append("\n{\n");
                 outerCount++;
             }
 
             AppendContainingTypes(symbol.ContainingType);
 
-            string self = symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            string self = symbol.ToDisplayString(NameFormat);
             string iface = "global::Godot.IDataTableRow<" + self + ">";
 
             source.Append("partial class ").Append(self).Append(" : ").Append(iface).Append("\n{\n");
@@ -280,7 +309,7 @@ namespace Godot.SourceGenerators
                 source.Append("            case ").Append(slot).Append(":\n                ")
                     .Append(assign(columns[slot], "value")).Append("\n                break;\n");
             }
-            source.Append("        }\n    }\n\n");
+            source.Append("            default:\n                break;\n        }\n    }\n\n");
         }
 
         private static void AppendGetter(StringBuilder source, string iface, string method, string valueType, string fallback,
@@ -293,7 +322,7 @@ namespace Godot.SourceGenerators
                     continue;
                 source.Append("            case ").Append(slot).Append(":\n                ").Append(read(columns[slot])).Append('\n');
             }
-            source.Append("        }\n        return ").Append(fallback).Append(";\n    }\n\n");
+            source.Append("            default:\n                break;\n        }\n        return ").Append(fallback).Append(";\n    }\n\n");
         }
 
         private static IEnumerable<IFieldSymbol> EnumMembers(ITypeSymbol type) =>
@@ -325,7 +354,7 @@ namespace Godot.SourceGenerators
                     source.Append("                break;\n");
                 }
             }
-            source.Append("        }\n    }\n\n");
+            source.Append("            default:\n                break;\n        }\n    }\n\n");
         }
 
         private static void AppendTextGetter(StringBuilder source, string iface, List<Column> columns)
@@ -352,7 +381,7 @@ namespace Godot.SourceGenerators
                         .Append(").ToString(global::System.Globalization.CultureInfo.InvariantCulture);\n");
                 }
             }
-            source.Append("        }\n        return \"\";\n    }\n");
+            source.Append("            default:\n                break;\n        }\n        return \"\";\n    }\n");
         }
     }
 }

@@ -25,6 +25,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
             case 2:
                 Level = unchecked((int)value);
                 break;
+            default:
+                break;
         }
     }
 
@@ -35,6 +37,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
             case 3:
                 Weight = (double)value;
                 break;
+            default:
+                break;
         }
     }
 
@@ -44,6 +48,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
         {
             case 4:
                 Tradable = value;
+                break;
+            default:
                 break;
         }
     }
@@ -63,6 +69,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
                 else if (string.Equals(value, "Rare", global::System.StringComparison.OrdinalIgnoreCase))
                     Rarity = global::RowRarity.Rare;
                 break;
+            default:
+                break;
         }
     }
 
@@ -74,6 +82,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
                 return unchecked((long)Id);
             case 2:
                 return unchecked((long)Level);
+            default:
+                break;
         }
         return 0;
     }
@@ -84,6 +94,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
         {
             case 3:
                 return Weight;
+            default:
+                break;
         }
         return 0.0;
     }
@@ -94,6 +106,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
         {
             case 4:
                 return Tradable;
+            default:
+                break;
         }
         return false;
     }
@@ -110,6 +124,8 @@ partial class DataTableRowItem : global::Godot.IDataTableRow<DataTableRowItem>
                 if (Rarity == global::RowRarity.Rare)
                     return "Rare";
                 return unchecked((long)Rarity).ToString(global::System.Globalization.CultureInfo.InvariantCulture);
+            default:
+                break;
         }
         return "";
     }

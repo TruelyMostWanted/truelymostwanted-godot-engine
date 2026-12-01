@@ -78,8 +78,14 @@ namespace Godot
     /// class <typeparamref name="T"/> and saves them back. The class has <see cref="DataTableRowAttribute"/>; a
     /// source generator writes the code that sets its members (no reflection, no delegates: safe for AOT and iOS).
     /// The file is read by the engine into typed columns; <typeparamref name="T"/> is built from one array per
-    /// column, so there is no interop call per cell or per row. A column that is missing in the file keeps the
-    /// value of the constructor; a file column without a member is ignored; an absent cell gives the default of its type.
+    /// column, so loading has one interop call per column, not per cell or row (saving builds one dictionary per
+    /// row). <see cref="Open"/> reads the whole file into memory. A column that is missing in the file keeps the
+    /// value of the constructor; a file column without a member is ignored; an absent cell or a cell that does
+    /// not convert to the type of the member gives the default of that type (not the value of the constructor).
+    /// The engine converts a column to the type of its member in place; cells that do not convert (text in an
+    /// integer column, a float with a fraction in an integer column) give the default of the type. Each column
+    /// with such cells adds one entry to <see cref="Warnings"/>
+    /// (<see cref="LoadAll"/> and <see cref="LoadArray"/> print them with <see cref="GD.PushWarning(string)"/>).
     /// </summary>
     /// <example>
     /// <code>
@@ -94,10 +100,19 @@ namespace Godot
         private const int SaveChunk = 1024;
 
         private DataTable? _table;
-        // The column arrays by slot: long[], double[], byte[] or string[]; null without a column in the file.
-        private readonly object?[] _data;
+        // The column arrays by slot, in the array of the kind of the slot; null without a column in the file.
+        private readonly DataTableRowKind[] _kinds;
+        private readonly long[]?[] _ints;
+        private readonly double[]?[] _floats;
+        private readonly byte[]?[] _bools;
+        private readonly string[]?[] _texts;
         private int _position;
         private bool _hasKey;
+
+        /// <summary>One entry per column with cells that do not convert to the type of its member; those cells give the default of the type.</summary>
+        public IReadOnlyList<string> Warnings => _warnings;
+
+        private readonly List<string> _warnings = new();
 
         /// <summary>The number of rows of the file.</summary>
         public int RowCount { get; }
@@ -124,7 +139,11 @@ namespace Godot
         {
             _table = table;
             DataTableRowSlot[] slots = T.RowColumns;
-            _data = new object?[slots.Length];
+            _kinds = new DataTableRowKind[slots.Length];
+            _ints = new long[]?[slots.Length];
+            _floats = new double[]?[slots.Length];
+            _bools = new byte[]?[slots.Length];
+            _texts = new string[]?[slots.Length];
             RowCount = table.GetRowCount();
             int count = table.GetColumnCount();
             var byName = new System.Collections.Generic.Dictionary<string, int>(count, StringComparer.OrdinalIgnoreCase);
@@ -139,23 +158,34 @@ namespace Godot
                     continue;
                 }
                 Variant.Type type = TypeOf(slots[slot].Kind);
-                if (table.GetColumnType(column) != type)
+                Variant.Type fileType = table.GetColumnType(column);
+                if (fileType != type)
                 {
+                    // The table is private to this object, so it is converted in place.
                     DataTableValidation? validation = table.SetColumnType(column, type);
                     if (validation is not null && !validation.IsValid())
                     {
-                        GD.PushWarning($"{typeof(T).Name}.{slots[slot].Name}: {validation.GetIssueCount()} cells do not convert to {type} and keep the default.");
+                        _warnings.Add($"{typeof(T).Name}.{slots[slot].Name}: {validation.GetIssueCount()} cells do not convert to {type} and give the default of the type (a float column into an integer member converts only whole numbers).");
                     }
                 }
                 // One interop call per column.
                 Variant values = table.GetColumnValues(column);
-                _data[slot] = slots[slot].Kind switch
+                _kinds[slot] = slots[slot].Kind;
+                switch (slots[slot].Kind)
                 {
-                    DataTableRowKind.Int => values.AsInt64Array(),
-                    DataTableRowKind.Float => values.AsFloat64Array(),
-                    DataTableRowKind.Bool => values.AsByteArray(),
-                    _ => (object)values.AsStringArray(),
-                };
+                    case DataTableRowKind.Int:
+                        _ints[slot] = values.AsInt64Array();
+                        break;
+                    case DataTableRowKind.Float:
+                        _floats[slot] = values.AsFloat64Array();
+                        break;
+                    case DataTableRowKind.Bool:
+                        _bools[slot] = values.AsByteArray();
+                        break;
+                    default:
+                        _texts[slot] = values.AsStringArray();
+                        break;
+                }
             }
             // The key column, under the name the file has (columns match ignoring case).
             if (T.RowKeyColumn.Length != 0 && byName.TryGetValue(T.RowKeyColumn, out int keyColumn))
@@ -180,7 +210,15 @@ namespace Godot
         public static List<T>? LoadAll(string path, SerializerOptions? options = null)
         {
             using DataTableRows<T>? rows = Open(path, options);
-            return rows?.ReadPage(rows.RowCount);
+            if (rows is null)
+            {
+                return null;
+            }
+            foreach (string warning in rows.Warnings)
+            {
+                GD.PushWarning(warning);
+            }
+            return rows.ReadPage(rows.RowCount);
         }
 
         /// <summary>Reads all rows of the file at <paramref name="path"/> into an array. Returns <see langword="null"/> if the file does not read.</summary>
@@ -205,14 +243,16 @@ namespace Godot
 
         /// <summary>
         /// The object of the row with the key <paramref name="key"/> (<see cref="DataTableRowAttribute.KeyColumn"/>),
-        /// or <see langword="default"/> if there is none. The first row of a repeated key wins.
+        /// or <see langword="default"/> if there is none. The first row of a repeated key wins. Throws
+        /// <see cref="InvalidOperationException"/> if the class has no KeyColumn or the file has no such column,
+        /// and <see cref="ObjectDisposedException"/> after <see cref="Dispose"/>.
         /// </summary>
         public T? GetByKey(Variant key)
         {
-            if (_table is null || !_hasKey)
+            ObjectDisposedException.ThrowIf(_table is null, this);
+            if (!_hasKey)
             {
-                GD.PushError($"{typeof(T).Name} has no KeyColumn, or the file has no such column.");
-                return default;
+                throw new InvalidOperationException($"{typeof(T).Name} has no KeyColumn, or the file has no such column.");
             }
             int row = _table.FindRow(key);
             return row < 0 ? default : Build(row);
@@ -221,21 +261,25 @@ namespace Godot
         private T Build(int row)
         {
             var item = new T();
-            for (int slot = 0; slot < _data.Length; slot++)
+            for (int slot = 0; slot < _kinds.Length; slot++)
             {
-                switch (_data[slot])
+                switch (_kinds[slot])
                 {
-                    case long[] ints:
-                        item.SetRowInt(slot, ints[row]);
+                    case DataTableRowKind.Int:
+                        if (_ints[slot] is { } ints)
+                            item.SetRowInt(slot, ints[row]);
                         break;
-                    case double[] floats:
-                        item.SetRowFloat(slot, floats[row]);
+                    case DataTableRowKind.Float:
+                        if (_floats[slot] is { } floats)
+                            item.SetRowFloat(slot, floats[row]);
                         break;
-                    case byte[] bools:
-                        item.SetRowBool(slot, bools[row] != 0);
+                    case DataTableRowKind.Bool:
+                        if (_bools[slot] is { } bools)
+                            item.SetRowBool(slot, bools[row] != 0);
                         break;
-                    case string[] texts:
-                        item.SetRowText(slot, texts[row]);
+                    default:
+                        if (_texts[slot] is { } texts)
+                            item.SetRowText(slot, texts[row]);
                         break;
                 }
             }
@@ -254,6 +298,8 @@ namespace Godot
             {
                 table.AddColumn(slot.Name, TypeOf(slot.Kind));
             }
+            // One dictionary per row, disposed after Add, in chunks: the memory stays at one chunk. With
+            // DataTable.set_column_values (#590) this becomes one packed array per column.
             var records = new Array<Dictionary>();
             foreach (T item in items)
             {
@@ -269,6 +315,7 @@ namespace Godot
                     };
                 }
                 records.Add(record);
+                record.Dispose();
                 if (records.Count == SaveChunk)
                 {
                     table.AddRows(records);
