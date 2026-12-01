@@ -1332,6 +1332,22 @@ int DataTableGrid::get_selected_row_count() const {
 	return selected_rows.get_count();
 }
 
+int DataTableGrid::get_selected_row_count_on_page() const {
+	const int total = get_selected_row_count();
+	const int first = _get_page_first();
+	const int end = _get_page_end();
+	if (total == 0 || (first == 0 && end >= _get_view_row_count())) {
+		return total;
+	}
+	int count = 0;
+	for (int view_row = first; view_row < end && count < total; view_row++) {
+		if (is_row_selected(get_table_row(view_row))) {
+			count++;
+		}
+	}
+	return count;
+}
+
 PackedInt32Array DataTableGrid::get_selected_rows() const {
 	PackedInt32Array result;
 	if (table.is_null()) {
@@ -2564,7 +2580,8 @@ void DataTableGrid::gui_input(const Ref<InputEvent> &p_event) {
 	if (row_limit > 0 && key.is_valid() && key->is_command_or_control_pressed() && (key->get_keycode() == Key::PAGEUP || key->get_keycode() == Key::PAGEDOWN)) {
 		// Ctrl+PageUp and Ctrl+PageDown step one page of rows (row_limit), PageUp and PageDown scroll or move inside the page.
 		const int step = key->get_keycode() == Key::PAGEUP ? -row_limit : row_limit;
-		const int offset = CLAMP(row_offset + step, 0, MAX(0, rows - 1));
+		// Steps stay on whole pages: nothing after the last page.
+		const int offset = (step > 0 && int64_t(row_offset) + row_limit >= rows) ? row_offset : MAX(row_offset + step, 0);
 		if (offset != row_offset) {
 			set_row_offset(offset);
 		}

@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/object/undo_redo.h"
+#include "core/string/translation_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
@@ -361,6 +362,9 @@ TEST_CASE("[DataTableContainer] Page count math") {
 }
 
 TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String old_locale = translation_server->get_locale();
+	translation_server->set_locale("en"); // The numbers are grouped for the locale.
 	DataTableContainer *box = make_container(make_rows_table(250));
 	DataTableGrid *grid = box->get_grid();
 	CHECK(box->get_page_size() == 0); // All rows under 10,000 rows.
@@ -401,7 +405,57 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 		grid->select_cell(0, 0);
 		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
 		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "250 / 250 rows, 250 selected (100 on this page)");
+		box->set_page_size(0);
 		CHECK(status->get_text() == "250 / 250 rows, 250 selected");
+	}
+
+	SUBCASE("Numbers in the status line are grouped like the page label") {
+		memdelete(box);
+		box = make_container(make_rows_table(12000));
+		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "12,000 / 12,000 rows, 0 selected");
+		CHECK(status->get_tooltip_text() == status->get_text());
+		box->get_grid()->grab_focus();
+		box->get_grid()->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(status->get_text() == "12,000 / 12,000 rows, 12,000 selected (1,000 on this page)");
+	}
+
+	SUBCASE("The automatic page size comes back when the host shows another source") {
+		box->set_page_size(100);
+		box->reset_page_size();
+		CHECK(box->get_page_size() == 0);
+		CHECK(grid->get_row_limit() == 0);
+		box->set_table(make_rows_table(12000));
+		CHECK(box->get_page_size() == 1000);
+		box->set_page_size(500);
+		box->reset_page_size();
+		CHECK(box->get_page_size() == 1000);
+	}
+
+	SUBCASE("A long message clips and the paging bar collapses without growing the minimum width") {
+		box->set_page_size(100);
+		SceneTree::get_singleton()->process(0);
+		const float minimum = box->get_combined_minimum_size().width;
+		box->set_status_message(String("A very long message ").repeat(20));
+		SceneTree::get_singleton()->process(0);
+		CHECK(box->get_combined_minimum_size().width == doctest::Approx(minimum));
+		Label *message = Object::cast_to<Label>(box->get_status_bar()->get_child(2));
+		CHECK(message->get_tooltip_text() == String("A very long message ").repeat(20));
+		Control *page_bar = Object::cast_to<Control>(box->get_status_bar()->get_child(3));
+		CHECK(page_bar->get_child_count() == 6);
+		CHECK(Object::cast_to<Control>(page_bar->get_child(5))->is_visible()); // Wide enough: every part.
+		CHECK(Object::cast_to<Control>(page_bar->get_child(0))->is_visible());
+		box->set_size(Size2(minimum, 400));
+		SceneTree::get_singleton()->process(0);
+		CHECK_FALSE(Object::cast_to<Control>(page_bar->get_child(5))->is_visible()); // Page size list.
+		CHECK_FALSE(Object::cast_to<Control>(page_bar->get_child(0))->is_visible()); // First and last.
+		CHECK_FALSE(Object::cast_to<Control>(page_bar->get_child(4))->is_visible());
+		CHECK(Object::cast_to<Control>(page_bar->get_child(1))->is_visible());
+		CHECK(Object::cast_to<Control>(page_bar->get_child(2))->is_visible());
+		CHECK(Object::cast_to<Control>(page_bar->get_child(3))->is_visible());
+		CHECK(box->get_status_bar()->get_rect().get_end().x <= minimum + 1); // Fits, up to the rounding of the sizes.
 	}
 
 	SUBCASE("Rows added while the size is automatic switch to pages above 10,000 rows") {
@@ -415,6 +469,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 		CHECK(box->get_page_size() == 0);
 	}
 	memdelete(box);
+	translation_server->set_locale(old_locale);
 }
 
 } // namespace TestDataTableContainer

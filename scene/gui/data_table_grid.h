@@ -420,6 +420,7 @@ public:
 
 	PackedInt32Array get_selected_rows() const;
 	int get_selected_row_count() const;
+	int get_selected_row_count_on_page() const; // Of the selected rows, those on the shown page. C++ only.
 	Vector2i get_selected_cell() const { return Vector2i(cursor_column, cursor_row); }
 	bool is_row_selected(int p_row) const;
 	void select_cell(int p_row, int p_column);

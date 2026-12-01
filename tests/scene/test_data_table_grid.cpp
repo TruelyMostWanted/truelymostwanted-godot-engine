@@ -1212,6 +1212,32 @@ TEST_CASE("[SceneTree][DataTableGrid] row_offset and row_limit show a page of th
 		CHECK(grid->get_selected_cell().y == 2);
 	}
 
+	SUBCASE("Ctrl+PageDown stops on the last page") {
+		grid->set_row_limit(3); // Pages 0-2 and 3-4.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 3);
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 3); // Not 4 (the last row).
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 0);
+		grid->set_row_limit(5); // One page: nothing to step to.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 0);
+	}
+
+	SUBCASE("The selected rows of the page") {
+		grid->set_row_limit(2);
+		CHECK(grid->get_selected_row_count_on_page() == 0);
+		grid->select_row(0);
+		grid->select_row(3, false);
+		CHECK(grid->get_selected_row_count() == 2);
+		CHECK(grid->get_selected_row_count_on_page() == 1);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count_on_page() == 1);
+		grid->set_row_range(0, 0);
+		CHECK(grid->get_selected_row_count_on_page() == 2);
+	}
+
 	SUBCASE("Selecting a row on another page shows its page") {
 		grid->set_row_limit(2);
 		grid->select_row(4);

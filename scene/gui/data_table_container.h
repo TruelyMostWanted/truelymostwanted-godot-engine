@@ -110,6 +110,8 @@ private:
 
 	void _update_paging();
 	void _update_page_bar();
+	float _get_page_bar_width(int p_level) const;
+	void _update_status_widths(float p_width);
 	void _page_pressed(int p_which);
 	void _page_size_selected(int p_index);
 
@@ -147,6 +149,7 @@ public:
 	void set_toolbar_buttons(BitField<ToolbarButton> p_buttons);
 	BitField<ToolbarButton> get_toolbar_buttons() const { return toolbar_buttons; }
 	void set_page_size(int p_size);
+	void reset_page_size(); // Back to the automatic size; a host calls it when it shows another source. C++ only.
 	int get_page_size() const { return page_size; }
 	void set_page(int p_page);
 	int get_page() const;

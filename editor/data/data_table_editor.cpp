@@ -888,6 +888,7 @@ void DataTableEditor::_update() {
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 
 	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
+		container->reset_page_size(); // A page size chosen for the last source does not carry over.
 		container->set_table(table.is_valid() ? table->get_table() : Ref<DataTable>());
 		grid->set_source(table);
 	}
