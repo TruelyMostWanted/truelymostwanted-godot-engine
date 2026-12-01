@@ -408,7 +408,7 @@ bool TOMLReader::_flat_line(const char *p_begin, const char *p_end, bool &r_head
 		return false;
 	}
 	for (const char *k = p_begin; k < key_end; k++) {
-		if (!RecordScan::is_word_char(*k) && *k != '-') {
+		if ((RecordScan::byte_classes.flags[uint8_t(*k)] & (RecordScan::ByteClasses::WORD | RecordScan::ByteClasses::DASH)) == 0) {
 			return false;
 		}
 	}
@@ -498,7 +498,7 @@ bool TOMLReader::_read_record_view() {
 				b++;
 			}
 			if (b < e && *b != '#') {
-				if (header && _toml_array_start(b, e)) {
+				if (header && *b == '[' && _toml_array_start(b, e)) {
 					result = DONE; // The next record starts here.
 					used = int(p - data);
 					break;

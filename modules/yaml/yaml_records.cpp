@@ -226,7 +226,7 @@ bool YAMLReader::_flat_line(const char *p_begin, const char *p_end, int p_indent
 		return false;
 	}
 	for (const char *k = b; k < colon; k++) {
-		if (!RecordScan::is_word_char(*k) && *k != '-' && *k != ' ') {
+		if ((RecordScan::byte_classes.flags[uint8_t(*k)] & (RecordScan::ByteClasses::WORD | RecordScan::ByteClasses::DASH | RecordScan::ByteClasses::SPACE)) == 0) {
 			return false;
 		}
 	}

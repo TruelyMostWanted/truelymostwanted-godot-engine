@@ -95,9 +95,7 @@ bool CSVReader::_read_cells_fast() {
 			}
 		}
 		const char *start = p;
-		while (p < e && *p != separator && *p != '\n' && *p != '\r') {
-			p++;
-		}
+		p = RecordScan::find_any_of_3(p, e, separator, '\n', '\r');
 		append(start, p - start);
 		if (p >= e && !at_end) {
 			return false;

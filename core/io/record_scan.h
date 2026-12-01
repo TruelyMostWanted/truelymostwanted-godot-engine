@@ -140,12 +140,43 @@ inline bool parse_float(const char *p_begin, const char *p_end, double &r_value)
 
 // The next '"' or '\\' at or after `p_begin`, or `p_end`.
 inline const char *find_quote_or_escape(const char *p_begin, const char *p_end) {
-	for (const char *p = p_begin; p < p_end; p++) {
-		if (*p == '"' || *p == '\\') {
+	const char *quote = (const char *)memchr(p_begin, '"', p_end - p_begin);
+	const char *stop = quote != nullptr ? quote : p_end;
+	const char *escape = (const char *)memchr(p_begin, '\\', stop - p_begin);
+	return escape != nullptr ? escape : stop;
+}
+
+// The first byte at or after `p_begin` that is `p_a`, `p_b` or `p_c`, or `p_end` (8 bytes at a time).
+inline const char *find_any_of_3(const char *p_begin, const char *p_end, char p_a, char p_b, char p_c) {
+	constexpr uint64_t ONES = 0x0101010101010101ULL;
+	constexpr uint64_t HIGHS = 0x8080808080808080ULL;
+	const uint64_t mask_a = ONES * uint8_t(p_a);
+	const uint64_t mask_b = ONES * uint8_t(p_b);
+	const uint64_t mask_c = ONES * uint8_t(p_c);
+	const char *p = p_begin;
+	// Most cells are short: the first bytes one by one, the long rest 8 at a time.
+	const char *short_end = p_end - p_begin > 6 ? p_begin + 6 : p_end;
+	while (p < short_end) {
+		if (*p == p_a || *p == p_b || *p == p_c) {
 			return p;
 		}
+		p++;
 	}
-	return p_end;
+	while (p_end - p >= 8) {
+		uint64_t word;
+		memcpy(&word, p, 8);
+		const uint64_t xa = word ^ mask_a;
+		const uint64_t xb = word ^ mask_b;
+		const uint64_t xc = word ^ mask_c;
+		if ((((xa - ONES) & ~xa) | ((xb - ONES) & ~xb) | ((xc - ONES) & ~xc)) & HIGHS) {
+			break; // A byte of this word matches: the loop below finds it.
+		}
+		p += 8;
+	}
+	while (p < p_end && *p != p_a && *p != p_b && *p != p_c) {
+		p++;
+	}
+	return p;
 }
 
 // The 4 hex digits at `p_begin` (JSON \uXXXX), or -1.
@@ -292,11 +323,10 @@ inline bool is_word_char(char p_c) {
 	return is_letter(p_c) || (p_c >= '0' && p_c <= '9') || p_c == '_';
 }
 
-// Reserved words of YAML and INI that are no plain text (any case).
+// Reserved words of YAML and INI that are no plain text (any case): true, false, null, yes, no, on, off, y, n, nan, inf, inf_neg.
 inline bool is_reserved_word(const char *p_begin, const char *p_end) {
-	static const char *words[] = { "true", "false", "null", "yes", "no", "on", "off", "y", "n", "nan", "inf", "inf_neg" };
 	const size_t length = size_t(p_end - p_begin);
-	if (length > 7) {
+	if (length == 0 || length > 7) {
 		return false;
 	}
 	char lower[8];
@@ -304,13 +334,42 @@ inline bool is_reserved_word(const char *p_begin, const char *p_end) {
 		const char c = p_begin[i];
 		lower[i] = (c >= 'A' && c <= 'Z') ? char(c + 32) : c;
 	}
-	for (const char *word : words) {
-		if (strlen(word) == length && memcmp(word, lower, length) == 0) {
-			return true;
+	switch (lower[0]) {
+		case 't':
+			return length == 4 && memcmp(lower, "true", 4) == 0;
+		case 'f':
+			return length == 5 && memcmp(lower, "false", 5) == 0;
+		case 'y':
+			return length == 1 || (length == 3 && memcmp(lower, "yes", 3) == 0);
+		case 'n':
+			return length == 1 || (length == 2 && lower[1] == 'o') || (length == 3 && memcmp(lower, "nan", 3) == 0) || (length == 4 && memcmp(lower, "null", 4) == 0);
+		case 'o':
+			return (length == 2 && lower[1] == 'n') || (length == 3 && memcmp(lower, "off", 3) == 0);
+		case 'i':
+			return (length == 3 && memcmp(lower, "inf", 3) == 0) || (length == 7 && memcmp(lower, "inf_neg", 7) == 0);
+		default:
+			return false;
+	}
+}
+
+// Byte classes of plain keys and words: WORD (letters, digits, '_'), DASH, SPACE, DOT.
+struct ByteClasses {
+	enum : uint8_t {
+		WORD = 1,
+		DASH = 2,
+		SPACE = 4,
+		DOT = 8
+	};
+	uint8_t flags[256];
+	constexpr ByteClasses() :
+			flags() {
+		for (int c = 0; c < 256; c++) {
+			const bool word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+			flags[c] = uint8_t((word ? WORD : 0) | (c == '-' ? DASH : 0) | (c == ' ' ? SPACE : 0) | (c == '.' ? DOT : 0));
 		}
 	}
-	return false;
-}
+};
+inline constexpr ByteClasses byte_classes;
 
 inline Value classify(const char *p_begin, const char *p_end, Value::Syntax p_syntax, LocalVector<char> &r_arena) {
 	Value value;
@@ -383,15 +442,15 @@ inline Value classify(const char *p_begin, const char *p_end, Value::Syntax p_sy
 		return value;
 	}
 	if (is_letter(c) && p_syntax != Value::TOML) {
-		for (const char *p = p_begin; p < p_end; p++) {
-			const char d = *p;
-			if (p_syntax == Value::INI) {
-				if (!is_word_char(d) && d != ' ' && d != '.' && d != '-') {
+		if (p_syntax == Value::INI) {
+			for (const char *p = p_begin; p < p_end; p++) {
+				const char d = *p;
+				if (byte_classes.flags[uint8_t(d)] == 0) {
 					return value;
 				}
-			} else if (d == ':' || d == '#' || d == '\t' || (d == ' ' && p + 1 < p_end && p[1] == '#')) {
-				return value;
 			}
+		} else if (find_any_of_3(p_begin, p_end, ':', '#', '\t') != p_end) {
+			return value; // A ':' , a comment or a tab: the YAML parser decides.
 		}
 		if (!is_reserved_word(p_begin, p_end)) {
 			value.kind = Value::TEXT;

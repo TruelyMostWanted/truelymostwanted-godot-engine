@@ -858,6 +858,19 @@ Error INIReader::_start() {
 	uint64_t last_hash = 0;
 	HashSet<uint64_t> finished;
 	_for_each_line([&](const char *p_begin, const char *p_end, int p_line) {
+		if (fast_scan) {
+			// The common line, `key=value`, needs no more than this.
+			const char *first = p_begin;
+			while (first < p_end && uint8_t(*first) <= ' ') {
+				first++;
+			}
+			if (first < p_end && *first != '[' && *first != ';' && *first != '#' && uint8_t(*first) < 0x80) {
+				const char *equal = (const char *)memchr(first, '=', p_end - first);
+				if (equal != nullptr && equal != first) {
+					return true;
+				}
+			}
+		}
 		const char *name = nullptr;
 		const char *name_end = nullptr;
 		const LineKind kind = _classify_line(p_begin, p_end, p_line, name, name_end);
@@ -1050,7 +1063,12 @@ bool INIReader::_read_record_view() {
 			const char *text_end = line_end > p && line_end[-1] == '\r' ? line_end - 1 : line_end;
 			const char *name = nullptr;
 			const char *name_end = nullptr;
-			const LineKind kind = _classify_fast(p, text_end, name, name_end);
+			const char *b = p;
+			while (b < text_end && uint8_t(*b) <= ' ') {
+				b++;
+			}
+			// A line that starts with a plain character is a key line; blank lines, comments and sections are told apart.
+			const LineKind kind = (b < text_end && *b != '[' && *b != ';' && *b != '#' && uint8_t(*b) < 0x80) ? LINE_KEY : _classify_fast(b, text_end, name, name_end);
 			if (kind == LINE_SLOW) {
 				result = GENERIC;
 				break;
@@ -1084,16 +1102,12 @@ bool INIReader::_read_record_view() {
 				result = GENERIC;
 				break;
 			} else if (kind == LINE_KEY) {
-				const char *b = p;
 				const char *e = text_end;
-				while (b < e && uint8_t(*b) <= ' ') {
-					b++;
-				}
 				while (e > b && uint8_t(e[-1]) <= ' ') {
 					e--;
 				}
 				const char *equal = (const char *)memchr(b, '=', e - b);
-				if (equal == nullptr || *b == '"') {
+				if (equal == nullptr || equal == b || *b == '"') {
 					result = GENERIC;
 					break;
 				}
@@ -1105,7 +1119,7 @@ bool INIReader::_read_record_view() {
 				while (value_begin < e && uint8_t(*value_begin) <= ' ') {
 					value_begin++;
 				}
-				if (key_end == b || (sink && !_pending_value(b, uint32_t(key_end - b), RecordScan::classify(value_begin, e, RecordScan::Value::INI, arena)))) {
+				if (sink && !_pending_value(b, uint32_t(key_end - b), RecordScan::classify(value_begin, e, RecordScan::Value::INI, arena))) {
 					result = GENERIC;
 					break;
 				}
