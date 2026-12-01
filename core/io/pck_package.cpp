@@ -31,11 +31,13 @@
 #include "pck_package.h"
 
 #include "core/crypto/crypto_core.h"
+#include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/templates/hash_set.h"
 
 // Smallest directory entry: path length, offset, size, MD5 and flags.
 static constexpr uint64_t PCK_MIN_ENTRY_SIZE = 4 + 8 + 8 + 16 + 4;
@@ -280,7 +282,7 @@ TypedArray<PCKPackageEntry> PCKPackage::get_entries() const {
 		const Entry &entry = kv.value;
 		Ref<PCKPackageEntry> item;
 		item.instantiate();
-		item->path = "res://" + entry.path;
+		item->destination_path = "res://" + entry.path;
 		item->size = int64_t(entry.size);
 		item->offset = entry.pending ? 0 : int64_t(entry.offset);
 		item->md5 = String::md5(entry.md5);
@@ -319,10 +321,10 @@ bool PCKPackage::has_file(const String &p_path) const {
 	return entries.has(_key_path(p_path));
 }
 
-Error PCKPackage::add_file(const String &p_target_path, const String &p_source_path, bool p_encrypt) {
-	const String target = _key_path(p_target_path);
-	ERR_FAIL_COND_V_MSG(target.is_empty() || target.ends_with("/"), ERR_INVALID_PARAMETER, vformat("Invalid target path \"%s\".", p_target_path));
-	ERR_FAIL_COND_V_MSG(p_source_path.is_empty(), ERR_INVALID_PARAMETER, vformat("The source path of \"%s\" is empty.", p_target_path));
+Error PCKPackage::add_file(const String &p_destination_path, const String &p_source_path, bool p_encrypt) {
+	const String target = _key_path(p_destination_path);
+	ERR_FAIL_COND_V_MSG(target.is_empty() || target.ends_with("/"), ERR_INVALID_PARAMETER, vformat("Invalid destination path \"%s\".", p_destination_path));
+	ERR_FAIL_COND_V_MSG(p_source_path.is_empty(), ERR_INVALID_PARAMETER, vformat("The source path of \"%s\" is empty.", p_destination_path));
 
 	// Only the source is recorded: a description may name a file that is created later. `build()` reports missing sources.
 	Entry entry;
@@ -336,9 +338,9 @@ Error PCKPackage::add_file(const String &p_target_path, const String &p_source_p
 	return OK;
 }
 
-Error PCKPackage::add_file_from_buffer(const String &p_target_path, const Vector<uint8_t> &p_data, bool p_encrypt) {
-	const String target = _key_path(p_target_path);
-	ERR_FAIL_COND_V_MSG(target.is_empty() || target.ends_with("/"), ERR_INVALID_PARAMETER, vformat("Invalid target path \"%s\".", p_target_path));
+Error PCKPackage::add_file_from_buffer(const String &p_destination_path, const Vector<uint8_t> &p_data, bool p_encrypt) {
+	const String target = _key_path(p_destination_path);
+	ERR_FAIL_COND_V_MSG(target.is_empty() || target.ends_with("/"), ERR_INVALID_PARAMETER, vformat("Invalid destination path \"%s\".", p_destination_path));
 
 	Entry entry;
 	entry.path = target;
@@ -362,7 +364,7 @@ Error PCKPackage::remove_file(const String &p_path) {
 Error PCKPackage::rename_file(const String &p_from, const String &p_to) {
 	const String from = _key_path(p_from);
 	const String to = _key_path(p_to);
-	ERR_FAIL_COND_V_MSG(to.is_empty() || to.ends_with("/"), ERR_INVALID_PARAMETER, vformat("Invalid target path \"%s\".", p_to));
+	ERR_FAIL_COND_V_MSG(to.is_empty() || to.ends_with("/"), ERR_INVALID_PARAMETER, vformat("Invalid destination path \"%s\".", p_to));
 	const Entry *source = entries.getptr(from);
 	ERR_FAIL_NULL_V_MSG(source, ERR_DOES_NOT_EXIST, vformat("The pack has no file \"%s\".", p_from));
 	if (from == to) {
@@ -389,6 +391,126 @@ Error PCKPackage::add_removal(const String &p_path) {
 	return OK;
 }
 
+String PCKPackage::_source_text(const Entry &p_entry) {
+	if (p_entry.removal || p_entry.source_type == SOURCE_DATA) {
+		return String();
+	}
+	return p_entry.source_type == SOURCE_FILE ? p_entry.source_path : "res://" + p_entry.source_path;
+}
+
+Ref<DataTable> PCKPackage::to_data_table() const {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_table_name(SNAME("pck_package"));
+	table->set_row_name(SNAME("file"));
+	table->add_column(SNAME("source_path"), Variant::STRING);
+	table->add_column(SNAME("size"), Variant::INT);
+	table->add_column(SNAME("destination_path"), Variant::STRING);
+	table->add_column(SNAME("encrypted"), Variant::BOOL);
+	TypedArray<Dictionary> rows;
+	for (const KeyValue<String, Entry> &kv : entries) {
+		const Entry &entry = kv.value;
+		if (entry.removal) {
+			continue;
+		}
+		Dictionary row;
+		const String source = _source_text(entry);
+		if (!source.is_empty()) {
+			row["source_path"] = source;
+		}
+		int64_t size = int64_t(entry.size);
+		if (entry.source_type == SOURCE_FILE && FileAccess::exists(entry.source_path)) {
+			Ref<FileAccess> file = FileAccess::open(entry.source_path, FileAccess::READ);
+			size = file.is_valid() ? int64_t(file->get_length()) : 0;
+		}
+		row["size"] = size;
+		row["destination_path"] = "res://" + entry.path;
+		row["encrypted"] = entry.encrypted;
+		rows.push_back(row);
+	}
+	table->set_rows(rows);
+	return table;
+}
+
+Error PCKPackage::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	const int destination_column = p_table->find_column(SNAME("destination_path"));
+	ERR_FAIL_COND_V_MSG(destination_column < 0, ERR_INVALID_DATA, "The table needs the column \"destination_path\".");
+	const int source_column = p_table->find_column(SNAME("source_path"));
+	const int encrypted_column = p_table->find_column(SNAME("encrypted"));
+
+	// A file of the base pack is found by its source text, so a file with a new destination path keeps its data.
+	HashMap<String, const Entry *> pack_sources;
+	for (const KeyValue<String, Entry> &kv : entries) {
+		if (!kv.value.removal && kv.value.source_type == SOURCE_PACK) {
+			pack_sources.insert(_source_text(kv.value), &kv.value);
+		}
+	}
+	// Data in memory has no source text: a row takes the data of the file in the same row of `to_data_table()` if the
+	// destination path of that file is no longer in the table (the file was renamed).
+	Vector<const Entry *> listed;
+	for (const KeyValue<String, Entry> &kv : entries) {
+		if (!kv.value.removal) {
+			listed.push_back(&kv.value);
+		}
+	}
+	HashSet<String> table_destinations;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		if (p_table->has_cell(row, destination_column)) {
+			table_destinations.insert(_key_path(String(p_table->get_cell(row, destination_column))));
+		}
+	}
+	HashMap<String, Entry> new_entries;
+	int skipped = 0;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const String destination = p_table->has_cell(row, destination_column) ? _key_path(String(p_table->get_cell(row, destination_column))) : String();
+		if (destination.is_empty() || destination.ends_with("/")) {
+			skipped++;
+			continue;
+		}
+		ERR_FAIL_COND_V_MSG(new_entries.has(destination), ERR_INVALID_DATA, vformat("The table has the destination path \"%s\" twice (row %d).", destination, row));
+		const String source = source_column >= 0 && p_table->has_cell(row, source_column) ? String(p_table->get_cell(row, source_column)) : String();
+		const bool encrypted = encrypted_column >= 0 && p_table->has_cell(row, encrypted_column) && bool(p_table->get_cell(row, encrypted_column));
+
+		Entry entry;
+		const Entry *old = entries.getptr(destination);
+		const Entry *const *pack_entry = source.is_empty() ? nullptr : pack_sources.getptr(source);
+		if (old && !old->removal && _source_text(*old) == source) {
+			entry = *old;
+		} else if (pack_entry) {
+			entry = **pack_entry;
+			entry.pending = true;
+		} else if (!source.is_empty()) {
+			entry.source_type = SOURCE_FILE;
+			entry.source_path = source;
+			entry.pending = true;
+		} else if (source.is_empty() && row < listed.size() && listed[row]->source_type == SOURCE_DATA && !table_destinations.has(listed[row]->path)) {
+			entry = *listed[row];
+		} else {
+			skipped++;
+			continue;
+		}
+		entry.path = destination;
+		if (entry.encrypted != encrypted) {
+			entry.encrypted = encrypted;
+			entry.pending = true;
+		}
+		new_entries.insert(destination, entry);
+	}
+	// Removal entries are not part of the table.
+	for (const KeyValue<String, Entry> &kv : entries) {
+		if (kv.value.removal && !new_entries.has(kv.key)) {
+			new_entries.insert(kv.key, kv.value);
+		}
+	}
+	entries = new_entries;
+	if (skipped > 0) {
+		WARN_PRINT(vformat("%d rows of the table were skipped: each needs a \"destination_path\" and a \"source_path\" (or the same destination path and source of an existing file).", skipped));
+	}
+	emit_changed();
+	return OK;
+}
+
 Array PCKPackage::_get_files() const {
 	Array result;
 	for (const KeyValue<String, Entry> &kv : entries) {
@@ -397,7 +519,7 @@ Array PCKPackage::_get_files() const {
 			continue;
 		}
 		Dictionary d;
-		d["path"] = entry.path;
+		d["destination_path"] = entry.path;
 		switch (entry.source_type) {
 			case SOURCE_FILE: {
 				d["source"] = entry.source_path;
@@ -427,7 +549,7 @@ void PCKPackage::_set_files(const Array &p_files) {
 		}
 		const Dictionary d = p_files[i];
 		Entry entry;
-		entry.path = _key_path(d.get("path", String()));
+		entry.path = _key_path(d.get("destination_path", String()));
 		entry.encrypted = d.get("encrypt", false);
 		entry.pending = true;
 		if (entry.path.is_empty() || entry.path.ends_with("/")) {
@@ -470,7 +592,7 @@ void PCKPackage::_set_files(const Array &p_files) {
 	}
 	entries = new_entries;
 	if (invalid > 0) {
-		ERR_PRINT(vformat("%d entries of \"files\" were skipped: each needs a \"path\" and one of \"source\", \"data\" or \"from_pack\".", invalid));
+		ERR_PRINT(vformat("%d entries of \"files\" were skipped: each needs a \"destination_path\" and one of \"source\", \"data\" or \"from_pack\".", invalid));
 	}
 }
 
@@ -608,11 +730,13 @@ void PCKPackage::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_file_count"), &PCKPackage::get_file_count);
 	ClassDB::bind_method(D_METHOD("has_file", "path"), &PCKPackage::has_file);
 
-	ClassDB::bind_method(D_METHOD("add_file", "target_path", "source_path", "encrypt"), &PCKPackage::add_file, DEFVAL(false));
-	ClassDB::bind_method(D_METHOD("add_file_from_buffer", "target_path", "data", "encrypt"), &PCKPackage::add_file_from_buffer, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_file", "destination_path", "source_path", "encrypt"), &PCKPackage::add_file, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_file_from_buffer", "destination_path", "data", "encrypt"), &PCKPackage::add_file_from_buffer, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("remove_file", "path"), &PCKPackage::remove_file);
 	ClassDB::bind_method(D_METHOD("rename_file", "from", "to"), &PCKPackage::rename_file);
 	ClassDB::bind_method(D_METHOD("add_removal", "path"), &PCKPackage::add_removal);
+	ClassDB::bind_method(D_METHOD("to_data_table"), &PCKPackage::to_data_table);
+	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &PCKPackage::set_from_data_table);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "pack_path", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY), "", "get_pack_path");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "base_pack", PROPERTY_HINT_FILE, "*.pck"), "set_base_pack", "get_base_pack");
@@ -627,7 +751,7 @@ void PCKPackage::_bind_methods() {
 }
 
 void PCKPackageEntry::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("get_path"), &PCKPackageEntry::get_path);
+	ClassDB::bind_method(D_METHOD("get_destination_path"), &PCKPackageEntry::get_destination_path);
 	ClassDB::bind_method(D_METHOD("get_size"), &PCKPackageEntry::get_size);
 	ClassDB::bind_method(D_METHOD("get_offset"), &PCKPackageEntry::get_offset);
 	ClassDB::bind_method(D_METHOD("get_md5"), &PCKPackageEntry::get_md5);
@@ -638,7 +762,7 @@ void PCKPackageEntry::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_source_type"), &PCKPackageEntry::get_source_type);
 	ClassDB::bind_method(D_METHOD("get_source"), &PCKPackageEntry::get_source);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "path"), "", "get_path");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "destination_path"), "", "get_destination_path");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "size"), "", "get_size");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "offset"), "", "get_offset");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "md5"), "", "get_md5");

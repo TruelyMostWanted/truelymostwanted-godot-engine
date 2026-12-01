@@ -63,11 +63,11 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="description" type="PCKPackage" />
 			<param index="1" name="preset_name" type="String" />
-			<param index="2" name="target_path" type="String" />
+			<param index="2" name="destination_path" type="String" />
 			<param index="3" name="debug" type="bool" default="false" />
 			<param index="4" name="include_dependencies" type="bool" default="true" />
 			<description>
-				Builds [param description] into a pack at [param target_path], with the export pipeline of the export preset named [param preset_name] (see [method get_preset_names]). [param debug] exports like a debug export. If [param include_dependencies] is [code]false[/code], only the listed [code]res://[/code] files (with their own [code].import[/code], [code].remap[/code] and imported files) are packed, not the files they depend on; use it when the main game already ships them.
+				Builds [param description] into a pack at [param destination_path], with the export pipeline of the export preset named [param preset_name] (see [method get_preset_names]). [param debug] exports like a debug export. If [param include_dependencies] is [code]false[/code], only the listed [code]res://[/code] files (with their own [code].import[/code], [code].remap[/code] and imported files) are packed, not the files they depend on; use it when the main game already ships them.
 				Returns [constant ERR_DOES_NOT_EXIST] if there is no such preset. See [method export_description_with_preset] for the other errors.
 			</description>
 		</method>
@@ -75,13 +75,13 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="description" type="PCKPackage" />
 			<param index="1" name="preset" type="EditorExportPreset" />
-			<param index="2" name="target_path" type="String" />
+			<param index="2" name="destination_path" type="String" />
 			<param index="3" name="debug" type="bool" default="false" />
 			<param index="4" name="include_dependencies" type="bool" default="true" />
 			<description>
 				Like [method export_description], with an [EditorExportPreset], for example the one an [EditorExportPlugin] gets from [method EditorExportPlugin.get_export_preset]. The preset is never changed: the export uses a temporary copy that is not added to the project's presets.
 				This method may be called during another export, for example from an export plugin. The export plugins' [method EditorExportPlugin._export_begin] and [method EditorExportPlugin._export_end] are then not called a second time, so they keep the state of the running export. Outside an export, they are called for the build like for "Export PCK/ZIP".
-				Returns [constant ERR_INVALID_PARAMETER] for a null description or preset, an empty target path or a description that can't be built (see [method plan_description]), [constant ERR_FILE_NOT_FOUND] if a source file is missing, [constant ERR_BUSY] while another description is built, the project is scanned or [param target_path] is mounted, [constant ERR_FILE_MISSING_DEPENDENCIES] if the export wrote nothing for a listed file (it is excluded by the preset's exclude filter or skipped by an export plugin), and [constant ERR_UNCONFIGURED] outside the editor or without a matching export platform.
+				Returns [constant ERR_INVALID_PARAMETER] for a null description or preset, an empty destination path or a description that can't be built (see [method plan_description]), [constant ERR_FILE_NOT_FOUND] if a source file is missing, [constant ERR_BUSY] while another description is built, the project is scanned or [param destination_path] is mounted, [constant ERR_FILE_MISSING_DEPENDENCIES] if the export wrote nothing for a listed file (it is excluded by the preset's exclude filter or skipped by an export plugin), and [constant ERR_UNCONFIGURED] outside the editor or without a matching export platform.
 			</description>
 		</method>
 		<method name="export_target_to_res_path" qualifiers="static">

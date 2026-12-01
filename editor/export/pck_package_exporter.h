@@ -88,10 +88,10 @@ public:
 	// True while a description is built.
 	static bool is_building();
 
-	static Error export_description(const Ref<PCKPackage> &p_description, const String &p_preset_name, const String &p_target_path, bool p_debug = false, bool p_include_dependencies = true);
+	static Error export_description(const Ref<PCKPackage> &p_description, const String &p_preset_name, const String &p_destination_path, bool p_debug = false, bool p_include_dependencies = true);
 	// The entry point for other editor code. It may be called during another export (for example from an export
 	// plugin): the other plugins' `_export_begin()`/`_export_end()` are then not called a second time.
-	static Error export_description_with_preset(const Ref<PCKPackage> &p_description, const Ref<EditorExportPreset> &p_preset, const String &p_target_path, bool p_debug = false, bool p_include_dependencies = true);
+	static Error export_description_with_preset(const Ref<PCKPackage> &p_description, const Ref<EditorExportPreset> &p_preset, const String &p_destination_path, bool p_debug = false, bool p_include_dependencies = true);
 
 	// Called by `PCKExportPlugin`.
 	static void notify_export_begin();

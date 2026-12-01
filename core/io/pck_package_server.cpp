@@ -105,10 +105,10 @@ Error PCKPackageServer::verify(const Ref<PCKPackage> &p_package) {
 	return OK;
 }
 
-Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_target_path, const String &p_key) {
+Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_destination_path, const String &p_key) {
 	ERR_FAIL_COND_V_MSG(p_package.is_null(), ERR_INVALID_PARAMETER, "The package is null.");
-	ERR_FAIL_COND_V_MSG(p_target_path.is_empty(), ERR_INVALID_PARAMETER, "The target path of the pack is empty.");
-	ERR_FAIL_COND_V_MSG(is_mounted(p_target_path), ERR_BUSY, vformat("Pack \"%s\" is mounted: unmount it before building over it.", p_target_path));
+	ERR_FAIL_COND_V_MSG(p_destination_path.is_empty(), ERR_INVALID_PARAMETER, "The destination path of the pack is empty.");
+	ERR_FAIL_COND_V_MSG(is_mounted(p_destination_path), ERR_BUSY, vformat("Pack \"%s\" is mounted: unmount it before building over it.", p_destination_path));
 
 	Vector<uint8_t> key;
 	if (p_key.is_empty() && !p_package->get_key().is_empty()) {
@@ -126,12 +126,12 @@ Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_
 		}
 	}
 	// A description may name files that don't exist yet: report all missing sources before anything is written.
-	ERR_FAIL_COND_V_MSG(!missing_sources.is_empty(), ERR_FILE_NOT_FOUND, vformat("Can't build pack \"%s\": %d source files are missing: %s.", p_target_path, missing_sources.size(), String(", ").join(missing_sources)));
+	ERR_FAIL_COND_V_MSG(!missing_sources.is_empty(), ERR_FILE_NOT_FOUND, vformat("Can't build pack \"%s\": %d source files are missing: %s.", p_destination_path, missing_sources.size(), String(", ").join(missing_sources)));
 
 	// Writing over the source pack would destroy the data that is still being read: write a temporary file first.
-	const bool same_file = !p_package->get_pack_path().is_empty() && _same_pack_path(p_package->get_pack_path(), p_target_path);
-	const bool same_base = !p_package->get_base_pack().is_empty() && _same_pack_path(p_package->get_base_pack(), p_target_path);
-	const String write_path = (same_file || same_base) ? p_target_path + ".tmp" : p_target_path;
+	const bool same_file = !p_package->get_pack_path().is_empty() && _same_pack_path(p_package->get_pack_path(), p_destination_path);
+	const bool same_base = !p_package->get_base_pack().is_empty() && _same_pack_path(p_package->get_base_pack(), p_destination_path);
+	const String write_path = (same_file || same_base) ? p_destination_path + ".tmp" : p_destination_path;
 
 	Ref<PCKPacker> packer;
 	packer.instantiate();
@@ -169,15 +169,15 @@ Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_
 	if (same_file || same_base) {
 		// The cached directory of the base pack points into the old file.
 		p_package->release_base_pack();
-		if (DirAccess::rename_absolute(write_path, p_target_path) != OK) {
+		if (DirAccess::rename_absolute(write_path, p_destination_path) != OK) {
 			// Some platforms don't replace an existing file on rename.
-			DirAccess::remove_absolute(p_target_path);
-			err = DirAccess::rename_absolute(write_path, p_target_path);
-			ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't replace pack \"%s\" with the new pack \"%s\".", p_target_path, write_path));
+			DirAccess::remove_absolute(p_destination_path);
+			err = DirAccess::rename_absolute(write_path, p_destination_path);
+			ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't replace pack \"%s\" with the new pack \"%s\".", p_destination_path, write_path));
 		}
 		if (same_file) {
 			// The offsets of the package point into the old file: read the new one.
-			err = p_package->open_pack(p_target_path, key_hex);
+			err = p_package->open_pack(p_destination_path, key_hex);
 		}
 	}
 	return err;
@@ -651,7 +651,7 @@ void PCKPackageServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("open", "path", "key", "offset"), &PCKPackageServer::open, DEFVAL(String()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("read_file", "package", "path"), &PCKPackageServer::read_file);
 	ClassDB::bind_method(D_METHOD("verify", "package"), &PCKPackageServer::verify);
-	ClassDB::bind_method(D_METHOD("build", "package", "target_path", "key"), &PCKPackageServer::build, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("build", "package", "destination_path", "key"), &PCKPackageServer::build, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("extract", "package", "target_dir", "paths", "policy", "skip_engine_files"), &PCKPackageServer::extract, DEFVAL(PackedStringArray()), DEFVAL(EXTRACT_SKIP), DEFVAL(true));
 
 	ClassDB::bind_method(D_METHOD("mount", "path", "replace_files", "offset"), &PCKPackageServer::mount, DEFVAL(true), DEFVAL(0));
