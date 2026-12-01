@@ -215,33 +215,33 @@ public:
 	}
 };
 
-Error _bench_read(const String &p_path, BenchSink &r_sink) {
+} // namespace
+
+Error DataRowsBench::read_file(const String &p_path, const Dictionary &p_expected_columns, DataTableRowSink &r_sink) {
 	DataTableCodecContext context = DataTable::_make_context(Ref<SerializerOptions>());
-	context.expected_columns = r_sink.get_expected_columns();
+	context.expected_columns = p_expected_columns;
 	const DataTableCodec *codec = nullptr;
 	return DataTable::_read_file(p_path, context, r_sink, codec);
 }
 
-} // namespace
-
 int64_t DataRowsBench::parse_only(const String &p_path, const Variant &p_row_class) {
 	BenchSink sink;
 	ERR_FAIL_COND_V(sink.init(p_row_class, BenchSink::MODE_PARSE) != OK, -1);
-	ERR_FAIL_COND_V(_bench_read(p_path, sink) != OK, -1);
+	ERR_FAIL_COND_V(read_file(p_path, sink.get_expected_columns(), sink) != OK, -1);
 	return sink.checksum + sink.rows;
 }
 
 Array DataRowsBench::load_objects(const String &p_path, const Variant &p_row_class) {
 	BenchSink sink;
 	ERR_FAIL_COND_V(sink.init(p_row_class, BenchSink::MODE_OBJECTS) != OK, Array());
-	ERR_FAIL_COND_V(_bench_read(p_path, sink) != OK, Array());
+	ERR_FAIL_COND_V(read_file(p_path, sink.get_expected_columns(), sink) != OK, Array());
 	return sink.get_result();
 }
 
 int64_t DataRowsBench::iterate(const String &p_path, const Variant &p_row_class) {
 	BenchSink sink;
 	ERR_FAIL_COND_V(sink.init(p_row_class, BenchSink::MODE_FLYWEIGHT) != OK, -1);
-	ERR_FAIL_COND_V(_bench_read(p_path, sink) != OK, -1);
+	ERR_FAIL_COND_V(read_file(p_path, sink.get_expected_columns(), sink) != OK, -1);
 	return sink.checksum + sink.rows;
 }
 

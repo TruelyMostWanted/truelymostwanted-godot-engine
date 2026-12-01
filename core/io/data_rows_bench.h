@@ -38,6 +38,8 @@
 
 // #588 bench only (editor builds, never documented or shipped): loads the rows of a table file into objects of a user
 // class through a DataTableRowSink that writes every cell with Object::set(), to size the parse, object creation and set() shares.
+class DataTableRowSink;
+
 class DataRowsBench : public RefCounted {
 	GDCLASS(DataRowsBench, RefCounted);
 
@@ -45,6 +47,8 @@ protected:
 	static void _bind_methods();
 
 public:
+	// Reads the file into the sink (friend of DataTable for its private reader).
+	static Error read_file(const String &p_path, const Dictionary &p_expected_columns, DataTableRowSink &r_sink);
 	// Parses the file and counts a checksum; no object is created.
 	static int64_t parse_only(const String &p_path, const Variant &p_row_class);
 	// One new object per row, returned in an Array typed with the class.
