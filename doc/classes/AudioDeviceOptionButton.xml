@@ -59,6 +59,8 @@
 		<member name="device_kind" type="int" setter="set_device_kind" getter="get_device_kind" enum="AudioDeviceOptionButton.Kind" default="0">
 			Whether the list shows the output or the input devices.
 		</member>
+		<member name="search_bar_enabled" type="bool" setter="set_search_bar_enabled" getter="is_search_bar_enabled" overrides="OptionButton" default="true" />
+		<member name="search_bar_min_item_count" type="int" setter="set_search_bar_min_item_count" getter="get_search_bar_min_item_count" overrides="OptionButton" default="8" />
 	</members>
 	<signals>
 		<signal name="device_selected">
