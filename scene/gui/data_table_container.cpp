@@ -41,6 +41,7 @@
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
@@ -88,7 +89,7 @@ String DataTableContainer::_get_status_text() const {
 		return text;
 	}
 	const Ref<DataTable> table = grid->get_table();
-	return vformat(RTR("%d / %d rows, %d selected"), grid->get_shown_row_count(), table.is_valid() ? table->get_row_count() : 0, grid->get_selected_rows().size());
+	return vformat(RTR("%d / %d rows, %d selected"), grid->get_shown_row_count(), table.is_valid() ? table->get_row_count() : 0, grid->get_selected_row_count());
 }
 
 void DataTableContainer::_update_status() {
@@ -100,6 +101,101 @@ void DataTableContainer::_update_status() {
 
 void DataTableContainer::_table_rows_changed(int p_row, int p_count) {
 	_update_status();
+	_update_paging();
+}
+
+// Paging.
+
+int DataTableContainer::calculate_page_count(int p_rows, int p_page_size) {
+	return p_page_size > 0 ? MAX(1, int((int64_t(p_rows) + p_page_size - 1) / p_page_size)) : 1;
+}
+
+int DataTableContainer::get_page_count() const {
+	return calculate_page_count(grid->get_shown_row_count(), page_size);
+}
+
+int DataTableContainer::get_page() const {
+	return page_size > 0 ? grid->get_row_offset() / page_size : 0;
+}
+
+// The thousands separated by commas: 100,000.
+static String _format_count(int p_count) {
+	String digits = itos(p_count);
+	for (int i = int(digits.length()) - 3; i > 0; i -= 3) {
+		digits = digits.insert(i, ",");
+	}
+	return digits;
+}
+
+// Applies page_size to the grid and keeps the page inside the shown rows; after rows or the filter changed.
+void DataTableContainer::_update_paging() {
+	const int rows = grid->get_shown_row_count();
+	if (page_size_auto) {
+		page_size = rows >= AUTO_PAGE_ROWS ? AUTO_PAGE_SIZE : 0;
+	}
+	const int offset = page_size > 0 ? MIN(grid->get_row_offset() / page_size, calculate_page_count(rows, page_size) - 1) * page_size : 0;
+	grid->set_row_range(offset, page_size);
+	_update_page_bar();
+}
+
+void DataTableContainer::_update_page_bar() {
+	const int rows = grid->get_shown_row_count();
+	const int first = page_size > 0 ? grid->get_row_offset() : 0;
+	const int last = page_size > 0 ? MIN(first + page_size, rows) : rows;
+	const int pages = calculate_page_count(rows, page_size);
+	const int page = get_page();
+	page_label->set_text(rows == 0 ? String("0 / 0") : vformat(String(U"%s\u2013%s / %s"), _format_count(first + 1), _format_count(last), _format_count(rows)));
+	page_first_button->set_disabled(page == 0);
+	page_prev_button->set_disabled(page == 0);
+	page_next_button->set_disabled(page >= pages - 1);
+	page_last_button->set_disabled(page >= pages - 1);
+	int index = page_size_button->get_item_index(page_size);
+	if (index < 0) {
+		page_size_button->add_item(_format_count(page_size), page_size); // A size set by a script.
+		index = page_size_button->get_item_count() - 1;
+	}
+	page_size_button->select(index);
+	// Worth showing when a page can be shorter than the table, or already is.
+	page_bar->set_visible(page_size > 0 || rows > 100);
+}
+
+void DataTableContainer::set_page_size(int p_size) {
+	ERR_FAIL_COND(p_size < 0);
+	page_size_auto = false;
+	page_size = p_size;
+	_update_paging();
+}
+
+void DataTableContainer::set_page(int p_page) {
+	ERR_FAIL_COND(p_page < 0);
+	if (page_size <= 0) {
+		return;
+	}
+	const int page = MIN(p_page, get_page_count() - 1);
+	grid->set_row_range(page * page_size, page_size);
+}
+
+void DataTableContainer::_page_pressed(int p_which) {
+	const int page = get_page();
+	switch (p_which) {
+		case 0: {
+			set_page(0);
+		} break;
+		case 1: {
+			set_page(MAX(page - 1, 0));
+		} break;
+		case 2: {
+			set_page(page + 1);
+		} break;
+		default: {
+			set_page(get_page_count() - 1);
+		} break;
+	}
+	grid->grab_focus();
+}
+
+void DataTableContainer::_page_size_selected(int p_index) {
+	set_page_size(page_size_button->get_item_id(p_index));
 }
 
 void DataTableContainer::_update_history_buttons() {
@@ -165,9 +261,8 @@ void DataTableContainer::_add_pressed() {
 }
 
 void DataTableContainer::_remove_pressed() {
-	const PackedInt32Array rows = grid->get_selected_rows();
-	if (grid->is_editable() && !rows.is_empty()) {
-		grid->emit_signal(SNAME("rows_removal_requested"), rows);
+	if (grid->is_editable() && grid->get_selected_row_count() > 0) {
+		grid->emit_signal(SNAME("rows_removal_requested"), grid->get_selected_rows());
 	}
 }
 
@@ -466,6 +561,7 @@ void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
+	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.
 		p_table->connect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
@@ -560,6 +656,11 @@ void DataTableContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_toolbar_buttons"), &DataTableContainer::get_toolbar_buttons);
 	ClassDB::bind_method(D_METHOD("set_undo_redo", "undo_redo"), &DataTableContainer::set_undo_redo);
 	ClassDB::bind_method(D_METHOD("get_undo_redo"), &DataTableContainer::get_undo_redo);
+	ClassDB::bind_method(D_METHOD("set_page_size", "size"), &DataTableContainer::set_page_size);
+	ClassDB::bind_method(D_METHOD("get_page_size"), &DataTableContainer::get_page_size);
+	ClassDB::bind_method(D_METHOD("set_page", "page"), &DataTableContainer::set_page);
+	ClassDB::bind_method(D_METHOD("get_page"), &DataTableContainer::get_page);
+	ClassDB::bind_method(D_METHOD("get_page_count"), &DataTableContainer::get_page_count);
 
 	ClassDB::bind_method(D_METHOD("get_grid"), &DataTableContainer::get_grid);
 	ClassDB::bind_method(D_METHOD("get_toolbar"), &DataTableContainer::get_toolbar);
@@ -578,6 +679,8 @@ void DataTableContainer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "search_visible"), "set_search_visible", "is_search_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "status_bar_visible"), "set_status_bar_visible", "is_status_bar_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "toolbar_buttons", PROPERTY_HINT_FLAGS, "Add Row:1,Remove Rows:2,Undo:4,Redo:8"), "set_toolbar_buttons", "get_toolbar_buttons");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "page_size", PROPERTY_HINT_RANGE, "0,100000,1,or_greater"), "set_page_size", "get_page_size");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "page", PROPERTY_HINT_RANGE, "0,1000,1,or_greater"), "set_page", "get_page");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "undo_redo", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE, "UndoRedo"), "set_undo_redo", "get_undo_redo");
 
 	ADD_SIGNAL(MethodInfo("undo_requested"));
@@ -621,6 +724,8 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	add_child(grid, false, INTERNAL_MODE_FRONT);
 	grid->connect(SNAME("selection_changed"), callable_mp(this, &DataTableContainer::_update_status));
 	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_update_status));
+	grid->connect(SNAME("filter_changed"), callable_mp(this, &DataTableContainer::_update_paging));
+	grid->connect(SNAME("row_range_changed"), callable_mp(this, &DataTableContainer::_update_page_bar));
 	grid->connect(SNAME("cell_edited"), callable_mp(this, &DataTableContainer::_cell_edited));
 	grid->connect(SNAME("cells_pasted"), callable_mp(this, &DataTableContainer::_cells_pasted));
 	grid->connect(SNAME("row_add_requested"), callable_mp(this, &DataTableContainer::_row_add_requested));
@@ -641,6 +746,36 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	status_bar->add_child(goto_edit);
 	message_label = memnew(Label);
 	status_bar->add_child(message_label);
+
+	page_bar = memnew(HBoxContainer);
+	status_bar->add_child(page_bar);
+	const auto add_page_button = [&](const String &p_text, const String &p_tooltip, int p_which) {
+		Button *button = memnew(Button);
+		button->set_text(p_text);
+		button->set_tooltip_text(p_tooltip);
+		button->set_flat(true);
+		button->set_focus_mode(FOCUS_ACCESSIBILITY);
+		button->connect(SceneStringName(pressed), callable_mp(this, &DataTableContainer::_page_pressed).bind(p_which));
+		page_bar->add_child(button);
+		return button;
+	};
+	page_first_button = add_page_button(String(U"\u00ab"), RTR("First page"), 0);
+	page_prev_button = add_page_button(String(U"\u2039"), RTR("Previous page (Ctrl+PageUp)"), 1);
+	page_label = memnew(Label);
+	page_label->set_tooltip_text(RTR("Rows shown / rows in the table"));
+	page_label->set_mouse_filter(MOUSE_FILTER_PASS);
+	page_bar->add_child(page_label);
+	page_next_button = add_page_button(String(U"\u203a"), RTR("Next page (Ctrl+PageDown)"), 2);
+	page_last_button = add_page_button(String(U"\u00bb"), RTR("Last page"), 3);
+	page_size_button = memnew(OptionButton);
+	page_size_button->set_tooltip_text(RTR("Rows per page"));
+	page_size_button->add_item("100", 100);
+	page_size_button->add_item("500", 500);
+	page_size_button->add_item("1000", 1000);
+	page_size_button->add_item(RTR("All"), 0);
+	page_size_button->connect(SceneStringName(item_selected), callable_mp(this, &DataTableContainer::_page_size_selected));
+	page_bar->add_child(page_size_button);
+	_update_page_bar();
 
 	empty_label = memnew(Label);
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);

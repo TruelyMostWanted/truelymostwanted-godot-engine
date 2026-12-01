@@ -34,6 +34,7 @@
 #include "core/io/data_table.h"
 #include "core/templates/hash_map.h"
 #include "scene/gui/control.h"
+#include "scene/gui/data_table_row_ranges.h"
 #include "scene/resources/text_line.h"
 
 class ConfirmationDialog;
@@ -134,10 +135,17 @@ private:
 	LocalVector<uint8_t> row_hidden;
 	int hidden_count = 0;
 
-	// Selection in table rows. In SELECT_MODE_CELLS the selection is the rectangle of view cells from the
-	// anchor to the cursor.
-	LocalVector<uint8_t> row_selected;
-	int selected_count = 0;
+	// The rows shown: view rows [row_offset, row_offset + row_limit) of the sorted, filtered view; row_limit 0 shows
+	// all rows from the offset.
+	int row_offset = 0;
+	int row_limit = 0;
+
+	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECT_MODE_CELLS
+	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
+	// knows (rows inserted and removed shift the selection); row_scratch: reused when a sorted range is selected.
+	DataTableRowRanges selected_rows;
+	int row_total = 0;
+	LocalVector<int32_t> row_scratch;
 	int cursor_row = -1;
 	int cursor_column = -1;
 	int anchor_row = -1;
@@ -227,6 +235,10 @@ private:
 	void _invalidate_text(int p_row, int p_count);
 
 	void _ensure_sorted() const;
+	// The first view row of the page and one past its last row (see row_offset and row_limit).
+	int _get_page_first() const;
+	int _get_page_end() const;
+	void _row_range_changed();
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
 
@@ -263,6 +275,7 @@ private:
 
 	bool _is_view_cell_selected(int p_view_row, int p_column) const;
 	void _set_row_selected(int p_row, bool p_selected);
+	void _select_view_range(int p_first, int p_last);
 	void _set_all_rows_selected(bool p_selected);
 	void _emit_selection_changed();
 	void _move_cursor_column(int p_column, bool p_extend);
@@ -383,6 +396,11 @@ public:
 	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
 	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
 	int get_shown_row_count() const { return _get_view_row_count(); }
+	void set_row_offset(int p_offset);
+	int get_row_offset() const { return row_offset; }
+	void set_row_limit(int p_limit);
+	int get_row_limit() const { return row_limit; }
+	void set_row_range(int p_offset, int p_limit);
 
 	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_EDIT_*).
 	bool apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value = Variant());
@@ -401,6 +419,7 @@ public:
 	int get_table_row(int p_view_row) const;
 
 	PackedInt32Array get_selected_rows() const;
+	int get_selected_row_count() const;
 	Vector2i get_selected_cell() const { return Vector2i(cursor_column, cursor_row); }
 	bool is_row_selected(int p_row) const;
 	void select_cell(int p_row, int p_column);

@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/gui/line_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
 namespace TestDataTableContainer {
@@ -333,6 +334,87 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 	if (undo_redo) {
 		memdelete(undo_redo);
 	}
+}
+
+static Ref<DataTable> make_rows_table(int p_rows) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	TypedArray<Dictionary> rows;
+	for (int i = 0; i < p_rows; i++) {
+		Dictionary row;
+		row["name"] = "Row " + itos(i);
+		rows.push_back(row);
+	}
+	table->add_rows(rows);
+	return table;
+}
+
+TEST_CASE("[DataTableContainer] Page count math") {
+	CHECK(DataTableContainer::calculate_page_count(0, 100) == 1);
+	CHECK(DataTableContainer::calculate_page_count(1, 100) == 1);
+	CHECK(DataTableContainer::calculate_page_count(100, 100) == 1);
+	CHECK(DataTableContainer::calculate_page_count(101, 100) == 2);
+	CHECK(DataTableContainer::calculate_page_count(100000, 1000) == 100);
+	CHECK(DataTableContainer::calculate_page_count(100000, 0) == 1);
+	CHECK(DataTableContainer::calculate_page_count(2147483647, 1) == 2147483647);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
+	DataTableContainer *box = make_container(make_rows_table(250));
+	DataTableGrid *grid = box->get_grid();
+	CHECK(box->get_page_size() == 0); // All rows under 10,000 rows.
+	CHECK(grid->get_row_limit() == 0);
+	CHECK(box->get_page_count() == 1);
+
+	SUBCASE("A page size cuts the grid to pages and keeps the table whole") {
+		box->set_page_size(100);
+		CHECK(grid->get_row_limit() == 100);
+		CHECK(box->get_page_count() == 3);
+		box->set_page(2);
+		CHECK(grid->get_row_offset() == 200);
+		CHECK(box->get_page() == 2);
+		box->set_page(9); // Clamped to the last page.
+		CHECK(box->get_page() == 2);
+		CHECK(grid->get_shown_row_count() == 250);
+		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "250 / 250 rows, 0 selected");
+		box->set_page_size(0);
+		CHECK(grid->get_row_limit() == 0);
+		CHECK(grid->get_row_offset() == 0);
+	}
+
+	SUBCASE("The filter shrinks the pages and the page stays inside them") {
+		box->set_page_size(100);
+		box->set_page(2);
+		grid->set_filter_text("Row 1"); // Row 1, 10-19, 100-199: 111 rows.
+		CHECK(grid->get_shown_row_count() == 111);
+		CHECK(box->get_page_count() == 2);
+		CHECK(box->get_page() == 1);
+		grid->set_filter_text("");
+		CHECK(box->get_page_count() == 3);
+	}
+
+	SUBCASE("Select all counts the rows of every page") {
+		box->set_page_size(100);
+		grid->grab_focus();
+		grid->select_cell(0, 0);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+		CHECK(status->get_text() == "250 / 250 rows, 250 selected");
+	}
+
+	SUBCASE("Rows added while the size is automatic switch to pages above 10,000 rows") {
+		memdelete(box);
+		box = make_container(make_rows_table(12000));
+		CHECK(box->get_page_size() == 1000);
+		CHECK(box->get_grid()->get_row_limit() == 1000);
+		CHECK(box->get_page_count() == 12);
+		box->set_page_size(0); // Set by hand: stays.
+		box->get_table()->add_row();
+		CHECK(box->get_page_size() == 0);
+	}
+	memdelete(box);
 }
 
 } // namespace TestDataTableContainer
