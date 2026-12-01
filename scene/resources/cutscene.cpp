@@ -30,6 +30,7 @@
 
 #include "cutscene.h"
 
+#include "core/config/engine.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/string/localization_server.h"
@@ -41,6 +42,7 @@
 void Cutscene::set_scene_path(const String &p_path) {
 	scene_path = p_path;
 	emit_changed();
+	notify_property_list_changed(); // The animation suggestions come from the scene.
 }
 
 void Cutscene::set_animation(const StringName &p_animation) {
@@ -97,6 +99,9 @@ int Cutscene::get_video_audio_track() const {
 
 double Cutscene::get_length() const {
 	if (!video_path.is_empty()) {
+		if (!ResourceLoader::exists(video_path, "VideoStream")) {
+			return -1.0; // Missing: unknown, and no loader error for it.
+		}
 		const Ref<VideoStream> stream = ResourceLoader::load(video_path, "VideoStream");
 		const Ref<VideoStreamPlayback> playback = stream.is_valid() ? stream->instantiate_playback() : Ref<VideoStreamPlayback>();
 		return playback.is_valid() ? playback->get_length() : -1.0;
@@ -104,40 +109,69 @@ double Cutscene::get_length() const {
 	if (scene_path.is_empty()) {
 		return -1.0; // An animation of the current scene: only its AnimationPlayer knows it.
 	}
+	StringName autoplay;
+	const HashMap<StringName, double> animations = _read_scene_animations(scene_path, autoplay);
+	const double *length = animations.getptr(animation == StringName() ? autoplay : animation);
+	return length != nullptr ? *length : -1.0;
+}
+
+HashMap<StringName, double> Cutscene::_read_scene_animations(const String &p_scene_path, StringName &r_autoplay) {
 	// Read from the packed scene without instancing it: the first AnimationPlayer and its libraries.
-	const Ref<PackedScene> scene = ResourceLoader::load(scene_path, "PackedScene");
+	HashMap<StringName, double> animations;
+	const Ref<PackedScene> scene = ResourceLoader::load(p_scene_path, "PackedScene");
 	const Ref<SceneState> state = scene.is_valid() ? scene->get_state() : Ref<SceneState>();
 	if (state.is_null()) {
-		return -1.0;
+		return animations;
 	}
 	for (int node = 0; node < state->get_node_count(); node++) {
 		if (state->get_node_type(node) != SNAME("AnimationPlayer")) {
 			continue;
 		}
-		StringName played = animation;
 		Dictionary libraries;
 		for (int prop = 0; prop < state->get_node_property_count(node); prop++) {
-			const StringName prop_name = state->get_node_property_name(node, prop);
-			if (prop_name == SNAME("libraries")) {
+			const String prop_name = state->get_node_property_name(node, prop);
+			if (prop_name == "libraries") {
 				libraries = Dictionary(state->get_node_property_value(node, prop));
-			} else if (String(prop_name).begins_with("libraries/")) {
-				libraries[StringName(String(prop_name).substr(10))] = state->get_node_property_value(node, prop); // One property per library.
-			} else if (prop_name == SNAME("autoplay") && played == StringName()) {
-				played = StringName(state->get_node_property_value(node, prop));
+			} else if (prop_name.begins_with("libraries/")) {
+				libraries[StringName(prop_name.substr(10))] = state->get_node_property_value(node, prop); // One property per library.
+			} else if (prop_name == "autoplay") {
+				r_autoplay = StringName(state->get_node_property_value(node, prop));
 			}
 		}
-		// "library/animation", or a name of the default library "".
-		const String full_name = played;
-		const int slash = full_name.find_char('/');
-		const StringName library_name = slash >= 0 ? StringName(full_name.substr(0, slash)) : StringName();
-		const StringName animation_name = slash >= 0 ? StringName(full_name.substr(slash + 1)) : played;
-		const Ref<AnimationLibrary> library = libraries.get(library_name, Variant());
-		if (library.is_valid() && library->has_animation(animation_name)) {
-			return library->get_animation(animation_name)->get_length();
+		// Names as AnimationPlayer has them: "library/animation", or "animation" in the default library "".
+		for (const KeyValue<Variant, Variant> &kv : libraries) {
+			const Ref<AnimationLibrary> library = kv.value;
+			if (library.is_null()) {
+				continue;
+			}
+			LocalVector<StringName> names;
+			library->get_animation_list(&names);
+			const String prefix = StringName(kv.key) == StringName() ? String() : String(kv.key) + "/";
+			for (const StringName &name_in_library : names) {
+				animations[StringName(prefix + name_in_library)] = library->get_animation(name_in_library)->get_length();
+			}
 		}
-		return -1.0;
+		break;
 	}
-	return -1.0;
+	return animations;
+}
+
+void Cutscene::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name != "animation") {
+		return;
+	}
+	// A text field with suggestions (no StringName "&" prefix label): the animations of the scene, if one is set.
+	p_property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
+	if (Engine::get_singleton()->is_editor_hint() && !scene_path.is_empty()) {
+		StringName autoplay;
+		const HashMap<StringName, double> animations = _read_scene_animations(scene_path, autoplay);
+		PackedStringArray names;
+		for (const KeyValue<StringName, double> &kv : animations) {
+			names.push_back(kv.key);
+		}
+		names.sort();
+		p_property.hint_string = String(",").join(names);
+	}
 }
 
 PackedStringArray Cutscene::validate() const {

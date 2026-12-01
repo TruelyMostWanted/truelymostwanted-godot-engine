@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/data_validation.h"
+#include "core/io/data_table_validation.h"
 #include "editor/script/script_editor_base.h"
 
 class TextEditor : public TextEditorBase {
@@ -42,7 +42,7 @@ class TextEditor : public TextEditorBase {
 
 	// Live errors of data files: at most this many schema issues per check, all with a line are marked.
 	static constexpr int MAX_ISSUES = 200;
-	Ref<DataValidationOptions> validation_options;
+	Ref<DataTableValidationOptions> validation_options;
 	LocalVector<int> issue_lines; // Marked lines (0-based), sorted.
 
 	void _caret_changed();

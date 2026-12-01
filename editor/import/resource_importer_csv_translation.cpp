@@ -103,12 +103,12 @@ Error ResourceImporterCSVTranslation::import(ResourceUID::ID p_source_id, const 
 		// A column whose language code is unknown is still imported as a locale (custom locales),
 		// unless no column has a known language code: then the file is most likely a data CSV.
 		CSV::TranslationHeader header;
-		Ref<DataValidation> header_issues;
+		Ref<DataTableValidation> header_issues;
 		header_issues.instantiate();
 		CSV::check_translation_header(line, header, header_issues.ptr());
 		for (int i = 0; i < header_issues->get_issue_count(); i++) {
-			if (header_issues->get_issue_kind(i) == DataValidation::ISSUE_KIND_DUPLICATE_KEY) {
-				ERR_PRINT(vformat("Error importing CSV translation: Multiple '%s' columns found. Only one is allowed. Subsequent ones will be ignored.", header_issues->get_issue_field(i)));
+			if (header_issues->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY) {
+				ERR_PRINT(vformat("Error importing CSV translation: Multiple '%s' columns found. Only one is allowed. Subsequent ones will be ignored.", header_issues->get_issue_column_name(i)));
 			}
 		}
 		context_column = header.context_column;

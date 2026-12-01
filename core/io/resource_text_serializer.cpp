@@ -103,7 +103,7 @@ void ResourceTextSerializer::register_settings() {
 	GLOBAL_DEF(SETTING_FULL_PRECISION_FLOATS, false);
 	GLOBAL_DEF(SETTING_CSV_DELIMITER, ",");
 	GLOBAL_DEF(SETTING_CSV_HEADERS, true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(SerializerOptions::INI_VALUE_STYLE_GODOT_VARIANT));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT));
 	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
 }
 
@@ -131,9 +131,9 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	if (settings->has_setting(SETTING_CSV_HEADERS)) {
 		options.csv_headers = settings->get_setting_with_override(SETTING_CSV_HEADERS);
 	}
-	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(SerializerOptions::INI_VALUE_STYLE_GODOT_VARIANT);
-	if (ini_style != SerializerOptions::INI_VALUE_STYLE_GODOT_VARIANT) {
-		options.ini_plain_values = ini_style == SerializerOptions::INI_VALUE_STYLE_PLAIN;
+	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT);
+	if (ini_style != SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT) {
+		options.ini_plain_values = ini_style == SerializerOptions::INI_VALUE_SYNTAX_PLAIN;
 	} else if (settings->has_setting(SETTING_INI_PLAIN_VALUES_LEGACY)) {
 		options.ini_plain_values = settings->get_setting_with_override(SETTING_INI_PLAIN_VALUES_LEGACY);
 	}
@@ -157,7 +157,7 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<Se
 	options.full_precision_floats = p_options->is_full_precision_floats();
 	options.csv_delimiter = p_options->get_csv_delimiter();
 	options.csv_headers = p_options->is_csv_headers();
-	options.ini_plain_values = p_options->get_ini_value_style() == SerializerOptions::INI_VALUE_STYLE_PLAIN;
+	options.ini_plain_values = p_options->get_ini_value_style() == SerializerOptions::INI_VALUE_SYNTAX_PLAIN;
 	options.xml_declaration = p_options->is_xml_declaration();
 	return options;
 }
@@ -2161,6 +2161,9 @@ char32_t ResourceTextSerializer::get_csv_delimiter(const Options &p_options) {
 
 String ResourceTextSerializer::write_csv_row(const Vector<String> &p_cells, char32_t p_delimiter) {
 	String line;
+	if (p_cells.size() == 1 && p_cells[0].is_empty()) {
+		return "\"\"\n"; // An empty line is no row when reading.
+	}
 	for (int i = 0; i < p_cells.size(); i++) {
 		if (i > 0) {
 			line += p_delimiter;

@@ -544,6 +544,26 @@ Error JSON::_parse_object(Dictionary &r_object, const char32_t *p_str, int &r_in
 void JSON::set_data(const Variant &p_data) {
 	data = p_data;
 	text.clear();
+	// Truely: the error belonged to the replaced text.
+	err_str.clear();
+	err_line = 0;
+}
+
+void JSON::reload_from_file() {
+	// Truely: Resource::reload_from_file() copies only `data`, which drops the kept text (#456).
+	const String path = get_path();
+	if (!path.is_resource_file()) {
+		return;
+	}
+	const Ref<JSON> loaded = ResourceLoader::load(ResourceLoader::path_remap(path), get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);
+	if (loaded.is_null()) {
+		return;
+	}
+	data = loaded->data;
+	text = loaded->text;
+	err_str = loaded->err_str;
+	err_line = loaded->err_line;
+	emit_changed();
 }
 
 Error JSON::_parse_string(const String &p_json, Variant &r_ret, String &r_err_str, int &r_err_line) {

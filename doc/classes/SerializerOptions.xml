@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[SerializerOptions] holds the options of [method ResourceTextSerializer.serialize], [method ResourceTextSerializer.deserialize], [method ResourceTextSerializer.resource_to_dictionary] and [method TOML.serialize]. It is a [Resource], so a set of options can be edited in the Inspector and saved as a preset ([code].tres[/code]) that gives the same output when loaded again.
-		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
+		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The binary table format ([constant DataTable.FORMAT_BINARY], [code].gdtable[/code]) reads [member binary_layout]. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
 		[codeblocks]
 		[gdscript]
 		var options = SerializerOptions.new()
@@ -31,6 +31,9 @@
 	<tutorials>
 	</tutorials>
 	<members>
+		<member name="binary_layout" type="int" setter="set_binary_layout" getter="get_binary_layout" enum="SerializerOptions.TableLayout" default="0">
+			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header; only [constant TABLE_LAYOUT_RAW] must be set to read a file.
+		</member>
 		<member name="csv_delimiter" type="String" setter="set_csv_delimiter" getter="get_csv_delimiter" default="&quot;,&quot;">
 			CSV: the delimiter between cells, one character, for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated values. Used for writing and reading. Other values (empty, longer than one character, a quote or a line break) fall back to [code]","[/code].
 		</member>
@@ -52,25 +55,70 @@
 		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;  &quot;">
 			JSON and XML: the indentation of one level. An empty string writes JSON on one line and XML without line breaks. INI, CSV and TOML ignore it.
 		</member>
-		<member name="ini_value_style" type="int" setter="set_ini_value_style" getter="get_ini_value_style" enum="SerializerOptions.IniValueStyle" default="1">
-			INI: the syntax of written values. [constant INI_VALUE_STYLE_GODOT_VARIANT] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]); [constant INI_VALUE_STYLE_PLAIN] writes values without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so players and other tools can edit them. Both styles are read.
+		<member name="infer_types" type="bool" setter="set_infer_types" getter="is_infer_types" default="true">
+			If [code]true[/code], [method DataTable.create_from_text] gives the text cells of CSV, INI and XML columns without a schema the type of their literals: [int], [float], [bool], else [String]. Only a text that writes back unchanged counts as a number or [bool]; [code]01234[/code], [code]+5[/code] and [code]TRUE[/code] stay [String]s. If [code]false[/code], such columns are [String] columns.
+		</member>
+		<member name="ini_list_separator" type="String" setter="set_ini_list_separator" getter="get_ini_list_separator" default="&quot;.&quot;">
+			The separator between the table name and the row in the INI sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code].
+		</member>
+		<member name="ini_value_style" type="int" setter="set_ini_value_style" getter="get_ini_value_style" enum="SerializerOptions.IniValueSyntax" default="1">
+			INI: the syntax of written values. [constant INI_VALUE_SYNTAX_GODOT_VARIANT] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]); [constant INI_VALUE_SYNTAX_PLAIN] writes values without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so players and other tools can edit them. Both styles are read.
+		</member>
+		<member name="json_root_key" type="bool" setter="set_json_root_key" getter="is_json_root_key" default="false">
+			If [code]true[/code], [method DataTable.to_text] writes the JSON records under the table name ([code]{"Items": [...]}[/code]) instead of a list at the root.
 		</member>
 		<member name="sort_keys" type="bool" setter="set_sort_keys" getter="is_sort_keys" default="false">
 			JSON, INI, XML and TOML: if [code]true[/code], the keys of every object, section and element are written in alphabetical order (also the keys of [Dictionary] properties), which keeps diffs in version control small. If [code]false[/code], properties are written in property order. CSV columns always keep the property order.
+		</member>
+		<member name="sqlite_mode" type="int" setter="set_sqlite_mode" getter="get_sqlite_mode" enum="SerializerOptions.SqliteWriteMode" default="0">
+			What [method DataTable.save] does with an existing table of the same name in an SQLite database: replace it, or append the rows.
+		</member>
+		<member name="xml_cell_style" type="int" setter="set_xml_cell_style" getter="get_xml_cell_style" enum="SerializerOptions.XmlCellMarkup" default="0">
+			How [method DataTable.to_text] writes the cells of a row in XML: one child element per cell, or one attribute per cell. Readers accept both.
 		</member>
 		<member name="xml_declaration" type="bool" setter="set_xml_declaration" getter="is_xml_declaration" default="true">
 			XML: if [code]true[/code], the text starts with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Both are read.
 		</member>
 	</members>
 	<constants>
-		<constant name="INI_VALUE_STYLE_PLAIN" value="0" enum="IniValueStyle">
+		<constant name="INI_VALUE_SYNTAX_PLAIN" value="0" enum="IniValueSyntax">
 			INI values are plain text without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code], [code]color=#ff0000ff[/code]), readable by other tools.
 		</constant>
-		<constant name="INI_VALUE_STYLE_GODOT_VARIANT" value="1" enum="IniValueStyle">
+		<constant name="INI_VALUE_SYNTAX_GODOT_VARIANT" value="1" enum="IniValueSyntax">
 			INI values use Godot's Variant syntax like [ConfigFile]: strings are quoted, other types use their constructor ([code]Vector2(1, 2)[/code]).
 		</constant>
-		<constant name="INI_VALUE_STYLE_MAX" value="2" enum="IniValueStyle">
-			Represents the size of the [enum IniValueStyle] enum.
+		<constant name="INI_VALUE_SYNTAX_MAX" value="2" enum="IniValueSyntax">
+			Represents the size of the [enum IniValueSyntax] enum.
+		</constant>
+		<constant name="XML_CELL_MARKUP_ELEMENTS" value="0" enum="XmlCellMarkup">
+			One child element per cell: [code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code].
+		</constant>
+		<constant name="XML_CELL_MARKUP_ATTRIBUTES" value="1" enum="XmlCellMarkup">
+			One attribute per cell: [code]&lt;Item Id="1"/&gt;[/code].
+		</constant>
+		<constant name="XML_CELL_MARKUP_MAX" value="2" enum="XmlCellMarkup">
+			The number of cell styles.
+		</constant>
+		<constant name="SQLITE_WRITE_MODE_REPLACE" value="0" enum="SqliteWriteMode">
+			Drop the table and create it again.
+		</constant>
+		<constant name="SQLITE_WRITE_MODE_APPEND" value="1" enum="SqliteWriteMode">
+			Create the table if it is missing and insert the rows.
+		</constant>
+		<constant name="SQLITE_WRITE_MODE_MAX" value="2" enum="SqliteWriteMode">
+			The number of SQLite modes.
+		</constant>
+		<constant name="TABLE_LAYOUT_ROWS" value="0" enum="TableLayout">
+			A header, then the cells row by row. [DataTableReader] streams such a file.
+		</constant>
+		<constant name="TABLE_LAYOUT_COLUMNS" value="1" enum="TableLayout">
+			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] streams it with a read buffer per column.
+		</constant>
+		<constant name="TABLE_LAYOUT_RAW" value="2" enum="TableLayout">
+			No header: the row count, then every cell row by row ([int] as 32 bits, [float] as 32 bits, absent cells as the default of their type). Reading needs the columns: a schema, or the class of [method DataTable.load_array].
+		</constant>
+		<constant name="TABLE_LAYOUT_MAX" value="3" enum="TableLayout">
+			The number of binary layouts.
 		</constant>
 	</constants>
 </class>

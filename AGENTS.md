@@ -1,61 +1,62 @@
 # AGENTS.md
 
-Einstieg für KI-Agents (und Menschen), die an dieser Engine-Fork arbeiten.
+Entry point for AI agents and people who work on this engine fork. Read it first, then follow the links below.
 
-Dieses Repository ist **truelymostwanted-godot-engine**, eine Fork von [godotengine/godot](https://github.com/godotengine/godot).
-Hier entsteht die eigene Engine `truely-godot-engine`: zusätzliche native Engine-Features für Ressourcen, Pfade, Packs, Server und Einstellungen,
-nutzbar aus GDScript, C# und GDExtension.
+This repository is **truelymostwanted-godot-engine**, a fork of [godotengine/godot](https://github.com/godotengine/godot).
+It builds our own engine, `truely-godot-engine`: extra native engine features for resources, paths, packs, servers and settings,
+usable from GDScript, C# and GDExtension.
 
-**Jede Aufgabe läuft über ein GitHub-Issue** in diesem Repository. Planung im Chat, Dokumentation im Issue und im Wiki.
+**Every task runs through a GitHub issue** in this repository. Plan in the chat, document in the issue and in the wiki.
 
-## Zuerst lesen
+## Read first
 
-| Datei | Inhalt |
+| File | Content |
 |---|---|
-| [`truely/CONVENTIONS.md`](truely/CONVENTIONS.md) | Regeln für Code (Klassenarten, Namen, Bindings, Doku) und für Issues (Englisch, Vorlagen, Labels, fünf Abnahmepunkte) |
-| [`truely/ARCHITECTURE.md`](truely/ARCHITECTURE.md) | Aufbau eines Features nach Godots Architektur: Klassenarten (Resource, Playback, Node, Server, Registry, Editor), Schichten, Server-API mit RIDs, Data-Oriented Design, Code-Regeln, Prüfliste für neue Features |
-| [`truely/PIPELINE-CONVENTIONS.md`](truely/PIPELINE-CONVENTIONS.md) | Regeln der CI (GCC/Clang/SCU/Sanitizer/Minimal-Template, pre-commit-Hooks, doctool, C#-Glue, Release), die MSVC lokal nicht prüft; Lint `truely/pipeline_lint.py` |
-| [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md) | Ablauf pro Issue: Feature-Branch, Commits, Mono-Build, Testprojekt, Wiki, Push, CI, Squash-Merge |
-| [`GLOSSARY.md`](GLOSSARY.md) | Begriffe dieser Fork (Server, Settings, Pfad-Präfixe, Packs, Workflow) mit Pfaden, Issues und Wiki-Links, dazu Datei-Index nach Feature-Bereich |
-| [`BUILDING.md`](BUILDING.md) | Bauen für alle: Voraussetzungen, Editor, Export-Templates (Standard und .NET), Ausführen, Fehlerbehebung (Englisch, auch im Wiki unter „Building“) |
-| [`truely/README.md`](truely/README.md) | Branches (`master`, `truely-godot-engine`, PR- und Feature-Branches), Remotes, Sync mit Godot, `build.ps1` |
-| [`.agents/project.md`](.agents/project.md) | Arbeit mit Agenten (Truely-Run-Agentic-Project): Parameter, Abweichungen vom Skill, Board-IDs, Stand und Übergabe; Fortsetzen mit `Mode=Resume` |
-| Tracker-Issue (`flag: tracker`) | Reihenfolge und Abhängigkeiten der laufenden Issues: `gh issue list --label "flag: tracker"` |
+| [Wiki: How to develop a feature](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/How-To-Develop-A-Feature) | Beginner entry: developer how-tos, step by step |
+| [`truely/CONVENTIONS.md`](truely/CONVENTIONS.md) | Rules for code (class kinds, names, bindings, docs) and for issues (English, templates, labels, five acceptance checks) |
+| [`truely/ARCHITECTURE.md`](truely/ARCHITECTURE.md) | How a feature is built on Godot's architecture: class kinds (Resource, Playback, Node, Server, Registry, Editor), layers, server API with RIDs, data-oriented design, code rules, checklist for new features |
+| [`truely/PIPELINE-CONVENTIONS.md`](truely/PIPELINE-CONVENTIONS.md) | CI rules that MSVC does not check locally (GCC/Clang/SCU/sanitizer/minimal template, pre-commit hooks, doctool, C# glue, release); lint `truely/pipeline_lint.py` |
+| [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md) | Steps per issue: feature branch, commits, Mono build, test project, wiki, push, CI, squash merge |
+| [`GLOSSARY.md`](GLOSSARY.md) | Terms of this fork (server, settings, path prefixes, packs, workflow) with paths, issues and wiki links, plus a file index by feature area |
+| [`BUILDING.md`](BUILDING.md) | Building for everyone: requirements, editor, export templates (standard and .NET), running, troubleshooting (also in the wiki as "Building") |
+| [`truely/README.md`](truely/README.md) | Branches (`master`, `truely-godot-engine`, PR and feature branches), remotes, sync with Godot, `build.ps1`, releases |
+| [`.agents/project.md`](.agents/project.md) | Working with agents (Truely-Run-Agentic-Project): parameters, differences from the skill, board IDs, state and handover; continue with `Mode=Resume` |
+| Tracker issue (`flag: tracker`) | Order and dependencies of the running issues: `gh issue list --label "flag: tracker"` |
 
 ## Repository
 
-| Ort | Inhalt |
+| Place | Content |
 |---|---|
-| `master` | reine Kopie von `upstream/master`, **keine eigenen Commits** |
-| `truely-godot-engine` | Standard-Branch: die eigene Engine, wird gebaut |
-| `truely/` | eigene Werkzeuge und Doku: `build.ps1`, `sync-upstream.ps1`, `README.md`, `CONVENTIONS.md`, `ARCHITECTURE.md`, `PIPELINE-CONVENTIONS.md`, `FEATURE-WORKFLOW.md`, `pipeline_lint.py` |
-| `.github/ISSUE_TEMPLATE/` | TRUELY-Vorlagen (Feature, Bug, Refactoring, Concept, Task, …) mit Engine-Bereichen |
-| [Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki) | Doku der Features: Benutzung aus GDScript, C# und GDExtension |
-| [godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project) | Testprojekt: ein Ordner pro Feature, Checks in GDScript und C# |
+| `master` | pure copy of `upstream/master`, **no own commits** |
+| `truely-godot-engine` | default branch: our own engine, this is what we build |
+| `truely/` | own tools and docs: `build.ps1`, `sync-upstream.ps1`, `README.md`, `CONVENTIONS.md`, `ARCHITECTURE.md`, `PIPELINE-CONVENTIONS.md`, `FEATURE-WORKFLOW.md`, `pipeline_lint.py` |
+| `.github/ISSUE_TEMPLATE/` | TRUELY templates (Feature, Bug, Refactoring, Concept, Task, ...) with engine areas |
+| [Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki) | Feature docs: usage from GDScript, C# and GDExtension |
+| [godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project) | Test project: one folder per feature, checks in GDScript and C# |
 
-- **Remotes:** `origin` = diese Fork (Push), `upstream` = godotengine/godot (nur Fetch, Push gesperrt).
-- **Engine-Stand:** Godot 4.8 beta (`version.py`), C++17, ohne Exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0-beta` aus dem lokalen NuGet-Ordner.
-- **Bauen:** `./truely/build.ps1 module_mono_enabled=yes`, danach Glue und C#-Pakete (`FEATURE-WORKFLOW.md`, Abschnitt 3).
+- **Remotes:** `origin` = this fork (push), `upstream` = godotengine/godot (fetch only, push disabled).
+- **Engine version:** Godot 4.8 beta (`version.py`), C++17, no exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0-beta` from the local NuGet folder.
+- **Build:** `./truely/build.ps1 module_mono_enabled=yes`, then glue and C# packages (`FEATURE-WORKFLOW.md`, section 3).
 
-## Arbeitsablauf in Kurzform
+## Workflow in short
 
-1. **Issue** suchen oder anlegen (`gh issue list --state all --search "<Stichwort>"`), nach Vorlage, auf Englisch.
-2. **Feature-Branch** von `truely-godot-engine`, Name mit der Issue-Nummer als Präfix (mindestens zweistellig): `03-feature-path-prefix-server`. Beiträge an Godot selbst: PR-Branch von `master`.
-3. **Implementieren** nach `CONVENTIONS.md`, `ARCHITECTURE.md` und `PIPELINE-CONVENTIONS.md`, **beliebig oft committen**. Der pre-commit-Hook (inkl. `truely-pipeline-lint`) muss durchlaufen.
-4. **Mono-Build**, dann im Testprojekt den Guide-Ordner anlegen (`new-feature.ps1 -Name <guide>`) oder den vorhandenen nehmen: `Example` (Snippets des Guides) und `Test` (ganze API) in GDScript und C#, ein Statement pro Zeile; ausführen.
-5. **Wiki** schreiben, nach dem Aufbau der Godot-Docs: eine Klassenreferenz-Seite pro Klasse (`Class-<Klasse>`) und eine Guide-Seite pro Feature (nach Thema, z. B. `Path-Prefixes`), Beispiele in GDScript, C# und C++ (GDExtension).
-6. **Abnahmepunkte** im Issue abhaken, Ergebnisse als Kommentar ins Issue.
-7. **Lokal grün** (Build, Unit-Tests, Checks) → **Squash-Merge** nach `truely-godot-engine`. Die volle CI läuft erst, wenn `truely-godot-engine` nach `truely-godot-engine-releases` kommt (`FEATURE-WORKFLOW.md`, 2.4).
-8. **Den Feature-Branch nie löschen** (`gh pr merge --squash` ohne `--delete-branch`).
+1. **Issue:** find or create one (`gh issue list --state all --search "<keyword>"`), from a template, in English.
+2. **Feature branch** from `truely-godot-engine`, named with the issue number as prefix (at least two digits): `03-feature-path-prefix-server`. Contributions to Godot itself: PR branch from `master`.
+3. **Implement** following `CONVENTIONS.md`, `ARCHITECTURE.md` and `PIPELINE-CONVENTIONS.md`. **Commit as often as you like.** The pre-commit hook (including `truely-pipeline-lint`) must pass.
+4. **Mono build.** Then create the guide folder in the test project (`new-feature.ps1 -Name <guide>`) or use the existing one. It holds `Example` (snippets of the guide) and `Test` (the whole API), each in GDScript and C#, one statement per line. Run them.
+5. **Wiki:** write it in the structure of the Godot docs. One class reference page per class (`Class-<Class>`) and one guide page per feature (by topic, e.g. `Path-Prefixes`). Examples in GDScript, C# and C++ (GDExtension).
+6. **Acceptance checks:** tick them in the issue and post the results as an issue comment.
+7. **Green locally** (build, unit tests, checks), then **squash merge** into `truely-godot-engine`. The full CI runs only when `truely-godot-engine` goes to `truely-godot-engine-releases` (`FEATURE-WORKFLOW.md`, 2.4).
+8. **Never delete the feature branch** (`gh pr merge --squash` without `--delete-branch`).
 
-## Regeln für Agents
+## Rules for agents
 
-- **Öffentlich:** Repository, Wiki und Testprojekt sind öffentlich. Private Repositories werden nirgends erwähnt (keine Namen, Links, Pfade, Klassennamen). Issues begründen sich über das Problem und den Vorschlag (Godot-Proposal-Stil, `truely/CONVENTIONS.md` 3).
-- **Sprache:** Unterhaltung mit dem Nutzer auf Deutsch. Issues, Commits, Code-Kommentare und Wiki auf Englisch.
-- **Erst prüfen, dann bauen:** die Machbarkeit im „Implementation plan“ eines Issues klären und im Issue festhalten, bevor die Umsetzung beginnt.
-- **Cross-Plattform und Web:** Beim Entwerfen, Planen und Umsetzen jedes Features die Benutzbarkeit und Performance auf Windows, Linux, macOS, Android, iOS **und im Web-Export** bedenken. Features sollen möglichst überall funktionieren, auch im Web (single-threaded, Dateien nur in `user://` und im PCK, wenig Speicher). Was nicht geht, steht im Issue unter „Platforms“.
-- **Kein Commit auf `master`.** Keine Änderungen an `version.py` (Konflikte beim Sync).
-- **Kein Push zu `upstream`.** PRs an Godot nur auf ausdrücklichen Wunsch, und dann das *base repository* prüfen.
-- Nur Pushes auf `truely-godot-engine-releases` starten die volle CI aller Plattformen (`truely-godot-engine` und Feature-Branches nicht; von Hand: `gh workflow run runner.yml --ref <branch>`). Auf Feature-Branches nur lokal bauen: Windows, Mono, Tests in GDScript und C#.
-- Commits enden mit der Zeile `Co-Authored-By:` des Agents, wenn ein Agent sie erstellt.
-- **Kommentare** in Issues und PRs in der Ich-Form, ohne Präfixe wie „(Owner, Datum)“ (`truely/CONVENTIONS.md` 3.2).
+- **Public:** the repository, wiki and test project are public. Never mention private repositories (no names, links, paths, class names). Issues justify themselves with the problem and the proposal (Godot proposal style, `truely/CONVENTIONS.md` 3).
+- **Language:** talk with the owner in German. Everything written into the repository, issues, commits, code comments and the wiki is English.
+- **Check first, then build:** clarify feasibility in the "Implementation plan" of an issue and record it in the issue before implementation starts.
+- **Cross-platform and web:** when you design, plan and build a feature, think about usability and performance on Windows, Linux, macOS, Android, iOS **and the web export**. A feature should work everywhere if possible, also on the web (single-threaded, files only in `user://` and the PCK, little memory). What does not work goes into the issue under "Platforms".
+- **No commit on `master`.** No changes to `version.py` (conflicts when syncing).
+- **No push to `upstream`.** PRs to Godot only on explicit request, and then check the *base repository*.
+- Only pushes to `truely-godot-engine-releases` start the full CI on all platforms (not `truely-godot-engine` and not feature branches; by hand: `gh workflow run runner.yml --ref <branch>`). On feature branches build locally only: Windows, Mono, tests in GDScript and C#.
+- Commits end with the agent's `Co-Authored-By:` line when an agent creates them.
+- **Comments** in issues and PRs are written in the first person, without prefixes like "(Owner, date)" (`truely/CONVENTIONS.md` 3.2).

@@ -1269,7 +1269,7 @@
 		<member name="editor/version_control/plugin_name" type="String" setter="" getter="" default="&quot;&quot;">
 		</member>
 		<member name="filesystem/data/schema_files" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
-			The [DataSchema] files of the project. When a data file (JSON, INI, CSV, XML, TOML, YAML) is open in the script editor, the editor validates it while typing against the first schema in this list whose [member DataSchema.file_patterns] match the file's path, and marks the lines of all issues. Used by the editor only; at runtime, pass the schema to [method TextDataFormat.validate] or [method DataSchema.validate] directly.
+			The [DataTableSchema] files of the project. When a data file (JSON, INI, CSV, XML, TOML, YAML) is open in the script editor, the editor validates it while typing against the first schema in this list whose [member DataTableSchema.file_patterns] match the file's path, and marks the lines of all issues. Used by the editor only; at runtime, pass the schema to [method TextDataFormat.validate] or [method DataTableSchema.validate] directly.
 			See also [member EditorSettings.text_editor/data_files/schema_validation_max_size_mb].
 		</member>
 		<member name="filesystem/import/blender/enabled" type="bool" setter="" getter="" default="true">
@@ -1320,7 +1320,7 @@
 			The indentation of [code].json[/code] and [code].xml[/code] resource files. An empty string writes each file on one line. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.indent].
 		</member>
 		<member name="filesystem/resources/text_formats/ini_value_style" type="int" setter="" getter="" default="1">
-			How values are written into [code].ini[/code] files (see [enum SerializerOptions.IniValueStyle]). [b]Plain[/b] writes them without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so other tools can read them. [b]Godot Variant[/b] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]). Both are read. Used when the options of [ResourceTextSerializer] or [INI] are [code]null[/code]; see [member SerializerOptions.ini_value_style].
+			How values are written into [code].ini[/code] files (see [enum SerializerOptions.IniValueSyntax]). [b]Plain[/b] writes them without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so other tools can read them. [b]Godot Variant[/b] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]). Both are read. Used when the options of [ResourceTextSerializer] or [INI] are [code]null[/code]; see [member SerializerOptions.ini_value_style].
 			[b]Note:[/b] This setting replaces the bool [code]filesystem/resources/text_formats/ini_plain_values[/code]. If a [code]project.godot[/code] still has the bool and this setting is the default, the bool is used.
 		</member>
 		<member name="filesystem/resources/text_formats/sort_keys" type="bool" setter="" getter="" default="false">

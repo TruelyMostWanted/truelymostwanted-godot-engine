@@ -31,11 +31,10 @@
 #include "sqlite_editor_plugin.h"
 
 #include "../sqlite_database.h"
-#include "database_editor.h"
 
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
-#include "editor/docks/editor_dock_manager.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
@@ -136,7 +135,7 @@ SQLiteTableOverview::SQLiteTableOverview(const String &p_path) {
 	summary_label->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
 	add_child(summary_label);
 
-	// No dock button: the Database dock opens with the file (SQLiteEditorPlugin::handles(), #464).
+	// No dock button: the Data Table dock opens with the file (SQLiteEditorPlugin::handles(), #464).
 	refresh_button = memnew(Button(TTR("Refresh")));
 	refresh_button->set_tooltip_text(TTR("Read the tables of the file again."));
 	refresh_button->set_h_size_flags(SIZE_SHRINK_BEGIN);
@@ -187,7 +186,7 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 void SQLiteEditorPlugin::edit(Object *p_object) {
 	// The dock stays at the last database when something else is edited (ARCHITECTURE.md 7.3).
 	if (handles(p_object)) {
-		database_editor->edit(Object::cast_to<SQLiteDatabase>(p_object)->get_path());
+		DataTableEditor::get_singleton()->edit(Ref<Resource>(Object::cast_to<SQLiteDatabase>(p_object)));
 	}
 }
 
@@ -199,7 +198,7 @@ bool SQLiteEditorPlugin::handles(Object *p_object) const {
 
 void SQLiteEditorPlugin::make_visible(bool p_visible) {
 	if (p_visible) {
-		database_editor->make_visible();
+		DataTableEditor::get_singleton()->make_visible();
 	}
 }
 
@@ -208,14 +207,14 @@ String SQLiteEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
 	if (!p_for_scene.is_empty()) {
 		return String();
 	}
-	const PackedStringArray paths = database_editor->get_unsaved_paths();
+	const PackedStringArray paths = DataTableEditor::get_singleton()->get_unsaved_paths();
 	return paths.is_empty() ? String() : TTR("Save the pending edits of these databases before closing?") + "\n" + String("\n").join(paths);
 }
 
 void SQLiteEditorPlugin::save_external_data() {
 	// A failed save keeps the edits pending, so get_unsaved_status() asks again; the dock shows why.
-	if (!database_editor->save_all()) {
-		database_editor->make_visible();
+	if (!DataTableEditor::get_singleton()->save_all()) {
+		DataTableEditor::get_singleton()->make_visible();
 	}
 }
 
@@ -223,9 +222,4 @@ SQLiteEditorPlugin::SQLiteEditorPlugin() {
 	Ref<EditorInspectorPluginSQLite> plugin;
 	plugin.instantiate();
 	add_inspector_plugin(plugin);
-
-	database_editor = memnew(DatabaseEditor);
-	database_editor->set_custom_minimum_size(Size2(0, 250) * EDSCALE);
-	EditorDockManager::get_singleton()->add_dock(database_editor);
-	database_editor->close();
 }

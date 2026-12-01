@@ -1,0 +1,340 @@
+/**************************************************************************/
+/*  test_data_table_container.cpp                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_data_table_container)
+
+#ifndef ADVANCED_GUI_DISABLED
+
+#include "core/io/data_table.h"
+#include "core/io/data_table_column.h"
+#include "core/object/undo_redo.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/data_table_container.h"
+#include "scene/gui/data_table_grid.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/signal_watcher.h"
+
+namespace TestDataTableContainer {
+
+// name (String), hp (int); hp 40, 55, 30.
+static Ref<DataTable> make_table() {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_column("hp", Variant::INT);
+	const char *names[] = { "Archer", "Knight", "Mage" };
+	const int hp[] = { 40, 55, 30 };
+	for (int i = 0; i < 3; i++) {
+		Dictionary row;
+		row["name"] = names[i];
+		row["hp"] = hp[i];
+		table->add_row(row);
+	}
+	return table;
+}
+
+static DataTableContainer *make_container(const Ref<DataTable> &p_table) {
+	DataTableContainer *box = memnew(DataTableContainer);
+	box->set_size(Size2(600, 400));
+	box->set_table(p_table);
+	SceneTree::get_singleton()->get_root()->add_child(box);
+	SceneTree::get_singleton()->process(0); // Sorts the children.
+	return box;
+}
+
+class CustomStatusContainer : public DataTableContainer {
+	String _get_status_text() const override {
+		return "custom";
+	}
+};
+
+TEST_CASE("[SceneTree][DataTableContainer] Layout") {
+	DataTableContainer *box = make_container(make_table());
+	CHECK(box->get_grid()->get_table() == box->get_table());
+
+	SUBCASE("The parts are stacked and fill the container") {
+		const Rect2 toolbar = box->get_toolbar()->get_rect();
+		const Rect2 grid = box->get_grid()->get_rect();
+		const Rect2 status = box->get_status_bar()->get_rect();
+		CHECK(toolbar.position.y == 0);
+		CHECK(grid.position.y >= toolbar.get_end().y);
+		CHECK(status.position.y >= grid.get_end().y);
+		CHECK(status.get_end().y == doctest::Approx(400));
+		CHECK(grid.size.x == doctest::Approx(600));
+	}
+
+	SUBCASE("Hidden parts give their space to the grid") {
+		const float height = box->get_grid()->get_size().y;
+		box->set_toolbar_visible(false);
+		box->set_search_visible(false);
+		box->set_status_bar_visible(false);
+		SceneTree::get_singleton()->process(0); // Sorts the children.
+		CHECK(box->get_grid()->get_position().y == 0);
+		CHECK(box->get_grid()->get_size().y == doctest::Approx(400));
+		CHECK(box->get_grid()->get_size().y > height);
+	}
+
+	SUBCASE("The toolbar buttons follow the bit field") {
+		const BitField<DataTableContainer::ToolbarButton> default_buttons = box->get_toolbar_buttons();
+		CHECK(default_buttons.has_flag(DataTableContainer::TOOLBAR_ADD_ROW));
+		CHECK(default_buttons.has_flag(DataTableContainer::TOOLBAR_REMOVE_ROWS));
+		CHECK_FALSE(default_buttons.has_flag(DataTableContainer::TOOLBAR_UNDO));
+		CHECK(Object::cast_to<Button>(box->get_toolbar()->get_child(0))->is_visible());
+		CHECK_FALSE(Object::cast_to<Button>(box->get_toolbar()->get_child(2))->is_visible());
+		box->set_toolbar_buttons(DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO);
+		CHECK_FALSE(Object::cast_to<Button>(box->get_toolbar()->get_child(0))->is_visible());
+		CHECK(Object::cast_to<Button>(box->get_toolbar()->get_child(2))->is_visible());
+	}
+
+	SUBCASE("The internal parts are not children") {
+		CHECK(box->get_child_count(false) == 0);
+		CHECK(box->get_child_count(true) > 0);
+	}
+
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] Search and status") {
+	DataTableContainer *box = make_container(make_table());
+	Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+	CHECK(status->get_text() == "3 / 3 rows, 0 selected");
+
+	box->get_grid()->set_filter_text("K");
+	CHECK(box->get_grid()->get_shown_row_count() == 1);
+	CHECK(status->get_text() == "1 / 3 rows, 0 selected");
+	box->get_grid()->select_row(1);
+	CHECK(status->get_text() == "1 / 3 rows, 1 selected");
+
+	box->get_table()->add_row();
+	CHECK(status->get_text().begins_with("2 / 4 rows")); // The inserted row is shown until the filter changes.
+
+	SUBCASE("Message and empty state") {
+		box->set_status_message("saved");
+		Label *message = Object::cast_to<Label>(box->get_status_bar()->get_child(2));
+		CHECK(message->get_text() == "saved");
+		box->set_table(Ref<DataTable>());
+		CHECK(status->get_text() == "0 / 0 rows, 0 selected");
+		box->set_empty_text("Nothing here");
+		bool found = false;
+		for (int i = 0; i < box->get_child_count(true); i++) {
+			Label *label = Object::cast_to<Label>(box->get_child(i, true));
+			if (label && label->get_text() == "Nothing here") {
+				found = true;
+				CHECK(label->is_visible());
+			}
+		}
+		CHECK(found);
+	}
+
+	memdelete(box);
+
+	CustomStatusContainer *custom = memnew(CustomStatusContainer);
+	custom->set_table(make_table());
+	SceneTree::get_singleton()->get_root()->add_child(custom);
+	custom->get_grid()->select_row(0);
+	CHECK(Object::cast_to<Label>(custom->get_status_bar()->get_child(0))->get_text() == "custom");
+	memdelete(custom);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] Rows without a history") {
+	Ref<DataTable> table = make_table();
+	DataTableContainer *box = make_container(table);
+	SIGNAL_WATCH(box, "undo_requested");
+
+	box->get_grid()->emit_signal("row_add_requested", 1);
+	CHECK(table->get_row_count() == 4);
+	box->get_grid()->emit_signal("rows_removal_requested", PackedInt32Array({ 0, 2 }));
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_cell(1, 0) == Variant("Mage"));
+
+	SIGNAL_DISCARD("undo_requested");
+	Object::cast_to<Button>(box->get_toolbar()->get_child(2))->emit_signal("pressed");
+	Array args;
+	args.push_back(Array());
+	SIGNAL_CHECK("undo_requested", args);
+
+	SUBCASE("A dock that turns commit_edits off edits the table itself") {
+		box->get_grid()->set_commit_edits(false);
+		box->get_grid()->emit_signal("row_add_requested", 0);
+		CHECK(table->get_row_count() == 2);
+	}
+
+	SIGNAL_UNWATCH(box, "undo_requested");
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
+	Ref<DataTable> table = make_table();
+	DataTableContainer *box = make_container(table);
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	box->set_undo_redo(undo_redo);
+	CHECK(box->get_undo_redo() == undo_redo);
+	CHECK_FALSE(box->get_grid()->is_commit_edits());
+
+	SUBCASE("Cell edits") {
+		CHECK(box->get_grid()->edit_cell(0, 1));
+		box->get_grid()->submit_cell_edit(99);
+		CHECK(table->get_cell(0, 1) == Variant(99));
+		CHECK(undo_redo->has_undo());
+		undo_redo->undo();
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		undo_redo->redo();
+		CHECK(table->get_cell(0, 1) == Variant(99));
+	}
+
+	SUBCASE("Rows are added and removed") {
+		box->get_grid()->emit_signal("row_add_requested", 1);
+		CHECK(table->get_row_count() == 4);
+		box->get_grid()->emit_signal("rows_removal_requested", PackedInt32Array({ 0, 2 }));
+		CHECK(table->get_row_count() == 2);
+		CHECK(table->get_cell(0, 0) == Variant());
+		undo_redo->undo();
+		CHECK(table->get_row_count() == 4);
+		CHECK(table->get_cell(0, 0) == Variant("Archer"));
+		CHECK(table->get_cell(2, 0) == Variant("Knight"));
+		CHECK(table->get_cell(3, 0) == Variant("Mage"));
+		undo_redo->undo();
+		CHECK(table->get_row_count() == 3);
+		undo_redo->redo();
+		CHECK(table->get_row_count() == 4);
+	}
+
+	SUBCASE("Column edits") {
+		CHECK(box->get_grid()->get_column_edit() != 0);
+		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		CHECK(box->get_grid()->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
+		CHECK(table->get_column_name(0) == StringName("title"));
+		undo_redo->undo();
+		CHECK(table->get_column_name(0) == StringName("name"));
+
+		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
+		CHECK(table->get_column_type(1) == Variant::STRING);
+		undo_redo->undo();
+		CHECK(table->get_column_type(1) == Variant::INT);
+		CHECK(table->get_cell(1, 1) == Variant(55));
+
+		CHECK(box->get_grid()->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_REMOVE));
+		CHECK(table->get_column_count() == 1);
+		undo_redo->undo();
+		CHECK(table->get_column_count() == 2);
+		CHECK(table->get_column_name(0) == StringName("name"));
+		CHECK(table->get_cell(2, 0) == Variant("Mage"));
+
+		Dictionary column;
+		column["name"] = "mana";
+		column["type"] = int(Variant::INT);
+		CHECK(box->get_grid()->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_INSERT, column));
+		CHECK(table->get_column_count() == 3);
+		undo_redo->undo();
+		CHECK(table->get_column_count() == 2);
+	}
+
+	SUBCASE("The history buttons follow the history") {
+		Button *undo_button = Object::cast_to<Button>(box->get_toolbar()->get_child(2));
+		CHECK(undo_button->is_disabled());
+		box->get_grid()->emit_signal("row_add_requested", 0);
+		CHECK_FALSE(undo_button->is_disabled());
+	}
+
+	SUBCASE("Removing the history gives commit_edits back") {
+		box->set_undo_redo(nullptr);
+		CHECK(box->get_grid()->is_commit_edits());
+	}
+
+	SUBCASE("Column settings survive retype and removal") {
+		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		const Ref<DataTableColumn> hp = Array(table->get_columns())[1];
+		hp->set_pattern("^[0-9]+$");
+		hp->set_required(true);
+		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
+		undo_redo->undo();
+		CHECK(table->get_column_type(1) == Variant::INT);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		const Ref<DataTableColumn> after_retype = Array(table->get_columns())[1];
+		CHECK(after_retype->get_pattern() == "^[0-9]+$");
+		CHECK(after_retype->is_required());
+
+		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_REMOVE));
+		CHECK(table->get_column_count() == 1);
+		undo_redo->undo();
+		CHECK(table->get_column_count() == 2);
+		const Ref<DataTableColumn> restored = Array(table->get_columns())[1];
+		CHECK(restored->get_pattern() == "^[0-9]+$");
+		CHECK(restored->is_required());
+		CHECK(table->get_cell(1, 1) == Variant(55));
+	}
+
+	SUBCASE("Pasted cells are undone") {
+		box->get_grid()->emit_signal("cells_pasted", PackedInt32Array({ 0, 1 }), PackedInt32Array({ 1, 1 }), Array({ 1, 2 }));
+		CHECK(table->get_cell(0, 1) == Variant(1));
+		CHECK(table->get_cell(1, 1) == Variant(2));
+		undo_redo->undo();
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		CHECK(table->get_cell(1, 1) == Variant(55));
+	}
+
+	SUBCASE("Duplicate row indices remove a row once") {
+		box->get_grid()->emit_signal("rows_removal_requested", PackedInt32Array({ 1, 1 }));
+		CHECK(table->get_row_count() == 2);
+	}
+
+	SUBCASE("A new table clears the history") {
+		box->get_grid()->emit_signal("row_add_requested", 0);
+		CHECK(undo_redo->has_undo());
+		box->set_table(make_table());
+		CHECK_FALSE(undo_redo->has_undo());
+	}
+
+	SUBCASE("A history freed first does not leave the grid read-only") {
+		memdelete(undo_redo);
+		undo_redo = nullptr;
+		CHECK(box->get_undo_redo() == nullptr);
+		box->get_grid()->emit_signal("cell_edited", 0, 1, 77);
+		CHECK(box->get_grid()->is_commit_edits());
+		CHECK(table->get_cell(0, 1) == Variant(77));
+		box->get_grid()->emit_signal("row_add_requested", 0);
+		CHECK(table->get_row_count() == 4);
+	}
+
+	memdelete(box);
+	if (undo_redo) {
+		memdelete(undo_redo);
+	}
+}
+
+} // namespace TestDataTableContainer
+
+#endif // ADVANCED_GUI_DISABLED

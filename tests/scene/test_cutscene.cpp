@@ -59,6 +59,15 @@ TEST_CASE("[Cutscene] Source, validation and the voice track of a video") {
 	cutscene->set_skip_hold_time(-1.0);
 	CHECK(cutscene->get_skip_hold_time() == doctest::Approx(0.0));
 
+	// The animation is a text field with suggestions in the Inspector (no StringName "&" label).
+	List<PropertyInfo> properties;
+	cutscene->get_property_list(&properties);
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "animation") {
+			CHECK(property.hint == PROPERTY_HINT_ENUM_SUGGESTION);
+		}
+	}
+
 	cutscene->set_animation("intro");
 	CHECK(cutscene->get_source() == Cutscene::SOURCE_ANIMATION);
 	CHECK(cutscene->get_length() == doctest::Approx(-1.0)); // Only the AnimationPlayer of the scene knows it.

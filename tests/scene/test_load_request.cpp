@@ -863,4 +863,80 @@ TEST_CASE("[LoadRequest][SceneTree] instantiate() and the sliced build give the 
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[LoadRequest][SceneTree] Quitting while requests run releases everything") {
+	LocalVector<String> paths;
+	for (int idx = 0; idx < 4; idx++) {
+		paths.push_back(_save(vformat("load_request_quit_%d", idx)));
+	}
+	// Whatever the root's `tree_exiting` creates once (outside of load requests) is not counted.
+	SceneTree::get_singleton()->get_root()->emit_signal(SceneStringName(tree_exiting));
+	MessageQueue::get_singleton()->flush();
+	const int objects_before = ObjectDB::get_object_count();
+
+	// Once while the files are collected, once while they load (or wait for the flush that gets them).
+	for (int phase = 0; phase < 2; phase++) {
+		Ref<LoadRequest> request;
+		request.instantiate();
+		LocalVector<Ref<LoadRequest>> steps;
+		for (const String &path : paths) {
+			steps.push_back(request->add_resource(path));
+		}
+		request->start();
+		if (phase == 1) {
+			for (int frame = 0; frame < 4000 && request->get_total_count() < int(paths.size()); frame++) {
+				MessageQueue::get_singleton()->flush(); // Applies the collected files: they are requested.
+				OS::get_singleton()->delay_usec(100);
+			}
+			REQUIRE(request->get_total_count() == int(paths.size()));
+		}
+		// The game quits: the root leaves the tree.
+		SceneTree::get_singleton()->get_root()->emit_signal(SceneStringName(tree_exiting));
+		for (const Ref<LoadRequest> &step : steps) {
+			// Tiny files may be loaded in the flush that requested them.
+			CHECK((step->get_state() == LoadRequest::STATE_CANCELED || (phase == 1 && step->is_finished())));
+		}
+		for (const String &path : paths) {
+			CHECK(ResourceLoader::load_threaded_get_status(path) == ResourceLoader::THREAD_LOAD_INVALID_RESOURCE); // Gotten.
+		}
+		steps.clear();
+		request.unref();
+		// A worker may still be about to release its token after the result was gotten: flush until it did.
+		for (int attempt = 0; attempt < 1000; attempt++) {
+			MessageQueue::get_singleton()->flush();
+			if (ObjectDB::get_object_count() == objects_before) {
+				break;
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
+		CHECK(ObjectDB::get_object_count() == objects_before); // No request, step, resource or load token is left.
+	}
+
+	for (const String &path : paths) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
+TEST_CASE("[ResourceLoader] A threaded request gotten while its task ends does not leak the load token") {
+	const String path = _save("load_request_get_early");
+	MessageQueue::get_singleton()->flush();
+	const int objects_before = ObjectDB::get_object_count();
+
+	for (int round = 0; round < 20; round++) {
+		REQUIRE(ResourceLoader::load_threaded_request(path) == OK);
+		// The task may be the last owner of its token after the get.
+		Ref<Resource> loaded = ResourceLoader::load_threaded_get(path);
+		CHECK(loaded.is_valid());
+		loaded.unref();
+		for (int attempt = 0; attempt < 1000; attempt++) {
+			MessageQueue::get_singleton()->flush(); // Frees the token the task let go.
+			if (ObjectDB::get_object_count() == objects_before) {
+				break;
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
+		CHECK(ObjectDB::get_object_count() == objects_before);
+	}
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestLoadRequest
