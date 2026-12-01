@@ -44,6 +44,8 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/sort_array.h"
 
+#include <thirdparty/grisu2/grisu2.h>
+
 // Inserts `p_count` default values at `p_at`.
 template <typename T>
 static void _data_table_insert_cells(Vector<T> &r_data, int p_at, int p_count) {
@@ -1838,6 +1840,39 @@ public:
 		}
 	}
 
+	// The same for the UTF-8 text of a cell: it is compared with the text of the number in a buffer, a String is made only
+	// when the cell has to keep its text.
+	void keep_float_text(Cells &r_column, double p_value, const char *p_utf8, uint32_t p_length) {
+		char buffer[256];
+		uint32_t length = 0;
+		if (Math::is_nan(p_value) || Math::is_inf(p_value)) {
+			keep_float_text(r_column, p_value, String::utf8(p_utf8, p_length));
+			return;
+		}
+		if (p_value == Math::floor(p_value) && Math::abs(p_value) < 1e15) {
+			char digits[24];
+			int64_t number = (int64_t)p_value;
+			const bool negative = number < 0;
+			uint32_t count = 0;
+			do {
+				digits[count++] = char('0' + (negative ? -(number % 10) : number % 10));
+				number /= 10;
+			} while (number != 0);
+			if (negative) {
+				buffer[length++] = '-';
+			}
+			while (count > 0) {
+				buffer[length++] = digits[--count];
+			}
+		} else {
+			length = uint32_t(grisu2::to_chars(buffer, p_value) - buffer);
+		}
+		if (length != p_length || memcmp(buffer, p_utf8, length) != 0) {
+			r_column.float_rows.push_back(row_count - 1);
+			r_column.float_texts.append(String::utf8(p_utf8, p_length));
+		}
+	}
+
 	// A cell text of an inferred column. False: the column went to Variants, the caller stores the cell there.
 	bool set_inferred_text(int p_column, const char *p_utf8, uint32_t p_length) {
 		Cells &column = cells[p_column];
@@ -1869,10 +1904,10 @@ public:
 						real = (double)number;
 					} else {
 						real = String::utf8(p_utf8, p_length).to_float();
-						keep_float_text(column, real, String::utf8(p_utf8, p_length));
+						keep_float_text(column, real, p_utf8, p_length);
 					}
 				} else {
-					keep_float_text(column, real, String::utf8(p_utf8, p_length));
+					keep_float_text(column, real, p_utf8, p_length);
 				}
 				column.floats.push_back(real);
 				break;

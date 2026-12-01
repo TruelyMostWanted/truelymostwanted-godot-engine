@@ -32,6 +32,7 @@
 
 #include "core/io/file_access_memory.h"
 #include "core/io/ini_format.h"
+#include "core/io/record_scan.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -134,6 +135,53 @@ bool RecordWindow::read_line(LocalVector<uint8_t> &r_line, int64_t p_max, bool &
 	return true;
 }
 
+const char *RecordWindow::view(int p_min, int &r_available) {
+	int available = chunk_length - chunk_position;
+	if (available < p_min && file.is_valid()) {
+		if (chunk_position > 0) {
+			if (available > 0) {
+				memmove(chunk.ptr(), chunk.ptr() + chunk_position, available);
+			}
+			chunk_start += chunk_position;
+			chunk_length = available;
+			chunk_position = 0;
+		}
+		const uint32_t wanted = uint32_t(MAX(int64_t(CHUNK_SIZE), int64_t(p_min) + CHUNK_SIZE));
+		if (chunk.size() < wanted) {
+			chunk.resize(wanted);
+		}
+		while (chunk_length < p_min) {
+			const int64_t remaining = int64_t(file->get_length()) - int64_t(file->get_position());
+			const int64_t want = MIN(int64_t(chunk.size()) - chunk_length, remaining);
+			if (want <= 0) {
+				break;
+			}
+			const int64_t got = int64_t(file->get_buffer(chunk.ptr() + chunk_length, want));
+			if (got <= 0) {
+				break;
+			}
+			chunk_length += int(got);
+		}
+		available = chunk_length - chunk_position;
+	}
+	r_available = available;
+	return chunk.is_empty() ? nullptr : (const char *)chunk.ptr() + chunk_position;
+}
+
+void RecordWindow::advance(int p_count) {
+	const uint8_t *p = chunk.ptr() + chunk_position;
+	const uint8_t *end = p + p_count;
+	while (p < end) {
+		const uint8_t *newline = (const uint8_t *)memchr(p, '\n', end - p);
+		if (newline == nullptr) {
+			break;
+		}
+		line++;
+		p = newline + 1;
+	}
+	chunk_position += p_count;
+}
+
 // RecordReader.
 
 int RecordReader::DictionarySink::add_column(const StringName &p_name, Variant::Type p_type) {
@@ -205,6 +253,76 @@ Error RecordReader::_fall_back(const Variant &p_document, const String &p_reason
 	keyed = context.key_column != StringName();
 	_fall_back_records(collector.records, p_reason);
 	return OK;
+}
+
+void RecordReader::_emit_cell(const PendingCell &p_cell) {
+	const int column = _column(p_cell.name, p_cell.name_length);
+	switch (p_cell.kind) {
+		case PendingCell::TEXT:
+			sink->set_text(column, p_cell.text, p_cell.length);
+			break;
+		case PendingCell::ARENA_TEXT:
+			sink->set_text(column, arena.ptr() + p_cell.integer, p_cell.length);
+			break;
+		case PendingCell::INT:
+			sink->set_int(column, p_cell.integer);
+			break;
+		case PendingCell::FLOAT:
+			sink->set_float(column, p_cell.number);
+			break;
+		case PendingCell::BOOL:
+			sink->set_bool(column, p_cell.integer != 0);
+			break;
+		case PendingCell::NIL:
+			sink->set_cell(column, Variant());
+			break;
+	}
+}
+
+void RecordReader::_pending_flush() {
+	_begin_record();
+	for (const PendingCell &cell : pending) {
+		_emit_cell(cell);
+	}
+	pending.clear();
+	arena.clear();
+}
+
+bool RecordReader::_pending_value(const char *p_name, uint32_t p_name_length, const RecordScan::Value &p_value) {
+	PendingCell cell;
+	cell.name = p_name;
+	cell.name_length = p_name_length;
+	cell.length = p_value.length;
+	switch (p_value.kind) {
+		case RecordScan::Value::TEXT:
+			cell.kind = PendingCell::TEXT;
+			cell.text = p_value.text;
+			break;
+		case RecordScan::Value::ARENA_TEXT:
+			cell.kind = PendingCell::ARENA_TEXT;
+			cell.integer = p_value.integer;
+			break;
+		case RecordScan::Value::INT:
+			cell.kind = PendingCell::INT;
+			cell.integer = p_value.integer;
+			break;
+		case RecordScan::Value::FLOAT:
+			cell.kind = PendingCell::FLOAT;
+			cell.number = p_value.number;
+			break;
+		case RecordScan::Value::BOOL:
+			cell.kind = PendingCell::BOOL;
+			cell.integer = p_value.integer;
+			break;
+		case RecordScan::Value::NIL:
+			cell.kind = PendingCell::NIL;
+			cell.integer = 0;
+			break;
+		default:
+			return false;
+	}
+	pending.push_back(cell);
+	return true;
 }
 
 void RecordReader::_begin_record() {
@@ -563,12 +681,84 @@ void RecordReader::_bind_methods() {
 
 // INIReader: lines straight from the window; values like ConfigFile (ResourceTextSerializer::ini_text_to_value()).
 
-static bool _ini_parse_line(const LocalVector<uint8_t> &p_bytes, String &r_line) {
-	r_line = String::utf8((const char *)p_bytes.ptr(), p_bytes.size()).strip_edges();
-	return !r_line.is_empty() && r_line[0] != ';' && r_line[0] != '#';
+INIReader::LineKind INIReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
+	const char *begin = p_begin;
+	const char *end = p_end;
+	while (begin < end && uint8_t(*begin) <= ' ') {
+		begin++;
+	}
+	if (begin == end || *begin == ';' || *begin == '#') {
+		return LINE_SKIP;
+	}
+	if (*begin == '[') {
+		const char *stop = end;
+		while (stop > begin && uint8_t(stop[-1]) <= ' ') {
+			stop--;
+		}
+		if (stop - begin < 2 || stop[-1] != ']') {
+			return LINE_SLOW;
+		}
+		const char *inner = begin + 1;
+		const char *inner_end = stop - 1;
+		while (inner < inner_end && uint8_t(*inner) <= ' ') {
+			inner++;
+		}
+		while (inner_end > inner && uint8_t(inner_end[-1]) <= ' ') {
+			inner_end--;
+		}
+		for (const char *c = inner; c < inner_end; c++) {
+			if (uint8_t(*c) >= 0x80) {
+				return LINE_SLOW;
+			}
+		}
+		r_name = inner;
+		r_name_end = inner_end;
+		return LINE_SECTION;
+	}
+	if (uint8_t(*begin) < 0x80) {
+		const char *equal = (const char *)memchr(begin, '=', end - begin);
+		if (equal != nullptr && equal != begin) {
+			return LINE_KEY;
+		}
+	}
+	return LINE_SLOW;
 }
 
-bool INIReader::_read_section_line(String &r_section, int &r_line) {
+INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end) {
+	line_fast = false;
+	if (fast_scan) {
+		const LineKind kind = _classify_fast(p_begin, p_end, r_name, r_name_end);
+		if (kind != LINE_SLOW) {
+			line_fast = true;
+			return kind;
+		}
+	}
+	const String text = String::utf8(p_begin, int(p_end - p_begin)).strip_edges();
+	if (text.is_empty() || text[0] == ';' || text[0] == '#') {
+		return LINE_SKIP;
+	}
+	if (text[0] == '[') {
+		if (!text.ends_with("]")) {
+			_fail(ERR_PARSE_ERROR, vformat("Line %d: ']' expected.", p_line), p_line);
+			return LINE_ERROR;
+		}
+		const CharString name = text.substr(1, text.length() - 2).strip_edges().utf8();
+		name_scratch.clear();
+		if (name.length() > 0) {
+			RecordScan::append(name_scratch, name.get_data(), name.get_data() + name.length());
+		}
+		r_name = name_scratch.ptr();
+		r_name_end = r_name + name_scratch.size();
+		return LINE_SECTION;
+	}
+	if (text.find_char('=') <= 0) {
+		_fail(ERR_PARSE_ERROR, vformat("Line %d: 'key=value' expected.", p_line), p_line);
+		return LINE_ERROR;
+	}
+	return LINE_KEY;
+}
+
+bool INIReader::_read_line_bytes(int &r_line) {
 	bool too_long = false;
 	r_line = window.line;
 	if (!window.read_line(record_bytes, max_record_size, too_long)) {
@@ -577,75 +767,85 @@ bool INIReader::_read_section_line(String &r_section, int &r_line) {
 		}
 		return false;
 	}
-	String text;
-	if (!_ini_parse_line(record_bytes, text)) {
-		r_section = String();
-		return true;
-	}
-	if (text[0] == '[') {
-		if (!text.ends_with("]")) {
-			_fail(ERR_PARSE_ERROR, vformat("Line %d: ']' expected.", r_line), r_line);
-			return false;
-		}
-		r_section = "[" + text.substr(1, text.length() - 2).strip_edges();
-		return true;
-	}
-	if (text.find_char('=') <= 0) {
-		_fail(ERR_PARSE_ERROR, vformat("Line %d: 'key=value' expected.", r_line), r_line);
-		return false;
-	}
-	r_section = text; // A key line: no '[' in front.
 	return true;
 }
 
-bool INIReader::_section_id(const String &p_section, String &r_id, String &r_sub) const {
-	r_sub = String();
+bool INIReader::_section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const {
+	r_sub = p_name_end;
+	r_sub_end = p_name_end;
 	if (!listed) {
-		r_id = p_section;
-		return !p_section.is_empty();
+		r_id = p_name;
+		r_id_end = p_name_end;
+		return p_name_end > p_name;
 	}
-	if (!p_section.begins_with(prefix) || p_section.length() <= prefix.length() + 1 || (p_section[prefix.length()] != '.' && p_section[prefix.length()] != '/')) {
+	const size_t prefix_length = prefix_utf8.length();
+	const size_t length = size_t(p_name_end - p_name);
+	if (length <= prefix_length + 1 || memcmp(p_name, prefix_utf8.get_data(), prefix_length) != 0 || (p_name[prefix_length] != '.' && p_name[prefix_length] != '/')) {
 		return false;
 	}
-	r_id = p_section.substr(prefix.length() + 1);
-	int separator = r_id.find_char('.');
-	if (separator == -1) {
-		separator = r_id.find_char('/');
+	r_id = p_name + prefix_length + 1;
+	r_id_end = p_name_end;
+	const char *separator = (const char *)memchr(r_id, '.', r_id_end - r_id);
+	if (separator == nullptr) {
+		separator = (const char *)memchr(r_id, '/', r_id_end - r_id);
 	}
-	if (separator != -1) {
-		r_sub = r_id.substr(separator + 1);
-		r_id = r_id.substr(0, separator);
+	if (separator != nullptr) {
+		r_sub = separator + 1;
+		r_sub_end = r_id_end;
+		r_id_end = separator;
+	}
+	return true;
+}
+
+static bool _ini_is_int(const char *p_begin, const char *p_end) {
+	if (p_begin == p_end) {
+		return false;
+	}
+	const char *p = p_begin;
+	if (p_end - p_begin != 1 && (*p == '+' || *p == '-')) {
+		p++;
+	}
+	for (; p < p_end; p++) {
+		if (*p < '0' || *p > '9') {
+			return false;
+		}
 	}
 	return true;
 }
 
 Error INIReader::_start() {
 	// Pass 1 over the section lines: the prefix of the listed sections (the codec rules: the table name, or the first
-	// section with a '.' or '/'). Pass 2: numbered ids, the records together, the record count.
+	// section with a '.' or '/'). Pass 2: numbered ids, the records together, the record count. Both read the bytes of the
+	// window; no String is made for a plain section line.
 	prefix = table_hint;
+	prefix_utf8 = prefix.utf8();
 	listed = false;
-	String line_text;
-	int line = 0;
-	while (_read_section_line(line_text, line)) {
-		if (!line_text.begins_with("[")) {
-			continue;
+	_for_each_line([&](const char *p_begin, const char *p_end, int p_line) {
+		const char *name = nullptr;
+		const char *name_end = nullptr;
+		const LineKind kind = _classify_line(p_begin, p_end, p_line, name, name_end);
+		if (kind == LINE_ERROR) {
+			return false;
 		}
-		const String name = line_text.substr(1);
-		int separator = name.find_char('.');
-		const int slash = name.find_char('/');
-		if (separator == -1 || (slash != -1 && slash < separator)) {
-			separator = slash;
+		if (kind != LINE_SECTION) {
+			return true;
 		}
-		if (separator > 0) {
+		const char *separator = name;
+		while (separator < name_end && *separator != '.' && *separator != '/') {
+			separator++;
+		}
+		if (separator > name && separator < name_end) {
 			listed = true;
 			if (prefix.is_empty()) {
-				prefix = name.substr(0, separator);
+				prefix = String::utf8(name, int(separator - name));
+				prefix_utf8 = prefix.utf8();
 			}
-			if (name.substr(0, separator) == prefix) {
-				break;
+			if (size_t(separator - name) == prefix_utf8.length() && memcmp(name, prefix_utf8.get_data(), prefix_utf8.length()) == 0) {
+				return false;
 			}
 		}
-	}
+		return true;
+	});
 	if (error != OK) {
 		return error;
 	}
@@ -653,29 +853,57 @@ Error INIReader::_start() {
 	bool numbered = listed;
 	bool together = true;
 	int count = 0;
-	String last_id;
+	LocalVector<char> last_id;
 	bool has_last = false;
+	uint64_t last_hash = 0;
 	HashSet<uint64_t> finished;
-	while (_read_section_line(line_text, line)) {
-		String id;
-		String sub;
-		if (!line_text.begins_with("[") || !_section_id(line_text.substr(1), id, sub)) {
-			continue;
+	_for_each_line([&](const char *p_begin, const char *p_end, int p_line) {
+		if (fast_scan) {
+			// The common line, `key=value`, needs no more than this.
+			const char *first = p_begin;
+			while (first < p_end && uint8_t(*first) <= ' ') {
+				first++;
+			}
+			if (first < p_end && *first != '[' && *first != ';' && *first != '#' && uint8_t(*first) < 0x80) {
+				const char *equal = (const char *)memchr(first, '=', p_end - first);
+				if (equal != nullptr && equal != first) {
+					return true;
+				}
+			}
 		}
-		if (has_last && id == last_id) {
-			continue;
+		const char *name = nullptr;
+		const char *name_end = nullptr;
+		const LineKind kind = _classify_line(p_begin, p_end, p_line, name, name_end);
+		if (kind == LINE_ERROR) {
+			return false;
+		}
+		const char *id = nullptr;
+		const char *id_end = nullptr;
+		const char *sub = nullptr;
+		const char *sub_end = nullptr;
+		if (kind != LINE_SECTION || !_section_range(name, name_end, id, id_end, sub, sub_end)) {
+			return true;
+		}
+		const size_t length = size_t(id_end - id);
+		if (has_last && last_id.size() == length && memcmp(last_id.ptr(), id, length) == 0) {
+			return true;
 		}
 		if (has_last) {
-			finished.insert(last_id.hash64());
+			finished.insert(last_hash);
 		}
-		if (finished.has(id.hash64())) {
+		last_hash = RecordScan::hash64(id, length);
+		if (finished.has(last_hash)) {
 			together = false;
 		}
-		numbered = numbered && id.is_valid_int();
-		last_id = id;
+		numbered = numbered && _ini_is_int(id, id_end);
+		last_id.resize(length);
+		if (length > 0) {
+			memcpy(last_id.ptr(), id, length);
+		}
 		has_last = true;
 		count++;
-	}
+		return true;
+	});
 	if (error != OK) {
 		return error;
 	}
@@ -701,11 +929,16 @@ Error INIReader::_start() {
 	Array rows;
 	HashMap<String, int> row_of_id;
 	for (const KeyValue<Variant, Variant> &entry : sections) {
-		String id;
-		String sub;
-		if (!_section_id(entry.key, id, sub)) {
+		const CharString section = String(entry.key).utf8();
+		const char *id_begin = nullptr;
+		const char *id_end = nullptr;
+		const char *sub_begin = nullptr;
+		const char *sub_end = nullptr;
+		if (!_section_range(section.get_data(), section.get_data() + section.length(), id_begin, id_end, sub_begin, sub_end)) {
 			continue;
 		}
+		const String id = String::utf8(id_begin, int(id_end - id_begin));
+		const String sub = String::utf8(sub_begin, int(sub_end - sub_begin));
 		const int *found = row_of_id.getptr(id);
 		Dictionary row;
 		if (found) {
@@ -728,74 +961,261 @@ Error INIReader::_start() {
 }
 
 bool INIReader::_has_next() {
-	String line_text;
 	int line = 0;
 	while (true) {
 		const int64_t mark = window.get_position();
 		const int mark_line = window.line;
-		if (!_read_section_line(line_text, line)) {
+		if (!_read_line_bytes(line)) {
 			return false;
 		}
-		String id;
-		String sub;
-		if (line_text.begins_with("[") && _section_id(line_text.substr(1), id, sub)) {
+		const char *name = nullptr;
+		const char *name_end = nullptr;
+		const LineKind kind = _classify_line((const char *)record_bytes.ptr(), (const char *)record_bytes.ptr() + record_bytes.size(), line, name, name_end);
+		if (kind == LINE_ERROR) {
+			return false;
+		}
+		const char *id = nullptr;
+		const char *id_end = nullptr;
+		const char *sub = nullptr;
+		const char *sub_end = nullptr;
+		if (kind == LINE_SECTION && _section_range(name, name_end, id, id_end, sub, sub_end)) {
 			window.rewind(mark, mark_line);
 			return true;
 		}
 	}
 }
 
-bool INIReader::_read_next() {
-	String line_text;
-	int line = 0;
-	if (!_read_section_line(line_text, line)) {
+// A `key=value` line whose value has a plain form (RecordScan::classify()), straight from the bytes. False: the generic
+// code reads the line.
+bool INIReader::_read_ini_cell() {
+	const char *begin = (const char *)record_bytes.ptr();
+	const char *end = begin + record_bytes.size();
+	while (begin < end && uint8_t(*begin) <= ' ') {
+		begin++;
+	}
+	while (end > begin && uint8_t(end[-1]) <= ' ') {
+		end--;
+	}
+	const char *equal = (const char *)memchr(begin, '=', end - begin);
+	if (equal == nullptr || *begin == '"') {
 		return false;
 	}
-	String id;
-	String sub;
-	_section_id(line_text.substr(1), id, sub);
+	const char *key_end = equal;
+	while (key_end > begin && uint8_t(key_end[-1]) <= ' ') {
+		key_end--;
+	}
+	const char *value_begin = equal + 1;
+	while (value_begin < end && uint8_t(*value_begin) <= ' ') {
+		value_begin++;
+	}
+	if (key_end == begin) {
+		return false;
+	}
+	if (!sink) {
+		return true;
+	}
+	arena.clear();
+	pending.clear();
+	const RecordScan::Value value = RecordScan::classify(value_begin, end, RecordScan::Value::INI, arena);
+	if (!_pending_value(begin, uint32_t(key_end - begin), value)) {
+		return false;
+	}
+	_emit_cell(pending[0]);
+	pending.clear();
+	arena.clear();
+	return true;
+}
+
+// The record at the window in the window's memory: its section line, then `key=value` lines with plain values
+// (RecordScan::classify()), up to the section line of another record. Nothing reaches the sink before the record is
+// complete; sub-sections, other lines and other shapes are read by the generic code from the same position.
+bool INIReader::_read_record_view() {
+	constexpr int LOOKAHEAD = 4096;
+	enum Result {
+		DONE,
+		MORE,
+		GENERIC
+	};
+	int want = LOOKAHEAD;
+	while (true) {
+		int available = 0;
+		const char *data = window.view(want, available);
+		if (available <= 0) {
+			return false;
+		}
+		const bool at_end = available < want;
+		const char *end = data + available;
+		const char *p = data;
+		const char *id = nullptr;
+		size_t id_length = 0;
+		bool header = false;
+		Result result = at_end ? DONE : MORE;
+		int used = available;
+		pending.clear();
+		arena.clear();
+		while (p < end) {
+			const char *newline = (const char *)memchr(p, '\n', end - p);
+			if (newline == nullptr && !at_end) {
+				result = MORE;
+				break;
+			}
+			const char *line_end = newline ? newline : end;
+			const char *text_end = line_end > p && line_end[-1] == '\r' ? line_end - 1 : line_end;
+			const char *name = nullptr;
+			const char *name_end = nullptr;
+			const char *b = p;
+			while (b < text_end && uint8_t(*b) <= ' ') {
+				b++;
+			}
+			// A line that starts with a plain character is a key line; blank lines, comments and sections are told apart.
+			const LineKind kind = (b < text_end && *b != '[' && *b != ';' && *b != '#' && uint8_t(*b) < 0x80) ? LINE_KEY : _classify_fast(b, text_end, name, name_end);
+			if (kind == LINE_SLOW) {
+				result = GENERIC;
+				break;
+			}
+			if (kind == LINE_SECTION) {
+				const char *section_id = nullptr;
+				const char *section_id_end = nullptr;
+				const char *sub = nullptr;
+				const char *sub_end = nullptr;
+				if (!_section_range(name, name_end, section_id, section_id_end, sub, sub_end)) {
+					result = GENERIC; // A section between the records.
+					break;
+				}
+				if (!header) {
+					if (sub != sub_end) {
+						result = GENERIC;
+						break;
+					}
+					header = true;
+					id = section_id;
+					id_length = size_t(section_id_end - section_id);
+				} else if (size_t(section_id_end - section_id) != id_length || memcmp(section_id, id, id_length) != 0) {
+					result = DONE; // The next record starts here.
+					used = int(p - data);
+					break;
+				} else {
+					result = GENERIC; // A sub-section of this record.
+					break;
+				}
+			} else if (!header) {
+				result = GENERIC;
+				break;
+			} else if (kind == LINE_KEY) {
+				const char *e = text_end;
+				while (e > b && uint8_t(e[-1]) <= ' ') {
+					e--;
+				}
+				const char *equal = (const char *)memchr(b, '=', e - b);
+				if (equal == nullptr || equal == b || *b == '"') {
+					result = GENERIC;
+					break;
+				}
+				const char *key_end = equal;
+				while (key_end > b && uint8_t(key_end[-1]) <= ' ') {
+					key_end--;
+				}
+				const char *value_begin = equal + 1;
+				while (value_begin < e && uint8_t(*value_begin) <= ' ') {
+					value_begin++;
+				}
+				if (sink && !_pending_value(b, uint32_t(key_end - b), RecordScan::classify(value_begin, e, RecordScan::Value::INI, arena))) {
+					result = GENERIC;
+					break;
+				}
+			}
+			p = newline ? newline + 1 : end;
+		}
+		if (result == MORE) {
+			if (at_end || !RecordWindow::grow_want(available, max_record_size, want)) {
+				result = GENERIC;
+			} else {
+				continue;
+			}
+		}
+		if (result == GENERIC || !header || used > max_record_size) {
+			pending.clear();
+			arena.clear();
+			return false;
+		}
+		window.advance(used);
+		if (sink) {
+			_pending_flush();
+		} else {
+			pending.clear();
+			arena.clear();
+		}
+		return true;
+	}
+}
+
+bool INIReader::_read_next() {
+	if (fast_scan && !keyed && window.is_open() && _read_record_view()) {
+		return true;
+	}
+	int line = 0;
+	if (!_read_line_bytes(line)) {
+		return false;
+	}
+	const char *name = nullptr;
+	const char *name_end = nullptr;
+	const char *id_begin = nullptr;
+	const char *id_end = nullptr;
+	const char *sub_begin = nullptr;
+	const char *sub_end = nullptr;
+	if (_classify_line((const char *)record_bytes.ptr(), (const char *)record_bytes.ptr() + record_bytes.size(), line, name, name_end) != LINE_SECTION) {
+		return false;
+	}
+	_section_range(name, name_end, id_begin, id_end, sub_begin, sub_end);
+	const String id = String::utf8(id_begin, int(id_end - id_begin));
 	_begin_record();
 	if (keyed) {
 		_field_value(DataTableCodecContext::KEY_COLUMN, id);
 	}
-	String current_sub = sub;
+	String current_sub = String::utf8(sub_begin, int(sub_end - sub_begin));
 	bool in_record = true;
 	Dictionary sub_cells;
 	while (true) {
 		const int64_t mark = window.get_position();
 		const int mark_line = window.line;
-		if (!_read_section_line(line_text, line)) {
+		if (!_read_line_bytes(line)) {
 			if (error != OK) {
 				return false;
 			}
 			break;
 		}
-		if (line_text.is_empty()) {
+		const LineKind kind = _classify_line((const char *)record_bytes.ptr(), (const char *)record_bytes.ptr() + record_bytes.size(), line, name, name_end);
+		if (kind == LINE_ERROR) {
+			return false;
+		}
+		if (kind == LINE_SKIP) {
 			continue;
 		}
-		if (line_text.begins_with("[")) {
+		if (kind == LINE_SECTION) {
 			if (!current_sub.is_empty() && in_record) {
 				_field_value(current_sub, sub_cells);
 				sub_cells = Dictionary();
 			}
-			String next_id;
-			String next_sub;
-			if (_section_id(line_text.substr(1), next_id, next_sub)) {
-				if (next_id != id) {
+			if (_section_range(name, name_end, id_begin, id_end, sub_begin, sub_end)) {
+				if (String::utf8(id_begin, int(id_end - id_begin)) != id) {
 					window.rewind(mark, mark_line);
 					return true;
 				}
 				in_record = true;
-				current_sub = next_sub;
+				current_sub = String::utf8(sub_begin, int(sub_end - sub_begin));
 			} else {
 				in_record = false; // Another section between the records: skipped.
 				current_sub = String();
 			}
 			continue;
 		}
+		if (line_fast && in_record && current_sub.is_empty() && _read_ini_cell()) {
+			continue;
+		}
 		if (!in_record) {
 			continue;
 		}
+		const String line_text = String::utf8((const char *)record_bytes.ptr(), record_bytes.size()).strip_edges();
 		const int equal = line_text.find_char('=');
 		String key = line_text.substr(0, equal).strip_edges();
 		if (key.begins_with("\"")) {
@@ -1071,7 +1491,239 @@ bool JSONReader::_has_next() {
 	return c != ']' && c != '}';
 }
 
+// Reads the flat record at `p_begin` (an object of strings, numbers, true, false and null, no nesting) into `pending`.
+JSONReader::ScanResult JSONReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
+	pending.clear();
+	arena.clear();
+	const char *p = p_begin;
+	if (p >= p_end) {
+		return SCAN_MORE;
+	}
+	if (*p != '{') {
+		return SCAN_GENERIC;
+	}
+	p++;
+	auto skip_space = [&]() {
+		while (p < p_end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+	};
+	skip_space();
+	if (p >= p_end) {
+		return SCAN_MORE;
+	}
+	while (*p != '}') {
+		if (*p != '"') {
+			return SCAN_GENERIC;
+		}
+		PendingCell cell;
+		const char *key_end = RecordScan::find_quote_or_escape(p + 1, p_end);
+		if (key_end >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*key_end == '\\') {
+			return SCAN_GENERIC;
+		}
+		cell.name = p + 1;
+		cell.name_length = uint32_t(key_end - p - 1);
+		p = key_end + 1;
+		skip_space();
+		if (p >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*p != ':') {
+			return SCAN_GENERIC;
+		}
+		p++;
+		skip_space();
+		if (p >= p_end) {
+			return SCAN_MORE;
+		}
+		const char c = *p;
+		if (c == '"') {
+			const char *start = p + 1;
+			const char *stop = RecordScan::find_quote_or_escape(start, p_end);
+			if (stop >= p_end) {
+				return SCAN_MORE;
+			}
+			if (*stop == '"') {
+				cell.kind = PendingCell::TEXT;
+				cell.text = start;
+				cell.length = uint32_t(stop - start);
+				p = stop + 1;
+			} else {
+				// Escapes: the text is decoded into the arena.
+				const uint32_t offset = arena.size();
+				const char *piece = start;
+				while (true) {
+					const uint32_t old_size = arena.size();
+					arena.resize(old_size + (stop - piece));
+					memcpy(arena.ptr() + old_size, piece, stop - piece);
+					if (*stop == '"') {
+						break;
+					}
+					if (stop + 1 >= p_end) {
+						return SCAN_MORE;
+					}
+					char decoded[4];
+					int decoded_length = 1;
+					const char escape = stop[1];
+					stop += 2;
+					switch (escape) {
+						case '"':
+						case '\\':
+						case '/':
+							decoded[0] = escape;
+							break;
+						case 'b':
+							decoded[0] = '\b';
+							break;
+						case 'f':
+							decoded[0] = '\f';
+							break;
+						case 'n':
+							decoded[0] = '\n';
+							break;
+						case 'r':
+							decoded[0] = '\r';
+							break;
+						case 't':
+							decoded[0] = '\t';
+							break;
+						case 'u': {
+							if (stop + 4 > p_end) {
+								return SCAN_MORE;
+							}
+							int code = RecordScan::hex4(stop);
+							if (code <= 0) {
+								return SCAN_GENERIC;
+							}
+							stop += 4;
+							if (code >= 0xD800 && code <= 0xDBFF) {
+								if (stop + 6 > p_end) {
+									return SCAN_MORE;
+								}
+								const int low = stop[0] == '\\' && stop[1] == 'u' ? RecordScan::hex4(stop + 2) : -1;
+								if (low < 0xDC00 || low > 0xDFFF) {
+									return SCAN_GENERIC;
+								}
+								code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+								stop += 6;
+							} else if (code >= 0xDC00 && code <= 0xDFFF) {
+								return SCAN_GENERIC;
+							}
+							decoded_length = int(RecordScan::put_utf8(decoded, uint32_t(code)) - decoded);
+							break;
+						}
+						default:
+							return SCAN_GENERIC;
+					}
+					const uint32_t at = arena.size();
+					arena.resize(at + decoded_length);
+					memcpy(arena.ptr() + at, decoded, decoded_length);
+					piece = stop;
+					stop = RecordScan::find_quote_or_escape(piece, p_end);
+					if (stop >= p_end) {
+						return SCAN_MORE;
+					}
+				}
+				cell.kind = PendingCell::ARENA_TEXT;
+				cell.integer = offset;
+				cell.length = arena.size() - offset;
+				p = stop + 1;
+			}
+		} else if (c == '-' || (c >= '0' && c <= '9')) {
+			const char *start = p;
+			while (p < p_end && ((*p >= '0' && *p <= '9') || *p == '-' || *p == '+' || *p == '.' || *p == 'e' || *p == 'E')) {
+				p++;
+			}
+			if (p >= p_end) {
+				return SCAN_MORE;
+			}
+			double number = 0;
+			if (!RecordScan::parse_float(start, p, number)) {
+				return SCAN_GENERIC; // Long numbers and malformed tokens (`1-2`, `1.2.3`): the generic parser decides.
+			}
+			cell.kind = PendingCell::FLOAT;
+			cell.number = number;
+		} else if (c == 't' || c == 'f' || c == 'n') {
+			const int length = c == 'f' ? 5 : 4;
+			if (p + length >= p_end) {
+				return SCAN_MORE;
+			}
+			if (memcmp(p, c == 't' ? "true" : (c == 'f' ? "false" : "null"), length) != 0) {
+				return SCAN_GENERIC;
+			}
+			cell.kind = c == 'n' ? PendingCell::NIL : PendingCell::BOOL;
+			cell.integer = c == 't' ? 1 : 0;
+			p += length;
+		} else {
+			return SCAN_GENERIC; // Nested values and anything else.
+		}
+		pending.push_back(cell);
+		skip_space();
+		if (p >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*p == ',') {
+			p++;
+			skip_space();
+			if (p >= p_end) {
+				return SCAN_MORE;
+			}
+		} else if (*p != '}') {
+			return SCAN_GENERIC;
+		}
+	}
+	r_used = int(p + 1 - p_begin);
+	return SCAN_DONE;
+}
+
+// The flat record at the window, read from the window's memory. False: the generic reader takes the record.
+bool JSONReader::_read_flat() {
+	constexpr int LOOKAHEAD = 4096;
+	if (!_skip_space()) {
+		return false;
+	}
+	int want = LOOKAHEAD;
+	int available = 0;
+	const char *data = window.view(want, available);
+	ScanResult result = SCAN_GENERIC;
+	int used = 0;
+	while (true) {
+		result = _scan_record(data, data + available, used);
+		if (result != SCAN_MORE) {
+			break;
+		}
+		if (available < want || !RecordWindow::grow_want(available, max_record_size, want)) {
+			result = SCAN_GENERIC; // The file ends inside the record: the generic reader reports it.
+			break;
+		}
+		data = window.view(want, available);
+	}
+	if (result != SCAN_DONE || used > max_record_size) {
+		pending.clear();
+		arena.clear();
+		return false;
+	}
+	window.advance(used);
+	if (sink) {
+		_pending_flush();
+	} else {
+		pending.clear();
+		arena.clear();
+	}
+	return true;
+}
+
 bool JSONReader::_read_next() {
+	if (fast_scan && !keyed && window.is_open() && _read_flat()) {
+		_skip_space();
+		if (window.peek() == ',') {
+			window.next();
+		}
+		return true;
+	}
 	Variant key;
 	if (keyed) {
 		record_bytes.clear();

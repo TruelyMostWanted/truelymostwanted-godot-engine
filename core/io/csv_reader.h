@@ -53,6 +53,7 @@ class CSVReader : public RecordReader {
 	PackedStringArray *row_out = nullptr;
 
 	bool _read_cells();
+	bool _read_cells_fast();
 	void _add_column_name(const String &p_header);
 
 protected:
