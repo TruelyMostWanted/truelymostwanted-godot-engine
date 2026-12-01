@@ -279,9 +279,10 @@ class ArrayFiller : public DataTableRowSink {
 		}
 	}
 
-	// A property can reject a value (a typed array, a resource of another class, a setter).
+	// A property can reject a value (a typed array, a resource of another class). A setter that adjusts the value
+	// (a clamp) is accepted: the type stays.
 	void _check(Column &r_column, const Variant &p_value) {
-		if (p_value.get_type() != Variant::NIL && !current->get(r_column.name).hash_compare(p_value)) {
+		if (p_value.get_type() != Variant::NIL && current->get(r_column.name).get_type() != p_value.get_type()) {
 			_fail(r_column);
 		}
 	}

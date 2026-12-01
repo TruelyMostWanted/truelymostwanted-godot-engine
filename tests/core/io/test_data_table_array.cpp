@@ -378,7 +378,7 @@ TEST_CASE("[DataTable][Array] A file never sets the script or the internals of a
 	CHECK(errors.messages.size() == 2); // One warning per ignored column.
 }
 
-TEST_CASE("[DataTable][Array] A value the property rejects is reported once per column") {
+TEST_CASE("[DataTable][Array] A setter that adjusts a value is accepted silently") {
 	register_test_classes();
 	Ref<DataTable> table;
 	table.instantiate();
@@ -391,9 +391,10 @@ TEST_CASE("[DataTable][Array] A value the property rejects is reported once per 
 	CHECK(table->fill_array(items) == OK);
 	REQUIRE(items.size() == 3);
 	CHECK(Ref<ArrayTestCapped>(items[0])->get_capped() == 50);
-	CHECK(errors.messages.size() == 1);
-	CHECK(errors.messages[0].contains("2 cells"));
+	CHECK(Ref<ArrayTestCapped>(items[1])->get_capped() == 100);
+	CHECK(errors.messages.size() == 0);
 }
+
 TEST_CASE("[DataTable][Array] Errors leave the target untouched") {
 	TypedArray<ArrayTestItem> items = make_items();
 	ERR_PRINT_OFF;
@@ -534,8 +535,7 @@ TEST_CASE("[DataTable][Array] Typed cells honor the setter of the property") {
 	REQUIRE(items.size() == 3);
 	CHECK(Ref<ArrayTestCapped>(items[0])->get_capped() == 50);
 	CHECK(Ref<ArrayTestCapped>(items[1])->get_capped() == 100); // The setter ran.
-	CHECK(errors.messages.size() == 1);
-	CHECK(errors.messages[0].contains("2 cells"));
+	CHECK(errors.messages.size() == 0);
 }
 
 TEST_CASE("[DataTable][Array] DataTableArrayIndex finds elements by key and follows changes") {
