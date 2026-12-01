@@ -834,6 +834,17 @@ TEST_CASE("[DataTable][Formats] A .gdtable 1.0 file loads and the key flag is ve
 }
 
 #ifdef MODULE_SQLITE_ENABLED
+TEST_CASE("[DataTable][Formats] The hint schema sets the column order on read") {
+	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	const Ref<DataTable> table = DataTable::create_from_text("id,name,hp\n1,Archer,40\n", DataTable::FORMAT_CSV, hint);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_name(0) == StringName("hp")); // The hint columns swap places, `name` stays between them.
+	CHECK(table->get_column_name(1) == StringName("name"));
+	CHECK(table->get_column_name(2) == StringName("id"));
+	CHECK(table->get_cell(0, 0) == Variant(40));
+	CHECK(table->get_cell(0, 2) == Variant(1));
+}
+
 TEST_CASE("[DataTable][Formats] SQLite keyed tables have no rowid") {
 	const Ref<DataTable> armor = make_armor();
 	CHECK(armor->to_text(DataTable::FORMAT_SQLITE).contains("\"Damage\" TEXT PRIMARY KEY, \"Plate\" REAL, \"Leather\" REAL) WITHOUT ROWID;"));

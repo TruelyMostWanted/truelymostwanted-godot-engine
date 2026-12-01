@@ -67,11 +67,14 @@
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
+#include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/text_edit.h"
@@ -434,6 +437,9 @@ void DataTableEditor::_column_edit_requested(int p_column, int p_action, const V
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
 			DataTableActions::remove_column(file->history_id, table, p_column);
 			break;
+		case DataTableGrid::COLUMN_ACTION_ROW_HEADER:
+			_set_row_header(p_value.booleanize(), p_column);
+			break;
 	}
 }
 
@@ -643,7 +649,21 @@ void DataTableEditor::_export(const String &p_path) {
 		table->add_row(Dictionary{ { "Id", 1 } });
 	} else if (export_format == TABLE_NEW_MATRIX) {
 		// Row keys down, column keys across, one value type; rename the keys and add rows and columns in the grid.
-		table = DataTable::create_matrix(Array{ "row_1", "row_2" }, PackedStringArray{ "column_1", "column_2" }, Variant::FLOAT, 0.0);
+		const bool int_keys = matrix_key_type->get_selected_id() == Variant::INT;
+		Array row_keys;
+		for (int row = 1; row <= int(matrix_rows->get_value()); row++) {
+			row_keys.push_back(int_keys ? Variant(row) : Variant(vformat("row_%d", row)));
+		}
+		PackedStringArray column_keys;
+		for (int column = 1; column <= int(matrix_columns->get_value()); column++) {
+			column_keys.push_back(vformat("column_%d", column));
+		}
+		const Variant::Type value_type = Variant::Type(matrix_value_type->get_selected_id());
+		const String key_name = matrix_key_edit->get_text().strip_edges();
+		Variant default_value;
+		Callable::CallError error;
+		Variant::construct(value_type, default_value, nullptr, 0, error);
+		table = DataTable::create_matrix(row_keys, column_keys, value_type, default_value, key_name.is_empty() ? StringName() : StringName(key_name), Variant::Type(matrix_key_type->get_selected_id()));
 	} else {
 		const Ref<DataFileTable> file_table = _get_table();
 		if (file_table.is_valid()) {
@@ -1024,14 +1044,14 @@ void DataTableEditor::_validate() {
 	_update_status();
 }
 
-void DataTableEditor::_set_row_header(bool p_use) {
+void DataTableEditor::_set_row_header(bool p_use, int p_column) {
 	OpenFile *file = _get_current_file();
 	const Ref<DataFileTable> file_table = _get_table();
 	if (!file || file_table.is_null() || file_table->get_table().is_null() || !_can_edit()) {
 		return;
 	}
 	const Ref<DataTable> table = file_table->get_table();
-	const int column = grid->get_selected_cell().x;
+	const int column = p_column >= 0 ? p_column : grid->get_selected_cell().x;
 	const StringName old_key = table->get_key_column();
 	const StringName new_key = p_use && column >= 0 && column < table->get_column_count() ? table->get_column_name(column) : StringName();
 	if (p_use && new_key == StringName()) {
@@ -1057,6 +1077,20 @@ void DataTableEditor::_table_menu_id_pressed(int p_id) {
 		_set_row_header(p_id == TABLE_USE_ROW_HEADER);
 		return;
 	}
+	if (p_id == TABLE_NEW_MATRIX) {
+		matrix_dialog->popup_centered(Size2(360, 0) * EDSCALE);
+		matrix_key_edit->grab_focus();
+		matrix_key_edit->select_all();
+		return;
+	}
+	_popup_export_dialog(p_id);
+}
+
+void DataTableEditor::_matrix_dialog_confirmed() {
+	_popup_export_dialog(TABLE_NEW_MATRIX);
+}
+
+void DataTableEditor::_popup_export_dialog(int p_id) {
 	const OpenFile *file = _get_current_file();
 	if (!file && p_id == TABLE_SAVE_AS) {
 		return;
@@ -1479,6 +1513,45 @@ DataTableEditor::DataTableEditor() {
 	column_dialog->register_text_enter(column_name_edit);
 	column_dialog->connect(SceneStringName(confirmed), callable_mp(this, &DataTableEditor::_column_dialog_confirmed));
 	add_child(column_dialog);
+
+	// New Matrix Table: the name and type of the key column, the type of the values and the size.
+	matrix_dialog = memnew(ConfirmationDialog);
+	matrix_dialog->set_title(TTR("New Matrix Table"));
+	matrix_dialog->set_ok_button_text(TTR("Next"));
+	GridContainer *matrix_grid = memnew(GridContainer);
+	matrix_grid->set_columns(2);
+	matrix_dialog->add_child(matrix_grid);
+	matrix_grid->add_child(memnew(Label(TTR("Key column:"))));
+	matrix_key_edit = memnew(LineEdit);
+	matrix_key_edit->set_text("Key");
+	matrix_key_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	matrix_dialog->register_text_enter(matrix_key_edit);
+	matrix_grid->add_child(matrix_key_edit);
+	matrix_grid->add_child(memnew(Label(TTR("Key type:"))));
+	matrix_key_type = memnew(OptionButton);
+	matrix_key_type->add_item(TTR("String"), Variant::STRING);
+	matrix_key_type->add_item(TTR("int"), Variant::INT);
+	matrix_grid->add_child(matrix_key_type);
+	matrix_grid->add_child(memnew(Label(TTR("Value type:"))));
+	matrix_value_type = memnew(OptionButton);
+	for (const Variant::Type type : { Variant::FLOAT, Variant::INT, Variant::BOOL, Variant::STRING, Variant::COLOR, Variant::VECTOR2 }) {
+		matrix_value_type->add_item(Variant::get_type_name(type), type);
+	}
+	matrix_grid->add_child(matrix_value_type);
+	matrix_grid->add_child(memnew(Label(TTR("Rows:"))));
+	matrix_rows = memnew(SpinBox);
+	matrix_rows->set_min(1);
+	matrix_rows->set_max(10000);
+	matrix_rows->set_value(2);
+	matrix_grid->add_child(matrix_rows);
+	matrix_grid->add_child(memnew(Label(TTR("Columns:"))));
+	matrix_columns = memnew(SpinBox);
+	matrix_columns->set_min(1);
+	matrix_columns->set_max(1000);
+	matrix_columns->set_value(2);
+	matrix_grid->add_child(matrix_columns);
+	matrix_dialog->connect(SceneStringName(confirmed), callable_mp(this, &DataTableEditor::_matrix_dialog_confirmed));
+	add_child(matrix_dialog);
 
 	// Like the script editor: unsaved changes are saved, discarded or the close is canceled.
 	close_dialog = memnew(ConfirmationDialog);

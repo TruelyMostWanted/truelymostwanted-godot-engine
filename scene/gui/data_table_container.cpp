@@ -492,6 +492,9 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 			case DataTableGrid::COLUMN_ACTION_REMOVE: {
 				table->remove_column(p_column);
 			} break;
+			case DataTableGrid::COLUMN_ACTION_ROW_HEADER: {
+				table->set_key_column(p_value.booleanize() ? table->get_column_name(p_column) : StringName());
+			} break;
 		}
 		return;
 	}
@@ -526,6 +529,11 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 			undo_redo->create_action(RTR("Remove Column"));
 			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::remove_column).bind(p_column));
 			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, settings));
+		} break;
+		case DataTableGrid::COLUMN_ACTION_ROW_HEADER: {
+			undo_redo->create_action(RTR("Use Column as Row Header"));
+			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::set_key_column).bind(p_value.booleanize() ? table->get_column_name(p_column) : StringName()));
+			undo_redo->add_undo_method(callable_mp(table.ptr(), &DataTable::set_key_column).bind(table->get_key_column()));
 		} break;
 		default: {
 			return;

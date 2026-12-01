@@ -142,6 +142,7 @@
 				- [constant COLUMN_ACTION_RETYPE]: the new [enum Variant.Type] (the cells that do not convert become absent; the header UI asks before that).
 				- [constant COLUMN_ACTION_INSERT]: [param column] is the position of the new column; [param value] may be a [Dictionary] with [code]"name"[/code] and [code]"type"[/code] (default: a free name such as [code]column_1[/code], type [constant @GlobalScope.TYPE_NIL]). The signal reports the chosen name and type in a dictionary.
 				- [constant COLUMN_ACTION_REMOVE]: not used.
+				- [constant COLUMN_ACTION_ROW_HEADER]: [code]true[/code] makes the column [param column] the row header ([member DataTable.key_column]; only a String or int column), [code]false[/code] clears the key column ([param column] is not used). The column menu entry "Use as Row Header" does this.
 			</description>
 		</method>
 		<method name="begin_rename_column">
@@ -367,7 +368,7 @@
 			Shows only the rows that match this text (see [method _filter_row]); an empty text shows every row. The filter hides rows in the view only: selection, sorting, copy, paste and the keys use the shown rows, and the table and the table rows in the signals stay the same. Rows added later stay shown until the filter changes. When no row matches, the grid says so.
 		</member>
 		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
-		<member name="row_header" type="int" setter="set_row_header" getter="get_row_header" enum="DataTableGrid.RowHeader" default="0">
+		<member name="row_header" type="int" setter="set_row_header" getter="get_row_header" enum="DataTableGrid.RowHeaderMode" default="0">
 			What the pinned gutter left of the rows shows; it stays while the columns scroll. A click on it selects the row. With the keys, the corner shows the name of the key column and the key column is not drawn again among the columns.
 		</member>
 		<member name="row_limit" type="int" setter="set_row_limit" getter="get_row_limit" default="0">
@@ -477,16 +478,16 @@
 		</signal>
 	</signals>
 	<constants>
-		<constant name="ROW_HEADER_AUTO" value="0" enum="RowHeader">
+		<constant name="ROW_HEADER_AUTO" value="0" enum="RowHeaderMode">
 			The keys of [member DataTable.key_column] if the table has a key column, else the row numbers.
 		</constant>
-		<constant name="ROW_HEADER_NUMBERS" value="1" enum="RowHeader">
+		<constant name="ROW_HEADER_NUMBERS" value="1" enum="RowHeaderMode">
 			The table row numbers, from 1.
 		</constant>
-		<constant name="ROW_HEADER_KEY" value="2" enum="RowHeader">
+		<constant name="ROW_HEADER_KEY" value="2" enum="RowHeaderMode">
 			The keys of [member DataTable.key_column] in title style, as wide as the widest key of the page up to [theme_item row_header_max_width]. Without a key column: nothing.
 		</constant>
-		<constant name="ROW_HEADER_NONE" value="3" enum="RowHeader">
+		<constant name="ROW_HEADER_NONE" value="3" enum="RowHeaderMode">
 			No gutter.
 		</constant>
 		<constant name="SELECTION_KIND_ROW" value="0" enum="SelectionKind">
@@ -512,6 +513,9 @@
 		</constant>
 		<constant name="COLUMN_ACTION_REMOVE" value="3" enum="ColumnAction">
 			Removes the column.
+		</constant>
+		<constant name="COLUMN_ACTION_ROW_HEADER" value="4" enum="ColumnAction">
+			Uses a column as the row header (the key column of the table), or clears it.
 		</constant>
 		<constant name="COLUMN_PERMISSION_NONE" value="0" enum="ColumnPermission" is_bitfield="true">
 			No header edits.

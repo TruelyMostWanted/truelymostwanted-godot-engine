@@ -51,7 +51,7 @@ class DataTableGrid : public Control {
 
 public:
 	// What the pinned gutter left of the columns shows.
-	enum RowHeader {
+	enum RowHeaderMode {
 		ROW_HEADER_AUTO, // The keys if the table has a key column, else the row numbers.
 		ROW_HEADER_NUMBERS,
 		ROW_HEADER_KEY, // The cells of DataTable.key_column; the column is not drawn again among the columns.
@@ -70,6 +70,7 @@ public:
 		COLUMN_ACTION_RETYPE,
 		COLUMN_ACTION_INSERT,
 		COLUMN_ACTION_REMOVE,
+		COLUMN_ACTION_ROW_HEADER,
 	};
 
 	enum ColumnPermission {
@@ -116,7 +117,7 @@ private:
 	SelectionKind select_mode = SELECTION_KIND_ROWS;
 	bool commit_edits = true;
 	bool sortable = true;
-	RowHeader row_header = ROW_HEADER_AUTO;
+	RowHeaderMode row_header = ROW_HEADER_AUTO;
 	bool column_titles_visible = true;
 	bool column_types_visible = true;
 	int sort_column = SORT_COLUMN_NONE;
@@ -264,6 +265,11 @@ private:
 	// The table column the gutter shows (ROW_HEADER_KEY, or AUTO with a key column), or -1 for numbers or nothing.
 	int _get_row_header_column() const;
 	String _get_row_header_text(int p_row, int p_header_column) const;
+	int _skip_header_column(int p_column, int p_direction) const;
+	Rect2 _get_key_cell_rect(int p_view_row) const;
+	Rect2 _get_corner_rect() const;
+	bool _is_duplicate_key(int p_row, int p_header_column) const;
+	bool _is_key_cut(int p_row, int p_header_column) const;
 	void _queue_layout();
 	void _update_layout() const;
 	int _get_column_x(int p_column) const;
@@ -398,8 +404,8 @@ public:
 	bool is_commit_edits() const { return commit_edits; }
 	void set_sortable(bool p_sortable);
 	bool is_sortable() const { return sortable; }
-	void set_row_header(RowHeader p_row_header);
-	RowHeader get_row_header() const { return row_header; }
+	void set_row_header(RowHeaderMode p_row_header);
+	RowHeaderMode get_row_header() const { return row_header; }
 	void set_column_titles_visible(bool p_visible);
 	bool is_column_titles_visible() const { return column_titles_visible; }
 	void set_column_types_visible(bool p_visible);
@@ -474,7 +480,7 @@ public:
 	DataTableGrid();
 };
 
-VARIANT_ENUM_CAST(DataTableGrid::RowHeader);
+VARIANT_ENUM_CAST(DataTableGrid::RowHeaderMode);
 VARIANT_ENUM_CAST(DataTableGrid::SelectionKind);
 VARIANT_ENUM_CAST(DataTableGrid::ColumnAction);
 VARIANT_BITFIELD_CAST(DataTableGrid::ColumnPermission);

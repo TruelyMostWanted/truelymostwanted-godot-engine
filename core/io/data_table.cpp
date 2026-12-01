@@ -2011,6 +2011,38 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 		p_sink.cells[p_sink.indices[read_key]].name = hint_key;
 		read_key = hint_key;
 	}
+	// The hint schema sets the order of its columns: they swap places among the slots they occupy, the other columns stay.
+	if (p_hint.is_valid()) {
+		LocalVector<uint32_t> slots;
+		LocalVector<StringName> wanted;
+		for (const Variant &hint_field : p_hint->get_columns()) {
+			const Ref<DataTableColumn> field = hint_field;
+			if (field.is_null()) {
+				continue;
+			}
+			for (const RowSink::Cells &cells : p_sink.cells) {
+				if (cells.name == field->get_column_name()) {
+					wanted.push_back(cells.name);
+					break;
+				}
+			}
+		}
+		for (uint32_t k = 0; k < p_sink.cells.size(); k++) {
+			if (wanted.has(p_sink.cells[k].name)) {
+				slots.push_back(k);
+			}
+		}
+		for (uint32_t t = 0; t < slots.size() && t < wanted.size(); t++) {
+			for (uint32_t k = t; k < slots.size(); k++) {
+				if (p_sink.cells[slots[k]].name == wanted[t]) {
+					if (k != t) {
+						SWAP(p_sink.cells[slots[t]], p_sink.cells[slots[k]]);
+					}
+					break;
+				}
+			}
+		}
+	}
 	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
 		const RowSink::Cells &cells = p_sink.cells[i];
 		const int hint_column = p_hint.is_valid() ? p_hint->find_column(cells.name) : -1;
