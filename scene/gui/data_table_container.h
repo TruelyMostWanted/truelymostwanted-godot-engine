@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table_view.h"
 #include "core/object/object_id.h"
 #include "scene/gui/container.h"
 
@@ -38,7 +39,6 @@ class DataTable;
 class DataTableGrid;
 class DataTableLoadTask;
 class DataTableSchema;
-class DataTableView;
 class SerializerOptions;
 class HBoxContainer;
 class Label;

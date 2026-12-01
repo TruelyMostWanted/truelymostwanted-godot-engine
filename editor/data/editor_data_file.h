@@ -30,13 +30,13 @@
 
 #pragma once
 
+#include "core/io/data_table_view.h"
 #include "core/object/ref_counted.h"
 #include "core/object/worker_thread_pool.h"
 
 class DataFileTable;
 class DataTable;
 class DataTableLoadTask;
-class DataTableView;
 class SerializerOptions;
 
 // A table file above application/data_tables/document_limit_mb in the editor (#554): a DataTable filled in chunks by a
