@@ -88,6 +88,7 @@ private:
 	SqliteWriteMode sqlite_mode = SQLITE_WRITE_MODE_REPLACE;
 	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
 	int64_t max_record_size = 16 * 1024 * 1024;
+	int json_spacing = 0; // JSON::Spacing: separators of a one-line file. C++ only.
 
 protected:
 	static void _bind_methods();
@@ -95,6 +96,9 @@ protected:
 public:
 	void set_indent(const String &p_indent);
 	String get_indent() const;
+	// C++ only (not bound): a space after ":" and "," in one-line JSON, to keep the separators of a file (EditorDataFile).
+	void set_json_spacing(int p_spacing) { json_spacing = p_spacing; }
+	int get_json_spacing() const { return json_spacing; }
 
 	void set_enums_as_names(bool p_enable);
 	bool is_enums_as_names() const;

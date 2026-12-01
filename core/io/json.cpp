@@ -55,13 +55,15 @@ void JSON::_add_indent(String &r_result, const String &p_indent, int p_size) {
 	}
 }
 
-void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_indent, int p_cur_indent, bool p_sort_keys, HashSet<const void *> &p_markers, bool p_full_precision) {
+void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_indent, int p_cur_indent, bool p_sort_keys, HashSet<const void *> &p_markers, bool p_full_precision, int p_spacing) {
 	if (p_cur_indent > Variant::MAX_RECURSION_DEPTH) {
 		r_result += "...";
 		ERR_FAIL_MSG("JSON structure is too deep. Bailing.");
 	}
 
-	const char *colon = p_indent.is_empty() ? ":" : ": ";
+	const bool compact = p_indent.is_empty();
+	const char *colon = (!compact || (p_spacing & SPACE_AFTER_COLON)) ? ": " : ":";
+	const char *comma = (compact && (p_spacing & SPACE_AFTER_COMMA)) ? ", " : ",";
 	const char *end_statement = p_indent.is_empty() ? "" : "\n";
 
 	switch (p_var.get_type()) {
@@ -137,11 +139,11 @@ void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_in
 				if (first) {
 					first = false;
 				} else {
-					r_result += ',';
+					r_result += comma;
 					r_result += end_statement;
 				}
 				_add_indent(r_result, p_indent, p_cur_indent + 1);
-				_stringify(r_result, var, p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision);
+				_stringify(r_result, var, p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision, p_spacing);
 			}
 			r_result += end_statement;
 			_add_indent(r_result, p_indent, p_cur_indent);
@@ -176,13 +178,13 @@ void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_in
 				if (first_key) {
 					first_key = false;
 				} else {
-					r_result += ',';
+					r_result += comma;
 					r_result += end_statement;
 				}
 				_add_indent(r_result, p_indent, p_cur_indent + 1);
-				_stringify(r_result, String(key), p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision);
+				_stringify(r_result, String(key), p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision, p_spacing);
 				r_result += colon;
-				_stringify(r_result, d[key], p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision);
+				_stringify(r_result, d[key], p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision, p_spacing);
 			}
 
 			r_result += end_statement;
@@ -615,9 +617,13 @@ String JSON::get_parsed_text() const {
 }
 
 String JSON::stringify(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision) {
+	return stringify_spaced(p_var, p_indent, p_sort_keys, p_full_precision, 0);
+}
+
+String JSON::stringify_spaced(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision, int p_spacing) {
 	String result;
 	HashSet<const void *> markers;
-	_stringify(result, p_var, p_indent, 0, p_sort_keys, markers, p_full_precision);
+	_stringify(result, p_var, p_indent, 0, p_sort_keys, markers, p_full_precision, p_spacing);
 	return result;
 }
 

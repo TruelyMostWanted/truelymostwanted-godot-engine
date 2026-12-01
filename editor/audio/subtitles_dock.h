@@ -74,6 +74,7 @@ class SubtitlesTableGrid : public DataTableGrid {
 protected:
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override;
+	virtual bool _has_own_float_text(int p_column) const override { return _is_time_column(p_column); }
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 	virtual String _get_column_title(int p_column) const override;

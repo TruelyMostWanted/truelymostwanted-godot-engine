@@ -547,7 +547,13 @@ void DataTableEditor::_save() {
 Error DataTableEditor::_save_file(OpenFile &p_file) {
 	OpenFile *file = &p_file;
 	if (file->data_file.is_valid()) {
-		return OK; // Read-only: nothing to write.
+		// Streamed in the background; the history is saved now and unsaved again if the write fails.
+		const Error err = file->data_file->save();
+		if (err == OK) {
+			EditorUndoRedoManager::get_singleton()->set_history_as_saved(file->history_id);
+			_queue_update();
+		}
+		return err;
 	}
 	// A module writes its own files (a database: the pending edits of all tables in one transaction).
 	if (DataTableEditorExtension *extension = _get_extension(file->resource)) {
@@ -865,10 +871,12 @@ void DataTableEditor::_update_status() {
 			parts.push_back(TTR("Reading the file..."));
 		} else if (data_file->is_loading()) {
 			parts.push_back(vformat(TTR("Loading: %d rows, %d%%"), rows, int(data_file->get_progress() * 100.0f)));
+		} else if (data_file->is_saving()) {
+			parts.push_back(vformat(TTR("Saving: %d rows"), rows));
 		} else if (data_file->get_load_error() != OK) {
 			parts.push_back(vformat(TTR("Loading stopped after %d rows: %s"), rows, error_names[data_file->get_load_error()]));
 		} else {
-			parts.push_back(vformat(TTR("%d rows, read-only (larger than %s)"), rows, String::humanize_size(DataTableLoadTask::get_document_limit())));
+			parts.push_back(vformat(TTR("%d rows (larger than %s)"), rows, String::humanize_size(DataTableLoadTask::get_document_limit())));
 		}
 	}
 	if (file && file->table.is_valid()) {
@@ -920,6 +928,9 @@ void DataTableEditor::_update() {
 	OpenFile *file = _get_current_file();
 	for (OpenFile &open_file : open_files) {
 		// Databases keep their list (counting the rows of every table is not for every edit).
+		if (open_file.data_file.is_valid()) {
+			continue; // A file above the document limit is one table: no list below it (its table is no location of a resource).
+		}
 		if (open_file.locations.is_empty() || !_get_extension(open_file.resource)) {
 			open_file.locations = DataFileTable::find_tables(_get_data(open_file));
 		}
@@ -938,7 +949,7 @@ void DataTableEditor::_update() {
 		} else if (file->text_csv.is_null()) {
 			DataTableActions::push_text(file->resource);
 		}
-		if (file->table.is_valid()) {
+		if (file->table.is_valid() && file->data_file.is_null()) {
 			// A table whose last row was removed stays open: rows can be added again and undo stays reachable.
 			bool listed = false;
 			for (const DataFileTable::Location &location : file->locations) {
@@ -961,7 +972,10 @@ void DataTableEditor::_update() {
 		grid->set_source(table);
 		container->set_table(shown);
 	}
-	const bool editable = table.is_valid();
+	// A file above the document limit is edited once it is loaded (#555).
+	// A load that stopped with an error holds part of the file: it stays read-only and can't be saved.
+	const bool data_file_partial = data_file.is_valid() && data_file->get_load_error() != OK;
+	const bool editable = table.is_valid() && !(data_file.is_valid() && data_file->is_loading()) && !data_file_partial;
 	container->set_editable(editable);
 	grid->set_sortable(!(data_file.is_valid() && data_file->is_loading()));
 	// Catalogs edit their locale and note columns through the column menu of the dock.
@@ -987,11 +1001,12 @@ void DataTableEditor::_update() {
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
 	add_locale_button->set_visible(_get_catalog().is_valid());
-	save_button->set_disabled(!file || data_file.is_valid());
+	const bool data_file_busy = data_file.is_valid() && (data_file->is_loading() || data_file->is_saving() || data_file_partial);
+	save_button->set_disabled(!file || data_file_busy);
 	file_menu->set_disabled(!file);
-	// A file above the document limit has no text and is read-only (#554).
+	// A file above the document limit has no text (#554); it saves when it is not loading or saving (#555).
 	for (PopupMenu *popup : { file_menu->get_popup(), side_bar_menu }) {
-		popup->set_item_disabled(popup->get_item_index(FILE_SAVE), data_file.is_valid());
+		popup->set_item_disabled(popup->get_item_index(FILE_SAVE), data_file_busy);
 		popup->set_item_disabled(popup->get_item_index(FILE_OPEN_TEXT), data_file.is_valid());
 	}
 	table_menu->set_disabled(table.is_null());
@@ -1058,7 +1073,8 @@ void DataTableEditor::_validate() {
 	const OpenFile *file = _get_current_file();
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 	counts = String();
-	if (table.is_null()) {
+	// A file above the document limit is not validated: it would copy every row into a Dictionary on the main thread.
+	if (table.is_null() || file->data_file.is_valid()) {
 		_update_status();
 		return;
 	}
@@ -1455,10 +1471,12 @@ bool DataTableEditor::_open_large_file(const String &p_path) {
 	OpenFile &file = open_files[open_files.size() - 1];
 	file.resource = data_file->get_table();
 	file.data_file = data_file;
+	file.table = data_file->get_file_table();
 	file.history_id = DataTableActions::acquire_history(file.resource);
 	// Every appended chunk emits `changed`: the dock redraws at most once per frame.
 	file.resource->connect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
 	data_file->connect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(p_path));
+	data_file->connect(SNAME("save_finished"), callable_mp(this, &DataTableEditor::_large_file_saved).bind(file.history_id, p_path));
 	current = open_files.size() - 1;
 	message = String();
 	_queue_update();
@@ -1469,6 +1487,16 @@ void DataTableEditor::_load_finished(Error p_error, const String &p_path) {
 	if (p_error != OK && p_error != ERR_SKIP) {
 		// Not silent: a large file that is no table (or broken) says why.
 		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" can't be shown as a table: %s."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_WARNING);
+	}
+	_queue_update();
+}
+
+void DataTableEditor::_large_file_saved(Error p_error, int p_history_id, const String &p_path) {
+	if (p_error != OK) {
+		EditorUndoRedoManager::get_singleton()->set_history_as_unsaved(p_history_id);
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" could not be saved: %s. The file on disk is unchanged."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_ERROR);
+	} else if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(p_path);
 	}
 	_queue_update();
 }
@@ -1714,7 +1742,7 @@ void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	if (EditorDataFile::is_large(selected[0])) {
 		const String size = String::humanize_size(FileAccess::get_size(selected[0]));
 		if (DataTableEditor::open_large(selected[0])) {
-			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens read-only in the Data Table dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens in the Data Table dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
 		} else {
 			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s) and can't be opened as a table."), selected[0].get_file(), size), EditorToaster::SEVERITY_WARNING);
 		}

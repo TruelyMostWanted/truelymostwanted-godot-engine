@@ -30,17 +30,21 @@
 
 #include "data_table_actions.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/json.h"
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
+#include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
+#include "scene/gui/dialogs.h"
 #include "scene/gui/text_edit.h"
 #include "scene/scene_string_names.h"
 
@@ -62,49 +66,116 @@ void DataTableActions::_restore(const Ref<DataFileTable> &p_table, const Variant
 	p_table->restore_undo_snapshot(p_snapshot);
 }
 
-void DataTableActions::_set_cells(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
-	for (int i = 0; i < p_rows.size(); i++) {
-		if (p_values[i].get_type() == Variant::NIL) {
-			p_table->get_table()->erase_cell(p_rows[i], p_columns[i]);
-		} else {
-			p_table->get_table()->set_cell(p_rows[i], p_columns[i], p_values[i]);
+Array DataTableActions::_text_change(const String &p_before, const String &p_after) {
+	const int common = MIN(p_before.length(), p_after.length());
+	int from = 0;
+	while (from < common && p_before[from] == p_after[from]) {
+		from++;
+	}
+	int tail = 0;
+	while (tail < common - from && p_before[p_before.length() - 1 - tail] == p_after[p_after.length() - 1 - tail]) {
+		tail++;
+	}
+	return Array{ from, p_before.substr(from, p_before.length() - from - tail), p_after.substr(from, p_after.length() - from - tail) };
+}
+
+bool DataTableActions::_splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text) {
+	if (p_change.size() != 3 || p_text.is_empty()) {
+		return false;
+	}
+	const int from = p_change[0];
+	const String remove = p_change[p_redo ? 1 : 2];
+	const String insert = p_change[p_redo ? 2 : 1];
+	if (from + remove.length() > p_text.length() || p_text.substr(from, remove.length()) != remove) {
+		return false; // The text is not the one the change was made on.
+	}
+	r_text = p_text.substr(0, from) + insert + p_text.substr(from + remove.length());
+	return !r_text.is_empty();
+}
+
+void DataTableActions::_apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
+	p_table->flush();
+	String text;
+	const bool exact = _splice_text(p_table->get_kept_text(), p_text_change, true, text);
+	if (p_table->get_table()->apply_operation(p_operation) != OK) {
+		return;
+	}
+	p_table->flush();
+	if (exact && p_table->get_kept_text() != text) {
+		p_table->set_kept_text(text);
+	}
+}
+
+void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change) {
+	p_table->flush();
+	String text;
+	const bool exact = _splice_text(p_table->get_kept_text(), p_text_change, false, text);
+	if (p_table->get_table()->revert_operation(p_operation) != OK) {
+		return; // Nothing changed: the origins and the file stay as they are.
+	}
+	const LocalVector<int32_t> &rows = p_operation->get_rows();
+	for (int i = 0; i < p_origin.size() && i < (int)rows.size(); i++) {
+		p_table->set_row_origin(rows[i], p_origin[i]);
+	}
+	p_table->flush();
+	if (exact && p_table->get_kept_text() != text) {
+		p_table->set_kept_text(text);
+	}
+}
+
+UndoRedo *DataTableActions::_get_history(int p_history_id) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (!undo_redo) {
+		return test_undo_redo;
+	}
+	return undo_redo->has_history(p_history_id) ? undo_redo->get_history_undo_redo(p_history_id) : nullptr;
+}
+
+bool DataTableActions::_merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
+	LastCell *last = last_cells.getptr(p_history_id);
+	const UndoRedo *history = _get_history(p_history_id);
+	if (!last || !history || last->table != p_table->get_instance_id() || history->get_version() != last->version) {
+		return false;
+	}
+	const Ref<DataOperation> last_operation = Object::cast_to<DataOperation>(ObjectDB::get_instance(last->operation));
+	if (last_operation.is_null() || !last_operation->is_applied() || !last_operation->can_merge(p_operation)) {
+		return false;
+	}
+	// A saved step stays as it was saved: the edit after a save is a step of its own.
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo && !undo_redo->is_history_unsaved(p_history_id)) {
+		return false;
+	}
+	// Apply first: the step changes only once the table has the new value. A refused value goes to apply() (a toast).
+	p_table->flush();
+	if (p_operation->check(p_table->get_table().ptr()) != OK) {
+		return false;
+	}
+	String before;
+	const bool has_text = _splice_text(p_table->get_kept_text(), last->text_change, false, before);
+	const Error err_before = p_table->get_last_error();
+	if (p_table->get_table()->apply_operation(p_operation) != OK) {
+		return false;
+	}
+	p_table->flush();
+	if (err_before == OK && p_table->get_last_error() != OK) {
+		return false; // The source refused the value and read the file again; the step stays as it was.
+	}
+	if (!last_operation->merge(p_operation)) {
+		p_table->get_table()->revert_operation(p_operation);
+		p_table->flush();
+		return false;
+	}
+	if (has_text) {
+		// The action holds the same Array: it is updated in place (emptied when the source dropped its text).
+		const String after = p_table->get_kept_text();
+		const Array change = after.is_empty() ? Array() : _text_change(before, after);
+		last->text_change.resize(change.size());
+		for (int i = 0; i < change.size(); i++) {
+			last->text_change[i] = change[i];
 		}
 	}
-}
-
-void DataTableActions::_insert_rows(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const Array &p_values) {
-	// Ascending: each row goes back to its place.
-	for (int i = 0; i < p_rows.size(); i++) {
-		p_table->get_table()->insert_row(p_rows[i], p_values[i]);
-	}
-}
-
-void DataTableActions::_remove_rows(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows) {
-	// Descending: the rows before a removed row keep their index.
-	for (int i = p_rows.size() - 1; i >= 0; i--) {
-		p_table->get_table()->remove_rows(p_rows[i], 1);
-	}
-}
-
-void DataTableActions::_add_column(const Ref<DataFileTable> &p_table, const StringName &p_name, int p_type, int p_at, const Array &p_values) {
-	p_table->get_table()->add_column(p_name, Variant::Type(p_type), p_at);
-	for (int row = 0; row < p_values.size() && row < p_table->get_row_count(); row++) {
-		if (p_values[row].get_type() != Variant::NIL) {
-			p_table->get_table()->set_cell(row, p_at, p_values[row]);
-		}
-	}
-}
-
-void DataTableActions::_remove_column(const Ref<DataFileTable> &p_table, int p_column) {
-	p_table->get_table()->remove_column(p_column);
-}
-
-void DataTableActions::_rename_column(const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name) {
-	p_table->get_table()->rename_column(p_column, p_name);
-}
-
-void DataTableActions::_retype_column(const Ref<DataFileTable> &p_table, int p_column, int p_type) {
-	p_table->get_table()->set_column_type(p_column, Variant::Type(p_type));
+	return true;
 }
 
 int DataTableActions::acquire_history(const Ref<Resource> &p_resource) {
@@ -125,6 +196,7 @@ bool DataTableActions::release_history(int p_history_id) {
 				return false;
 			}
 			shared_histories.erase(kv.key);
+			last_cells.erase(p_history_id);
 			return true;
 		}
 	}
@@ -200,12 +272,102 @@ void DataTableActions::_call(const Ref<DataFileTable> &p_table, const Callable &
 	p_table->flush();
 }
 
-Array DataTableActions::_get_column_values(const Ref<DataFileTable> &p_table, int p_column) {
-	Array values;
-	for (int row = 0; row < p_table->get_row_count(); row++) {
-		values.push_back(p_table->has_cell(row, p_column) ? p_table->get_cell(row, p_column) : Variant());
+void DataTableActions::_large_edit_confirmed() {
+	ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(ObjectDB::get_instance(confirm_dialog));
+	if (!dialog) {
+		return;
 	}
-	return values;
+	const Callable edit = dialog->get_meta(SNAME("_pending_edit"), Callable());
+	dialog->remove_meta(SNAME("_pending_edit"));
+	edit.call();
+}
+
+void DataTableActions::_apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
+	apply(p_history_id, p_name, p_table, p_operation, false);
+}
+
+bool DataTableActions::_ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
+	const int64_t limit = int64_t(int(GLOBAL_GET("application/data_tables/undo_confirm_mb"))) * 1024 * 1024;
+	if (limit <= 0 || !EditorNode::get_singleton()) {
+		return false;
+	}
+	const int64_t bytes = p_operation->estimate_kept_bytes(p_table->get_table().ptr());
+	if (bytes < limit) {
+		return false;
+	}
+	ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(ObjectDB::get_instance(confirm_dialog));
+	if (!dialog) {
+		dialog = memnew(ConfirmationDialog);
+		dialog->set_title(TTR("Large Edit"));
+		dialog->set_ok_button_text(TTR("Continue"));
+		dialog->connect(SceneStringName(confirmed), callable_mp_static(&DataTableActions::_large_edit_confirmed));
+		EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
+		confirm_dialog = dialog->get_instance_id();
+	}
+	// The dialog holds the edit until OK: a static Ref would outlive ObjectDB at exit.
+	dialog->set_meta(SNAME("_pending_edit"), callable_mp_static(&DataTableActions::_apply_confirmed).bind(p_history_id, p_name, p_table, p_operation));
+	dialog->set_text(vformat(TTR("\"%s\" keeps %s for undo, more than %s (application/data_tables/undo_confirm_mb).\nContinue?"), p_name, String::humanize_size(bytes), String::humanize_size(limit)));
+	dialog->popup_centered();
+	return true;
+}
+
+bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask) {
+	ERR_FAIL_COND_V(p_table.is_null() || p_operation.is_null(), false);
+	p_table->flush();
+	// A refused edit of the user is told in a toast, not printed (scripts calling DataTable.apply_operation() get the error).
+	String message;
+	if (p_operation->check(p_table->get_table().ptr(), &message) != OK) {
+		if (EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
+		}
+		return false;
+	}
+	if (p_ask && _ask_large_edit(p_history_id, p_name, p_table, p_operation)) {
+		return false; // Applied when the user confirms.
+	}
+	// Removed rows keep their origin in the action, next to the operation (the operation knows no origin).
+	PackedInt32Array origin;
+	if (p_operation->get_kind() == DataOperation::KIND_ROWS && p_operation->is_removal()) {
+		for (int row : p_operation->get_rows()) {
+			origin.push_back(p_table->get_row_origin(row));
+		}
+	}
+	const String text_before = p_table->get_kept_text();
+	const Error error_before = p_table->get_last_error();
+	if (p_table->get_table()->apply_operation(p_operation) != OK) {
+		return false;
+	}
+	p_table->flush();
+	if (error_before == OK && p_table->get_last_error() != OK) {
+		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
+	}
+	// Only while the source keeps its text before and after (a format that drops it encodes its data on save).
+	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
+	const Array text_change = text_after.is_empty() ? Array() : _text_change(text_before, text_after);
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		undo_redo->create_action_for_history(p_name, p_history_id);
+		undo_redo->force_fixed_history();
+		history = undo_redo->get_history_undo_redo(p_history_id);
+	} else {
+		ERR_FAIL_NULL_V(history, false);
+		history->create_action(p_name);
+	}
+	// The bound Refs keep the table and the operation alive while the history refers to them.
+	history->add_do_method(callable_mp_static(&DataTableActions::_apply).bind(p_table, p_operation, text_change));
+	history->add_undo_method(callable_mp_static(&DataTableActions::_revert).bind(p_table, p_operation, origin, text_change));
+	if (undo_redo) {
+		undo_redo->commit_action(false);
+	} else {
+		history->commit_action(false);
+	}
+	if (p_operation->get_kind() == DataOperation::KIND_CELLS && p_operation->get_rows().size() == 1) {
+		last_cells[p_history_id] = LastCell{ p_operation->get_instance_id(), text_change, p_table->get_instance_id(), history->get_version() };
+	} else {
+		last_cells.erase(p_history_id);
+	}
+	return true;
 }
 
 bool DataTableActions::set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
@@ -214,30 +376,34 @@ bool DataTableActions::set_cells(int p_history_id, const Ref<DataFileTable> &p_t
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
-	Array old_values;
 	for (int i = 0; i < p_rows.size(); i++) {
 		const Variant old_value = p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
 		if (old_value.get_type() != p_values[i].get_type() || old_value != p_values[i]) {
 			rows.push_back(p_rows[i]);
 			columns.push_back(p_columns[i]);
 			values.push_back(p_values[i]);
-			old_values.push_back(old_value);
 		}
 	}
 	if (rows.is_empty()) {
 		return false;
 	}
+	const Ref<DataOperation> operation = DataOperation::set_cells(rows, columns, values);
+	if (rows.size() == 1 && _merge(p_history_id, p_table, operation)) {
+		return true;
+	}
+	if (operation->is_applied()) {
+		return false; // The merge applied it and the source refused it (take_last_error()).
+	}
 	const String action = p_name.is_empty() ? (rows.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name;
-	return run(p_history_id, action, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, rows, columns, values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, rows, columns, old_values));
+	return apply(p_history_id, action, p_table, operation, rows.size() > 1);
 }
 
 int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row) {
 	ERR_FAIL_COND_V(p_table.is_null(), -1);
 	const int row = CLAMP(p_row, 0, p_table->get_row_count());
-	const PackedInt32Array rows = { row };
-	Array values;
-	values.push_back(Dictionary());
-	run(p_history_id, TTR("Insert Row"), p_table, callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values), callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows));
+	TypedArray<Dictionary> rows;
+	rows.push_back(Dictionary());
+	apply(p_history_id, TTR("Insert Row"), p_table, DataOperation::insert_rows(row, rows));
 	return row;
 }
 
@@ -245,32 +411,27 @@ void DataTableActions::remove_rows(int p_history_id, const Ref<DataFileTable> &p
 	ERR_FAIL_COND(p_table.is_null());
 	PackedInt32Array rows;
 	for (int row : p_rows) {
-		if (row >= 0 && row < p_table->get_row_count() && !rows.has(row)) {
+		if (row >= 0 && row < p_table->get_row_count()) {
 			rows.push_back(row);
 		}
 	}
 	if (rows.is_empty()) {
 		return;
 	}
-	rows.sort();
-	Array values;
-	for (int row : rows) {
-		values.push_back(p_table->get_table()->get_row(row));
-	}
-	run(p_history_id, rows.size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows), callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values));
+	const Ref<DataOperation> operation = DataOperation::remove_rows(rows);
+	apply(p_history_id, operation->get_rows().size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, operation, true);
 }
 
 void DataTableActions::add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND(p_table.is_null() || p_name.is_empty());
 	const int at = p_at < 0 ? p_table->get_column_count() : MIN(p_at, p_table->get_column_count());
-	run(p_history_id, TTR("Add Column"), p_table, callable_mp_static(&DataTableActions::_add_column).bind(p_table, p_name, int(p_type), at, Array()), callable_mp_static(&DataTableActions::_remove_column).bind(p_table, at));
+	apply(p_history_id, TTR("Add Column"), p_table, DataOperation::insert_column(p_name, p_type, at));
 }
 
 void DataTableActions::remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column) {
 	ERR_FAIL_COND(p_table.is_null());
 	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
-	const Array values = _get_column_values(p_table, p_column);
-	run(p_history_id, TTR("Remove Column"), p_table, callable_mp_static(&DataTableActions::_remove_column).bind(p_table, p_column), callable_mp_static(&DataTableActions::_add_column).bind(p_table, p_table->get_column_name(p_column), int(p_table->get_column_type(p_column)), p_column, values));
+	apply(p_history_id, TTR("Remove Column"), p_table, DataOperation::remove_column(p_column), true);
 }
 
 void DataTableActions::rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name) {
@@ -279,7 +440,7 @@ void DataTableActions::rename_column(int p_history_id, const Ref<DataFileTable> 
 	if (p_name.is_empty() || p_name == p_table->get_column_name(p_column)) {
 		return;
 	}
-	run(p_history_id, TTR("Rename Column"), p_table, callable_mp_static(&DataTableActions::_rename_column).bind(p_table, p_column, p_name), callable_mp_static(&DataTableActions::_rename_column).bind(p_table, p_column, p_table->get_column_name(p_column)));
+	apply(p_history_id, TTR("Rename Column"), p_table, DataOperation::rename_column(p_column, p_name));
 }
 
 void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type) {
@@ -288,7 +449,7 @@ void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> 
 	if (p_type == p_table->get_column_type(p_column)) {
 		return;
 	}
-	run(p_history_id, TTR("Change Column Type"), p_table, callable_mp_static(&DataTableActions::_retype_column).bind(p_table, p_column, int(p_type)), callable_mp_static(&DataTableActions::_retype_column).bind(p_table, p_column, int(p_table->get_column_type(p_column))));
+	apply(p_history_id, TTR("Change Column Type"), p_table, DataOperation::set_column_type(p_column, p_type), true);
 }
 
 String DataTableActions::get_text(const Resource *p_resource) {
