@@ -10,7 +10,7 @@
 		var package := PCKPackageServer.open("user://mods/level_pack.pck")
 		for entry in package.get_entries():
 			if not entry.removal:
-				print(entry.path, " ", entry.size, " bytes, MD5 ", entry.md5)
+				print(entry.destination_path, " ", entry.size, " bytes, MD5 ", entry.md5)
 		[/gdscript]
 		[csharp]
 		PckPackage package = PckPackageServer.Open("user://mods/level_pack.pck");
@@ -18,7 +18,7 @@
 		{
 		    if (!entry.Removal)
 		    {
-		        GD.Print(entry.Path, " ", entry.Size, " bytes, MD5 ", entry.Md5);
+		        GD.Print(entry.DestinationPath, " ", entry.Size, " bytes, MD5 ", entry.Md5);
 		    }
 		}
 		[/csharp]
@@ -30,6 +30,9 @@
 		<member name="delta" type="bool" setter="" getter="is_delta" default="false">
 			If [code]true[/code], the entry is a delta patch of a file in an earlier pack.
 		</member>
+		<member name="destination_path" type="String" setter="" getter="get_destination_path" default="&quot;&quot;">
+			The path of the file in the pack, with [code]res://[/code].
+		</member>
 		<member name="encrypted" type="bool" setter="" getter="is_encrypted" default="false">
 			If [code]true[/code], the file data is encrypted.
 		</member>
@@ -39,14 +42,11 @@
 		<member name="offset" type="int" setter="" getter="get_offset" default="0">
 			The position of the data in the pack file at [member PCKPackage.pack_path], or [code]0[/code] for pending entries.
 		</member>
-		<member name="path" type="String" setter="" getter="get_path" default="&quot;&quot;">
-			The path of the file, with [code]res://[/code].
-		</member>
 		<member name="pending" type="bool" setter="" getter="is_pending" default="false">
 			If [code]true[/code], the entry is not in the pack file at [member PCKPackage.pack_path]: it was added in memory, or it is part of a pack description.
 		</member>
 		<member name="removal" type="bool" setter="" getter="is_removal" default="false">
-			If [code]true[/code], the entry is a removal entry (see [method PCKPackage.add_removal]): when the pack is mounted, [member path] disappears from [code]res://[/code].
+			If [code]true[/code], the entry is a removal entry (see [method PCKPackage.add_removal]): when the pack is mounted, [member destination_path] disappears from [code]res://[/code].
 		</member>
 		<member name="size" type="int" setter="" getter="get_size" default="0">
 			The size of the file data in bytes (before encryption), or [code]0[/code] while it is not known.

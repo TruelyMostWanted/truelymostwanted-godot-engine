@@ -10,7 +10,7 @@
 		# Inspect a pack without mounting it.
 		var package := PCKPackageServer.open("user://mods/level_pack.pck")
 		for entry in package.get_entries():
-			print(entry.path, " ", entry.size)
+			print(entry.destination_path, " ", entry.size)
 		print(PCKPackageServer.read_file(package, "res://levels/readme.txt").get_string_from_utf8())
 
 		# Mount it, use it, unmount it.
@@ -23,7 +23,7 @@
 		PckPackage package = PckPackageServer.Open("user://mods/level_pack.pck");
 		foreach (PckPackageEntry entry in package.GetEntries())
 		{
-		    GD.Print(entry.Path, " ", entry.Size);
+		    GD.Print(entry.DestinationPath, " ", entry.Size);
 		}
 		GD.Print(PckPackageServer.ReadFile(package, "res://levels/readme.txt").GetStringFromUtf8());
 
@@ -43,12 +43,12 @@
 		<method name="build">
 			<return type="int" enum="Error" />
 			<param index="0" name="package" type="PCKPackage" />
-			<param index="1" name="target_path" type="String" />
+			<param index="1" name="destination_path" type="String" />
 			<param index="2" name="key" type="String" default="&quot;&quot;" />
 			<description>
-				Writes [param package] as a new pack to [param target_path], using [PCKPacker]. The pack uses the current format, [member PCKPackage.alignment] and [member PCKPackage.encrypted_directory]. Encrypted entries stay encrypted and are encrypted again with [param key]; an empty [param key] uses the key of the package (see [method PCKPackage.set_key]), or the key compiled into the engine. [code]ResourceSaver.save(package, "user://x.pck")[/code] calls this method with an empty [param key]. [signal build_progress] is emitted after each entry.
+				Writes [param package] as a new pack to [param destination_path], using [PCKPacker]. The pack uses the current format, [member PCKPackage.alignment] and [member PCKPackage.encrypted_directory]. Encrypted entries stay encrypted and are encrypted again with [param key]; an empty [param key] uses the key of the package (see [method PCKPackage.set_key]), or the key compiled into the engine. [code]ResourceSaver.save(package, "user://x.pck")[/code] calls this method with an empty [param key]. [signal build_progress] is emitted after each entry.
 				Building onto the pack the package was read from, or onto its [member PCKPackage.base_pack], is allowed: the new pack is written to a temporary file first, then replaces the old one. A package that was read from that pack is read again from the new file.
-				Returns [constant ERR_BUSY] if [param target_path] is mounted (unmount it first), [constant ERR_FILE_NOT_FOUND] if source files added with [method PCKPackage.add_file] are missing (all of them are listed in the error, and nothing is written), and [constant ERR_UNAVAILABLE] if the package has delta patches, which can't be rebuilt.
+				Returns [constant ERR_BUSY] if [param destination_path] is mounted (unmount it first), [constant ERR_FILE_NOT_FOUND] if source files added with [method PCKPackage.add_file] are missing (all of them are listed in the error, and nothing is written), and [constant ERR_UNAVAILABLE] if the package has delta patches, which can't be rebuilt.
 			</description>
 		</method>
 		<method name="extract">
