@@ -4,7 +4,7 @@
 		Reads a table file row by row.
 	</brief_description>
 	<description>
-		[DataTableReader] reads a table file in any [enum DataTable.Format] one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), [constant DataTable.FORMAT_CSV] (through [CSVReader]) and [constant DataTable.FORMAT_SQLITE] stream from the file: memory use is one row and a read buffer (a buffer per column for the column layout), not the size of the file. The other formats are read whole once when the reader opens them and then iterated.
+		[DataTableReader] reads a table file in any [enum DataTable.Format] one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), the text formats ([constant DataTable.FORMAT_CSV], JSON, INI, XML, YAML and TOML, through a [RecordReader]) and [constant DataTable.FORMAT_SQLITE] stream from the file: memory use is one row (one record for a text format) and a read buffer (a buffer per column for the column layout), not the size of the file. A few layouts of the text formats cannot be cut into records and are parsed whole once ([method RecordReader.is_streamed]).
 		The cells have the types of their columns, as with [method DataTable.load]: the types the file declares, or the types of the [DataTableSchema] passed to [method open]. Text cells of untyped columns (CSV) become numbers or bools with [member SerializerOptions.infer_types], cell by cell. A cell that does not convert to its column type is absent from the row.
 		The file is read through [FileAccess], so [code]res://[/code], [code]user://[/code] and packed files work on every platform, including the Web export. Nothing is read in a thread. [method close], a new [method open], an error and freeing the reader release the file.
 		[codeblocks]
@@ -46,7 +46,7 @@
 		<method name="get_row_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of rows, or [code]-1[/code] if the file does not tell before its end (CSV, a streamed [code].gdtable[/code]). Returns [code]0[/code] when the reader is closed.
+				Returns the number of rows, or [code]-1[/code] if the file does not tell before its end (the text formats, a streamed [code].gdtable[/code]). Returns [code]0[/code] when the reader is closed.
 			</description>
 		</method>
 		<method name="get_row_index" qualifiers="const">

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOMLReader" inherits="RecordReader" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a TOML table file record by record.
+	</brief_description>
+	<description>
+		[TOMLReader] reads a TOML table file, one record at a time. The records are the array tables [code][[Items]][/code], or the tables [code][Items.sword][/code] (a record with its key in the cell [code]Key[/code]), with their sub-tables. It is the format [TOMLWriter] and [method DataTable.save] write. The reader cuts each record out of the file at its header line and parses only that record with [TOML].
+		Other layouts (inline arrays, keys at the root, several tables) cannot be cut: the file is parsed once ([method RecordReader.is_streamed] returns [code]false[/code]).
+		[codeblocks]
+		[gdscript]
+		var reader = TOMLReader.open("user://items.toml")
+		var first_page = reader.read_records(50)
+		[/gdscript]
+		[csharp]
+		var reader = TomlReader.Open("user://items.toml");
+		var firstPage = reader.ReadRecords(50);
+		[/csharp]
+		[/codeblocks]
+		See [RecordReader] for reading, seeking, errors and the whole file fallback.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="open" qualifiers="static">
+			<return type="TOMLReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Opens the file at [param path] and reads what comes before the first record. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened or holds no table.
+			</description>
+		</method>
+		<method name="open_buffer" qualifiers="static">
+			<return type="TOMLReader" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Like [method open], for a document that is already in memory, for example from a download. The bytes are kept until the reader is closed.
+			</description>
+		</method>
+	</methods>
+</class>

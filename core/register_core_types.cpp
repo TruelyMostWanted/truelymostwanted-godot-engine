@@ -75,6 +75,8 @@
 #include "core/io/pck_package.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
+#include "core/io/record_reader.h"
+#include "core/io/record_writer.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_error_capture.h"
 #include "core/io/resource_format_binary.h"
@@ -99,6 +101,7 @@
 #include "core/io/uds_server.h"
 #include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
+#include "core/io/xml_reader.h"
 #include "core/io/xml_writer.h"
 #include "core/math/a_star.h"
 #include "core/math/a_star_grid_2d.h"
@@ -404,6 +407,7 @@ void register_core_types() {
 	GDREGISTER_VIRTUAL_CLASS(CoreBind::Logger);
 
 	GDREGISTER_CLASS(XMLParser);
+	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
 	GDREGISTER_CLASS(XMLWriter);
 	GDREGISTER_CLASS(JSON);
 	GDREGISTER_ABSTRACT_CLASS(TextDataFormat);
@@ -411,7 +415,14 @@ void register_core_types() {
 	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(INI);
 	GDREGISTER_CLASS(CSV);
+	GDREGISTER_ABSTRACT_CLASS(RecordReader);
 	GDREGISTER_CLASS(CSVReader);
+	GDREGISTER_CLASS(INIReader);
+	GDREGISTER_CLASS(XMLReader);
+	GDREGISTER_CLASS(JSONReader);
+	GDREGISTER_CLASS(CSVWriter);
+	GDREGISTER_CLASS(INIWriter);
+	GDREGISTER_CLASS(JSONWriter);
 	GDREGISTER_CLASS(DataTableColumn);
 	GDREGISTER_CLASS(DataTableSchema);
 	GDREGISTER_CLASS(DataTableValidationOptions);

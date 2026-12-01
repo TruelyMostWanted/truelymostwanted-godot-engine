@@ -364,7 +364,7 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets prope
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(path) == OK);
-	CHECK(reader->get_row_count() == 1);
+	CHECK(reader->get_row_count() == -1); // JSON streams (#537): the count is known at the end.
 	Ref<DataTableColumn> target;
 	target.instantiate();
 	CHECK(reader->read_into(target.ptr()) == OK);

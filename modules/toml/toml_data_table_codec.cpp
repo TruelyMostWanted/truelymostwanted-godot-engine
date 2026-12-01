@@ -30,41 +30,18 @@
 
 #include "toml_data_table_codec.h"
 
-#include "toml.h"
+#include "toml_records.h"
 
 #include "core/io/data_table.h"
 
 // `[[Items]]` tables, or `[Items.<key>]` tables keyed by the column `Key`. TOML has no null: null cells are left out.
 
-static Error _toml_read_table(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
-	Dictionary data;
-	int line = 0;
-	int column = 0;
-	const Error err = TOML::parse_text(p_text, data, r_context.error, line, column);
-	if (err != OK) {
-		r_context.error = vformat("Line %d: %s", line, r_context.error);
-		return err;
-	}
-	return DataTableRecords::read(data, r_context, r_sink);
-}
-
-static Error _toml_write_table(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
-	Variant records;
-	const Error err = DataTableRecords::write(p_source, r_context, records, true);
-	if (err != OK) {
-		return err;
-	}
-	Dictionary root;
-	root[String(r_context.get_table_name_or_default())] = records;
-	return TOML::write_text(root, r_text, r_context.error);
-}
-
 void register_toml_data_table_codec() {
 	DataTableCodec codec;
 	codec.extensions = "toml";
 	codec.keyed = true;
-	codec.read_text = &_toml_read_table;
-	codec.write_text = &_toml_write_table;
+	codec.create_reader = []() -> Ref<RecordReader> { return memnew(TOMLReader); };
+	codec.create_writer = []() -> Ref<RecordWriter> { return memnew(TOMLWriter); };
 	DataTable::register_codec(DataTable::FORMAT_TOML, codec);
 }
 
