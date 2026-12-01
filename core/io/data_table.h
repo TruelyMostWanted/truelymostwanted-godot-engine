@@ -43,9 +43,11 @@
 // StringName columns, a Variant array for every other type. A cell that a row does not have is absent (not null); a
 // column marks absent cells with one bit per row, allocated with its first absent cell.
 struct DataTableChunk;
+class DataOperation;
 
 class DataTable : public Resource {
 	GDCLASS(DataTable, Resource);
+	friend class DataOperation; // Applies and reverts its edits through the storage functions below.
 
 public:
 	enum SortOrder {
@@ -142,6 +144,7 @@ private:
 	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
 	mutable HashMap<Variant, int> key_rows;
 	mutable bool key_rows_valid = false;
+	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
 	void _key_rows_changed();
 	void _schema_changed();
@@ -246,6 +249,12 @@ public:
 	// The table rows in the order of `p_column`, without changing the data (for views that sort).
 	PackedInt32Array get_sorted_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING) const;
 	void sort_rows(int p_column, SortOrder p_order = SORT_ORDER_ASCENDING);
+	// Edits that can be undone (DataOperation): apply also redoes, revert undoes the last applied operation (LIFO).
+	Error apply_operation(const Ref<DataOperation> &p_operation);
+	Error revert_operation(const Ref<DataOperation> &p_operation);
+	// C++ (DataTableLoadTask): the table is being filled; operations are refused until it ends.
+	void set_load_running(bool p_running) { load_running = p_running; }
+	bool is_load_running() const { return load_running; }
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
@@ -286,6 +295,8 @@ public:
 	static String get_format_name(Format p_format);
 	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
 	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
+	// A value as a cell of a column of `p_type` (set_cell() rules); false if it does not convert.
+	static bool convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
 	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
 
 	DataTable();

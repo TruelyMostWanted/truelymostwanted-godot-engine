@@ -50,6 +50,7 @@
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_array.h"
 #include "core/io/data_table_reader.h"
@@ -429,6 +430,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(DataTableValidationOptions);
 	GDREGISTER_CLASS(DataTableValidation);
 	GDREGISTER_CLASS(DataTable);
+	GDREGISTER_CLASS(DataOperation);
 	GDREGISTER_CLASS(DataTableArrayIndex);
 	GDREGISTER_CLASS(DataTableReader);
 	GDREGISTER_CLASS(RegExMatch);
