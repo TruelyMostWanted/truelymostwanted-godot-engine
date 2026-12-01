@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/typed_array.h"
@@ -89,6 +90,8 @@ private:
 	mutable Ref<PCKPackage> base_cache;
 
 	static String _key_path(const String &p_path);
+	// The `source_path` cell of a file: the source file, or `res://` and the path in the base pack. Empty for data in memory.
+	static String _source_text(const Entry &p_entry);
 	Error _open_pack(const String &p_path, const Vector<uint8_t> &p_key, uint64_t p_offset);
 	void _copy_state(const PCKPackage &p_from, bool p_copy_key);
 	Array _get_files() const;
@@ -142,6 +145,11 @@ public:
 	Error remove_file(const String &p_path);
 	Error rename_file(const String &p_from, const String &p_to);
 	Error add_removal(const String &p_path);
+
+	// The files (no removal entries) as a table with the columns `source_path`, `size`, `destination_path` and `encrypted`.
+	Ref<DataTable> to_data_table() const;
+	// Replaces the files with the rows of the table, in its order; removal entries stay unless a row names the same path.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
 
 	virtual Error copy_from(const Ref<Resource> &p_resource) override;
 	virtual void reload_from_file() override;

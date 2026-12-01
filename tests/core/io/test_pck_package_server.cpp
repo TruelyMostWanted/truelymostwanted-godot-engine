@@ -436,4 +436,128 @@ TEST_CASE("[PCKPackageServer] Mount, pack of a file, unmount") {
 	CHECK_FALSE(FileAccess::exists("res://pck_package_test/only_first.txt"));
 }
 
+TEST_CASE("[PCKPackage] to_data_table lists the files in pack order") {
+	Ref<PCKPackage> package;
+	package.instantiate();
+	const String source = TestUtils::get_temp_path("pck_package_table_source.txt");
+	{
+		Ref<FileAccess> f = FileAccess::open(source, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("12345");
+	}
+	CHECK(package->add_file("res://b/second.txt", source, true) == OK);
+	CHECK(package->add_file_from_buffer("a/first.bin", _bytes("abc")) == OK);
+	CHECK(package->add_removal("old.txt") == OK);
+
+	const Ref<DataTable> table = package->to_data_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_count() == 4);
+	CHECK(table->find_column("source_path") == 0);
+	CHECK(table->find_column("size") == 1);
+	CHECK(table->find_column("destination_path") == 2);
+	CHECK(table->find_column("encrypted") == 3);
+	// The removal entry is not a row.
+	REQUIRE(table->get_row_count() == 2);
+	CHECK(String(table->get_cell(0, 0)) == source);
+	CHECK(int(table->get_cell(0, 1)) == 5);
+	CHECK(String(table->get_cell(0, 2)) == "res://b/second.txt");
+	CHECK(bool(table->get_cell(0, 3)));
+	// Data in memory has no source.
+	CHECK_FALSE(table->has_cell(1, 0));
+	CHECK(int(table->get_cell(1, 1)) == 3);
+	CHECK(String(table->get_cell(1, 2)) == "res://a/first.bin");
+	CHECK_FALSE(bool(table->get_cell(1, 3)));
+	DirAccess::remove_absolute(source);
+}
+
+TEST_CASE("[PCKPackage] set_from_data_table round trip, edits and errors") {
+	Ref<PCKPackage> package;
+	package.instantiate();
+	CHECK(package->add_file("a.txt", "res://src/a.txt") == OK);
+	CHECK(package->add_file_from_buffer("data.bin", _bytes("xyz")) == OK);
+	CHECK(package->add_removal("gone.txt") == OK);
+
+	SUBCASE("The unchanged table keeps data and removals") {
+		CHECK(package->set_from_data_table(package->to_data_table()) == OK);
+		CHECK(package->get_file_paths() == PackedStringArray({ "res://a.txt", "res://data.bin", "res://gone.txt" }));
+		const Ref<PCKPackageEntry> data_entry = package->get_entries()[1];
+		CHECK(data_entry->get_source_type() == PCKPackage::SOURCE_DATA);
+		CHECK(data_entry->get_size() == 3);
+		const Ref<PCKPackageEntry> removal = package->get_entries()[2];
+		CHECK(removal->is_removal());
+	}
+
+	SUBCASE("Order, destination path, source and encryption follow the table") {
+		const Ref<DataTable> table = package->to_data_table();
+		const Dictionary moved = table->get_row(1);
+		table->remove_rows(1, 1);
+		table->insert_row(0, moved);
+		table->set_cell(1, 2, "res://dlc/a.txt");
+		table->set_cell(1, 0, "res://src/other.txt");
+		table->set_cell(1, 3, true);
+		CHECK(package->set_from_data_table(table) == OK);
+		const TypedArray<PCKPackageEntry> entries = package->get_entries();
+		REQUIRE(entries.size() == 3);
+		const Ref<PCKPackageEntry> first = entries[0];
+		CHECK(first->get_destination_path() == "res://data.bin");
+		CHECK(first->get_source_type() == PCKPackage::SOURCE_DATA);
+		const Ref<PCKPackageEntry> second = entries[1];
+		CHECK(second->get_destination_path() == "res://dlc/a.txt");
+		CHECK(second->get_source() == "res://src/other.txt");
+		CHECK(second->get_source_type() == PCKPackage::SOURCE_FILE);
+		CHECK(second->is_encrypted());
+		CHECK(package->has_file("gone.txt"));
+	}
+
+	SUBCASE("A file of the base pack keeps its source under a new destination path") {
+		Ref<PCKPackage> description;
+		description.instantiate();
+		Dictionary file;
+		file["destination_path"] = "old/b.txt";
+		file["from_pack"] = "old/b.txt";
+		Array files;
+		files.push_back(file);
+		description->set("files", files);
+		const Ref<DataTable> table = description->to_data_table();
+		REQUIRE(table->get_row_count() == 1);
+		CHECK(String(table->get_cell(0, 0)) == "res://old/b.txt");
+		table->set_cell(0, 2, "res://new/b.txt");
+		CHECK(description->set_from_data_table(table) == OK);
+		const Ref<PCKPackageEntry> entry = description->get_entries()[0];
+		CHECK(entry->get_destination_path() == "res://new/b.txt");
+		CHECK(entry->get_source_type() == PCKPackage::SOURCE_PACK);
+		CHECK(entry->get_source() == "res://old/b.txt");
+	}
+
+	SUBCASE("Invalid tables change nothing") {
+		ERR_PRINT_OFF;
+		CHECK(package->set_from_data_table(Ref<DataTable>()) == ERR_INVALID_PARAMETER);
+		Ref<DataTable> no_column;
+		no_column.instantiate();
+		no_column->add_column("source_path", Variant::STRING);
+		CHECK(package->set_from_data_table(no_column) == ERR_INVALID_DATA);
+		const Ref<DataTable> twice = package->to_data_table();
+		twice->set_cell(1, 2, twice->get_cell(0, 2));
+		CHECK(package->set_from_data_table(twice) == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+		CHECK(package->get_file_count() == 3);
+	}
+
+	SUBCASE("A new row needs a source") {
+		const Ref<DataTable> table = package->to_data_table();
+		Dictionary row;
+		row["destination_path"] = "res://added.txt";
+		row["source_path"] = "res://src/added.txt";
+		table->add_row(row);
+		Dictionary no_source;
+		no_source["destination_path"] = "res://no_source.txt";
+		table->add_row(no_source);
+		ERR_PRINT_OFF;
+		CHECK(package->set_from_data_table(table) == OK);
+		ERR_PRINT_ON;
+		CHECK(package->has_file("added.txt"));
+		CHECK_FALSE(package->has_file("no_source.txt"));
+	}
+}
+
 } // namespace TestPCKPackageServer

@@ -31,6 +31,7 @@
 #include "pck_package.h"
 
 #include "core/crypto/crypto_core.h"
+#include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h"
@@ -389,6 +390,110 @@ Error PCKPackage::add_removal(const String &p_path) {
 	return OK;
 }
 
+String PCKPackage::_source_text(const Entry &p_entry) {
+	if (p_entry.removal || p_entry.source_type == SOURCE_DATA) {
+		return String();
+	}
+	return p_entry.source_type == SOURCE_FILE ? p_entry.source_path : "res://" + p_entry.source_path;
+}
+
+Ref<DataTable> PCKPackage::to_data_table() const {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_table_name(SNAME("pck_package"));
+	table->set_row_name(SNAME("file"));
+	table->add_column(SNAME("source_path"), Variant::STRING);
+	table->add_column(SNAME("size"), Variant::INT);
+	table->add_column(SNAME("destination_path"), Variant::STRING);
+	table->add_column(SNAME("encrypted"), Variant::BOOL);
+	TypedArray<Dictionary> rows;
+	for (const KeyValue<String, Entry> &kv : entries) {
+		const Entry &entry = kv.value;
+		if (entry.removal) {
+			continue;
+		}
+		Dictionary row;
+		const String source = _source_text(entry);
+		if (!source.is_empty()) {
+			row["source_path"] = source;
+		}
+		int64_t size = int64_t(entry.size);
+		if (entry.source_type == SOURCE_FILE && FileAccess::exists(entry.source_path)) {
+			Ref<FileAccess> file = FileAccess::open(entry.source_path, FileAccess::READ);
+			size = file.is_valid() ? int64_t(file->get_length()) : 0;
+		}
+		row["size"] = size;
+		row["destination_path"] = "res://" + entry.path;
+		row["encrypted"] = entry.encrypted;
+		rows.push_back(row);
+	}
+	table->set_rows(rows);
+	return table;
+}
+
+Error PCKPackage::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	const int destination_column = p_table->find_column(SNAME("destination_path"));
+	ERR_FAIL_COND_V_MSG(destination_column < 0, ERR_INVALID_DATA, "The table needs the column \"destination_path\".");
+	const int source_column = p_table->find_column(SNAME("source_path"));
+	const int encrypted_column = p_table->find_column(SNAME("encrypted"));
+
+	// A file of the base pack is found by its source text, so a file with a new destination path keeps its data.
+	HashMap<String, const Entry *> pack_sources;
+	for (const KeyValue<String, Entry> &kv : entries) {
+		if (!kv.value.removal && kv.value.source_type == SOURCE_PACK) {
+			pack_sources.insert(_source_text(kv.value), &kv.value);
+		}
+	}
+	HashMap<String, Entry> new_entries;
+	int skipped = 0;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const String destination = p_table->has_cell(row, destination_column) ? _key_path(String(p_table->get_cell(row, destination_column))) : String();
+		if (destination.is_empty() || destination.ends_with("/")) {
+			skipped++;
+			continue;
+		}
+		ERR_FAIL_COND_V_MSG(new_entries.has(destination), ERR_INVALID_DATA, vformat("The table has the destination path \"%s\" twice (row %d).", destination, row));
+		const String source = source_column >= 0 && p_table->has_cell(row, source_column) ? String(p_table->get_cell(row, source_column)) : String();
+		const bool encrypted = encrypted_column >= 0 && p_table->has_cell(row, encrypted_column) && bool(p_table->get_cell(row, encrypted_column));
+
+		Entry entry;
+		const Entry *old = entries.getptr(destination);
+		const Entry *const *pack_entry = source.is_empty() ? nullptr : pack_sources.getptr(source);
+		if (old && !old->removal && _source_text(*old) == source) {
+			entry = *old;
+		} else if (pack_entry) {
+			entry = **pack_entry;
+			entry.pending = true;
+		} else if (!source.is_empty()) {
+			entry.source_type = SOURCE_FILE;
+			entry.source_path = source;
+			entry.pending = true;
+		} else {
+			skipped++; // Data in memory can't be read from a table: only a row of the same path keeps it.
+			continue;
+		}
+		entry.path = destination;
+		if (entry.encrypted != encrypted) {
+			entry.encrypted = encrypted;
+			entry.pending = true;
+		}
+		new_entries.insert(destination, entry);
+	}
+	// Removal entries are not part of the table.
+	for (const KeyValue<String, Entry> &kv : entries) {
+		if (kv.value.removal && !new_entries.has(kv.key)) {
+			new_entries.insert(kv.key, kv.value);
+		}
+	}
+	entries = new_entries;
+	if (skipped > 0) {
+		WARN_PRINT(vformat("%d rows of the table were skipped: each needs a \"destination_path\" and a \"source_path\" (or the same destination path and source of an existing file).", skipped));
+	}
+	emit_changed();
+	return OK;
+}
+
 Array PCKPackage::_get_files() const {
 	Array result;
 	for (const KeyValue<String, Entry> &kv : entries) {
@@ -613,6 +718,8 @@ void PCKPackage::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_file", "path"), &PCKPackage::remove_file);
 	ClassDB::bind_method(D_METHOD("rename_file", "from", "to"), &PCKPackage::rename_file);
 	ClassDB::bind_method(D_METHOD("add_removal", "path"), &PCKPackage::add_removal);
+	ClassDB::bind_method(D_METHOD("to_data_table"), &PCKPackage::to_data_table);
+	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &PCKPackage::set_from_data_table);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "pack_path", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY), "", "get_pack_path");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "base_pack", PROPERTY_HINT_FILE, "*.pck"), "set_base_pack", "get_base_pack");
