@@ -60,7 +60,8 @@
 #include "scene/gui/color_picker_shape.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/control.h"
-#include "scene/gui/data_grid.h"
+#include "scene/gui/data_table_container.h"
+#include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/file_dialog.h"
 #include "scene/gui/flow_container.h"
@@ -643,7 +644,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
 	GDREGISTER_CLASS(SubtitleLabel); // Fork: subtitle display (#324).
-	GDREGISTER_CLASS(DataGrid); // Fork: virtualized table control (#479).
+	GDREGISTER_CLASS(DataTableGrid); // Fork: virtualized table control (#479).
+	GDREGISTER_CLASS(DataTableContainer); // Fork: toolbar, search and status bar around DataTableGrid (#527).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
 

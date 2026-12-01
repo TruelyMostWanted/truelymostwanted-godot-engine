@@ -8,7 +8,7 @@
 		Cells that contain the delimiter, a double quote, a line break or leading or trailing spaces are written in double quotes, and a double quote inside is doubled ([code]""[/code]). The delimiter comes from [member SerializerOptions.csv_delimiter] (one character, for example [code];[/code] or a tab).
 		The [member TextDataFormat.data] of an instance is an [Array] of rows, each row a [PackedStringArray]. With [member SerializerOptions.csv_headers] (the default), the first line names the columns: it is stored in [member header] and is not part of the data, and [method get_row_as_dictionary] keys a row by column name. Without it, [member header] is empty and every line is a data row. Columns are [int] indices; [method find_column] resolves a name. Cells are always [String]s, there is no type guessing ([code]007[/code] stays [code]"007"[/code]).
 		The static [method parse_string] returns an [Array] of [Dictionary] keyed by column name when headers are on, and an [Array] of [PackedStringArray] otherwise.
-		In the editor, a CSV file opens in the text editor and in the [b]Data Tables[/b] bottom dock at the same time: cells are typed and checked by a [DataSchema] (found by [member DataSchema.file_patterns]), and both editors always show the same data. A translation CSV (imported as translation, or every header column after the first a locale, a [code]_[/code] note or [code]?context[/code]/[code]?plural[/code]) opens in the same dock, where it is checked with [method validate_translation] and missing translations are marked as gaps.
+		In the editor, a CSV file opens in the text editor and in the [b]Data Tables[/b] bottom dock at the same time: cells are typed and checked by a [DataTableSchema] (found by [member DataTableSchema.file_patterns]), and both editors always show the same data. A translation CSV (imported as translation, or every header column after the first a locale, a [code]_[/code] note or [code]?context[/code]/[code]?plural[/code]) opens in the same dock, where it is checked with [method validate_translation] and missing translations are marked as gaps.
 		[codeblocks]
 		[gdscript]
 		var csv = CSV.new()
@@ -59,9 +59,9 @@
 		<method name="append_typed_row">
 			<return type="int" enum="Error" />
 			<param index="0" name="values" type="Dictionary" />
-			<param index="1" name="schema" type="DataSchema" />
+			<param index="1" name="schema" type="DataTableSchema" />
 			<description>
-				Adds a row from typed [param values], keyed by the column names of [member header] (by the field names of [param schema] in order if there is no header). Numbers, booleans and strings are written plainly, other types with [method @GlobalScope.var_to_str]. A missing key writes the field's [member DataField.default_value]. Returns [constant ERR_INVALID_DATA] and adds nothing if a value does not convert to the type of its field.
+				Adds a row from typed [param values], keyed by the column names of [member header] (by the field names of [param schema] in order if there is no header). Numbers, booleans and strings are written plainly, other types with [method @GlobalScope.var_to_str]. A missing key writes the field's [member DataTableColumn.default_value]. Returns [constant ERR_INVALID_DATA] and adds nothing if a value does not convert to the type of its field.
 			</description>
 		</method>
 		<method name="deserialize" qualifiers="static">
@@ -142,17 +142,17 @@
 		<method name="get_typed_column" qualifiers="const">
 			<return type="Variant" />
 			<param index="0" name="column" type="int" />
-			<param index="1" name="schema" type="DataSchema" />
+			<param index="1" name="schema" type="DataTableSchema" />
 			<description>
-				Returns the cells of [param column] converted to the type of its field in [param schema]: a [PackedInt64Array] for [int], [PackedFloat64Array] for [float], [PackedStringArray] for strings, [PackedVector2Array], [PackedVector3Array], [PackedVector4Array] or [PackedColorArray] for those types, an [Array] for other types. Empty and unconvertible cells give the field's [member DataField.default_value] (0 in packed number arrays).
+				Returns the cells of [param column] converted to the type of its field in [param schema]: a [PackedInt64Array] for [int], [PackedFloat64Array] for [float], [PackedStringArray] for strings, [PackedVector2Array], [PackedVector3Array], [PackedVector4Array] or [PackedColorArray] for those types, an [Array] for other types. Empty and unconvertible cells give the field's [member DataTableColumn.default_value] (0 in packed number arrays).
 			</description>
 		</method>
 		<method name="get_typed_row" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="row" type="int" />
-			<param index="1" name="schema" type="DataSchema" />
+			<param index="1" name="schema" type="DataTableSchema" />
 			<description>
-				Returns the row at index [param row] as a [Dictionary] of typed values, keyed by the column names of [member header] (by field name, or column index, if there is no header). Each cell is converted to the type of its field in [param schema] (by header name, or by position without a header); empty and unconvertible cells give the field's [member DataField.default_value], cells without a field stay strings.
+				Returns the row at index [param row] as a [Dictionary] of typed values, keyed by the column names of [member header] (by field name, or column index, if there is no header). Each cell is converted to the type of its field in [param schema] (by header name, or by position without a header); empty and unconvertible cells give the field's [member DataTableColumn.default_value], cells without a field stay strings.
 			</description>
 		</method>
 		<method name="insert_column">
@@ -264,16 +264,16 @@
 			</description>
 		</method>
 		<method name="validate_translation" qualifiers="const">
-			<return type="DataValidation" />
-			<param index="0" name="options" type="DataValidationOptions" default="null" />
+			<return type="DataTableValidation" />
+			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
 				Validates the CSV as a translation table, with the rules of the CSV translation importer: column 0 holds the keys, columns named [code]?context[/code] and [code]?plural[/code] hold the message context and plural form, columns starting with [code]_[/code] are ignored, all other columns are locales. Rows whose key is [code]?pluralrule[/code] and rows without a key (further plural forms) are not checked. The importer uses the same header checks.
 				The result contains:
-				- [constant DataValidation.ISSUE_KIND_INVALID_LOCALE] for a header cell that is no locale (the importer ignores the column), for a locale whose language code is unknown (the importer imports it anyway), and once without a position when no column starts with a known language code (the file is no translation table; rows are not checked then).
-				- [constant DataValidation.ISSUE_KIND_DUPLICATE_KEY] for a second [code]?context[/code] or [code]?plural[/code] column, and for a key used twice in the same context (the later row replaces the earlier one on import).
-				- [constant DataValidation.ISSUE_KIND_EMPTY_REQUIRED] for each missing translation: an empty locale cell in a row with a key. The field of the issue is the name of the locale column.
-				- [constant DataValidation.ISSUE_KIND_MISSING_FIELD] if the CSV has no [member header].
-				Rows and columns are 0-based ([code]row[/code] counts data rows, without the header); header issues have no row. With [member DataValidationOptions.keep_positions] and text kept by [method TextDataFormat.parse], issues also get their line.
+				- [constant DataTableValidation.ISSUE_KIND_INVALID_LOCALE] for a header cell that is no locale (the importer ignores the column), for a locale whose language code is unknown (the importer imports it anyway), and once without a position when no column starts with a known language code (the file is no translation table; rows are not checked then).
+				- [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY] for a second [code]?context[/code] or [code]?plural[/code] column, and for a key used twice in the same context (the later row replaces the earlier one on import).
+				- [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED] for each missing translation: an empty locale cell in a row with a key. The field of the issue is the name of the locale column.
+				- [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] if the CSV has no [member header].
+				Rows and columns are 0-based ([code]row[/code] counts data rows, without the header); header issues have no row. With [member DataTableValidationOptions.keep_positions] and text kept by [method TextDataFormat.parse], issues also get their line.
 				[codeblocks]
 				[gdscript]
 				var csv = CSV.new()
@@ -285,7 +285,7 @@
 				[csharp]
 				var csv = new Csv();
 				csv.Parse(FileAccess.GetFileAsString("res://translations/ui.csv"));
-				DataValidation result = csv.ValidateTranslation();
+				DataTableValidation result = csv.ValidateTranslation();
 				for (int i = 0; i &lt; result.GetIssueCount(); i++)
 				{
 				    GD.Print(result.GetIssueMessage(i));

@@ -46,6 +46,20 @@ public:
 		INI_VALUE_STYLE_MAX,
 	};
 
+	// DataTable rows in XML: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.
+	enum XmlCellStyle {
+		XML_CELL_STYLE_ELEMENTS,
+		XML_CELL_STYLE_ATTRIBUTES,
+		XML_CELL_STYLE_MAX,
+	};
+
+	// DataTable.save() into an existing SQLite database: replace the table, or append the rows to it.
+	enum SqliteMode {
+		SQLITE_MODE_REPLACE,
+		SQLITE_MODE_APPEND,
+		SQLITE_MODE_MAX,
+	};
+
 private:
 	String indent = "  ";
 	bool enums_as_names = true;
@@ -57,6 +71,12 @@ private:
 	bool csv_headers = true;
 	IniValueStyle ini_value_style = INI_VALUE_STYLE_GODOT_VARIANT;
 	bool xml_declaration = true;
+	// DataTable formats.
+	bool infer_types = true;
+	bool json_root_key = false;
+	String ini_list_separator = ".";
+	XmlCellStyle xml_cell_style = XML_CELL_STYLE_ELEMENTS;
+	SqliteMode sqlite_mode = SQLITE_MODE_REPLACE;
 
 protected:
 	static void _bind_methods();
@@ -91,6 +111,23 @@ public:
 
 	void set_xml_declaration(bool p_enable);
 	bool is_xml_declaration() const;
+
+	void set_infer_types(bool p_enable);
+	bool is_infer_types() const;
+
+	void set_json_root_key(bool p_enable);
+	bool is_json_root_key() const;
+
+	void set_ini_list_separator(const String &p_separator);
+	String get_ini_list_separator() const;
+
+	void set_xml_cell_style(XmlCellStyle p_style);
+	XmlCellStyle get_xml_cell_style() const;
+
+	void set_sqlite_mode(SqliteMode p_mode);
+	SqliteMode get_sqlite_mode() const;
 };
 
 VARIANT_ENUM_CAST(SerializerOptions::IniValueStyle);
+VARIANT_ENUM_CAST(SerializerOptions::XmlCellStyle);
+VARIANT_ENUM_CAST(SerializerOptions::SqliteMode);

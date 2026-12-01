@@ -80,7 +80,7 @@ void FlowAnimationNode::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_wait_until_finished", "wait"), &FlowAnimationNode::set_wait_until_finished);
 	ClassDB::bind_method(D_METHOD("is_wait_until_finished"), &FlowAnimationNode::is_wait_until_finished);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "animation"), "set_animation", "get_animation");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "animation", PROPERTY_HINT_ENUM_SUGGESTION, ""), "set_animation", "get_animation");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "wait_until_finished"), "set_wait_until_finished", "is_wait_until_finished");
 }
 

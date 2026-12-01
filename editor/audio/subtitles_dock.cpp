@@ -58,6 +58,8 @@
 #include "scene/gui/aspect_ratio_container.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/data_table_container.h"
+#include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
@@ -70,7 +72,6 @@
 #include "scene/gui/split_container.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/text_edit.h"
-#include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -78,6 +79,42 @@
 #include "scene/resources/video_stream.h"
 #include "scene/scene_string_names.h"
 #include "servers/tts/tts_server.h"
+
+// Table grid
+
+bool SubtitlesTableGrid::_is_time_column(int p_column) const {
+	const Ref<DataTable> &segments = dock->table;
+	return segments.is_valid() && p_column >= 0 && p_column < segments->get_column_count() && (segments->get_column_name(p_column) == SNAME("start_time") || segments->get_column_name(p_column) == SNAME("end_time"));
+}
+
+String SubtitlesTableGrid::_get_cell_text(int p_row, int p_column) const {
+	if (dock != nullptr && _is_time_column(p_column) && dock->table->has_cell(p_row, p_column)) {
+		return SubtitleEditorHelper::format_short_time(double(dock->table->get_cell(p_row, p_column)) + dock->_get_offset());
+	}
+	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
+Variant SubtitlesTableGrid::_parse_cell_text(int p_row, int p_column, const String &p_text) const {
+	double seconds = 0.0;
+	if (dock != nullptr && _is_time_column(p_column) && SubtitleEditorHelper::parse_short_time(p_text, seconds)) {
+		return seconds - dock->_get_offset();
+	}
+	return Variant();
+}
+
+Color SubtitlesTableGrid::_get_cell_background_color(int p_row, int p_column) const {
+	if (dock != nullptr && dock->problems.has(p_row)) {
+		return get_theme_color(SNAME("warning_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.3); // Stays readable on a selected row.
+	}
+	return Color(0, 0, 0, 0);
+}
+
+String SubtitlesTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
+	if (dock != nullptr && dock->problems.has(p_row)) {
+		return String("\n").join(dock->problems.get(p_row));
+	}
+	return String();
+}
 
 // Static helpers
 
@@ -323,9 +360,10 @@ void SubtitlesDock::_update() {
 	if (has_subtitle && selected >= subtitle->get_segment_count()) {
 		selected = subtitle->get_segment_count() - 1;
 	}
-	_update_tree(); // Also updates the problems.
+	_update_table(); // Also updates the problems.
 	_update_segment_panel();
 	_update_file_label();
+	_update_history_buttons();
 	for (Button *button : { add_button, spot_start_button, play_button, save_button }) {
 		button->set_disabled(!has_subtitle);
 	}
@@ -371,106 +409,81 @@ void SubtitlesDock::_update() {
 	timeline->queue_redraw();
 }
 
-void SubtitlesDock::_fill_row(TreeItem *p_item, int p_index, const String &p_kinds) {
-	const Ref<SubtitleSegment> segment = subtitle->get_segment(p_index);
-	p_item->set_metadata(0, p_index);
-	p_item->set_text(COLUMN_INDEX, itos(p_index + 1));
-	if (segment.is_null()) {
-		p_item->set_text(COLUMN_TEXT, TTR("<empty slot>"));
+void SubtitlesDock::_set_column_widths() {
+	if (table.is_null()) {
 		return;
 	}
-	const double offset = _get_offset();
-	p_item->set_text(COLUMN_START, SubtitleEditorHelper::format_short_time(segment->get_start_time() + offset));
-	p_item->set_text(COLUMN_END, SubtitleEditorHelper::format_short_time(segment->get_end_time() + offset));
-	p_item->set_text(COLUMN_SPEAKER, segment->get_speaker());
-	if (p_item->get_cell_mode(COLUMN_KIND) != TreeItem::CELL_MODE_RANGE) {
-		p_item->set_cell_mode(COLUMN_KIND, TreeItem::CELL_MODE_RANGE);
-		p_item->set_text(COLUMN_KIND, p_kinds);
-		p_item->set_edit_multiline(COLUMN_TEXT, true);
-		for (int column = COLUMN_START; column < COLUMN_MAX; column++) {
-			p_item->set_editable(column, true);
-		}
-		p_item->add_button(COLUMN_SPEAKER, get_editor_theme_icon(SNAME("Search")), 0, false, TTR("Pick a speaker"));
-	}
-	p_item->set_range(COLUMN_KIND, segment->get_kind());
-	p_item->set_text(COLUMN_TEXT, segment->get_text());
-	const bool has_problem = problems.has(p_index);
-	const String tooltip = has_problem ? String("\n").join(problems.get(p_index)) : String();
-	const Color warning_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
-	for (int column = 0; column < COLUMN_MAX; column++) {
-		if (has_problem) {
-			p_item->set_custom_color(column, warning_color);
-		} else if (p_item->get_custom_color(column) != Color()) {
-			p_item->clear_custom_color(column);
-		}
-		p_item->set_tooltip_text(column, tooltip);
+	DataTableGrid *grid = table_view->get_grid();
+	const int widths[] = { 120, 120, 360, 100, 130, 120, 110, 170 }; // In the order of the columns.
+	for (int column = 0; column < table->get_column_count() && column < 8; column++) {
+		grid->set_column_width(column, int(widths[column] * EDSCALE));
 	}
 }
 
-void SubtitlesDock::_update_tree() {
-	updating_tree = true;
+void SubtitlesDock::_update_table() {
+	updating_table = true;
 	const HashMap<int, PackedStringArray> old_problems(problems);
 	problems = subtitle.is_valid() ? SubtitleEditorHelper::get_problems(subtitle) : HashMap<int, PackedStringArray>();
-	String kinds;
-	for (int kind = 0; kind < SubtitleSegment::KIND_MAX; kind++) {
-		kinds += (kind > 0 ? "," : "") + SubtitleEditorHelper::get_kind_name(SubtitleSegment::Kind(kind));
-	}
-	TreeItem *root = tree->get_root();
-	const bool same_segments = subtitle.is_valid() && root != nullptr && shown_segments == subtitle->get_segment_list();
+	const bool same_segments = subtitle.is_valid() && table.is_valid() && shown_segments == subtitle->get_segment_list();
 	bool problems_changed = !same_segments || old_problems.size() != problems.size();
 	if (same_segments) {
-		// Only segments that changed, and rows whose problems changed: spotting stays fast with thousands of rows.
+		// Only segments that changed: spotting stays fast with thousands of rows.
 		for (const KeyValue<int, PackedStringArray> &problem : old_problems) {
 			if (!problems.has(problem.key) || problems.get(problem.key) != problem.value) {
-				changed_rows.insert(problem.key);
 				problems_changed = true;
 			}
 		}
-		for (const KeyValue<int, PackedStringArray> &problem : problems) {
-			if (!old_problems.has(problem.key)) {
-				changed_rows.insert(problem.key);
-			}
-		}
 		for (int index : changed_rows) {
-			if (index >= 0 && index < root->get_child_count()) {
-				_fill_row(root->get_child(index), index, kinds);
+			if (index >= 0 && index < table->get_row_count()) {
+				table->set_row(index, Subtitle::get_segment_row(shown_segments[index]));
 			}
 		}
 	} else {
 		_watch_segments(false);
 		shown_segments.clear();
 		if (subtitle.is_null()) {
-			tree->clear();
+			table_view->set_table(Ref<DataTable>());
+			table.unref();
 		} else {
-			// Rows are reused: cells whose text stays the same are not touched (Tree skips equal texts).
 			shown_segments = subtitle->get_segment_list();
 			_watch_segments(true);
-			if (root == nullptr) {
-				root = tree->create_item();
-			}
-			while (root->get_child_count() > shown_segments.size()) {
-				TreeItem *last = root->get_child(root->get_child_count() - 1);
-				root->remove_child(last);
-				memdelete(last);
-			}
-			while (root->get_child_count() < shown_segments.size()) {
-				tree->create_item(root);
-			}
-			for (int i = 0; i < shown_segments.size(); i++) {
-				_fill_row(root->get_child(i), i, kinds);
+			if (table.is_null()) {
+				table = subtitle->to_data_table();
+				table_view->set_table(table);
+				callable_mp(this, &SubtitlesDock::_set_column_widths).call_deferred(); // The grid builds its columns first.
+			} else {
+				TypedArray<Dictionary> rows;
+				for (const Ref<SubtitleSegment> &segment : shown_segments) {
+					rows.push_back(Subtitle::get_segment_row(segment));
+				}
+				table->set_rows(rows);
 			}
 		}
 	}
 	changed_rows.clear();
-	root = tree->get_root();
-	TreeItem *item = root && selected >= 0 && selected < root->get_child_count() ? root->get_child(selected) : nullptr;
-	if (item && !item->is_selected(0)) {
-		item->select(0);
+	DataTableGrid *grid = table_view->get_grid();
+	if (selected >= 0 && table.is_valid() && selected < table->get_row_count() && !grid->is_row_selected(selected)) {
+		grid->select_row(selected);
 	}
-	updating_tree = false;
+	updating_table = false;
 	if (problems_changed) {
+		grid->queue_redraw();
 		_update_problem_view();
 	}
+}
+
+int SubtitlesDock::_get_history_id() const {
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const int history = subtitle.is_valid() ? undo_redo->get_history_id_for_object(subtitle.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
+	return undo_redo->has_history(history) ? history : int(EditorUndoRedoManager::INVALID_HISTORY);
+}
+
+void SubtitlesDock::_update_history_buttons() {
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const int history = _get_history_id();
+	UndoRedo *history_undo_redo = history != int(EditorUndoRedoManager::INVALID_HISTORY) ? undo_redo->get_history_undo_redo(history) : nullptr;
+	table_view->set_undo_enabled(history_undo_redo && history_undo_redo->has_undo());
+	table_view->set_redo_enabled(history_undo_redo && history_undo_redo->has_redo());
 }
 
 void SubtitlesDock::_update_problem_view() {
@@ -640,22 +653,21 @@ void SubtitlesDock::_zoom_changed(float p_zoom) {
 	_set_zoom(p_zoom * 100.0, timeline->get_size().width / 2.0);
 }
 
-void SubtitlesDock::_select(int p_index, bool p_scroll_tree) {
+void SubtitlesDock::_select(int p_index, bool p_scroll_table) {
 	selected = p_index;
 	for (Button *button : { remove_button, spot_end_button, split_button, merge_button }) {
 		button->set_disabled(selected < 0);
 	}
-	if (p_scroll_tree) {
-		TreeItem *root = tree->get_root();
-		TreeItem *item = root && selected >= 0 && selected < root->get_child_count() ? root->get_child(selected) : nullptr;
-		updating_tree = true;
-		if (item) {
-			item->select(0);
-			tree->scroll_to_item(item);
+	if (p_scroll_table) {
+		DataTableGrid *grid = table_view->get_grid();
+		updating_table = true;
+		if (table.is_valid() && selected >= 0 && selected < table->get_row_count()) {
+			grid->select_row(selected);
+			grid->ensure_cell_visible(selected, 0);
 		} else {
-			tree->deselect_all();
+			grid->deselect_all();
 		}
-		updating_tree = false;
+		updating_table = false;
 	}
 	_update_segment_panel();
 	timeline->queue_redraw();
@@ -697,13 +709,27 @@ void SubtitlesDock::_add_segment() {
 }
 
 void SubtitlesDock::_remove_segment() {
-	segment_panel->commit_pending(); // So undo brings the segment back as typed.
-	if (subtitle.is_null() || selected < 0 || selected >= subtitle->get_segment_count()) {
+	_remove_segments(PackedInt32Array({ selected }));
+}
+
+void SubtitlesDock::_remove_segments(const PackedInt32Array &p_rows) {
+	segment_panel->commit_pending(); // So undo brings the segments back as typed.
+	if (subtitle.is_null()) {
 		return;
 	}
+	PackedInt32Array rows = p_rows;
+	rows.sort();
 	TypedArray<SubtitleSegment> segments = subtitle->get_segments();
-	segments.remove_at(selected);
-	_commit_segments(TTR("Remove Subtitle Segment"), segments, MIN(selected, segments.size() - 1));
+	int first = -1;
+	for (int idx = rows.size() - 1; idx >= 0; idx--) {
+		if (rows[idx] >= 0 && rows[idx] < segments.size()) {
+			segments.remove_at(rows[idx]);
+			first = rows[idx];
+		}
+	}
+	if (first >= 0) {
+		_commit_segments(rows.size() > 1 ? TTR("Remove Subtitle Segments") : TTR("Remove Subtitle Segment"), segments, MIN(first, segments.size() - 1));
+	}
 }
 
 void SubtitlesDock::_spot(bool p_end) {
@@ -965,6 +991,9 @@ void SubtitlesDock::_timing_menu_id_pressed(int p_id) {
 			if (segment.is_valid()) {
 				EditorInterface::get_singleton()->edit_resource(segment);
 			}
+		} break;
+		case TIMING_PICK_SPEAKER: {
+			_pick_speaker();
 		} break;
 		case TIMING_SNAP: {
 			snap = !snap;
@@ -1396,90 +1425,41 @@ void SubtitlesDock::_scroll_changed(double p_value) {
 
 // Table
 
-void SubtitlesDock::_tree_selected() {
-	if (updating_tree) {
+void SubtitlesDock::_table_selection_changed() {
+	if (updating_table) {
 		return;
 	}
-	TreeItem *item = tree->get_selected();
-	if (item == nullptr) {
+	const PackedInt32Array rows = table_view->get_grid()->get_selected_rows();
+	if (rows.is_empty()) {
 		return;
 	}
-	_select(item->get_metadata(0), false);
+	_select(rows[0], false);
 	// While playing, a click to edit a cell must not move the playhead.
 	if (!playing) {
 		_jump_to(selected);
 	}
 }
 
-void SubtitlesDock::_tree_mouse_selected(const Vector2 &p_position, MouseButton p_button) {
-	if (p_button != MouseButton::RIGHT || subtitle.is_null()) {
+void SubtitlesDock::_table_cell_clicked(int p_row, int p_column, const Vector2 &p_position, int p_button) {
+	if (p_button != int(MouseButton::RIGHT) || subtitle.is_null()) {
 		return;
 	}
+	table_view->get_grid()->select_row(p_row);
 	const int count = subtitle->get_segment_count();
-	for (int id : { TIMING_REMOVE, TIMING_SET_START, TIMING_SET_END, TIMING_SPLIT, TIMING_INSPECT }) {
+	for (int id : { TIMING_REMOVE, TIMING_SET_START, TIMING_SET_END, TIMING_SPLIT, TIMING_INSPECT, TIMING_PICK_SPEAKER }) {
 		context_menu->set_item_disabled(context_menu->get_item_index(id), selected < 0 || selected >= count);
 	}
 	context_menu->set_item_disabled(context_menu->get_item_index(TIMING_MERGE), selected < 0 || selected + 1 >= count);
-	context_menu->set_position(tree->get_screen_position() + p_position);
+	context_menu->set_position(table_view->get_grid()->get_screen_position() + p_position);
 	context_menu->reset_size();
 	context_menu->popup();
 }
 
-void SubtitlesDock::_tree_edited() {
-	TreeItem *item = tree->get_edited();
-	if (item == nullptr || subtitle.is_null()) {
+void SubtitlesDock::_pick_speaker() {
+	const Ref<SubtitleSegment> segment = subtitle.is_valid() && selected >= 0 ? subtitle->get_segment(selected) : Ref<SubtitleSegment>();
+	if (segment.is_null()) {
 		return;
 	}
-	const int column = tree->get_edited_column();
-	const int index = item->get_metadata(0);
-	const Ref<SubtitleSegment> segment = subtitle->get_segment(index);
-	ERR_FAIL_COND(segment.is_null());
-	if (column == COLUMN_START || column == COLUMN_END) {
-		double time = 0.0;
-		if (!SubtitleEditorHelper::parse_short_time(item->get_text(column), time)) {
-			status_label->set_text(TTR("Enter a time as seconds (5.5), minutes:seconds (0:05.500) or hours:minutes:seconds."));
-			changed_rows.insert(index);
-			_queue_update();
-			return;
-		}
-		time = MAX(0.0, time - _get_offset());
-		const double start = segment->get_start_time();
-		const double end = segment->get_end_time();
-		if (column == COLUMN_START) {
-			_commit_times(TTR("Set Subtitle Segment Start"), index, time, end, start, end);
-		} else {
-			_commit_times(TTR("Set Subtitle Segment End"), index, start, time, start, end);
-		}
-		return;
-	}
-	StringName property;
-	Variant value;
-	switch (column) {
-		case COLUMN_SPEAKER: {
-			property = SNAME("speaker");
-			value = StringName(item->get_text(column).strip_edges());
-		} break;
-		case COLUMN_KIND: {
-			property = SNAME("kind");
-			value = int(item->get_range(column));
-		} break;
-		case COLUMN_TEXT: {
-			property = SNAME("text");
-			value = item->get_text(column);
-		} break;
-		default:
-			return;
-	}
-	SubtitleSegmentPanel::commit_segment_property(subtitle, segment, property, value, TTR("Edit Subtitle Segment"));
-}
-
-void SubtitlesDock::_tree_button_clicked(TreeItem *p_item, int p_column, int p_id, MouseButton p_button) {
-	if (p_column != COLUMN_SPEAKER || p_button != MouseButton::LEFT || subtitle.is_null()) {
-		return;
-	}
-	speaker_picker_row = p_item->get_metadata(0);
-	const Ref<SubtitleSegment> segment = subtitle->get_segment(speaker_picker_row);
-	ERR_FAIL_COND(segment.is_null());
 	if (speaker_picker == nullptr) {
 		speaker_picker = memnew(EditorSpeakerPicker);
 		speaker_picker->connect(SNAME("speaker_picked"), callable_mp(this, &SubtitlesDock::_speaker_picked));
@@ -1489,26 +1469,124 @@ void SubtitlesDock::_tree_button_clicked(TreeItem *p_item, int p_column, int p_i
 }
 
 void SubtitlesDock::_speaker_picked(const StringName &p_id) {
-	if (subtitle.is_null() || speaker_picker_row < 0 || speaker_picker_row >= subtitle->get_segment_count()) {
-		return;
+	const Ref<SubtitleSegment> segment = subtitle.is_valid() && selected >= 0 ? subtitle->get_segment(selected) : Ref<SubtitleSegment>();
+	if (segment.is_valid()) {
+		SubtitleSegmentPanel::commit_segment_property(subtitle, segment, SNAME("speaker"), p_id, TTR("Set Subtitle Segment Speaker"));
 	}
-	const Ref<SubtitleSegment> segment = subtitle->get_segment(speaker_picker_row);
-	ERR_FAIL_COND(segment.is_null());
-	// The id, the stable key; the shown name follows from it.
-	SubtitleSegmentPanel::commit_segment_property(subtitle, segment, SNAME("speaker"), p_id, TTR("Set Subtitle Segment Speaker"));
 }
 
-void SubtitlesDock::_tree_activated() {
-	TreeItem *item = tree->get_selected();
-	if (item == nullptr || subtitle.is_null()) {
+// The grid only reports edits (commit_edits is off): they become undo steps of the subtitle, and the row is
+// written again from the segment, which also puts back a value that was refused.
+void SubtitlesDock::_table_cell_edited(int p_row, int p_column, const Variant &p_value) {
+	if (subtitle.is_null() || table.is_null()) {
 		return;
 	}
-	// The # column is not edited in place: all properties of the segment in the Inspector.
-	if (tree->get_selected_column() == COLUMN_INDEX) {
-		const Ref<SubtitleSegment> segment = subtitle->get_segment(item->get_metadata(0));
-		if (segment.is_valid()) {
-			EditorInterface::get_singleton()->edit_resource(segment);
+	const Ref<SubtitleSegment> segment = subtitle->get_segment(p_row);
+	ERR_FAIL_COND(segment.is_null());
+	segment_panel->commit_pending();
+	const StringName column = table->get_column_name(p_column);
+	changed_rows.insert(p_row);
+	_queue_update();
+	if (column == SNAME("start_time") || column == SNAME("end_time")) {
+		const double time = MAX(0.0, double(p_value));
+		const double start = segment->get_start_time();
+		const double end = segment->get_end_time();
+		if (column == SNAME("start_time")) {
+			_commit_times(TTR("Set Subtitle Segment Start"), p_row, time, end > time ? end : time + NEW_DURATION, start, end);
+		} else if (time > start) {
+			_commit_times(TTR("Set Subtitle Segment End"), p_row, start, time, start, end);
+		} else {
+			table_view->set_status_message(TTR("The end of a segment must be after its start."));
 		}
+		return;
+	}
+	Variant value = p_value;
+	if (column == SNAME("speaker") || column == SNAME("translation_context")) {
+		value = StringName(String(p_value).strip_edges());
+	}
+	SubtitleSegmentPanel::commit_segment_property(subtitle, segment, column, value, TTR("Edit Subtitle Segment"));
+}
+
+void SubtitlesDock::_table_row_add_requested(int p_row) {
+	_add_segment();
+}
+
+void SubtitlesDock::_table_rows_removal_requested(const PackedInt32Array &p_rows) {
+	_remove_segments(p_rows);
+}
+
+// A paste is one undo step: every changed property of every pasted cell is in one action.
+void SubtitlesDock::_table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	if (subtitle.is_null() || table.is_null()) {
+		return;
+	}
+	segment_panel->commit_pending();
+	HashMap<int, Dictionary> changes; // Row -> property -> new value.
+	for (int idx = 0; idx < p_rows.size(); idx++) {
+		const Ref<SubtitleSegment> segment = subtitle->get_segment(p_rows[idx]);
+		if (segment.is_null()) {
+			continue;
+		}
+		if (!changes.has(p_rows[idx])) {
+			changes.insert(p_rows[idx], Dictionary());
+		}
+		Dictionary &properties = changes[p_rows[idx]];
+		const StringName column = table->get_column_name(p_columns[idx]);
+		if (column == SNAME("start_time") || column == SNAME("end_time")) {
+			const double time = MAX(0.0, double(p_values[idx]));
+			const double start = properties.has("start_time") ? double(properties["start_time"]) : segment->get_start_time();
+			const double end = properties.has("end_time") ? double(properties["end_time"]) : segment->get_end_time();
+			if (column == SNAME("start_time")) {
+				properties["start_time"] = time;
+				properties["end_time"] = end > time ? end : time + NEW_DURATION;
+			} else if (time > start) {
+				properties["end_time"] = time;
+			}
+		} else if (column == SNAME("speaker") || column == SNAME("translation_context")) {
+			properties[column] = StringName(String(p_values[idx]).strip_edges());
+		} else {
+			properties[column] = p_values[idx];
+		}
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	bool created = false;
+	for (const KeyValue<int, Dictionary> &change : changes) {
+		const Ref<SubtitleSegment> segment = subtitle->get_segment(change.key);
+		for (const KeyValue<Variant, Variant> &property : change.value) {
+			if (segment->get(StringName(property.key)) == property.value) {
+				continue;
+			}
+			if (!created) {
+				undo_redo->create_action(TTR("Paste Subtitle Segment Cells"), UndoRedo::MERGE_DISABLE, subtitle.ptr());
+				undo_redo->force_fixed_history();
+				created = true;
+			}
+			undo_redo->add_do_property(segment.ptr(), StringName(property.key), property.value);
+			undo_redo->add_undo_property(segment.ptr(), StringName(property.key), segment->get(StringName(property.key)));
+		}
+		changed_rows.insert(change.key);
+	}
+	_queue_update();
+	if (created) {
+		undo_redo->add_do_method(subtitle.ptr(), "emit_changed");
+		undo_redo->add_undo_method(subtitle.ptr(), "emit_changed");
+		undo_redo->commit_action();
+	}
+}
+
+void SubtitlesDock::_undo_requested() {
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const int history = _get_history_id();
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_undo()) {
+		undo_redo->undo_history(history);
+	}
+}
+
+void SubtitlesDock::_redo_requested() {
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const int history = _get_history_id();
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_redo()) {
+		undo_redo->redo_history(history);
 	}
 }
 
@@ -1574,7 +1652,7 @@ void SubtitlesDock::input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	const Control *focus = get_viewport()->gui_get_focus_owner();
-	if (focus == nullptr || !is_ancestor_of(focus) || Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus) || tree->is_editing()) {
+	if (focus == nullptr || !is_ancestor_of(focus) || Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus) || table_view->get_grid()->is_editing()) {
 		return;
 	}
 	if (ED_IS_SHORTCUT("subtitles_dock/play_pause", p_event)) {
@@ -1606,6 +1684,7 @@ void SubtitlesDock::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			AudioStreamPreviewGenerator::get_singleton()->connect(SNAME("preview_updated"), callable_mp(this, &SubtitlesDock::_preview_updated));
 			EditorUndoRedoManager::get_singleton()->connect(SNAME("history_changed"), callable_mp(this, &SubtitlesDock::_update_file_label));
+			EditorUndoRedoManager::get_singleton()->connect(SNAME("history_changed"), callable_mp(this, &SubtitlesDock::_update_history_buttons));
 			EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &SubtitlesDock::_update_file_label).unbind(1));
 			if (FileSystemDock::get_singleton()) {
 				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &SubtitlesDock::_file_removed));
@@ -1918,6 +1997,7 @@ SubtitlesDock::SubtitlesDock() {
 	VSplitContainer *split = memnew(VSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
 	split->set_h_size_flags(SIZE_EXPAND_FILL);
+	split->set_split_offset(int(-80 * EDSCALE));
 	media_split->add_child(split);
 
 	VBoxContainer *timeline_vbox = memnew(VBoxContainer);
@@ -1946,30 +2026,26 @@ SubtitlesDock::SubtitlesDock() {
 	timeline_scroll->connect(SceneStringName(value_changed), callable_mp(this, &SubtitlesDock::_scroll_changed));
 	timeline_vbox->add_child(timeline_scroll);
 
-	tree = memnew(Tree);
-	tree->set_v_size_flags(SIZE_EXPAND_FILL);
-	tree->set_custom_minimum_size(Size2(0, 100) * EDSCALE);
-	tree->set_columns(COLUMN_MAX);
-	tree->set_hide_root(true);
-	tree->set_select_mode(Tree::SELECT_ROW);
-	tree->set_column_titles_visible(true);
-	static const char *const titles[] = { "#", TTRC("Start"), TTRC("End"), TTRC("Speaker"), TTRC("Kind"), TTRC("Text") };
-	static const int widths[] = { 50, 100, 100, 120, 120, 0 };
-	for (int column = 0; column < COLUMN_MAX; column++) {
-		tree->set_column_title(column, column == COLUMN_INDEX ? String(titles[column]) : TTR(titles[column]));
-		if (widths[column] > 0) {
-			tree->set_column_expand(column, false);
-			tree->set_column_custom_minimum_width(column, widths[column] * EDSCALE);
-		}
-	}
-	tree->set_tooltip_text(TTR("Click a cell of a selected row to edit it. Double-click # to inspect all properties of the segment."));
-	tree->connect(SceneStringName(item_selected), callable_mp(this, &SubtitlesDock::_tree_selected));
-	tree->connect("item_edited", callable_mp(this, &SubtitlesDock::_tree_edited));
-	tree->connect("button_clicked", callable_mp(this, &SubtitlesDock::_tree_button_clicked));
-	// Deferred: inspecting the segment rebuilds editors while the tree emits.
-	tree->connect("item_activated", callable_mp(this, &SubtitlesDock::_tree_activated), CONNECT_DEFERRED);
-	tree->set_allow_rmb_select(true);
-	tree->connect("item_mouse_selected", callable_mp(this, &SubtitlesDock::_tree_mouse_selected));
+	SubtitlesTableGrid *table_grid = memnew(SubtitlesTableGrid);
+	table_grid->set_dock(this);
+	table_view = memnew(DataTableContainer(table_grid));
+	table_view->set_v_size_flags(SIZE_EXPAND_FILL);
+	table_view->set_custom_minimum_size(Size2(0, 170) * EDSCALE);
+	table_view->set_toolbar_buttons(DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO);
+	table_view->set_status_bar_visible(false);
+	table_view->set_empty_text(TTR("No segments"));
+	table_view->set_tooltip_text(TTR("Click a cell of a selected row to edit it. Right-click a row for the segment menu."));
+	table_view->connect("undo_requested", callable_mp(this, &SubtitlesDock::_undo_requested));
+	table_view->connect("redo_requested", callable_mp(this, &SubtitlesDock::_redo_requested));
+	DataTableGrid *grid = table_view->get_grid();
+	grid->set_commit_edits(false);
+	grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
+	grid->connect("selection_changed", callable_mp(this, &SubtitlesDock::_table_selection_changed));
+	grid->connect("cell_edited", callable_mp(this, &SubtitlesDock::_table_cell_edited));
+	grid->connect("cell_clicked", callable_mp(this, &SubtitlesDock::_table_cell_clicked));
+	grid->connect("row_add_requested", callable_mp(this, &SubtitlesDock::_table_row_add_requested));
+	grid->connect("rows_removal_requested", callable_mp(this, &SubtitlesDock::_table_rows_removal_requested));
+	grid->connect("cells_pasted", callable_mp(this, &SubtitlesDock::_table_cells_pasted));
 	context_menu = memnew(PopupMenu);
 	context_menu->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/add_segment"), TIMING_ADD);
 	context_menu->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/remove_segment"), TIMING_REMOVE);
@@ -1980,10 +2056,11 @@ SubtitlesDock::SubtitlesDock() {
 	context_menu->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/merge_segments"), TIMING_MERGE);
 	context_menu->add_separator();
 	context_menu->add_item(TTR("Shift Segments..."), TIMING_SHIFT);
+	context_menu->add_item(TTR("Pick Speaker..."), TIMING_PICK_SPEAKER);
 	context_menu->add_item(TTR("Inspect Segment"), TIMING_INSPECT);
 	context_menu->connect(SceneStringName(id_pressed), callable_mp(this, &SubtitlesDock::_timing_menu_id_pressed));
 	add_child(context_menu);
-	split->add_child(tree);
+	split->add_child(table_view);
 
 	// The side panel: the selected segment with all its fields, and the validation problems (clicking a problem
 	// jumps to its segment).
