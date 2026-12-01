@@ -71,7 +71,7 @@ class JSON : public Resource {
 	static const char *tk_name[];
 
 	static void _add_indent(String &r_result, const String &p_indent, int p_size);
-	static void _stringify(String &r_result, const Variant &p_var, const String &p_indent, int p_cur_indent, bool p_sort_keys, HashSet<const void *> &p_markers, bool p_full_precision);
+	static void _stringify(String &r_result, const Variant &p_var, const String &p_indent, int p_cur_indent, bool p_sort_keys, HashSet<const void *> &p_markers, bool p_full_precision, int p_spacing);
 	static Error _get_token(const char32_t *p_str, int &r_index, int p_len, Token &r_token, int &r_line, String &r_err_str);
 	static Error _parse_value(Variant &r_value, Token &r_token, const char32_t *p_str, int &r_index, int p_len, int &r_line, int p_depth, String &r_err_str);
 	static Error _parse_array(Array &r_array, const char32_t *p_str, int &r_index, int p_len, int &r_line, int p_depth, String &r_err_str);
@@ -90,7 +90,13 @@ public:
 	// Truely: keeps p_text as the parsed text without parsing it; the caller has checked that it reads as `data` (#577). Not bound.
 	void set_parsed_text(const String &p_text) { text = p_text; }
 
+	// Truely: p_spacing (C++ only) keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps). Not bound.
+	enum Spacing {
+		SPACE_AFTER_COLON = 1,
+		SPACE_AFTER_COMMA = 2,
+	};
 	static String stringify(const Variant &p_var, const String &p_indent = "", bool p_sort_keys = true, bool p_full_precision = false);
+	static String stringify_spaced(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision, int p_spacing);
 	static Variant parse_string(const String &p_json_string);
 
 	_FORCE_INLINE_ static Variant from_native(const Variant &p_variant, bool p_full_objects = false) {

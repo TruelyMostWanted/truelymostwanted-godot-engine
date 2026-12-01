@@ -1754,6 +1754,10 @@ Color DataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	return color;
 }
 
+bool DataTableGrid::_has_own_float_text(int p_column) const {
+	return GDVIRTUAL_IS_OVERRIDDEN(_get_cell_text);
+}
+
 Variant DataTableGrid::_parse_cell_text(int p_row, int p_column, const String &p_text) const {
 	Variant value;
 	GDVIRTUAL_CALL(_parse_cell_text, p_row, p_column, p_text, value);
@@ -1782,7 +1786,8 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		return option;
 	}
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
-	if (type == Variant::INT || (type == Variant::FLOAT && field.is_valid() && field->get_hint() == PROPERTY_HINT_RANGE)) {
+	const bool own_float_text = type == Variant::FLOAT && _has_own_float_text(p_column);
+	if (type == Variant::INT || (type == Variant::FLOAT && !own_float_text)) {
 		SpinBox *spin = memnew(SpinBox);
 		spin->set_allow_greater(true);
 		spin->set_allow_lesser(true);
@@ -1796,6 +1801,19 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 			if (range.size() >= 3 && range[2].is_valid_float()) {
 				spin->set_step(range[2].to_float());
 			}
+		} else if (type == Variant::FLOAT) {
+			// No limits; the arrows step by 0.001 (a range relative to a far minimum would round away the decimals). The
+			// step is the finest that still shows the value as typed: a step of 0 shows 16 decimals (1.2345600000000001),
+			// so it keeps the 15 significant digits of a double, at most 9 decimals (the most a SpinBox shows).
+			int digits = 0; // Before the point, less one.
+			for (double magnitude = Math::abs(double(edit_value)); magnitude >= 10.0 && digits < 15; magnitude /= 10.0) {
+				digits++;
+			}
+			const int decimals = CLAMP(14 - digits, 3, 9);
+			spin->set_min(0.0);
+			spin->set_max(1.0);
+			spin->set_step(Math::pow(10.0, -decimals));
+			spin->set_custom_arrow_step(0.001);
 		} else {
 			spin->set_min(-1e15);
 			spin->set_max(1e15);
@@ -2086,8 +2104,8 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 			value = StringName(String(p_value).strip_edges());
 			const StringName name = value;
-			if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || name == StringName() || name == table->get_column_name(p_column) || table->find_column(name) >= 0) {
-				return false;
+			if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || name == StringName() || name == table->get_column_name(p_column) || (commit_edits && table->find_column(name) >= 0)) {
+				return false; // A taken name goes on to the owner of the edits (commit_edits off), which tells why it is refused.
 			}
 			if (commit_edits) {
 				table->rename_column(p_column, name);

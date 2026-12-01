@@ -541,7 +541,9 @@ void INIWriter::_bind_methods() {
 Error JSONWriter::_write_begin() {
 	indent = options->get_indent();
 	end_statement = indent.is_empty() ? "" : "\n";
-	colon = indent.is_empty() ? ":" : ": ";
+	spacing = options->get_json_spacing();
+	colon = (indent.is_empty() && !(spacing & JSON::SPACE_AFTER_COLON)) ? ":" : ": ";
+	comma = (indent.is_empty() && (spacing & JSON::SPACE_AFTER_COMMA)) ? ", " : ",";
 	depth = 0;
 	if (options->is_json_root_key()) {
 		_write("{" + end_statement + indent + JSON::stringify(_get_table_name_or_default()) + colon);
@@ -551,12 +553,12 @@ Error JSONWriter::_write_begin() {
 }
 
 Error JSONWriter::_write_record() {
-	String text = JSON::stringify(_record_tree(false), indent, text_options.sort_keys, true);
+	String text = JSON::stringify_spaced(_record_tree(false), indent, text_options.sort_keys, true, spacing);
 	if (!indent.is_empty()) {
 		text = text.replace("\n", "\n" + indent.repeat(depth + 1));
 	}
 	const bool keyed = key_index >= 0;
-	String head = record_count == 0 ? String(keyed ? "{" : "[") + end_statement : "," + end_statement;
+	String head = record_count == 0 ? String(keyed ? "{" : "[") + end_statement : comma + end_statement;
 	head += indent.repeat(depth + 1);
 	if (keyed) {
 		head += JSON::stringify(_key_text()) + colon;

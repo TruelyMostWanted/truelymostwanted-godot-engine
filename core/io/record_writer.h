@@ -216,6 +216,8 @@ class JSONWriter : public RecordWriter {
 	String indent;
 	String end_statement;
 	String colon;
+	String comma;
+	int spacing = 0;
 	int depth = 0;
 
 protected:

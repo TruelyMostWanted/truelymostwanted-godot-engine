@@ -31,7 +31,9 @@
 #include "data_table.h"
 
 #include "core/core_string_names.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table_reader.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/xml_writer.h"
@@ -156,6 +158,10 @@ static bool _data_table_convert(Variant::Type p_type, const Variant &p_value, Va
 		return true;
 	}
 	return false;
+}
+
+bool DataTable::convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
+	return _data_table_convert(p_type, p_value, r_value);
 }
 
 // Orders values of one type by `<`, other values by type; used by sort_rows().
@@ -1218,6 +1224,41 @@ void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	}
 	emit_signal(SNAME("cells_changed"), 0, 0, rows, column_count);
 	emit_changed();
+}
+
+Ref<DataTable> DataTable::create_snapshot() const {
+	Ref<DataTable> copy;
+	copy.instantiate();
+	Ref<DataTableSchema> own;
+	own.instantiate();
+	TypedArray<DataTableColumn> fields;
+	for (const Column &column : columns) {
+		copy->columns.push_back(Column(column));
+		Column &copied = copy->columns[copy->columns.size() - 1];
+		if (copied.field.is_valid()) {
+			copied.field = copied.field->duplicate();
+		}
+		fields.push_back(copied.field);
+	}
+	own->set_columns(fields);
+	own->set_key_column(get_key_column());
+	copy->schema = own;
+	copy->table_name = table_name;
+	copy->row_name = row_name;
+	copy->row_count = row_count;
+	return copy;
+}
+
+Error DataTable::apply_operation(const Ref<DataOperation> &p_operation) {
+	ERR_FAIL_COND_V(p_operation.is_null(), ERR_INVALID_PARAMETER);
+	ERR_FAIL_COND_V_MSG(load_running, ERR_BUSY, "The table is loading: operations can be applied when the load ends.");
+	return p_operation->apply(this);
+}
+
+Error DataTable::revert_operation(const Ref<DataOperation> &p_operation) {
+	ERR_FAIL_COND_V(p_operation.is_null(), ERR_INVALID_PARAMETER);
+	ERR_FAIL_COND_V_MSG(load_running, ERR_BUSY, "The table is loading: operations can be reverted when the load ends.");
+	return p_operation->revert(this);
 }
 
 Ref<DataTableValidation> DataTable::validate(const Ref<DataTableValidationOptions> &p_options) const {
@@ -2433,12 +2474,26 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	String text;
 	err = codec.write_bytes ? codec.write_bytes(p_source, r_context, bytes) : codec.write_text(p_source, r_context, text);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", p_path));
+	// Written to <path>.tmp and renamed, like the record writers: a failed write leaves the old file as it was.
+	const String temp_path = p_path + ".tmp";
+	Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", temp_path));
 	if (codec.write_bytes) {
 		file->store_buffer(bytes);
 	} else {
 		file->store_string(text);
+	}
+	file->flush();
+	const Error file_error = file->get_error();
+	file.unref();
+	if (file_error != OK && file_error != ERR_FILE_EOF) {
+		DirAccess::remove_absolute(temp_path);
+		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
+	}
+	Ref<DirAccess> dir = DirAccess::create_for_path(p_path);
+	if (dir->rename(temp_path, p_path) != OK) {
+		DirAccess::remove_absolute(temp_path);
+		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path));
 	}
 	return OK;
 }
@@ -2791,6 +2846,9 @@ void DataTable::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_key_column", "get_key_column");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");
+
+	ClassDB::bind_method(D_METHOD("apply_operation", "operation"), &DataTable::apply_operation);
+	ClassDB::bind_method(D_METHOD("revert_operation", "operation"), &DataTable::revert_operation);
 
 	ADD_SIGNAL(MethodInfo("cells_changed", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::INT, "row_count"), PropertyInfo(Variant::INT, "column_count")));
 	ADD_SIGNAL(MethodInfo("rows_inserted", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "count")));
