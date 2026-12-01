@@ -198,6 +198,95 @@ TEST_CASE("[Bench566] Parser benchmark (only with BENCH566_MODE set)") {
 
 // ---- #576: variants A, A+, A++, A+++ and libraries, sizes 1 to 100,000, one process per format and variant ----
 
+// Windowed read of the file (A++ and A+++): chunks of `p_window` bytes, scanned up to the last complete record.
+static size_t window_boundary(const String &p_format, const char *d, size_t n) {
+	if (p_format == "csv") {
+		for (size_t i = n; i > 0; i--) {
+			if (d[i - 1] == '\n') {
+				return i;
+			}
+		}
+	} else if (p_format == "json") {
+		for (size_t i = n; i > 0; i--) {
+			if (d[i - 1] == '}') {
+				return i;
+			}
+		}
+	} else if (p_format == "ini" || p_format == "toml") {
+		for (size_t i = n; i >= 2; i--) {
+			if (d[i - 1] == '\n' && d[i - 2] == '\n') {
+				return i;
+			}
+		}
+	} else if (p_format == "yaml") {
+		for (size_t i = n; i >= 5; i--) {
+			if (d[i - 5] == '\n' && d[i - 4] == ' ' && d[i - 3] == ' ' && d[i - 2] == '-' && d[i - 1] == ' ') {
+				return i - 4;
+			}
+		}
+	} else {
+		for (size_t i = n; i >= 7; i--) {
+			if (d[i - 1] == '>' && memcmp(d + i - 7, "</Item>", 7) == 0) {
+				return i;
+			}
+		}
+	}
+	return 0;
+}
+
+template <bool SIMD>
+static int run_window(const String &p_format, const String &p_path, size_t p_window, Bench576::ColumnarSink *p_columns, Bench576::NullSink *p_nulls, LocalVector<char> &r_buffer) {
+	using namespace Bench576;
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return 3;
+	}
+	DataTableRowSink *s = p_columns != nullptr ? static_cast<DataTableRowSink *>(p_columns) : static_cast<DataTableRowSink *>(p_nulls);
+	const size_t total = file->get_length();
+	size_t have = 0;
+	bool first = true;
+	while (true) {
+		const size_t want = MIN(p_window, total - file->get_position());
+		if (r_buffer.size() < have + want + 16) {
+			r_buffer.resize(have + want + 16);
+		}
+		file->get_buffer((uint8_t *)r_buffer.ptr() + have, want);
+		have += want;
+		const bool last = file->get_position() >= total;
+		size_t use = have;
+		if (!last) {
+			use = window_boundary(p_format, r_buffer.ptr(), have);
+			if (use == 0) {
+				continue; // no complete record yet: read more
+			}
+		}
+		if (SIMD && !validate_utf8(r_buffer.ptr(), use)) {
+			return 4;
+		}
+		const char *d = r_buffer.ptr();
+		if (p_format == "csv") {
+			scan_csv<true>(d, use, s, first);
+		} else if (p_format == "json") {
+			scan_json<true, SIMD>(d, use, s);
+		} else if (p_format == "ini") {
+			scan_lines<true, KIND_INI, SIMD>(d, use, s);
+		} else if (p_format == "xml") {
+			scan_xml<true>(d, use, s, first ? 0 : 1);
+		} else if (p_format == "yaml") {
+			scan_lines<true, KIND_YAML, SIMD>(d, use, s);
+		} else {
+			scan_lines<true, KIND_TOML, SIMD>(d, use, s);
+		}
+		first = false;
+		if (last) {
+			break;
+		}
+		memmove(r_buffer.ptr(), r_buffer.ptr() + use, have - use);
+		have -= use;
+	}
+	return 0;
+}
+
 static int run_variant(const String &p_format, const String &p_variant, bool p_parse, const String &p_path, LocalVector<char> &r_buffer, int64_t &r_rows, int64_t &r_sum) {
 	using namespace Bench576;
 	if (p_variant == "Atable") {
@@ -218,6 +307,15 @@ static int run_variant(const String &p_format, const String &p_variant, bool p_p
 		r_rows = p_parse ? nulls.rows : columns.rows;
 		r_sum = p_parse ? nulls.sum : (int64_t)columns.ints[0].size();
 		return reader->get_error() == OK ? 0 : 2;
+	}
+	if (p_variant.begins_with("A++w") || p_variant.begins_with("A+++w")) {
+		const bool simd = p_variant.begins_with("A+++w");
+		const String w = p_variant.substr(p_variant.find("w") + 1);
+		const size_t window = w == "64k" ? 65536 : 1048576;
+		const int code = simd ? run_window<true>(p_format, p_path, window, p_parse ? nullptr : &columns, p_parse ? &nulls : nullptr, r_buffer) : run_window<false>(p_format, p_path, window, p_parse ? nullptr : &columns, p_parse ? &nulls : nullptr, r_buffer);
+		r_rows = p_parse ? nulls.rows : columns.rows;
+		r_sum = p_parse ? nulls.sum : (int64_t)columns.ints[0].size();
+		return code;
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	if (file.is_null()) {
@@ -310,9 +408,16 @@ TEST_CASE("[Bench576] Parser benchmark series (only with BENCH576_MODE set)") {
 	const String format = os->get_environment("BENCH576_FORMAT");
 	const String variant = os->get_environment("BENCH576_VARIANT");
 	const String dir = os->get_environment("BENCH576_DIR");
-	const int sizes[] = { 1, 10, 100, 1000, 5000, 10000, 50000, 100000 };
+	Vector<int> sizes_list;
+	const String sizes_env = os->get_environment("BENCH576_SIZES");
+	for (const String &part : (sizes_env.is_empty() ? String("1,10,100,1000,5000,10000,50000,100000") : sizes_env).split(",")) {
+		sizes_list.push_back(part.to_int());
+	}
+	const int *sizes = sizes_list.ptr();
+	const int size_count = sizes_list.size();
 	if (mode == "GEN") {
-		for (int rows : sizes) {
+		for (int index = 0; index < size_count; index++) {
+			const int rows = sizes[index];
 			CHECK(make_table(rows)->save(vformat("%s/items_%d.%s", dir, rows, format)) == OK);
 		}
 		return;
@@ -320,7 +425,8 @@ TEST_CASE("[Bench576] Parser benchmark series (only with BENCH576_MODE set)") {
 	const bool parse = mode == "P";
 	const double baseline = peak_mb();
 	LocalVector<char> buffer;
-	for (int rows : sizes) {
+	for (int index = 0; index < size_count; index++) {
+		const int rows = sizes[index];
 		const String path = vformat("%s/items_%d.%s", dir, rows, format);
 		const int iterations = rows <= 100 ? 1000 : rows == 1000 ? 100
 				: rows == 5000									 ? 20

@@ -57,3 +57,8 @@ int run_rapidyaml(char *d, size_t n, DataTableRowSink *s, bool p_parse_only) {
 }
 
 } // namespace Bench576
+
+// Linked into the tests (see tests/test_builders.py).
+namespace ForceLink {
+void force_link_bench576_ryml() {}
+} // namespace ForceLink

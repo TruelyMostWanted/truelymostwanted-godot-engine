@@ -21,14 +21,11 @@ if env["scu_build"]:
 else:
     env.add_source_files(tests_obj, glob.glob("*.cpp") + force_link_sources)
 
-lib = env.add_library("tests", tests_obj)
-env.Prepend(LIBS=[lib])
-
 # Bench of #576 (measurement only, not for merge): vendored parser libraries under thirdparty/bench.
 bench_env = env.Clone()
 bench_env.disable_warnings()
 bench_env.Append(
-    CPPDEFINES=["PUGIXML_NO_EXCEPTIONS", "XML_STATIC", "TOML_EXCEPTIONS=0", "SIMDJSON_EXCEPTIONS=0", "XML_POOR_ENTROPY"]
+    CPPDEFINES=["PUGIXML_NO_EXCEPTIONS", "HAVE_EXPAT_CONFIG_H", "TOML_EXCEPTIONS=0", "SIMDJSON_EXCEPTIONS=0"]
 )
 bench_env.Append(CPPPATH=["#thirdparty/bench/rapidjson", "#thirdparty/bench/expat"])
 bench_sources = [
@@ -39,5 +36,10 @@ bench_sources = [
     "#thirdparty/bench/expat/xmlparse.c",
     "#thirdparty/bench/expat/xmlrole.c",
     "#thirdparty/bench/expat/xmltok.c",
+    "#thirdparty/bench/expat/xcs.c",
+    "#thirdparty/bench/expat/random_rand_s.c",
 ]
 bench_env.add_source_files(tests_obj, bench_sources)
+
+lib = env.add_library("tests", tests_obj)
+env.Prepend(LIBS=[lib])

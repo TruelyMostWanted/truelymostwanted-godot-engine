@@ -33,6 +33,7 @@
 // clang-format off
 #include <string.h>
 
+#define XML_STATIC 1
 #define RAPIDJSON_ASSERT(x) ((void)0)
 #define RAPIDJSON_SSE2 1
 #include <thirdparty/bench/pugixml/pugixml.hpp>
@@ -237,3 +238,8 @@ int run_inih(const char *d, size_t n, DataTableRowSink *s, bool p_parse_only) {
 }
 
 } // namespace Bench576
+
+// Linked into the tests (see tests/test_builders.py).
+namespace ForceLink {
+void force_link_bench576_small() {}
+} // namespace ForceLink

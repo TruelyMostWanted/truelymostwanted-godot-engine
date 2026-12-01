@@ -403,10 +403,10 @@ inline const char *trim_end(const char *b, const char *e) {
 
 // A+ / A++ scanners on UTF-8 slices of the file buffer (NUL padded). Written for the dialect the writers produce.
 template <bool FAST>
-void scan_csv(const char *d, size_t n, DataTableRowSink *s) {
+void scan_csv(const char *d, size_t n, DataTableRowSink *s, bool header = true) {
 	const char *p = d, *e = d + n;
 	LocalVector<char> scratch;
-	while (p < e && *p != '\n') {
+	while (header && p < e && *p != '\n') {
 		const char *f = p;
 		while (p < e && *p != ',' && *p != '\n' && *p != '\r') {
 			p++;
@@ -419,7 +419,9 @@ void scan_csv(const char *d, size_t n, DataTableRowSink *s) {
 			p++;
 		}
 	}
-	p++;
+	if (header) {
+		p++;
+	}
 	while (p < e) {
 		if (*p == '\n' || *p == '\r') {
 			p++;
@@ -617,11 +619,11 @@ inline void xml_decode(const char *p, const char *te, LocalVector<char> &scratch
 }
 
 template <bool FAST>
-void scan_xml(const char *d, size_t n, DataTableRowSink *s) {
+void scan_xml(const char *d, size_t n, DataTableRowSink *s, int depth0 = 0) {
 	const char *p = d, *e = d + n;
 	KeyMap km(s);
 	LocalVector<char> scratch;
-	int depth = 0;
+	int depth = depth0;
 	while (p < e) {
 		const char *lt = (const char *)memchr(p, '<', (size_t)(e - p));
 		if (lt == nullptr) {

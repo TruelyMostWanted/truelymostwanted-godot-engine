@@ -56,7 +56,7 @@ int run_simdjson(const char *d, size_t n, DataTableRowSink *s, bool p_parse_only
 		s->add_row();
 		for (auto field_result : row) {
 			ondemand::field field;
-			if (field_result.get(field)) {
+			if (std::move(field_result).get(field)) {
 				return 4;
 			}
 			std::string_view key;
@@ -104,3 +104,8 @@ int run_simdjson(const char *d, size_t n, DataTableRowSink *s, bool p_parse_only
 }
 
 } // namespace Bench576
+
+// Linked into the tests (see tests/test_builders.py).
+namespace ForceLink {
+void force_link_bench576_simdjson() {}
+} // namespace ForceLink
