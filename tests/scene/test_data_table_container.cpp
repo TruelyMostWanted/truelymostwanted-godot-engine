@@ -34,8 +34,10 @@ TEST_FORCE_LINK(test_data_table_container)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
+#include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
@@ -622,6 +624,53 @@ TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is c
 	CHECK_FALSE(errors.has_error);
 	CHECK(box->get_grid()->get_table().is_null());
 	CHECK(box->get_page_count() <= 1);
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the memory budget") {
+	const String path = TestUtils::get_temp_path("container_paged.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 30000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, (row * 7919) % 10007) + String::chr('\n'));
+		}
+	}
+	// 1 MiB budget: the file (about 400 KB) costs eight times its size as a DataTable.
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	SIGNAL_WATCH(box, "load_finished");
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_paged());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK_FALSE(box->is_loading());
+	Array finished;
+	finished.push_back(Array({ OK }));
+	SIGNAL_CHECK("load_finished", finished);
+	const Ref<DataTableView> view = box->get_view();
+	REQUIRE(view.is_valid());
+	CHECK(box->get_grid()->get_table() == view->get_table());
+	CHECK(view->get_row_count() == 30000);
+	CHECK(box->get_table()->get_row_count() == DataTableView::DEFAULT_PAGE_SIZE);
+	CHECK(box->get_page_count() == 30);
+	box->set_page(2);
+	CHECK(box->get_page() == 2);
+	CHECK(box->get_grid()->get_row_number_offset() == 2 * DataTableView::DEFAULT_PAGE_SIZE);
+	CHECK(String(box->get_table()->get_cell(0, 0)) == "Unit 2048");
+	CHECK(box->get_grid()->get_row_limit() == 0);
+	// An edit of the grid goes to the view.
+	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
+	CHECK(view->is_modified());
+	// Back to a small file: a full load.
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+	REQUIRE(box->load_table(path) == OK);
+	CHECK_FALSE(box->is_paged());
+	box->cancel_load();
+	SIGNAL_UNWATCH(box, "load_finished");
 	memdelete(box);
 }
 

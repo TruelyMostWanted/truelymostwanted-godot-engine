@@ -148,6 +148,7 @@ private:
 	// all rows from the offset.
 	int row_offset = 0;
 	int row_limit = 0;
+	int row_number_offset = 0; // Added to the numbers of the rows (a page of a DataTableView, #557).
 
 	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECTION_KIND_CELLS
 	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
@@ -432,6 +433,8 @@ public:
 	void set_row_offset(int p_offset);
 	int get_row_offset() const { return row_offset; }
 	void set_row_limit(int p_limit);
+	void set_row_number_offset(int p_offset);
+	int get_row_number_offset() const { return row_number_offset; }
 	int get_row_limit() const { return row_limit; }
 	void set_row_range(int p_offset, int p_limit);
 
