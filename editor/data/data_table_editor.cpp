@@ -1689,9 +1689,28 @@ DataTableEditor::~DataTableEditor() {
 	}
 }
 
+// A file above `application/data_tables/document_limit_mb` never goes through ResourceLoader in the editor:
+// it loads in the background in the Data Table dock (read-only until #555).
+bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
+	if (!EditorDataFile::is_large(p_path)) {
+		return false;
+	}
+	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
+	if (data_table_editor && data_table_editor->open_path(p_path)) {
+		data_table_editor->make_visible();
+		if (p_toast) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Table dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
+		}
+	}
+	return true;
+}
+
 void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], true)) {
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	if (resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true)) {
 		EditorInterface::get_singleton()->set_main_screen_editor("Script");
@@ -1701,6 +1720,9 @@ void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], false)) {
+		return;
+	}
 	// Any table, also of INI files and translation CSVs: the item names the dock it opens.
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
@@ -1722,6 +1744,9 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 void EditorContextMenuPluginDataTable::_open_data_tree(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], true)) {
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	DataTreeEditor *data_tree_editor = DataTreeEditor::get_singleton();
 	if (data_tree_editor && DataTreeEditor::can_edit(resource.ptr())) {

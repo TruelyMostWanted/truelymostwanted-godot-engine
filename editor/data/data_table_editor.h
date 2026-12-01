@@ -267,6 +267,7 @@ public:
 	// Opens a file by path: a table file above application/data_tables/document_limit_mb loads in the background
 	// (EditorDataFile, shown while it loads), any other file as edit() of its resource. False when nothing opened.
 	bool open_path(const String &p_path);
+	static bool open_large(const String &p_path, bool p_toast = false);
 
 	// For the extensions of modules.
 	HBoxContainer *get_toolbar() const;

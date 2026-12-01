@@ -46,6 +46,8 @@
 #include "core/string/localization_catalog.h"
 #include "core/variant/dictionary.h"
 #include "core/version.h"
+#include "editor/data/data_table_editor.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/doc/editor_help.h"
@@ -3532,6 +3534,12 @@ void DocumentEditorContainer::set_window_layout(Ref<ConfigFile> p_layout) {
 		}
 
 		if (is_script) {
+			// Truely (#554): a data file above the document limit is not restored as a text tab; it loads in the
+			// background in the Data Table dock instead of blocking the editor start.
+			if (EditorDataFile::is_large(path)) {
+				callable_mp_static(&DataTableEditor::open_large).call_deferred(path, false);
+				continue;
+			}
 			Ref<Resource> scr = ResourceLoader::load(path);
 			// Truely (#346): a data file listed in a catalog manifest loads as its catalog, which has no document
 			// editor (it opens in the inspector): the tab is not restored.
