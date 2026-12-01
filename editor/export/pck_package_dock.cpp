@@ -134,6 +134,7 @@ void PCKPackageDock::edit(const Ref<PCKPackage> &p_package) {
 		package->disconnect_changed(callable_mp(this, &PCKPackageDock::_queue_update));
 	}
 	package = p_package;
+	own_actions.clear();
 	package->connect_changed(callable_mp(this, &PCKPackageDock::_queue_update));
 	table.unref();
 	removal_table.unref();
@@ -302,33 +303,37 @@ void PCKPackageDock::_set_column_widths() {
 	}
 }
 
-void PCKPackageDock::_update_history_buttons() {
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	const int history = package.is_valid() ? undo_redo->get_history_id_for_object(package.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
-	bool can_undo = false;
-	bool can_redo = false;
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->has_history(history)) {
-		const EditorUndoRedoManager::History &steps = undo_redo->get_or_create_history(history);
-		can_undo = steps.undo_stack.size() > 0;
-		can_redo = steps.redo_stack.size() > 0;
+// True when the newest undo (or redo) step of the package's history was committed by this dock for this package.
+// A saved package lives in the global history, which holds unrelated actions too, so these are never touched.
+bool PCKPackageDock::_top_is_own(bool p_redo) const {
+	if (package.is_null()) {
+		return false;
 	}
-	container->set_undo_enabled(can_undo);
-	container->set_redo_enabled(can_redo);
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const int history = undo_redo->get_history_id_for_object(package.ptr());
+	if (history == int(EditorUndoRedoManager::INVALID_HISTORY) || !undo_redo->has_history(history)) {
+		return false;
+	}
+	const List<EditorUndoRedoManager::Action> &stack = p_redo ? undo_redo->get_or_create_history(history).redo_stack : undo_redo->get_or_create_history(history).undo_stack;
+	return !stack.is_empty() && own_actions.has(stack.back()->get().timestamp);
+}
+
+void PCKPackageDock::_update_history_buttons() {
+	container->set_undo_enabled(_top_is_own(false));
+	container->set_redo_enabled(_top_is_own(true));
 }
 
 void PCKPackageDock::_undo_requested() {
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	const int history = package.is_valid() ? undo_redo->get_history_id_for_object(package.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY)) {
-		undo_redo->undo_history(history);
+	if (_top_is_own(false)) {
+		EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+		undo_redo->undo_history(undo_redo->get_history_id_for_object(package.ptr()));
 	}
 }
 
 void PCKPackageDock::_redo_requested() {
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	const int history = package.is_valid() ? undo_redo->get_history_id_for_object(package.ptr()) : int(EditorUndoRedoManager::INVALID_HISTORY);
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY)) {
-		undo_redo->redo_history(history);
+	if (_top_is_own(true)) {
+		EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+		undo_redo->redo_history(undo_redo->get_history_id_for_object(package.ptr()));
 	}
 }
 
@@ -378,6 +383,14 @@ void PCKPackageDock::_commit(const String &p_action, const Array &p_files, const
 	undo_redo->add_undo_property(package.ptr(), "files", package->get("files"));
 	undo_redo->add_undo_property(package.ptr(), "removals", package->get("removals"));
 	undo_redo->commit_action();
+	const int history = undo_redo->get_history_id_for_object(package.ptr());
+	if (undo_redo->has_history(history)) {
+		const List<EditorUndoRedoManager::Action> &stack = undo_redo->get_or_create_history(history).undo_stack;
+		if (!stack.is_empty()) {
+			own_actions.insert(stack.back()->get().timestamp);
+		}
+	}
+	_update_history_buttons(); // history_changed came before the step was known as own.
 }
 
 void PCKPackageDock::_add_sources(const PackedStringArray &p_sources, const String &p_folder) {
@@ -502,7 +515,20 @@ void PCKPackageDock::_dir_selected(const String &p_dir) {
 }
 
 void PCKPackageDock::_destination_confirmed() {
-	String folder = destination_edit->get_text().strip_edges();
+	String folder = destination_edit->get_text().strip_edges().replace_char('\\', '/');
+	if (!folder.begins_with("res://")) {
+		folder = "res://" + folder.trim_prefix("/");
+	}
+	const bool has_parent = folder.contains("..");
+	folder = folder.simplify_path();
+	if (has_parent || folder.contains("..")) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Invalid destination folder \"%s\"."), destination_edit->get_text()), EditorToaster::SEVERITY_WARNING);
+		pending_drop.clear();
+		return;
+	}
+	if (!folder.ends_with("/")) {
+		folder += "/";
+	}
 	_add_sources(pending_drop, folder);
 	pending_drop.clear();
 }
@@ -575,8 +601,15 @@ void PCKPackageDock::_table_cells_pasted(const PackedInt32Array &p_rows, const P
 	Array files = package->get("files");
 	PackedStringArray removals = package->get("removals");
 	bool changed = false;
-	for (int i = 0; i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
-		changed = _apply_cell(files, removals, p_rows[i], p_columns[i], p_values[i]) || changed;
+	// Renames last: the other cells of a renamed row are still found by their shown destination.
+	const Ref<DataTable> shown = container->get_table();
+	const int destination_column = shown.is_valid() ? shown->find_column(SNAME("destination_path")) : -1;
+	for (int pass = 0; pass < 2; pass++) {
+		for (int i = 0; i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
+			if ((p_columns[i] == destination_column) == (pass == 1)) {
+				changed = _apply_cell(files, removals, p_rows[i], p_columns[i], p_values[i]) || changed;
+			}
+		}
 	}
 	if (changed) {
 		_commit(TTR("Paste Cells in Pack"), files, removals);
@@ -743,7 +776,6 @@ void PCKPackageDock::_notification(int p_what) {
 }
 
 PCKPackageDock::PCKPackageDock() {
-	singleton = this;
 	set_name(TTRC("PCK Package"));
 	set_icon_name("PCKPackage");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_pck_package_bottom_panel", TTRC("Toggle PCK Package Dock")));
@@ -825,10 +857,4 @@ PCKPackageDock::PCKPackageDock() {
 	destination_dialog->register_text_enter(destination_edit);
 
 	_update_title();
-}
-
-PCKPackageDock::~PCKPackageDock() {
-	if (singleton == this) {
-		singleton = nullptr;
-	}
 }

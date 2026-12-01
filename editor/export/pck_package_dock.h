@@ -79,9 +79,8 @@ class PCKPackageDock : public EditorDock {
 		FILE_ACTION_ADD_REMOVALS,
 	};
 
-	static inline PCKPackageDock *singleton = nullptr;
-
 	Ref<PCKPackage> package;
+	HashSet<double> own_actions; // Timestamps of the undo actions committed by this dock for the package.
 	bool update_queued = false;
 	bool updating = false;
 	bool removals_shown = false; // The table shows the removal entries instead of the files.
@@ -136,6 +135,7 @@ class PCKPackageDock : public EditorDock {
 	void _table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	void _table_row_add_requested(int p_row);
 	void _table_rows_removal_requested(const PackedInt32Array &p_rows);
+	bool _top_is_own(bool p_redo) const;
 	void _undo_requested();
 	void _redo_requested();
 
@@ -154,5 +154,4 @@ public:
 	Ref<PCKPackage> get_package() const { return package; }
 
 	PCKPackageDock();
-	~PCKPackageDock();
 };
