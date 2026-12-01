@@ -716,6 +716,37 @@ TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the
 	memdelete(box);
 }
 
+TEST_CASE("[SceneTree][DataTableContainer] set_table(null) lets go of a view whose file closed") {
+	const String path = TestUtils::get_temp_path("container_closed_view.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 300; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	view->set_page_size(250);
+	REQUIRE(view->open(path) == OK);
+	for (int i = 0; i < 100000 && view->is_loading(); i++) {
+		view->step();
+	}
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	box->attach_view(view);
+	CHECK(box->is_paged());
+	CHECK(box->get_page_size() == 250);
+	view->close(); // The view's table is null now.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(box->is_paged());
+	CHECK(box->get_page_size() == DataTableContainer::DEFAULT_PAGE_SIZE);
+	Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+	CHECK_FALSE(status->get_text().contains("paged"));
+	memdelete(box);
+}
+
 TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes it before its children are freed") {
 	const String path = TestUtils::get_temp_path("container_deleted.csv");
 	{

@@ -759,8 +759,10 @@ void DataTableContainer::_validate_property(PropertyInfo &p_property) const {
 }
 
 void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
-	if (view.is_valid() && p_table != view->get_table()) {
+	// A null table lets go of the view too: a closed view has no table, so it would equal null.
+	if (view.is_valid() && !setting_view && (p_table != view->get_table() || p_table.is_null())) {
 		_close_view();
+		_update_paging();
 	}
 	if (load_task.is_valid() && is_loading() && p_table != load_task->get_table()) {
 		cancel_load();
@@ -880,7 +882,9 @@ void DataTableContainer::_setup_view(const Ref<DataTableView> &p_view) {
 	view_load_signaled = view->get_state() == DataTableView::STATE_READY && !view_owned;
 	view->connect(SNAME("state_changed"), callable_mp(this, &DataTableContainer::_view_state_changed));
 	view->connect(SNAME("progressed"), callable_mp(this, &DataTableContainer::_view_progressed));
+	setting_view = true;
 	set_table(view->get_table());
+	setting_view = false;
 	load_file = view->get_path().get_file();
 	editable_before_view = grid->is_editable();
 	column_edit_before_view = int(grid->get_column_edit());

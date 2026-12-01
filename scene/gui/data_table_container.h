@@ -108,6 +108,7 @@ private:
 	int column_edit_before_view = 0;
 	bool view_load_signaled = false;
 	int64_t view_estimate = 0; // What the file costs as a DataTable, read once when the view is attached.
+	bool setting_view = false; // _setup_view() sets the view's table, which may still be null while indexing.
 	bool view_owned = true; // False: the Data Table dock owns the view (attach_view()); closing the container only lets go.
 	void _setup_view(const Ref<DataTableView> &p_view);
 	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
@@ -194,7 +195,7 @@ public:
 	BitField<ToolbarButton> get_toolbar_buttons() const { return toolbar_buttons; }
 	void set_page_size(int p_size);
 	void reset_page_size(); // Back to 100 rows; a host calls it when it shows another source. C++ only.
-	int get_page_size() const { return page_size; }
+	int get_page_size() const { return view.is_valid() ? view->get_page_size() : page_size; }
 	void set_page(int p_page);
 	int get_page() const;
 	int get_page_count() const;
