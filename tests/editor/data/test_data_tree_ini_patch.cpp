@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_tree_ini_patch)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/ini_format.h"
+#include "core/os/os.h"
 #include "editor/data/data_tree_adapter.h"
 
 namespace TestDataTreeINIPatch {
@@ -190,6 +191,21 @@ TEST_CASE("[DataTreeAdapter][INI] Value, key and section edits keep the comments
 	CHECK(f.adapter->set_value(PackedStringArray({ "player", "level" }), 3) == OK);
 	CHECK(f.ini->get_parsed_text() == before);
 	CHECK(f.adapter->get_text_notice().is_empty());
+}
+
+TEST_CASE("[DataTreeAdapter][INI] Moving a section of a big file") {
+	String text = "; The file\n";
+	for (int i = 0; i < 2000; i++) {
+		text += vformat("; Section %d\n[section%d]\nkey=%d\nname=\"Item %d\"\n\n", i, i, i, i);
+	}
+	Fixture f(text);
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	CHECK(f.adapter->move(PackedStringArray({ "section1999" }), 0) == OK);
+	const uint64_t move_time = OS::get_singleton()->get_ticks_usec() - start;
+	CHECK(f.adapter->get_text_notice().is_empty());
+	CHECK(f.ini->get_parsed_text().begins_with("; Section 1999\n[section1999]\nkey=1999\n"));
+	CHECK(f.ini->get_parsed_text().contains("; The file\n; Section 0\n[section0]\n"));
+	print_line(vformat("INI move in a file of 2000 sections: %d ms", (int)(move_time / 1000)));
 }
 
 } // namespace TestDataTreeINIPatch

@@ -2137,26 +2137,29 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 				}
 			}
 		}
+		// Where each sibling section starts in the text, and where its last block ends.
 		const String prefix = section.is_empty() ? String() : section + "/";
+		HashMap<String, int> first_start;
+		HashMap<String, int> last_end;
+		for (uint32_t j = 0; j < headers.size(); j++) {
+			const String &header = info[headers[j]].section;
+			const String child = header.begins_with(prefix) ? header.substr(prefix.length()).get_slicec('/', 0) : String();
+			if (child.is_empty() || child == segment || !sections.has(child)) {
+				continue;
+			}
+			if (!first_start.has(child)) {
+				first_start[child] = starts[j];
+			}
+			last_end[child] = j + 1 < headers.size() ? starts[j + 1] : end;
+		}
 		int at = -1;
 		for (int k = to + 1; k < order.size() && at < 0; k++) {
-			if (sections.has(order[k])) {
-				for (uint32_t j = 0; j < headers.size() && at < 0; j++) {
-					if (_ini_tree_in_section(info[headers[j]].section, prefix + order[k])) {
-						at = starts[j];
-					}
-				}
-			}
+			const int *start = first_start.getptr(order[k]);
+			at = start ? *start : -1;
 		}
 		if (at < 0) {
-			for (int k = 0; k < order.size(); k++) {
-				if (k != to && sections.has(order[k])) {
-					for (uint32_t j = 0; j < headers.size(); j++) {
-						if (_ini_tree_in_section(info[headers[j]].section, prefix + order[k])) {
-							at = MAX(at, j + 1 < headers.size() ? starts[j + 1] : end);
-						}
-					}
-				}
+			for (const KeyValue<String, int> &kv : last_end) {
+				at = MAX(at, kv.value);
 			}
 		}
 		if (at < 0) {
