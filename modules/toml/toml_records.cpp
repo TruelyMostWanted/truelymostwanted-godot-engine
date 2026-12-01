@@ -266,6 +266,68 @@ bool TOMLReader::_has_next() {
 	}
 }
 
+// The record in `p_slice` (`[[T]]` and its `key = value` lines) when every value is a plain scalar of
+// RecordScan::classify(). False: TOML::parse_text() reads it.
+bool TOMLReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
+	pending.clear();
+	arena.clear();
+	const char *p = (const char *)p_slice.ptr();
+	const char *end = p + p_slice.size();
+	bool header = false;
+	bool ok = !keyed;
+	while (p < end && ok) {
+		const char *line_end = (const char *)memchr(p, '\n', end - p);
+		if (line_end == nullptr) {
+			line_end = end;
+		}
+		const char *b = p;
+		const char *e = line_end;
+		p = line_end + 1;
+		while (e > b && uint8_t(e[-1]) <= ' ') {
+			e--;
+		}
+		while (b < e && uint8_t(*b) <= ' ') {
+			b++;
+		}
+		if (b >= e || *b == '#') {
+			continue;
+		}
+		if (!header) {
+			header = e - b >= 5 && b[0] == '[' && b[1] == '[' && e[-1] == ']' && e[-2] == ']';
+			ok = header;
+			continue;
+		}
+		const char *equal = (const char *)memchr(b, '=', e - b);
+		if (equal == nullptr) {
+			ok = false;
+			break;
+		}
+		const char *key_end = equal;
+		while (key_end > b && uint8_t(key_end[-1]) <= ' ') {
+			key_end--;
+		}
+		for (const char *k = b; k < key_end; k++) {
+			if (!RecordScan::is_word_char(*k) && *k != '-') {
+				ok = false;
+			}
+		}
+		const char *value = equal + 1;
+		while (value < e && uint8_t(*value) <= ' ') {
+			value++;
+		}
+		if (!ok || key_end == b || !_pending_value(b, uint32_t(key_end - b), RecordScan::classify(value, e, RecordScan::Value::TOML, arena))) {
+			ok = false;
+		}
+	}
+	if (!ok || !header) {
+		pending.clear();
+		arena.clear();
+		return false;
+	}
+	_pending_flush();
+	return true;
+}
+
 bool TOMLReader::_read_next() {
 	const int start_line = window.line;
 	LocalVector<uint8_t> &slice = slice_bytes;
@@ -303,6 +365,9 @@ bool TOMLReader::_read_next() {
 	}
 	multiline = 0;
 	if (!sink) {
+		return true;
+	}
+	if (fast_scan && _read_flat(slice)) {
 		return true;
 	}
 	Dictionary data;

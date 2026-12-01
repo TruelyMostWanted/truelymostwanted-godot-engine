@@ -32,6 +32,7 @@
 
 #include "core/io/file_access_memory.h"
 #include "core/io/ini_format.h"
+#include "core/io/record_scan.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -134,6 +135,53 @@ bool RecordWindow::read_line(LocalVector<uint8_t> &r_line, int64_t p_max, bool &
 	return true;
 }
 
+const char *RecordWindow::view(int p_min, int &r_available) {
+	int available = chunk_length - chunk_position;
+	if (available < p_min && file.is_valid()) {
+		if (chunk_position > 0) {
+			if (available > 0) {
+				memmove(chunk.ptr(), chunk.ptr() + chunk_position, available);
+			}
+			chunk_start += chunk_position;
+			chunk_length = available;
+			chunk_position = 0;
+		}
+		const uint32_t wanted = uint32_t(MAX(int64_t(CHUNK_SIZE), int64_t(p_min) + CHUNK_SIZE));
+		if (chunk.size() < wanted) {
+			chunk.resize(wanted);
+		}
+		while (chunk_length < p_min) {
+			const int64_t remaining = int64_t(file->get_length()) - int64_t(file->get_position());
+			const int64_t want = MIN(int64_t(chunk.size()) - chunk_length, remaining);
+			if (want <= 0) {
+				break;
+			}
+			const int64_t got = int64_t(file->get_buffer(chunk.ptr() + chunk_length, want));
+			if (got <= 0) {
+				break;
+			}
+			chunk_length += int(got);
+		}
+		available = chunk_length - chunk_position;
+	}
+	r_available = available;
+	return chunk.is_empty() ? nullptr : (const char *)chunk.ptr() + chunk_position;
+}
+
+void RecordWindow::advance(int p_count) {
+	const uint8_t *p = chunk.ptr() + chunk_position;
+	const uint8_t *end = p + p_count;
+	while (p < end) {
+		const uint8_t *newline = (const uint8_t *)memchr(p, '\n', end - p);
+		if (newline == nullptr) {
+			break;
+		}
+		line++;
+		p = newline + 1;
+	}
+	chunk_position += p_count;
+}
+
 // RecordReader.
 
 int RecordReader::DictionarySink::add_column(const StringName &p_name, Variant::Type p_type) {
@@ -205,6 +253,76 @@ Error RecordReader::_fall_back(const Variant &p_document, const String &p_reason
 	keyed = context.key_column != StringName();
 	_fall_back_records(collector.records, p_reason);
 	return OK;
+}
+
+void RecordReader::_emit_cell(const PendingCell &p_cell) {
+	const int column = _column(p_cell.name, p_cell.name_length);
+	switch (p_cell.kind) {
+		case PendingCell::TEXT:
+			sink->set_text(column, p_cell.text, p_cell.length);
+			break;
+		case PendingCell::ARENA_TEXT:
+			sink->set_text(column, arena.ptr() + p_cell.integer, p_cell.length);
+			break;
+		case PendingCell::INT:
+			sink->set_int(column, p_cell.integer);
+			break;
+		case PendingCell::FLOAT:
+			sink->set_float(column, p_cell.number);
+			break;
+		case PendingCell::BOOL:
+			sink->set_bool(column, p_cell.integer != 0);
+			break;
+		case PendingCell::NIL:
+			sink->set_cell(column, Variant());
+			break;
+	}
+}
+
+void RecordReader::_pending_flush() {
+	_begin_record();
+	for (const PendingCell &cell : pending) {
+		_emit_cell(cell);
+	}
+	pending.clear();
+	arena.clear();
+}
+
+bool RecordReader::_pending_value(const char *p_name, uint32_t p_name_length, const RecordScan::Value &p_value) {
+	PendingCell cell;
+	cell.name = p_name;
+	cell.name_length = p_name_length;
+	cell.length = p_value.length;
+	switch (p_value.kind) {
+		case RecordScan::Value::TEXT:
+			cell.kind = PendingCell::TEXT;
+			cell.text = p_value.text;
+			break;
+		case RecordScan::Value::ARENA_TEXT:
+			cell.kind = PendingCell::ARENA_TEXT;
+			cell.integer = p_value.integer;
+			break;
+		case RecordScan::Value::INT:
+			cell.kind = PendingCell::INT;
+			cell.integer = p_value.integer;
+			break;
+		case RecordScan::Value::FLOAT:
+			cell.kind = PendingCell::FLOAT;
+			cell.number = p_value.number;
+			break;
+		case RecordScan::Value::BOOL:
+			cell.kind = PendingCell::BOOL;
+			cell.integer = p_value.integer;
+			break;
+		case RecordScan::Value::NIL:
+			cell.kind = PendingCell::NIL;
+			cell.integer = 0;
+			break;
+		default:
+			return false;
+	}
+	pending.push_back(cell);
+	return true;
 }
 
 void RecordReader::_begin_record() {
@@ -577,6 +695,27 @@ bool INIReader::_read_section_line(String &r_section, int &r_line) {
 		}
 		return false;
 	}
+	line_is_key = false;
+	if (fast_scan) {
+		// Blank lines, comments and `key=value` lines are told from the bytes; only a section line becomes a String.
+		const char *begin = (const char *)record_bytes.ptr();
+		const char *end = begin + record_bytes.size();
+		while (begin < end && uint8_t(*begin) <= ' ') {
+			begin++;
+		}
+		if (begin == end || *begin == ';' || *begin == '#') {
+			r_section = String();
+			return true;
+		}
+		if (*begin != '[' && uint8_t(*begin) < 0x80) {
+			const char *equal = (const char *)memchr(begin, '=', end - begin);
+			if (equal != nullptr && equal != begin) {
+				line_is_key = true;
+				r_section = String();
+				return true;
+			}
+		}
+	}
 	String text;
 	if (!_ini_parse_line(record_bytes, text)) {
 		r_section = String();
@@ -745,6 +884,47 @@ bool INIReader::_has_next() {
 	}
 }
 
+// A `key=value` line whose value has a plain form (RecordScan::classify()), straight from the bytes. False: the generic
+// code reads the line.
+bool INIReader::_read_ini_cell() {
+	const char *begin = (const char *)record_bytes.ptr();
+	const char *end = begin + record_bytes.size();
+	while (begin < end && uint8_t(*begin) <= ' ') {
+		begin++;
+	}
+	while (end > begin && uint8_t(end[-1]) <= ' ') {
+		end--;
+	}
+	const char *equal = (const char *)memchr(begin, '=', end - begin);
+	if (equal == nullptr || *begin == '"') {
+		return false;
+	}
+	const char *key_end = equal;
+	while (key_end > begin && uint8_t(key_end[-1]) <= ' ') {
+		key_end--;
+	}
+	const char *value_begin = equal + 1;
+	while (value_begin < end && uint8_t(*value_begin) <= ' ') {
+		value_begin++;
+	}
+	if (key_end == begin) {
+		return false;
+	}
+	if (!sink) {
+		return true;
+	}
+	arena.clear();
+	pending.clear();
+	const RecordScan::Value value = RecordScan::classify(value_begin, end, RecordScan::Value::INI, arena);
+	if (!_pending_value(begin, uint32_t(key_end - begin), value)) {
+		return false;
+	}
+	_emit_cell(pending[0]);
+	pending.clear();
+	arena.clear();
+	return true;
+}
+
 bool INIReader::_read_next() {
 	String line_text;
 	int line = 0;
@@ -770,7 +950,12 @@ bool INIReader::_read_next() {
 			}
 			break;
 		}
-		if (line_text.is_empty()) {
+		if (line_is_key) {
+			if (in_record && current_sub.is_empty() && _read_ini_cell()) {
+				continue;
+			}
+			line_text = String::utf8((const char *)record_bytes.ptr(), record_bytes.size()).strip_edges();
+		} else if (line_text.is_empty()) {
 			continue;
 		}
 		if (line_text.begins_with("[")) {
@@ -1071,7 +1256,246 @@ bool JSONReader::_has_next() {
 	return c != ']' && c != '}';
 }
 
+// Reads the flat record at `p_begin` (an object of strings, numbers, true, false and null, no nesting) into `pending`.
+JSONReader::ScanResult JSONReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
+	pending.clear();
+	arena.clear();
+	const char *p = p_begin;
+	if (p >= p_end) {
+		return SCAN_MORE;
+	}
+	if (*p != '{') {
+		return SCAN_GENERIC;
+	}
+	p++;
+	auto skip_space = [&]() {
+		while (p < p_end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+	};
+	skip_space();
+	if (p >= p_end) {
+		return SCAN_MORE;
+	}
+	while (*p != '}') {
+		if (*p != '"') {
+			return SCAN_GENERIC;
+		}
+		PendingCell cell;
+		const char *key_end = RecordScan::find_quote_or_escape(p + 1, p_end);
+		if (key_end >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*key_end == '\\') {
+			return SCAN_GENERIC;
+		}
+		cell.name = p + 1;
+		cell.name_length = uint32_t(key_end - p - 1);
+		p = key_end + 1;
+		skip_space();
+		if (p >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*p != ':') {
+			return SCAN_GENERIC;
+		}
+		p++;
+		skip_space();
+		if (p >= p_end) {
+			return SCAN_MORE;
+		}
+		const char c = *p;
+		if (c == '"') {
+			const char *start = p + 1;
+			const char *stop = RecordScan::find_quote_or_escape(start, p_end);
+			if (stop >= p_end) {
+				return SCAN_MORE;
+			}
+			if (*stop == '"') {
+				cell.kind = PendingCell::TEXT;
+				cell.text = start;
+				cell.length = uint32_t(stop - start);
+				p = stop + 1;
+			} else {
+				// Escapes: the text is decoded into the arena.
+				const uint32_t offset = arena.size();
+				const char *piece = start;
+				while (true) {
+					const uint32_t old_size = arena.size();
+					arena.resize(old_size + (stop - piece));
+					memcpy(arena.ptr() + old_size, piece, stop - piece);
+					if (*stop == '"') {
+						break;
+					}
+					if (stop + 1 >= p_end) {
+						return SCAN_MORE;
+					}
+					char decoded[4];
+					int decoded_length = 1;
+					const char escape = stop[1];
+					stop += 2;
+					switch (escape) {
+						case '"':
+						case '\\':
+						case '/':
+							decoded[0] = escape;
+							break;
+						case 'b':
+							decoded[0] = '\b';
+							break;
+						case 'f':
+							decoded[0] = '\f';
+							break;
+						case 'n':
+							decoded[0] = '\n';
+							break;
+						case 'r':
+							decoded[0] = '\r';
+							break;
+						case 't':
+							decoded[0] = '\t';
+							break;
+						case 'u': {
+							if (stop + 4 > p_end) {
+								return SCAN_MORE;
+							}
+							int code = RecordScan::hex4(stop);
+							if (code <= 0) {
+								return SCAN_GENERIC;
+							}
+							stop += 4;
+							if (code >= 0xD800 && code <= 0xDBFF) {
+								if (stop + 6 > p_end) {
+									return SCAN_MORE;
+								}
+								const int low = stop[0] == '\\' && stop[1] == 'u' ? RecordScan::hex4(stop + 2) : -1;
+								if (low < 0xDC00 || low > 0xDFFF) {
+									return SCAN_GENERIC;
+								}
+								code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+								stop += 6;
+							} else if (code >= 0xDC00 && code <= 0xDFFF) {
+								return SCAN_GENERIC;
+							}
+							decoded_length = int(RecordScan::put_utf8(decoded, uint32_t(code)) - decoded);
+							break;
+						}
+						default:
+							return SCAN_GENERIC;
+					}
+					const uint32_t at = arena.size();
+					arena.resize(at + decoded_length);
+					memcpy(arena.ptr() + at, decoded, decoded_length);
+					piece = stop;
+					stop = RecordScan::find_quote_or_escape(piece, p_end);
+					if (stop >= p_end) {
+						return SCAN_MORE;
+					}
+				}
+				cell.kind = PendingCell::ARENA_TEXT;
+				cell.integer = offset;
+				cell.length = arena.size() - offset;
+				p = stop + 1;
+			}
+		} else if (c == '-' || (c >= '0' && c <= '9')) {
+			const char *start = p;
+			while (p < p_end && ((*p >= '0' && *p <= '9') || *p == '-' || *p == '+' || *p == '.' || *p == 'e' || *p == 'E')) {
+				p++;
+			}
+			if (p >= p_end) {
+				return SCAN_MORE;
+			}
+			double number = 0;
+			if (!RecordScan::parse_float(start, p, number)) {
+				if (p - start > 63) {
+					return SCAN_GENERIC;
+				}
+				char token[64];
+				memcpy(token, start, p - start);
+				token[p - start] = 0;
+				number = String::to_float(token);
+			}
+			cell.kind = PendingCell::FLOAT;
+			cell.number = number;
+		} else if (c == 't' || c == 'f' || c == 'n') {
+			const int length = c == 'f' ? 5 : 4;
+			if (p + length >= p_end) {
+				return SCAN_MORE;
+			}
+			if (memcmp(p, c == 't' ? "true" : (c == 'f' ? "false" : "null"), length) != 0) {
+				return SCAN_GENERIC;
+			}
+			cell.kind = c == 'n' ? PendingCell::NIL : PendingCell::BOOL;
+			cell.integer = c == 't' ? 1 : 0;
+			p += length;
+		} else {
+			return SCAN_GENERIC; // Nested values and anything else.
+		}
+		pending.push_back(cell);
+		skip_space();
+		if (p >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*p == ',') {
+			p++;
+			skip_space();
+			if (p >= p_end) {
+				return SCAN_MORE;
+			}
+		} else if (*p != '}') {
+			return SCAN_GENERIC;
+		}
+	}
+	r_used = int(p + 1 - p_begin);
+	return SCAN_DONE;
+}
+
+// The flat record at the window, read from the window's memory. False: the generic reader takes the record.
+bool JSONReader::_read_flat() {
+	constexpr int LOOKAHEAD = 4096;
+	if (!_skip_space()) {
+		return false;
+	}
+	int want = LOOKAHEAD;
+	int available = 0;
+	const char *data = window.view(want, available);
+	ScanResult result = SCAN_GENERIC;
+	int used = 0;
+	while (true) {
+		result = _scan_record(data, data + available, used);
+		if (result != SCAN_MORE) {
+			break;
+		}
+		if (available < want || int64_t(available) > max_record_size) {
+			result = SCAN_GENERIC; // The file ends inside the record: the generic reader reports it.
+			break;
+		}
+		want = available * 2;
+		data = window.view(want, available);
+	}
+	if (result != SCAN_DONE || used > max_record_size) {
+		pending.clear();
+		arena.clear();
+		return false;
+	}
+	window.advance(used);
+	if (sink) {
+		_pending_flush();
+	} else {
+		pending.clear();
+		arena.clear();
+	}
+	return true;
+}
+
 bool JSONReader::_read_next() {
+	if (fast_scan && !keyed && window.is_open() && _read_flat()) {
+		_skip_space();
+		if (window.peek() == ',') {
+			window.next();
+		}
+		return true;
+	}
 	Variant key;
 	if (keyed) {
 		record_bytes.clear();

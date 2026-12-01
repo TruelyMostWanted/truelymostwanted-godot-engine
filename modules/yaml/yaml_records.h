@@ -47,6 +47,7 @@ class YAMLReader : public RecordReader {
 
 	bool _read_line(String &r_line, int &r_indent, bool &r_content);
 	Error _read_whole(const String &p_reason);
+	bool _read_flat(const LocalVector<uint8_t> &p_slice);
 
 protected:
 	static void _bind_methods();

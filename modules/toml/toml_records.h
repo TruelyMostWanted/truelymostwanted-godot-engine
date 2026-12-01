@@ -50,6 +50,7 @@ class TOMLReader : public RecordReader {
 	void _track_multiline(const LocalVector<uint8_t> &p_line);
 	bool _is_record_start(const LocalVector<uint8_t> &p_line, String *r_key);
 	Error _read_whole(const String &p_reason);
+	bool _read_flat(const LocalVector<uint8_t> &p_slice);
 
 protected:
 	static void _bind_methods();

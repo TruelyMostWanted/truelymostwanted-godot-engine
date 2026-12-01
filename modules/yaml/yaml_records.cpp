@@ -189,6 +189,85 @@ bool YAMLReader::_has_next() {
 	}
 }
 
+// The record in `p_slice` ("- key: value" and the lines of its fields below) when every field is a plain scalar of
+// RecordScan::classify(). False: YAML::parse_text() reads it.
+bool YAMLReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
+	pending.clear();
+	arena.clear();
+	const char *p = (const char *)p_slice.ptr();
+	const char *end = p + p_slice.size();
+	int field_indent = -1;
+	bool ok = true;
+	while (p < end && ok) {
+		const char *line_end = (const char *)memchr(p, '\n', end - p);
+		if (line_end == nullptr) {
+			line_end = end;
+		}
+		const char *b = p;
+		const char *e = line_end;
+		p = line_end + 1;
+		while (e > b && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\t')) {
+			e--;
+		}
+		int indent = 0;
+		while (b < e && *b == ' ') {
+			b++;
+			indent++;
+		}
+		if (b >= e || *b == '#') {
+			continue;
+		}
+		if (field_indent < 0) {
+			if (indent != 0 || e - b < 3 || b[0] != '-' || b[1] != ' ') {
+				ok = false;
+				break;
+			}
+			b += 2;
+			indent += 2;
+			while (b < e && *b == ' ') {
+				b++;
+				indent++;
+			}
+			field_indent = indent;
+		} else if (indent != field_indent) {
+			ok = false;
+			break;
+		}
+		if (b >= e || !(RecordScan::is_letter(*b) || *b == '_')) {
+			ok = false;
+			break;
+		}
+		const char *colon = (const char *)memchr(b, ':', e - b);
+		if (colon == nullptr || colon + 1 >= e || colon[1] != ' ') {
+			ok = false;
+			break;
+		}
+		for (const char *k = b; k < colon; k++) {
+			if (!RecordScan::is_word_char(*k) && *k != '-' && *k != ' ') {
+				ok = false;
+			}
+		}
+		const char *key_end = colon;
+		while (key_end > b && key_end[-1] == ' ') {
+			key_end--;
+		}
+		const char *value = colon + 1;
+		while (value < e && *value == ' ') {
+			value++;
+		}
+		if (!ok || RecordScan::is_reserved_word(b, key_end) || !_pending_value(b, uint32_t(key_end - b), RecordScan::classify(value, e, RecordScan::Value::YAML, arena))) {
+			ok = false;
+		}
+	}
+	if (!ok || field_indent < 0) {
+		pending.clear();
+		arena.clear();
+		return false;
+	}
+	_pending_flush();
+	return true;
+}
+
 bool YAMLReader::_read_next() {
 	const int start_line = window.line;
 	LocalVector<uint8_t> &slice = slice_bytes;
@@ -222,6 +301,9 @@ bool YAMLReader::_read_next() {
 		}
 	}
 	if (!sink) {
+		return true;
+	}
+	if (fast_scan && sequence && _read_flat(slice)) {
 		return true;
 	}
 	Variant data;

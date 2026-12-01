@@ -47,12 +47,24 @@ class XMLReader : public RecordReader {
 		MARKUP_OTHER,
 	};
 
+	// What _scan_record() found: a complete record, one that goes on beyond the bytes it was given, or one that only the
+	// generic reader reads (attributes, nesting, CDATA, comments, numeric entities).
+	enum ScanResult {
+		SCAN_DONE,
+		SCAN_MORE,
+		SCAN_GENERIC
+	};
+
 	Ref<XMLParser> parser;
+	String row_name_cached;
+	CharString row_name_utf8;
 	// `<Items/>`: a table without records.
 	bool empty_root = false;
 
 	Markup _scan_markup(LocalVector<uint8_t> *r_bytes, String *r_name = nullptr);
 	Error _read_whole();
+	ScanResult _scan_record(const char *p_begin, const char *p_end, int &r_used);
+	bool _read_flat();
 
 protected:
 	static void _bind_methods();

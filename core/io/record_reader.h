@@ -33,6 +33,7 @@
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/record_scan.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
@@ -85,6 +86,12 @@ public:
 	// The next line without its "\n" or "\r\n"; false at the end of the file. Longer than `p_max` bytes: false with
 	// `r_too_long` set.
 	bool read_line(LocalVector<uint8_t> &r_line, int64_t p_max, bool &r_too_long);
+	// The bytes from the position on in one piece of memory: `r_available` of them, at least `p_min` unless the file ends
+	// (then fewer). Reads on and moves the rest of the chunk to the front when needed; the pointer is valid until the
+	// next call on the window. Scanners work on it, then call advance() with what they used.
+	const char *view(int p_min, int &r_available);
+	// Moves over `p_count` bytes of the last view(), counting lines.
+	void advance(int p_count);
 
 	RecordWindow() = default;
 	RecordWindow(const RecordWindow &) = delete;
@@ -200,6 +207,38 @@ protected:
 	String _read_all_text();
 	bool _check_size(int64_t p_size);
 
+	// The cells of one record collected before they reach the sink: a scanner that may have to read the record again (more
+	// bytes needed, or a shape only the generic parser reads) emits nothing until the record is complete. Names and texts
+	// point into the window or into `arena`; both stay valid until _pending_flush().
+	struct PendingCell {
+		enum Kind : uint8_t {
+			TEXT,
+			ARENA_TEXT,
+			INT,
+			FLOAT,
+			BOOL,
+			NIL
+		};
+		const char *name = nullptr;
+		uint32_t name_length = 0;
+		uint32_t length = 0;
+		Kind kind = TEXT;
+		union {
+			const char *text;
+			int64_t integer;
+			double number;
+		};
+	};
+	LocalVector<PendingCell> pending;
+	LocalVector<char> arena;
+	void _pending_add(const PendingCell &p_cell) { pending.push_back(p_cell); }
+	// Starts the record and hands every pending cell to the sink; the list is empty afterwards.
+	void _pending_flush();
+	// One pending cell to the sink.
+	void _emit_cell(const PendingCell &p_cell);
+	// Adds the cell of a value classified by RecordScan::classify() (text in the arena or in the window); false for GENERIC.
+	bool _pending_value(const char *p_name, uint32_t p_name_length, const RecordScan::Value &p_value);
+
 	void _begin_record();
 	int _column(const char *p_utf8, int p_length);
 	int _column(const String &p_name);
@@ -223,6 +262,8 @@ protected:
 	}
 
 public:
+	// Tests: false makes every reader take its generic path (the fast scanners read what the generic path reads, #597).
+	static inline bool fast_scan = true;
 	// The bytes read so far (DataTableLoadTask progress).
 	int64_t get_byte_position() const { return window.get_position(); }
 	// C++ (codecs): the table to choose and the file extension, before opening with open_file() or open_bytes().
@@ -266,7 +307,10 @@ class INIReader : public RecordReader {
 	String prefix;
 	bool listed = false;
 
+	// The last line read by _read_section_line() is a `key=value` line (its bytes are in record_bytes, r_section is empty).
+	bool line_is_key = false;
 	bool _read_section_line(String &r_section, int &r_line);
+	bool _read_ini_cell();
 	bool _section_id(const String &p_section, String &r_id, String &r_sub) const;
 
 protected:
@@ -288,6 +332,15 @@ class JSONReader : public RecordReader {
 	uint8_t container = 0;
 	Ref<JSON> parser;
 
+	// What _scan_record() found: a complete record, a record that goes on beyond the bytes it was given, or one that
+	// only the generic parser reads (nesting, an unusual escape or number).
+	enum ScanResult {
+		SCAN_DONE,
+		SCAN_MORE,
+		SCAN_GENERIC
+	};
+	ScanResult _scan_record(const char *p_begin, const char *p_end, int &r_used);
+	bool _read_flat();
 	bool _skip_space();
 	bool _scan_value(LocalVector<uint8_t> *r_bytes);
 	bool _scan_string(LocalVector<uint8_t> *r_bytes);
