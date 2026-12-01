@@ -240,6 +240,15 @@ class ArrayFiller : public DataTableRowSink {
 	String error;
 
 public:
+	// The stored properties of the class in order: the columns of layouts without a header (binary RAW).
+	Dictionary get_expected_columns() const {
+		Dictionary expected;
+		for (const KeyValue<StringName, Variant::Type> &entry : property_types) {
+			expected[String(entry.key)] = int(entry.value);
+		}
+		return expected;
+	}
+
 	Error init(const Array &p_target) {
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_target, kind) || kind.records, ERR_INVALID_PARAMETER, "The target must be an array typed with a class.");
 		ERR_FAIL_COND_V_MSG(p_target.is_read_only(), ERR_LOCKED, "The target array is read-only.");
@@ -425,6 +434,7 @@ Error DataTable::load_array(const String &p_path, Array p_target, const Ref<Seri
 		return err;
 	}
 	DataTableCodecContext context = _make_context(p_options);
+	context.expected_columns = filler.get_expected_columns();
 	const DataTableCodec *codec = nullptr;
 	err = _read_file(p_path, context, filler, codec);
 	if (err != OK) {
