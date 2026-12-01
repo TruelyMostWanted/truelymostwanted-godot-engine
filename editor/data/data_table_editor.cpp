@@ -650,12 +650,30 @@ void DataTableEditor::_export(const String &p_path) {
 	} else if (export_format == TABLE_NEW_MATRIX) {
 		// Row keys down, column keys across, one value type; rename the keys and add rows and columns in the grid.
 		const bool int_keys = matrix_key_type->get_selected_id() == Variant::INT;
+		// The lists name the keys; the counts only number them when a list is empty.
 		Array row_keys;
-		for (int row = 1; row <= int(matrix_rows->get_value()); row++) {
+		for (const String &item : matrix_row_keys->get_text().split(",", false)) {
+			const String key = item.strip_edges();
+			if (key.is_empty()) {
+				continue;
+			}
+			if (int_keys && !key.is_valid_int()) {
+				EditorNode::get_singleton()->show_warning(vformat(TTR("The row key \"%s\" is not an integer."), key));
+				return;
+			}
+			row_keys.push_back(int_keys ? Variant(key.to_int()) : Variant(key));
+		}
+		for (int row = 1; row_keys.is_empty() && row <= int(matrix_rows->get_value()); row++) {
 			row_keys.push_back(int_keys ? Variant(row) : Variant(vformat("row_%d", row)));
 		}
 		PackedStringArray column_keys;
-		for (int column = 1; column <= int(matrix_columns->get_value()); column++) {
+		for (const String &item : matrix_column_keys->get_text().split(",", false)) {
+			const String key = item.strip_edges();
+			if (!key.is_empty() && !column_keys.has(key)) {
+				column_keys.push_back(key);
+			}
+		}
+		for (int column = 1; column_keys.is_empty() && column <= int(matrix_columns->get_value()); column++) {
 			column_keys.push_back(vformat("column_%d", column));
 		}
 		const Variant::Type value_type = Variant::Type(matrix_value_type->get_selected_id());
@@ -1079,7 +1097,7 @@ void DataTableEditor::_table_menu_id_pressed(int p_id) {
 		return;
 	}
 	if (p_id == TABLE_NEW_MATRIX) {
-		matrix_dialog->popup_centered(Size2(360, 0) * EDSCALE);
+		matrix_dialog->popup_centered(Size2(460, 0) * EDSCALE);
 		matrix_key_edit->grab_focus();
 		matrix_key_edit->select_all();
 		return;
@@ -1518,7 +1536,7 @@ DataTableEditor::DataTableEditor() {
 	// New Matrix Table: the name and type of the key column, the type of the values and the size.
 	matrix_dialog = memnew(ConfirmationDialog);
 	matrix_dialog->set_title(TTR("New Matrix Table"));
-	matrix_dialog->set_ok_button_text(TTR("Next"));
+	matrix_dialog->set_ok_button_text(TTR("Create and Save..."));
 	GridContainer *matrix_grid = memnew(GridContainer);
 	matrix_grid->set_columns(2);
 	matrix_dialog->add_child(matrix_grid);
@@ -1531,7 +1549,7 @@ DataTableEditor::DataTableEditor() {
 	matrix_grid->add_child(memnew(Label(TTR("Key type:"))));
 	matrix_key_type = memnew(OptionButton);
 	matrix_key_type->add_item(TTR("String"), Variant::STRING);
-	matrix_key_type->add_item(TTR("int"), Variant::INT);
+	matrix_key_type->add_item(TTR("Int"), Variant::INT);
 	matrix_grid->add_child(matrix_key_type);
 	matrix_grid->add_child(memnew(Label(TTR("Value type:"))));
 	matrix_value_type = memnew(OptionButton);
@@ -1539,13 +1557,24 @@ DataTableEditor::DataTableEditor() {
 		matrix_value_type->add_item(Variant::get_type_name(type), type);
 	}
 	matrix_grid->add_child(matrix_value_type);
-	matrix_grid->add_child(memnew(Label(TTR("Rows:"))));
+	matrix_grid->add_child(memnew(Label(TTR("Row keys:"))));
+	matrix_row_keys = memnew(LineEdit);
+	matrix_row_keys->set_placeholder(TTR("a, b, c"));
+	matrix_row_keys->set_custom_minimum_size(Size2(280, 0) * EDSCALE);
+	matrix_row_keys->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	matrix_grid->add_child(matrix_row_keys);
+	matrix_grid->add_child(memnew(Label(TTR("Column keys:"))));
+	matrix_column_keys = memnew(LineEdit);
+	matrix_column_keys->set_placeholder(TTR("x, y, z"));
+	matrix_column_keys->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	matrix_grid->add_child(matrix_column_keys);
+	matrix_grid->add_child(memnew(Label(TTR("Rows (without row keys):"))));
 	matrix_rows = memnew(SpinBox);
 	matrix_rows->set_min(1);
 	matrix_rows->set_max(10000);
 	matrix_rows->set_value(2);
 	matrix_grid->add_child(matrix_rows);
-	matrix_grid->add_child(memnew(Label(TTR("Columns:"))));
+	matrix_grid->add_child(memnew(Label(TTR("Columns (without column keys):"))));
 	matrix_columns = memnew(SpinBox);
 	matrix_columns->set_min(1);
 	matrix_columns->set_max(1000);

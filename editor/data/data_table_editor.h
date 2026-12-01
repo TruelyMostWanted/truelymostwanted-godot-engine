@@ -166,6 +166,8 @@ private:
 	LineEdit *matrix_key_edit = nullptr;
 	OptionButton *matrix_key_type = nullptr;
 	OptionButton *matrix_value_type = nullptr;
+	LineEdit *matrix_row_keys = nullptr;
+	LineEdit *matrix_column_keys = nullptr;
 	SpinBox *matrix_rows = nullptr;
 	SpinBox *matrix_columns = nullptr;
 	ConfirmationDialog *close_dialog = nullptr;

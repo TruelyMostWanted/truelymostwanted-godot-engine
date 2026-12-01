@@ -936,4 +936,64 @@ TEST_CASE("[DataTableReader] The key column of a keyed file") {
 	DirAccess::remove_absolute(plain);
 }
 
+TEST_CASE("[DataTable][Formats] Two key flags in a .gdtable file: the first wins") {
+	const Ref<DataTable> levels = DataTable::create_matrix(Array{ 1, 2 }, PackedStringArray{ "hp" }, Variant::INT, 5, "Level", Variant::INT);
+	REQUIRE(levels.is_valid());
+	PackedByteArray bytes = levels->to_bytes(DataTable::FORMAT_BINARY);
+	// The column header is: length (4 bytes), name, type (1 byte), flags (1 byte). Flag the `hp` column as a key too.
+	const uint8_t name[] = { 'h', 'p' };
+	int flags_at = -1;
+	for (int i = 4; i + 4 < bytes.size() && flags_at == -1; i++) {
+		if (bytes[i] == name[0] && bytes[i + 1] == name[1] && bytes[i - 4] == 2 && bytes[i - 3] == 0) {
+			flags_at = i + 3;
+		}
+	}
+	REQUIRE(flags_at != -1);
+	bytes.set(flags_at, bytes[flags_at] | 8); // COLUMN_KEY.
+	const Ref<DataTable> back = DataTable::create_from_bytes(bytes, DataTable::FORMAT_BINARY);
+	REQUIRE(back.is_valid());
+	CHECK(back->get_key_column() == StringName("Level"));
+	CHECK(back->find_row(2) == 1);
+}
+
+TEST_CASE("[DataTable][Formats] A CSV int key is read with a schema") {
+	Dictionary columns;
+	columns["id"] = (int)Variant::INT;
+	columns["hp"] = (int)Variant::INT;
+	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(columns);
+	hint->set_key_column("id");
+	const Ref<DataTable> table = DataTable::create_from_text("id,hp\n7,10\n12,20\n", DataTable::FORMAT_CSV, hint);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_key_column() == StringName("id"));
+	CHECK(table->get_column_type(table->find_column("id")) == Variant::INT);
+	CHECK(table->find_row(12) == 1);
+	CHECK(int(table->get_value(7, "hp")) == 10);
+}
+
+TEST_CASE("[DataTable][Formats] create_matrix() with duplicate and non-convertible keys") {
+	const Ref<DataTable> twice = DataTable::create_matrix(Array{ 1, 1, 2 }, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::INT);
+	REQUIRE(twice.is_valid());
+	CHECK(twice->get_row_count() == 3);
+	CHECK(twice->find_row(1) == 0); // The first row of a repeated key wins.
+	CHECK(twice->find_row(2) == 2);
+	ERR_PRINT_OFF;
+	const Ref<DataTable> bad = DataTable::create_matrix(Array{ 1, "abc", 3 }, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::INT);
+	ERR_PRINT_ON;
+	REQUIRE(bad.is_valid());
+	CHECK(bad->get_row_count() == 3);
+	CHECK(!bad->has_cell(1, 0)); // The key that is no int is absent: the row has no key.
+	CHECK(bad->find_row(3) == 2);
+	CHECK(bad->find_row("abc") == -1);
+}
+
+#ifdef MODULE_SQLITE_ENABLED
+TEST_CASE("[DataTable][Formats] A WITHOUT ROWID table with a key that is no int fails to read") {
+	// INTEGER affinity keeps the text 'x': the key cell of the second row cannot be read.
+	ERR_PRINT_OFF;
+	const Ref<DataTable> table = DataTable::create_from_text("CREATE TABLE levels (level INTEGER PRIMARY KEY, hp INTEGER) WITHOUT ROWID; INSERT INTO levels VALUES (1, 10); INSERT INTO levels VALUES ('x', 20);", DataTable::FORMAT_SQLITE);
+	ERR_PRINT_ON;
+	CHECK(table.is_null());
+}
+#endif
+
 } // namespace TestDataTableFormats
