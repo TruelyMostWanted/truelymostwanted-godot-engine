@@ -899,7 +899,7 @@ void DataTableEditor::_update() {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
 	}
 	if (!file) {
-		container->set_empty_text(TTR("Open a data file in the FileSystem dock: a CSV file (data or translations), a localization catalog, a database, or a JSON, YAML, TOML, INI or XML file with table-shaped data. Double-click it, or use \"Open in Data Table Dock\" in its context menu."));
+		container->set_empty_text(TTR("Open a data file in the FileSystem dock: a CSV file (data or translations), a localization catalog, a database, a .gdtable file, or a JSON, YAML, TOML, INI or XML file with table-shaped data. Double-click it, or use \"Open in Data Table Dock\" in its context menu."));
 	} else if (table.is_null()) {
 		// A parse error leaves no data; the Script tab shows where.
 		const String error = _get_error(_get_data(*file).ptr());
@@ -1532,7 +1532,7 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 	// By the type the file loads as, without loading it (a large file opens only when the item is used).
 	const String type = ResourceLoader::get_resource_type(selected[0]);
 	Control *gui_base = EditorNode::get_singleton()->get_gui_base();
-	if (type == "SQLiteDatabase") {
+	if (type == "SQLiteDatabase" || type == "DataTable") {
 		add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 		return;
 	}

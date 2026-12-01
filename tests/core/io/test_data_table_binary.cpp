@@ -38,6 +38,8 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For sqlite.
@@ -551,6 +553,44 @@ TEST_CASE("[DataTableReader] A streamed file: seeking after the end keeps the ro
 	CHECK(reader->is_eof());
 	reader.unref();
 	CHECK(live_cursors() == 0);
+}
+
+TEST_CASE("[DataTable][Binary][Resource] ResourceSaver and ResourceLoader round trip a .gdtable file") {
+	const Ref<DataTable> items = make_items();
+	const TempFile temp("resource_items.gdtable");
+	CHECK(ResourceSaver::save(items, temp.path) == OK);
+	CHECK(FileAccess::exists(temp.path));
+	CHECK(ResourceLoader::get_resource_type(temp.path) == "DataTable");
+	CHECK(ResourceLoader::exists(temp.path, "DataTable"));
+	Error err = FAILED;
+	const Ref<DataTable> loaded = ResourceLoader::load(temp.path, "", ResourceFormatLoader::CACHE_MODE_IGNORE, &err);
+	CHECK(err == OK);
+	check_same(loaded, items);
+	// The file is the one DataTable.save() writes.
+	CHECK(FileAccess::get_file_as_bytes(temp.path) == to_bytes(items));
+}
+
+TEST_CASE("[DataTable][Binary][Resource] The extension is recognized by the loader and the saver") {
+	List<String> extensions;
+	ResourceLoader::get_recognized_extensions_for_type("DataTable", &extensions);
+	CHECK(extensions.find("gdtable") != nullptr);
+	extensions.clear();
+	const Ref<DataTable> table = make_items();
+	ResourceSaver::get_recognized_extensions(table, &extensions);
+	CHECK(extensions.find("gdtable") != nullptr);
+	CHECK(ResourceLoader::get_resource_type("res://missing.gdtable") == "DataTable");
+	CHECK(ResourceLoader::get_resource_type("res://missing.csv") != "DataTable");
+}
+
+TEST_CASE("[DataTable][Binary][Resource] A file that is no table fails to load") {
+	const TempFile temp("bad_table.gdtable");
+	REQUIRE(!write_file("bad_table.gdtable", String("not a table").to_utf8_buffer()).is_empty());
+	Error err = OK;
+	ERR_PRINT_OFF;
+	const Ref<Resource> loaded = ResourceLoader::load(temp.path, "", ResourceFormatLoader::CACHE_MODE_IGNORE, &err);
+	ERR_PRINT_ON;
+	CHECK(loaded.is_null());
+	CHECK(err != OK);
 }
 
 } // namespace TestDataTableBinary
