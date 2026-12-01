@@ -37,6 +37,7 @@
 #include "core/templates/hash_set.h"
 #include "scene/resources/placeholder_textures.h"
 #include "servers/rendering/rendering_server.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 
 namespace TestTileMapPathGraph {
@@ -608,12 +609,87 @@ TEST_CASE("[SceneTree][TileMapPathGraph] Neighbors from the data layer and from 
 	graph->update_all();
 	CHECK(graph->get_cell_path(Vector2i(2, 0), Vector2i(0, 0)).is_empty());
 
+	// update_cells() also reads the sources again over a run-time value, and only for the given cells.
+	graph->set_cell_neighbors(Vector2i(2, 0), TileMapPathGraph::NEIGHBORS_ALL);
+	graph->set_cell_neighbors(Vector2i(1, 0), 0);
+	TypedArray<Vector2i> only_end;
+	only_end.push_back(Vector2i(2, 0));
+	graph->update_cells(only_end);
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(2, 0))) == (TileMapPathGraph::NEIGHBORS_ALL & ~TileMapPathGraph::NEIGHBOR_4));
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == 0);
+	graph->update_all();
+
+	// The mask of the tile alone, without the painted value (what the editor compares a painted mask to).
+	CHECK(int64_t(graph->get_tile_neighbors(Vector2i(1, 0))) == (TileMapPathGraph::NEIGHBORS_ALL & ~TileMapPathGraph::NEIGHBOR_0));
+	CHECK(int64_t(graph->get_tile_neighbors(Vector2i(0, 0))) == TileMapPathGraph::NEIGHBORS_ALL);
+	CHECK(int64_t(graph->get_tile_neighbors(Vector2i(50, 50))) == TileMapPathGraph::NEIGHBORS_ALL); // An empty cell.
+
 	// Without the metadata and the data layer every cell has all exits.
 	layer->remove_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
 	options->set_neighbors_data_layer("");
 	graph->update_all();
 	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == TileMapPathGraph::NEIGHBORS_ALL);
 	CHECK(graph->get_cell_path(Vector2i(0, 0), Vector2i(2, 0)).size() == 3);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] Neighbors before the first build and with invalid arguments") {
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_tile_set(make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED));
+	fill(layer, Rect2i(0, 0, 3, 3), FLOOR);
+	Ref<TileMapPathGraph> graph;
+	graph.instantiate();
+	graph->set_layer(layer);
+
+	// Not built yet: no cells, so the mask is 0 and set_cell_neighbors() is rejected.
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 1))) == 0);
+	ERR_PRINT_OFF;
+	graph->set_cell_neighbors(Vector2i(1, 1), TileMapPathGraph::NEIGHBOR_0);
+	ERR_PRINT_ON;
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 1))) == 0);
+
+	REQUIRE(graph->update_all() == OK);
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 1))) == TileMapPathGraph::NEIGHBORS_ALL);
+
+	// Invalid mask or a cell outside the region: nothing changes and no signal is emitted.
+	SIGNAL_WATCH(graph.ptr(), "updated");
+	ERR_PRINT_OFF;
+	graph->set_cell_neighbors(Vector2i(1, 1), 256);
+	graph->set_cell_neighbors(Vector2i(1, 1), -1);
+	graph->set_cell_neighbors(Vector2i(7, 7), TileMapPathGraph::NEIGHBOR_0);
+	ERR_PRINT_ON;
+	SIGNAL_CHECK_FALSE("updated");
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 1))) == TileMapPathGraph::NEIGHBORS_ALL);
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(7, 7))) == 0);
+
+	// Every call of set_cell_neighbors() emits updated once.
+	graph->set_cell_neighbors(Vector2i(1, 1), TileMapPathGraph::NEIGHBOR_0);
+	graph->set_cell_neighbors(Vector2i(1, 1), TileMapPathGraph::NEIGHBORS_ALL);
+	Array no_args;
+	Array two_calls;
+	two_calls.push_back(no_args);
+	two_calls.push_back(no_args);
+	SIGNAL_CHECK("updated", two_calls);
+	SIGNAL_UNWATCH(graph.ptr(), "updated");
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] Masks with jumping enabled are ignored by the grid backend") {
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_tile_set(make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED));
+	fill(layer, Rect2i(0, 0, 3, 1), FLOOR);
+	const Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, make_options());
+	REQUIRE(graph->get_astar_grid().is_valid());
+
+	// The warning is printed once by the grid; the path still ignores the mask.
+	graph->get_astar_grid()->set_jumping_enabled(true);
+	ERR_PRINT_OFF;
+	graph->set_cell_neighbors(Vector2i(1, 0), TileMapPathGraph::NEIGHBORS_ALL & ~TileMapPathGraph::NEIGHBOR_0);
+	ERR_PRINT_ON;
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == (TileMapPathGraph::NEIGHBORS_ALL & ~TileMapPathGraph::NEIGHBOR_0));
+	CHECK_FALSE(graph->get_cell_path(Vector2i(0, 0), Vector2i(2, 0)).is_empty()); // The jump passes the closed point.
+	graph->get_astar_grid()->set_jumping_enabled(false);
+	CHECK(graph->get_cell_path(Vector2i(0, 0), Vector2i(2, 0)).is_empty());
 	memdelete(layer);
 }
 

@@ -124,4 +124,23 @@ TEST_CASE("[AStarGrid2D] Point neighbors in the diagonal modes") {
 	}
 }
 
+TEST_CASE("[AStarGrid2D] Point neighbors of jumped-over points are not checked by the jump point search") {
+	Ref<AStarGrid2D> grid = make_grid(Rect2i(0, 0, 3, 1), AStarGrid2D::DIAGONAL_MODE_NEVER);
+	grid->set_jumping_enabled(true);
+	// The warning (once) is printed, the mask is stored anyway.
+	ERR_PRINT_OFF;
+	grid->set_point_neighbors(Vector2i(1, 0), AStarGrid2D::NEIGHBORS_ALL & ~AStarGrid2D::NEIGHBOR_RIGHT);
+	ERR_PRINT_ON;
+	CHECK(int64_t(grid->get_point_neighbors(Vector2i(1, 0))) == (AStarGrid2D::NEIGHBORS_ALL & ~AStarGrid2D::NEIGHBOR_RIGHT));
+	CHECK_FALSE(grid->get_id_path(Vector2i(0, 0), Vector2i(2, 0)).is_empty()); // The jump passes the closed point.
+
+	// Masks set first, jumping enabled later: the same warning path.
+	grid->set_jumping_enabled(false);
+	CHECK(grid->get_id_path(Vector2i(0, 0), Vector2i(2, 0)).is_empty());
+	ERR_PRINT_OFF;
+	grid->set_jumping_enabled(true);
+	ERR_PRINT_ON;
+	CHECK(grid->is_jumping_enabled());
+}
+
 } // namespace TestAStarGrid2D
