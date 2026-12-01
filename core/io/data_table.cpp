@@ -1346,6 +1346,7 @@ Error DataTable::_read_file(const String &p_path, DataTableCodecContext &r_conte
 			err = codec.read_bytes(bytes, r_context, r_sink);
 		}
 	}
+	last_load_error = err == OK ? String() : r_context.error;
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot load \"%s\" as a table: %s", p_path, r_context.error));
 	return OK;
 }

@@ -78,6 +78,8 @@ private:
 	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
+	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
+	static inline thread_local String last_load_error;
 	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
@@ -238,6 +240,11 @@ public:
 	// The format from the file extension. The current schema gives the types of the matching columns.
 	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	static String take_last_load_error() {
+		const String error = last_load_error;
+		last_load_error = String();
+		return error;
+	}
 	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
 	String get_format_issue(Format p_format) const;
