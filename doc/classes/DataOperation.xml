@@ -95,7 +95,7 @@
 			<return type="DataOperation" />
 			<param index="0" name="order" type="PackedInt32Array" />
 			<description>
-				Returns an operation that puts the rows in a new order: row [code]i[/code] becomes the current row [code]order[idx][/code]. [param order] must name every row once (for example the result of [method DataTable.get_sorted_rows]); returns [code]null[/code] otherwise.
+				Returns an operation that puts the rows in a new order: row [code]idx[/code] becomes the current row [code]order[idx][/code]. [param order] must name every row once (for example the result of [method DataTable.get_sorted_rows]); returns [code]null[/code] otherwise.
 			</description>
 		</method>
 		<method name="remove_column" qualifiers="static">
