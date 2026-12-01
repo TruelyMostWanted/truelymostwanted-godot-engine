@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_subtitle_player)
 
+#include "core/io/dir_access.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "scene/animation/animation_player.h"
@@ -533,6 +534,22 @@ TEST_CASE("[SubtitlePlayer] Subtitle path of a stream") {
 	CHECK(SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) == sidecar);
 	stream->set_subtitle_path("res://override.srt"); // Wins over the sidecar.
 	CHECK(SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) == "res://override.srt");
+}
+
+TEST_CASE("[SubtitlePlayer] Where a new subtitle of a stream is saved") {
+	Ref<AudioStreamWAV> stream;
+	stream.instantiate();
+	CHECK(SubtitlePlayer::get_stream_sidecar_path(stream.ptr()).is_empty()); // Built in: no file to sit next to.
+	// No subtitle yet: `.srt` next to the stream, the first file get_stream_subtitle_path() looks for.
+	DirAccess::remove_absolute(TestUtils::get_temp_path("subtitle_player_new_voice.vtt")); // From an earlier run.
+	stream->set_path_cache(TestUtils::get_temp_path("subtitle_player_new_voice.wav"));
+	CHECK(SubtitlePlayer::get_stream_subtitle_path(stream.ptr()).is_empty());
+	CHECK(SubtitlePlayer::get_stream_sidecar_path(stream.ptr()) == TestUtils::get_temp_path("subtitle_player_new_voice.srt"));
+	// An existing sidecar (also .vtt) and the stream's own subtitle_path are kept.
+	const String vtt = save_subtitle("subtitle_player_new_voice.vtt", "V");
+	CHECK(SubtitlePlayer::get_stream_sidecar_path(stream.ptr()) == vtt);
+	stream->set_subtitle_path("res://voices/override.srt");
+	CHECK(SubtitlePlayer::get_stream_sidecar_path(stream.ptr()) == "res://voices/override.srt");
 }
 
 } // namespace TestSubtitlePlayer

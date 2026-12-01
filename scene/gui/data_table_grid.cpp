@@ -535,7 +535,7 @@ int DataTableGrid::get_column_width(int p_column) const {
 		const float scale = get_theme_default_base_scale();
 		float width = 48 * scale;
 		if (theme_cache.title_button_font.is_valid()) {
-			String title = String(view.name);
+			String title = _get_column_title(p_column);
 			if (column_types_visible) {
 				title += "  " + Variant::get_type_name(table->get_column_type(p_column));
 			}
@@ -1024,7 +1024,7 @@ void DataTableGrid::_notification(int p_what) {
 						}
 					}
 					if (layout.name.has_area()) {
-						draw_string(title_font, Point2(layout.name.position.x, baseline), table->get_column_name(column), HORIZONTAL_ALIGNMENT_LEFT, layout.name.size.x, title_size, theme_cache.title_button_color);
+						draw_string(title_font, Point2(layout.name.position.x, baseline), _get_column_title(column), HORIZONTAL_ALIGNMENT_LEFT, layout.name.size.x, title_size, theme_cache.title_button_color);
 					}
 				}
 				if (number_width > 0 && theme_cache.title_button_style.is_valid()) {
@@ -1467,6 +1467,10 @@ Control *DataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	Control *editor = nullptr;
 	GDVIRTUAL_CALL(_create_cell_editor, p_row, p_column, editor);
 	return editor;
+}
+
+String DataTableGrid::_get_column_title(int p_column) const {
+	return String(table->get_column_name(p_column));
 }
 
 Ref<Texture2D> DataTableGrid::_get_column_type_icon(int p_column) const {

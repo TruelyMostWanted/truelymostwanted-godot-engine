@@ -44,16 +44,32 @@ static String _get_string_property(const Object *p_object, const StringName &p_p
 	return value.get_type() == Variant::STRING ? String(value) : String();
 }
 
+// The file a sidecar subtitle sits next to: the video file of a video stream, else the stream's own file.
+static String _get_stream_file(const Resource *p_stream) {
+	String file = _get_string_property(p_stream, SNAME("file")); // Video streams.
+	if (file.is_empty() && !p_stream->is_built_in()) {
+		file = p_stream->get_path();
+	}
+	return file;
+}
+
+String SubtitlePlayer::get_stream_sidecar_path(const Resource *p_stream) {
+	ERR_FAIL_NULL_V(p_stream, String());
+	const String path = get_stream_subtitle_path(p_stream);
+	if (!path.is_empty()) {
+		return path;
+	}
+	const String file = _get_stream_file(p_stream);
+	return file.is_empty() ? String() : file.get_basename() + ".srt";
+}
+
 String SubtitlePlayer::get_stream_subtitle_path(const Resource *p_stream) {
 	ERR_FAIL_NULL_V(p_stream, String());
 	const String path = _get_string_property(p_stream, SNAME("subtitle_path"));
 	if (!path.is_empty()) {
 		return path;
 	}
-	String file = _get_string_property(p_stream, SNAME("file")); // Video streams.
-	if (file.is_empty() && !p_stream->is_built_in()) {
-		file = p_stream->get_path();
-	}
+	const String file = _get_stream_file(p_stream);
 	if (file.is_empty()) {
 		return String();
 	}

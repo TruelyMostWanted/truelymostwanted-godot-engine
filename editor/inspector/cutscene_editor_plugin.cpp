@@ -50,7 +50,8 @@ void CutscenePreview::_update() {
 		cached_length = cutscene->get_length();
 		cached_subtitles = String();
 		if (cutscene->get_source() == Cutscene::SOURCE_VIDEO) {
-			const Ref<Resource> stream = ResourceLoader::load(cutscene->get_video_path(), "VideoStream");
+			// Checked first: loading a missing file prints errors for something the preview reports in a line.
+			const Ref<Resource> stream = ResourceLoader::exists(cutscene->get_video_path(), "VideoStream") ? ResourceLoader::load(cutscene->get_video_path(), "VideoStream") : Ref<Resource>();
 			const String path = stream.is_valid() ? SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) : String();
 			cached_subtitles = stream.is_null() ? TTR("the video does not load") : (path.is_empty() ? TTR("none") : path.get_file());
 		}
