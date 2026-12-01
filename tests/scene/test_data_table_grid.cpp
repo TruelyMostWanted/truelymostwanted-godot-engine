@@ -42,6 +42,7 @@ TEST_FORCE_LINK(test_data_table_grid)
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
@@ -1089,6 +1090,27 @@ TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in 
 	editor->emit_signal(SceneStringName(text_changed), "2500ms");
 	CHECK(grid->edit_cell(1, 1)); // Applies the edit of the first cell.
 	CHECK(double(table->get_cell(0, 0)) == doctest::Approx(2.5));
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] A float column without a range edits in a SpinBox") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("speed", Variant::FLOAT);
+	Dictionary row;
+	row["speed"] = 1.23456;
+	table->add_row(row);
+	DataTableGrid *grid = memnew(DataTableGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	CHECK(grid->edit_cell(0, 0));
+	SpinBox *spin = find_internal_child<SpinBox>(grid);
+	REQUIRE(spin != nullptr);
+	CHECK(spin->get_value() == doctest::Approx(1.23456)); // Not rounded to the arrow step.
+	CHECK(spin->get_custom_arrow_step() == doctest::Approx(0.001));
+	CHECK(spin->is_greater_allowed());
+	CHECK(spin->is_lesser_allowed());
 	memdelete(grid);
 }
 

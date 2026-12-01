@@ -1782,7 +1782,9 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		return option;
 	}
 	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
-	if (type == Variant::INT || (type == Variant::FLOAT && field.is_valid() && field->get_hint() == PROPERTY_HINT_RANGE)) {
+	// A subclass that shows floats in its own text format (subtitle times) keeps the text editor.
+	const bool own_float_text = type == Variant::FLOAT && _get_cell_text(p_row, p_column) != DataTableGrid::_get_cell_text(p_row, p_column);
+	if (type == Variant::INT || (type == Variant::FLOAT && !own_float_text)) {
 		SpinBox *spin = memnew(SpinBox);
 		spin->set_allow_greater(true);
 		spin->set_allow_lesser(true);
@@ -1796,6 +1798,13 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 			if (range.size() >= 3 && range[2].is_valid_float()) {
 				spin->set_step(range[2].to_float());
 			}
+		} else if (type == Variant::FLOAT) {
+			// No limits and no rounding of typed values: the arrows step by 0.001 (a range relative to a far minimum
+			// would round away the decimals).
+			spin->set_min(0.0);
+			spin->set_max(1.0);
+			spin->set_step(0.0);
+			spin->set_custom_arrow_step(0.001);
 		} else {
 			spin->set_min(-1e15);
 			spin->set_max(1e15);
