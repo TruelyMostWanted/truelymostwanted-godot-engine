@@ -36,13 +36,16 @@ TEST_FORCE_LINK(test_data_table_editor)
 
 #include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/serializer_options.h"
 #include "core/io/text_data_format.h"
 #include "core/io/xml_format.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
@@ -454,6 +457,203 @@ TEST_CASE("[DataTableEditor] A table file above the document limit loads as a re
 	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(text);
+}
+
+// The large file saves (#555): its edits are DataOperations, the save streams a snapshot in the background.
+static Error large_save_error = OK;
+
+static void record_large_save(int p_error) {
+	large_save_error = Error(p_error);
+}
+
+static void wait_large_file(const Ref<EditorDataFile> &p_file) {
+	for (int i = 0; i < 100000 && (p_file->is_loading() || p_file->is_saving()); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	MessageQueue::get_singleton()->flush();
+}
+
+static String large_file_text(const String &p_path) {
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path);
+	return String::utf8(reinterpret_cast<const char *>(bytes.ptr()), int(bytes.size()));
+}
+
+// A file the writer produced itself: loading and saving it again gives the same bytes.
+static String make_large_file(const String &p_name, const Ref<SerializerOptions> &p_options) {
+	Array records;
+	for (int i = 0; i < 3000; i++) {
+		Dictionary record;
+		record["id"] = i;
+		record["name"] = vformat("item %d", i);
+		records.push_back(record);
+	}
+	const String path = TestUtils::get_temp_path(p_name);
+	const Ref<DataTable> table = DataTable::create_from_records(records);
+	REQUIRE(table->save(path, p_options) == OK);
+	return path;
+}
+
+// A file as Python's json.dumps() writes it: a space after the colon and after the comma, one line or indented.
+static String make_python_style_file(const String &p_name, bool p_indented) {
+	String text = "[";
+	for (int i = 0; i < 3000; i++) {
+		if (p_indented) {
+			text += String(i > 0 ? "," : "") + "\n  {\n    " + vformat("\"id\": %d,\n    \"name\": \"item %d\"", i, i) + "\n  }";
+		} else {
+			text += String(i > 0 ? ", " : "") + vformat("{\"id\": %d, \"name\": \"item %d\"}", i, i);
+		}
+	}
+	text += p_indented ? "\n]" : "]";
+	const String path = TestUtils::get_temp_path(p_name);
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(text);
+	return path;
+}
+
+static Ref<EditorDataFile> open_large_file(const String &p_path) {
+	Ref<EditorDataFile> file = EditorDataFile::open(p_path);
+	REQUIRE(file.is_valid());
+	wait_large_file(file);
+	REQUIRE(file->get_load_error() == OK);
+	return file;
+}
+
+static Ref<DataOperation> make_large_edit(const Ref<EditorDataFile> &p_file, const String &p_value) {
+	const int name_column = p_file->get_table()->find_column("name");
+	REQUIRE(name_column >= 0);
+	return DataOperation::set_cells(PackedInt32Array({ 0 }), PackedInt32Array({ name_column }), Array{ p_value });
+}
+
+TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo and save") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	Ref<SerializerOptions> compact;
+	compact.instantiate();
+	compact->set_indent(String());
+	Ref<SerializerOptions> tabs;
+	tabs.instantiate();
+	tabs->set_indent("\t");
+	Ref<SerializerOptions> spaces;
+	spaces.instantiate();
+	spaces->set_indent("    ");
+	Ref<SerializerOptions> standard;
+	standard.instantiate();
+	struct Source {
+		String name;
+		Ref<SerializerOptions> options;
+	};
+	const Source sources[] = { { "layout_compact.json", compact }, { "layout_tabs.json", tabs }, { "layout_spaces.json", spaces }, { "layout_standard.json", standard }, { "layout.csv", standard }, { "python_compact.json", standard }, { "python_indent.json", standard } };
+	for (const Source &source : sources) {
+		const String path = source.name.begins_with("python_") ? make_python_style_file(source.name, source.name.contains("indent")) : make_large_file(source.name, source.options);
+		const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
+		REQUIRE(original.size() > 0);
+		Ref<EditorDataFile> file = open_large_file(path);
+		const int name_column = file->get_table()->find_column("name");
+		const Variant before = file->get_table()->get_cell(0, name_column);
+		const Ref<DataOperation> edit = make_large_edit(file, "changed");
+		REQUIRE(file->get_table()->apply_operation(edit) == OK);
+		REQUIRE(file->get_table()->revert_operation(edit) == OK);
+		CHECK(file->get_table()->get_cell(0, name_column) == before);
+		REQUIRE(file->save() == OK);
+		wait_large_file(file);
+		CHECK_MESSAGE(FileAccess::get_file_as_bytes(path) == original, source.name);
+		file.unref();
+		DirAccess::remove_absolute(path);
+	}
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+}
+
+TEST_CASE("[DataTableEditor] A large file saves a snapshot: edits during the save wait for the next one") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	Ref<SerializerOptions> standard;
+	standard.instantiate();
+	const String path = make_large_file("snapshot_save.csv", standard);
+	const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
+	Ref<EditorDataFile> file = open_large_file(path);
+	large_save_error = ERR_BUG;
+	file->connect("save_finished", callable_mp_static(&record_large_save));
+	REQUIRE(file->get_table()->apply_operation(make_large_edit(file, "first")) == OK);
+	REQUIRE(file->save() == OK);
+	CHECK(file->is_saving());
+	ERR_PRINT_OFF;
+	CHECK(file->save() == ERR_BUSY);
+	ERR_PRINT_ON;
+	REQUIRE(file->get_table()->apply_operation(make_large_edit(file, "second")) == OK); // After the snapshot: not in this file.
+	wait_large_file(file);
+	CHECK_FALSE(file->is_saving());
+	CHECK(large_save_error == OK);
+	String saved = large_file_text(path);
+	CHECK(saved.contains("first"));
+	CHECK_FALSE(saved.contains("second"));
+	REQUIRE(file->save() == OK);
+	wait_large_file(file);
+	saved = large_file_text(path);
+	CHECK(saved.contains("second"));
+	CHECK_FALSE(saved.contains("first"));
+	CHECK(FileAccess::get_file_as_bytes(path) != original);
+	file.unref();
+	DirAccess::remove_absolute(path);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+}
+
+TEST_CASE("[DataTableEditor] A large file reports a failed save and can save again") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	Ref<SerializerOptions> standard;
+	standard.instantiate();
+	const String path = make_large_file("failed_save.csv", standard);
+	Ref<EditorDataFile> file = open_large_file(path);
+	large_save_error = OK;
+	file->connect("save_finished", callable_mp_static(&record_large_save));
+	// The file is gone and a folder of its name is in its place: nothing can be written there.
+	DirAccess::remove_absolute(path);
+	REQUIRE(DirAccess::make_dir_recursive_absolute(path) == OK);
+	ERR_PRINT_OFF;
+	REQUIRE(file->save() == OK);
+	wait_large_file(file);
+	ERR_PRINT_ON;
+	CHECK_FALSE(file->is_saving());
+	CHECK(large_save_error != OK);
+	DirAccess::remove_absolute(path);
+	large_save_error = ERR_BUG;
+	REQUIRE(file->save() == OK);
+	wait_large_file(file);
+	CHECK(large_save_error == OK);
+	CHECK(FileAccess::exists(path));
+	file.unref();
+	DirAccess::remove_absolute(path);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+}
+
+TEST_CASE("[DataTableEditor] Closing a large file during its save waits for the task and finishes the file") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	Ref<SerializerOptions> standard;
+	standard.instantiate();
+	const String path = make_large_file("close_save.csv", standard);
+	for (int round = 0; round < 5; round++) {
+		Ref<EditorDataFile> file = open_large_file(path);
+		REQUIRE(file->get_table()->apply_operation(make_large_edit(file, vformat("round %d", round))) == OK);
+		REQUIRE(file->save() == OK);
+		file->close();
+		file.unref(); // The destructor waits for the worker; the deferred end finds no object.
+		MessageQueue::get_singleton()->flush();
+		CHECK(large_file_text(path).contains(vformat("round %d", round)));
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	}
+	// Closed while loading, then opened again.
+	Ref<EditorDataFile> loading = EditorDataFile::open(path);
+	REQUIRE(loading.is_valid());
+	loading.unref();
+	MessageQueue::get_singleton()->flush();
+	Ref<EditorDataFile> again = open_large_file(path);
+	CHECK(again->get_table()->get_row_count() == 3000);
+	again.unref();
+	DirAccess::remove_absolute(path);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
 }
 
 TEST_CASE("[DataTableEditor] Only a source with its own Save has pending edits") {

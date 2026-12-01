@@ -31,21 +31,33 @@
 #pragma once
 
 #include "core/object/ref_counted.h"
+#include "core/object/worker_thread_pool.h"
 
+class DataFileTable;
 class DataTable;
 class DataTableLoadTask;
+class SerializerOptions;
 
 // A table file above application/data_tables/document_limit_mb in the editor (#554): a DataTable filled in chunks by a
-// DataTableLoadTask, with no text and no Variant tree. The Data Table dock shows it read-only. Not bound.
+// DataTableLoadTask, with no text and no Variant tree. The table is the one of a DataFileTable without a resource, so
+// the Data Table dock edits it with DataOperations once it is loaded (#555); save() writes it in the background. Not
+// bound.
 class EditorDataFile : public RefCounted {
 	GDCLASS(EditorDataFile, RefCounted);
 
 	String path;
+	Ref<DataFileTable> file_table;
 	Ref<DataTable> table;
 	Ref<DataTableLoadTask> load;
+	Ref<SerializerOptions> options; // The layout of the file, kept when it is saved.
 	Error load_error = OK;
+	WorkerThreadPool::TaskID save_task = WorkerThreadPool::INVALID_TASK_ID;
+	bool saving = false;
 
+	static Ref<SerializerOptions> _detect_options(const String &p_path);
 	void _load_end(Error p_error);
+	static void _save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<SerializerOptions> &p_options, ObjectID p_file);
+	static void _save_end(ObjectID p_file, Error p_error);
 
 protected:
 	static void _bind_methods();
@@ -60,6 +72,12 @@ public:
 	void close();
 	String get_path() const { return path; }
 	Ref<DataTable> get_table() const { return table; }
+	Ref<DataFileTable> get_file_table() const { return file_table; }
+	// Writes the table to the file in the background: a snapshot of the columns is taken now (edits stay allowed), a
+	// worker streams it through the record writers into `<path>.tmp` and renames it (DataTable.save()). The result
+	// arrives in save_finished. ERR_BUSY while loading or saving.
+	Error save();
+	bool is_saving() const { return saving; }
 	bool is_loading() const;
 	bool is_reading_file() const;
 	float get_progress() const;

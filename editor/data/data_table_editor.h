@@ -131,7 +131,7 @@ private:
 		HashMap<String, Ref<DataFileTable>> tables; // The tables opened so far (pending edits of a database stay).
 		Vector<DataFileTable::Location> locations; // The tables of the file, as the side bar shows them.
 		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
-		Ref<EditorDataFile> data_file; // A file above the document limit (#554): its DataTable, shown read-only.
+		Ref<EditorDataFile> data_file; // A file above the document limit (#554): its DataFileTable without a resource (#555).
 	};
 
 	static inline DataTableEditor *singleton = nullptr;
@@ -224,6 +224,7 @@ private:
 	void _resource_changed();
 	bool _open_large_file(const String &p_path);
 	void _load_finished(Error p_error, const String &p_path);
+	void _large_file_saved(Error p_error, int p_history_id, const String &p_path);
 	void _queue_update();
 	void _restore_focus(ObjectID p_focus_owner);
 	void _update();

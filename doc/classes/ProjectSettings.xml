@@ -327,6 +327,9 @@
 		<member name="application/boot_splash/use_filter" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], applies linear filtering when scaling the image (recommended for high-resolution artwork). If [code]false[/code], uses nearest-neighbor interpolation (recommended for pixel art).
 		</member>
+		<member name="application/callable_server/names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			The names a project calls through the [CallableServer], for example [code]shop/buy[/code]. The Inspector suggests them for [member NamedCall.call_name], and a [CallableButton] warns about a call name that is not in this list. When the list is empty, nothing is suggested and no name is reported.
+		</member>
 		<member name="application/config/auto_accept_quit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application automatically accepts quitting requests.
 		</member>
@@ -379,7 +382,10 @@
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
 		</member>
 		<member name="application/data_tables/document_limit_mb" type="int" setter="" getter="" default="4">
-			The size limit in MiB for opening a data file in the editor as a text document. Larger files open as a streamed, read-only table in the Data Table dock, loaded in the background. [code]0[/code] opens every file as a table.
+			The size limit in MiB for opening a data file in the editor as a text document. Larger files open as a table in the Data Table dock, loaded in the background; they are editable once the load ends and save in the background. [code]0[/code] opens every file as a table.
+		</member>
+		<member name="application/data_tables/undo_confirm_mb" type="int" setter="" getter="" default="32">
+			The size in MiB that one edit in the data docks may keep for undo without asking: removing rows or a column, or changing the type of a column, keeps the removed cells or the old column. A larger edit asks first. [code]0[/code] never asks.
 		</member>
 		<member name="application/run/delta_smoothing" type="bool" setter="" getter="" default="true">
 			Time samples for frame deltas are subject to random variation introduced by the platform, even when frames are displayed at regular intervals thanks to V-Sync. This can lead to jitter. Delta smoothing can often give a better result by filtering the input deltas to correct for minor fluctuations from the refresh rate.

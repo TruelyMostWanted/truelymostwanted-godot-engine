@@ -39,6 +39,8 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/data_table_actions.h"
 #include "tests/test_utils.h"
 
 namespace TestSQLiteTableFile {
@@ -221,6 +223,88 @@ TEST_CASE("[SQLite][Editor] Save writes the pending edits of several tables in o
 	items.unref();
 	notes.unref();
 	DirAccess::remove_absolute(path);
+}
+
+// The pending SQLite edits of undo and redo (#555): the edits are DataOperations, the pending statements the
+// difference to the stored rows.
+TEST_CASE("[SQLite][Editor] Pending edits follow undo and redo") {
+	const String path = TestUtils::get_temp_path("sqlite_data_table_undo.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	{
+		Ref<SQLiteDatabase> db;
+		db.instantiate();
+		REQUIRE(db->open(path) == OK);
+		REQUIRE(db->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);") == OK);
+		REQUIRE(db->execute("INSERT INTO items VALUES (1, 'sword'), (2, 'shield'), (3, 'bow');") == OK);
+		db->close();
+	}
+	Ref<SQLiteDatabase> resource;
+	resource.instantiate();
+	resource->set_path_cache(path);
+	Vector<DataFileTable::Location> locations;
+	SQLiteTableFile::find(resource, locations);
+	REQUIRE(locations.size() == 1);
+	Ref<SQLiteTableFile> table;
+	table.instantiate();
+	table->setup(resource, locations[0]);
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+
+	SUBCASE("Undo to the stored value drops the UPDATE") {
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		CHECK(table->has_changes());
+		CHECK(undo_redo->undo());
+		CHECK(table->get_cell(0, 1) == Variant("sword"));
+		CHECK_FALSE(table->has_changes());
+	}
+	SUBCASE("Undo of a remove brings the stored row back, no INSERT") {
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
+		CHECK(table->get_row_count() == 2);
+		CHECK(table->has_changes());
+		CHECK(undo_redo->undo());
+		CHECK(table->get_row_count() == 3);
+		CHECK(table->get_cell(1, 1) == Variant("shield"));
+		CHECK_FALSE(table->has_changes());
+	}
+	SUBCASE("A removed new row is neither inserted nor deleted") {
+		const int row = DataTableActions::insert_row(0, table, 3);
+		CHECK(table->has_changes());
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ row }));
+		CHECK_FALSE(table->has_changes());
+	}
+	SUBCASE("Redo of a remove gives the DELETE again, redo of an insert stays one INSERT") {
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
+		CHECK(undo_redo->undo());
+		CHECK_FALSE(table->has_changes());
+		CHECK(undo_redo->redo());
+		CHECK(table->get_row_count() == 2);
+		CHECK(table->has_changes());
+		String message;
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(2));
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items WHERE id = 2;") == Variant(0));
+		const int row = DataTableActions::insert_row(0, table, 2);
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->redo());
+		CHECK(undo_redo->redo());
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(3));
+	}
+	SUBCASE("An edited new row stays one INSERT") {
+		const int row = DataTableActions::insert_row(0, table, 3);
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		String message;
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(4));
+		CHECK(query_value(path, "SELECT name FROM items WHERE id = 4;") == Variant("axe"));
+	}
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
 }
 
 } // namespace TestSQLiteTableFile

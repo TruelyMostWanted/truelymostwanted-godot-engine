@@ -50,6 +50,7 @@
 #include "core/io/resource_format_callable.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_server.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
@@ -894,6 +895,9 @@ void Main::test_cleanup() {
 	// Truely (#386): provider and modifier Callables of TextInsertionServer reference scripts as well.
 	if (TextInsertionServer::get_singleton()) {
 		TextInsertionServer::get_singleton()->finish();
+	}
+	if (CallableServer::get_singleton()) {
+		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
 	}
 	PropertyListHelper::clear_base_helpers();
 
@@ -5479,6 +5483,9 @@ void Main::cleanup(bool p_force) {
 	// Truely (#386): provider and modifier Callables of TextInsertionServer reference scripts as well.
 	if (TextInsertionServer::get_singleton()) {
 		TextInsertionServer::get_singleton()->finish();
+	}
+	if (CallableServer::get_singleton()) {
+		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
 	}
 	PropertyListHelper::clear_base_helpers();
 

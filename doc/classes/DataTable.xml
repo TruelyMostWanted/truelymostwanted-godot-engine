@@ -87,6 +87,13 @@
 				Appends one row per [Dictionary] of [param rows], like [method add_row], and emits [signal rows_inserted] once.
 			</description>
 		</method>
+		<method name="apply_operation">
+			<return type="int" enum="Error" />
+			<param index="0" name="operation" type="DataOperation" />
+			<description>
+				Applies [param operation] (do and redo) and emits the usual signals ([signal cells_changed], [signal rows_inserted], [signal rows_removed], [signal columns_changed]). The operation is checked first: on an error nothing changes. Returns [constant ERR_BUSY] while a background load fills the table (see [method DataTableContainer.load_table]), [constant ERR_ALREADY_IN_USE] if the operation is applied already. Undo it with [method revert_operation].
+			</description>
+		</method>
 		<method name="clear_rows">
 			<return type="void" />
 			<description>
@@ -382,6 +389,13 @@
 			<param index="1" name="name" type="StringName" />
 			<description>
 				Renames the column (its column in [member schema]). Prints an error if the name is empty or used by another column.
+			</description>
+		</method>
+		<method name="revert_operation">
+			<return type="int" enum="Error" />
+			<param index="0" name="operation" type="DataOperation" />
+			<description>
+				Undoes [param operation], which must be the last operation applied to this table (LIFO). Returns [constant ERR_INVALID_DATA] if the row or column count changed since it was applied, [constant ERR_DOES_NOT_EXIST] if it is not applied, and [constant ERR_BUSY] while a background load fills the table. Emits the same signals as the edit.
 			</description>
 		</method>
 		<method name="save" qualifiers="const">

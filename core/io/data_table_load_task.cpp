@@ -76,6 +76,7 @@ Error DataTableLoadTask::start(const String &p_path, const Ref<SerializerOptions
 	threaded = false;
 #endif
 	loading = true;
+	table->set_load_running(true);
 	if (threaded) {
 		_schedule();
 	} else {
@@ -190,6 +191,9 @@ void DataTableLoadTask::_finish(Error p_error) {
 		return;
 	}
 	loading = false;
+	if (table.is_valid()) {
+		table->set_load_running(false);
+	}
 	_set_frame_connected(false);
 	if (task_id == WorkerThreadPool::INVALID_TASK_ID) {
 		reader->close(); // Else the running task still reads: _chunk_ready() closes the reader.
