@@ -124,6 +124,9 @@ public:
 	// The dock stays open while a segment or another object is inspected; it closes with its close button.
 	virtual bool can_auto_hide() const override { return false; }
 	virtual void make_visible(bool p_visible) override;
+	// A new subtitle (for a voice or video without one) with changes: quitting or reloading the editor asks first.
+	virtual String get_unsaved_status(const String &p_for_scene = "") const override;
+	virtual void save_external_data() override;
 
 	SubtitleEditorPlugin();
 };

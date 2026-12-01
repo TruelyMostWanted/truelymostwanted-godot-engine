@@ -141,8 +141,13 @@ class SubtitlesDock : public EditorDock {
 	// A dialogue line or video cutscene the subtitle is timed for (#487); null for a plain Subtitle.
 	Ref<Resource> source;
 	String new_subtitle_path; // Where a subtitle that has no file yet is saved on the first save.
-	String tts_text; // The line text a TTS line speaks on Play (it has no timed file).
-	StringName tts_persona;
+	String source_key; // The media of `source` the dock shows (voice path and source, video path): a change reloads it.
+	String source_text; // The text of a line the built subtitle was made from.
+	bool tts_line = false; // A line with a TTS voice: no timed file, Play speaks it.
+	String tts_text; // What a TTS line speaks on Play.
+	StringName tts_persona; // Empty: the default persona.
+	int64_t tts_utterance = -1; // The utterance Play started; -1: none (speech unavailable, or not playing).
+	String missing_media_path; // The voice or video of `source` that could not be loaded, else empty.
 	int selected = -1;
 	HashMap<int, PackedStringArray> problems; // Of the last update: segment index -> messages.
 	Vector<Ref<SubtitleSegment>> shown_segments; // The segments the table rows were built for.
@@ -273,6 +278,7 @@ class SubtitlesDock : public EditorDock {
 	void _play_pause();
 	void _seek(double p_time);
 	void _player_finished();
+	void _tts_utterance_finished(int64_t p_id);
 	void _stream_picked(const Ref<Resource> &p_stream);
 	void _set_stream(const Ref<Resource> &p_stream);
 	void _seek_video();
@@ -299,6 +305,12 @@ class SubtitlesDock : public EditorDock {
 	void _file_removed(const String &p_file);
 	void _resources_reloaded(const Vector<String> &p_files);
 	void _inspector_object_changed();
+	void _source_changed();
+	void _dock_closed();
+	void _load(const Ref<Resource> &p_resource);
+	static String _get_source_key(Object *p_source);
+	bool _is_new_unsaved() const;
+	void _warn_unsaved() const;
 
 protected:
 	static void _bind_methods();
@@ -335,6 +347,15 @@ public:
 	// The same subtitle again keeps selection, zoom, playhead and stream.
 	void edit(const Ref<Resource> &p_resource);
 	Ref<Subtitle> get_subtitle() const { return subtitle; }
+	// A new subtitle (no file yet) with changes: dropping it loses the timing. The editor asks before quitting
+	// (SubtitleEditorPlugin::get_unsaved_status()), the dock warns when it closes or edits something else.
+	String get_unsaved_status() const;
+	void save_unsaved();
+	// What the dock shows, for tests and tooling.
+	String get_file_text() const;
+	bool is_save_enabled() const;
+	String get_missing_media_path() const { return missing_media_path; }
+	bool is_tts_line() const { return tts_line; }
 
 	SubtitlesDock();
 	~SubtitlesDock();

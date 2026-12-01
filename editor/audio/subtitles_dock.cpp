@@ -305,6 +305,9 @@ void SubtitlesDock::_queue_update() {
 }
 
 void SubtitlesDock::_subtitle_changed() {
+	if (subtitle.is_valid() && !new_subtitle_path.is_empty() && !subtitle->get_path().is_resource_file() && !subtitle->is_edited()) {
+		subtitle->set_edited(true); // Any change of a new subtitle is unsaved work, not only the ones with an undo step.
+	}
 	if (drag_mode == DRAG_NONE || drag_mode == DRAG_SEEK) {
 		_queue_update();
 	} else {
@@ -331,7 +334,7 @@ void SubtitlesDock::_watch_segments(bool p_watch) {
 	}
 }
 
-void SubtitlesDock::_update_file_label() {
+String SubtitlesDock::get_file_text() const {
 	String file = TTR("No subtitle");
 	if (subtitle.is_valid()) {
 		if (subtitle->get_path().is_resource_file()) {
@@ -339,14 +342,21 @@ void SubtitlesDock::_update_file_label() {
 		} else if (!new_subtitle_path.is_empty()) {
 			file = vformat(TTR("%s (new)"), new_subtitle_path.get_file());
 		} else {
-			file = tts_persona != StringName() ? TTR("Line Text (Text to Speech)") : TTR("Built-in Subtitle");
+			file = tts_line ? TTR("Line Text (Text to Speech)") : TTR("Built-in Subtitle");
 		}
 		// Set by undo/redo operations on the subtitle, cleared when it is saved (also by Godot's Save).
 		if (subtitle->is_edited()) {
 			file += " (*)";
 		}
 	}
-	file_label->set_text(file);
+	return file;
+}
+
+void SubtitlesDock::_update_file_label() {
+	if (subtitle.is_valid() && subtitle->get_path().is_resource_file()) {
+		new_subtitle_path = String(); // Saved (first save, or Godot's Save): it has its file now.
+	}
+	file_label->set_text(get_file_text());
 	String tooltip = subtitle.is_valid() ? subtitle->get_path() : String();
 	if (subtitle.is_valid() && !subtitle->get_path().is_resource_file() && !new_subtitle_path.is_empty()) {
 		tooltip = vformat(TTR("Not saved yet. Save writes %s, next to the media, where SubtitlePlayer finds it."), new_subtitle_path);
@@ -367,7 +377,7 @@ void SubtitlesDock::_update() {
 	for (Button *button : { add_button, spot_start_button, play_button, save_button }) {
 		button->set_disabled(!has_subtitle);
 	}
-	save_button->set_disabled(!has_subtitle || tts_persona != StringName());
+	save_button->set_disabled(!is_save_enabled());
 	for (Button *button : { remove_button, spot_end_button, split_button, merge_button }) {
 		button->set_disabled(!has_subtitle || selected < 0);
 	}
@@ -386,8 +396,11 @@ void SubtitlesDock::_update() {
 		if (!problems.is_empty()) {
 			status += ", " + vformat(TTRN("%d with a problem (highlighted, see the tooltip)", "%d with problems (highlighted, see the tooltips)", problems.size()), problems.size());
 		}
-		if (tts_persona != StringName()) {
+		if (tts_line) {
 			status += ". " + TTR("A text to speech line: Play speaks it with the speaker's persona. Its text is shown while it is spoken, so there is no file to save.");
+		} else if (!missing_media_path.is_empty()) {
+			status += ". " + vformat(TTR("%s was not found: the subtitle has no file to sit next to. Fix the path in the Inspector."), missing_media_path);
+			save_tooltip = TTR("There is no media file to save the subtitle next to.");
 		} else if (video.is_valid()) {
 			status += ". " + TTR("A video has no waveform: snapping to silence needs an audio stream.");
 		} else if (stream.is_null()) {
@@ -1076,14 +1089,16 @@ void SubtitlesDock::_play_pause() {
 		} else if (video.is_valid()) {
 			_seek_video();
 			video_player->set_paused(false);
-		} else if (tts_persona != StringName() && TTSServer::get_singleton() && TTSServer::get_singleton()->is_available()) {
+		} else if (tts_line && !tts_text.is_empty() && TTSServer::get_singleton() && TTSServer::get_singleton()->is_available()) {
 			// Speech cannot seek: the line is spoken from the start, under the speaker id like FlowGraphPlayer does.
+			// The clock only shows the estimate: the end of the utterance ends Play (_tts_utterance_finished()).
 			playhead = 0.0;
-			TTSServer::get_singleton()->speak_with_persona(tts_text, tts_persona);
+			tts_utterance = TTSServer::get_singleton()->speak_with_persona(tts_text, tts_persona);
 		}
 	} else {
 		player->stop();
-		if (tts_persona != StringName() && TTSServer::get_singleton()) {
+		tts_utterance = -1;
+		if (tts_line && TTSServer::get_singleton()) {
 			TTSServer::get_singleton()->stop();
 		}
 		if (video.is_valid()) {
@@ -1134,6 +1149,13 @@ void SubtitlesDock::_player_finished() {
 		_play_pause();
 		_update_time_label();
 		timeline->queue_redraw();
+	}
+}
+
+void SubtitlesDock::_tts_utterance_finished(int64_t p_id) {
+	if (playing && p_id == tts_utterance) {
+		tts_utterance = -1;
+		_player_finished();
 	}
 }
 
@@ -1693,6 +1715,11 @@ void SubtitlesDock::_notification(int p_what) {
 			}
 			// Connected after EditorNode, which reloads changed resources in place first.
 			EditorFileSystem::get_singleton()->connect(SNAME("resources_reload"), callable_mp(this, &SubtitlesDock::_resources_reloaded));
+			connect(SNAME("closed"), callable_mp(this, &SubtitlesDock::_dock_closed));
+			if (TTSServer::get_singleton()) {
+				TTSServer::get_singleton()->connect(SNAME("utterance_ended"), callable_mp(this, &SubtitlesDock::_tts_utterance_finished));
+				TTSServer::get_singleton()->connect(SNAME("utterance_canceled"), callable_mp(this, &SubtitlesDock::_tts_utterance_finished));
+			}
 			// The FlowGraph dock shows a selected node in the Inspector only, so no plugin is asked to edit it.
 			if (InspectorDock::get_singleton()) {
 				InspectorDock::get_inspector_singleton()->connect(SNAME("edited_object_changed"), callable_mp(this, &SubtitlesDock::_inspector_object_changed));
@@ -1722,7 +1749,11 @@ void SubtitlesDock::_notification(int p_what) {
 			} else if (stream.is_null()) {
 				playhead += get_process_delta_time(); // No stream: a clock, to spot segments against video or speech elsewhere.
 				if (playhead >= _get_length()) {
-					_player_finished();
+					if (tts_utterance >= 0) {
+						playhead = _get_length(); // The speech is longer than the estimate: its end stops Play, not this clock.
+					} else {
+						_player_finished();
+					}
 				}
 			}
 			// Follow the playhead.
@@ -1754,10 +1785,81 @@ void SubtitlesDock::_notification(int p_what) {
 	}
 }
 
+String SubtitlesDock::_get_source_key(Object *p_source) {
+	const Cutscene *cutscene = Object::cast_to<Cutscene>(p_source);
+	if (cutscene != nullptr) {
+		return cutscene->get_video_path();
+	}
+	if (p_source == nullptr || !p_source->is_class("DialogueLineNode")) {
+		return String();
+	}
+	return vformat("%d|%s", int(p_source->call(SNAME("get_voice_source"))), String(p_source->get(SNAME("voice_path"))));
+}
+
+void SubtitlesDock::_source_changed() {
+	if (source.is_null()) {
+		return;
+	}
+	// A line or cutscene edited in the Inspector (voice, voice source, speaker, text, video): read it again. The view
+	// stays when the media is the same; the text only rebuilds a subtitle that has nothing of its own yet.
+	const String text = source->is_class("DialogueLineNode") ? String(source->get(SNAME("text"))) : String();
+	const bool built = subtitle.is_valid() && !subtitle->get_path().is_resource_file() && !subtitle->is_edited();
+	if (_get_source_key(source.ptr()) != source_key || (built && text != source_text)) {
+		const Ref<Resource> current = source;
+		_load(current);
+		return;
+	}
+	if (tts_line) {
+		tts_text = String(source->call(SNAME("get_translated_text")));
+		tts_persona = StringName(source->get(SNAME("speaker")));
+	}
+	_queue_update();
+}
+
+bool SubtitlesDock::_is_new_unsaved() const {
+	return subtitle.is_valid() && !new_subtitle_path.is_empty() && !subtitle->get_path().is_resource_file() && subtitle->is_edited();
+}
+
+void SubtitlesDock::_warn_unsaved() const {
+	if (_is_new_unsaved() && EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("The timing for %s was not saved."), new_subtitle_path.get_file()), EditorToaster::SEVERITY_WARNING);
+	}
+}
+
+void SubtitlesDock::_dock_closed() {
+	if (playing) {
+		_play_pause();
+	}
+	_warn_unsaved();
+}
+
+String SubtitlesDock::get_unsaved_status() const {
+	if (!_is_new_unsaved()) {
+		return String();
+	}
+	return vformat(TTR("Save the new subtitle %s before quitting?"), new_subtitle_path);
+}
+
+void SubtitlesDock::save_unsaved() {
+	if (_is_new_unsaved()) {
+		_save();
+	}
+}
+
+bool SubtitlesDock::is_save_enabled() const {
+	// A TTS line has no file; a missing voice or video has no place to put one.
+	return subtitle.is_valid() && !tts_line && missing_media_path.is_empty();
+}
+
 void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 	if (p_resource.is_valid() && p_resource == source) {
-		return; // The same line or cutscene again (also selected in the Inspector after the plugin): keep the view.
+		_source_changed(); // The same line or cutscene again (also selected in the Inspector after the plugin): keep the view.
+		return;
 	}
+	_load(p_resource);
+}
+
+void SubtitlesDock::_load(const Ref<Resource> &p_resource) {
 	Ref<Subtitle> new_subtitle = Ref<Subtitle>(Object::cast_to<Subtitle>(p_resource.ptr()));
 	Ref<Resource> new_stream;
 	const bool timing_source = is_timing_source(p_resource.ptr());
@@ -1778,14 +1880,29 @@ void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 	if (timing_source && new_subtitle.is_null()) {
 		new_subtitle = make_source_subtitle(p_resource.ptr(), new_stream);
 	}
-	if (subtitle.is_valid() && !new_subtitle_path.is_empty() && subtitle->is_edited() && new_subtitle != subtitle) {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("The timing for %s was not saved."), new_subtitle_path.get_file()), EditorToaster::SEVERITY_WARNING);
+	if (new_subtitle != subtitle) {
+		_warn_unsaved();
+	}
+	const Callable source_callback = callable_mp(this, &SubtitlesDock::_source_changed);
+	if (source.is_valid() && source->is_connected(CoreStringName(changed), source_callback)) {
+		source->disconnect_changed(source_callback);
 	}
 	source = timing_source ? p_resource : Ref<Resource>();
+	if (source.is_valid()) {
+		source->connect_changed(source_callback); // Inspector edits of the voice, text, speaker, video.
+	}
 	new_subtitle_path = save_path;
-	const bool tts = timing_source && new_stream.is_null() && Object::cast_to<Cutscene>(p_resource.ptr()) == nullptr;
-	tts_text = tts ? String(p_resource->call(SNAME("get_translated_text"))) : String();
-	tts_persona = tts ? StringName(p_resource->get(SNAME("speaker"))) : StringName();
+	source_key = _get_source_key(source.ptr());
+	source_text = source.is_valid() && source->is_class("DialogueLineNode") ? String(source->get(SNAME("text"))) : String();
+	// A TTS line is told by its voice source, not by the missing media: a recorded line whose file is gone is not one.
+	tts_line = source.is_valid() && Object::cast_to<Cutscene>(source.ptr()) == nullptr && int(source->call(SNAME("get_voice_source"))) == 2; // VOICE_SOURCE_TTS.
+	tts_text = tts_line ? String(source->call(SNAME("get_translated_text"))) : String();
+	tts_persona = tts_line ? StringName(source->get(SNAME("speaker"))) : StringName();
+	missing_media_path = String();
+	if (source.is_valid() && !tts_line && new_stream.is_null()) {
+		const Cutscene *cutscene = Object::cast_to<Cutscene>(source.ptr());
+		missing_media_path = cutscene != nullptr ? cutscene->get_video_path() : String(source->get(SNAME("voice_path")));
+	}
 	if (new_subtitle.is_valid() && new_subtitle == subtitle) {
 		// The same subtitle again (back from inspecting a segment, or the Inspector button): keep the view.
 		if (new_stream.is_valid() && new_stream.ptr() != stream.ptr() && new_stream.ptr() != video.ptr()) {
@@ -2141,6 +2258,10 @@ SubtitlesDock::SubtitlesDock() {
 
 SubtitlesDock::~SubtitlesDock() {
 	_watch_segments(false);
+	const Callable source_callback = callable_mp(this, &SubtitlesDock::_source_changed);
+	if (source.is_valid() && source->is_connected(CoreStringName(changed), source_callback)) {
+		source->disconnect_changed(source_callback);
+	}
 	if (singleton == this) {
 		singleton = nullptr;
 	}
