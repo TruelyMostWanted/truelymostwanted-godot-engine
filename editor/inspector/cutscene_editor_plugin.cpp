@@ -30,10 +30,12 @@
 
 #include "cutscene_editor_plugin.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_string_names.h"
+#include "editor/file_system/editor_file_system.h"
 #include "scene/gui/label.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/resources/video_stream.h"
@@ -44,7 +46,15 @@ void CutscenePreview::_update() {
 		return;
 	}
 	warning->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
-	const String key = vformat("%d|%s|%s|%s", cutscene->get_source(), cutscene->get_scene_path(), cutscene->get_video_path(), cutscene->get_animation());
+	String key = vformat("%d|%s|%s|%s", cutscene->get_source(), cutscene->get_scene_path(), cutscene->get_video_path(), cutscene->get_animation());
+	if (cutscene->get_source() == Cutscene::SOURCE_VIDEO) {
+		// A sidecar subtitle that appears or is saved changes the key (existence and modified time, no polling).
+		const String base = cutscene->get_video_path().get_basename();
+		for (const char *extension : { ".srt", ".vtt" }) {
+			const String sidecar = base + extension;
+			key += vformat("|%d", FileAccess::exists(sidecar) ? (int64_t)FileAccess::get_modified_time(sidecar) : (int64_t)-1);
+		}
+	}
 	if (key != cached_key) {
 		cached_key = key;
 		cached_length = cutscene->get_length();
@@ -101,6 +111,10 @@ void CutscenePreview::_update() {
 	const PackedStringArray problems = cutscene->validate();
 	warning->set_text(String("\n").join(problems));
 	warning->set_visible(!problems.is_empty());
+}
+
+void CutscenePreview::_files_changed() {
+	_update();
 }
 
 void CutscenePreview::_notification(int p_what) {
