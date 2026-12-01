@@ -545,6 +545,7 @@ void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_open"), &RecordReader::is_open);
 	ClassDB::bind_method(D_METHOD("get_path"), &RecordReader::get_path);
 	ClassDB::bind_method(D_METHOD("is_eof"), &RecordReader::is_eof);
+	ClassDB::bind_method(D_METHOD("is_keyed"), &RecordReader::is_keyed);
 	ClassDB::bind_method(D_METHOD("is_streamed"), &RecordReader::is_streamed);
 	ClassDB::bind_method(D_METHOD("get_record_index"), &RecordReader::get_record_index);
 	ClassDB::bind_method(D_METHOD("get_line"), &RecordReader::get_line);

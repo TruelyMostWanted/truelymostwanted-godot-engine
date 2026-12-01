@@ -658,8 +658,15 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 		return;
 	}
 	_key_rows_changed();
+	const bool key = get_key_column() == get_column_name(p_column);
+	if (schema.is_valid() && !schema->is_built_in()) {
+		_own_schema(); // A shared schema keeps its column names.
+	}
 	updating_schema = true;
 	columns[p_column].field->set_column_name(p_name);
+	if (key) {
+		schema->set_key_column(p_name);
+	}
 	updating_schema = false;
 	_emit_columns_changed();
 }
@@ -882,6 +889,123 @@ int DataTable::find_row(const Variant &p_key) const {
 	}
 	const int *row = key_rows.getptr(typed);
 	return row ? *row : -1;
+}
+
+void DataTable::_own_schema() {
+	if (schema.is_null()) {
+		Ref<DataTableSchema> own;
+		own.instantiate();
+		updating_schema = true;
+		set_schema(own);
+		updating_schema = false;
+	} else if (!schema->is_built_in()) {
+		set_schema(schema->duplicate(true));
+	}
+}
+
+void DataTable::set_key_column(const StringName &p_column) {
+	if (p_column != StringName()) {
+		const int column = find_column(p_column);
+		ERR_FAIL_COND_MSG(column == -1, vformat("The table has no column \"%s\".", p_column));
+		ERR_FAIL_COND_MSG(!is_key_type(columns[column].type), vformat("The column \"%s\" is %s; a key column is String or int.", p_column, Variant::get_type_name(columns[column].type)));
+	}
+	if (get_key_column() == p_column) {
+		return;
+	}
+	_own_schema();
+	updating_schema = true;
+	schema->set_key_column(p_column);
+	updating_schema = false;
+	_emit_columns_changed(); // Views show the key column as the row header.
+}
+
+StringName DataTable::get_key_column() const {
+	return schema.is_valid() ? schema->get_key_column() : StringName();
+}
+
+Variant DataTable::get_value(const Variant &p_row_key, const StringName &p_column, const Variant &p_default) const {
+	const int row = find_row(p_row_key);
+	const int column = find_column(p_column);
+	if (row == -1 || column == -1 || !_has_cell(row, column)) {
+		return p_default;
+	}
+	return _get_cell(row, column);
+}
+
+bool DataTable::has_value(const Variant &p_row_key, const StringName &p_column) const {
+	const int row = find_row(p_row_key);
+	const int column = find_column(p_column);
+	return row != -1 && column != -1 && _has_cell(row, column);
+}
+
+void DataTable::set_value(const Variant &p_row_key, const StringName &p_column, const Variant &p_value) {
+	const StringName key_name = get_key_column();
+	ERR_FAIL_COND_MSG(key_name == StringName(), "The table has no key_column.");
+	const int key_column = find_column(key_name);
+	ERR_FAIL_COND_MSG(key_column == -1, vformat("The key column \"%s\" is not a column of the table.", key_name));
+	int column = find_column(p_column);
+	if (column == -1) {
+		const Ref<DataTableColumn> extra = schema->get_extra_columns() == DataTableSchema::EXTRA_COLUMN_POLICY_MATCH_TEMPLATE ? schema->get_extra_column_template() : Ref<DataTableColumn>();
+		ERR_FAIL_COND_MSG(extra.is_null(), vformat("The table has no column \"%s\".", p_column));
+		add_column(p_column, extra->get_value_type());
+		column = find_column(p_column);
+		ERR_FAIL_COND(column == -1);
+	}
+	int row = find_row(p_row_key);
+	if (row == -1) {
+		Variant key;
+		ERR_FAIL_COND_MSG(!_data_table_convert(columns[key_column].type, p_row_key, key), vformat("The key \"%s\" does not convert to the type of the key column.", String(p_row_key)));
+		Dictionary record;
+		record[key_name] = key;
+		add_row(record);
+		row = get_row_count() - 1;
+	}
+	set_cell(row, column, p_value);
+}
+
+Ref<DataTable> DataTable::create_matrix(const Array &p_row_keys, const PackedStringArray &p_column_keys, Variant::Type p_type, const Variant &p_default, const StringName &p_key_column, Variant::Type p_key_type) {
+	const StringName key_name = p_key_column == StringName() ? StringName(DataTableCodecContext::KEY_COLUMN) : p_key_column;
+	ERR_FAIL_COND_V_MSG(!is_key_type(p_key_type) || p_key_type == Variant::NIL, Ref<DataTable>(), vformat("%s cannot be a key type; a key column is String or int.", Variant::get_type_name(p_key_type)));
+	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataTable>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(p_column_keys.has(key_name), Ref<DataTable>(), vformat("The column key \"%s\" is the name of the key column.", key_name));
+	TypedArray<DataTableColumn> fields;
+	Ref<DataTableColumn> key_field;
+	key_field.instantiate();
+	key_field->set_column_name(key_name);
+	key_field->set_value_type(p_key_type);
+	fields.push_back(key_field);
+	for (const String &name : p_column_keys) {
+		Ref<DataTableColumn> field;
+		field.instantiate();
+		field->set_column_name(name);
+		field->set_value_type(p_type);
+		fields.push_back(field);
+	}
+	Ref<DataTableColumn> extra;
+	extra.instantiate();
+	extra->set_value_type(p_type);
+	Ref<DataTableSchema> own;
+	own.instantiate();
+	own->set_columns(fields);
+	own->set_extra_columns(DataTableSchema::EXTRA_COLUMN_POLICY_MATCH_TEMPLATE);
+	own->set_extra_column_template(extra);
+	own->set_key_column(key_name);
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_schema(own);
+	TypedArray<Dictionary> records;
+	for (const Variant &row_key : p_row_keys) {
+		Dictionary record;
+		record[key_name] = row_key;
+		if (p_default.get_type() != Variant::NIL) {
+			for (const String &name : p_column_keys) {
+				record[name] = p_default;
+			}
+		}
+		records.push_back(record);
+	}
+	table->add_rows(records);
+	return table;
 }
 
 PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
@@ -1884,6 +2008,45 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	table_name = p_context.table_name;
 	row_name = p_context.row_name;
 
+	// A dictionary of records names its keys `Key`: the hint schema gives the real name of the key column.
+	const StringName hint_key = p_hint.is_valid() ? p_hint->get_key_column() : StringName();
+	StringName read_key = p_context.key_column;
+	if (hint_key != StringName() && read_key != StringName() && read_key != hint_key && p_sink.indices.has(read_key) && !p_sink.indices.has(hint_key)) {
+		p_sink.cells[p_sink.indices[read_key]].name = hint_key;
+		read_key = hint_key;
+	}
+	// The hint schema sets the order of its columns: they swap places among the slots they occupy, the other columns stay.
+	if (p_hint.is_valid()) {
+		LocalVector<uint32_t> slots;
+		LocalVector<StringName> wanted;
+		for (const Variant &hint_field : p_hint->get_columns()) {
+			const Ref<DataTableColumn> field = hint_field;
+			if (field.is_null()) {
+				continue;
+			}
+			for (const RowSink::Cells &cells : p_sink.cells) {
+				if (cells.name == field->get_column_name()) {
+					wanted.push_back(cells.name);
+					break;
+				}
+			}
+		}
+		for (uint32_t k = 0; k < p_sink.cells.size(); k++) {
+			if (wanted.has(p_sink.cells[k].name)) {
+				slots.push_back(k);
+			}
+		}
+		for (uint32_t t = 0; t < slots.size() && t < wanted.size(); t++) {
+			for (uint32_t k = t; k < slots.size(); k++) {
+				if (p_sink.cells[slots[k]].name == wanted[t]) {
+					if (k != t) {
+						SWAP(p_sink.cells[slots[t]], p_sink.cells[slots[k]]);
+					}
+					break;
+				}
+			}
+		}
+	}
 	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
 		const RowSink::Cells &cells = p_sink.cells[i];
 		const int hint_column = p_hint.is_valid() ? p_hint->find_column(cells.name) : -1;
@@ -1926,14 +2089,20 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	}
 	_compact_texts();
 
-	StringName key = p_hint.is_valid() ? p_hint->get_key_column() : StringName();
-	if (key == StringName()) {
-		key = p_context.key_column;
-	}
-	if (key == StringName() && !columns.is_empty() && get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN)) {
-		key = DataTableCodecContext::KEY_COLUMN;
-	}
-	if (key != StringName() && schema.is_valid()) {
+	const StringName key = hint_key != StringName() ? hint_key : read_key;
+	const int key_column = key != StringName() ? find_column(key) : -1;
+	if (key_column != -1 && schema.is_valid() && is_key_type(columns[key_column].type)) {
+		// Keys read as text without a type of the schema or the file are int when every key is an int literal (`7`, not `007`).
+		const bool typed = (hint_key != StringName() && p_hint->find_column(key) != -1) || (p_sink.cells[key_column].type != Variant::NIL && !p_sink.cells[key_column].autotype);
+		if (!typed && infer && columns[key_column].type == Variant::STRING && row_count > 0) {
+			bool ints = true;
+			for (int row = 0; row < row_count && ints; row++) {
+				ints = _has_cell(row, key_column) && _data_table_literal_type(_get_cell(row, key_column)) == Variant::INT;
+			}
+			if (ints) {
+				set_column_type(key_column, Variant::INT);
+			}
+		}
 		updating_schema = true;
 		schema->set_key_column(key);
 		updating_schema = false;
@@ -2440,6 +2609,12 @@ void DataTable::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("find_rows", "column", "value"), &DataTable::find_rows);
 	ClassDB::bind_method(D_METHOD("find_row", "key"), &DataTable::find_row);
+	ClassDB::bind_method(D_METHOD("set_key_column", "column"), &DataTable::set_key_column);
+	ClassDB::bind_method(D_METHOD("get_key_column"), &DataTable::get_key_column);
+	ClassDB::bind_method(D_METHOD("get_value", "row_key", "column", "default"), &DataTable::get_value, DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("set_value", "row_key", "column", "value"), &DataTable::set_value);
+	ClassDB::bind_method(D_METHOD("has_value", "row_key", "column"), &DataTable::has_value);
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_matrix", "row_keys", "column_keys", "type", "default", "key_column", "key_type"), &DataTable::create_matrix, DEFVAL(Variant()), DEFVAL(StringName()), DEFVAL(Variant::STRING));
 	ClassDB::bind_method(D_METHOD("sort_rows", "column", "order"), &DataTable::sort_rows, DEFVAL(SORT_ORDER_ASCENDING));
 	ClassDB::bind_method(D_METHOD("get_sorted_rows", "column", "order"), &DataTable::get_sorted_rows, DEFVAL(SORT_ORDER_ASCENDING));
 	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataTableValidationOptions>()));
@@ -2466,6 +2641,7 @@ void DataTable::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "columns", PROPERTY_HINT_ARRAY_TYPE, "DataTableColumn", PROPERTY_USAGE_EDITOR), "set_columns", "get_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rows", PROPERTY_HINT_ARRAY_TYPE, "Dictionary", PROPERTY_USAGE_NONE), "set_rows", "get_rows");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_key_column", "get_key_column");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");
 
 	ADD_SIGNAL(MethodInfo("cells_changed", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::INT, "row_count"), PropertyInfo(Variant::INT, "column_count")));

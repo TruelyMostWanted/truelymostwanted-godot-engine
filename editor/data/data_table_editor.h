@@ -50,7 +50,9 @@ class HSplitContainer;
 class EditorDataSchemaPicker;
 class LineEdit;
 class MenuButton;
+class OptionButton;
 class PopupMenu;
+class SpinBox;
 class TabContainer;
 class TextFile;
 class Timer;
@@ -95,6 +97,9 @@ private:
 	enum TableMenu {
 		TABLE_NEW,
 		TABLE_SAVE_AS,
+		TABLE_NEW_MATRIX,
+		TABLE_USE_ROW_HEADER,
+		TABLE_NO_ROW_HEADER,
 	};
 
 	// Also the context menu of the side bar.
@@ -157,6 +162,14 @@ private:
 	Timer *validate_timer = nullptr;
 	ConfirmationDialog *column_dialog = nullptr;
 	LineEdit *column_name_edit = nullptr;
+	ConfirmationDialog *matrix_dialog = nullptr;
+	LineEdit *matrix_key_edit = nullptr;
+	OptionButton *matrix_key_type = nullptr;
+	OptionButton *matrix_value_type = nullptr;
+	LineEdit *matrix_row_keys = nullptr;
+	LineEdit *matrix_column_keys = nullptr;
+	SpinBox *matrix_rows = nullptr;
+	SpinBox *matrix_columns = nullptr;
 	ConfirmationDialog *close_dialog = nullptr;
 	EditorFileDialog *export_dialog = nullptr;
 
@@ -174,6 +187,8 @@ private:
 	bool _is_unsaved(const OpenFile &p_file) const;
 	bool _has_pending(const OpenFile &p_file) const;
 	bool _can_edit();
+	// The column of the cursor becomes the key column (row header), or none: one undo action.
+	void _set_row_header(bool p_use, int p_column = -1);
 	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
@@ -185,6 +200,8 @@ private:
 	void _column_menu_id_pressed(int p_id);
 	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
 	void _column_dialog_confirmed();
+	void _matrix_dialog_confirmed();
+	void _popup_export_dialog(int p_id);
 	void _add_catalog_locale(const String &p_locale);
 	void _add_catalog_note(const String &p_name);
 	void _filesystem_changed();

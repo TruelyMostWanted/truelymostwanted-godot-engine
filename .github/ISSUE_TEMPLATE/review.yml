@@ -1,6 +1,6 @@
 name: Review
 description: A review of code, structure, documentation or design; the analysis comes first, then one issue per topic.
-title: "[Review] "
+title: "REVIEW 📝 Review "
 labels: ["type: review"]
 body:
   - type: markdown

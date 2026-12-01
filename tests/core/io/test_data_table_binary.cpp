@@ -134,7 +134,7 @@ TEST_CASE("[DataTable][Binary] Header, version and 32-bit columns") {
 	CHECK(bytes[2] == 'T');
 	CHECK(bytes[3] == 'B');
 	CHECK(decode_uint16(bytes.ptr() + 4) == 1);
-	CHECK(decode_uint16(bytes.ptr() + 6) == 0);
+	CHECK(decode_uint16(bytes.ptr() + 6) == 1); // 1.1 adds the key column flag.
 	CHECK(decode_uint32(bytes.ptr() + 8) == (2u | 4u)); // HAS_ABSENT, HAS_NAMES.
 	CHECK(decode_uint32(bytes.ptr() + 12) == 7);
 	CHECK(decode_uint32(bytes.ptr() + 16) == 3);

@@ -1,6 +1,6 @@
 name: Task
 description: "Work that is neither feature nor bug: tracker, release, docs, process."
-title: "[Task] "
+title: "CODE 💻 "
 labels: ["type: task"]
 body:
   - type: markdown

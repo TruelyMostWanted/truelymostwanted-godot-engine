@@ -100,12 +100,31 @@ static Ref<DataFileTable> _data_file_table_create() {
 
 // The sources.
 
+// An int literal without a leading zero (`7`, `-3`, not `007`): the text of such a key is an int.
+static bool _data_file_table_is_int_key(const String &p_text) {
+	const String digits = p_text.begins_with("-") ? p_text.substr(1) : p_text;
+	return p_text.is_valid_int() && !(digits.length() > 1 && digits.begins_with("0"));
+}
+
+// True if every record has the text of an int key in the field.
+static bool _data_file_table_all_int_keys(const Array &p_rows, const String &p_field) {
+	for (int row = 0; row < p_rows.size(); row++) {
+		const Dictionary record = p_rows[row];
+		const Variant *value = record.getptr(p_field);
+		if (!value || value->get_type() != Variant::STRING || !_data_file_table_is_int_key(*value)) {
+			return false;
+		}
+	}
+	return p_rows.size() > 0;
+}
+
 // The rows of a CSV (kind "csv"): the header is the columns, typed by the hint schema, else String. Cells past
 // the end of a short row, and empty cells of other types than String, are absent.
 class CSVFile : public DataFileTable {
 	GDCLASS(CSVFile, DataFileTable);
 
 	Ref<CSV> csv;
+	bool keyed = false;
 
 protected:
 	virtual void _load() override {
@@ -116,9 +135,11 @@ protected:
 		if (csv.is_valid()) {
 			const PackedStringArray header = csv->get_header();
 			const int count = csv->get_column_count();
+			// An empty corner cell marks the first column as the row keys (a matrix): the key column `Key`.
+			keyed = count > 1 && !header.is_empty() && header[0].is_empty();
 			for (int column = 0; column < count; column++) {
 				const String title = column < header.size() ? header[column] : String();
-				names.push_back(title.is_empty() ? itos(column + 1) : title);
+				names.push_back(keyed && column == 0 ? String(DataTableCodecContext::KEY_COLUMN) : (title.is_empty() ? itos(column + 1) : title));
 				types.push_back(Variant::STRING);
 			}
 			for (int row = 0; row < csv->get_row_count(); row++) {
@@ -130,7 +151,31 @@ protected:
 				rows.push_back(record);
 			}
 		}
+		if (keyed) {
+			// A matrix is typed: int keys, and a column of numbers is int or float.
+			if (_data_file_table_all_int_keys(rows, names[0])) {
+				types[0] = Variant::INT;
+			}
+			for (uint32_t column = 1; column < names.size(); column++) {
+				bool ints = true;
+				bool floats = true;
+				bool any = false;
+				for (int row = 0; row < rows.size(); row++) {
+					const Variant *value = Dictionary(rows[row]).getptr(String(names[column]));
+					if (!value || String(*value).is_empty()) {
+						continue;
+					}
+					any = true;
+					ints = ints && String(*value).is_valid_int();
+					floats = floats && String(*value).is_valid_float();
+				}
+				types[column] = any && ints ? Variant::INT : (any && floats ? Variant::FLOAT : Variant::STRING);
+			}
+		}
 		_fill(names, types, rows, true);
+		if (keyed && table->get_column_count() > 0) {
+			table->set_key_column(table->get_column_name(0));
+		}
 	}
 
 	virtual void _commit() override {
@@ -154,7 +199,8 @@ protected:
 		if (!csv->get_header().is_empty()) { // A CSV without a header stays without one.
 			PackedStringArray header;
 			for (int column = 0; column < columns; column++) {
-				header.push_back(table->get_column_name(column));
+				// The key column, first, is the row keys: its header cell stays empty.
+				header.push_back(column == 0 && table->get_key_column() == table->get_column_name(0) ? String() : String(table->get_column_name(column)));
 			}
 			csv->set_header(header);
 		}
@@ -314,10 +360,19 @@ protected:
 			DataTableRecords::read_records(records, context, sink);
 		}
 		keyed = context.key_column == StringName(DataTableCodecContext::KEY_COLUMN);
+		if (keyed) {
+			const int key_field = sink.names.find(StringName(DataTableCodecContext::KEY_COLUMN));
+			if (key_field != -1 && sink.types[key_field] == Variant::STRING && _data_file_table_all_int_keys(sink.rows, DataTableCodecContext::KEY_COLUMN)) {
+				sink.types[key_field] = Variant::INT; // Keys that are int literals are int, like DataTable.load().
+			}
+		}
 		if (Object::cast_to<JSON>(resource.ptr())) {
 			_data_file_table_whole_numbers(sink.names, sink.types, sink.rows);
 		}
 		_fill(sink.names, sink.types, sink.rows);
+		if (keyed && table->find_column(DataTableCodecContext::KEY_COLUMN) != -1) {
+			table->set_key_column(DataTableCodecContext::KEY_COLUMN); // The keys become the row header.
+		}
 	}
 
 	virtual void _commit() override {
@@ -536,6 +591,9 @@ protected:
 		table->set_columns(source.is_valid() ? _copy_columns(source) : TypedArray<DataTableColumn>());
 		if (source.is_valid()) {
 			table->set_rows(source->get_rows());
+			if (source->get_key_column() != StringName() && table->find_column(source->get_key_column()) != -1) {
+				table->set_key_column(source->get_key_column());
+			}
 		}
 	}
 
@@ -544,6 +602,7 @@ protected:
 		target->clear_rows();
 		target->set_columns(_copy_columns(table));
 		target->set_rows(table->get_rows());
+		target->set_key_column(table->get_key_column());
 	}
 
 public:

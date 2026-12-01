@@ -1,6 +1,6 @@
 name: Playtest
 description: A playtest of a version or a feature, by a person or by an automated run; findings become their own issues.
-title: "[Playtest] "
+title: "PLAYTEST 🎮 Playtest "
 labels: ["type: playtest"]
 body:
   - type: markdown

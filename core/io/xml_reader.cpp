@@ -161,6 +161,11 @@ Error XMLReader::_read_whole() {
 		records.push_back(record);
 	}
 	_fall_back_records(records, "the table is not the root element.");
+	const Dictionary container_attributes = container.get(XML::KEY_ATTRIBUTES, Dictionary());
+	if (container_attributes.has("key") && !String(container_attributes["key"]).is_empty()) {
+		key_name = DataTableXml::unescape_name(String(container_attributes["key"]));
+		keyed = true;
+	}
 	return OK;
 }
 
@@ -169,6 +174,8 @@ Error XMLReader::_start() {
 		parser.instantiate();
 	}
 	row_name = String();
+	keyed = false;
+	key_name = String();
 	empty_root = false;
 	// The prolog: declaration, comments, doctype, whitespace.
 	while (true) {
@@ -188,7 +195,8 @@ Error XMLReader::_start() {
 		const int64_t mark = window.get_position();
 		const int mark_line = window.line;
 		String name;
-		const Markup markup = _scan_markup(nullptr, &name);
+		LocalVector<uint8_t> tag;
+		const Markup markup = _scan_markup(&tag, &name);
 		if (markup == MARKUP_NONE) {
 			return error;
 		}
@@ -205,6 +213,16 @@ Error XMLReader::_start() {
 		}
 		table_name = DataTableXml::unescape_name(name);
 		empty_root = markup == MARKUP_EMPTY;
+		// The root attribute `key` names the column of the row keys (XMLWriter).
+		const String tag_text = String::utf8((const char *)tag.ptr(), tag.size());
+		const int attribute = tag_text.find(" key=");
+		if (attribute != -1 && attribute + 5 < tag_text.length() && (tag_text[attribute + 5] == '"' || tag_text[attribute + 5] == '\'')) {
+			const int end = tag_text.find_char(tag_text[attribute + 5], attribute + 6);
+			if (end != -1) {
+				key_name = String(DataTableXml::unescape_name(tag_text.substr(attribute + 6, end - attribute - 6).xml_unescape()));
+				keyed = !key_name.is_empty();
+			}
+		}
 		return OK;
 	}
 }

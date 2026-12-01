@@ -435,6 +435,9 @@ Error CSVWriter::_write_begin() {
 		if (column > 0) {
 			_write_delimiter();
 		}
+		if (column == 0 && !marked_key.is_empty() && columns[0] == marked_key) {
+			continue; // The empty corner cell marks the first column as the row keys.
+		}
 		_write_field(columns[column]);
 	}
 	_write_ascii("\n");
