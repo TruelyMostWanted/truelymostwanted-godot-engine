@@ -43,34 +43,34 @@ namespace Godot
     public interface IDataTableRow<TSelf> where TSelf : IDataTableRow<TSelf>
     {
         /// <summary>The columns, in slot order.</summary>
-        static abstract DataTableRowSlot[] RowColumns { get; }
+        public abstract static DataTableRowSlot[] RowColumns { get; }
 
         /// <summary>The key column from <see cref="DataTableRowAttribute.KeyColumn"/>, or an empty string.</summary>
-        static abstract string RowKeyColumn { get; }
+        public abstract static string RowKeyColumn { get; }
 
         /// <summary>Sets the integer member of <paramref name="slot"/>.</summary>
-        void SetRowInt(int slot, long value);
+        public void SetRowInt(int slot, long value);
 
         /// <summary>Sets the float member of <paramref name="slot"/>.</summary>
-        void SetRowFloat(int slot, double value);
+        public void SetRowFloat(int slot, double value);
 
         /// <summary>Sets the bool member of <paramref name="slot"/>.</summary>
-        void SetRowBool(int slot, bool value);
+        public void SetRowBool(int slot, bool value);
 
         /// <summary>Sets the string or enum member of <paramref name="slot"/>; an enum takes a member name (ignoring case) or a number.</summary>
-        void SetRowText(int slot, string value);
+        public void SetRowText(int slot, string value);
 
         /// <summary>Gets the integer member of <paramref name="slot"/>.</summary>
-        long GetRowInt(int slot);
+        public long GetRowInt(int slot);
 
         /// <summary>Gets the float member of <paramref name="slot"/>.</summary>
-        double GetRowFloat(int slot);
+        public double GetRowFloat(int slot);
 
         /// <summary>Gets the bool member of <paramref name="slot"/>.</summary>
-        bool GetRowBool(int slot);
+        public bool GetRowBool(int slot);
 
         /// <summary>Gets the string member of <paramref name="slot"/>; an enum gives its member name.</summary>
-        string GetRowText(int slot);
+        public string GetRowText(int slot);
     }
 
     /// <summary>
@@ -97,6 +97,7 @@ namespace Godot
         // The column arrays by slot: long[], double[], byte[] or string[]; null without a column in the file.
         private readonly object?[] _data;
         private int _position;
+        private bool _hasKey;
 
         /// <summary>The number of rows of the file.</summary>
         public int RowCount { get; }
@@ -156,10 +157,11 @@ namespace Godot
                     _ => (object)values.AsStringArray(),
                 };
             }
-            string key = T.RowKeyColumn;
-            if (key.Length != 0)
+            // The key column, under the name the file has (columns match ignoring case).
+            if (T.RowKeyColumn.Length != 0 && byName.TryGetValue(T.RowKeyColumn, out int keyColumn))
             {
-                table.SetKeyColumn(key);
+                table.SetKeyColumn(table.GetColumnName(keyColumn));
+                _hasKey = true;
             }
         }
 
@@ -207,9 +209,9 @@ namespace Godot
         /// </summary>
         public T? GetByKey(Variant key)
         {
-            if (_table is null || T.RowKeyColumn.Length == 0)
+            if (_table is null || !_hasKey)
             {
-                GD.PushError($"{typeof(T).Name} has no KeyColumn.");
+                GD.PushError($"{typeof(T).Name} has no KeyColumn, or the file has no such column.");
                 return default;
             }
             int row = _table.FindRow(key);
@@ -251,10 +253,6 @@ namespace Godot
             foreach (DataTableRowSlot slot in slots)
             {
                 table.AddColumn(slot.Name, TypeOf(slot.Kind));
-            }
-            if (T.RowKeyColumn.Length != 0)
-            {
-                table.SetKeyColumn(T.RowKeyColumn);
             }
             var records = new Array<Dictionary>();
             foreach (T item in items)
