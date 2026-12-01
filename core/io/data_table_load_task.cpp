@@ -118,10 +118,10 @@ void DataTableLoadTask::_hand_over() {
 	if (!loading) {
 		return; // Cancelled by on_chunk.
 	}
-	if (chunk_error == OK) {
-		_schedule();
-	} else {
+	if (chunk_error != OK) {
 		_finish(chunk_error == ERR_FILE_EOF ? OK : chunk_error);
+	} else if (threaded) {
+		_schedule(); // The frame path reads its next chunk in the next step().
 	}
 }
 

@@ -258,7 +258,10 @@ Error DataTableReader::_read_next(bool p_convert) {
 	const Error err = cursor->read_row(capture, context);
 	if (err != OK) {
 		const String message = vformat("Cannot read row %d of \"%s\": %s", row_index, path, context.error);
-		close();
+		// Only the cursor closes: the columns stay until the next open(), so the rows read before can still be
+		// appended (read_rows(), the load task's last chunk).
+		memdelete(cursor);
+		cursor = nullptr;
 		ERR_FAIL_V_MSG(err, message);
 	}
 	_sync_columns();

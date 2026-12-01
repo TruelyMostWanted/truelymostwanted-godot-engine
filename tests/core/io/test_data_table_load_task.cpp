@@ -141,7 +141,9 @@ TEST_CASE("[DataTableLoadTask] Loads in chunks and widens a column late") {
 	task.instantiate();
 	REQUIRE(task->start(open_reader(path), table, callable_mp_static(&LoadEnd::on_chunk), callable_mp_static(&LoadEnd::on_end), threaded) == OK);
 	CHECK(task->is_loading());
+	ERR_PRINT_OFF;
 	CHECK(task->start(open_reader(path), table, Callable(), Callable()) == ERR_BUSY);
+	ERR_PRINT_ON;
 	wait_for(task);
 	CHECK(end.calls == 1);
 	CHECK(end.error == OK);
