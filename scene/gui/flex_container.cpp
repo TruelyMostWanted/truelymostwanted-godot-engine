@@ -33,6 +33,12 @@
 #include "core/object/class_db.h"
 #include "scene/theme/theme_db.h"
 
+// FlexContainer::AlignMode maps onto Control::FlexAlign (without Auto) by offset.
+static_assert(int(Control::FLEX_ALIGN_START) - int(FlexContainer::ALIGN_START) == 1);
+static_assert(int(Control::FLEX_ALIGN_CENTER) - int(FlexContainer::ALIGN_CENTER) == 1);
+static_assert(int(Control::FLEX_ALIGN_END) - int(FlexContainer::ALIGN_END) == 1);
+static_assert(int(Control::FLEX_ALIGN_STRETCH) - int(FlexContainer::ALIGN_STRETCH) == 1);
+
 namespace {
 
 struct FlexItem {
@@ -335,7 +341,7 @@ Size2 FlexContainer::_get_minimum_size(bool p_use_desired_sizes) const {
 		if (p_use_desired_sizes && c->get_flex_basis() >= 0) {
 			size[main_axis] = MAX(c->get_flex_basis(), min_size[main_axis]);
 		}
-		const Size2 max_size = c->get_custom_maximum_size();
+		const Size2 max_size = c->get_combined_maximum_size().floor();
 		const BitField<SizeFlags> main_flags = vertical ? c->get_v_size_flags() : c->get_h_size_flags();
 		if (main_flags.has_flag(SIZE_MAXIMIZE) && max_size[main_axis] >= 0) {
 			size[main_axis] = max_size[main_axis];

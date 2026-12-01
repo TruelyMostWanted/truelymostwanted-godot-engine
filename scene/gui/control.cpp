@@ -553,8 +553,12 @@ void Control::_get_property_list(List<PropertyInfo> *p_list) const {
 
 void Control::_validate_property(PropertyInfo &p_property) const {
 	// The per-child flex settings only make sense below a FlexContainer.
-	if (Engine::get_singleton()->is_editor_hint() && p_property.name.begins_with("flex_") && !Object::cast_to<FlexContainer>(get_parent())) {
-		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+	if (Engine::get_singleton()->is_editor_hint() && !Object::cast_to<FlexContainer>(get_parent())) {
+		if (p_property.name.begins_with("flex_")) {
+			p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+		} else if (p_property.name == "Flex Sizing" && (p_property.usage & PROPERTY_USAGE_SUBGROUP)) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
 	}
 
 	// Update theme type variation options.
@@ -2430,6 +2434,7 @@ real_t Control::get_flex_shrink() const {
 
 void Control::set_flex_basis(real_t p_basis) {
 	ERR_MAIN_THREAD_GUARD;
+	ERR_FAIL_COND(!Math::is_finite(p_basis));
 	p_basis = p_basis < 0 ? -1 : p_basis;
 	if (data.flex_basis == p_basis) {
 		return;
@@ -4853,6 +4858,11 @@ void Control::_notification(int p_notification) {
 
 			_update_focus_behavior_recursive();
 			_update_mouse_behavior_recursive();
+
+			// The flex_* properties are only shown below a FlexContainer.
+			if (Engine::get_singleton()->is_editor_hint()) {
+				notify_property_list_changed();
+			}
 		} break;
 
 		case NOTIFICATION_UNPARENTED: {
@@ -4860,6 +4870,10 @@ void Control::_notification(int p_notification) {
 			data.parent_window = nullptr;
 
 			data.theme_owner->clear_theme_on_unparented(this);
+
+			if (Engine::get_singleton()->is_editor_hint()) {
+				notify_property_list_changed();
+			}
 		} break;
 
 		case NOTIFICATION_ENTER_TREE: {

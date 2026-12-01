@@ -244,12 +244,41 @@ TEST_CASE("[SceneTree][FlexContainer] Wrap") {
 		CHECK(child_at(container, 0)->get_position().y == 180);
 		CHECK(child_at(container, 2)->get_position().y == 155);
 	}
+	SUBCASE("Wrap reverse in right-to-left mirrors both axes") {
+		container->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		container->set_wrap(FlexContainer::WRAP_REVERSE);
+		SceneTree::get_singleton()->process(0);
+		CHECK(child_at(container, 0)->get_position() == Point2(60, 180));
+		CHECK(child_at(container, 1)->get_position() == Point2(10, 180));
+	}
+	SUBCASE("An item wider than the line gets its own line") {
+		child_at(container, 1)->set_flex_basis(150);
+		SceneTree::get_singleton()->process(0);
+		CHECK(container->get_line_count() == 3);
+		CHECK(child_at(container, 1)->get_size().x == 100);
+	}
 	SUBCASE("Without wrap a single line is used") {
 		container->set_wrap(FlexContainer::WRAP_NONE);
 		SceneTree::get_singleton()->process(0);
 		CHECK(container->get_line_count() == 1);
 		CHECK(child_at(container, 0)->get_position().y == 0);
 	}
+
+	memdelete(container);
+}
+
+TEST_CASE("[SceneTree][FlexContainer] Shrink redistributes after a minimum freeze") {
+	FlexContainer *container = make_container(Size2(100, 50), 3, Size2(20, 20));
+	child_at(container, 0)->set_custom_minimum_size(Size2(50, 20));
+	for (int i = 0; i < 3; i++) {
+		child_at(container, i)->set_flex_basis(60);
+	}
+	SceneTree::get_singleton()->process(0);
+
+	// The first child freezes at its minimum, the others share the rest.
+	CHECK(child_at(container, 0)->get_size().x == 50);
+	CHECK(child_at(container, 1)->get_size().x == 25);
+	CHECK(child_at(container, 2)->get_size().x == 25);
 
 	memdelete(container);
 }
@@ -309,6 +338,34 @@ TEST_CASE("[SceneTree][FlexContainer] Direction") {
 		SceneTree::get_singleton()->process(0);
 		CHECK(child_at(container, 0)->get_position().y == 80);
 		CHECK(child_at(container, 2)->get_position().y == 40);
+	}
+	SUBCASE("Row follows the right-to-left layout direction") {
+		container->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		SceneTree::get_singleton()->process(0);
+		CHECK(child_at(container, 0)->get_position().x == 160);
+		CHECK(child_at(container, 2)->get_position().x == 80);
+	}
+	SUBCASE("Row reverse in right-to-left starts at the left") {
+		container->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		container->set_direction(FlexContainer::DIRECTION_ROW_REVERSE);
+		SceneTree::get_singleton()->process(0);
+		CHECK(child_at(container, 0)->get_position().x == 0);
+		CHECK(child_at(container, 1)->get_position().x == 40);
+	}
+	SUBCASE("Column mirrors the cross axis in right-to-left") {
+		container->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		container->set_direction(FlexContainer::DIRECTION_COLUMN);
+		container->set_align_items(FlexContainer::ALIGN_START);
+		SceneTree::get_singleton()->process(0);
+		CHECK(child_at(container, 0)->get_position() == Point2(160, 0));
+		CHECK(child_at(container, 1)->get_position() == Point2(160, 20));
+	}
+	SUBCASE("Hidden and non-Control children are skipped") {
+		child_at(container, 1)->hide();
+		container->add_child(memnew(Node));
+		SceneTree::get_singleton()->process(0);
+		CHECK(child_at(container, 0)->get_position().x == 0);
+		CHECK(child_at(container, 2)->get_position().x == 40);
 	}
 	SUBCASE("Only the main axis allows expand") {
 		CHECK(container->get_allowed_size_flags_horizontal().has(Control::SIZE_EXPAND));
