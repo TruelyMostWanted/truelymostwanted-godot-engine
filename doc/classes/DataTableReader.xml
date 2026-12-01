@@ -41,7 +41,7 @@
 			<return type="PackedInt64Array" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Returns the absent cells of [param column] among the rows of the last [method read_columns] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present.
+				Returns the absent cells of [param column] among the rows of the last [method read_columns] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Valid until the next call of [method read_columns], which replaces it.
 			</description>
 		</method>
 		<method name="get_columns" qualifiers="const">
@@ -93,7 +93,7 @@
 			<return type="Array" />
 			<param index="0" name="count" type="int" />
 			<description>
-				Reads up to [param count] rows (fewer at the end of the file) as one array per column, in the order of [method get_columns]: a [PackedInt64Array] for an [int] column, a [PackedFloat64Array] for a [float] column, a [PackedByteArray] of [code]0[/code] and [code]1[/code] for a [bool] column, a [PackedStringArray] for a [String] column and an [Array] for any other column. An absent cell holds the default of the type; [method get_absent_cells] tells which cells are absent. Call it again for the next page: the memory stays bounded by one page, and there is no [Dictionary] per row.
+				Reads up to [param count] rows (fewer at the end of the file) as one array per column, in the order of [method get_columns]: a [PackedInt64Array] for an [int] column, a [PackedFloat64Array] for a [float] column, a [PackedByteArray] of [code]0[/code] and [code]1[/code] for a [bool] column, a [PackedStringArray] for a [String] column and an [Array] for any other column. An absent cell holds the default of the type; [method get_absent_cells] tells which cells are absent. Call it again for the next page: the memory stays bounded by one page, and there is no [Dictionary] per row. If a row cannot be read, an error is printed, the reader is closed and the page holds the rows before it; check [method is_eof].
 			</description>
 		</method>
 		<method name="read_each_into">

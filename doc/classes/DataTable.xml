@@ -214,6 +214,13 @@
 				Returns the rows whose cell in [param column] equals [param value], converted to the column type first. Absent cells never match.
 			</description>
 		</method>
+		<method name="get_absent_cells" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the absent cells of [param column] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Use it with [method get_column_values], whose absent cells hold the default of the type.
+			</description>
+		</method>
 		<method name="get_cell" qualifiers="const">
 			<return type="Variant" />
 			<param index="0" name="row" type="int" />
@@ -246,13 +253,6 @@
 			<return type="Dictionary" />
 			<description>
 				Returns the columns as a [Dictionary] of column name and [enum Variant.Type], in column order. The short form of [member columns], the same shape as [method add_columns] takes.
-			</description>
-		</method>
-		<method name="get_absent_cells" qualifiers="const">
-			<return type="PackedInt64Array" />
-			<param index="0" name="column" type="int" />
-			<description>
-				Returns the absent cells of [param column] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Use it with [method get_column_values], whose absent cells hold the default of the type.
 			</description>
 		</method>
 		<method name="get_column_values" qualifiers="const">
@@ -349,7 +349,7 @@
 			<description>
 				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of your own classes without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
 				A column is matched to a stored property of the element class by name ([code]@export[/code] in GDScript, [code][Export][/code] in C#). Values are written with the setter of the property, so setters and [code]_set()[/code] run. Integer properties with an enum (an enum hint or an enum type) also read the name of a member, in any spelling ([code]"TWO_HANDED"[/code], [code]"two handed"[/code]), or its number.
-				A column without a property, a property without a column and a cell that does not convert are not errors: they are reported once per column, as a warning, or as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN], [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] and [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] in [param validation] if you pass one. Use [method DataTableArrayIndex.create] to find the loaded elements by a key.
+				A column without a property, a property without a column and a cell that does not convert are not errors: they are reported once per column, as a warning, or as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN], [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] and [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] in [param validation] if you pass one. [param validation] is ignored when [param target] is an [code]Array[Dictionary][/code] or untyped: records have no properties to compare with. A property that rejects a value (a typed array, a resource of another class, a setter that keeps the old value of another type) counts as a cell that does not convert; a setter that only adjusts the value (a clamp) is accepted. Enum names are matched without case, spaces, underscores and dashes; if two names of one enum are the same after that, the first one is used and a warning is printed. Use [method DataTableArrayIndex.create] to find the loaded elements by a key.
 			</description>
 		</method>
 		<method name="load_table" qualifiers="static">

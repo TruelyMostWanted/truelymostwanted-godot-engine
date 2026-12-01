@@ -265,7 +265,7 @@ class ArrayFiller : public DataTableRowSink {
 			bool valid = false;
 			const bool indexed = ClassDB::get_property_index(class_name, p_property, &valid) != -1 && valid;
 			const MethodBind *bind = ClassDB::get_method(class_name, setter);
-			if (indexed || bind == nullptr || bind->is_vararg() || bind->is_static() || bind->get_argument_count() != 1 || bind->get_argument_type(0) != p_type) {
+			if (indexed || bind == nullptr || bind->is_vararg() || bind->is_static() || bind->has_return() || bind->get_argument_count() != 1 || bind->get_argument_type(0) != p_type) {
 				return nullptr;
 			}
 			return bind;
@@ -357,7 +357,12 @@ public:
 			Dictionary values;
 			if (info->type == Variant::INT && ResourceTextSerializer::get_enum_values(*info, values)) {
 				for (const KeyValue<Variant, Variant> &entry : values) {
-					column.enum_values[_array_enum_key(entry.key)] = entry.value;
+					const String key = _array_enum_key(entry.key);
+					if (column.enum_values.has(key)) {
+						WARN_PRINT(vformat("The enum names \"%s\" of \"%s\" are the same after normalizing; the first one is used.", entry.key, p_name));
+						continue;
+					}
+					column.enum_values[key] = entry.value;
 				}
 			}
 		}
@@ -380,6 +385,7 @@ public:
 			return;
 		}
 		Variant value;
+		const Variant *enum_value = nullptr;
 		bool converted = false;
 		const Variant::Type cell_type = p_value.get_type();
 		if (column.type == Variant::OBJECT) {
@@ -388,8 +394,8 @@ public:
 				value = path.is_empty() ? Variant() : Variant(ResourceLoader::load(path));
 				converted = path.is_empty() || value.get_type() == Variant::OBJECT;
 			}
-		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && column.enum_values.has(_array_enum_key(p_value))) {
-			value = column.enum_values[_array_enum_key(p_value)]; // An enum by name.
+		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
+			value = *enum_value; // An enum by name.
 			converted = true;
 		} else if ((column.type == Variant::STRING || column.type == Variant::STRING_NAME) && cell_type != Variant::STRING && cell_type != Variant::STRING_NAME) {
 			converted = DataTableColumn::coerce(column.type, DataTableColumn::value_to_text(p_value), value);
@@ -616,6 +622,9 @@ void DataTableArrayIndex::_build() {
 }
 
 int DataTableArrayIndex::_find(const String &p_key) {
+	if (p_key.is_empty()) {
+		return -1;
+	}
 	for (int attempt = 0; attempt < 2; attempt++) {
 		if (!built || built_size != array.size()) {
 			_build();
@@ -654,12 +663,12 @@ Ref<DataTableArrayIndex> DataTableArrayIndex::create(const Array &p_array, const
 }
 
 Variant DataTableArrayIndex::get_by_key(const Variant &p_key) {
-	const int found = _find(String(p_key));
+	const int found = p_key.get_type() == Variant::NIL ? -1 : _find(String(p_key));
 	return found == -1 ? Variant() : Variant(array[found]);
 }
 
 bool DataTableArrayIndex::has_key(const Variant &p_key) {
-	return _find(String(p_key)) != -1;
+	return p_key.get_type() != Variant::NIL && _find(String(p_key)) != -1;
 }
 
 void DataTableArrayIndex::_bind_methods() {

@@ -385,7 +385,7 @@ Array DataTableReader::read_columns(int p_count) {
 			// A column the cursor added in the middle of the page: the rows before have no cell.
 			Page page;
 			page.type = types[pages.size()];
-			page.absent.resize_initialized((p_count + 63) / 64);
+			page.absent.resize_initialized((rows + 64) / 64);
 			for (int row = 0; row < rows; row++) {
 				page.absent[row >> 6] |= uint64_t(1) << (row & 63);
 			}
@@ -413,6 +413,9 @@ Array DataTableReader::read_columns(int p_count) {
 			Page &page = pages[i];
 			const bool present = i < capture.values.size() && capture.present[i];
 			if (!present) {
+				if (page.absent.size() <= uint32_t(rows >> 6)) {
+					page.absent.resize_initialized((rows >> 6) + 1); // Grows with the rows, not with `p_count`.
+				}
 				page.absent[rows >> 6] |= uint64_t(1) << (rows & 63);
 				page.absent_count++;
 			}
@@ -465,7 +468,7 @@ Array DataTableReader::read_columns(int p_count) {
 		if (page.absent_count > 0) {
 			bits.resize((rows + 63) / 64);
 			for (int w = 0; w < bits.size(); w++) {
-				bits.write[w] = int64_t(page.absent[w]);
+				bits.write[w] = w < int(page.absent.size()) ? int64_t(page.absent[w]) : 0;
 			}
 		}
 		page_absent.push_back(bits);

@@ -94,6 +94,33 @@ public:
 	int get_capped() const { return capped; }
 };
 
+// A setter that returns a value, and an enum whose names are the same after normalizing.
+class ArrayTestReturning : public Resource {
+	GDCLASS(ArrayTestReturning, Resource);
+
+	int count = 0;
+	int kind = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_count", "value"), &ArrayTestReturning::set_count);
+		ClassDB::bind_method(D_METHOD("get_count"), &ArrayTestReturning::get_count);
+		ClassDB::bind_method(D_METHOD("set_kind", "value"), &ArrayTestReturning::set_kind);
+		ClassDB::bind_method(D_METHOD("get_kind"), &ArrayTestReturning::get_kind);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "count"), "set_count", "get_count");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "kind", PROPERTY_HINT_ENUM, "A_B,AB:7,Other"), "set_kind", "get_kind");
+	}
+
+public:
+	bool set_count(int p_value) {
+		count = p_value;
+		return true;
+	}
+	int get_count() const { return count; }
+	void set_kind(int p_value) { kind = p_value; }
+	int get_kind() const { return kind; }
+};
+
 // The fields of the #471 Item with every typed cell kind: int, float, bool, text and two enums.
 class RowTestItem : public Resource {
 	GDCLASS(RowTestItem, Resource);
@@ -176,6 +203,7 @@ static void register_test_classes() {
 	if (!registered) {
 		GDREGISTER_CLASS(ArrayTestItem);
 		GDREGISTER_CLASS(ArrayTestCapped);
+		GDREGISTER_CLASS(ArrayTestReturning);
 		GDREGISTER_CLASS(RowTestItem);
 		registered = true;
 	}
@@ -558,6 +586,60 @@ TEST_CASE("[DataTable][Array] DataTableArrayIndex finds elements by key and foll
 	TypedArray<int> numbers;
 	CHECK(DataTableArrayIndex::create(numbers, "id").is_null());
 	ERR_PRINT_ON;
+}
+
+TEST_CASE("[DataTable][Array] A setter that returns a value does not write through a null return") {
+	register_test_classes();
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("count", Variant::INT);
+	table->add_row(Dictionary{ { "count", 5 } });
+	REQUIRE(table->save("user://test_data_table_rows_returning.gdtable") == OK);
+	TypedArray<ArrayTestReturning> items;
+	REQUIRE(DataTable::load_array("user://test_data_table_rows_returning.gdtable", items) == OK);
+	REQUIRE(items.size() == 1);
+	CHECK(Ref<ArrayTestReturning>(items[0])->get_count() == 5);
+}
+
+TEST_CASE("[DataTable][Array] Enum names that are the same after normalizing keep the first and warn") {
+	register_test_classes();
+	Ref<FileAccess> file = FileAccess::open("user://test_data_table_rows_enum.csv", FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string("kind\nab\n");
+	file.unref();
+	TypedArray<ArrayTestReturning> items;
+	ErrorCollector errors;
+	REQUIRE(DataTable::load_array("user://test_data_table_rows_enum.csv", items) == OK);
+	REQUIRE(items.size() == 1);
+	CHECK(Ref<ArrayTestReturning>(items[0])->get_kind() == 0); // "A_B" is the first.
+	CHECK(errors.messages.size() == 1);
+}
+
+TEST_CASE("[DataTable][Array] The validation is ignored for Dictionary targets") {
+	Ref<FileAccess> file = FileAccess::open("user://test_data_table_rows_records.csv", FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string("id,name\n1,Axe\n");
+	file.unref();
+	TypedArray<Dictionary> records;
+	Ref<DataTableValidation> validation;
+	validation.instantiate();
+	ErrorCollector errors;
+	REQUIRE(DataTable::load_array("user://test_data_table_rows_records.csv", records, Ref<SerializerOptions>(), validation) == OK);
+	CHECK(records.size() == 1);
+	CHECK(validation->get_issue_count() == 0);
+	CHECK(errors.messages.size() == 0);
+}
+
+TEST_CASE("[DataTable][Array] DataTableArrayIndex ignores null and empty keys") {
+	TypedArray<RowTestItem> rows = make_rows();
+	Ref<RowTestItem> unnamed;
+	unnamed.instantiate();
+	rows.push_back(unnamed);
+	const Ref<DataTableArrayIndex> index = DataTableArrayIndex::create(rows, "item_name");
+	REQUIRE(index.is_valid());
+	CHECK_FALSE(index->has_key(Variant()));
+	CHECK_FALSE(index->has_key(""));
+	CHECK(index->has_key("Plate"));
 }
 
 } // namespace TestDataTableArray

@@ -774,6 +774,29 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 	CHECK(formats_tested >= 5);
 }
 
+static bool callback_without_argument() {
+	return false;
+}
+
+TEST_CASE("[DataTableReader] read_each_into() reports a callback that cannot be called") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_row(Dictionary{ { "name", "Hp" } });
+	table->add_row(Dictionary{ { "name", "Mp" } });
+	const TempFile temp("flyweight_error.gdtable");
+	REQUIRE(table->save(temp.path) == OK);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+	Ref<DataTableColumn> target;
+	target.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&callback_without_argument)) == 1);
+	ERR_PRINT_ON;
+	CHECK_FALSE(reader->is_eof());
+}
+
 TEST_CASE("[DataTableReader] read_columns() reads typed pages with absent bitmaps") {
 	Ref<DataTable> table;
 	table.instantiate();
