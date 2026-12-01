@@ -44,9 +44,19 @@ class MarginContainer : public Container {
 
 protected:
 	void _notification(int p_what);
+	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
 
 public:
+	void set_margin_left(int p_margin);
+	int get_margin_left() const;
+	void set_margin_top(int p_margin);
+	int get_margin_top() const;
+	void set_margin_right(int p_margin);
+	int get_margin_right() const;
+	void set_margin_bottom(int p_margin);
+	int get_margin_bottom() const;
+
 	virtual Size2 get_minimum_size() const override;
 	virtual Size2 get_desired_size() const override;
 	virtual Size2 get_inner_combined_maximum_size() const override;
