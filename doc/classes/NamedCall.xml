@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NamedCall" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One stored call of a [CallableServer] name with its arguments, saved in scenes and resource files.
+	</brief_description>
+	<description>
+		A [NamedCall] stores what to call ([member call_name]), with which [member arguments] and how ([member mode]), so a scene can call game code without a script. Several calls are grouped in [NamedCalls], which a [CallableButton] runs when it is pressed.
+		The arguments are edited with the Inspector's [Variant] editor and are passed as they are: if their count or types do not match the registered callable, [method run] prints an error and returns [constant ERR_INVALID_PARAMETER].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="run" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="source" type="Object" default="null" />
+			<description>
+				Calls [member call_name] through the [CallableServer]. With [member append_source], [param source] is passed as the last argument. Returns [constant OK], [constant ERR_UNAVAILABLE] if no callable is registered under the name, or [constant ERR_INVALID_PARAMETER] if the name is empty or a call failed.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="append_source" type="bool" setter="set_append_source" getter="is_appending_source" default="false">
+			If [code]true[/code], the source passed to [method run] (for a [CallableButton], the button itself) is appended to [member arguments].
+		</member>
+		<member name="arguments" type="Array" setter="set_arguments" getter="get_arguments" default="[]">
+			The arguments passed to the callables.
+		</member>
+		<member name="call_name" type="StringName" setter="set_call_name" getter="get_call_name" default="&amp;&quot;&quot;">
+			The [CallableServer] name to call, for example [code]shop/buy[/code]. The Inspector suggests the names declared in [member ProjectSettings.application/callable_server/names].
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="NamedCall.CallMode" default="0">
+			Whether every callable of the name runs or only the first one.
+		</member>
+	</members>
+	<constants>
+		<constant name="CALL_ALL" value="0" enum="CallMode">
+			Calls every callable registered under the name, like [method CallableServer.call_all_named].
+		</constant>
+		<constant name="CALL_FIRST" value="1" enum="CallMode">
+			Calls only the first callable, like [method CallableServer.call_named].
+		</constant>
+	</constants>
+</class>

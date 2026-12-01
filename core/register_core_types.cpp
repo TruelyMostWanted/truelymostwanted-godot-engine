@@ -111,7 +111,9 @@
 #include "core/math/random_number_generator.h"
 #include "core/math/seed_server.h"
 #include "core/math/triangle_mesh.h"
+#include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/named_call.h"
 #include "core/object/script_backtrace.h"
 #include "core/object/script_language_extension.h"
 #include "core/object/undo_redo.h"
@@ -196,6 +198,7 @@ extern void unregister_global_constants();
 static ResourceUID *resource_uid = nullptr;
 static SeedServer *seed_server = nullptr;
 static TextInsertionServer *text_insertion_server = nullptr;
+static CallableServer *callable_server = nullptr;
 static TextLocalizationServer *text_localization_server = nullptr;
 static ResourceLocalizationServer *resource_localization_server = nullptr;
 
@@ -385,6 +388,10 @@ void register_core_types() {
 	GDREGISTER_CLASS(TextInsertionTemplate);
 	GDREGISTER_ABSTRACT_CLASS(TextInsertionServer);
 	text_insertion_server = memnew(TextInsertionServer);
+	GDREGISTER_CLASS(NamedCall);
+	GDREGISTER_CLASS(NamedCalls);
+	GDREGISTER_ABSTRACT_CLASS(CallableServer);
+	callable_server = memnew(CallableServer);
 	GDREGISTER_CLASS(OptimizedTranslation);
 	GDREGISTER_ABSTRACT_CLASS(LocalizationCatalog);
 	GDREGISTER_CLASS(TextLocalizationCatalog);
@@ -569,6 +576,7 @@ void register_core_settings() {
 	ResourceTextSerializer::register_settings();
 	StreamingAssetsServer::register_settings();
 	TextInsertionServer::register_settings();
+	CallableServer::register_settings();
 	LocalizationServer::register_settings();
 }
 
@@ -592,6 +600,7 @@ void register_core_singletons() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("Marshalls", CoreBind::Marshalls::get_singleton()));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TranslationServer", TranslationServer::get_singleton()));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextInsertionServer", TextInsertionServer::get_singleton(), "TextInsertionServer"));
+	Engine::get_singleton()->add_singleton(Engine::Singleton("CallableServer", CallableServer::get_singleton(), "CallableServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextLocalizationServer", TextLocalizationServer::get_singleton(), "TextLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceLocalizationServer", ResourceLocalizationServer::get_singleton(), "ResourceLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("Input", Input::get_singleton()));
@@ -670,6 +679,7 @@ void unregister_core_types() {
 	memdelete(resource_localization_server);
 	memdelete(text_localization_server);
 	memdelete(text_insertion_server);
+	memdelete(callable_server);
 	memdelete(_resource_text_serializer);
 
 	memdelete(ip);
