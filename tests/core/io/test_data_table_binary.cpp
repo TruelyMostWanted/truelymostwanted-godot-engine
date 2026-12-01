@@ -62,7 +62,7 @@ static Ref<DataTable> make_items() {
 	return table;
 }
 
-static Ref<SerializerOptions> layout(SerializerOptions::BinaryLayout p_layout) {
+static Ref<SerializerOptions> layout(SerializerOptions::TableLayout p_layout) {
 	Ref<SerializerOptions> options;
 	options.instantiate();
 	options->set_binary_layout(p_layout);
@@ -84,11 +84,11 @@ static void check_same(const Ref<DataTable> &p_table, const Ref<DataTable> &p_ex
 	}
 }
 
-static PackedByteArray to_bytes(const Ref<DataTable> &p_table, SerializerOptions::BinaryLayout p_layout = SerializerOptions::BINARY_LAYOUT_ROWS) {
+static PackedByteArray to_bytes(const Ref<DataTable> &p_table, SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
 	return p_table->to_bytes(DataTable::FORMAT_BINARY, layout(p_layout));
 }
 
-static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), SerializerOptions::BinaryLayout p_layout = SerializerOptions::BINARY_LAYOUT_ROWS) {
+static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
 	return DataTable::create_from_bytes(p_bytes, DataTable::FORMAT_BINARY, p_schema, layout(p_layout));
 }
 
@@ -121,7 +121,7 @@ TEST_CASE("[DataTable][Binary] Round trip in both table layouts, without a schem
 	CHECK(DataTable::get_format_from_path("res://items.gdtable") == DataTable::FORMAT_BINARY);
 	CHECK(items->get_format_issue(DataTable::FORMAT_BINARY).is_empty());
 	check_same(from_bytes(to_bytes(items)), items);
-	check_same(from_bytes(to_bytes(items, SerializerOptions::BINARY_LAYOUT_COLUMNS)), items);
+	check_same(from_bytes(to_bytes(items, SerializerOptions::TABLE_LAYOUT_COLUMNS)), items);
 }
 
 TEST_CASE("[DataTable][Binary] Header, version and 32-bit columns") {
@@ -177,7 +177,7 @@ TEST_CASE("[DataTable][Binary] Streamed row count: the rows end at the end of th
 	PackedByteArray bytes = to_bytes(items);
 	encode_uint32(0xFFFFFFFF, bytes.ptrw() + 16);
 	check_same(from_bytes(bytes), items);
-	PackedByteArray columns = to_bytes(items, SerializerOptions::BINARY_LAYOUT_COLUMNS);
+	PackedByteArray columns = to_bytes(items, SerializerOptions::TABLE_LAYOUT_COLUMNS);
 	encode_uint32(0xFFFFFFFF, columns.ptrw() + 16);
 	ERR_PRINT_OFF;
 	CHECK(from_bytes(columns).is_null());
@@ -190,15 +190,15 @@ TEST_CASE("[DataTable][Binary] RAW layout: count, then the cells; read with a sc
 	table->add_column("Id", Variant::INT);
 	table->add_column("Name", Variant::STRING);
 	table->add_row(Dictionary{ { "Id", 7 }, { "Name", "ab" } });
-	const PackedByteArray bytes = to_bytes(table, SerializerOptions::BINARY_LAYOUT_RAW);
+	const PackedByteArray bytes = to_bytes(table, SerializerOptions::TABLE_LAYOUT_RAW);
 	const PackedByteArray expected = { 1, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 'a', 'b' };
 	CHECK(bytes == expected);
-	check_same(from_bytes(bytes, table->get_schema(), SerializerOptions::BINARY_LAYOUT_RAW), table);
+	check_same(from_bytes(bytes, table->get_schema(), SerializerOptions::TABLE_LAYOUT_RAW), table);
 
 	ERR_PRINT_OFF;
-	CHECK(from_bytes(bytes, Ref<DataTableSchema>(), SerializerOptions::BINARY_LAYOUT_RAW).is_null());
+	CHECK(from_bytes(bytes, Ref<DataTableSchema>(), SerializerOptions::TABLE_LAYOUT_RAW).is_null());
 	table->set_cell(0, 0, int64_t(1) << 40);
-	CHECK(to_bytes(table, SerializerOptions::BINARY_LAYOUT_RAW).is_empty());
+	CHECK(to_bytes(table, SerializerOptions::TABLE_LAYOUT_RAW).is_empty());
 	ERR_PRINT_ON;
 }
 
@@ -208,7 +208,7 @@ TEST_CASE("[DataTable][Binary] Save and load by extension") {
 	const String path = temp.path;
 	REQUIRE(items->save(path) == OK);
 	check_same(DataTable::load_table(path), items);
-	REQUIRE(items->save(path, layout(SerializerOptions::BINARY_LAYOUT_COLUMNS)) == OK);
+	REQUIRE(items->save(path, layout(SerializerOptions::TABLE_LAYOUT_COLUMNS)) == OK);
 	check_same(DataTable::load_table(path), items);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
@@ -225,7 +225,7 @@ static Ref<DataTable> make_numbers(int p_count) {
 }
 
 TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
-	for (const SerializerOptions::BinaryLayout file_layout : { SerializerOptions::BINARY_LAYOUT_ROWS, SerializerOptions::BINARY_LAYOUT_COLUMNS }) {
+	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
 		const TempFile temp("numbers.gdtable");
 		const String path = temp.path;
 		REQUIRE(make_numbers(3000)->save(path, layout(file_layout)) == OK);
@@ -476,7 +476,7 @@ TEST_CASE("[DataTable][Binary] Counts of corrupt files are checked before anythi
 	const PackedByteArray empty_columns = { 'G', 'D', 'T', 'B', 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0xFE, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 	CHECK(from_bytes(empty_columns).is_null());
 	// Column-major with a row count far beyond the cells.
-	PackedByteArray columns = to_bytes(make_items(), SerializerOptions::BINARY_LAYOUT_COLUMNS);
+	PackedByteArray columns = to_bytes(make_items(), SerializerOptions::TABLE_LAYOUT_COLUMNS);
 	encode_uint32(0x7FFFFFFF, columns.ptrw() + 16);
 	CHECK(from_bytes(columns).is_null());
 	encode_uint32(200, columns.ptrw() + 16);
@@ -485,7 +485,7 @@ TEST_CASE("[DataTable][Binary] Counts of corrupt files are checked before anythi
 	Ref<DataTable> ids;
 	ids.instantiate();
 	ids->add_column("Id", Variant::INT);
-	CHECK(from_bytes(PackedByteArray({ 0xFF, 0xFF, 0xFF, 0x7F, 7, 0, 0, 0 }), ids->get_schema(), SerializerOptions::BINARY_LAYOUT_RAW).is_null());
+	CHECK(from_bytes(PackedByteArray({ 0xFF, 0xFF, 0xFF, 0x7F, 7, 0, 0, 0 }), ids->get_schema(), SerializerOptions::TABLE_LAYOUT_RAW).is_null());
 	ERR_PRINT_ON;
 }
 

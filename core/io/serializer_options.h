@@ -62,11 +62,11 @@ public:
 
 	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column; or
 	// RAW, the cells only, read with a schema.
-	enum BinaryLayout {
-		BINARY_LAYOUT_ROWS,
-		BINARY_LAYOUT_COLUMNS,
-		BINARY_LAYOUT_RAW,
-		BINARY_LAYOUT_MAX,
+	enum TableLayout {
+		TABLE_LAYOUT_ROWS,
+		TABLE_LAYOUT_COLUMNS,
+		TABLE_LAYOUT_RAW,
+		TABLE_LAYOUT_MAX,
 	};
 
 private:
@@ -86,7 +86,7 @@ private:
 	String ini_list_separator = ".";
 	XmlCellStyle xml_cell_style = XML_CELL_STYLE_ELEMENTS;
 	SqliteMode sqlite_mode = SQLITE_MODE_REPLACE;
-	BinaryLayout binary_layout = BINARY_LAYOUT_ROWS;
+	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
 
 protected:
 	static void _bind_methods();
@@ -137,11 +137,11 @@ public:
 	void set_sqlite_mode(SqliteMode p_mode);
 	SqliteMode get_sqlite_mode() const;
 
-	void set_binary_layout(BinaryLayout p_layout);
-	BinaryLayout get_binary_layout() const;
+	void set_binary_layout(TableLayout p_layout);
+	TableLayout get_binary_layout() const;
 };
 
 VARIANT_ENUM_CAST(SerializerOptions::IniValueStyle);
 VARIANT_ENUM_CAST(SerializerOptions::XmlCellStyle);
 VARIANT_ENUM_CAST(SerializerOptions::SqliteMode);
-VARIANT_ENUM_CAST(SerializerOptions::BinaryLayout);
+VARIANT_ENUM_CAST(SerializerOptions::TableLayout);

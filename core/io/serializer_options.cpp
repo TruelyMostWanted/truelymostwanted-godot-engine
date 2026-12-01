@@ -171,13 +171,13 @@ SerializerOptions::SqliteMode SerializerOptions::get_sqlite_mode() const {
 	return sqlite_mode;
 }
 
-void SerializerOptions::set_binary_layout(BinaryLayout p_layout) {
-	ERR_FAIL_INDEX(p_layout, BINARY_LAYOUT_MAX);
+void SerializerOptions::set_binary_layout(TableLayout p_layout) {
+	ERR_FAIL_INDEX(p_layout, TABLE_LAYOUT_MAX);
 	binary_layout = p_layout;
 	emit_changed();
 }
 
-SerializerOptions::BinaryLayout SerializerOptions::get_binary_layout() const {
+SerializerOptions::TableLayout SerializerOptions::get_binary_layout() const {
 	return binary_layout;
 }
 
@@ -248,8 +248,8 @@ void SerializerOptions::_bind_methods() {
 	BIND_ENUM_CONSTANT(SQLITE_MODE_REPLACE);
 	BIND_ENUM_CONSTANT(SQLITE_MODE_APPEND);
 	BIND_ENUM_CONSTANT(SQLITE_MODE_MAX);
-	BIND_ENUM_CONSTANT(BINARY_LAYOUT_ROWS);
-	BIND_ENUM_CONSTANT(BINARY_LAYOUT_COLUMNS);
-	BIND_ENUM_CONSTANT(BINARY_LAYOUT_RAW);
-	BIND_ENUM_CONSTANT(BINARY_LAYOUT_MAX);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_ROWS);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_COLUMNS);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_RAW);
+	BIND_ENUM_CONSTANT(TABLE_LAYOUT_MAX);
 }

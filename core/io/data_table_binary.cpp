@@ -246,15 +246,15 @@ static Variant default_of(Variant::Type p_type) {
 }
 
 static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) {
-	const SerializerOptions::BinaryLayout layout = r_context.options->get_binary_layout();
-	const bool raw = layout == SerializerOptions::BINARY_LAYOUT_RAW;
+	const SerializerOptions::TableLayout layout = r_context.options->get_binary_layout();
+	const bool raw = layout == SerializerOptions::TABLE_LAYOUT_RAW;
 	const int column_count = p_source.get_column_count();
 	// A table without columns has no rows in the file.
 	const int row_count = column_count > 0 ? p_source.get_row_count() : 0;
 	LocalVector<Column> columns;
 	columns.resize(column_count);
 	LocalVector<int> nullable;
-	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::BINARY_LAYOUT_COLUMNS ? FLAG_COLUMN_MAJOR : 0);
+	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::TABLE_LAYOUT_COLUMNS ? FLAG_COLUMN_MAJOR : 0);
 	Variant value;
 	for (int column = 0; column < column_count; column++) {
 		Column &info = columns[column];
@@ -619,7 +619,7 @@ class Cursor : public DataTableRowCursor {
 public:
 	Error open(const Ref<FileAccess> &p_file, DataTableCodecContext &r_context) {
 		file = p_file;
-		const bool raw = r_context.options->get_binary_layout() == SerializerOptions::BINARY_LAYOUT_RAW;
+		const bool raw = r_context.options->get_binary_layout() == SerializerOptions::TABLE_LAYOUT_RAW;
 		const Error err = raw ? _read_raw_header(r_context) : _read_header(r_context);
 		if (err != OK) {
 			close();
