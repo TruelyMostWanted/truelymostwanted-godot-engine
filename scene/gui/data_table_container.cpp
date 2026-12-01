@@ -266,9 +266,9 @@ void DataTableContainer::_update_page_bar() {
 	page_prev_button->set_disabled(page == 0);
 	page_next_button->set_disabled(page >= pages - 1);
 	page_last_button->set_disabled(page >= pages - 1);
-	int index = page_size_button->get_item_index(page_size);
+	int index = page_size_button->get_item_index(paged ? shown_size : page_size);
 	if (index < 0) {
-		page_size_button->add_item(_format_count(page_size), page_size); // A size set by a script.
+		page_size_button->add_item(_format_count(paged ? shown_size : page_size), paged ? shown_size : page_size); // A size set by a script.
 		index = page_size_button->get_item_count() - 1;
 	}
 	page_size_button->select(index);
