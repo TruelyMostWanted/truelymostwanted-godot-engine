@@ -56,8 +56,9 @@ bool CallableServer::_is_dead(const Callable &p_callable) {
 	return id.is_valid() && ObjectDB::get_instance(id) == nullptr;
 }
 
-bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> &r_callables, bool &r_warn) {
+bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> *r_callables, Callable *r_first, bool &r_warn) {
 	r_warn = false;
+	bool found = false;
 	MutexLock lock(mutex);
 	LocalVector<Entry> *list = entries.getptr(p_name);
 	if (list) {
@@ -66,21 +67,28 @@ bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> &r
 				list->remove_at(i);
 				continue;
 			}
-			r_callables.push_back((*list)[i].callable);
+			if (r_callables) {
+				r_callables->push_back((*list)[i].callable);
+			} else {
+				// Only the first live entry is needed: no allocation, one callable copy.
+				*r_first = (*list)[i].callable;
+				found = true;
+				break;
+			}
 			i++;
 		}
 		if (list->is_empty()) {
 			entries.erase(p_name);
 		}
 	}
-	if (r_callables.is_empty()) {
-		if (!warned.has(p_name)) {
-			warned.insert(p_name);
-			r_warn = true;
-		}
-		return false;
+	if (r_callables) {
+		found = !r_callables->is_empty();
 	}
-	return true;
+	if (!found && !warned.has(p_name)) {
+		warned.insert(p_name);
+		r_warn = true;
+	}
+	return found;
 }
 
 Error CallableServer::_call(const Callable &p_callable, const Array &p_arguments, Variant &r_result) {
@@ -219,7 +227,7 @@ PackedStringArray CallableServer::get_names() const {
 Error CallableServer::call_checked(const StringName &p_name, const Array &p_arguments, bool p_all, Array &r_results) {
 	LocalVector<Callable> callables;
 	bool warn = false;
-	if (!_collect(p_name, callables, warn)) {
+	if (!_collect(p_name, &callables, nullptr, warn)) {
 		if (warn) {
 			WARN_PRINT(vformat("CallableServer: No callable is registered under \"%s\".", p_name));
 		}
@@ -241,9 +249,17 @@ Error CallableServer::call_checked(const StringName &p_name, const Array &p_argu
 }
 
 Variant CallableServer::call_named(const StringName &p_name, const Array &p_arguments) {
-	Array results;
-	call_checked(p_name, p_arguments, false, results);
-	return results.is_empty() ? Variant() : results[0];
+	Callable callable;
+	bool warn = false;
+	if (!_collect(p_name, nullptr, &callable, warn)) {
+		if (warn) {
+			WARN_PRINT(vformat("CallableServer: No callable is registered under \"%s\".", p_name));
+		}
+		return Variant();
+	}
+	Variant result;
+	_call(callable, p_arguments, result);
+	return result;
 }
 
 Array CallableServer::call_all_named(const StringName &p_name, const Array &p_arguments) {

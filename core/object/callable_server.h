@@ -60,8 +60,9 @@ class CallableServer : public Object {
 	int last_id = 0;
 
 	static bool _is_dead(const Callable &p_callable);
-	// Copies the live callables of a name in call order and drops the dead ones; false for an unknown name.
-	bool _collect(const StringName &p_name, LocalVector<Callable> &r_callables, bool &r_warn);
+	// Drops the dead callables of a name, then copies all live ones in call order into r_callables,
+	// or (r_callables null) only the first into r_first; false for an unknown name.
+	bool _collect(const StringName &p_name, LocalVector<Callable> *r_callables, Callable *r_first, bool &r_warn);
 	static Error _call(const Callable &p_callable, const Array &p_arguments, Variant &r_result);
 
 protected:
