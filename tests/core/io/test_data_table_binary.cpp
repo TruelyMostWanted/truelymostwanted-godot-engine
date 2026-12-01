@@ -306,9 +306,9 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets prope
 	const String path = TestUtils::get_temp_path("reader.json");
 	Ref<DataTable> table;
 	table.instantiate();
-	table->add_column("column_name", Variant::STRING);
+	table->add_column("name", Variant::STRING);
 	table->add_column("Count", Variant::INT);
-	table->add_row(Dictionary{ { "column_name", "Hp" }, { "Count", 3 } });
+	table->add_row(Dictionary{ { "name", "Hp" }, { "Count", 3 } });
 	REQUIRE(table->save(path) == OK);
 	Ref<DataTableReader> reader;
 	reader.instantiate();

@@ -110,7 +110,7 @@ TEST_CASE("[DataTable][Formats] Written shapes") {
 	check_same(DataTable::create_from_text(items->to_text(DataTable::FORMAT_XML, options), DataTable::FORMAT_XML, items->get_schema()), items);
 	CHECK(items->get_format_issue(DataTable::FORMAT_JSON).is_empty());
 	CHECK(items->get_format_issue(DataTable::FORMAT_CSV) == "column 'Tags' is nested, CSV is flat");
-	CHECK(items->get_format_issue(DataTable::FORMAT_BINARY) == "BINARY has no codec in this build.");
+	CHECK(items->get_format_issue(DataTable::FORMAT_BINARY).is_empty());
 }
 
 TEST_CASE("[DataTable][Formats] Types without a schema") {
