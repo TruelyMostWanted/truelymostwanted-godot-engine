@@ -34,6 +34,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
 #include "scene/gui/label.h"
@@ -123,9 +124,44 @@ void CutscenePreview::_notification(int p_what) {
 			if (cutscene.is_valid()) {
 				cutscene->connect_changed(callable_mp(this, &CutscenePreview::_update));
 			}
+			EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+			if (file_system != nullptr) {
+				const Callable changed = callable_mp(this, &CutscenePreview::_files_changed);
+				const Callable reimported = changed.unbind(1);
+				if (!file_system->is_connected(SNAME("filesystem_changed"), changed)) {
+					file_system->connect(SNAME("filesystem_changed"), changed, CONNECT_DEFERRED);
+				}
+				if (!file_system->is_connected(SNAME("resources_reimported"), reimported)) {
+					file_system->connect(SNAME("resources_reimported"), reimported, CONNECT_DEFERRED);
+				}
+			}
+			if (EditorNode::get_singleton() != nullptr) {
+				// The Subtitles dock saves through EditorNode: a new sidecar shows without waiting for the file scan.
+				const Callable saved = callable_mp(this, &CutscenePreview::_files_changed).unbind(1);
+				if (!EditorNode::get_singleton()->is_connected(SNAME("resource_saved"), saved)) {
+					EditorNode::get_singleton()->connect(SNAME("resource_saved"), saved, CONNECT_DEFERRED);
+				}
+			}
 			_update();
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+			EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+			if (file_system != nullptr) {
+				const Callable changed = callable_mp(this, &CutscenePreview::_files_changed);
+				const Callable reimported = changed.unbind(1);
+				if (file_system->is_connected(SNAME("filesystem_changed"), changed)) {
+					file_system->disconnect(SNAME("filesystem_changed"), changed);
+				}
+				if (file_system->is_connected(SNAME("resources_reimported"), reimported)) {
+					file_system->disconnect(SNAME("resources_reimported"), reimported);
+				}
+			}
+			if (EditorNode::get_singleton() != nullptr) {
+				const Callable saved = callable_mp(this, &CutscenePreview::_files_changed).unbind(1);
+				if (EditorNode::get_singleton()->is_connected(SNAME("resource_saved"), saved)) {
+					EditorNode::get_singleton()->disconnect(SNAME("resource_saved"), saved);
+				}
+			}
 			if (cutscene.is_valid()) {
 				cutscene->disconnect_changed(callable_mp(this, &CutscenePreview::_update));
 			}
