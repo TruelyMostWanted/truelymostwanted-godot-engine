@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[SerializerOptions] holds the options of [method ResourceTextSerializer.serialize], [method ResourceTextSerializer.deserialize], [method ResourceTextSerializer.resource_to_dictionary] and [method TOML.serialize]. It is a [Resource], so a set of options can be edited in the Inspector and saved as a preset ([code].tres[/code]) that gives the same output when loaded again.
-		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
+		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The binary table format ([constant DataTable.FORMAT_BINARY], [code].gdtable[/code]) reads [member binary_layout]. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
 		[codeblocks]
 		[gdscript]
 		var options = SerializerOptions.new()
@@ -31,6 +31,9 @@
 	<tutorials>
 	</tutorials>
 	<members>
+		<member name="binary_layout" type="int" setter="set_binary_layout" getter="get_binary_layout" enum="SerializerOptions.TableLayout" default="0">
+			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header; only [constant TABLE_LAYOUT_RAW] must be set to read a file.
+		</member>
 		<member name="csv_delimiter" type="String" setter="set_csv_delimiter" getter="get_csv_delimiter" default="&quot;,&quot;">
 			CSV: the delimiter between cells, one character, for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated values. Used for writing and reading. Other values (empty, longer than one character, a quote or a line break) fall back to [code]","[/code].
 		</member>
@@ -104,6 +107,18 @@
 		</constant>
 		<constant name="SQLITE_MODE_MAX" value="2" enum="SqliteMode">
 			The number of SQLite modes.
+		</constant>
+		<constant name="TABLE_LAYOUT_ROWS" value="0" enum="TableLayout">
+			A header, then the cells row by row. [DataTableReader] streams such a file.
+		</constant>
+		<constant name="TABLE_LAYOUT_COLUMNS" value="1" enum="TableLayout">
+			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] streams it with a read buffer per column.
+		</constant>
+		<constant name="TABLE_LAYOUT_RAW" value="2" enum="TableLayout">
+			No header: the row count, then every cell row by row ([int] as 32 bits, [float] as 32 bits, absent cells as the default of their type). Reading needs the columns: a schema, or the class of [method DataTable.load_array].
+		</constant>
+		<constant name="TABLE_LAYOUT_MAX" value="3" enum="TableLayout">
+			The number of binary layouts.
 		</constant>
 	</constants>
 </class>

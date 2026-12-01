@@ -514,6 +514,50 @@ public:
 	}
 };
 
+// A DataTable resource (kind "datatable"): a `.gdtable` file or a table of a script. The dock edits a copy (own column
+// objects); the edited table is written back into the resource, which the editor saves with the binary codec.
+class DataTableResourceFile : public DataFileTable {
+	GDCLASS(DataTableResourceFile, DataFileTable);
+
+	static TypedArray<DataTableColumn> _copy_columns(const Ref<DataTable> &p_table) {
+		TypedArray<DataTableColumn> columns;
+		const TypedArray<DataTableColumn> source = p_table->get_columns();
+		for (int idx = 0; idx < source.size(); idx++) {
+			const Ref<DataTableColumn> column = source[idx];
+			columns.push_back(column->duplicate());
+		}
+		return columns;
+	}
+
+protected:
+	virtual void _load() override {
+		const Ref<DataTable> source = resource;
+		table->clear_rows();
+		table->set_columns(source.is_valid() ? _copy_columns(source) : TypedArray<DataTableColumn>());
+		if (source.is_valid()) {
+			table->set_rows(source->get_rows());
+		}
+	}
+
+	virtual void _commit() override {
+		const Ref<DataTable> target = resource;
+		target->clear_rows();
+		target->set_columns(_copy_columns(table));
+		target->set_rows(table->get_rows());
+	}
+
+public:
+	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
+		const Ref<DataTable> data_table = p_resource;
+		if (data_table.is_valid()) {
+			Location found;
+			found.kind = SNAME("datatable");
+			found.row_count = data_table->get_row_count();
+			r_locations.push_back(found);
+		}
+	}
+};
+
 // Registry and shared code.
 
 void DataFileTable::_register_builtin_sources() {
@@ -525,6 +569,7 @@ void DataFileTable::_register_builtin_sources() {
 	register_source("csv", &CSVFile::find, &_data_file_table_create<CSVFile>);
 	register_source("document", &DocumentFile::find, &_data_file_table_create<DocumentFile>);
 	register_source("resource", &ResourceTableFile::find, &_data_file_table_create<ResourceTableFile>);
+	register_source("datatable", &DataTableResourceFile::find, &_data_file_table_create<DataTableResourceFile>);
 }
 
 void DataFileTable::register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create) {
@@ -593,6 +638,11 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		const String path = p_resource->get_path();
 		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
 		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
+	}
+	if (Object::cast_to<DataTable>(p_resource.ptr())) {
+		// Table files (`.gdtable`) open with the file, a table made in the inspector or a script does not.
+		const String path = p_resource->get_path();
+		return path.is_resource_file() && path.get_extension().to_lower() == "gdtable" && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
 	}
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;
