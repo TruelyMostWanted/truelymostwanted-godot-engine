@@ -33,6 +33,7 @@
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
@@ -88,6 +89,32 @@ Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
 		options->set_indent(String());
 	} else if (!indent.is_empty()) {
 		options->set_indent(indent);
+	}
+	// The separators: a space after the first ":" and the first "," outside a string (Python's json.dumps writes both).
+	if (extension == "json") {
+		int spacing = 0;
+		bool in_string = false;
+		bool colon_seen = false;
+		bool comma_seen = false;
+		for (int64_t i = 0; i + 1 < size && !(colon_seen && comma_seen); i++) {
+			const uint8_t c = head[i];
+			if (in_string) {
+				if (c == '\\') {
+					i++;
+				} else if (c == '"') {
+					in_string = false;
+				}
+			} else if (c == '"') {
+				in_string = true;
+			} else if (c == ':' && !colon_seen) {
+				colon_seen = true;
+				spacing |= head[i + 1] == ' ' ? JSON::SPACE_AFTER_COLON : 0;
+			} else if (c == ',' && !comma_seen) {
+				comma_seen = true;
+				spacing |= head[i + 1] == ' ' ? JSON::SPACE_AFTER_COMMA : 0;
+			}
+		}
+		options->set_json_spacing(spacing);
 	}
 	return options;
 }

@@ -494,6 +494,24 @@ static String make_large_file(const String &p_name, const Ref<SerializerOptions>
 	return path;
 }
 
+// A file as Python's json.dumps() writes it: a space after the colon and after the comma, one line or indented.
+static String make_python_style_file(const String &p_name, bool p_indented) {
+	String text = "[";
+	for (int i = 0; i < 3000; i++) {
+		if (p_indented) {
+			text += String(i > 0 ? "," : "") + "\n  {\n    " + vformat("\"id\": %d,\n    \"name\": \"item %d\"", i, i) + "\n  }";
+		} else {
+			text += String(i > 0 ? ", " : "") + vformat("{\"id\": %d, \"name\": \"item %d\"}", i, i);
+		}
+	}
+	text += p_indented ? "\n]" : "]";
+	const String path = TestUtils::get_temp_path(p_name);
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(text);
+	return path;
+}
+
 static Ref<EditorDataFile> open_large_file(const String &p_path) {
 	Ref<EditorDataFile> file = EditorDataFile::open(p_path);
 	REQUIRE(file.is_valid());
@@ -526,9 +544,9 @@ TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo a
 		String name;
 		Ref<SerializerOptions> options;
 	};
-	const Source sources[] = { { "layout_compact.json", compact }, { "layout_tabs.json", tabs }, { "layout_spaces.json", spaces }, { "layout_standard.json", standard }, { "layout.csv", standard } };
+	const Source sources[] = { { "layout_compact.json", compact }, { "layout_tabs.json", tabs }, { "layout_spaces.json", spaces }, { "layout_standard.json", standard }, { "layout.csv", standard }, { "python_compact.json", standard }, { "python_indent.json", standard } };
 	for (const Source &source : sources) {
-		const String path = make_large_file(source.name, source.options);
+		const String path = source.name.begins_with("python_") ? make_python_style_file(source.name, source.name.contains("indent")) : make_large_file(source.name, source.options);
 		const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
 		REQUIRE(original.size() > 0);
 		Ref<EditorDataFile> file = open_large_file(path);

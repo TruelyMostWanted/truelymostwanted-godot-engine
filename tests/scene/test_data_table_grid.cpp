@@ -35,8 +35,10 @@ TEST_FORCE_LINK(test_data_table_grid)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/input/input.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/line_edit.h"
@@ -283,6 +285,51 @@ TEST_CASE("[SceneTree][DataTableGrid] Columns follow the table") {
 	table->remove_column(1);
 	CHECK_EQ(grid->get_sort_column(), DataTableGrid::SORT_COLUMN_NONE);
 	CHECK_EQ(grid->get_table_row(0), 0);
+
+	memdelete(grid);
+}
+
+// Removing a column of a large table touches the column only: the grid keeps no per-row state for it (#555).
+TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no per-row work") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->add_column("name", Variant::STRING);
+	table->add_column("price", Variant::FLOAT);
+	const int rows = 100000;
+	PackedInt64Array ids;
+	PackedStringArray names;
+	PackedFloat64Array prices;
+	for (int i = 0; i < rows; i++) {
+		ids.push_back(i);
+		names.push_back("item " + itos(i));
+		prices.push_back(i * 0.5);
+	}
+	REQUIRE(table->set_column_values(0, ids) == OK);
+	REQUIRE(table->set_column_values(1, names) == OK);
+	REQUIRE(table->set_column_values(2, prices) == OK);
+	DataTableGrid *grid = make_grid(table);
+	CHECK_EQ(grid->get_column_width(1) > 0, true);
+
+	const Ref<DataOperation> remove = DataOperation::remove_column(0);
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	CHECK(table->apply_operation(remove) == OK);
+	CHECK_GT(grid->get_column_width(0), 0); // The widths are measured again, from the first rows only.
+	const uint64_t apply_usec = OS::get_singleton()->get_ticks_usec() - start;
+	CHECK_EQ(table->get_column_count(), 2);
+	const uint64_t undo_start = OS::get_singleton()->get_ticks_usec();
+	CHECK(table->revert_operation(remove) == OK);
+	CHECK_GT(grid->get_column_width(0), 0);
+	const uint64_t undo_usec = OS::get_singleton()->get_ticks_usec() - undo_start;
+	MESSAGE(vformat("Remove a column with the grid shown, 100,000 rows: %d us, undo %d us.", apply_usec, undo_usec));
+#ifdef DEBUG_ENABLED
+	const uint64_t limit = 500000; // Debug builds are slow: the bound only catches work per row.
+#else
+	const uint64_t limit = 50000;
+#endif
+	CHECK_LT(apply_usec, limit);
+	CHECK_LT(undo_usec, limit);
+	CHECK_EQ(table->get_column_count(), 3);
 
 	memdelete(grid);
 }
