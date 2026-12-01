@@ -82,6 +82,8 @@ class DataTableReader : public RefCounted {
 	LocalVector<Variant> keys;
 	LocalVector<Variant::Type> types;
 	DataTableRowCapture capture{ names };
+	// The absent cells of the columns of the last read_columns().
+	Vector<PackedInt64Array> page_absent;
 
 	DataTableRowCursor *_open_cursor();
 	void _sync_columns();
@@ -117,6 +119,14 @@ public:
 	Dictionary read_row();
 	TypedArray<Dictionary> read_rows(int p_count);
 	Error read_into(Object *p_target);
+	// Fills `p_target` with every remaining row (at most `p_count`, -1: all) and calls `p_callback(target)` after each; one
+	// object for all rows. The callback returning `true` stops. Returns the rows read.
+	int64_t read_each_into(Object *p_target, const Callable &p_callback, int64_t p_count = -1);
+	// Reads up to `p_count` rows into one typed array per column (get_columns() order): PackedInt64Array, PackedFloat64Array,
+	// PackedByteArray (bool), PackedStringArray, Array (StringName and other types). An absent cell holds the type default.
+	Array read_columns(int p_count);
+	// The bitmap of the absent cells of a column of the last read_columns(): bit `row` of word `row / 64`. Empty if all present.
+	PackedInt64Array get_absent_cells(int p_column) const;
 	Error seek_row(int64_t p_row);
 
 	~DataTableReader();

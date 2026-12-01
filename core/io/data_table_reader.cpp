@@ -332,6 +332,155 @@ Error DataTableReader::read_into(Object *p_target) {
 	return OK;
 }
 
+int64_t DataTableReader::read_each_into(Object *p_target, const Callable &p_callback, int64_t p_count) {
+	ERR_FAIL_NULL_V(p_target, 0);
+	ERR_FAIL_COND_V_MSG(!p_callback.is_valid(), 0, "The callback is not valid.");
+	ERR_FAIL_COND_V(p_count < -1, 0);
+	// An absent cell gets back the value its property had before the first row, not the one of the row before.
+	LocalVector<Variant> initial;
+	int64_t rows = 0;
+	while (p_count < 0 || rows < p_count) {
+		if (_read_next(true) != OK) {
+			break;
+		}
+		for (uint32_t i = initial.size(); i < capture.values.size(); i++) {
+			initial.push_back(p_target->get(names[i]));
+		}
+		for (uint32_t i = 0; i < capture.values.size(); i++) {
+			p_target->set(names[i], capture.present[i] ? capture.values[i] : initial[i]);
+		}
+		rows++;
+		const Variant target_arg(p_target);
+		const Variant *args[1] = { &target_arg };
+		Variant result;
+		Callable::CallError call_error;
+		p_callback.callp(args, 1, result, call_error);
+		ERR_FAIL_COND_V_MSG(call_error.error != Callable::CallError::CALL_OK, rows, vformat("Cannot call the callback: %s.", Variant::get_callable_error_text(p_callback, args, 1, call_error)));
+		if (result.get_type() == Variant::BOOL && bool(result)) {
+			break;
+		}
+	}
+	return rows;
+}
+
+Array DataTableReader::read_columns(int p_count) {
+	ERR_FAIL_COND_V(p_count < 0, Array());
+	struct Page {
+		Variant::Type type = Variant::NIL;
+		Vector<int64_t> ints;
+		Vector<double> floats;
+		Vector<uint8_t> bools;
+		PackedStringArray texts;
+		Array values;
+		LocalVector<uint64_t> absent;
+		int absent_count = 0;
+	};
+	LocalVector<Page> pages;
+	int rows = 0;
+	while (rows < p_count && !is_eof()) {
+		if (_read_next(true) != OK) {
+			break;
+		}
+		while (pages.size() < capture.values.size()) {
+			// A column the cursor added in the middle of the page: the rows before have no cell.
+			Page page;
+			page.type = types[pages.size()];
+			page.absent.resize_initialized((rows + 64) / 64);
+			for (int row = 0; row < rows; row++) {
+				page.absent[row >> 6] |= uint64_t(1) << (row & 63);
+			}
+			page.absent_count = rows;
+			switch (page.type) {
+				case Variant::INT:
+					page.ints.resize(rows);
+					break;
+				case Variant::FLOAT:
+					page.floats.resize(rows);
+					break;
+				case Variant::BOOL:
+					page.bools.resize(rows);
+					break;
+				case Variant::STRING:
+					page.texts.resize(rows);
+					break;
+				default:
+					page.values.resize(rows);
+					break;
+			}
+			pages.push_back(page);
+		}
+		for (uint32_t i = 0; i < pages.size(); i++) {
+			Page &page = pages[i];
+			const bool present = i < capture.values.size() && capture.present[i];
+			if (!present) {
+				if (page.absent.size() <= uint32_t(rows >> 6)) {
+					page.absent.resize_initialized((rows >> 6) + 1); // Grows with the rows, not with `p_count`.
+				}
+				page.absent[rows >> 6] |= uint64_t(1) << (rows & 63);
+				page.absent_count++;
+			}
+			const Variant &cell = present ? capture.values[i] : Variant();
+			switch (page.type) {
+				case Variant::INT:
+					page.ints.push_back(present ? int64_t(cell) : 0);
+					break;
+				case Variant::FLOAT:
+					page.floats.push_back(present ? double(cell) : 0.0);
+					break;
+				case Variant::BOOL:
+					page.bools.push_back(present && bool(cell) ? 1 : 0);
+					break;
+				case Variant::STRING:
+					page.texts.push_back(present ? String(cell) : String());
+					break;
+				case Variant::STRING_NAME:
+					page.values.push_back(present ? StringName(cell) : StringName());
+					break;
+				default:
+					page.values.push_back(cell);
+					break;
+			}
+		}
+		rows++;
+	}
+	Array result;
+	page_absent.clear();
+	for (uint32_t i = 0; i < pages.size(); i++) {
+		Page &page = pages[i];
+		switch (page.type) {
+			case Variant::INT:
+				result.push_back(page.ints);
+				break;
+			case Variant::FLOAT:
+				result.push_back(page.floats);
+				break;
+			case Variant::BOOL:
+				result.push_back(page.bools);
+				break;
+			case Variant::STRING:
+				result.push_back(page.texts);
+				break;
+			default:
+				result.push_back(page.values);
+				break;
+		}
+		PackedInt64Array bits;
+		if (page.absent_count > 0) {
+			bits.resize((rows + 63) / 64);
+			for (int w = 0; w < bits.size(); w++) {
+				bits.write[w] = w < int(page.absent.size()) ? int64_t(page.absent[w]) : 0;
+			}
+		}
+		page_absent.push_back(bits);
+	}
+	return result;
+}
+
+PackedInt64Array DataTableReader::get_absent_cells(int p_column) const {
+	ERR_FAIL_INDEX_V(p_column, page_absent.size(), PackedInt64Array());
+	return page_absent[p_column];
+}
+
 Error DataTableReader::_skip_to(int64_t p_row) {
 	if (cursor) {
 		memdelete(cursor);
@@ -390,5 +539,8 @@ void DataTableReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("read_row"), &DataTableReader::read_row);
 	ClassDB::bind_method(D_METHOD("read_rows", "count"), &DataTableReader::read_rows);
 	ClassDB::bind_method(D_METHOD("read_into", "target"), &DataTableReader::read_into);
+	ClassDB::bind_method(D_METHOD("read_each_into", "target", "callback", "count"), &DataTableReader::read_each_into, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("read_columns", "count"), &DataTableReader::read_columns);
+	ClassDB::bind_method(D_METHOD("get_absent_cells", "column"), &DataTableReader::get_absent_cells);
 	ClassDB::bind_method(D_METHOD("seek_row", "row"), &DataTableReader::seek_row);
 }

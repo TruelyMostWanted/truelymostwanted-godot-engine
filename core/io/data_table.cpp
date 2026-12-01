@@ -853,6 +853,121 @@ Variant DataTable::get_column_values(int p_column) const {
 	return columns[p_column].get_data();
 }
 
+PackedInt64Array DataTable::get_absent_cells(int p_column) const {
+	PackedInt64Array bits;
+	ERR_FAIL_INDEX_V(p_column, get_column_count(), bits);
+	const Column &column = columns[p_column];
+	if (column.absent_count > 0) {
+		bits.resize((row_count + 63) / 64);
+		for (int word = 0; word < bits.size(); word++) {
+			bits.write[word] = int64_t(column.absent_bits[word]);
+		}
+	}
+	return bits;
+}
+
+Error DataTable::set_column_values(int p_column, const Variant &p_values, const PackedInt64Array &p_absent) {
+	ERR_FAIL_INDEX_V(p_column, get_column_count(), ERR_INVALID_PARAMETER);
+	Column &column = columns[p_column];
+	Variant::Type expected = Variant::ARRAY;
+	switch (column.type) {
+		case Variant::INT:
+			expected = Variant::PACKED_INT64_ARRAY;
+			break;
+		case Variant::FLOAT:
+			expected = Variant::PACKED_FLOAT64_ARRAY;
+			break;
+		case Variant::BOOL:
+			expected = Variant::PACKED_BYTE_ARRAY;
+			break;
+		case Variant::STRING:
+			expected = Variant::PACKED_STRING_ARRAY;
+			break;
+		default:
+			break;
+	}
+	ERR_FAIL_COND_V_MSG(p_values.get_type() != expected, ERR_INVALID_PARAMETER, vformat("Column \"%s\" has the type %s: its values are a %s, not a %s.", get_column_name(p_column), Variant::get_type_name(column.type), Variant::get_type_name(expected), Variant::get_type_name(p_values.get_type())));
+	int count = 0;
+	switch (column.type) {
+		case Variant::INT:
+			count = PackedInt64Array(p_values).size();
+			break;
+		case Variant::FLOAT:
+			count = PackedFloat64Array(p_values).size();
+			break;
+		case Variant::BOOL:
+			count = PackedByteArray(p_values).size();
+			break;
+		case Variant::STRING:
+			count = PackedStringArray(p_values).size();
+			break;
+		default:
+			count = Array(p_values).size();
+			break;
+	}
+	ERR_FAIL_COND_V_MSG(row_count != 0 && count != row_count, ERR_PARAMETER_RANGE_ERROR, vformat("The table has %d rows, the values of column \"%s\" are %d.", row_count, get_column_name(p_column), count));
+	ERR_FAIL_COND_V_MSG(p_absent.size() != 0 && p_absent.size() < (count + 63) / 64, ERR_PARAMETER_RANGE_ERROR, vformat("The absent cells of %d rows need %d words, not %d.", count, (count + 63) / 64, p_absent.size()));
+	const int old_rows = row_count;
+	if (old_rows == 0 && count > 0) {
+		_insert_rows(0, count);
+		ERR_FAIL_COND_V(row_count != count, ERR_UNAVAILABLE);
+	}
+	_key_rows_changed();
+	switch (column.type) {
+		case Variant::INT:
+			column.ints = PackedInt64Array(p_values);
+			break;
+		case Variant::FLOAT:
+			column.floats = PackedFloat64Array(p_values);
+			break;
+		case Variant::BOOL:
+			column.bools = PackedByteArray(p_values);
+			break;
+		case Variant::STRING: {
+			const PackedStringArray texts = p_values;
+			column.texts.clear();
+			for (int row = 0; row < count; row++) {
+				column.texts.append(texts[row]);
+			}
+			break;
+		}
+		case Variant::STRING_NAME: {
+			const Array names = p_values;
+			column.texts.clear();
+			for (int row = 0; row < count; row++) {
+				column.texts.append(String(names[row]));
+			}
+			break;
+		}
+		default: {
+			const Array cells = p_values;
+			column.values.resize(count);
+			for (int row = 0; row < count; row++) {
+				column.values.write[row] = cells[row];
+			}
+			break;
+		}
+	}
+	column.absent_bits.clear();
+	column.absent_count = 0;
+	if (p_absent.size() > 0) {
+		_data_table_reserve_bits(column.absent_bits, count);
+		for (int row = 0; row < count; row++) {
+			if ((uint64_t(p_absent[row >> 6]) >> (row & 63)) & 1) {
+				column.visit([&](auto &r_data) { _data_table_reset_cell(r_data, row); });
+				_data_table_set_bit(column.absent_bits, row, true);
+				column.absent_count++;
+			}
+		}
+	}
+	if (old_rows == 0 && count > 0) {
+		emit_signal(SNAME("rows_inserted"), 0, count);
+	}
+	emit_signal(SNAME("cells_changed"), 0, p_column, count, 1);
+	emit_changed();
+	return OK;
+}
+
 PackedInt32Array DataTable::find_rows(int p_column, const Variant &p_value) const {
 	PackedInt32Array result;
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), result);
@@ -2607,6 +2722,9 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("erase_cell", "row", "column"), &DataTable::erase_cell);
 	ClassDB::bind_method(D_METHOD("get_column_values", "column"), &DataTable::get_column_values);
 
+	ClassDB::bind_method(D_METHOD("get_absent_cells", "column"), &DataTable::get_absent_cells);
+	ClassDB::bind_method(D_METHOD("set_column_values", "column", "values", "absent"), &DataTable::set_column_values, DEFVAL(PackedInt64Array()));
+
 	ClassDB::bind_method(D_METHOD("find_rows", "column", "value"), &DataTable::find_rows);
 	ClassDB::bind_method(D_METHOD("find_row", "key"), &DataTable::find_row);
 	ClassDB::bind_method(D_METHOD("set_key_column", "column"), &DataTable::set_key_column);
@@ -2631,7 +2749,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()));
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);
 	ClassDB::bind_static_method("DataTable", D_METHOD("save_array", "array", "path", "options"), &DataTable::save_array, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options", "validation"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableValidation>()));
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);
 	ClassDB::bind_method(D_METHOD("_get_data"), &DataTable::_get_data);
