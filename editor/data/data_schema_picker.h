@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  editor_data_filter_bar.h                                              */
+/*  data_schema_picker.h                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,34 +30,42 @@
 
 #pragma once
 
-#include "core/input/shortcut.h"
-#include "scene/gui/box_container.h"
+#include "editor/data/data_file_table.h"
+#include "editor/inspector/editor_resource_picker.h"
 
-class DataTableGrid;
-class Label;
-class LineEdit;
-class Timer;
+class EditorFileDialog;
 
-// The search field of a data dock: filters the rows of a DataTableGrid while typing (after a short pause), shows
-// "n / m rows" and clears on Escape. "column: text" searches one column. Ctrl+F in the grid focuses the field.
-// Until the DataTableContainer (#527) the docks put it in their toolbar.
-class EditorDataFilterBar : public HBoxContainer {
-	GDCLASS(EditorDataFilterBar, HBoxContainer);
+// The schema field of the data docks (Data Table, Data Tree): an EditorResourcePicker for a DataTableSchema. Clicking
+// it opens the schema in the Inspector. Its "New DataTableSchema" builds the schema from the columns of the shown table
+// (DataFileTable::create_schema()), asks where to save it, lists the file in the project setting
+// `filesystem/data/schema_files`, and then acts as if the schema was picked (`resource_changed`), so the dock types
+// the cells with it and the next open of the file finds it.
+class EditorDataSchemaPicker : public EditorResourcePicker {
+	GDCLASS(EditorDataSchemaPicker, EditorResourcePicker);
 
-	ObjectID grid_id;
-	Ref<Shortcut> find_shortcut;
-	LineEdit *field = nullptr;
-	Label *count = nullptr;
-	Timer *timer = nullptr;
-	bool applying = false;
+	enum {
+		OBJ_MENU_NEW_SCHEMA = 50,
+	};
 
-	DataTableGrid *_get_grid() const;
-	void _text_changed(const String &p_text);
-	void _field_gui_input(const Ref<InputEvent> &p_event);
-	void _grid_gui_input(const Ref<InputEvent> &p_event);
-	void _apply();
-	void _filter_changed();
+	Ref<DataFileTable> table;
+	String file_path;
+	EditorFileDialog *dialog = nullptr;
+
+	void _resource_selected(const Ref<Resource> &p_resource, bool p_inspect);
+	void _new_schema_path_selected(const String &p_path);
+
+protected:
+	void _notification(int p_what);
 
 public:
-	EditorDataFilterBar(DataTableGrid *p_grid);
+	// Lists a schema file in `filesystem/data/schema_files` (once) and saves the project settings; the error of the save.
+	static Error add_schema_file(const String &p_path);
+
+	virtual void set_create_options(Object *p_menu_node) override;
+	virtual bool handle_menu_selected(int p_which) override;
+
+	// The table "New DataTableSchema" is built from and the path of its file (the file pattern of the schema).
+	void set_source(const Ref<DataFileTable> &p_table, const String &p_file_path);
+
+	EditorDataSchemaPicker();
 };

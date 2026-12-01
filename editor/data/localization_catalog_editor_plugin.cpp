@@ -125,7 +125,7 @@ void LocalizationCatalogIssues::_update() {
 	}
 	status->set_text(issue_count == 0 ? TTR("No issues.") : vformat(TTR("%d issue(s). First: %s"), issue_count, first_issue));
 
-	// Missing keys per locale, collapsed; the Data Tables dock shows them in place.
+	// Missing keys per locale, collapsed; the Data Table dock shows them in place.
 	missing_tree->clear();
 	TreeItem *root = missing_tree->create_item();
 	const int key_count = catalog->get_key_count();
@@ -166,10 +166,10 @@ LocalizationCatalogIssues::LocalizationCatalogIssues(const Ref<LocalizationCatal
 	missing_tree = memnew(Tree);
 	missing_tree->set_hide_root(true);
 	missing_tree->set_custom_minimum_size(Size2(0, 120 * EDSCALE));
-	missing_tree->set_tooltip_text(TTR("Missing translations per locale. Edit them in the Data Tables dock."));
+	missing_tree->set_tooltip_text(TTR("Missing translations per locale. Edit them in the Data Table dock."));
 	add_child(missing_tree);
 
-	// Large catalogs: validated once after a burst of edits, like the Data Tables dock.
+	// Large catalogs: validated once after a burst of edits, like the Data Table dock.
 	update_timer = memnew(Timer);
 	update_timer->set_one_shot(true);
 	update_timer->set_wait_time(0.5);
@@ -196,8 +196,8 @@ void EditorInspectorPluginLocalizationCatalog::parse_begin(Object *p_object) {
 	const Ref<LocalizationCatalog> catalog(Object::cast_to<LocalizationCatalog>(p_object));
 	VBoxContainer *box = memnew(VBoxContainer);
 
-	// No dock button: the Data Tables dock opens with the catalog (DataTablesEditor::can_open_automatically()).
-	box->add_child(memnew(LocalizationCatalogIssues(catalog))); // Follows edits in the Data Tables dock.
+	// No dock button: the Data Table dock opens with the catalog (DataTableEditor::can_open_automatically()).
+	box->add_child(memnew(LocalizationCatalogIssues(catalog))); // Follows edits in the Data Table dock.
 
 	if (Object::cast_to<TextLocalizationCatalog>(p_object)) {
 		EditorFileDialog *dialog = memnew(EditorFileDialog);

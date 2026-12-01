@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_data_table_formats)
 
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
+#include "core/io/data_table_codec.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
@@ -431,5 +432,21 @@ TEST_CASE("[DataTable][Formats] SQLite") {
 	DirAccess::remove_absolute(path);
 }
 #endif
+
+TEST_CASE("[DataTable] Shape rule: containers as records") {
+	// An Array: one record per element, plain values are the column `value`.
+	const Array list = DataTableRecords::as_records(Array{ Dictionary{ { "a", 1 } }, 5, "x" });
+	REQUIRE(list.size() == 3);
+	CHECK(Dictionary(list[0])["a"] == Variant(1));
+	CHECK(Dictionary(list[1])["value"] == Variant(5));
+	CHECK(Dictionary(list[2])["value"] == Variant("x"));
+	// A Dictionary: one record per entry; read_records() puts the key in the column `Key`.
+	const Dictionary map = DataTableRecords::as_records(Dictionary{ { "first", Dictionary{ { "hp", 3 } } }, { "second", 7 } });
+	REQUIRE(map.size() == 2);
+	CHECK(Dictionary(map["first"])["hp"] == Variant(3));
+	CHECK(Dictionary(map["second"])["value"] == Variant(7));
+	// Anything else is returned as it is.
+	CHECK(Variant(DataTableRecords::as_records(5)) == Variant(5));
+}
 
 } // namespace TestDataTableFormats

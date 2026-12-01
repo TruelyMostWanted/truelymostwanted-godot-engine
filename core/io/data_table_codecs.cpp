@@ -173,6 +173,36 @@ Dictionary DataTableRecords::to_map(const Array &p_list, int *r_dropped) {
 	return map;
 }
 
+Variant DataTableRecords::as_records(const Variant &p_container) {
+	if (p_container.get_type() == Variant::ARRAY) {
+		Array records;
+		for (const Variant &element : Array(p_container)) {
+			if (element.get_type() == Variant::DICTIONARY) {
+				records.push_back(element);
+			} else {
+				Dictionary record;
+				record[VALUE_COLUMN] = element;
+				records.push_back(record);
+			}
+		}
+		return records;
+	}
+	if (p_container.get_type() == Variant::DICTIONARY) {
+		Dictionary records;
+		for (const KeyValue<Variant, Variant> &entry : Dictionary(p_container)) {
+			if (entry.value.get_type() == Variant::DICTIONARY) {
+				records[entry.key] = entry.value;
+			} else {
+				Dictionary record;
+				record[VALUE_COLUMN] = entry.value;
+				records[entry.key] = record;
+			}
+		}
+		return records;
+	}
+	return p_container;
+}
+
 // Column lookups by the key of a record: records of one file mostly have the same keys in the same order, so the column of
 // each key position is cached and checked before the sink's lookup by name.
 struct DataTableRecordColumns {

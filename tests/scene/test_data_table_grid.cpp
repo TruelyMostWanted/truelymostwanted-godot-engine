@@ -1034,6 +1034,25 @@ TEST_CASE("[SceneTree][DataTableGrid] Plural forms are text, never PackedStringA
 	memdelete(grid);
 }
 
+class PluralTextGrid : public DataTableGrid {
+public:
+	String get_text(int p_row, int p_column) const { return _get_cell_text(p_row, p_column); }
+};
+
+TEST_CASE("[SceneTree][DataTableGrid] Plural forms show as one line with a middle dot") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("key", Variant::STRING);
+	table->add_column("en", Variant::NIL);
+	table->add_row(Dictionary{ { "key", "apple" }, { "en", PackedStringArray({ "an apple", "apples" }) } });
+	table->add_row(Dictionary{ { "key", "pear" }, { "en", PackedStringArray() } });
+	PluralTextGrid *grid = memnew(PluralTextGrid);
+	grid->set_table(table);
+	CHECK(grid->get_text(0, 1) == String(U"an apple \u00B7 apples"));
+	CHECK(grid->get_text(1, 1).is_empty());
+	memdelete(grid);
+}
+
 class MillisecondGrid : public DataTableGrid {
 protected:
 	String _get_cell_text(int p_row, int p_column) const override {

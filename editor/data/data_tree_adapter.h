@@ -119,6 +119,10 @@ protected:
 	virtual Variant _new_container(NodeKind p_kind);
 	// Hands the data to the format after the tree from _get_root() was changed in place.
 	virtual void _commit() {}
+	// A node as plain data (copies): an INDEXED node as an Array, a NAMED one as a Dictionary, nested the same way.
+	virtual Variant _get_data(const Variant &p_node) const;
+	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFormat.set_data().
+	virtual Error _set_root(const Variant &p_data);
 
 public:
 	// True if the keys of p_dictionary are exactly "0" .. "n-1" (n > 0): a list in INI and path CSV.
@@ -156,6 +160,15 @@ public:
 	// The Variant types a value of p_path may take (for a type picker). Empty: any type.
 	virtual PackedInt32Array get_value_types(const PackedStringArray &p_path) const { return PackedInt32Array(); }
 
+	// The children of the container at p_path as plain data (copies, get_value() gives the node itself): an Array for an
+	// INDEXED container, else a Dictionary (key -> value, containers nested). Null when there is no such node. XML: the
+	// attributes and the text-only child elements (their names unescaped as in DataTableXml), a list as an Array of them.
+	virtual Variant get_container(const PackedStringArray &p_path) const;
+	// Replaces the children of the container at p_path by p_data (an Array or Dictionary as get_container() gives it); the
+	// rest of the file stays (other keys, sections, sibling elements, comments). `p_origin` is, for each row of p_data (an
+	// element of the Array, an entry of the Dictionary), the index of the child it was, or -1 for a new one; empty: by position
+	// for an Array, by key for a Dictionary. The formats that hold their data as a whole (JSON, YAML, TOML) replace the node.
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array());
 	// Replaces the value at p_path.
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value);
 	// Adds a value to the container at p_path: under p_key, or at the end of an INDEXED container (p_key unused).
@@ -215,9 +228,16 @@ protected:
 	virtual NodeKind _get_kind(const Variant &p_node) const override;
 	virtual void _commit() override;
 
+	// set_container() of a Dictionary / an Array: through the edits of the format, which keep its text.
+	Error _set_named(const PackedStringArray &p_path, const Dictionary &p_data, const PackedInt32Array &p_origin);
+	Error _set_list(const PackedStringArray &p_path, const Array &p_data, const PackedInt32Array &p_origin);
+	Error _set_child(const PackedStringArray &p_path, const Variant &p_value, NodeKind p_old_kind);
+	Error _add_child(const PackedStringArray &p_path, const String &p_key, const Variant &p_value);
+
 public:
 	virtual void setup(const Ref<Resource> &p_resource) override;
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override;
 };
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
@@ -311,6 +331,8 @@ class XMLTreeAdapter : public DataTreeAdapter {
 	static String _get_item_tag(const Dictionary &p_element);
 	bool _locate(const PackedStringArray &p_path, Variant &r_parent, Child &r_child) const;
 	Ref<XMLElement> _view(const Dictionary &p_element) const;
+	// The record of an element (its attributes and text-only children), or its text.
+	Variant _get_item_data(const Variant &p_node) const;
 
 protected:
 	virtual Variant _get_root() const override;
@@ -339,6 +361,8 @@ public:
 	// "This/Is/A/@Test".
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual PackedInt32Array get_value_types(const PackedStringArray &p_path) const override;
+	virtual Variant get_container(const PackedStringArray &p_path) const override;
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
