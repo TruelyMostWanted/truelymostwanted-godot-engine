@@ -61,6 +61,7 @@
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -265,6 +266,19 @@ double SubtitlesDock::_get_length() const {
 	}
 	// Without a stream: the length set in the dock, else the segments and some room to spot new ones.
 	return custom_length > 0.0 ? custom_length : get_auto_length(subtitle, source.is_valid());
+}
+
+double SubtitlesDock::_get_media_length() const {
+	if (stream.is_valid() && stream->get_length() > 0.0) {
+		return stream->get_length();
+	}
+	if (video.is_valid() && video_player->get_stream_length() > 0.0) {
+		return video_player->get_stream_length();
+	}
+	if (tts_line && source.is_valid()) {
+		return MAX(1.0, String(source->get(SNAME("text"))).length() / 15.0); // The estimate the subtitle was built with (make_source_subtitle()).
+	}
+	return 0.0;
 }
 
 double SubtitlesDock::get_auto_length(const Ref<Subtitle> &p_subtitle, bool p_for_source) {
@@ -486,7 +500,7 @@ void SubtitlesDock::_update() {
 	}
 	_set_tool_state(timing_menu, !can_edit, no_media_reason);
 	table_view->get_grid()->set_editable(can_edit);
-	_set_tool_state(play_button, !has_subtitle || _is_tts_unavailable(), _is_tts_unavailable() ? TTR("Text to speech is not available on this system, so the line cannot be spoken.") : String());
+	_set_tool_state(play_button, !is_play_enabled(), _is_tts_unavailable() ? TTR("Text to speech is not available on this system, so the line cannot be spoken.") : no_media_reason);
 	save_button->set_disabled(!is_save_enabled());
 	stream_picker->set_editable(has_subtitle);
 	// Nothing to pick for a spoken line or a missing file: an empty picker only takes room.
@@ -507,6 +521,10 @@ void SubtitlesDock::_update() {
 	String status;
 	String save_tooltip;
 	_get_status(status, save_tooltip);
+	if (!status_note.is_empty()) {
+		status = status_note + " " + status;
+		status_note = String();
+	}
 	// Segments with a problem: a button that lists them and selects the first.
 	problem_button->set_visible(!problems.is_empty());
 	if (!problems.is_empty()) {
@@ -564,6 +582,17 @@ void SubtitlesDock::_update_table() {
 	updating_table = true;
 	const HashMap<int, PackedStringArray> old_problems(problems);
 	problems = subtitle.is_valid() ? SubtitleEditorHelper::get_problems(subtitle) : HashMap<int, PackedStringArray>();
+	const double media_length = _get_media_length();
+	if (subtitle.is_valid() && media_length > 0.0) {
+		// A segment that ends after the voice, the video or the estimated speech: it would never show completely.
+		for (int i = 0; i < subtitle->get_segment_count(); i++) {
+			const Ref<SubtitleSegment> segment = subtitle->get_segment(i);
+			const double end = segment.is_valid() ? segment->get_end_time() + _get_offset() : 0.0;
+			if (end > media_length + 0.005) {
+				problems[i].push_back(vformat(tts_line ? TTR("ends after the estimated speech (%s s > %s s)") : TTR("ends after the media (%s s > %s s)"), String::num(end, 2), String::num(media_length, 2)));
+			}
+		}
+	}
 	const bool same_segments = subtitle.is_valid() && table.is_valid() && shown_segments == subtitle->get_segment_list();
 	bool problems_changed = !same_segments || old_problems.size() != problems.size();
 	if (same_segments) {
@@ -601,7 +630,7 @@ void SubtitlesDock::_update_table() {
 			} else {
 				TypedArray<Dictionary> rows;
 				for (const Ref<SubtitleSegment> &segment : shown_segments) {
-					rows.push_back(Subtitle::get_segment_row(segment));
+					rows.push_back(_subtitles_dock_get_row(segment));
 				}
 				table->set_rows(rows);
 			}
@@ -625,12 +654,37 @@ int SubtitlesDock::_get_history_id() const {
 	return undo_redo->has_history(history) ? history : int(EditorUndoRedoManager::INVALID_HISTORY);
 }
 
-void SubtitlesDock::_update_history_buttons() {
+void SubtitlesDock::_get_history_steps(int &r_undo, int &r_redo) {
+	r_undo = 0;
+	r_redo = 0;
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = _get_history_id();
-	UndoRedo *history_undo_redo = history != int(EditorUndoRedoManager::INVALID_HISTORY) ? undo_redo->get_history_undo_redo(history) : nullptr;
-	table_view->set_undo_enabled(history_undo_redo && history_undo_redo->has_undo());
-	table_view->set_redo_enabled(history_undo_redo && history_undo_redo->has_redo());
+	if (history == int(EditorUndoRedoManager::INVALID_HISTORY)) {
+		history_undo_base = 0;
+		history_redo_base = 0;
+		history_scope_pending = false;
+		return;
+	}
+	const EditorUndoRedoManager::History &steps = undo_redo->get_or_create_history(history);
+	if (history_scope_pending) {
+		// A built-in subtitle shares the history of the edited scene: what was in it before this source was opened is not ours.
+		history_scope_pending = false;
+		history_undo_base = steps.undo_stack.size();
+		history_redo_base = steps.redo_stack.size();
+	}
+	// Steps removed from below (undone elsewhere, or dropped by a new action) lower the base with them.
+	history_undo_base = MIN(history_undo_base, int(steps.undo_stack.size()));
+	history_redo_base = MIN(history_redo_base, int(steps.redo_stack.size()));
+	r_undo = steps.undo_stack.size() - history_undo_base;
+	r_redo = steps.redo_stack.size() - history_redo_base;
+}
+
+void SubtitlesDock::_update_history_buttons() {
+	int undo_steps = 0;
+	int redo_steps = 0;
+	_get_history_steps(undo_steps, redo_steps);
+	table_view->set_undo_enabled(undo_steps > 0);
+	table_view->set_redo_enabled(redo_steps > 0);
 }
 
 void SubtitlesDock::_update_problem_view() {
@@ -875,7 +929,20 @@ void SubtitlesDock::_add_segment() {
 	}
 	segment_panel->commit_pending();
 	const double start = MAX(0.0, playhead - _get_offset());
-	_commit_segments(TTR("Add Subtitle Segment"), SubtitleEditorHelper::get_segments_with_segment_at(subtitle, start, start + NEW_DURATION), SubtitleEditorHelper::get_insert_index(subtitle, start));
+	double end = start + NEW_DURATION;
+	const double media_end = _get_media_length() - _get_offset();
+	String message;
+	if (_get_media_length() > 0.0) {
+		// Not past the media: the time that remains if it is less than the usual length.
+		if (media_end - start >= MIN_DURATION) {
+			end = MIN(end, media_end);
+		} else {
+			// Nothing remains: the segment is added at the playhead anyway, and the problem list flags it.
+			message = TTR("The playhead is at the end of the media: the new segment ends after it (see the problems).");
+		}
+	}
+	status_note = message; // Shown by the update the commit queues, once.
+	_commit_segments(TTR("Add Subtitle Segment"), SubtitleEditorHelper::get_segments_with_segment_at(subtitle, start, end), SubtitleEditorHelper::get_insert_index(subtitle, start));
 }
 
 void SubtitlesDock::_remove_segment() {
@@ -919,7 +986,15 @@ void SubtitlesDock::_spot(bool p_end) {
 	const double start = segment->get_start_time();
 	const double end = segment->get_end_time();
 	if (!p_end) {
+		if (Math::is_equal_approx(time, start)) {
+			status_label->set_text(vformat(TTR("The playhead is already at the start of segment #%d."), selected + 1));
+			return;
+		}
 		_commit_times(TTR("Set Subtitle Segment Start"), selected, time, end > time ? end : time + NEW_DURATION, start, end);
+		return;
+	}
+	if (Math::is_equal_approx(time, end)) {
+		status_label->set_text(vformat(TTR("The playhead is already at the end of segment #%d."), selected + 1));
 		return;
 	}
 	if (time <= start) {
@@ -983,7 +1058,11 @@ void SubtitlesDock::_split_segment() {
 	const Ref<SubtitleSegment> segment = subtitle->get_segment(selected);
 	const double time = playhead - _get_offset();
 	if (segment.is_null() || time <= segment->get_start_time() || time >= segment->get_end_time()) {
-		status_label->set_text(TTR("The playhead must be inside the selected segment to split it."));
+		if (segment.is_valid() && (Math::is_equal_approx(time, segment->get_start_time()) || Math::is_equal_approx(time, segment->get_end_time()))) {
+			status_label->set_text(vformat(TTR("The playhead is at the %s of segment #%d: move it inside the segment to split it."), Math::is_equal_approx(time, segment->get_start_time()) ? TTR("start") : TTR("end"), selected + 1));
+		} else {
+			status_label->set_text(TTR("The playhead must be inside the selected segment to split it."));
+		}
 		return;
 	}
 	const Ref<Subtitle> copy = _make_copy(selected, selected + 1);
@@ -1239,7 +1318,7 @@ double SubtitlesDock::_snap(double p_time, bool p_onset, double p_radius, int p_
 // Playback
 
 void SubtitlesDock::_play_pause() {
-	if (subtitle.is_null()) {
+	if (subtitle.is_null() || (!playing && !is_play_enabled())) {
 		return;
 	}
 	playing = !playing;
@@ -1770,7 +1849,10 @@ void SubtitlesDock::_table_cells_pasted(const PackedInt32Array &p_rows, const Pa
 void SubtitlesDock::_undo_requested() {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = _get_history_id();
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_undo()) {
+	int undo_steps = 0;
+	int redo_steps = 0;
+	_get_history_steps(undo_steps, redo_steps);
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_steps > 0) {
 		undo_redo->undo_history(history);
 	}
 }
@@ -1778,7 +1860,10 @@ void SubtitlesDock::_undo_requested() {
 void SubtitlesDock::_redo_requested() {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	const int history = _get_history_id();
-	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && undo_redo->get_history_undo_redo(history)->has_redo()) {
+	int undo_steps = 0;
+	int redo_steps = 0;
+	_get_history_steps(undo_steps, redo_steps);
+	if (history != int(EditorUndoRedoManager::INVALID_HISTORY) && redo_steps > 0) {
 		undo_redo->redo_history(history);
 	}
 }
@@ -2096,6 +2181,7 @@ void SubtitlesDock::_load(const Ref<Resource> &p_resource) {
 		}
 	}
 	subtitle = new_subtitle;
+	history_scope_pending = true; // A fresh source starts with Undo and Redo off.
 	custom_length = 0.0;
 	if (subtitle.is_valid()) {
 		subtitle->connect_changed(callback);
@@ -2159,7 +2245,8 @@ SubtitlesDock::SubtitlesDock() {
 	VBoxContainer *main_vbox = memnew(VBoxContainer);
 	add_child(main_vbox);
 
-	HBoxContainer *toolbar = memnew(HBoxContainer);
+	// A flow container: in a narrow dock the tools wrap to a second line instead of widening the dock.
+	HFlowContainer *toolbar = memnew(HFlowContainer);
 	main_vbox->add_child(toolbar);
 	file_label = memnew(Label);
 	file_label->set_mouse_filter(MOUSE_FILTER_PASS);

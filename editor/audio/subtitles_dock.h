@@ -154,6 +154,12 @@ class SubtitlesDock : public EditorDock {
 	Vector<Ref<SubtitleSegment>> shown_segments; // The segments the table rows were built for.
 	HashSet<int> changed_rows; // Rows whose segment changed since the last update.
 	bool update_queued = false;
+	String status_note; // A message for the next status line, from an edit that changes the table.
+	// The history of the subtitle can hold steps of other sources (a built-in subtitle uses the history of the
+	// edited scene): only the steps made since the subtitle was opened count for Undo and Redo.
+	int history_undo_base = 0;
+	int history_redo_base = 0;
+	bool history_scope_pending = false;
 	Ref<DataTable> table; // The rows of the segment table, one per segment (Subtitle::to_data_table()).
 	bool updating_table = false;
 
@@ -228,6 +234,7 @@ class SubtitlesDock : public EditorDock {
 	static real_t _get_lane_height();
 	double _get_offset() const;
 	double _get_length() const;
+	double _get_media_length() const;
 	double _x_to_time(double p_x) const;
 	double _time_to_x(double p_time) const;
 	Rect2 _get_segment_rect(int p_index) const;
@@ -305,6 +312,7 @@ class SubtitlesDock : public EditorDock {
 	void _remove_segments(const PackedInt32Array &p_rows);
 	void _table_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	int _get_history_id() const;
+	void _get_history_steps(int &r_undo, int &r_redo);
 	void _set_column_widths();
 	void _speaker_picked(const StringName &p_id);
 	void _table_row_add_requested(int p_row);
@@ -367,8 +375,8 @@ public:
 	bool is_save_enabled() const;
 	// The editing tools (add, spot, split, merge, remove, timing) work: a subtitle, and its voice or video was found.
 	bool is_editing_enabled() const { return _can_edit_segments(); }
-	// Play works: a subtitle, and speech when the line is a TTS line.
-	bool is_play_enabled() const { return subtitle.is_valid() && !_is_tts_unavailable(); }
+	// Play works: a subtitle with its media, and speech when the line is a TTS line.
+	bool is_play_enabled() const { return subtitle.is_valid() && !_is_tts_unavailable() && missing_media_path.is_empty(); }
 	String get_status_text() const;
 	String get_missing_media_path() const { return missing_media_path; }
 	bool is_tts_line() const { return tts_line; }

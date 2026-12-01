@@ -406,6 +406,7 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to s
 	CHECK_FALSE(dock->is_save_enabled());
 	CHECK(dock->get_missing_media_path() == "res://missing_voice.ogg");
 	CHECK_FALSE(dock->is_editing_enabled()); // Nothing to time against.
+	CHECK_FALSE(dock->is_play_enabled());
 	CHECK(dock->get_file_text().begins_with("New subtitle for "));
 	CHECK(dock->get_status_text().contains("missing_voice.srt")); // Where it would be saved.
 
@@ -438,6 +439,7 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A video cutscene whose file
 	CHECK(dock->get_missing_media_path() == "res://missing_ending.ogv");
 	CHECK_FALSE(dock->is_editing_enabled());
 	CHECK(dock->get_status_text().contains("missing_ending.srt"));
+	CHECK_FALSE(dock->is_play_enabled());
 
 	// The video path changed in the Inspector: still missing, but the dock follows the new path.
 	cutscene->set_video_path("res://missing_other.ogv");
