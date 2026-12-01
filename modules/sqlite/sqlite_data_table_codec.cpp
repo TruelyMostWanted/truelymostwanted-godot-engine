@@ -93,6 +93,7 @@ static Variant::Type _sqlite_type_of_declared(const String &p_declared) {
 static String _sqlite_create_statement(const DataTableRowSource &p_source, const DataTableCodecContext &p_context, bool p_if_not_exists) {
 	String sql = p_if_not_exists ? "CREATE TABLE IF NOT EXISTS " : "CREATE TABLE ";
 	sql += _sqlite_name(p_context.get_table_name_or_default()) + " (";
+	bool keyed = false;
 	for (int column = 0; column < p_source.get_column_count(); column++) {
 		if (column > 0) {
 			sql += ", ";
@@ -104,9 +105,11 @@ static String _sqlite_create_statement(const DataTableRowSource &p_source, const
 		}
 		if (p_context.key_column != StringName() && p_source.get_column_name(column) == p_context.key_column) {
 			sql += " PRIMARY KEY";
+			keyed = true;
 		}
 	}
-	return sql + ")";
+	// A keyed table has no rowid: reading it back tells its key column from a rowid id (`INTEGER PRIMARY KEY`).
+	return sql + (keyed ? ") WITHOUT ROWID" : ")");
 }
 
 static Error _sqlite_fail(sqlite3 *p_db, DataTableCodecContext &r_context) {
@@ -185,8 +188,8 @@ static Error _sqlite_write_rows(sqlite3 *p_db, const DataTableRowSource &p_sourc
 	return OK;
 }
 
-// The table `table_name`, else the first table of the database, into `r_context.table_name`; its primary key into
-// `r_context.key_column`.
+// The table `table_name`, else the first table of the database, into `r_context.table_name`; its single primary key into
+// `r_context.key_column` when the table has no rowid or the key is TEXT (a rowid `INTEGER PRIMARY KEY` id stays a column).
 static Error _sqlite_find_table(sqlite3 *p_db, DataTableCodecContext &r_context) {
 	String table = r_context.table_name;
 	sqlite3_stmt *statement = nullptr;
@@ -206,9 +209,11 @@ static Error _sqlite_find_table(sqlite3 *p_db, DataTableCodecContext &r_context)
 	r_context.table_name = table;
 
 	const CharString table_utf8 = table.utf8();
-	sqlite3_prepare_v2(p_db, "SELECT name FROM pragma_table_info(?) WHERE pk = 1", -1, &statement, nullptr);
+	sqlite3_prepare_v2(p_db, "SELECT p.name, upper(p.type) = 'TEXT' OR (SELECT upper(sql) FROM sqlite_master WHERE type = 'table' AND name = ?1) LIKE '%WITHOUT ROWID%' "
+							 "FROM pragma_table_info(?1) AS p WHERE p.pk = 1 AND (SELECT count(*) FROM pragma_table_info(?1) WHERE pk > 0) = 1",
+			-1, &statement, nullptr);
 	sqlite3_bind_text(statement, 1, table_utf8.get_data(), table_utf8.length(), SQLITE_TRANSIENT);
-	if (sqlite3_step(statement) == SQLITE_ROW) {
+	if (sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 1) != 0) {
 		r_context.key_column = String::utf8((const char *)sqlite3_column_text(statement, 0));
 	}
 	sqlite3_finalize(statement);

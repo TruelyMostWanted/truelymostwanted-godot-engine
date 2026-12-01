@@ -32,7 +32,8 @@
 //
 // Header: char[4] "GDTB", u16 version_major, u16 version_minor, u32 flags (COLUMN_MAJOR, HAS_ABSENT, HAS_NAMES),
 // u32 column_count, u32 row_count (STREAMED: the rows end at the end of the file), str table_name, then per column
-// [str name if HAS_NAMES], u8 Variant.Type (0 = any), u8 flags (INT32, FLOAT32, NULLABLE).
+// [str name if HAS_NAMES], u8 Variant.Type (0 = any), u8 flags (INT32, FLOAT32, NULLABLE, KEY).
+// Version 1.1 adds the column flag KEY (the key column of the table); 1.0 readers keep the unknown flag.
 // Row-major body: per row [absent bitmap over the nullable columns], then the present cells.
 // Column-major body: per column [absent bitmap over the rows if nullable], then the present cells.
 // Cells: INT i64 (i32 with INT32), FLOAT f64 (f32 with FLOAT32), BOOL u8, STRING str, other types u32 length +
@@ -56,7 +57,7 @@ namespace DataTableBinary {
 
 static constexpr uint8_t MAGIC[4] = { 'G', 'D', 'T', 'B' };
 static constexpr uint16_t VERSION_MAJOR = 1;
-static constexpr uint16_t VERSION_MINOR = 0;
+static constexpr uint16_t VERSION_MINOR = 1;
 static constexpr uint32_t STREAMED = 0xFFFFFFFF;
 static constexpr int64_t INDEX_STEP = 1024;
 // The largest file written (a PackedByteArray of int32 size).
@@ -72,6 +73,8 @@ enum : uint8_t {
 	COLUMN_INT32 = 1,
 	COLUMN_FLOAT32 = 2,
 	COLUMN_NULLABLE = 4,
+	// The key column (DataTable.key_column); the first of two flagged columns wins.
+	COLUMN_KEY = 8,
 };
 
 struct Column {
@@ -283,7 +286,7 @@ static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecConte
 				float32 = Math::is_nan(number) || Math::is_inf(number) || (Math::abs(number) <= FLT_MAX && double(float(number)) == number);
 			}
 		}
-		info.flags |= (int32 ? COLUMN_INT32 : 0) | (float32 ? COLUMN_FLOAT32 : 0);
+		info.flags |= (int32 ? COLUMN_INT32 : 0) | (float32 ? COLUMN_FLOAT32 : 0) | (info.name == r_context.key_column ? COLUMN_KEY : 0);
 		if (info.flags & COLUMN_NULLABLE) {
 			flags |= FLAG_HAS_ABSENT;
 			nullable.push_back(column);
@@ -742,6 +745,9 @@ class Cursor : public DataTableRowCursor {
 			columns[i].type = Variant::Type(type);
 			columns[i].flags = stream.ptr()[1];
 			stream.advance(2);
+			if ((columns[i].flags & COLUMN_KEY) && r_context.key_column == StringName()) {
+				r_context.key_column = columns[i].name;
+			}
 			if ((flags & FLAG_HAS_ABSENT) && (columns[i].flags & COLUMN_NULLABLE)) {
 				nullable.push_back(i);
 			}

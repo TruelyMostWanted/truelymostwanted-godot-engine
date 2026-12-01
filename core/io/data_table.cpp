@@ -2005,6 +2005,13 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	table_name = p_context.table_name;
 	row_name = p_context.row_name;
 
+	// A dictionary of records names its keys `Key`: the hint schema gives the real name of the key column.
+	const StringName hint_key = p_hint.is_valid() ? p_hint->get_key_column() : StringName();
+	StringName read_key = p_context.key_column;
+	if (hint_key != StringName() && read_key != StringName() && read_key != hint_key && p_sink.indices.has(read_key) && !p_sink.indices.has(hint_key)) {
+		p_sink.cells[p_sink.indices[read_key]].name = hint_key;
+		read_key = hint_key;
+	}
 	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
 		const RowSink::Cells &cells = p_sink.cells[i];
 		const int hint_column = p_hint.is_valid() ? p_hint->find_column(cells.name) : -1;
@@ -2047,14 +2054,20 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	}
 	_compact_texts();
 
-	StringName key = p_hint.is_valid() ? p_hint->get_key_column() : StringName();
-	if (key == StringName()) {
-		key = p_context.key_column;
-	}
-	if (key == StringName() && !columns.is_empty() && get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN)) {
-		key = DataTableCodecContext::KEY_COLUMN;
-	}
-	if (key != StringName() && schema.is_valid()) {
+	const StringName key = hint_key != StringName() ? hint_key : read_key;
+	const int key_column = key != StringName() ? find_column(key) : -1;
+	if (key_column != -1 && schema.is_valid()) {
+		// Keys read as text without a type of the schema or the file are int when every key is an int literal (`7`, not `007`).
+		const bool typed = (hint_key != StringName() && p_hint->find_column(key) != -1) || (p_sink.cells[key_column].type != Variant::NIL && !p_sink.cells[key_column].autotype);
+		if (!typed && infer && columns[key_column].type == Variant::STRING && row_count > 0) {
+			bool ints = true;
+			for (int row = 0; row < row_count && ints; row++) {
+				ints = _has_cell(row, key_column) && _data_table_literal_type(_get_cell(row, key_column)) == Variant::INT;
+			}
+			if (ints) {
+				set_column_type(key_column, Variant::INT);
+			}
+		}
 		updating_schema = true;
 		schema->set_key_column(key);
 		updating_schema = false;

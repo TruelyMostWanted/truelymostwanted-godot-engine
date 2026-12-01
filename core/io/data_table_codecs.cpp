@@ -46,8 +46,16 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
-bool DataTableCodecContext::is_keyed(const DataTableRowSource &p_source) const {
-	return key_column == StringName(KEY_COLUMN) && p_source.get_column_count() > 0 && p_source.get_column_name(0) == key_column;
+int DataTableCodecContext::get_key_index(const DataTableRowSource &p_source) const {
+	if (key_column == StringName()) {
+		return -1;
+	}
+	for (int column = 0; column < p_source.get_column_count(); column++) {
+		if (p_source.get_column_name(column) == key_column) {
+			return column;
+		}
+	}
+	return -1;
 }
 
 // Records.
@@ -70,13 +78,14 @@ Variant DataTableRecords::to_tree_value(const Variant &p_value) {
 }
 
 String DataTableRecords::get_key_issue(const DataTableRowSource &p_source, const DataTableCodecContext &p_context) {
-	if (!p_context.is_keyed(p_source)) {
+	const int key_index = p_context.get_key_index(p_source);
+	if (key_index == -1) {
 		return String();
 	}
 	HashSet<String> keys;
 	Variant value;
 	for (int row = 0; row < p_source.get_row_count(); row++) {
-		if (!p_source.get_cell(row, 0, value)) {
+		if (!p_source.get_cell(row, key_index, value)) {
 			return vformat("row %d has no Key, a dictionary of records needs one", row);
 		}
 		const String key = DataTableColumn::value_to_text(value);
@@ -96,7 +105,8 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 	}
 	const int column_count = p_source.get_column_count();
 	const int row_count = p_source.get_row_count();
-	const bool keyed = r_context.is_keyed(p_source);
+	const int key_index = r_context.get_key_index(p_source);
+	const bool keyed = key_index != -1;
 	LocalVector<Variant> names;
 	names.resize(column_count);
 	for (int column = 0; column < column_count; column++) {
@@ -110,8 +120,8 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 	Variant value;
 	for (int row = 0; row < row_count; row++) {
 		Dictionary record;
-		for (int column = keyed ? 1 : 0; column < column_count; column++) {
-			if (!p_source.get_cell(row, column, value)) {
+		for (int column = 0; column < column_count; column++) {
+			if (column == key_index || !p_source.get_cell(row, column, value)) {
 				continue;
 			}
 			const Variant tree_value = to_tree_value(value);
@@ -123,7 +133,7 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 		if (!keyed) {
 			list[row] = record;
 		} else {
-			p_source.get_cell(row, 0, value);
+			p_source.get_cell(row, key_index, value);
 			map[DataTableColumn::value_to_text(value)] = record;
 		}
 	}
@@ -399,7 +409,7 @@ Error DataTableRecordIO::write(RecordWriter &r_writer, const DataTableRowSource 
 	}
 	r_writer.set_columns(names);
 	if (p_keyed && r_context.is_keyed(p_source)) {
-		r_writer.set_key_column(DataTableCodecContext::KEY_COLUMN);
+		r_writer.set_key_column(r_context.key_column);
 		r_writer.set_keys_checked(true);
 	}
 	const int row_count = p_source.get_row_count();
