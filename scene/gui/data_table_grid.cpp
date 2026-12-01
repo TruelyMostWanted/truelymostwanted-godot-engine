@@ -2104,8 +2104,8 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 			value = StringName(String(p_value).strip_edges());
 			const StringName name = value;
-			if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || name == StringName() || name == table->get_column_name(p_column) || table->find_column(name) >= 0) {
-				return false;
+			if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || name == StringName() || name == table->get_column_name(p_column) || (commit_edits && table->find_column(name) >= 0)) {
+				return false; // A taken name goes on to the owner of the edits (commit_edits off), which tells why it is refused.
 			}
 			if (commit_edits) {
 				table->rename_column(p_column, name);

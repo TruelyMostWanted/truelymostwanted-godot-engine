@@ -274,6 +274,26 @@ TEST_CASE("[SQLite][Editor] Pending edits follow undo and redo") {
 		DataTableActions::remove_rows(0, table, PackedInt32Array({ row }));
 		CHECK_FALSE(table->has_changes());
 	}
+	SUBCASE("Redo of a remove gives the DELETE again, redo of an insert stays one INSERT") {
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
+		CHECK(undo_redo->undo());
+		CHECK_FALSE(table->has_changes());
+		CHECK(undo_redo->redo());
+		CHECK(table->get_row_count() == 2);
+		CHECK(table->has_changes());
+		String message;
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(2));
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items WHERE id = 2;") == Variant(0));
+		const int row = DataTableActions::insert_row(0, table, 2);
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->redo());
+		CHECK(undo_redo->redo());
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(3));
+	}
 	SUBCASE("An edited new row stays one INSERT") {
 		const int row = DataTableActions::insert_row(0, table, 3);
 		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "axe" }));

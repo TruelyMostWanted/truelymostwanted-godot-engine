@@ -34,6 +34,7 @@
 #include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/data/data_file_table.h"
@@ -49,10 +50,53 @@ bool EditorDataFile::is_large(const String &p_path) {
 	return FileAccess::get_size(p_path) > DataTableLoadTask::get_document_limit();
 }
 
+// The layout of the file: its text formats keep it when the table is saved. A compact JSON file stays one line, an indented one
+// keeps its indent (the first indented line of the first 64 KiB). Other formats use the writer's own layout.
+Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	const String extension = p_path.get_extension().to_lower();
+	if (extension != "json" && extension != "xml") {
+		return options;
+	}
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return options;
+	}
+	const Vector<uint8_t> head = file->get_buffer(64 * 1024);
+	const int64_t size = head.size();
+	int64_t line = 0;
+	int64_t newlines = 0;
+	String indent;
+	for (int64_t i = 0; i < size; i++) {
+		if (head[i] != '\n') {
+			continue;
+		}
+		newlines++;
+		line = i + 1;
+		int64_t end = line;
+		while (end < size && (head[end] == ' ' || head[end] == '\t')) {
+			end++;
+		}
+		if (end > line && end < size && head[end] != '\n' && head[end] != '\r') {
+			indent = String::utf8(reinterpret_cast<const char *>(head.ptr()) + line, int(end - line));
+			break;
+		}
+	}
+	// No line break in the first 64 KiB (or only a final one): compact.
+	if (indent.is_empty() && newlines <= 1 && size > 0) {
+		options->set_indent(String());
+	} else if (!indent.is_empty()) {
+		options->set_indent(indent);
+	}
+	return options;
+}
+
 Ref<EditorDataFile> EditorDataFile::open(const String &p_path) {
 	Ref<EditorDataFile> file;
 	file.instantiate();
 	file->path = p_path;
+	file->options = _detect_options(p_path);
 	file->file_table.instantiate();
 	file->table = file->file_table->get_table();
 	file->table->set_path_cache(p_path); // Not in ResourceCache: the JSON/CSV resource of the path stays its own.
@@ -94,16 +138,16 @@ Error EditorDataFile::save() {
 	const Ref<DataTable> snapshot = table->create_snapshot();
 	saving = true;
 #ifdef THREADS_ENABLED
-	save_task = WorkerThreadPool::get_singleton()->add_task(callable_mp_static(&EditorDataFile::_save_run).bind(snapshot, path, get_instance_id()), true, "Save table file");
+	save_task = WorkerThreadPool::get_singleton()->add_task(callable_mp_static(&EditorDataFile::_save_run).bind(snapshot, path, options, get_instance_id()), true, "Save table file");
 #else
 	// Without threads (Web) the save runs on the main thread: one frame later, so "Saving" shows first.
-	callable_mp_static(&EditorDataFile::_save_run).call_deferred(snapshot, path, get_instance_id());
+	callable_mp_static(&EditorDataFile::_save_run).call_deferred(snapshot, path, options, get_instance_id());
 #endif
 	return OK;
 }
 
-void EditorDataFile::_save_run(const Ref<DataTable> &p_snapshot, const String &p_path, ObjectID p_file) {
-	const Error err = p_snapshot->save(p_path);
+void EditorDataFile::_save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<SerializerOptions> &p_options, ObjectID p_file) {
+	const Error err = p_snapshot->save(p_path, p_options);
 	callable_mp_static(&EditorDataFile::_save_end).call_deferred(p_file, err);
 }
 

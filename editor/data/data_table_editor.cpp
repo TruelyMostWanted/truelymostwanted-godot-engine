@@ -928,6 +928,9 @@ void DataTableEditor::_update() {
 	OpenFile *file = _get_current_file();
 	for (OpenFile &open_file : open_files) {
 		// Databases keep their list (counting the rows of every table is not for every edit).
+		if (open_file.data_file.is_valid()) {
+			continue; // A file above the document limit is one table: no list below it (its table is no location of a resource).
+		}
 		if (open_file.locations.is_empty() || !_get_extension(open_file.resource)) {
 			open_file.locations = DataFileTable::find_tables(_get_data(open_file));
 		}
@@ -946,7 +949,7 @@ void DataTableEditor::_update() {
 		} else if (file->text_csv.is_null()) {
 			DataTableActions::push_text(file->resource);
 		}
-		if (file->table.is_valid()) {
+		if (file->table.is_valid() && file->data_file.is_null()) {
 			// A table whose last row was removed stays open: rows can be added again and undo stays reachable.
 			bool listed = false;
 			for (const DataFileTable::Location &location : file->locations) {
@@ -1070,7 +1073,8 @@ void DataTableEditor::_validate() {
 	const OpenFile *file = _get_current_file();
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 	counts = String();
-	if (table.is_null()) {
+	// A file above the document limit is not validated: it would copy every row into a Dictionary on the main thread.
+	if (table.is_null() || file->data_file.is_valid()) {
 		_update_status();
 		return;
 	}

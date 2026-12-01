@@ -53,7 +53,7 @@
 			<param index="1" name="type" type="int" enum="Variant.Type" />
 			<param index="2" name="at" type="int" default="-1" />
 			<description>
-				Returns an operation that adds a column named [param name] of type [param type] at the position [param at] ([code]-1[/code]: at the end), like [method DataTable.add_column]. Returns [code]null[/code] if the name is empty or [param type] is not a data type.
+				Returns an operation that adds a column named [param name] of type [param type] at the position [param at] ([code]-1[/code]: at the end), like [method DataTable.add_column]. Returns [code]null[/code] if the name is empty or [param type] is not a data type. Redo after an undo adds a new column: changes made to the field of the first one in between (hint, range) are not kept. A removed column ([method remove_column]) keeps its field.
 			</description>
 		</method>
 		<method name="insert_rows" qualifiers="static">
@@ -80,7 +80,7 @@
 			<return type="bool" />
 			<param index="0" name="next" type="DataOperation" />
 			<description>
-				Merges the edit [param next] into this operation if both set the same single cell: this operation keeps its first old value and takes the new value of [param next], so typing in one cell is one undo step. Returns [code]false[/code] and changes nothing otherwise. Apply [param next] to the table yourself; this operation then reverts to the first old value and applies the last new value.
+				Merges the edit [param next] into this operation if both set the same single cell: this operation keeps its first old value and takes the new value of [param next], so typing in one cell is one undo step. Returns [code]false[/code] and changes nothing otherwise. Merging only combines the two edits and applies nothing: apply [param next] to the table yourself, before or after the merge, and merge into an operation that is applied already. This operation then reverts to the first old value and applies the last new value.
 			</description>
 		</method>
 		<method name="move_column" qualifiers="static">

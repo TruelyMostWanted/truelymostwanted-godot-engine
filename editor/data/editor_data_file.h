@@ -36,6 +36,7 @@
 class DataFileTable;
 class DataTable;
 class DataTableLoadTask;
+class SerializerOptions;
 
 // A table file above application/data_tables/document_limit_mb in the editor (#554): a DataTable filled in chunks by a
 // DataTableLoadTask, with no text and no Variant tree. The table is the one of a DataFileTable without a resource, so
@@ -48,12 +49,14 @@ class EditorDataFile : public RefCounted {
 	Ref<DataFileTable> file_table;
 	Ref<DataTable> table;
 	Ref<DataTableLoadTask> load;
+	Ref<SerializerOptions> options; // The layout of the file, kept when it is saved.
 	Error load_error = OK;
 	WorkerThreadPool::TaskID save_task = WorkerThreadPool::INVALID_TASK_ID;
 	bool saving = false;
 
+	static Ref<SerializerOptions> _detect_options(const String &p_path);
 	void _load_end(Error p_error);
-	static void _save_run(const Ref<DataTable> &p_snapshot, const String &p_path, ObjectID p_file);
+	static void _save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<SerializerOptions> &p_options, ObjectID p_file);
 	static void _save_end(ObjectID p_file, Error p_error);
 
 protected:

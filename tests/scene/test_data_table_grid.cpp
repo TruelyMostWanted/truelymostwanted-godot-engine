@@ -632,6 +632,16 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 		CHECK_EQ(table->get_column_count(), 3);
 	}
 
+	SUBCASE("A taken name is reported to the owner of the edits, which tells why it is refused") {
+		grid->set_commit_edits(false);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp"));
+		CHECK(table->get_column_name(0) == StringName("name"));
+		Array args;
+		args.push_back(Array({ 0, int(DataTableGrid::COLUMN_ACTION_RENAME), StringName("hp") }));
+		SIGNAL_CHECK("column_edit_requested", args);
+	}
+
 	SUBCASE("Invalid names, read-only grids and columns are refused") {
 		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp")); // Exists.
