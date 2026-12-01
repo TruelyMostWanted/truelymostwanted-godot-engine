@@ -105,7 +105,7 @@ TEST_CASE("[DataTable][Formats] Written shapes") {
 	CHECK(xml.contains("<Items>"));
 	CHECK(xml.contains("<Item>"));
 	CHECK(xml.contains("<Id>1</Id>"));
-	options->set_xml_cell_style(SerializerOptions::XML_CELL_STYLE_ATTRIBUTES);
+	options->set_xml_cell_style(SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES);
 	CHECK(items->to_text(DataTable::FORMAT_XML, options).contains("<Item Id=\"1\""));
 	check_same(DataTable::create_from_text(items->to_text(DataTable::FORMAT_XML, options), DataTable::FORMAT_XML, items->get_schema()), items);
 	CHECK(items->get_format_issue(DataTable::FORMAT_JSON).is_empty());
@@ -378,7 +378,7 @@ TEST_CASE("[DataTable][Formats] XML names") {
 	for (const int style : { 0, 1 }) {
 		Ref<SerializerOptions> options;
 		options.instantiate();
-		options->set_xml_cell_style(style == 0 ? SerializerOptions::XML_CELL_STYLE_ELEMENTS : SerializerOptions::XML_CELL_STYLE_ATTRIBUTES);
+		options->set_xml_cell_style(style == 0 ? SerializerOptions::XML_CELL_MARKUP_ELEMENTS : SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES);
 		const String xml = table->to_text(DataTable::FORMAT_XML, options);
 		CHECK(xml.contains("Max_x0020_HP"));
 		check_same(DataTable::create_from_text(xml, DataTable::FORMAT_XML, table->get_schema()), table);

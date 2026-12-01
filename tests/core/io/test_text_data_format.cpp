@@ -175,13 +175,13 @@ TEST_CASE("[INI] to_config_file() and from_config_file()") {
 TEST_CASE("[SerializerOptions] ini_value_style") {
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	CHECK(options->get_ini_value_style() == SerializerOptions::INI_VALUE_STYLE_GODOT_VARIANT);
+	CHECK(options->get_ini_value_style() == SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT);
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->set_value("s", "name", "Ann");
 	ini->set_options(options);
 	CHECK(ini->encode_to_text().contains("name=\"Ann\""));
-	options->set_ini_value_style(SerializerOptions::INI_VALUE_STYLE_PLAIN);
+	options->set_ini_value_style(SerializerOptions::INI_VALUE_SYNTAX_PLAIN);
 	CHECK(ini->encode_to_text().contains("name=Ann\n"));
 }
 
@@ -190,11 +190,11 @@ TEST_CASE("[ResourceTextSerializer] Project setting ini_value_style and the old 
 	REQUIRE(settings != nullptr);
 	const String style_key = "filesystem/resources/text_formats/ini_value_style";
 	const String legacy_key = "filesystem/resources/text_formats/ini_plain_values";
-	const Variant previous = settings->get_setting(style_key, int(SerializerOptions::INI_VALUE_STYLE_GODOT_VARIANT));
+	const Variant previous = settings->get_setting(style_key, int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT));
 
-	settings->set_setting(style_key, int(SerializerOptions::INI_VALUE_STYLE_PLAIN));
+	settings->set_setting(style_key, int(SerializerOptions::INI_VALUE_SYNTAX_PLAIN));
 	CHECK(ResourceTextSerializer::get_default_options().ini_plain_values);
-	settings->set_setting(style_key, int(SerializerOptions::INI_VALUE_STYLE_GODOT_VARIANT));
+	settings->set_setting(style_key, int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT));
 	CHECK_FALSE(ResourceTextSerializer::get_default_options().ini_plain_values);
 	// An old project.godot with the bool is still read while ini_value_style is the default.
 	settings->set_setting(legacy_key, true);

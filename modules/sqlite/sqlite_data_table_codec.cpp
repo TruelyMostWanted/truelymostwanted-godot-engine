@@ -373,7 +373,7 @@ static Error _sqlite_read_file(const String &p_path, DataTableCodecContext &r_co
 
 static Error _sqlite_write_file(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) {
 	const Ref<SQLiteDatabase> database = _sqlite_open(p_path, SQLiteDatabase::OPEN_MODE_CREATE, r_context);
-	const bool replace = r_context.options->get_sqlite_mode() == SerializerOptions::SQLITE_MODE_REPLACE;
+	const bool replace = r_context.options->get_sqlite_mode() == SerializerOptions::SQLITE_WRITE_MODE_REPLACE;
 	return database.is_valid() ? _sqlite_write_rows(database->get_handle(), p_source, r_context, replace) : ERR_CANT_OPEN;
 }
 

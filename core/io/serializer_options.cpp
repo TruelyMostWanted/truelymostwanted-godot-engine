@@ -104,13 +104,13 @@ bool SerializerOptions::is_csv_headers() const {
 	return csv_headers;
 }
 
-void SerializerOptions::set_ini_value_style(IniValueStyle p_style) {
-	ERR_FAIL_INDEX(p_style, INI_VALUE_STYLE_MAX);
+void SerializerOptions::set_ini_value_style(IniValueSyntax p_style) {
+	ERR_FAIL_INDEX(p_style, INI_VALUE_SYNTAX_MAX);
 	ini_value_style = p_style;
 	emit_changed();
 }
 
-SerializerOptions::IniValueStyle SerializerOptions::get_ini_value_style() const {
+SerializerOptions::IniValueSyntax SerializerOptions::get_ini_value_style() const {
 	return ini_value_style;
 }
 
@@ -151,23 +151,23 @@ String SerializerOptions::get_ini_list_separator() const {
 	return ini_list_separator;
 }
 
-void SerializerOptions::set_xml_cell_style(XmlCellStyle p_style) {
-	ERR_FAIL_INDEX(p_style, XML_CELL_STYLE_MAX);
+void SerializerOptions::set_xml_cell_style(XmlCellMarkup p_style) {
+	ERR_FAIL_INDEX(p_style, XML_CELL_MARKUP_MAX);
 	xml_cell_style = p_style;
 	emit_changed();
 }
 
-SerializerOptions::XmlCellStyle SerializerOptions::get_xml_cell_style() const {
+SerializerOptions::XmlCellMarkup SerializerOptions::get_xml_cell_style() const {
 	return xml_cell_style;
 }
 
-void SerializerOptions::set_sqlite_mode(SqliteMode p_mode) {
-	ERR_FAIL_INDEX(p_mode, SQLITE_MODE_MAX);
+void SerializerOptions::set_sqlite_mode(SqliteWriteMode p_mode) {
+	ERR_FAIL_INDEX(p_mode, SQLITE_WRITE_MODE_MAX);
 	sqlite_mode = p_mode;
 	emit_changed();
 }
 
-SerializerOptions::SqliteMode SerializerOptions::get_sqlite_mode() const {
+SerializerOptions::SqliteWriteMode SerializerOptions::get_sqlite_mode() const {
 	return sqlite_mode;
 }
 
@@ -239,15 +239,15 @@ void SerializerOptions::_bind_methods() {
 	ADD_GROUP("Binary", "binary_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns,Raw"), "set_binary_layout", "get_binary_layout");
 
-	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_PLAIN);
-	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_GODOT_VARIANT);
-	BIND_ENUM_CONSTANT(INI_VALUE_STYLE_MAX);
-	BIND_ENUM_CONSTANT(XML_CELL_STYLE_ELEMENTS);
-	BIND_ENUM_CONSTANT(XML_CELL_STYLE_ATTRIBUTES);
-	BIND_ENUM_CONSTANT(XML_CELL_STYLE_MAX);
-	BIND_ENUM_CONSTANT(SQLITE_MODE_REPLACE);
-	BIND_ENUM_CONSTANT(SQLITE_MODE_APPEND);
-	BIND_ENUM_CONSTANT(SQLITE_MODE_MAX);
+	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_PLAIN);
+	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_GODOT_VARIANT);
+	BIND_ENUM_CONSTANT(INI_VALUE_SYNTAX_MAX);
+	BIND_ENUM_CONSTANT(XML_CELL_MARKUP_ELEMENTS);
+	BIND_ENUM_CONSTANT(XML_CELL_MARKUP_ATTRIBUTES);
+	BIND_ENUM_CONSTANT(XML_CELL_MARKUP_MAX);
+	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_REPLACE);
+	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_APPEND);
+	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_MAX);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_ROWS);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_COLUMNS);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_RAW);
