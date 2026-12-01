@@ -131,7 +131,7 @@ void MarginContainer::_notification(int p_what) {
 }
 
 void MarginContainer::_validate_property(PropertyInfo &p_property) const {
-	if (p_property.name.begins_with("margin_")) {
+	if (p_property.name == SNAME("margin_left") || p_property.name == SNAME("margin_top") || p_property.name == SNAME("margin_right") || p_property.name == SNAME("margin_bottom")) {
 		_strip_theme_constant_property_storage(p_property);
 	}
 }

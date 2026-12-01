@@ -455,6 +455,7 @@ protected:
 
 	// Theme constants as properties (separation, margins): proxy of the theme constant override, not stored itself.
 
+	bool _is_theme_constant_property(const StringName &p_name) const;
 	int _get_theme_constant_inherited(const StringName &p_name) const;
 	int _get_theme_constant_property(const StringName &p_name) const;
 	void _set_theme_constant_property(const StringName &p_name, int p_value);

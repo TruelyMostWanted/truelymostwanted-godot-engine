@@ -48,6 +48,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/main/canvas_layer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/property_utils.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
 #include "scene/theme/theme_db.h"
 #include "scene/theme/theme_owner.h"
@@ -736,19 +737,39 @@ void Control::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
-static bool _is_theme_constant_property(const StringName &p_name) {
-	return p_name == SNAME("separation") || p_name == SNAME("h_separation") || p_name == SNAME("v_separation") ||
-			p_name == SNAME("margin_left") || p_name == SNAME("margin_top") || p_name == SNAME("margin_right") || p_name == SNAME("margin_bottom");
+bool Control::_is_theme_constant_property(const StringName &p_name) const {
+	// Only the proxy properties of the containers, never a script property of the same name.
+	if (p_name == SNAME("separation")) {
+		return is_class("BoxContainer") || is_class("SplitContainer");
+	}
+	if (p_name == SNAME("h_separation") || p_name == SNAME("v_separation")) {
+		return is_class("FlowContainer") || is_class("GridContainer");
+	}
+	if (p_name == SNAME("margin_left") || p_name == SNAME("margin_top") || p_name == SNAME("margin_right") || p_name == SNAME("margin_bottom")) {
+		return is_class("MarginContainer");
+	}
+	return false;
 }
 
 int Control::_get_theme_constant_inherited(const StringName &p_name) const {
 	// The value without the override; resolves the theme without being in the tree and without the "too early" warning.
+	// Uses the same cache as get_theme_constant().
+	const Theme::ThemeConstantMap *cache = data.theme_constant_cache.getptr(StringName());
+	if (cache) {
+		const int *cached = cache->getptr(p_name);
+		if (cached) {
+			return *cached;
+		}
+	}
 	Vector<StringName> theme_types;
 	data.theme_owner->get_theme_type_dependencies(this, StringName(), theme_types);
-	return data.theme_owner->get_theme_item_in_types(Theme::DATA_TYPE_CONSTANT, p_name, theme_types);
+	int constant = data.theme_owner->get_theme_item_in_types(Theme::DATA_TYPE_CONSTANT, p_name, theme_types);
+	data.theme_constant_cache[StringName()][p_name] = constant;
+	return constant;
 }
 
 int Control::_get_theme_constant_property(const StringName &p_name) const {
+	ERR_READ_THREAD_GUARD_V(0);
 	const int *constant = data.theme_constant_override.getptr(p_name);
 	if (constant) {
 		return *constant;
@@ -757,6 +778,7 @@ int Control::_get_theme_constant_property(const StringName &p_name) const {
 }
 
 void Control::_set_theme_constant_property(const StringName &p_name, int p_value) {
+	ERR_MAIN_THREAD_GUARD;
 	// Inside the tree the theme is resolved: the value the theme provides removes the override (same as the revert arrow).
 	if (is_inside_tree() && p_value == _get_theme_constant_inherited(p_name)) {
 		if (has_theme_constant_override(p_name)) {
@@ -777,7 +799,7 @@ bool Control::_property_can_revert(const StringName &p_name) const {
 		return true;
 	}
 	if (_is_theme_constant_property(p_name)) {
-		return has_theme_constant_override(p_name);
+		return true;
 	}
 
 	return false;
@@ -790,8 +812,16 @@ bool Control::_property_get_revert(const StringName &p_name, Variant &r_property
 	} else if (p_name == "anchors_preset") {
 		r_property = LayoutPreset::PRESET_TOP_LEFT;
 		return true;
-	} else if (_is_theme_constant_property(p_name) && has_theme_constant_override(p_name)) {
-		r_property = _get_theme_constant_inherited(p_name);
+	} else if (_is_theme_constant_property(p_name)) {
+		// Instanced scene: the base scene may store an override, that is the revert value (not the theme value).
+		bool valid = false;
+		bool is_class_default = false;
+		const Variant base = PropertyUtils::get_property_default_value(this, "theme_override_constants/" + String(p_name), &valid, nullptr, false, nullptr, &is_class_default);
+		if (valid && !is_class_default && base.get_type() == Variant::INT) {
+			r_property = base;
+		} else {
+			r_property = _get_theme_constant_inherited(p_name);
+		}
 		return true;
 	}
 

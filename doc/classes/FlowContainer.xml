@@ -23,7 +23,7 @@
 		</member>
 		<member name="h_separation" type="int" setter="set_h_separation" getter="get_h_separation" default="4">
 			The horizontal space between children, in pixels. Negative values are allowed.
-			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"h_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. Outside the scene tree, the getter returns the value of the default theme. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"h_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
 		</member>
 		<member name="last_wrap_alignment" type="int" setter="set_last_wrap_alignment" getter="get_last_wrap_alignment" enum="FlowContainer.LastWrapAlignmentMode" default="0">
 			The wrap behavior of the last, partially filled row or column (must be one of [constant LAST_WRAP_ALIGNMENT_INHERIT], [constant LAST_WRAP_ALIGNMENT_BEGIN], [constant LAST_WRAP_ALIGNMENT_CENTER], or [constant LAST_WRAP_ALIGNMENT_END]).
@@ -34,7 +34,7 @@
 		</member>
 		<member name="v_separation" type="int" setter="set_v_separation" getter="get_v_separation" default="4">
 			The vertical space between children, in pixels. Negative values are allowed.
-			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"v_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. Outside the scene tree, the getter returns the value of the default theme. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"v_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
 		</member>
 		<member name="vertical" type="bool" setter="set_vertical" getter="is_vertical" default="false">
 			If [code]true[/code], the [FlowContainer] will arrange its children vertically, rather than horizontally.

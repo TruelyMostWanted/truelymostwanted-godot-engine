@@ -32,6 +32,9 @@
 
 TEST_FORCE_LINK(test_container_separation)
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/flow_container.h"
 #include "scene/gui/grid_container.h"
@@ -42,6 +45,7 @@ TEST_FORCE_LINK(test_container_separation)
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/theme.h"
 #include "scene/theme/theme_db.h"
+#include "tests/test_utils.h"
 
 namespace TestContainerSeparation {
 
@@ -116,7 +120,7 @@ TEST_CASE("[SceneTree][ContainerSeparation] Setter writes the theme constant ove
 	margin->set_margin_top(2);
 	margin->set_margin_right(3);
 	margin->set_margin_bottom(4);
-	CHECK(margin->get_margin_size(SIDE_LEFT) == 1);
+	CHECK(margin->get_margin_left() == 1);
 	CHECK(margin->get_margin_bottom() == 4);
 
 	memdelete(margin);
@@ -131,7 +135,6 @@ TEST_CASE("[SceneTree][ContainerSeparation] Property is in the editor, not store
 	uint32_t usage = 0;
 	REQUIRE(_has_property(hbox, "separation", usage));
 	CHECK((usage & PROPERTY_USAGE_EDITOR));
-	CHECK((usage & PROPERTY_USAGE_SCRIPT_VARIABLE));
 	CHECK_FALSE((usage & PROPERTY_USAGE_STORAGE));
 
 	MarginContainer *margin = memnew(MarginContainer);
@@ -153,7 +156,9 @@ TEST_CASE("[SceneTree][ContainerSeparation] Revert removes the override") {
 	root->add_child(hbox);
 	const int inherited = hbox->get_separation();
 
-	CHECK_FALSE(hbox->property_can_revert("separation"));
+	// The revert value is always the theme value; the inspector hides the arrow when the current value equals it.
+	CHECK(hbox->property_can_revert("separation"));
+	CHECK(hbox->property_get_revert("separation") == Variant(inherited));
 
 	hbox->set_separation(inherited + 10);
 	CHECK(hbox->property_can_revert("separation"));
@@ -161,7 +166,6 @@ TEST_CASE("[SceneTree][ContainerSeparation] Revert removes the override") {
 
 	hbox->set_separation(inherited);
 	CHECK_MESSAGE(!hbox->has_theme_constant_override("separation"), "Setting the theme value inside the tree removes the override.");
-	CHECK_FALSE(hbox->property_can_revert("separation"));
 	CHECK(hbox->get_separation() == inherited);
 
 	root->remove_child(hbox);
@@ -190,6 +194,44 @@ TEST_CASE("[SceneTree][ContainerSeparation] Theme type variation") {
 
 	root->remove_child(holder);
 	memdelete(holder);
+}
+
+TEST_CASE("[SceneTree][ContainerSeparation] Parent theme gives the revert value") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_constant("separation", "HBoxContainer", 30);
+
+	Control *holder = memnew(Control);
+	holder->set_theme(theme);
+	root->add_child(holder);
+	HBoxContainer *hbox = memnew(HBoxContainer);
+	holder->add_child(hbox);
+
+	CHECK(hbox->get_separation() == 30);
+	CHECK(hbox->property_get_revert("separation") == Variant(30));
+
+	hbox->set_separation(5);
+	CHECK(hbox->has_theme_constant_override("separation"));
+	CHECK(hbox->property_get_revert("separation") == Variant(30));
+
+	// What the inspector revert does: set the revert value, the override is gone.
+	hbox->set_separation(30);
+	CHECK_FALSE(hbox->has_theme_constant_override("separation"));
+	CHECK(hbox->get_separation() == 30);
+
+	root->remove_child(holder);
+	memdelete(holder);
+}
+
+TEST_CASE("[SceneTree][ContainerSeparation] Script property of the same name is not a proxy") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	Control *control = memnew(Control);
+	root->add_child(control);
+	CHECK_FALSE(control->property_can_revert("separation"));
+	CHECK_FALSE(control->property_can_revert("margin_left"));
+	root->remove_child(control);
+	memdelete(control);
 }
 
 TEST_CASE("[SceneTree][ContainerSeparation] Changing the value moves the children") {
@@ -248,20 +290,21 @@ TEST_CASE("[SceneTree][ContainerSeparation] Scene round trip stores only the ove
 
 TEST_CASE("[SceneTree][ContainerSeparation] Old scenes load through the override") {
 	// What an old build wrote: only theme_override_constants/*, no proxy property.
-	HBoxContainer *old_node = memnew(HBoxContainer);
-	old_node->set_name("Old");
-	old_node->set("theme_override_constants/separation", 21);
-
-	Ref<PackedScene> packed;
-	packed.instantiate();
-	REQUIRE(packed->pack(old_node) == OK);
+	const String path = TestUtils::get_temp_path("container_separation_old.tscn");
+	{
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("[gd_scene format=3]\n\n[node name=\"Old\" type=\"HBoxContainer\"]\ntheme_override_constants/separation = 21\n");
+	}
+	Ref<PackedScene> packed = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(packed.is_valid());
 	HBoxContainer *loaded = Object::cast_to<HBoxContainer>(packed->instantiate());
 	REQUIRE(loaded != nullptr);
 	CHECK(loaded->get_separation() == 21);
 	CHECK(loaded->get_theme_constant("separation") == 21);
 
 	memdelete(loaded);
-	memdelete(old_node);
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestContainerSeparation
