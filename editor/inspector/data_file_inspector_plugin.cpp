@@ -35,6 +35,7 @@
 #include "core/io/json.h"
 #include "core/io/text_data_format.h"
 #include "core/object/callable_mp.h"
+#include "editor/data/data_table_preview_inspector_plugin.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -555,6 +556,9 @@ void EditorInspectorPluginDataTableSchema::parse_begin(Object *p_object) {
 // DataFileInspectorEditorPlugin
 
 DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
+	Ref<DataTablePreviewInspectorPlugin> table_preview_plugin;
+	table_preview_plugin.instantiate();
+	add_inspector_plugin(table_preview_plugin);
 	Ref<EditorInspectorPluginCSV> csv_plugin;
 	csv_plugin.instantiate();
 	add_inspector_plugin(csv_plugin);
