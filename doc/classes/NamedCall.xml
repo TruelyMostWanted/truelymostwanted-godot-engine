@@ -19,7 +19,7 @@
 		</method>
 	</methods>
 	<members>
-		<member name="append_source" type="bool" setter="set_append_source" getter="is_append_source" default="false">
+		<member name="append_source" type="bool" setter="set_append_source" getter="is_appending_source" default="false">
 			If [code]true[/code], the source passed to [method run] (for a [CallableButton], the button itself) is appended to [member arguments].
 		</member>
 		<member name="arguments" type="Array" setter="set_arguments" getter="get_arguments" default="[]">

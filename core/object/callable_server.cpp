@@ -48,6 +48,10 @@ PackedStringArray CallableServer::get_declared_names() {
 }
 
 bool CallableServer::_is_dead(const Callable &p_callable) {
+	if (p_callable.is_custom()) {
+		// A custom callable reports no object once its object is freed, so only its own check can tell.
+		return !p_callable.is_valid();
+	}
 	const ObjectID id = p_callable.get_object_id();
 	return id.is_valid() && ObjectDB::get_instance(id) == nullptr;
 }
@@ -99,11 +103,16 @@ int CallableServer::register_callable(const StringName &p_name, const Callable &
 	ERR_FAIL_COND_V_MSG(p_name == StringName(), 0, "CallableServer: The name must not be empty.");
 	ERR_FAIL_COND_V_MSG(p_callable.is_null(), 0, vformat("CallableServer: Cannot register a null callable under \"%s\".", p_name));
 	MutexLock lock(mutex);
+	if (const LocalVector<Entry> *existing_list = entries.getptr(p_name)) {
+		for (const Entry &existing : *existing_list) {
+			ERR_FAIL_COND_V_MSG(existing.callable == p_callable, 0, vformat("CallableServer: This callable is already registered under \"%s\".", p_name));
+		}
+	}
+	LocalVector<Entry> &list = entries[p_name];
 	Entry entry;
 	entry.callable = p_callable;
 	entry.priority = p_priority;
 	entry.id = ++last_id;
-	LocalVector<Entry> &list = entries[p_name];
 	uint32_t index = list.size();
 	while (index > 0 && entry < list[index - 1]) {
 		index--;
@@ -115,7 +124,7 @@ int CallableServer::register_callable(const StringName &p_name, const Callable &
 
 bool CallableServer::unregister_callable(const StringName &p_name, const Variant &p_id_or_callable) {
 	const bool by_id = p_id_or_callable.get_type() == Variant::INT;
-	ERR_FAIL_COND_V_MSG(!by_id && p_id_or_callable.get_type() != Variant::CALLABLE, false, "CallableServer: unregister() takes the id returned by register() or the callable.");
+	ERR_FAIL_COND_V_MSG(!by_id && p_id_or_callable.get_type() != Variant::CALLABLE, false, "CallableServer: unregister_callable() takes the id returned by register_callable() or the callable.");
 	const int id = by_id ? int(p_id_or_callable) : 0;
 	const Callable callable = by_id ? Callable() : Callable(p_id_or_callable);
 	MutexLock lock(mutex);
@@ -162,7 +171,7 @@ int CallableServer::unregister_all(Object *p_object) {
 	return removed;
 }
 
-bool CallableServer::has(const StringName &p_name) {
+bool CallableServer::has(const StringName &p_name) const {
 	MutexLock lock(mutex);
 	const LocalVector<Entry> *list = entries.getptr(p_name);
 	if (!list) {
@@ -176,7 +185,7 @@ bool CallableServer::has(const StringName &p_name) {
 	return false;
 }
 
-TypedArray<Callable> CallableServer::get_callables(const StringName &p_name) {
+TypedArray<Callable> CallableServer::get_callables(const StringName &p_name) const {
 	TypedArray<Callable> result;
 	MutexLock lock(mutex);
 	const LocalVector<Entry> *list = entries.getptr(p_name);
@@ -190,7 +199,7 @@ TypedArray<Callable> CallableServer::get_callables(const StringName &p_name) {
 	return result;
 }
 
-PackedStringArray CallableServer::get_names() {
+PackedStringArray CallableServer::get_names() const {
 	PackedStringArray result;
 	{
 		MutexLock lock(mutex);
@@ -250,8 +259,8 @@ void CallableServer::finish() {
 }
 
 void CallableServer::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("register", "name", "callable", "priority"), &CallableServer::register_callable, DEFVAL(0));
-	ClassDB::bind_method(D_METHOD("unregister", "name", "id_or_callable"), &CallableServer::unregister_callable);
+	ClassDB::bind_method(D_METHOD("register_callable", "name", "callable", "priority"), &CallableServer::register_callable, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("unregister_callable", "name", "id_or_callable"), &CallableServer::unregister_callable);
 	ClassDB::bind_method(D_METHOD("unregister_all", "object"), &CallableServer::unregister_all);
 	ClassDB::bind_method(D_METHOD("has", "name"), &CallableServer::has);
 	ClassDB::bind_method(D_METHOD("get_callables", "name"), &CallableServer::get_callables);

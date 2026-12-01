@@ -30,6 +30,7 @@
 
 #include "named_call.h"
 
+#include "core/config/engine.h"
 #include "core/core_string_names.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
@@ -76,7 +77,7 @@ void NamedCall::set_append_source(bool p_append_source) {
 	emit_changed();
 }
 
-bool NamedCall::is_append_source() const {
+bool NamedCall::is_appending_source() const {
 	return append_source;
 }
 
@@ -94,9 +95,13 @@ Error NamedCall::run(Object *p_source) const {
 }
 
 void NamedCall::_validate_property(PropertyInfo &p_property) const {
-	if (p_property.name == "call_name") {
+	if (!Engine::get_singleton()->is_editor_hint() || p_property.name != "call_name") {
+		return;
+	}
+	const PackedStringArray names = CallableServer::get_declared_names();
+	if (!names.is_empty()) {
 		p_property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
-		p_property.hint_string = String(",").join(CallableServer::get_declared_names());
+		p_property.hint_string = String(",").join(names);
 	}
 }
 
@@ -108,13 +113,13 @@ void NamedCall::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_mode", "mode"), &NamedCall::set_mode);
 	ClassDB::bind_method(D_METHOD("get_mode"), &NamedCall::get_mode);
 	ClassDB::bind_method(D_METHOD("set_append_source", "enabled"), &NamedCall::set_append_source);
-	ClassDB::bind_method(D_METHOD("is_append_source"), &NamedCall::is_append_source);
+	ClassDB::bind_method(D_METHOD("is_appending_source"), &NamedCall::is_appending_source);
 	ClassDB::bind_method(D_METHOD("run", "source"), &NamedCall::run, DEFVAL(Variant()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "call_name"), "set_call_name", "get_call_name");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "arguments"), "set_arguments", "get_arguments");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_ENUM, "All,First"), "set_mode", "get_mode");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "append_source"), "set_append_source", "is_append_source");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "append_source"), "set_append_source", "is_appending_source");
 
 	BIND_ENUM_CONSTANT(CALL_ALL);
 	BIND_ENUM_CONSTANT(CALL_FIRST);

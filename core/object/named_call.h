@@ -62,12 +62,12 @@ public:
 	void set_mode(CallMode p_mode);
 	CallMode get_mode() const;
 	void set_append_source(bool p_append_source);
-	bool is_append_source() const;
+	bool is_appending_source() const;
 
 	Error run(Object *p_source = nullptr) const;
 };
 
-// Several named calls in one resource; `run()` connects to any signal.
+// Several named calls in one resource; `run()` connects to a signal without arguments (or use `unbind()`).
 class NamedCalls : public Resource {
 	GDCLASS(NamedCalls, Resource);
 

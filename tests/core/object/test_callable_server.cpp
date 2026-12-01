@@ -35,6 +35,8 @@ TEST_FORCE_LINK(test_callable_server)
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
 #include "core/object/named_call.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 
 namespace TestCallableServer {
 
@@ -53,6 +55,15 @@ static int _second(int p_value) {
 static int _third(int p_value) {
 	calls_log.push_back("third");
 	return p_value + 3;
+}
+
+static int _fourth(int p_value) {
+	calls_log.push_back("fourth");
+	return p_value + 4;
+}
+
+static int _plain(int p_value) {
+	return p_value + 1;
 }
 
 static int _sum(int p_a, int p_b) {
@@ -114,10 +125,16 @@ TEST_CASE("[CallableServer] Priority order, first result and all results") {
 	CHECK(calls_log.size() == 1);
 
 	// The same priority keeps the registration order.
-	const int id_tie = server->register_callable("test/order", callable_mp_static(&_third), -10);
+	const int id_tie = server->register_callable("test/order", callable_mp_static(&_fourth), -10);
 	calls_log.clear();
 	server->call_all_named("test/order", args);
-	CHECK(calls_log == _strings("first", "third", "second", "third"));
+	CHECK(calls_log == _strings("first", "fourth", "second", "third"));
+
+	// The same callable twice under one name is rejected, like Object.connect.
+	ERR_PRINT_OFF;
+	CHECK(server->register_callable("test/order", callable_mp_static(&_third), 0) == 0);
+	ERR_PRINT_ON;
+	CHECK(server->get_callables("test/order").size() == 4);
 
 	CHECK(server->has("test/order"));
 	CHECK(server->get_callables("test/order").size() == 4);
@@ -152,6 +169,7 @@ TEST_CASE("[CallableServer] Freed objects drop and unregister_all clears one obj
 
 	memdelete(other);
 	CHECK_FALSE(server->has("test/target"));
+	CHECK(server->get_callables("test/target").is_empty());
 	ERR_PRINT_OFF;
 	CHECK(server->call_all_named("test/target", args).is_empty());
 	ERR_PRINT_ON;
@@ -188,6 +206,66 @@ TEST_CASE("[CallableServer] A callable may register while it runs") {
 	CHECK(server->unregister_callable("test/outer", callable_mp_static(&_register_inside)));
 }
 
+static int snap_id_b = 0;
+
+static void _snap_a() {
+	calls_log.push_back("a");
+	CallableServer *server = CallableServer::get_singleton();
+	server->unregister_callable("test/snap", callable_mp_static(&_snap_a));
+	server->unregister_callable("test/snap", snap_id_b);
+}
+
+static void _snap_b() {
+	calls_log.push_back("b");
+}
+
+TEST_CASE("[CallableServer] call_all_named runs on a snapshot while callables unregister") {
+	CallableServer *server = CallableServer::get_singleton();
+	calls_log.clear();
+	server->register_callable("test/snap", callable_mp_static(&_snap_a), 0);
+	snap_id_b = server->register_callable("test/snap", callable_mp_static(&_snap_b), 1);
+
+	CHECK(server->call_all_named("test/snap").size() == 2);
+	CHECK(calls_log == _strings("a", "b"));
+	// Both are gone now: no deadlock, and the name is unknown.
+	CHECK_FALSE(server->has("test/snap"));
+}
+
+struct ThreadData {
+	SafeNumeric<int> done;
+	SafeNumeric<int> wrong;
+};
+
+static void _worker(void *p_data) {
+	ThreadData *data = static_cast<ThreadData *>(p_data);
+	CallableServer *server = CallableServer::get_singleton();
+	Array args;
+	args.push_back(1);
+	for (int i = 0; i < 2000; i++) {
+		if (int(server->call_named("test/thread", args)) != 2) {
+			data->wrong.increment();
+		}
+		data->done.increment();
+	}
+}
+
+TEST_CASE("[CallableServer] A worker thread calls while the main thread registers and unregisters") {
+	CallableServer *server = CallableServer::get_singleton();
+	server->register_callable("test/thread", callable_mp_static(&_plain));
+	ThreadData data;
+	Thread thread;
+	thread.start(&_worker, &data);
+	for (int i = 0; i < 2000; i++) {
+		const int id = server->register_callable("test/thread_other", callable_mp_static(&_plain));
+		server->unregister_callable("test/thread_other", id);
+	}
+	thread.wait_to_finish();
+	CHECK(data.done.get() == 2000);
+	CHECK(data.wrong.get() == 0);
+	CHECK(server->unregister_callable("test/thread", callable_mp_static(&_plain)));
+	CHECK_FALSE(server->has("test/thread_other"));
+}
+
 TEST_CASE("[NamedCall] Runs with stored arguments, mode and source") {
 	CallableServer *server = CallableServer::get_singleton();
 	calls_log.clear();
@@ -197,7 +275,7 @@ TEST_CASE("[NamedCall] Runs with stored arguments, mode and source") {
 	Ref<NamedCall> call;
 	call.instantiate();
 	CHECK(call->get_mode() == NamedCall::CALL_ALL);
-	CHECK_FALSE(call->is_append_source());
+	CHECK_FALSE(call->is_appending_source());
 	call->set_call_name("test/named");
 	Array args;
 	args.push_back(1);

@@ -43,6 +43,7 @@ class CallableButton : public Button {
 
 protected:
 	static void _bind_methods();
+	void _notification(int p_what);
 	void pressed() override;
 
 public:

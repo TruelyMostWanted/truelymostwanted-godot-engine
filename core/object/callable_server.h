@@ -77,14 +77,13 @@ public:
 	// Releases every callable before the script languages finish: script callables must not outlive them.
 	void finish();
 
-	// Bound as `register` and `unregister` (`register` is a C++ keyword).
 	int register_callable(const StringName &p_name, const Callable &p_callable, int p_priority = 0);
 	bool unregister_callable(const StringName &p_name, const Variant &p_id_or_callable);
 	int unregister_all(Object *p_object);
 
-	bool has(const StringName &p_name);
-	TypedArray<Callable> get_callables(const StringName &p_name);
-	PackedStringArray get_names();
+	bool has(const StringName &p_name) const;
+	TypedArray<Callable> get_callables(const StringName &p_name) const;
+	PackedStringArray get_names() const;
 
 	Variant call_named(const StringName &p_name, const Array &p_arguments = Array());
 	Array call_all_named(const StringName &p_name, const Array &p_arguments = Array());

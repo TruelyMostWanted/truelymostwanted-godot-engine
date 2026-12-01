@@ -4,7 +4,7 @@
 		Several [NamedCall]s in one resource, run together.
 	</brief_description>
 	<description>
-		[NamedCalls] groups calls that belong together, so one [code].tres[/code] can be shared by several buttons and menus. [method run] is a plain method: connect it to any signal to run the calls without a script, for example [code]timer.timeout.connect(calls.run)[/code].
+		[NamedCalls] groups calls that belong together, so one [code].tres[/code] can be shared by several buttons and menus. [method run] is a plain method: connect it to a signal without arguments to run the calls without a script, for example [code]timer.timeout.connect(calls.run)[/code]. For a signal with arguments, drop them with [method Callable.unbind], for example [code]line_edit.text_submitted.connect(calls.run.unbind(1))[/code].
 	</description>
 	<tutorials>
 	</tutorials>

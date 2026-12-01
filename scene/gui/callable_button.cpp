@@ -31,6 +31,7 @@
 #include "callable_button.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/core_string_names.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
@@ -38,6 +39,27 @@
 
 void CallableButton::_calls_changed() {
 	update_configuration_warnings();
+}
+
+void CallableButton::_notification(int p_what) {
+	// The warnings depend on the declared names in the project settings: refresh them while the editor edits those.
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Callable changed = callable_mp(this, &CallableButton::_calls_changed);
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			if (settings && !settings->is_connected(SNAME("settings_changed"), changed)) {
+				settings->connect(SNAME("settings_changed"), changed);
+			}
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			if (settings && settings->is_connected(SNAME("settings_changed"), changed)) {
+				settings->disconnect(SNAME("settings_changed"), changed);
+			}
+		} break;
+	}
 }
 
 void CallableButton::pressed() {
