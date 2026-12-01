@@ -94,6 +94,7 @@ private:
 	String empty_text;
 
 	// load_table(): the running load, the file it reads and the editable state to give back at the end.
+	Ref<DataTable> connected_table; // The table whose rows_inserted/rows_removed this container listens to.
 	Ref<DataTableLoadTask> load_task;
 	String load_file;
 	bool editable_before_load = true;

@@ -53,6 +53,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestDataTableContainer {
@@ -565,6 +566,9 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 		OS::get_singleton()->delay_usec(100);
 	}
 	CHECK_FALSE(box->is_loading());
+	// The grid shows the loaded rows (#554 playtest: the dock showed "No table").
+	CHECK(box->get_grid()->get_table() == box->get_table());
+	CHECK(box->get_grid()->get_shown_row_count() > 0);
 	CHECK_FALSE(box->is_editable());
 	box->set_editable(true);
 	CHECK(box->get_grid()->is_editable());
@@ -597,6 +601,27 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 	}
 
 	SIGNAL_UNWATCH(box, "load_finished");
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is connected once") {
+	// The editor grid's set_source() sets the grid's table itself; the container then sets the same table.
+	Ref<DataTable> table = make_table();
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	ErrorDetector errors;
+	box->set_table(table);
+	box->get_grid()->set_table(Ref<DataTable>());
+	box->set_table(table);
+	CHECK_FALSE(errors.has_error);
+	box->get_grid()->set_table(table);
+	box->set_table(table);
+	CHECK_FALSE(errors.has_error);
+	CHECK(box->get_grid()->get_table() == table);
+	// Closing the source: the pager follows the empty grid.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(errors.has_error);
+	CHECK(box->get_grid()->get_table().is_null());
+	CHECK(box->get_page_count() <= 1);
 	memdelete(box);
 }
 

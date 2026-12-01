@@ -677,18 +677,19 @@ void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
 	if (is_loading() && p_table != load_task->get_table()) {
 		cancel_load();
 	}
-	const Ref<DataTable> old_table = grid->get_table();
-	if (old_table == p_table) {
+	// The connected table, not the grid's: a subclass (the editor grid's set_source()) may set the grid's table itself.
+	if (connected_table == p_table && grid->get_table() == p_table) {
 		return;
 	}
-	if (old_table.is_valid()) {
-		old_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
-		old_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+	if (connected_table.is_valid()) {
+		connected_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+		connected_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
 	}
 	if (UndoRedo *undo_redo = _get_undo_redo()) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
+	connected_table = p_table;
 	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.

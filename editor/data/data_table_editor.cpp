@@ -957,8 +957,9 @@ void DataTableEditor::_update() {
 
 	if (grid->get_table() != shown) {
 		container->reset_page_size(); // A page size chosen for the last source does not carry over.
-		container->set_table(shown);
+		// The source first: set_source() also sets the grid's table (none for a file above the document limit).
 		grid->set_source(table);
+		container->set_table(shown);
 	}
 	const bool editable = table.is_valid();
 	container->set_editable(editable);
