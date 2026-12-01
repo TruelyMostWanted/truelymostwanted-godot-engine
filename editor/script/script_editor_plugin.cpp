@@ -2492,6 +2492,11 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 	if (p_resource.is_null() || Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
 		return false;
 	}
+	// Truely (#554): every other way into the Script editor (Find in Files, File > Open, drag and drop, edit_resource())
+	// shows a table file above the document limit in the Data Table dock; only "Open as Text" opens it as text.
+	if (!DataTableEditor::opening_as_text && (Object::cast_to<JSON>(p_resource.ptr()) || Object::cast_to<TextDataFormat>(p_resource.ptr())) && DataTableEditor::open_large(p_resource->get_path())) {
+		return true;
+	}
 
 	Ref<Script> scr = p_resource;
 

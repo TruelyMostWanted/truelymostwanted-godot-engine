@@ -42,7 +42,6 @@
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
 #include "core/templates/list.h"
-#include "editor/data/data_table_editor.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/import_dock.h"
 #include "editor/docks/scene_tree_dock.h"
@@ -1358,9 +1357,7 @@ void FileSystemDock::_select_file(const String &p_path, bool p_select_in_favorit
 		}
 
 		String resource_type = ResourceLoader::get_resource_type(fpath);
-		if (DataTableEditor::open_large(fpath)) {
-			// Truely (#554): a JSON/CSV/... file above the document limit loads in the background in the Data Table dock.
-		} else if (resource_type == "PackedScene" || resource_type == "AnimationLibrary") {
+		if (resource_type == "PackedScene" || resource_type == "AnimationLibrary") {
 			bool is_imported = false;
 			{
 				List<String> importer_exts;

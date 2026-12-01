@@ -35,7 +35,6 @@
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
-#include "editor/data/editor_data_file.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
@@ -162,8 +161,6 @@ String DataTableActions::step_history(int p_history_id, bool p_redo) {
 
 bool DataTableActions::run(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Callable &p_do, const Callable &p_undo) {
 	ERR_FAIL_COND_V(p_table.is_null(), false);
-	// Busy: a file still loading in the background takes no edits (its rows are not complete).
-	ERR_FAIL_COND_V_MSG(EditorDataFile::find_loading(p_table->get_resource().ptr()).is_valid(), false, "The file is still loading.");
 	const Variant before = p_table->get_undo_snapshot();
 	p_do.call();
 	p_table->flush();

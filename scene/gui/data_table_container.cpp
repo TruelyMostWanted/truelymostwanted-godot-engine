@@ -95,6 +95,9 @@ String DataTableContainer::_get_status_text() const {
 		return text;
 	}
 	const Ref<DataTable> table = grid->get_table();
+	if (is_loading() && load_task->is_reading_file()) {
+		return vformat(RTR("Reading %s"), load_file);
+	}
 	if (is_loading()) {
 		return vformat(RTR("Loading %s  %s rows  %d%%"), load_file, _format_count(table.is_valid() ? table->get_row_count() : 0), int(load_task->get_progress() * 100));
 	}
@@ -586,6 +589,11 @@ void DataTableContainer::_notification(int p_what) {
 			set_process_shortcut_input(true);
 		} break;
 
+		case NOTIFICATION_PREDELETE: {
+			// A running chunk task outlives the container: it must not call back into it.
+			cancel_load();
+		} break;
+
 		case NOTIFICATION_TRANSLATION_CHANGED: {
 			_update_status();
 			_update_page_size_items();
@@ -695,34 +703,29 @@ Ref<DataTable> DataTableContainer::get_table() const {
 }
 
 Error DataTableContainer::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
-	cancel_load();
-	Ref<DataTableReader> reader;
-	reader.instantiate();
-	const Error err = reader->open(p_path, p_options, p_schema);
+	// A missing file or an unknown extension fails before the running load is touched.
+	const Error err = DataTableLoadTask::check_path(p_path);
 	if (err != OK) {
 		return err;
 	}
+	cancel_load();
 	Ref<DataTable> table;
 	table.instantiate();
 	if (p_schema.is_valid()) {
 		table->set_schema(p_schema);
 	}
+	Ref<DataTableLoadTask> task;
+	task.instantiate();
+	const Error start_err = task->start(p_path, p_options, p_schema, table, callable_mp(this, &DataTableContainer::_load_chunk), callable_mp(this, &DataTableContainer::_load_end));
+	ERR_FAIL_COND_V(start_err != OK, start_err);
 	set_table(table);
+	load_task = task;
 	load_file = p_path.get_file();
 	editable_before_load = grid->is_editable();
 	sortable_before_load = grid->is_sortable();
 	grid->set_editable(false);
 	grid->set_sortable(false);
 	search->set_editable(false);
-	load_task.instantiate();
-	const Error start_err = load_task->start(reader, table, callable_mp(this, &DataTableContainer::_load_chunk), callable_mp(this, &DataTableContainer::_load_end));
-	if (start_err != OK) {
-		load_task.unref();
-		grid->set_editable(editable_before_load);
-		grid->set_sortable(sortable_before_load);
-		search->set_editable(true);
-		return start_err;
-	}
 	_update_status();
 	return OK;
 }
@@ -756,11 +759,15 @@ void DataTableContainer::_load_end(Error p_error) {
 }
 
 void DataTableContainer::set_editable(bool p_editable) {
+	if (is_loading()) {
+		editable_before_load = p_editable; // Applied when the load ends.
+		return;
+	}
 	grid->set_editable(p_editable);
 }
 
 bool DataTableContainer::is_editable() const {
-	return grid->is_editable();
+	return is_loading() ? editable_before_load : grid->is_editable();
 }
 
 void DataTableContainer::set_toolbar_visible(bool p_visible) {

@@ -114,20 +114,24 @@ TEST_CASE("[DataTableReader] widen_type()") {
 	CHECK(DataTableReader::widen_type(Variant::INT, Variant::DICTIONARY) == Variant::NIL);
 }
 
-TEST_CASE("[DataTableLoadTask] The project setting and the estimator") {
+TEST_CASE("[DataTableLoadTask] The project setting and check_path()") {
 	CHECK(ProjectSettings::get_singleton()->has_setting("application/data_tables/document_limit_mb"));
 	CHECK(DataTableLoadTask::get_document_limit() == 4 * 1024 * 1024);
-	LocalVector<Variant::Type> types;
-	types.push_back(Variant::INT);
-	types.push_back(Variant::FLOAT);
-	types.push_back(Variant::BOOL);
-	// 10 rows x 17 bytes + 30 absent bits (4 bytes).
-	CHECK(DataTableLoadTask::estimate_memory(10, types, 0) == 174);
-	const String path = write_numbers("estimate.csv", 20000);
-	const int64_t estimate = DataTableLoadTask::estimate_file(path);
-	// 20000 rows x 2 INT columns: 320000 bytes + bits; scaled from the first 64 KiB.
-	CHECK(estimate > 250000);
-	CHECK(estimate < 450000);
+	const String path = write_numbers("check_path.csv", 1);
+	CHECK(DataTableLoadTask::check_path(path) == OK);
+	CHECK(DataTableLoadTask::check_path(path + ".missing") == ERR_FILE_NOT_FOUND);
+	const String text = TestUtils::get_temp_path("check_path.txt");
+	Ref<FileAccess> file = FileAccess::open(text, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file.unref();
+	CHECK(DataTableLoadTask::check_path(text) == ERR_FILE_UNRECOGNIZED);
+}
+
+static Ref<DataTableLoadTask> start_task(const String &p_path, const Ref<DataTable> &p_table, bool p_threaded) {
+	Ref<DataTableLoadTask> task;
+	task.instantiate();
+	REQUIRE(task->start(p_path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), p_table, callable_mp_static(&LoadEnd::on_chunk), callable_mp_static(&LoadEnd::on_end), p_threaded) == OK);
+	return task;
 }
 
 TEST_CASE("[DataTableLoadTask] Loads in chunks and widens a column late") {
@@ -137,24 +141,84 @@ TEST_CASE("[DataTableLoadTask] Loads in chunks and widens a column late") {
 	Ref<DataTable> table;
 	table.instantiate();
 	LoadEnd end;
-	Ref<DataTableLoadTask> task;
-	task.instantiate();
-	REQUIRE(task->start(open_reader(path), table, callable_mp_static(&LoadEnd::on_chunk), callable_mp_static(&LoadEnd::on_end), threaded) == OK);
+	Ref<DataTableLoadTask> task = start_task(path, table, threaded);
 	CHECK(task->is_loading());
+	CHECK(task->is_reading_file());
 	ERR_PRINT_OFF;
-	CHECK(task->start(open_reader(path), table, Callable(), Callable()) == ERR_BUSY);
+	CHECK(task->start(path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), table, Callable(), Callable()) == ERR_BUSY);
 	ERR_PRINT_ON;
 	wait_for(task);
 	CHECK(end.calls == 1);
 	CHECK(end.error == OK);
 	CHECK(end.chunks >= 3);
 	CHECK_FALSE(task->is_loading());
+	CHECK_FALSE(task->is_reading_file());
 	CHECK(task->get_progress() == 1.0f);
 	CHECK(table->get_row_count() == 10000);
 	CHECK(table->get_column_type(0) == Variant::INT);
 	CHECK(table->get_column_type(1) == Variant::FLOAT);
 	CHECK(double(table->get_cell(9000, 1)) == 1.5);
 	CHECK(double(table->get_cell(10, 1)) == 20.0);
+}
+
+TEST_CASE("[DataTableLoadTask] JSON opens on the first step, widens INT to STRING and keeps absent cells") {
+	// 6000 records: "v" is absent in every 10th record and a String from record 5000 (a later chunk).
+	const String path = TestUtils::get_temp_path("chunks.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[");
+		for (int row = 0; row < 6000; row++) {
+			String record = vformat("{\"n\":%d", row);
+			if (row % 10 != 0) {
+				record += row >= 5000 ? vformat(",\"v\":\"x%d\"", row) : vformat(",\"v\":%d", row);
+			}
+			file->store_string((row > 0 ? "," : "") + record + "}");
+		}
+		file->store_string("]");
+	}
+	const bool threaded = GENERATE(true, false);
+	CAPTURE(threaded);
+	Ref<DataTable> table;
+	table.instantiate();
+	LoadEnd end;
+	Ref<DataTableLoadTask> task = start_task(path, table, threaded);
+	wait_for(task);
+	CHECK(end.error == OK);
+	CHECK(end.chunks >= 2);
+	REQUIRE(table->get_row_count() == 6000);
+	const int v = table->find_column("v");
+	REQUIRE(v != -1);
+	CHECK(table->get_column_type(v) == Variant::STRING);
+	CHECK(String(table->get_cell(1, v)) == "1");
+	CHECK(String(table->get_cell(5001, v)) == "x5001");
+	CHECK_FALSE(table->has_cell(0, v));
+	CHECK_FALSE(table->has_cell(5990, v));
+	CHECK(table->has_cell(5991, v));
+}
+
+TEST_CASE("[DataTableLoadTask] A read error mid-load keeps the rows before it") {
+	const String path = write_numbers("broken.csv", 6000);
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ_WRITE);
+		REQUIRE(file.is_valid());
+		file->seek_end();
+		file->store_string("\"not closed,1");
+	}
+	const bool threaded = GENERATE(true, false);
+	CAPTURE(threaded);
+	Ref<DataTable> table;
+	table.instantiate();
+	LoadEnd end;
+	ERR_PRINT_OFF;
+	Ref<DataTableLoadTask> task = start_task(path, table, threaded);
+	wait_for(task);
+	ERR_PRINT_ON;
+	CHECK(end.calls == 1);
+	CHECK(end.error != OK);
+	CHECK(end.error != ERR_SKIP);
+	CHECK(table->get_row_count() == 6000);
+	CHECK(int(table->get_cell(5999, 0)) == 5999);
 }
 
 TEST_CASE("[DataTableLoadTask] Cancel and free while loading") {
@@ -164,21 +228,20 @@ TEST_CASE("[DataTableLoadTask] Cancel and free while loading") {
 	LoadEnd end;
 	Ref<DataTableLoadTask> task;
 	task.instantiate();
-	REQUIRE(task->start(open_reader(path), table, Callable(), callable_mp_static(&LoadEnd::on_end)) == OK);
+	REQUIRE(task->start(path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), table, Callable(), callable_mp_static(&LoadEnd::on_end)) == OK);
+	const ObjectID id = task->get_instance_id();
 	task->cancel();
 	CHECK(end.calls == 1);
 	CHECK(end.error == ERR_SKIP);
 	CHECK_FALSE(task->is_loading());
-	MessageQueue::get_singleton()->flush(); // The posted chunk is ignored.
-	CHECK(table->get_row_count() < 50000);
-
-	// Freed mid-load: the destructor waits for the chunk task; the deferred call finds no task.
-	LoadEnd freed;
-	task.instantiate();
-	REQUIRE(task->start(open_reader(path), table, Callable(), callable_mp_static(&LoadEnd::on_end)) == OK);
+	// The running chunk task keeps the object alive and is not waited for; its chunk is dropped.
 	task.unref();
-	MessageQueue::get_singleton()->flush();
-	CHECK(freed.calls == 0);
+	for (int i = 0; i < 100000 && ObjectDB::get_instance(id) != nullptr; i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK(ObjectDB::get_instance(id) == nullptr);
+	CHECK(table->get_row_count() < 50000);
 }
 
 } // namespace TestDataTableLoadTask

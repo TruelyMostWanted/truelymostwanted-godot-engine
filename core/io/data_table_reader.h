@@ -123,7 +123,6 @@ public:
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;
-	String get_path() const { return path; }
 
 	TypedArray<DataTableColumn> get_columns() const;
 	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.

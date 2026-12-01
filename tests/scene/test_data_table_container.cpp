@@ -555,13 +555,19 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 	SIGNAL_WATCH(box, "load_finished");
 	REQUIRE(box->load_table(path) == OK);
 	CHECK(box->is_loading());
+	CHECK_FALSE(box->get_grid()->is_editable());
+	// set_editable() during the load is applied at its end.
+	CHECK(box->is_editable());
+	box->set_editable(false);
 	CHECK_FALSE(box->is_editable());
 	for (int i = 0; i < 100000 && box->is_loading(); i++) {
 		MessageQueue::get_singleton()->flush();
 		OS::get_singleton()->delay_usec(100);
 	}
 	CHECK_FALSE(box->is_loading());
-	CHECK(box->is_editable());
+	CHECK_FALSE(box->is_editable());
+	box->set_editable(true);
+	CHECK(box->get_grid()->is_editable());
 	CHECK(box->get_table()->get_row_count() == 10000);
 	Array finished;
 	finished.push_back(Array({ OK }));
@@ -574,14 +580,20 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 		Array skipped;
 		skipped.push_back(Array({ ERR_SKIP }));
 		SIGNAL_CHECK("load_finished", skipped);
-		MessageQueue::get_singleton()->flush();
+		// The cancelled chunk task ends on its own; its rows are dropped.
+		const int rows = box->get_table()->get_row_count();
+		for (int i = 0; i < 1000; i++) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(100);
+		}
+		CHECK(box->get_table()->get_row_count() == rows);
 	}
 
-	SUBCASE("A missing file is an error") {
-		ERR_PRINT_OFF;
-		CHECK(box->load_table(path + ".missing") != OK);
-		ERR_PRINT_ON;
-		CHECK_FALSE(box->is_loading());
+	SUBCASE("A missing file is an error and keeps the running load") {
+		REQUIRE(box->load_table(path) == OK);
+		CHECK(box->load_table(path + ".missing") == ERR_FILE_NOT_FOUND);
+		CHECK(box->is_loading());
+		box->cancel_load();
 	}
 
 	SIGNAL_UNWATCH(box, "load_finished");

@@ -744,7 +744,7 @@ void DataTableEditor::_close_file(int p_index) {
 		file.table->get_table()->disconnect_changed(callable_mp(this, &DataTableEditor::_queue_update));
 	}
 	if (file.data_file.is_valid()) {
-		file.data_file->disconnect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished));
+		file.data_file->disconnect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(file.data_file->get_path()));
 		file.data_file->close(); // The last view cancels a running load.
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
@@ -860,8 +860,10 @@ void DataTableEditor::_update_status() {
 	}
 	if (file && file->data_file.is_valid()) {
 		const Ref<EditorDataFile> data_file = file->data_file;
-		const int64_t rows = data_file->get_rows_read();
-		if (data_file->is_loading()) {
+		const int64_t rows = data_file->get_table()->get_row_count();
+		if (data_file->is_reading_file()) {
+			parts.push_back(TTR("Reading the file..."));
+		} else if (data_file->is_loading()) {
 			parts.push_back(vformat(TTR("Loading: %d rows, %d%%"), rows, int(data_file->get_progress() * 100.0f)));
 		} else if (data_file->get_load_error() != OK) {
 			parts.push_back(vformat(TTR("Loading stopped after %d rows: %s"), rows, error_names[data_file->get_load_error()]));
@@ -986,6 +988,11 @@ void DataTableEditor::_update() {
 	add_locale_button->set_visible(_get_catalog().is_valid());
 	save_button->set_disabled(!file || data_file.is_valid());
 	file_menu->set_disabled(!file);
+	// A file above the document limit has no text and is read-only (#554).
+	for (PopupMenu *popup : { file_menu->get_popup(), side_bar_menu }) {
+		popup->set_item_disabled(popup->get_item_index(FILE_SAVE), data_file.is_valid());
+		popup->set_item_disabled(popup->get_item_index(FILE_OPEN_TEXT), data_file.is_valid());
+	}
 	table_menu->set_disabled(table.is_null());
 	schema_picker->set_visible(table.is_valid() && editable && !file->translation);
 	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
@@ -1430,15 +1437,7 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 	_queue_update();
 }
 
-bool DataTableEditor::open_path(const String &p_path) {
-	if (!EditorDataFile::is_large(p_path)) {
-		const Ref<Resource> resource = ResourceLoader::load(p_path);
-		if (!can_edit(resource.ptr())) {
-			return false;
-		}
-		edit(resource);
-		return true;
-	}
+bool DataTableEditor::_open_large_file(const String &p_path) {
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
 		if (open_files[idx].data_file.is_valid() && open_files[idx].data_file->get_path() == p_path) {
 			current = idx;
@@ -1453,20 +1452,23 @@ bool DataTableEditor::open_path(const String &p_path) {
 	}
 	open_files.push_back(OpenFile());
 	OpenFile &file = open_files[open_files.size() - 1];
-	file.resource = data_file->get_resource();
+	file.resource = data_file->get_table();
 	file.data_file = data_file;
 	file.history_id = DataTableActions::acquire_history(file.resource);
-	file.locations = DataFileTable::find_tables(file.resource);
 	// Every appended chunk emits `changed`: the dock redraws at most once per frame.
 	file.resource->connect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
-	data_file->connect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished));
+	data_file->connect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(p_path));
 	current = open_files.size() - 1;
 	message = String();
 	_queue_update();
 	return true;
 }
 
-void DataTableEditor::_load_finished(Error p_error) {
+void DataTableEditor::_load_finished(Error p_error, const String &p_path) {
+	if (p_error != OK && p_error != ERR_SKIP) {
+		// Not silent: a large file that is no table (or broken) says why; "Open as Text" in the FileSystem still opens it.
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" can't be shown as a table: %s. Use \"Open as Text\" in the FileSystem dock."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_WARNING);
+	}
 	_queue_update();
 }
 
@@ -1689,18 +1691,17 @@ DataTableEditor::~DataTableEditor() {
 	}
 }
 
-// A file above `application/data_tables/document_limit_mb` never goes through ResourceLoader in the editor:
-// it loads in the background in the Data Table dock (read-only until #555).
 bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
 	if (!EditorDataFile::is_large(p_path)) {
 		return false;
 	}
 	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
-	if (data_table_editor && data_table_editor->open_path(p_path)) {
-		data_table_editor->make_visible();
-		if (p_toast) {
-			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Table dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
-		}
+	if (data_table_editor == nullptr || !data_table_editor->_open_large_file(p_path)) {
+		return false; // The caller opens the file as before (the console has the error).
+	}
+	data_table_editor->make_visible();
+	if (p_toast) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Table dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
 	}
 	return true;
 }
@@ -1708,11 +1709,12 @@ bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
 void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
-	if (DataTableEditor::open_large(selected[0], true)) {
-		return;
-	}
+	// Asked for text: also a file above the document limit opens as text.
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
-	if (resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true)) {
+	DataTableEditor::opening_as_text = true;
+	const bool opened = resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true);
+	DataTableEditor::opening_as_text = false;
+	if (opened) {
 		EditorInterface::get_singleton()->set_main_screen_editor("Script");
 	}
 }
