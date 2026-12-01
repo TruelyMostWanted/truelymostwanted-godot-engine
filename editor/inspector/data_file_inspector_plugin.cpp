@@ -54,23 +54,18 @@
 // DataFileInspectorView
 
 int DataFileInspectorView::get_row_count(const Ref<Resource> &p_resource) {
-	const Ref<CSV> csv = p_resource;
-	if (csv.is_valid()) {
-		return csv->get_row_count();
-	}
 	const Ref<XML> xml = p_resource;
 	if (xml.is_valid()) {
 		const Dictionary root = xml->get_data();
 		return Array(root.get(XML::KEY_CHILDREN, Array())).size();
 	}
+	// Every format has an adapter, except a CSV that is a table (a path CSV has one: its top-level paths are the rows).
 	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(p_resource);
 	if (adapter.is_valid()) {
 		return adapter->get_child_count(PackedStringArray());
 	}
-	const Ref<TextDataFormat> format = p_resource;
-	const Ref<JSON> json = p_resource;
-	const Variant data = format.is_valid() ? format->get_data() : (json.is_valid() ? json->get_data() : Variant());
-	return data.get_type() == Variant::DICTIONARY ? Dictionary(data).size() : (data.get_type() == Variant::ARRAY ? Array(data).size() : 0);
+	const Ref<CSV> csv = p_resource;
+	return csv.is_valid() ? csv->get_row_count() : 0;
 }
 
 String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) {
@@ -155,16 +150,50 @@ bool EditorInspectorPluginJSON::can_handle(Object *p_object) {
 	return Object::cast_to<JSON>(p_object) != nullptr;
 }
 
+// DataTableRowCountLabel
+
+void DataTableRowCountLabel::_update() {
+	set_text(EditorInspectorPluginDataTable::get_row_count_text(table));
+}
+
+void DataTableRowCountLabel::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			// The Data Table dock edits the table; the count follows.
+			table->connect("cells_changed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(4));
+			table->connect("rows_inserted", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
+			table->connect("rows_removed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
+			table->connect(CoreStringName(changed), callable_mp(this, &DataTableRowCountLabel::_update));
+			_update();
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			table->disconnect("cells_changed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(4));
+			table->disconnect("rows_inserted", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
+			table->disconnect("rows_removed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
+			table->disconnect(CoreStringName(changed), callable_mp(this, &DataTableRowCountLabel::_update));
+		} break;
+	}
+}
+
+DataTableRowCountLabel::DataTableRowCountLabel(const Ref<DataTable> &p_table) {
+	table = p_table;
+}
+
 // EditorInspectorPluginDataTable
 
 bool EditorInspectorPluginDataTable::can_handle(Object *p_object) {
 	return Object::cast_to<DataTable>(p_object) != nullptr;
 }
 
+String EditorInspectorPluginDataTable::get_row_count_text(const Ref<DataTable> &p_table) {
+	const int rows = p_table->get_row_count();
+	return vformat(TTRN("%d row", "%d rows", rows), rows);
+}
+
 void EditorInspectorPluginDataTable::parse_begin(Object *p_object) {
-	const DataTable *table = Object::cast_to<DataTable>(p_object);
-	const int rows = table->get_row_count();
-	Label *label = memnew(Label(vformat(TTRN("%d row", "%d rows", rows), rows)));
+	Ref<DataTable> table = Object::cast_to<DataTable>(p_object);
+	DataTableRowCountLabel *label = memnew(DataTableRowCountLabel(table));
 	label->set_tooltip_text(TTR("Browse and edit the rows in the Data Table dock."));
 	add_custom_control(label);
 }

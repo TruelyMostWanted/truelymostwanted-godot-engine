@@ -640,9 +640,10 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
 	}
 	if (Object::cast_to<DataTable>(p_resource.ptr())) {
-		// Table files (`.gdtable`) open with the file, a table made in the inspector or a script does not.
+		// A saved table file (`.gdtable`, `.tres`, ...) opens with the file; a table made in the inspector or a script,
+		// or a sub-resource of a scene, does not.
 		const String path = p_resource->get_path();
-		return path.is_resource_file() && path.get_extension().to_lower() == "gdtable" && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
+		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
 	}
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
 		return false;

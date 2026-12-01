@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/data_tree_adapter.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
@@ -78,6 +79,12 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
 	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
 	CHECK(DataFileInspectorView::get_summary_text(csv) == "CSV: 2 rows");
+
+	// A path CSV (Path,Key,Value) counts its top-level paths, as the Data Tree does.
+	Ref<CSV> path_csv;
+	path_csv.instantiate();
+	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
+	CHECK(DataFileInspectorView::get_row_count(path_csv) == DataTreeAdapter::create_for(path_csv)->get_child_count(PackedStringArray()));
 
 	Ref<INI> ini;
 	ini.instantiate();
@@ -161,7 +168,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
 }
 
-TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
+TEST_CASE("[DataFileTable] find_tables() cost on large files") {
 	// The Data Table dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
@@ -200,6 +207,21 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	CHECK(DataFileTable::find_tables(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
 	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
+}
+
+TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] The row count follows the table") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	DataTableRowCountLabel *label = memnew(DataTableRowCountLabel(table));
+	SceneTree::get_singleton()->get_root()->add_child(label);
+	CHECK(label->get_text() == "0 rows");
+	TypedArray<Dictionary> new_rows;
+	new_rows.push_back(Dictionary());
+	new_rows.push_back(Dictionary());
+	table->add_rows(new_rows);
+	CHECK(label->get_text() == "2 rows");
+	memdelete(label);
 }
 
 TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] row_name and columns are hidden") {
