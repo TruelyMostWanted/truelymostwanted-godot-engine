@@ -1058,11 +1058,16 @@ public:
 // column types of untyped formats come from all of their cells). A column of a declared type that the codec fills with
 // the typed setters (binary) is kept dense and typed from the start: no Variant per cell, and the storage is handed to the
 // table as it is.
+static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
+
 class DataTable::RowSink : public DataTableRowSink {
 public:
 	struct Cells {
 		StringName name;
 		Variant::Type type = Variant::NIL;
+		// The schema types the column (INT, FLOAT, BOOL or STRING): the cells are converted when they arrive, so the
+		// column stays dense and no Variant is kept per cell.
+		bool hinted = false;
 		LocalVector<int32_t> rows;
 		LocalVector<Variant> values;
 		// Dense cells: one slot per row up to `filled` (the array of `type`), `absent_bits` marks the rows without a cell.
@@ -1079,6 +1084,9 @@ public:
 	HashMap<StringName, int> indices;
 	int row_count = 0;
 	int reserved_rows = 0;
+	// The schema the table has (null: the column types come from the cells) and the cells that do not convert to it.
+	Ref<DataTableSchema> hint;
+	int failures = 0;
 
 	virtual int add_column(const StringName &p_name, Variant::Type p_type) override {
 		const int *index = indices.getptr(p_name);
@@ -1089,6 +1097,16 @@ public:
 		cells.resize(column + 1);
 		cells[column].name = p_name;
 		cells[column].type = p_type;
+		if (p_type == Variant::NIL && hint.is_valid()) {
+			const int hint_column = hint->find_column(p_name);
+			if (hint_column != -1) {
+				const Variant::Type hint_type = Ref<DataTableColumn>(hint->get_columns()[hint_column])->get_value_type();
+				if (hint_type == Variant::INT || hint_type == Variant::FLOAT || hint_type == Variant::BOOL || hint_type == Variant::STRING) {
+					cells[column].type = hint_type;
+					cells[column].hinted = true;
+				}
+			}
+		}
 		indices.insert(p_name, column);
 		return column;
 	}
@@ -1101,10 +1119,116 @@ public:
 		reserved_rows = int(CLAMP(p_rows, int64_t(0), int64_t(INT32_MAX)));
 	}
 
+	// A cell of a column that the schema types: converted as _take_rows() would, but now. False if the column is not dense.
+	bool set_hinted(int p_column, const Variant &p_value) {
+		const Variant::Type type = cells[p_column].type;
+		if (dense_column(p_column, type) == nullptr) {
+			return false;
+		}
+		Variant converted;
+		if (!_data_table_to_cell(type, p_value, converted)) {
+			failures++;
+			return true;
+		}
+		switch (type) {
+			case Variant::INT:
+				set_int(p_column, (int64_t)converted);
+				break;
+			case Variant::FLOAT:
+				set_float(p_column, (double)converted);
+				break;
+			case Variant::BOOL:
+				set_bool(p_column, (bool)converted);
+				break;
+			default: {
+				const CharString utf8 = String(converted).utf8();
+				set_text(p_column, utf8.get_data(), utf8.length());
+				break;
+			}
+		}
+		return true;
+	}
+
+	// The text of a cell in an INT, FLOAT or BOOL column that the schema types. False if the column is not dense.
+	bool set_hinted_text(int p_column, const char *p_utf8, uint32_t p_length) {
+		const Variant::Type type = cells[p_column].type;
+		if (dense_column(p_column, type) == nullptr) {
+			return false;
+		}
+		// The plain forms are parsed here; everything else (spaces, signs, exponents, "True") by the generic conversion.
+		if (type == Variant::INT && p_length > 0 && p_length <= 18) {
+			uint32_t i = p_utf8[0] == '-' ? 1 : 0;
+			int64_t number = 0;
+			for (uint32_t k = i; k < p_length && p_utf8[k] >= '0' && p_utf8[k] <= '9'; k++) {
+				number = number * 10 + (p_utf8[k] - '0');
+				i = k + 1;
+			}
+			if (i == p_length && (p_utf8[0] != '-' || p_length > 1)) {
+				set_int(p_column, p_utf8[0] == '-' ? -number : number);
+				return true;
+			}
+		} else if (type == Variant::FLOAT && p_length > 0 && p_length < 24) {
+			char buffer[24];
+			uint32_t digits = 0;
+			uint32_t dots = 0;
+			uint32_t k = p_utf8[0] == '-' ? 1 : 0;
+			const uint32_t start = k;
+			for (; k < p_length; k++) {
+				const char c = p_utf8[k];
+				if (c == '.' && dots == 0 && k > start && k + 1 < p_length) {
+					dots++;
+				} else if (c >= '0' && c <= '9') {
+					digits++;
+				} else {
+					break;
+				}
+			}
+			if (k == p_length && digits > 0) {
+				memcpy(buffer, p_utf8, p_length);
+				buffer[p_length] = 0;
+				set_float(p_column, String::to_float(buffer));
+				return true;
+			}
+		} else if (type == Variant::BOOL) {
+			if (p_length == 1 && (p_utf8[0] == '0' || p_utf8[0] == '1')) {
+				set_bool(p_column, p_utf8[0] == '1');
+				return true;
+			}
+			if (p_length == 4 && memcmp(p_utf8, "true", 4) == 0) {
+				set_bool(p_column, true);
+				return true;
+			}
+			if (p_length == 5 && memcmp(p_utf8, "false", 5) == 0) {
+				set_bool(p_column, false);
+				return true;
+			}
+		}
+		Variant value;
+		if (!DataTableColumn::text_to_type(type, String::utf8(p_utf8, p_length), value)) {
+			failures++;
+			return true;
+		}
+		switch (type) {
+			case Variant::INT:
+				set_int(p_column, (int64_t)value);
+				break;
+			case Variant::FLOAT:
+				set_float(p_column, (double)value);
+				break;
+			default:
+				set_bool(p_column, (bool)value);
+				break;
+		}
+		return true;
+	}
+
 	virtual void set_cell(int p_column, const Variant &p_value) override {
 		ERR_FAIL_INDEX(p_column, (int)cells.size());
 		ERR_FAIL_COND(row_count == 0);
 		Cells &column = cells[p_column];
+		if (column.hinted && set_hinted(p_column, p_value)) {
+			return;
+		}
 		if (column.dense) {
 			undense(column);
 		}
@@ -1157,6 +1281,11 @@ public:
 	}
 
 	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) override {
+		ERR_FAIL_INDEX(p_column, (int)cells.size());
+		const Cells &typed = cells[p_column];
+		if (typed.hinted && typed.type != Variant::STRING && set_hinted_text(p_column, p_utf8, p_length)) {
+			return;
+		}
 		Cells *column = dense_column(p_column, Variant::STRING);
 		if (column == nullptr) {
 			set_cell(p_column, String::utf8(p_utf8, p_length));
@@ -1403,7 +1532,7 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	}
 	const int rows = p_sink.row_count;
 	row_count = rows;
-	int failures = 0;
+	int failures = p_sink.failures;
 	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
 		RowSink::Cells &cells = p_sink.cells[i];
 		Column &column = columns[i];
@@ -1482,6 +1611,7 @@ Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, 
 	DataTableCodecContext context = _make_context(p_options);
 	_data_table_expect(context, p_schema);
 	RowSink sink;
+	sink.hint = p_schema;
 	Error err = ERR_UNAVAILABLE;
 	if (codec->create_reader) {
 		const PackedByteArray bytes = p_input.get_type() == Variant::PACKED_BYTE_ARRAY ? PackedByteArray(p_input) : String(p_input).to_utf8_buffer();
@@ -1636,6 +1766,7 @@ Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_opti
 	context.table_name = table_name;
 	_data_table_expect(context, schema);
 	RowSink sink;
+	sink.hint = schema;
 	const DataTableCodec *codec = nullptr;
 	const Error err = _read_file(p_path, context, sink, codec);
 	if (err != OK) {

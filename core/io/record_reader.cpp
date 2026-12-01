@@ -48,7 +48,13 @@ int RecordWindow::_fill() {
 	if (chunk.size() < (uint32_t)CHUNK_SIZE) {
 		chunk.resize(CHUNK_SIZE);
 	}
-	chunk_length = (int)file->get_buffer(chunk.ptr(), CHUNK_SIZE);
+	// Never ask for more than is left: a memory file warns about a short read.
+	const int64_t remaining = int64_t(file->get_length()) - int64_t(file->get_position());
+	const int64_t want = MIN(int64_t(CHUNK_SIZE), remaining);
+	if (want <= 0) {
+		return -1;
+	}
+	chunk_length = (int)file->get_buffer(chunk.ptr(), want);
 	return chunk_length > 0 ? chunk[0] : -1;
 }
 
@@ -171,6 +177,8 @@ void RecordReader::_fail(Error p_error, const String &p_message, int p_line) {
 	error = p_error;
 	error_message = p_message;
 	error_line = p_line;
+	// A loop `while not reader.is_eof()` ends on an error.
+	eof = true;
 }
 
 bool RecordReader::_check_size(int64_t p_size) {
@@ -482,13 +490,17 @@ Array RecordReader::read_records(int p_count) {
 
 Error RecordReader::skip_records(int p_count) {
 	ERR_FAIL_COND_V(p_count < 0, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(!opened, ERR_UNCONFIGURED, "The reader is closed.");
+	if (!opened) {
+		return ERR_UNCONFIGURED;
+	}
 	return _skip(p_count);
 }
 
 Error RecordReader::seek_record(int p_record) {
 	ERR_FAIL_COND_V(p_record < 0, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(!opened, ERR_UNCONFIGURED, "The reader is closed.");
+	if (!opened) {
+		return ERR_UNCONFIGURED;
+	}
 	if (!streamed) {
 		error = OK;
 		record_index = MIN(p_record, fallback_records.size());
