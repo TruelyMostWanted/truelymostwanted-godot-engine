@@ -857,7 +857,9 @@ void DataTableEditor::_update_side_bar() {
 		file_item->set_icon(0, EditorNode::get_singleton()->get_object_icon(file.resource.ptr(), "File"));
 		file_item->set_tooltip_text(0, path);
 		file_item->set_metadata(0, Vector2i(idx, -1));
-		file_item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		if (close_icon.is_valid()) { // No theme icons while the editor quits.
+			file_item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		}
 		const String shown_id = file.table.is_valid() ? _get_table_id(file.table->get_location()) : String();
 		if ((int)idx == current && shown_id.is_empty()) {
 			file_item->select(0);
@@ -907,7 +909,7 @@ void DataTableEditor::_update_status() {
 					parts.push_back(TTR("The file cannot be read"));
 					break;
 				default:
-					parts.push_back(vformat(TTR("%d rows, paged (larger than %s in memory)"), view->get_row_count(), String::humanize_size(DataTableView::get_memory_budget())));
+					// The container's status shows the row count and the paged budget once.
 					break;
 			}
 		} else if (data_file->is_reading_file()) {
@@ -1009,7 +1011,7 @@ void DataTableEditor::_update() {
 	const Ref<EditorDataFile> data_file = file ? file->data_file : Ref<EditorDataFile>();
 	const Ref<DataTable> shown = table.is_valid() ? table->get_table() : (data_file.is_valid() ? data_file->get_table() : Ref<DataTable>());
 
-	if (grid->get_table() != shown) {
+	if (grid->get_table() != shown || (!file && container->is_paged())) { // The last paged file closed: let go of its view.
 		container->reset_page_size(); // A page size chosen for the last source does not carry over.
 		// The source first: set_source() also sets the grid's table (none for a file above the document limit).
 		grid->set_source(table);

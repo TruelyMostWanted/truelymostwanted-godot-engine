@@ -154,7 +154,10 @@ void EditorDataFile::close() {
 		load->cancel();
 	}
 	if (view.is_valid()) {
-		view->disconnect(SNAME("state_changed"), callable_mp(this, &EditorDataFile::_view_state_changed));
+		const Callable callable = callable_mp(this, &EditorDataFile::_view_state_changed);
+		if (view->is_connected(SNAME("state_changed"), callable)) { // Closing twice (the destructor) is fine.
+			view->disconnect(SNAME("state_changed"), callable);
+		}
 		view->close();
 	}
 }
