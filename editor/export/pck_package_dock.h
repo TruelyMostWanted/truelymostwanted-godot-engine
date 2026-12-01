@@ -60,6 +60,10 @@ protected:
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 
 public:
+	// FileSystem drops go to the drag forwarding of the dock; DataTableGrid keeps its own drags.
+	virtual bool can_drop_data(const Point2 &p_point, const Variant &p_data) const override;
+	virtual void drop_data(const Point2 &p_point, const Variant &p_data) override;
+
 	// A folder with `res://` and a trailing slash, or empty for all files.
 	void set_folder(const String &p_folder, bool p_subfolders);
 	String get_folder() const { return folder; }

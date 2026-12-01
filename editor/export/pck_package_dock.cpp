@@ -81,6 +81,27 @@ bool PCKPackageTableGrid::_filter_row(int p_row, const String &p_text, int p_col
 	return p_text.is_empty() || DataTableGrid::_filter_row(p_row, p_text, p_column);
 }
 
+static bool _is_file_drop(const Variant &p_data) {
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary drag_data = p_data;
+	const String type = drag_data.get("type", String());
+	return (type == "files" || type == "files_and_dirs") && drag_data.has("files");
+}
+
+bool PCKPackageTableGrid::can_drop_data(const Point2 &p_point, const Variant &p_data) const {
+	return _is_file_drop(p_data) ? Control::can_drop_data(p_point, p_data) : DataTableGrid::can_drop_data(p_point, p_data);
+}
+
+void PCKPackageTableGrid::drop_data(const Point2 &p_point, const Variant &p_data) {
+	if (_is_file_drop(p_data)) {
+		Control::drop_data(p_point, p_data);
+	} else {
+		DataTableGrid::drop_data(p_point, p_data);
+	}
+}
+
 String PCKPackageTableGrid::_get_cell_text(int p_row, int p_column) const {
 	const Ref<DataTable> rows = get_table();
 	if (rows.is_valid() && p_column == rows->find_column(SNAME("size")) && rows->has_cell(p_row, p_column)) {
