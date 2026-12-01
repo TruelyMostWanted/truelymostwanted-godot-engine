@@ -248,6 +248,13 @@
 				Returns the columns as a [Dictionary] of column name and [enum Variant.Type], in column order. The short form of [member columns], the same shape as [method add_columns] takes.
 			</description>
 		</method>
+		<method name="get_absent_cells" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the absent cells of [param column] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Use it with [method get_column_values], whose absent cells hold the default of the type.
+			</description>
+		</method>
 		<method name="get_column_values" qualifiers="const">
 			<return type="Variant" />
 			<param index="0" name="column" type="int" />
@@ -409,6 +416,15 @@
 			<param index="1" name="type" type="int" enum="Variant.Type" />
 			<description>
 				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataTableValidation] lists them as [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
+			</description>
+		</method>
+		<method name="set_column_values">
+			<return type="int" enum="Error" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="values" type="Variant" />
+			<param index="2" name="absent" type="PackedInt64Array" default="PackedInt64Array()" />
+			<description>
+				Replaces all cells of [param column] with [param values], without a [Dictionary] per row. The array has the type [method get_column_values] returns for the column: [PackedInt64Array] for an [int] column, [PackedFloat64Array] for [float], [PackedByteArray] of [code]0[/code] and [code]1[/code] for [bool], [PackedStringArray] for [String] and [Array] for any other column. [param absent] is a bitmap as [method get_absent_cells] returns it: a set bit makes that cell absent. A table without rows takes its rows from the array (the other columns get absent cells); else the array must have one value per row. Returns [constant ERR_INVALID_PARAMETER] for a wrong array type and [constant ERR_PARAMETER_RANGE_ERROR] for a wrong size.
 			</description>
 		</method>
 		<method name="set_row">
