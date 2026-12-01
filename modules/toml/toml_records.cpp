@@ -511,10 +511,9 @@ bool TOMLReader::_read_record_view() {
 			p = newline ? newline + 1 : end;
 		}
 		if (result == MORE) {
-			if (at_end || int64_t(available) > max_record_size) {
+			if (at_end || !RecordWindow::grow_want(available, max_record_size, want)) {
 				result = GENERIC;
 			} else {
-				want = available * 2;
 				continue;
 			}
 		}

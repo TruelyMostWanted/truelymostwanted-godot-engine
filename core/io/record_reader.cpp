@@ -1127,10 +1127,9 @@ bool INIReader::_read_record_view() {
 			p = newline ? newline + 1 : end;
 		}
 		if (result == MORE) {
-			if (at_end || int64_t(available) > max_record_size) {
+			if (at_end || !RecordWindow::grow_want(available, max_record_size, want)) {
 				result = GENERIC;
 			} else {
-				want = available * 2;
 				continue;
 			}
 		}
@@ -1643,13 +1642,7 @@ JSONReader::ScanResult JSONReader::_scan_record(const char *p_begin, const char 
 			}
 			double number = 0;
 			if (!RecordScan::parse_float(start, p, number)) {
-				if (p - start > 63) {
-					return SCAN_GENERIC;
-				}
-				char token[64];
-				memcpy(token, start, p - start);
-				token[p - start] = 0;
-				number = String::to_float(token);
+				return SCAN_GENERIC; // Long numbers and malformed tokens (`1-2`, `1.2.3`): the generic parser decides.
 			}
 			cell.kind = PendingCell::FLOAT;
 			cell.number = number;
@@ -1702,11 +1695,10 @@ bool JSONReader::_read_flat() {
 		if (result != SCAN_MORE) {
 			break;
 		}
-		if (available < want || int64_t(available) > max_record_size) {
+		if (available < want || !RecordWindow::grow_want(available, max_record_size, want)) {
 			result = SCAN_GENERIC; // The file ends inside the record: the generic reader reports it.
 			break;
 		}
-		want = available * 2;
 		data = window.view(want, available);
 	}
 	if (result != SCAN_DONE || used > max_record_size) {

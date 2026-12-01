@@ -92,6 +92,17 @@ public:
 	const char *view(int p_min, int &r_available);
 	// Moves over `p_count` bytes of the last view(), counting lines.
 	void advance(int p_count);
+	// The size to ask view() for next when `p_available` bytes did not hold one whole record: twice as many, at most half of
+	// INT32_MAX (computed in 64 bit). False when the record cannot grow any more (more than `p_max` bytes, or the largest
+	// window is reached): the caller gives up.
+	static bool grow_want(int p_available, int64_t p_max, int &r_want) {
+		constexpr int64_t LIMIT = INT32_MAX / 2;
+		if (int64_t(p_available) > p_max || int64_t(p_available) >= LIMIT) {
+			return false;
+		}
+		r_want = int(MIN(int64_t(p_available) * 2, LIMIT));
+		return true;
+	}
 
 	RecordWindow() = default;
 	RecordWindow(const RecordWindow &) = delete;
@@ -243,10 +254,9 @@ protected:
 				p = newline ? newline + 1 : end;
 			}
 			if (p == data && !stopped && !at_end) {
-				if (int64_t(available) > max_record_size) {
-					return _check_size(max_record_size + 1);
+				if (!RecordWindow::grow_want(available, max_record_size, want)) {
+					return _check_size(max_record_size + 1); // Not one whole line in the view and no room to grow.
 				}
-				want = available * 2; // Not one whole line in the view.
 				continue;
 			}
 			window.advance(int(p - data));
@@ -281,7 +291,6 @@ protected:
 	};
 	LocalVector<PendingCell> pending;
 	LocalVector<char> arena;
-	void _pending_add(const PendingCell &p_cell) { pending.push_back(p_cell); }
 	// Starts the record and hands every pending cell to the sink; the list is empty afterwards.
 	void _pending_flush();
 	// One pending cell to the sink.
@@ -313,7 +322,8 @@ protected:
 
 public:
 	// Tests: false makes every reader take its generic path (the fast scanners read what the generic path reads, #597).
-	static inline bool fast_scan = true;
+	// Atomic: background loaders (DataTableLoadTask) read it on every record while a test may set it.
+	static inline std::atomic<bool> fast_scan{ true };
 	// The bytes read so far (DataTableLoadTask progress).
 	int64_t get_byte_position() const { return window.get_position(); }
 	// C++ (codecs): the table to choose and the file extension, before opening with open_file() or open_bytes().

@@ -410,11 +410,10 @@ bool XMLReader::_read_flat() {
 		if (result != SCAN_MORE) {
 			break;
 		}
-		if (available < want || int64_t(available) > max_record_size) {
+		if (available < want || !RecordWindow::grow_want(available, max_record_size, want)) {
 			result = SCAN_GENERIC;
 			break;
 		}
-		want = available * 2;
 		data = window.view(want, available);
 	}
 	if (result != SCAN_DONE || used > max_record_size) {
