@@ -36,9 +36,11 @@ TEST_FORCE_LINK(test_subtitles_dock)
 
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/message_queue.h"
 #include "editor/audio/animation_subtitle_strip.h"
 #include "editor/audio/subtitle_segment_panel.h"
 #include "editor/audio/subtitles_dock.h"
+#include "editor/settings/editor_settings.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
@@ -49,6 +51,9 @@ TEST_FORCE_LINK(test_subtitles_dock)
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/cutscene.h"
 #include "scene/scene_string_names.h"
+#include "servers/subtitle/dialogue_speaker.h"
+#include "servers/subtitle/subtitle_server.h"
+#include "servers/tts/tts_persona.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For flow_graph.
@@ -337,6 +342,99 @@ TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text"
 	CHECK(segment->get_end_time() == doctest::Approx(1.0));
 	line->set_text(String("Long line. ").repeat(4)); // 44 characters at 15 per second.
 	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), media)->get_segment(0)->get_end_time() == doctest::Approx(44.0 / 15.0));
+}
+
+static SubtitlesDock *make_dock() {
+	// The zoom widget of the timeline takes this shortcut from the canvas item editor.
+	ED_SHORTCUT("canvas_item_editor/zoom_100_percent", "Zoom Reset", KeyModifierMask::CMD_OR_CTRL | Key::KEY_0);
+	return memnew(SubtitlesDock);
+}
+
+// The tests below use lines without a loaded media file: the stream picker of the dock needs the EditorNode for a
+// loaded stream. The first save to the sidecar is covered by the editor playtest (pt_487).
+TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to save, the Inspector changes follow") {
+	Ref<TTSPersona> persona;
+	persona.instantiate();
+	Ref<DialogueSpeaker> anna;
+	anna.instantiate();
+	anna->set_id("anna");
+	anna->set_tts_persona(persona);
+	Ref<DialogueSpeakers> speakers;
+	speakers.instantiate();
+	speakers->add_speaker(anna);
+	const Ref<DialogueSpeakers> previous = SubtitleServer::get_singleton()->get_speakers();
+	SubtitleServer::get_singleton()->set_speakers(speakers);
+
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_speaker("anna");
+	line->set_text("Hello there");
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_TTS);
+
+	SubtitlesDock *dock = make_dock();
+	dock->edit(line);
+	REQUIRE(dock->get_subtitle().is_valid());
+	CHECK(dock->get_subtitle()->get_segment_count() == 1);
+	CHECK(dock->is_tts_line());
+	CHECK_FALSE(dock->is_save_enabled());
+	CHECK(dock->get_file_text() == "Line Text (Text to Speech)");
+
+	// Changes of a subtitle built from the line are not unsaved work: it is built again from the line.
+	dock->get_subtitle()->set_time_offset(0.5);
+	CHECK(dock->get_unsaved_status().is_empty());
+
+	// The text of the line in the Inspector: the subtitle follows while it has no changes of its own.
+	dock->get_subtitle()->set_edited(false);
+	line->set_text("Go!");
+	CHECK(dock->get_subtitle()->get_segment(0)->get_text() == "Go!");
+	CHECK(dock->is_tts_line());
+
+	// A recorded line whose file is missing is not a TTS line: nothing to speak, no file to sit next to.
+	ERR_PRINT_OFF;
+	line->set_voice_path("res://missing_voice.ogg");
+	ERR_PRINT_ON;
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK_FALSE(dock->is_save_enabled());
+	CHECK(dock->get_missing_media_path() == "res://missing_voice.ogg");
+
+	// The recording is removed again: back to the TTS line.
+	line->set_voice_path(String());
+	CHECK(dock->is_tts_line());
+	CHECK_FALSE(dock->is_save_enabled());
+
+	// Without a voice the dock has nothing to time the line against.
+	line->set_speaker(StringName());
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK(dock->get_subtitle().is_null());
+
+	memdelete(dock);
+	MessageQueue::get_singleton()->flush(); // The updates the dock queued for itself.
+	SubtitleServer::get_singleton()->set_speakers(previous);
+}
+
+TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A video cutscene whose file is missing says so") {
+	Ref<Cutscene> cutscene;
+	cutscene.instantiate();
+	cutscene->set_video_path("res://missing_ending.ogv");
+
+	SubtitlesDock *dock = make_dock();
+	ERR_PRINT_OFF;
+	dock->edit(cutscene);
+	ERR_PRINT_ON;
+	REQUIRE(dock->get_subtitle().is_valid());
+	CHECK(dock->get_subtitle()->get_segment_count() == 0);
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK_FALSE(dock->is_save_enabled());
+	CHECK(dock->get_missing_media_path() == "res://missing_ending.ogv");
+
+	// The video path changed in the Inspector: still missing, but the dock follows the new path.
+	ERR_PRINT_OFF;
+	cutscene->set_video_path("res://missing_other.ogv");
+	ERR_PRINT_ON;
+	CHECK(dock->get_missing_media_path() == "res://missing_other.ogv");
+
+	memdelete(dock);
+	MessageQueue::get_singleton()->flush(); // The updates the dock queued for itself.
 }
 #endif // MODULE_FLOW_GRAPH_ENABLED
 
