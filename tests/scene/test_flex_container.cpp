@@ -223,8 +223,11 @@ TEST_CASE("[SceneTree][FlexContainer] Wrap") {
 	container->set_gap(10);
 	container->set_line_gap(5);
 	container->set_wrap(FlexContainer::WRAP_WRAP);
+	// Without wrap the minimum width (sum of all items) had grown the container: restore the size.
+	container->set_size(Size2(100, 200));
 	SceneTree::get_singleton()->process(0);
 
+	CHECK(container->get_size() == Size2(100, 200));
 	CHECK(container->get_line_count() == 2);
 	CHECK(child_at(container, 0)->get_rect() == Rect2(0, 0, 40, 20));
 	CHECK(child_at(container, 1)->get_rect() == Rect2(50, 0, 40, 20));
