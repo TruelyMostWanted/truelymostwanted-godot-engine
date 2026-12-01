@@ -76,6 +76,7 @@ protected:
 	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override;
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
+	virtual String _get_column_title(int p_column) const override;
 
 public:
 	void set_dock(SubtitlesDock *p_dock) { dock = p_dock; }
@@ -194,6 +195,7 @@ class SubtitlesDock : public EditorDock {
 	Button *spot_end_button = nullptr;
 	Button *save_button = nullptr;
 	Label *status_label = nullptr;
+	Button *problem_button = nullptr; // The segments with problems: lists them and selects the first.
 	Button *split_button = nullptr;
 	Button *merge_button = nullptr;
 	Button *side_panel_button = nullptr;
@@ -234,6 +236,12 @@ class SubtitlesDock : public EditorDock {
 	void _queue_update();
 	void _update();
 	void _update_file_label();
+	bool _can_edit_segments() const;
+	bool _is_tts_unavailable() const;
+	String _get_source_title() const;
+	String _get_expected_sidecar() const;
+	void _get_status(String &r_status, String &r_save_tooltip) const;
+	void _set_tool_state(Button *p_button, bool p_disabled, const String &p_reason);
 	void _update_table();
 	void _update_history_buttons();
 	void _watch_segments(bool p_watch);
@@ -250,6 +258,7 @@ class SubtitlesDock : public EditorDock {
 	void _select(int p_index, bool p_scroll_table = true);
 	void _jump_to(int p_index);
 	void _update_problem_view();
+	void _problem_button_pressed();
 	void _problem_clicked(int p_item, const Vector2 &p_position, MouseButton p_button);
 	void _toggle_side_panel(bool p_visible);
 	void _side_split_drag_ended();
@@ -337,7 +346,9 @@ public:
 	static bool find_silence_edge(const Vector<float> &p_levels, double p_window, double p_time, double p_radius, bool p_onset, float p_threshold, double &r_time);
 	// The timeline length of a subtitle without a stream and without a length set in the dock: the segments and
 	// some room to spot new ones, at least 30 seconds.
-	static double get_auto_length(const Ref<Subtitle> &p_subtitle);
+	// For a line or cutscene (`p_for_source`) the end of the segments and a little room, at least 5 seconds: the
+	// timeline fits the estimated speech or the new subtitle, not 30 seconds.
+	static double get_auto_length(const Ref<Subtitle> &p_subtitle, bool p_for_source = false);
 	// Reads a time with an optional sign ("-1.5", "+0:02.000") as seconds.
 	static bool parse_signed_time(const String &p_text, double &r_seconds);
 
@@ -354,6 +365,11 @@ public:
 	// What the dock shows, for tests and tooling.
 	String get_file_text() const;
 	bool is_save_enabled() const;
+	// The editing tools (add, spot, split, merge, remove, timing) work: a subtitle, and its voice or video was found.
+	bool is_editing_enabled() const { return _can_edit_segments(); }
+	// Play works: a subtitle, and speech when the line is a TTS line.
+	bool is_play_enabled() const { return subtitle.is_valid() && !_is_tts_unavailable(); }
+	String get_status_text() const;
 	String get_missing_media_path() const { return missing_media_path; }
 	bool is_tts_line() const { return tts_line; }
 

@@ -118,6 +118,9 @@ TEST_CASE("[SubtitlesDock] Automatic timeline length without a stream") {
 	CHECK(SubtitlesDock::get_auto_length(subtitle) == 30.0); // At least 30 seconds.
 	subtitle->add_segment(make_segment(90.0, 100.0, "Late", StringName()));
 	CHECK(SubtitlesDock::get_auto_length(subtitle) == 105.0); // The last end and room to spot new segments.
+	// A line or cutscene fits its own length: a 7 second speech estimate is not shown over 30 seconds.
+	CHECK(SubtitlesDock::get_auto_length(Ref<Subtitle>(), true) == 5.0);
+	CHECK(SubtitlesDock::get_auto_length(subtitle, true) == 102.0);
 }
 
 TEST_CASE("[SubtitlesDock][SceneTree] Segment panel shows the selected segment and follows edits made elsewhere") {
@@ -398,17 +401,19 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to s
 	CHECK(dock->is_tts_line());
 
 	// A recorded line whose file is missing is not a TTS line: nothing to speak, no file to sit next to.
-	ERR_PRINT_OFF;
-	line->set_voice_path("res://missing_voice.ogg");
-	ERR_PRINT_ON;
+	line->set_voice_path("res://missing_voice.ogg"); // Not loaded: no errors for a missing file.
 	CHECK_FALSE(dock->is_tts_line());
 	CHECK_FALSE(dock->is_save_enabled());
 	CHECK(dock->get_missing_media_path() == "res://missing_voice.ogg");
+	CHECK_FALSE(dock->is_editing_enabled()); // Nothing to time against.
+	CHECK(dock->get_file_text().begins_with("New subtitle for "));
+	CHECK(dock->get_status_text().contains("missing_voice.srt")); // Where it would be saved.
 
 	// The recording is removed again: back to the TTS line.
 	line->set_voice_path(String());
 	CHECK(dock->is_tts_line());
 	CHECK_FALSE(dock->is_save_enabled());
+	CHECK(dock->is_editing_enabled());
 
 	// Without a voice the dock has nothing to time the line against.
 	line->set_speaker(StringName());
@@ -425,19 +430,17 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A video cutscene whose file
 	cutscene->set_video_path("res://missing_ending.ogv");
 
 	SubtitlesDock *dock = make_dock();
-	ERR_PRINT_OFF;
-	dock->edit(cutscene);
-	ERR_PRINT_ON;
+	dock->edit(cutscene); // No loader errors for the missing file.
 	REQUIRE(dock->get_subtitle().is_valid());
 	CHECK(dock->get_subtitle()->get_segment_count() == 0);
 	CHECK_FALSE(dock->is_tts_line());
 	CHECK_FALSE(dock->is_save_enabled());
 	CHECK(dock->get_missing_media_path() == "res://missing_ending.ogv");
+	CHECK_FALSE(dock->is_editing_enabled());
+	CHECK(dock->get_status_text().contains("missing_ending.srt"));
 
 	// The video path changed in the Inspector: still missing, but the dock follows the new path.
-	ERR_PRINT_OFF;
 	cutscene->set_video_path("res://missing_other.ogv");
-	ERR_PRINT_ON;
 	CHECK(dock->get_missing_media_path() == "res://missing_other.ogv");
 
 	free_dock(dock);

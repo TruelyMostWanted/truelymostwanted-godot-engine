@@ -99,6 +99,9 @@ int Cutscene::get_video_audio_track() const {
 
 double Cutscene::get_length() const {
 	if (!video_path.is_empty()) {
+		if (!ResourceLoader::exists(video_path, "VideoStream")) {
+			return -1.0; // Missing: unknown, and no loader error for it.
+		}
 		const Ref<VideoStream> stream = ResourceLoader::load(video_path, "VideoStream");
 		const Ref<VideoStreamPlayback> playback = stream.is_valid() ? stream->instantiate_playback() : Ref<VideoStreamPlayback>();
 		return playback.is_valid() ? playback->get_length() : -1.0;
