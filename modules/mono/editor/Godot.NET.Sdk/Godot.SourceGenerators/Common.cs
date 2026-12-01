@@ -226,5 +226,15 @@ namespace Godot.SourceGenerators
                 isEnabledByDefault: true,
                 "The class must not be generic. Make the class non-generic, or remove the '[GlobalClass]' attribute.",
                 helpLinkUri: string.Format(_helpLinkFormat, "GD0402"));
+
+        public static readonly DiagnosticDescriptor DataTableRowMustBePartialRule =
+            new DiagnosticDescriptor(id: "GD0501",
+                title: "The class with the DataTableRow attribute must be partial and not generic",
+                messageFormat: "The class '{0}' with the DataTableRow attribute must be partial, not generic, and its containing types must be partial",
+                category: "Usage",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true,
+                "The source generator adds the column setters to the class. Declare it and its containing types with the partial modifier, and make it non-generic.",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0501"));
     }
 }
