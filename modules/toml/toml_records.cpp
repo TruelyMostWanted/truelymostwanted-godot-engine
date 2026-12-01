@@ -82,6 +82,17 @@ bool TOMLReader::_header(const LocalVector<uint8_t> &p_line, bool &r_array, Vect
 // string; `multiline` carries an open multi-line string to the next line.
 void TOMLReader::_track_multiline(const LocalVector<uint8_t> &p_line) {
 	const int size = int(p_line.size());
+	if (multiline == 0) {
+		// Outside a multi-line string only a triple quote on this line can start one.
+		bool triple_quote = false;
+		for (int k = 0; k + 2 < size && !triple_quote; k++) {
+			const uint8_t quote = p_line[k];
+			triple_quote = (quote == '"' || quote == '\'') && p_line[k + 1] == quote && p_line[k + 2] == quote;
+		}
+		if (!triple_quote) {
+			return;
+		}
+	}
 	int i = 0;
 	while (i < size) {
 		const uint8_t c = p_line[i];

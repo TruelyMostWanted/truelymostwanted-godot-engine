@@ -707,6 +707,35 @@ bool INIReader::_read_section_line(String &r_section, int &r_line) {
 			r_section = String();
 			return true;
 		}
+		if (*begin == '[') {
+			// A plain ASCII section line: its text is built in one piece ("[" + the name without spaces).
+			const char *stop = end;
+			while (stop > begin && uint8_t(stop[-1]) <= ' ') {
+				stop--;
+			}
+			const char *inner = begin + 1;
+			const char *inner_end = stop - 1;
+			if (stop - begin >= 2 && stop[-1] == ']') {
+				while (inner < inner_end && uint8_t(*inner) <= ' ') {
+					inner++;
+				}
+				while (inner_end > inner && uint8_t(inner_end[-1]) <= ' ') {
+					inner_end--;
+				}
+				bool ascii = true;
+				for (const char *c = inner; c < inner_end; c++) {
+					ascii = ascii && uint8_t(*c) < 0x80;
+				}
+				if (ascii) {
+					arena.clear();
+					arena.push_back('[');
+					RecordScan::append(arena, inner, inner_end);
+					r_section = String::utf8(arena.ptr(), arena.size());
+					arena.clear();
+					return true;
+				}
+			}
+		}
 		if (*begin != '[' && uint8_t(*begin) < 0x80) {
 			const char *equal = (const char *)memchr(begin, '=', end - begin);
 			if (equal != nullptr && equal != begin) {
