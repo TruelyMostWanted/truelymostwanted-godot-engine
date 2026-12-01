@@ -86,6 +86,7 @@ private:
 	};
 	EmitChangedState emit_changed_state = EMIT_CHANGED_UNBLOCKED;
 	bool local_to_scene = false;
+	bool saving_binary = false;
 	friend class SceneState;
 	Node *local_scene = nullptr;
 
@@ -160,6 +161,10 @@ public:
 
 	void set_local_to_scene(bool p_enable);
 	bool is_local_to_scene() const;
+	// True while ResourceFormatSaverBinary reads the properties of this resource to write them. A resource may then
+	// return a compact form of a property (a text format keeps the readable one), see DataTable::_get_data() (#534).
+	bool is_saving_binary() const { return saving_binary; }
+	void set_saving_binary(bool p_saving) { saving_binary = p_saving; }
 	virtual void setup_local_to_scene();
 
 	Node *get_local_scene() const;

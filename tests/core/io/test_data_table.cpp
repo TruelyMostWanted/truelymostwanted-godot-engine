@@ -691,7 +691,9 @@ TEST_CASE("[DataTable] Text columns are stored as UTF-8 bytes and offsets") {
 	Ref<DataTable> table = make_text_table(10);
 	table->erase_cell(2, 0);
 	table->erase_cell(3, 1);
+	table->set_saving_binary(true); // ResourceFormatSaverBinary does this while it saves.
 	const Array data = table->call("_get_data");
+	table->set_saving_binary(false);
 	REQUIRE(data.size() == 10);
 	const Array cells = data[2];
 	REQUIRE(cells.size() == 2);
@@ -713,6 +715,31 @@ TEST_CASE("[DataTable] Text columns are stored as UTF-8 bytes and offsets") {
 	CHECK(copy->get_cell(1, 1).get_type() == Variant::STRING_NAME);
 	copy->set_cell(2, 0, "again after load");
 	CHECK(copy->get_cell(2, 0) == Variant("again after load"));
+}
+
+TEST_CASE("[DataTable] Text columns keep the readable layout for text formats, the byte layout for .res") {
+	Ref<DataTable> table = make_text_table(10);
+	const Array text_data = table->call("_get_data");
+	CHECK(text_data[2].get_type() == Variant::PACKED_STRING_ARRAY);
+	CHECK(text_data[5].get_type() == Variant::ARRAY);
+
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String res_path = "user://test_data_table_layout.res";
+	const String tres_path = "user://test_data_table_layout.tres";
+	REQUIRE(ResourceSaver::save(table, res_path) == OK);
+	REQUIRE(ResourceSaver::save(table, tres_path) == OK);
+	CHECK_FALSE(table->is_saving_binary());
+	const String tres_text = FileAccess::get_file_as_string(tres_path);
+	CHECK(tres_text.contains("PackedStringArray("));
+	CHECK_FALSE(tres_text.contains("PackedByteArray("));
+	for (const String path : { res_path, tres_path }) {
+		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DirAccess::remove_absolute(path);
+		REQUIRE(loaded.is_valid());
+		REQUIRE(loaded->get_row_count() == 10);
+		CHECK(loaded->get_column_values(0) == table->get_column_values(0));
+		CHECK(loaded->get_column_values(1) == table->get_column_values(1));
+	}
 }
 
 TEST_CASE("[DataTable] Text columns: 0 rows, a whole absent column, old layout, bad offsets") {

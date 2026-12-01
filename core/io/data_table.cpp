@@ -2236,8 +2236,10 @@ String DataTable::get_format_name(Format p_format) {
 
 // Saved as [row count, then per column: name, cells, absent rows]. The cells of a String or StringName column are
 // [UTF-8 bytes (PackedByteArray), offsets (PackedInt32Array, rows + 1)] (#534): no UTF-32 String per cell. Absent cells
-// have length 0. The cells of every other column are one packed array or an Array of the column type, absent cells
-// hold the default.
+// have length 0. This compact form is only for the binary format (.res): ResourceFormatSaverBinary marks the resource
+// with set_saving_binary() while it reads the properties. A text format (.tres) keeps the readable form, one
+// PackedStringArray or Array of the column type per column. Like every other column, absent cells hold the default.
+// _set_data() loads both forms from both kinds of file.
 Array DataTable::_get_data() const {
 	Array data;
 	const int rows = get_row_count();
@@ -2251,7 +2253,7 @@ Array DataTable::_get_data() const {
 		}
 		data.push_back(get_column_name(column));
 		const Column &source = columns[column];
-		if (source.type == Variant::STRING || source.type == Variant::STRING_NAME) {
+		if (is_saving_binary() && (source.type == Variant::STRING || source.type == Variant::STRING_NAME)) {
 			const StringColumn &texts = source.texts;
 			uint64_t total = 0;
 			for (int row = 0; row < rows; row++) {

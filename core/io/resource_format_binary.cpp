@@ -1994,6 +1994,7 @@ void ResourceFormatSaverBinaryInstance::_find_resources(const Variant &p_variant
 
 			List<PropertyInfo> property_list;
 
+			res->set_saving_binary(true); // Also while the sub-resources are collected: no second, text sized copy.
 			res->get_property_list(&property_list);
 
 			for (const PropertyInfo &E : property_list) {
@@ -2179,6 +2180,7 @@ Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Re
 
 			ResourceData &rd = resources.push_back(ResourceData())->get();
 			rd.type = _resource_get_class(E);
+			E->set_saving_binary(true);
 
 			List<PropertyInfo> property_list;
 			E->get_property_list(&property_list);
@@ -2226,6 +2228,7 @@ Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Re
 					rd.properties.push_back(p);
 				}
 			}
+			E->set_saving_binary(false);
 		}
 	}
 
