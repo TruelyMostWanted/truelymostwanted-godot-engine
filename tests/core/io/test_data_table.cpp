@@ -687,11 +687,10 @@ TEST_CASE("[DataTable] find_row() sees every kind of change, also without signal
 	table->set_row(0, Dictionary{ { "id", 11 }, { "name", "Page" } });
 	CHECK(table->find_row(11) == 0);
 
-	// Renaming the key column hides it, renaming it back finds it again.
+	// Renaming the key column renames the key with it, the rows are still found.
 	table->rename_column(0, "key");
-	ERR_PRINT_OFF;
-	CHECK(table->find_row(11) == -1);
-	ERR_PRINT_ON;
+	CHECK(table->get_key_column() == StringName("key"));
+	CHECK(table->find_row(11) == 0);
 	table->rename_column(0, "id");
 	CHECK(table->find_row(11) == 0);
 

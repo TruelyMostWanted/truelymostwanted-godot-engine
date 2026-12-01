@@ -1347,6 +1347,41 @@ TEST_CASE("[SceneTree][DataTableGrid] row_offset and row_limit show a page of th
 	memdelete(grid);
 }
 
+TEST_CASE("[SceneTree][DataTableGrid] The row header column: menu action, hidden cursor column, duplicate key tooltip") {
+	Ref<DataTable> table = make_table();
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+
+	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true));
+	CHECK(table->get_key_column() == StringName("name"));
+	CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true)); // Already the key.
+	CHECK_FALSE(grid->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true)); // bool: not a key type.
+
+	SUBCASE("The cursor skips the key column") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::LEFT);
+		CHECK(grid->get_selected_cell().x == 1);
+		SEND_GUI_KEY_EVENT(Key::HOME);
+		CHECK(grid->get_selected_cell().x == 1);
+	}
+
+	SUBCASE("A cursor on the new key column moves off it") {
+		grid->select_cell(0, 1);
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true));
+		CHECK(grid->get_selected_cell().x != 1);
+	}
+
+	SUBCASE("A key of an earlier row has a tooltip in the gutter") {
+		table->set_cell(3, 0, "Archer");
+		const Point2 gutter(grid->get_cell_rect(3, 1).position.x - 4, grid->get_cell_rect(3, 1).get_center().y);
+		CHECK(grid->get_tooltip(gutter).contains("Archer"));
+	}
+
+	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, false));
+	CHECK(table->get_key_column() == StringName());
+	memdelete(grid);
+}
+
 } // namespace TestDataTableGrid
 
 #endif // ADVANCED_GUI_DISABLED

@@ -76,8 +76,8 @@ struct DataTableCodecContext {
 	StringName table_name;
 	// The element of one row (XML).
 	StringName row_name;
-	// The column whose values are the keys of a dictionary of records. Writers use it when it is the first column and
-	// named `Key` (KEY_COLUMN); readers set it when they read such a dictionary.
+	// The key column (DataTable.key_column): keyed formats write its values as the keys of a dictionary of records, at any
+	// position; readers set it to `Key` (KEY_COLUMN) when they read such a dictionary, binary and SQLite to the stored name.
 	StringName key_column;
 	Ref<SerializerOptions> options;
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
@@ -95,8 +95,9 @@ struct DataTableCodecContext {
 
 	StringName get_table_name_or_default() const { return table_name == StringName() ? StringName(DEFAULT_TABLE_NAME) : table_name; }
 	StringName get_row_name_or_default() const { return row_name == StringName() ? StringName(DEFAULT_ROW_NAME) : row_name; }
-	// True when the table is written as a dictionary of records (keyed by its first column `Key`).
-	bool is_keyed(const DataTableRowSource &p_source) const;
+	// The column of `key_column` in the source, or -1: the table is written as a dictionary of records when it is not -1.
+	int get_key_index(const DataTableRowSource &p_source) const;
+	bool is_keyed(const DataTableRowSource &p_source) const { return get_key_index(p_source) != -1; }
 };
 
 // Reads the rows of a file one at a time (DataTableReader): bounded memory for large files. A codec that can stream sets
@@ -131,7 +132,7 @@ struct DataTableCodec {
 	bool float_numbers = false;
 	// Flat formats store nested cells (Array, Dictionary) as text; get_format_issue() names such columns.
 	bool flat = false;
-	// Writes a first column `Key` as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
+	// Writes the key column as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
 	bool keyed = false;
 
 	Error (*read_text)(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;

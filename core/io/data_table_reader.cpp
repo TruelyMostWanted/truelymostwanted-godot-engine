@@ -165,6 +165,9 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 			context.error = reader->get_error_message();
 			return nullptr;
 		}
+		if (reader->is_keyed()) {
+			context.key_column = reader->get_key_name();
+		}
 		return memnew(RecordReaderCursor(reader));
 	}
 	const Ref<DataTable> table = DataTable::load_table(path, schema, context.options);
@@ -172,6 +175,7 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 		context.error = "The file cannot be read as a table.";
 		return nullptr;
 	}
+	context.key_column = table->get_key_column();
 	// The table has typed its cells already.
 	text_cells = false;
 	float_numbers = false;
@@ -380,6 +384,7 @@ void DataTableReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_open"), &DataTableReader::is_open);
 	ClassDB::bind_method(D_METHOD("is_eof"), &DataTableReader::is_eof);
 	ClassDB::bind_method(D_METHOD("get_columns"), &DataTableReader::get_columns);
+	ClassDB::bind_method(D_METHOD("get_key_column"), &DataTableReader::get_key_column);
 	ClassDB::bind_method(D_METHOD("get_row_count"), &DataTableReader::get_row_count);
 	ClassDB::bind_method(D_METHOD("get_row_index"), &DataTableReader::get_row_index);
 	ClassDB::bind_method(D_METHOD("read_row"), &DataTableReader::read_row);

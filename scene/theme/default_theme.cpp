@@ -990,12 +990,14 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_color("font_disabled_color", "DataTableGrid", control_font_disabled_color);
 	theme->set_color("title_button_color", "DataTableGrid", control_font_color);
 	theme->set_color("guide_color", "DataTableGrid", Color(0.7, 0.7, 0.7, 0.25));
+	theme->set_color("row_header_duplicate_color", "DataTableGrid", Color(1, 0.45, 0.4));
 	theme->set_icon("checked", "DataTableGrid", icons["checked"]);
 	theme->set_icon("unchecked", "DataTableGrid", icons["unchecked"]);
 	theme->set_icon("sort_ascending", "DataTableGrid", icons["arrow_up"]);
 	theme->set_icon("sort_descending", "DataTableGrid", icons["arrow_down"]);
 	theme->set_constant("h_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
+	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
 
 	// ItemList
 

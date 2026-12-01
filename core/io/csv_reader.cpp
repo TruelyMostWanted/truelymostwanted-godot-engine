@@ -126,6 +126,7 @@ Error CSVReader::_start() {
 	used_names.clear();
 	duplicates = String();
 	column_count = 0;
+	keyed = false;
 	if (!options->is_csv_headers()) {
 		return OK;
 	}
@@ -139,7 +140,13 @@ Error CSVReader::_start() {
 	uint32_t start = 0;
 	for (uint32_t i = 0; i < cell_ends.size(); i++) {
 		header.push_back(String::utf8(bytes + start, cell_ends[i] - start));
-		_add_column_name(header[header.size() - 1]);
+		// An empty corner cell (Excel, pandas) marks the first column as the row keys: the key column `Key`.
+		if (i == 0 && cell_ends.size() > 1 && header[0].is_empty()) {
+			keyed = true;
+			_add_column_name("Key");
+		} else {
+			_add_column_name(header[header.size() - 1]);
+		}
 		start = cell_ends[i];
 	}
 	if (!duplicates.is_empty() && warning.is_empty()) {

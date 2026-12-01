@@ -276,6 +276,9 @@ Error XMLWriter::_write_begin() {
 		}
 	}
 	_write("<" + DataTableXml::escape_name(_get_table_name_or_default()));
+	if (!marked_key.is_empty()) {
+		_write(" key=\"" + escape_attribute(DataTableXml::escape_name(marked_key)) + "\""); // The column of the row keys.
+	}
 	root_tag_open = true;
 	return OK;
 }
