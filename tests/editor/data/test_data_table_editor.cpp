@@ -93,6 +93,18 @@ TEST_CASE("[DataTableEditor] Tables of JSON data") {
 	CHECK_FALSE(DataTableEditor::can_edit(json.ptr()));
 }
 
+TEST_CASE("[DataTableEditor] A saved DataTable file opens with the file") {
+	Ref<DataTable> table;
+	table.instantiate();
+	CHECK_FALSE(DataTableEditor::can_open_automatically(table.ptr())); // Made in the inspector or a script.
+	table->set_path_cache("res://items.tres");
+	CHECK(DataTableEditor::can_open_automatically(table.ptr()));
+	table->set_path_cache("res://items.gdtable");
+	CHECK(DataTableEditor::can_open_automatically(table.ptr()));
+	table->set_path_cache("res://scene.tscn::DataTable_1");
+	CHECK_FALSE(DataTableEditor::can_open_automatically(table.ptr()));
+}
+
 TEST_CASE("[DataTableEditor] A dictionary of records has the column Key") {
 	const Ref<JSON> json = make_json(R"({"sword": {"dmg": 5}, "axe": {"dmg": 7}})");
 	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(json);
