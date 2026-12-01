@@ -32,6 +32,7 @@
 
 #include "core/core_string_names.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_format_binary.h"
 #include "core/io/xml_writer.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
@@ -2236,14 +2237,16 @@ String DataTable::get_format_name(Format p_format) {
 
 // Saved as [row count, then per column: name, cells, absent rows]. The cells of a String or StringName column are
 // [UTF-8 bytes (PackedByteArray), offsets (PackedInt32Array, rows + 1)] (#534): no UTF-32 String per cell. Absent cells
-// have length 0. This compact form is only for the binary format (.res): ResourceFormatSaverBinary marks the resource
-// with set_saving_binary() while it reads the properties. A text format (.tres) keeps the readable form, one
-// PackedStringArray or Array of the column type per column. Like every other column, absent cells hold the default.
-// _set_data() loads both forms from both kinds of file.
+// have length 0. This compact form is only for the binary format (.res): ResourceFormatSaverBinary::is_saving() is true
+// on this thread while a binary save reads the properties (a per-thread counter, not a flag on the resource). A text
+// format (.tres) keeps the readable form, one PackedStringArray or Array of the column type per column. Like every other
+// column, absent cells hold the default. _set_data() loads both forms from both kinds of file. The UTF-8 is not
+// validated on load; invalid bytes give replacement characters when a cell is read.
 Array DataTable::_get_data() const {
 	Array data;
 	const int rows = get_row_count();
 	data.push_back(rows);
+	const bool binary = ResourceFormatSaverBinary::is_saving();
 	for (int column = 0; column < get_column_count(); column++) {
 		PackedInt32Array absent;
 		for (int row = 0; row < rows; row++) {
@@ -2251,40 +2254,57 @@ Array DataTable::_get_data() const {
 				absent.push_back(row);
 			}
 		}
-		data.push_back(get_column_name(column));
 		const Column &source = columns[column];
-		if (is_saving_binary() && (source.type == Variant::STRING || source.type == Variant::STRING_NAME)) {
+		Variant cells;
+		if (binary && (source.type == Variant::STRING || source.type == Variant::STRING_NAME)) {
 			const StringColumn &texts = source.texts;
+			// Without absent rows and unused bytes the column's own buffer is the saved one: one copy.
+			const bool direct = absent.is_empty() && texts.is_compact() && texts.get_waste() == 0;
 			uint64_t total = 0;
-			for (int row = 0; row < rows; row++) {
-				total += _has_cell(row, column) ? texts.get_length(row) : 0;
-			}
-			ERR_CONTINUE_MSG(total > INT32_MAX, vformat("The text of column \"%s\" is over 2 GiB; it is not saved.", get_column_name(column)));
-			PackedByteArray bytes;
-			bytes.resize(total);
-			PackedInt32Array offsets;
-			offsets.resize(rows + 1);
-			uint8_t *bytes_w = bytes.ptrw();
-			int32_t *offsets_w = offsets.ptrw();
-			uint32_t at = 0;
-			for (int row = 0; row < rows; row++) {
-				offsets_w[row] = at;
-				if (_has_cell(row, column)) {
-					const uint32_t length = texts.get_length(row);
-					if (length > 0) {
-						memcpy(bytes_w + at, texts.get_ptr(row), length);
-						at += length;
-					}
+			if (direct) {
+				total = texts.get_byte_count();
+			} else {
+				for (int row = 0; row < rows; row++) {
+					total += _has_cell(row, column) ? texts.get_length(row) : 0;
 				}
 			}
-			offsets_w[rows] = at;
-			Array cells;
-			cells.push_back(bytes);
-			cells.push_back(offsets);
-			data.push_back(cells);
+			PackedByteArray bytes;
+			PackedInt32Array offsets;
+			if (total > INT32_MAX) {
+				ERR_PRINT(vformat("The text of column \"%s\" is over 2 GiB; it is not saved.", get_column_name(column)));
+				offsets.resize(rows + 1); // Empty cells, the column keeps its place in the data.
+			} else {
+				bytes.resize(total);
+				offsets.resize(rows + 1);
+				uint8_t *bytes_w = bytes.ptrw();
+				int32_t *offsets_w = offsets.ptrw();
+				if (direct && total > 0) {
+					memcpy(bytes_w, texts.get_ptr(0), total);
+				}
+				uint32_t at = 0;
+				for (int row = 0; row < rows; row++) {
+					offsets_w[row] = at;
+					if (_has_cell(row, column)) {
+						const uint32_t length = texts.get_length(row);
+						if (length > 0) {
+							if (!direct) {
+								memcpy(bytes_w + at, texts.get_ptr(row), length);
+							}
+							at += length;
+						}
+					}
+				}
+				offsets_w[rows] = at;
+			}
+			Array pair;
+			pair.push_back(bytes);
+			pair.push_back(offsets);
+			cells = pair;
 		} else {
-			data.push_back(get_column_values(column));
+			cells = get_column_values(column);
 		}
+		data.push_back(get_column_name(column));
+		data.push_back(cells);
 		data.push_back(absent);
 	}
 	return data;
@@ -2314,17 +2334,15 @@ void DataTable::_set_data(const Array &p_data) {
 				ERR_CONTINUE_MSG(offsets.size() != rows + 1 || bytes.size() > INT32_MAX, vformat("The saved text of column \"%s\" does not fit its rows; it is dropped.", column_name));
 				LocalVector<uint32_t> new_offsets;
 				new_offsets.resize(offsets.size());
+				bool valid = true;
 				for (int row = 0; row < offsets.size(); row++) {
+					valid = valid && offsets[row] >= 0;
 					new_offsets[row] = MAX(offsets[row], 0);
 				}
 				LocalVector<char> new_bytes;
 				new_bytes.resize(bytes.size());
 				if (!bytes.is_empty()) {
 					memcpy(new_bytes.ptr(), bytes.ptr(), bytes.size());
-				}
-				bool valid = true;
-				for (int row = 0; row < offsets.size(); row++) {
-					valid = valid && offsets[row] >= 0;
 				}
 				Column &target = columns[column];
 				if (!valid || !target.texts.set_compact_data(std::move(new_offsets), std::move(new_bytes))) {

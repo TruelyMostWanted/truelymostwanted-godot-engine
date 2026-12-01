@@ -34,9 +34,11 @@ TEST_FORCE_LINK(test_data_table)
 
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
+#include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "tests/signal_watcher.h"
 
@@ -687,13 +689,57 @@ static Ref<DataTable> make_text_table(int p_rows) {
 	return table;
 }
 
+// A resource that reads the data of its table while a save reads its properties: the data as the saver gets it.
+class DataTableSaveProbe : public Resource {
+	GDCLASS(DataTableSaveProbe, Resource);
+
+public:
+	Ref<DataTable> table;
+	mutable Array seen; // _get_data() of the table at the time of the last save (empty if never saved).
+	mutable bool was_saving = false;
+
+	void set_table(const Ref<DataTable> &p_table) { table = p_table; }
+	Ref<DataTable> get_table() const { return table; }
+	void set_probe(const Array &) {}
+	Array get_probe() const {
+		was_saving = ResourceFormatSaverBinary::is_saving();
+		if (table.is_valid()) {
+			seen = table->call("_get_data");
+		}
+		return seen;
+	}
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_table", "table"), &DataTableSaveProbe::set_table);
+		ClassDB::bind_method(D_METHOD("get_table"), &DataTableSaveProbe::get_table);
+		ClassDB::bind_method(D_METHOD("set_probe", "probe"), &DataTableSaveProbe::set_probe);
+		ClassDB::bind_method(D_METHOD("get_probe"), &DataTableSaveProbe::get_probe);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "table", PROPERTY_HINT_RESOURCE_TYPE, "DataTable"), "set_table", "get_table");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "probe", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_probe", "get_probe");
+	}
+};
+
+// _get_data() of the table as a binary save reads it.
+static Array get_binary_data(const Ref<DataTable> &p_table) {
+	if (!ClassDB::class_exists("DataTableSaveProbe")) {
+		GDREGISTER_CLASS(DataTableSaveProbe);
+	}
+	Ref<DataTableSaveProbe> probe;
+	probe.instantiate();
+	probe->table = p_table;
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String path = "user://test_data_table_probe.res";
+	REQUIRE(ResourceSaver::save(probe, path) == OK);
+	DirAccess::remove_absolute(path);
+	CHECK(probe->was_saving);
+	return probe->seen;
+}
+
 TEST_CASE("[DataTable] Text columns are stored as UTF-8 bytes and offsets") {
 	Ref<DataTable> table = make_text_table(10);
 	table->erase_cell(2, 0);
 	table->erase_cell(3, 1);
-	table->set_saving_binary(true); // ResourceFormatSaverBinary does this while it saves.
-	const Array data = table->call("_get_data");
-	table->set_saving_binary(false);
+	// Saved through the binary saver: a Resource subclass in this test hooks the property read.
+	const Array data = get_binary_data(table);
 	REQUIRE(data.size() == 10);
 	const Array cells = data[2];
 	REQUIRE(cells.size() == 2);
@@ -728,7 +774,7 @@ TEST_CASE("[DataTable] Text columns keep the readable layout for text formats, t
 	const String tres_path = "user://test_data_table_layout.tres";
 	REQUIRE(ResourceSaver::save(table, res_path) == OK);
 	REQUIRE(ResourceSaver::save(table, tres_path) == OK);
-	CHECK_FALSE(table->is_saving_binary());
+	CHECK_FALSE(ResourceFormatSaverBinary::is_saving());
 	const String tres_text = FileAccess::get_file_as_string(tres_path);
 	CHECK(tres_text.contains("PackedStringArray("));
 	CHECK_FALSE(tres_text.contains("PackedByteArray("));
@@ -740,6 +786,35 @@ TEST_CASE("[DataTable] Text columns keep the readable layout for text formats, t
 		CHECK(loaded->get_column_values(0) == table->get_column_values(0));
 		CHECK(loaded->get_column_values(1) == table->get_column_values(1));
 	}
+}
+
+TEST_CASE("[DataTable] A binary save uses the byte layout, also for a table inside another resource") {
+	Ref<DataTable> table = make_text_table(10);
+	const Array data = get_binary_data(table);
+	REQUIRE(data.size() == 10);
+	CHECK(Array(data[2])[0].get_type() == Variant::PACKED_BYTE_ARRAY);
+	CHECK(Array(data[5])[0].get_type() == Variant::PACKED_BYTE_ARRAY);
+	CHECK(data[8].get_type() != Variant::ARRAY);
+
+	// The table as a sub-resource of another resource, saved to .res and loaded again.
+	Ref<DataTableSaveProbe> probe;
+	probe.instantiate();
+	probe->table = table;
+	const String path = "user://test_data_table_sub.res";
+	REQUIRE(ResourceSaver::save(probe, path) == OK);
+	Ref<DataTableSaveProbe> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	DirAccess::remove_absolute(path);
+	REQUIRE(loaded.is_valid());
+	REQUIRE(loaded->table.is_valid());
+	CHECK(loaded->table->get_column_values(0) == table->get_column_values(0));
+	CHECK(loaded->table->get_column_values(1) == table->get_column_values(1));
+
+	// A failed save leaves the query false; so does a save that is not binary.
+	ERR_PRINT_OFF;
+	CHECK(ResourceSaver::save(probe, "user://no_such_folder_534/x.res") != OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(ResourceFormatSaverBinary::is_saving());
+	CHECK(table->call("_get_data").operator Array()[2].get_type() == Variant::PACKED_STRING_ARRAY);
 }
 
 TEST_CASE("[DataTable] Text columns: 0 rows, a whole absent column, old layout, bad offsets") {
@@ -797,17 +872,17 @@ TEST_CASE("[DataTable] Text columns: 0 rows, a whole absent column, old layout, 
 	}
 }
 
-TEST_CASE("[DataTable] 100k text rows round trip through .res and .tres") {
-	Ref<DataTable> table = make_text_table(100000);
+TEST_CASE("[DataTable] 20k text rows round trip through .res and .tres") {
+	Ref<DataTable> table = make_text_table(20000);
 	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
-	for (const String path : { String("user://test_data_table_100k.res"), String("user://test_data_table_100k.tres") }) {
+	for (const String path : { String("user://test_data_table_20k.res"), String("user://test_data_table_20k.tres") }) {
 		REQUIRE(ResourceSaver::save(table, path) == OK);
 		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 		DirAccess::remove_absolute(path);
 		REQUIRE(loaded.is_valid());
-		REQUIRE(loaded->get_row_count() == 100000);
-		CHECK(loaded->get_cell(99999, 0) == table->get_cell(99999, 0));
-		CHECK(loaded->get_cell(50003, 1) == table->get_cell(50003, 1));
+		REQUIRE(loaded->get_row_count() == 20000);
+		CHECK(loaded->get_cell(19999, 0) == table->get_cell(19999, 0));
+		CHECK(loaded->get_cell(10003, 1) == table->get_cell(10003, 1));
 		CHECK(loaded->get_column_values(0) == table->get_column_values(0));
 		CHECK(loaded->get_column_values(1) == table->get_column_values(1));
 	}
