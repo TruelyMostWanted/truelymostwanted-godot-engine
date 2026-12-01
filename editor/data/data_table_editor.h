@@ -95,6 +95,9 @@ private:
 	enum TableMenu {
 		TABLE_NEW,
 		TABLE_SAVE_AS,
+		TABLE_NEW_MATRIX,
+		TABLE_USE_ROW_HEADER,
+		TABLE_NO_ROW_HEADER,
 	};
 
 	// Also the context menu of the side bar.
@@ -174,6 +177,8 @@ private:
 	bool _is_unsaved(const OpenFile &p_file) const;
 	bool _has_pending(const OpenFile &p_file) const;
 	bool _can_edit();
+	// The column of the cursor becomes the key column (row header), or none: one undo action.
+	void _set_row_header(bool p_use);
 	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);

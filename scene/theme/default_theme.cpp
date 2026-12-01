@@ -996,6 +996,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_icon("sort_descending", "DataTableGrid", icons["arrow_down"]);
 	theme->set_constant("h_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
+	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
 
 	// ItemList
 

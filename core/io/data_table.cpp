@@ -912,8 +912,7 @@ void DataTable::set_key_column(const StringName &p_column) {
 	updating_schema = true;
 	schema->set_key_column(p_column);
 	updating_schema = false;
-	_key_rows_changed();
-	emit_changed();
+	_emit_columns_changed(); // Views show the key column as the row header.
 }
 
 StringName DataTable::get_key_column() const {

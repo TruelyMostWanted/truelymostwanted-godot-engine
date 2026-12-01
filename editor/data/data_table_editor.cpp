@@ -641,6 +641,9 @@ void DataTableEditor::_export(const String &p_path) {
 		table.instantiate();
 		table->add_column("Id", Variant::INT);
 		table->add_row(Dictionary{ { "Id", 1 } });
+	} else if (export_format == TABLE_NEW_MATRIX) {
+		// Row keys down, column keys across, one value type; rename the keys and add rows and columns in the grid.
+		table = DataTable::create_matrix(Array{ "row_1", "row_2" }, PackedStringArray{ "column_1", "column_2" }, Variant::FLOAT, 0.0);
 	} else {
 		const Ref<DataFileTable> file_table = _get_table();
 		if (file_table.is_valid()) {
@@ -1021,7 +1024,39 @@ void DataTableEditor::_validate() {
 	_update_status();
 }
 
+void DataTableEditor::_set_row_header(bool p_use) {
+	OpenFile *file = _get_current_file();
+	const Ref<DataFileTable> file_table = _get_table();
+	if (!file || file_table.is_null() || file_table->get_table().is_null() || !_can_edit()) {
+		return;
+	}
+	const Ref<DataTable> table = file_table->get_table();
+	const int column = grid->get_selected_cell().x;
+	const StringName old_key = table->get_key_column();
+	const StringName new_key = p_use && column >= 0 && column < table->get_column_count() ? table->get_column_name(column) : StringName();
+	if (p_use && new_key == StringName()) {
+		EditorToaster::get_singleton()->popup_str(TTR("Select a cell of the column that holds the row keys first."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (p_use && !DataTable::is_key_type(table->get_column_type(column))) {
+		EditorToaster::get_singleton()->popup_str(TTR("A row header column holds String or int keys."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (new_key == old_key) {
+		return;
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action_for_history(p_use ? TTR("Use Column as Row Header") : TTR("No Row Header"), file->history_id);
+	undo_redo->add_do_method(table.ptr(), "set_key_column", new_key);
+	undo_redo->add_undo_method(table.ptr(), "set_key_column", old_key);
+	undo_redo->commit_action();
+}
+
 void DataTableEditor::_table_menu_id_pressed(int p_id) {
+	if (p_id == TABLE_USE_ROW_HEADER || p_id == TABLE_NO_ROW_HEADER) {
+		_set_row_header(p_id == TABLE_USE_ROW_HEADER);
+		return;
+	}
 	const OpenFile *file = _get_current_file();
 	if (!file && p_id == TABLE_SAVE_AS) {
 		return;
@@ -1038,7 +1073,7 @@ void DataTableEditor::_table_menu_id_pressed(int p_id) {
 	if (file && file->resource->get_path().is_resource_file()) {
 		export_dialog->set_current_path(file->resource->get_path().get_basename() + "_copy.json");
 	}
-	export_dialog->set_title(p_id == TABLE_NEW ? TTR("New Table") : TTR("Save Table As"));
+	export_dialog->set_title(p_id == TABLE_NEW ? TTR("New Table") : (p_id == TABLE_NEW_MATRIX ? TTR("New Matrix Table") : TTR("Save Table As")));
 	export_dialog->popup_file_dialog();
 }
 
@@ -1380,7 +1415,11 @@ DataTableEditor::DataTableEditor() {
 	table_menu->set_flat(false);
 	table_menu->set_theme_type_variation("FlatMenuButton");
 	table_menu->get_popup()->add_item(TTR("New Table..."), TABLE_NEW);
+	table_menu->get_popup()->add_item(TTR("New Matrix Table..."), TABLE_NEW_MATRIX);
 	table_menu->get_popup()->add_item(TTR("Save Table As..."), TABLE_SAVE_AS);
+	table_menu->get_popup()->add_separator();
+	table_menu->get_popup()->add_item(TTR("Use Column as Row Header"), TABLE_USE_ROW_HEADER);
+	table_menu->get_popup()->add_item(TTR("No Row Header"), TABLE_NO_ROW_HEADER);
 	table_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &DataTableEditor::_table_menu_id_pressed));
 	toolbar->add_child(table_menu);
 	toolbar->move_child(table_menu, 1);
@@ -1406,7 +1445,7 @@ DataTableEditor::DataTableEditor() {
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->set_sortable(true);
-	grid->set_row_numbers_visible(true);
+	grid->set_row_header(DataTableGrid::ROW_HEADER_AUTO);
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (a list of texts: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Double-click a column title to rename it, click its type to change it, right-click it for the column actions."));
 	grid->connect("cell_edited", callable_mp(this, &DataTableEditor::_cell_edited));
