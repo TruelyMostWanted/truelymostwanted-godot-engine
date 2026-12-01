@@ -34,9 +34,11 @@ TEST_FORCE_LINK(test_parser_bench)
 
 #include "core/io/csv_reader.h"
 #include "core/io/data_table.h"
+#include "core/io/file_access.h"
 #include "core/io/record_reader.h"
 #include "core/io/xml_reader.h"
 #include "core/os/os.h"
+#include "tests/core/io/bench576.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
 
@@ -192,6 +194,154 @@ TEST_CASE("[Bench566] Parser benchmark (only with BENCH566_MODE set)") {
 	}
 	samples.sort();
 	print_line(vformat("BENCH566 format=%s mode=%s rows=%d median_ms=%.1f runs_ms=[%s ] checksum=%d peak_mb=%.1f baseline_mb=%.1f", format, mode, rows, samples[1], times, checksum, peak_mb(), baseline));
+}
+
+// ---- #576: variants A, A+, A++, A+++ and libraries, sizes 1 to 100,000, one process per format and variant ----
+
+static int run_variant(const String &p_format, const String &p_variant, bool p_parse, const String &p_path, LocalVector<char> &r_buffer, int64_t &r_rows, int64_t &r_sum) {
+	using namespace Bench576;
+	if (p_variant == "Atable") {
+		const Ref<DataTable> table = DataTable::load_table(p_path);
+		r_rows = table.is_valid() ? table->get_row_count() : -1;
+		return table.is_valid() ? 0 : 1;
+	}
+	ColumnarSink columns;
+	NullSink nulls;
+	DataTableRowSink *sink = p_parse ? static_cast<DataTableRowSink *>(&nulls) : static_cast<DataTableRowSink *>(&columns);
+	if (p_variant == "A") {
+		Ref<RecordReader> reader = open_reader(p_format, p_path);
+		if (reader.is_null()) {
+			return 1;
+		}
+		while (reader->read_into(*sink) == OK) {
+		}
+		r_rows = p_parse ? nulls.rows : columns.rows;
+		r_sum = p_parse ? nulls.sum : (int64_t)columns.ints[0].size();
+		return reader->get_error() == OK ? 0 : 2;
+	}
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return 3;
+	}
+	const size_t n = file->get_length();
+	r_buffer.resize(n + 128);
+	file->get_buffer((uint8_t *)r_buffer.ptr(), n);
+	memset(r_buffer.ptr() + n, 0, 128);
+	char *d = r_buffer.ptr();
+	const bool dom_parse_only = p_parse && (p_variant == "yyjson" || p_variant == "pugixml" || p_variant == "rapidyaml" || p_variant == "tomlpp");
+	int result = 0;
+	if (p_variant == "A+" || p_variant == "A++" || p_variant == "A+++") {
+		if (p_variant == "A+++" && !validate_utf8(d, n)) {
+			return 4;
+		}
+		if (p_variant == "A+") {
+			if (p_format == "csv") {
+				scan_csv<false>(d, n, sink);
+			} else if (p_format == "json") {
+				scan_json<false>(d, n, sink);
+			} else if (p_format == "ini") {
+				scan_lines<false, KIND_INI>(d, n, sink);
+			} else if (p_format == "xml") {
+				scan_xml<false>(d, n, sink);
+			} else if (p_format == "yaml") {
+				scan_lines<false, KIND_YAML>(d, n, sink);
+			} else {
+				scan_lines<false, KIND_TOML>(d, n, sink);
+			}
+		} else if (p_variant == "A++") {
+			if (p_format == "csv") {
+				scan_csv<true>(d, n, sink);
+			} else if (p_format == "json") {
+				scan_json<true>(d, n, sink);
+			} else if (p_format == "ini") {
+				scan_lines<true, KIND_INI>(d, n, sink);
+			} else if (p_format == "xml") {
+				scan_xml<true>(d, n, sink);
+			} else if (p_format == "yaml") {
+				scan_lines<true, KIND_YAML>(d, n, sink);
+			} else {
+				scan_lines<true, KIND_TOML>(d, n, sink);
+			}
+		} else {
+			if (p_format == "csv") {
+				scan_csv<true>(d, n, sink);
+			} else if (p_format == "json") {
+				scan_json<true, true>(d, n, sink);
+			} else if (p_format == "ini") {
+				scan_lines<true, KIND_INI, true>(d, n, sink);
+			} else if (p_format == "xml") {
+				scan_xml<true>(d, n, sink);
+			} else if (p_format == "yaml") {
+				scan_lines<true, KIND_YAML, true>(d, n, sink);
+			} else {
+				scan_lines<true, KIND_TOML, true>(d, n, sink);
+			}
+		}
+	} else if (p_variant == "yyjson") {
+		result = run_yyjson(d, n, sink, dom_parse_only);
+	} else if (p_variant == "simdjson") {
+		result = run_simdjson(d, n, sink, false);
+	} else if (p_variant == "rapidjson") {
+		result = run_rapidjson(d, n, sink, false);
+	} else if (p_variant == "pugixml") {
+		result = run_pugixml(d, n, sink, dom_parse_only);
+	} else if (p_variant == "expat") {
+		result = run_expat(d, n, sink, false);
+	} else if (p_variant == "rapidyaml") {
+		result = run_rapidyaml(d, n, sink, dom_parse_only);
+	} else if (p_variant == "tomlpp") {
+		result = run_tomlpp(d, n, sink, dom_parse_only);
+	} else if (p_variant == "inih") {
+		result = run_inih(d, n, sink, false);
+	} else {
+		return 9;
+	}
+	r_rows = p_parse ? nulls.rows : columns.rows;
+	r_sum = p_parse ? nulls.sum : (int64_t)columns.ints[0].size();
+	return result;
+}
+
+TEST_CASE("[Bench576] Parser benchmark series (only with BENCH576_MODE set)") {
+	OS *os = OS::get_singleton();
+	const String mode = os->get_environment("BENCH576_MODE");
+	if (mode.is_empty()) {
+		return;
+	}
+	const String format = os->get_environment("BENCH576_FORMAT");
+	const String variant = os->get_environment("BENCH576_VARIANT");
+	const String dir = os->get_environment("BENCH576_DIR");
+	const int sizes[] = { 1, 10, 100, 1000, 5000, 10000, 50000, 100000 };
+	if (mode == "GEN") {
+		for (int rows : sizes) {
+			CHECK(make_table(rows)->save(vformat("%s/items_%d.%s", dir, rows, format)) == OK);
+		}
+		return;
+	}
+	const bool parse = mode == "P";
+	const double baseline = peak_mb();
+	LocalVector<char> buffer;
+	for (int rows : sizes) {
+		const String path = vformat("%s/items_%d.%s", dir, rows, format);
+		const int iterations = rows <= 100 ? 1000 : rows == 1000 ? 100
+				: rows == 5000									 ? 20
+				: rows == 10000									 ? 10
+				: rows == 50000									 ? 3
+																 : 1;
+		LocalVector<double> samples;
+		int64_t seen = 0, sum = 0;
+		int code = 0;
+		for (int run = 0; run < 6; run++) {
+			const uint64_t start = os->get_ticks_usec();
+			for (int i = 0; i < iterations; i++) {
+				code = run_variant(format, variant, parse, path, buffer, seen, sum);
+			}
+			if (run > 0) {
+				samples.push_back((os->get_ticks_usec() - start) / 1000.0 / iterations);
+			}
+		}
+		samples.sort();
+		print_line(vformat("BENCH576 format=%s variant=%s mode=%s rows=%d median_ms=%.4f rows_seen=%d code=%d peak_mb=%.1f baseline_mb=%.1f", format, variant, mode, rows, samples[2], seen, code, peak_mb(), baseline));
+	}
 }
 
 } // namespace TestParserBench
