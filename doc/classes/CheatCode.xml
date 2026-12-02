@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CheatCode" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A sequence of [CheatStep]s that runs a command line through the [CommandServer].
+	</brief_description>
+	<description>
+		Press the [member steps] in order (like [code]IDDQD[/code], or hold Ctrl and type [code]TRIBLADE2002[/code]) and [CommandServer] runs [member command_line] and emits [signal CommandServer.cheat_code_matched]. A wrong press or a pause longer than [member step_time] starts over; releasing the [member hold] step starts over.
+		Codes are edited in the Project Settings tab "Cheat Codes" (stored as [code]cheat_codes/&lt;name&gt;[/code]) or registered from code with [method CommandServer.add_cheat_code].
+		The command line follows the kind rules of [method CommandServer.run]: [constant Command.KIND_API] commands always run, so a code can unlock the [constant Command.KIND_CHEAT] commands with a game command like [code]/cheats enable[/code].
+		[codeblocks]
+		[gdscript]
+		var code = CheatCode.new()
+		code.name = "TRIBLADE2002"
+		code.fill_keys_from_name()
+		var hold = CheatStep.new()
+		var ctrl = InputEventKey.new()
+		ctrl.keycode = KEY_CTRL
+		hold.key = ctrl
+		code.hold = hold
+		code.command_line = "/cheats enable"
+		CommandServer.add_cheat_code(code)
+		[/gdscript]
+		[csharp]
+		var code = new CheatCode();
+		code.Name = "TRIBLADE2002";
+		code.FillKeysFromName();
+		var hold = new CheatStep();
+		var ctrl = new InputEventKey();
+		ctrl.Keycode = Key.Ctrl;
+		hold.Key = ctrl;
+		code.Hold = hold;
+		code.CommandLine = "/cheats enable";
+		CommandServer.AddCheatCode(code);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="fill_keys_from_name">
+			<return type="void" />
+			<description>
+				Sets one step per character of [member name] to the key of that character (letters, digits, space and ASCII punctuation; other characters are skipped). The other kinds of existing steps stay; steps beyond the length of the name are removed. The Project Settings tab does this when a code is added and with "Fill From Name".
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="command_line" type="String" setter="set_command_line" getter="get_command_line" default="&quot;&quot;">
+			The line [method CommandServer.run] runs when the code matches, for example [code]/cheats enable[/code]. Empty runs nothing; [signal CommandServer.cheat_code_matched] is emitted anyway.
+		</member>
+		<member name="hold" type="CheatStep" setter="set_hold" getter="get_hold">
+			An optional step that must stay pressed for the whole code, for example Ctrl or a shoulder button. Every kind it has must be pressed (Ctrl [i]and[/i] L1); releasing one starts over. The modifiers of a hold key are ignored in the steps, so with Ctrl held the step [code]T[/code] matches Ctrl+T.
+		</member>
+		<member name="name" type="String" setter="set_code_name" getter="get_code_name" default="&quot;&quot;">
+			The name of the code. [method CommandServer.add_cheat_code] replaces a code with the same name. The project setting [code]cheat_codes/&lt;name&gt;[/code] uses it as key.
+		</member>
+		<member name="once" type="bool" setter="set_once" getter="is_once" default="false">
+			If [code]true[/code], the code matches only once per run (until it is added again).
+		</member>
+		<member name="step_time" type="float" setter="set_step_time" getter="get_step_time" default="1.0">
+			The longest pause between two steps in seconds; a longer pause starts over. [code]0[/code] waits forever.
+		</member>
+		<member name="steps" type="CheatStep[]" setter="set_steps" getter="get_steps" default="[]">
+			The steps in order. Empty steps are skipped.
+		</member>
+	</members>
+</class>
