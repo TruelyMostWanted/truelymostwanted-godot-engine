@@ -298,9 +298,35 @@ TEST_CASE("[Markdown] to_bbcode resolves images and keeps headings after a table
 	CHECK(bbcode.contains("logo"));
 	CHECK_FALSE(bbcode.contains("[img]"));
 	CHECK(bbcode.contains("[url=https://example.com/a.png]web[/url]"));
+	// A missing file stays the alt text (an [img] of it would be an error in the RichTextLabel); an existing one is an [img].
 	markdown->set_path_cache("res://docs/guide.md");
 	bbcode = markdown->to_bbcode(10);
-	CHECK(bbcode.contains("[img]res://docs/img/logo.png[/img]"));
+	CHECK_FALSE(bbcode.contains("[img]"));
+	CHECK(bbcode.contains("logo"));
+
+	const String dir = TestUtils::get_temp_path("markdown_images");
+	DirAccess::make_dir_recursive_absolute(dir);
+	{
+		Ref<FileAccess> file = FileAccess::open(dir.path_join("here.png"), FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("x");
+	}
+	markdown = make("![here](here.png) ![gone](gone.png)\n");
+	markdown->set_path_cache(dir.path_join("guide.md"));
+	bbcode = markdown->to_bbcode(10);
+	CHECK(bbcode.contains("[img]" + dir.path_join("here.png") + "[/img]"));
+	CHECK(bbcode.contains(" gone"));
+	CHECK_FALSE(bbcode.contains("gone.png"));
+	DirAccess::remove_absolute(dir.path_join("here.png"));
+	DirAccess::remove_absolute(dir);
+}
+
+TEST_CASE("[Markdown] to_bbcode keeps the dashes of an option in code together") {
+	const String bbcode = make("Run `godot --editor` now.\n\n```\ngodot --headless\n```\n")->to_bbcode(10);
+	const String joiner = String::chr(0x2060);
+	CHECK(bbcode.contains("[code]godot -" + joiner + "-editor[/code]"));
+	CHECK(bbcode.contains("[code]godot -" + joiner + "-headless[/code]"));
+	CHECK(make("`a - b`")->to_bbcode().contains("[code]a - b[/code]"));
 }
 
 TEST_CASE("[Markdown] Loader and saver take .md only") {

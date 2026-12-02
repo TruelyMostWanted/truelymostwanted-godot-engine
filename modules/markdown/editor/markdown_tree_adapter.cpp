@@ -49,6 +49,8 @@ void MarkdownTreeAdapter::_update_cache() const {
 		names.clear();
 		issue_counts.clear();
 		issue_messages.clear();
+		issue_rows.clear();
+		total_issues = 0;
 		cached = false;
 		return;
 	}
@@ -77,10 +79,14 @@ void MarkdownTreeAdapter::_update_cache() const {
 	issue_counts.resize(count);
 	issue_messages.clear();
 	issue_messages.resize(count);
+	issue_rows.clear();
+	issue_rows.resize(count);
+	total_issues = 0;
 	for (int i = 0; i < count; i++) {
 		issue_counts[i] = 0;
 	}
 	const Ref<DataTableValidation> validation = markdown->validate();
+	total_issues = validation.is_valid() ? validation->get_issue_count() : 0;
 	for (int i = 0; validation.is_valid() && i < validation->get_issue_count(); i++) {
 		// The section of a line is the last one whose heading comes before it (binary search, the headings are in order).
 		const int line = validation->get_issue_line(i);
@@ -100,6 +106,9 @@ void MarkdownTreeAdapter::_update_cache() const {
 		}
 		if (issue_counts[section]++ == 0) {
 			issue_messages[section] = validation->get_issue_message(i);
+		}
+		if (issue_counts[section] <= MAX_ISSUE_ROWS) {
+			issue_rows[section][vformat(TTR("Issue %d (line %d)"), issue_counts[section], line)] = validation->get_issue_message(i);
 		}
 	}
 }
@@ -178,7 +187,39 @@ void MarkdownTreeAdapter::_decorate(Entry &r_entry, int p_depth) const {
 	_update_cache();
 	if (index < (int)issue_counts.size() && issue_counts[index] > 0) {
 		r_entry.value += "  |  " + vformat(TTRN("%d issue: %s", "%d issues, first: %s", issue_counts[index]), issue_counts[index], issue_messages[index]);
+		r_entry.issue_count = issue_counts[index];
+		r_entry.issue = issue_messages[index];
 	}
+}
+
+Variant MarkdownTreeAdapter::get_container(const PackedStringArray &p_path) const {
+	const Markdown *markdown = _get_markdown();
+	int index = -1;
+	if (!markdown || !_find(p_path, index)) {
+		return Variant();
+	}
+	_update_cache();
+	Dictionary rows;
+	if (index < 0) {
+		rows[TTR("Sections")] = markdown->get_section_count();
+		rows[TTR("Issues")] = total_issues;
+		return rows;
+	}
+	rows[TTR("Level")] = markdown->get_section_level(index);
+	rows[TTR("Lines")] = vformat("%d-%d", markdown->get_section_line_start(index), markdown->get_section_line_end(index));
+	rows[TTR("Subsections")] = index < (int)children.size() - 1 ? (int)children[index + 1].size() : 0;
+	rows[TTR("Issues")] = index < (int)issue_counts.size() ? issue_counts[index] : 0;
+	if (index < (int)issue_rows.size()) {
+		for (const KeyValue<Variant, Variant> &kv : issue_rows[index]) {
+			rows[kv.key] = kv.value;
+		}
+	}
+	return rows;
+}
+
+int MarkdownTreeAdapter::get_issue_count() const {
+	_update_cache();
+	return total_issues;
 }
 
 String MarkdownTreeAdapter::format_path(const PackedStringArray &p_path) const {

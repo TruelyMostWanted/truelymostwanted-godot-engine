@@ -214,6 +214,12 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		child->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), child_path)));
 		child->set_icon(0, get_editor_theme_icon(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("Array") : SNAME("Dictionary")));
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
+		if (entry.issue_count > 0) {
+			// The problems of the format's checks (Markdown): a warning icon, the count and the first message.
+			child->set_icon(0, get_editor_theme_icon(SNAME("NodeWarning")));
+			child->set_suffix(0, child->get_suffix(0) + "  " + vformat(TTRN("(%d issue)", "(%d issues)", entry.issue_count), entry.issue_count));
+			child->set_tooltip_text(0, child->get_tooltip_text(0) + "\n" + entry.issue);
+		}
 		child->set_metadata(0, child_path);
 		child->set_editable(0, named); // List items have no name to change.
 		if (file->table.is_valid() && String(file->table->get_location().key) == DataTreeAdapter::join_path(child_path)) {
@@ -618,6 +624,9 @@ void DataTreeEditor::_update_status() {
 	if (file && file->table.is_valid()) {
 		const String key = file->table->get_location().key;
 		parts.push_back(key.is_empty() ? TTR("Top level") : file->adapter->format_path(DataTreeAdapter::split_path(key)));
+	}
+	if (file && file->adapter.is_valid() && file->adapter->get_issue_count() > 0) {
+		parts.push_back(vformat(TTRN("%d issue", "%d issues", file->adapter->get_issue_count()), file->adapter->get_issue_count()));
 	}
 	if (file && file->adapter.is_valid() && !file->adapter->get_text_notice().is_empty()) {
 		parts.push_back(file->adapter->get_text_notice());

@@ -50,6 +50,10 @@ class MarkdownTreeAdapter : public DataTreeAdapter {
 	// The issues of Markdown.validate() in each section's own lines (not its subsections), and the first message.
 	mutable LocalVector<int> issue_counts;
 	mutable LocalVector<String> issue_messages;
+	// The same as rows of the section's table ("Issue 1 (line 5)" -> message), and the count of the whole file.
+	mutable LocalVector<Dictionary> issue_rows;
+	mutable int total_issues = 0;
+	static constexpr int MAX_ISSUE_ROWS = 100;
 
 	Markdown *_get_markdown() const;
 	void _update_cache() const;
@@ -71,7 +75,9 @@ public:
 
 	// "Guide > Install > Linux".
 	virtual String format_path(const PackedStringArray &p_path) const override;
-	virtual Variant get_container(const PackedStringArray &p_path) const override { return Variant(); }
+	// The table of a section: its level, lines, subsections and issues (read-only; the text is edited in the text editor).
+	virtual Variant get_container(const PackedStringArray &p_path) const override;
+	virtual int get_issue_count() const override;
 	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override { return ERR_UNAVAILABLE; }
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override { return ERR_UNAVAILABLE; }
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override { return ERR_UNAVAILABLE; }

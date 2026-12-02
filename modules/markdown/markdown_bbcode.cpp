@@ -30,6 +30,8 @@
 
 #include "markdown.h"
 
+#include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/string/ustring.h"
 
@@ -45,6 +47,19 @@ static String _bb_escape_char(char32_t p_char) {
 		return "[rb]";
 	}
 	return String::chr(p_char);
+}
+
+// A code span or block: brackets are escaped, and the "-" of a run of them are joined so that a line wrap or the font's
+// kerning does not split an option like "--editor" into "- -editor".
+static String _bb_escape_code(const String &p_text) {
+	String out;
+	for (int i = 0; i < p_text.length(); i++) {
+		if (p_text[i] == '-' && i > 0 && p_text[i - 1] == '-') {
+			out += String::chr(0x2060); // WORD JOINER: no width, no break.
+		}
+		out += _bb_escape_char(p_text[i]);
+	}
+	return out;
 }
 
 static String _bb_escape(const String &p_text) {
@@ -163,7 +178,7 @@ static String _bb_inline(const String &p_text, const String &p_base_dir) {
 				if (code.length() > 2 && code.begins_with(" ") && code.ends_with(" ")) {
 					code = code.substr(1, code.length() - 2);
 				}
-				out += "[code]" + _bb_escape(code) + "[/code]";
+				out += "[code]" + _bb_escape_code(code) + "[/code]";
 				i = close + run;
 			} else {
 				out += String("`").repeat(run);
@@ -179,10 +194,14 @@ static String _bb_inline(const String &p_text, const String &p_base_dir) {
 				const String target = _bb_target(p_text.substr(close + 2, target_end - close - 2));
 				if (target.contains("://") && !target.begins_with("res://") && !target.begins_with("user://")) {
 					out += "[url=" + target + "]" + _bb_escape(p_text.substr(i + 2, close - i - 2)) + "[/url]";
-				} else if (target.is_absolute_path() || !p_base_dir.is_empty()) {
-					out += "[img]" + (target.is_absolute_path() ? target : p_base_dir.path_join(target).simplify_path()) + "[/img]";
 				} else {
-					out += _bb_escape(p_text.substr(i + 2, close - i - 2)); // No file to resolve against: the alt text.
+					// A missing file (or none to resolve against) would be an error in the RichTextLabel: the alt text instead.
+					const String image = target.is_absolute_path() ? target : (p_base_dir.is_empty() ? String() : p_base_dir.path_join(target).simplify_path());
+					if (!image.is_empty() && (ResourceLoader::exists(image) || (!image.begins_with("res://") && FileAccess::exists(image)))) {
+						out += "[img]" + image + "[/img]";
+					} else {
+						out += _bb_escape(p_text.substr(i + 2, close - i - 2));
+					}
 				}
 				i = target_end + 1;
 				continue;
@@ -398,7 +417,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 				first = false;
 				next++;
 			}
-			out += "[code]" + _bb_escape(code) + "[/code]\n\n";
+			out += "[code]" + _bb_escape_code(code) + "[/code]\n\n";
 			line = next;
 			continue;
 		}

@@ -39,6 +39,8 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/editor_node.h"
+#include "editor/markdown_inspector_plugin.h"
 #include "editor/markdown_tree_adapter.h"
 #endif // TOOLS_ENABLED
 
@@ -46,6 +48,12 @@ static Ref<ResourceFormatLoaderTextData> resource_loader_markdown;
 static Ref<ResourceFormatSaverTextData> resource_saver_markdown;
 
 void initialize_markdown_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorNode::add_init_callback(&EditorInspectorPluginMarkdown::register_plugin);
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
