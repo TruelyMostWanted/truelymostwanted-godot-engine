@@ -120,7 +120,7 @@
 			<return type="XMLWriter" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="Resource" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
 			<description>
 				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>
@@ -128,7 +128,7 @@
 		<method name="open_buffer" qualifiers="static">
 			<return type="XMLWriter" />
 			<param index="0" name="options" type="SerializerOptions" default="null" />
-			<param index="1" name="format" type="Resource" default="null" />
+			<param index="1" name="format" type="XML" default="null" />
 			<description>
 				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>

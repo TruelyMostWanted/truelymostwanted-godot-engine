@@ -26,7 +26,7 @@
 			<return type="JSONWriter" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="Resource" default="null" />
+			<param index="2" name="format" type="JSON" default="null" />
 			<description>
 				Opens [param path] for writing. The records go to [code]path.tmp[/code]; [method RecordWriter.close] replaces the file at [param path] with it. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened.
 				[param format]: A [JSON] whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
@@ -35,7 +35,7 @@
 		<method name="open_buffer" qualifiers="static">
 			<return type="JSONWriter" />
 			<param index="0" name="options" type="SerializerOptions" default="null" />
-			<param index="1" name="format" type="Resource" default="null" />
+			<param index="1" name="format" type="JSON" default="null" />
 			<description>
 				Opens a writer that keeps the output in memory: read it with [method RecordWriter.get_text] or [method RecordWriter.get_buffer] after [method RecordWriter.close].
 				[param format]: A [JSON] whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.

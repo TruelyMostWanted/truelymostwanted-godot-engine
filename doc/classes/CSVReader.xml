@@ -49,7 +49,7 @@
 			<return type="CSVReader" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="Resource" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
 				Opens the file at [param path] and reads the header row (with [member CSV.headers]). [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened, the header row is invalid (a quoted cell that is not closed) or the delimiter is not an ASCII character.
 				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
@@ -59,7 +59,7 @@
 			<return type="CSVReader" />
 			<param index="0" name="bytes" type="PackedByteArray" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="Resource" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
 				Like [method open], for a document that is already in memory. The bytes are kept until the reader is closed.
 				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.

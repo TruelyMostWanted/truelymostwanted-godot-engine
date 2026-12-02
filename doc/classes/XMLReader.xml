@@ -29,7 +29,7 @@
 			<return type="XMLReader" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="Resource" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
 			<description>
 				Opens the file at [param path] and reads what comes before the first record. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened or holds no table.
 				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
@@ -39,7 +39,7 @@
 			<return type="XMLReader" />
 			<param index="0" name="bytes" type="PackedByteArray" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="Resource" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
 			<description>
 				Like [method open], for a document that is already in memory, for example from a download. The bytes are kept until the reader is closed.
 				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
