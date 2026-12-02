@@ -207,6 +207,13 @@ Ref<DataTable> DataTable::create_from_nodes(Node *p_root, int p_mode, const Ref<
 		nodes.push_back(p_root);
 	}
 	_nodes_collect(p_root, p_mode == Node::NODE_TABLE_DESCENDANTS || p_mode == Node::NODE_TABLE_SELF_AND_DESCENDANTS, nodes);
+	return create_from_node_list(p_root, nodes, p_options, p_use_relative_paths);
+}
+
+Ref<DataTable> DataTable::create_from_node_list(Node *p_root, const LocalVector<Node *> &p_nodes, const Ref<SerializerOptions> &p_options, bool p_use_relative_paths) {
+	ERR_FAIL_NULL_V(p_root, Ref<DataTable>());
+	ERR_FAIL_COND_V_MSG(!p_use_relative_paths && !p_root->is_inside_tree(), Ref<DataTable>(), "Absolute node paths need the root node inside the scene tree.");
+	const LocalVector<Node *> &nodes = p_nodes;
 
 	// The stored properties of all nodes, in the order they are first seen.
 	LocalVector<PropertyFilter::Property> available;

@@ -74,6 +74,32 @@ bool PropertyFilter::get_declared_properties(const String &p_class, LocalVector<
 	return true;
 }
 
+void PropertyFilter::split_entry(const String &p_entry, String &r_prefix, String &r_value) {
+	r_prefix = "p";
+	r_value = p_entry.strip_edges();
+	if (r_value.length() >= 2 && r_value[1] == ':' && (r_value[0] == 'p' || r_value[0] == 'c' || r_value[0] == 't')) {
+		r_prefix = r_value.substr(0, 1);
+		r_value = r_value.substr(2).strip_edges();
+	}
+}
+
+bool PropertyFilter::is_entry_valid(const String &p_entry, const HashSet<String> &p_stored) {
+	String prefix, value;
+	split_entry(p_entry, prefix, value);
+	if (value.is_empty()) {
+		return false;
+	}
+	if (prefix == "p") {
+		return p_stored.has(value.get_slicec('.', 0));
+	}
+	if (prefix == "c") {
+		LocalVector<String> names;
+		return get_declared_properties(value, names);
+	}
+	const Variant::Type type = Variant::get_type_by_name(value);
+	return type != Variant::VARIANT_MAX && type != Variant::NIL;
+}
+
 bool PropertyFilter::select(const LocalVector<Property> &p_available, const PackedStringArray &p_filter, SerializerOptions::FilterRule p_mode, LocalVector<String> &r_columns, HashSet<String> &r_excluded) {
 	r_columns.clear();
 	r_excluded.clear();
@@ -86,12 +112,8 @@ bool PropertyFilter::select(const LocalVector<Property> &p_available, const Pack
 	}
 	LocalVector<String> matches; // In filter order, with duplicates.
 	for (const String &entry : p_filter) {
-		String prefix = "p";
-		String value = entry.strip_edges();
-		if (value.length() >= 2 && value[1] == ':' && (value[0] == 'p' || value[0] == 'c' || value[0] == 't')) {
-			prefix = value.substr(0, 1);
-			value = value.substr(2).strip_edges();
-		}
+		String prefix, value;
+		split_entry(entry, prefix, value);
 		if (value.is_empty()) {
 			WARN_PRINT(vformat("The property filter entry \"%s\" is empty.", entry));
 			continue;

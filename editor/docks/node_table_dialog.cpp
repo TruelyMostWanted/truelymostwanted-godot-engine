@@ -56,6 +56,7 @@
 #include "scene/gui/split_container.h"
 #include "scene/gui/tree.h"
 #include "scene/main/node.h"
+#include "scene/main/timer.h"
 #include "servers/display/display_server.h"
 
 namespace {
@@ -86,20 +87,60 @@ bool _node_table_chain_has(const LocalVector<StringName> &p_chain, const StringN
 	return false;
 }
 
-// The prefix and value of a filter entry; no prefix is `p`.
-void _node_table_split_entry(const String &p_entry, String &r_prefix, String &r_value) {
-	r_prefix = "p";
-	r_value = p_entry.strip_edges();
-	if (r_value.length() >= 2 && r_value[1] == ':' && (r_value[0] == 'p' || r_value[0] == 'c' || r_value[0] == 't')) {
-		r_prefix = r_value.substr(0, 1);
-		r_value = r_value.substr(2).strip_edges();
-	}
-}
-
 String _node_table_normalize(const String &p_entry) {
 	String prefix, value;
-	_node_table_split_entry(p_entry, prefix, value);
+	PropertyFilter::split_entry(p_entry, prefix, value);
 	return prefix + ":" + value;
+}
+
+// The object that owns the last property of a dotted column (`material.albedo_color`: the material), or null.
+Object *_node_table_get_holder(Object *p_object, const Vector<String> &p_parts) {
+	Object *object = p_object;
+	for (int i = 0; i + 1 < p_parts.size() && object != nullptr; i++) {
+		bool valid = false;
+		const Variant value = object->get(p_parts[i], &valid);
+		object = valid && value.get_type() == Variant::OBJECT ? value.get_validated_object() : nullptr;
+	}
+	return object;
+}
+
+struct _NodeTableSnapshot {
+	ObjectID holder;
+	StringName property;
+	Variant before;
+};
+
+// Arrays and Dictionaries are shared references: a copy keeps the value from before.
+Variant _node_table_copy(const Variant &p_value) {
+	const Variant::Type type = p_value.get_type();
+	return type == Variant::ARRAY || type == Variant::DICTIONARY ? p_value.duplicate(false) : p_value;
+}
+
+// Snapshots a property; a Dictionary cell over an object changes the fields of that object in place, so the fields too.
+void _node_table_snapshot(Object *p_holder, const StringName &p_property, const Variant &p_cell, HashSet<String> &r_seen, LocalVector<_NodeTableSnapshot> &r_list) {
+	bool valid = false;
+	const Variant value = p_holder->get(p_property, &valid);
+	if (!valid) {
+		return;
+	}
+	const String key = itos(p_holder->get_instance_id()) + ":" + String(p_property);
+	if (!r_seen.has(key)) {
+		r_seen.insert(key);
+		_NodeTableSnapshot item;
+		item.holder = p_holder->get_instance_id();
+		item.property = p_property;
+		item.before = _node_table_copy(value);
+		r_list.push_back(item);
+	}
+	if (p_cell.get_type() == Variant::DICTIONARY && value.get_type() == Variant::OBJECT) {
+		Object *object = value.get_validated_object();
+		if (object) {
+			const Dictionary fields = p_cell;
+			for (const Variant &field : fields.get_key_list()) {
+				_node_table_snapshot(object, StringName(String(field)), fields[field], r_seen, r_list);
+			}
+		}
+	}
 }
 
 } // namespace
@@ -206,38 +247,31 @@ int NodeTableDialog::_get_table_mode() const {
 	return descendants ? Node::NODE_TABLE_DESCENDANTS : Node::NODE_TABLE_CHILDREN;
 }
 
-Ref<DataTable> NodeTableDialog::_create_table() const {
+void NodeTableDialog::_collect() {
+	nodes.clear();
+	stored_properties.clear();
 	Node *node = _get_node();
-	ERR_FAIL_NULL_V(node, Ref<DataTable>());
-	LocalVector<Node *> nodes;
+	ERR_FAIL_NULL(node);
 	collect_nodes(node, mode_button->get_selected() == 1, include_check->is_pressed(), nodes);
-	// Only entries that match something are given on: a filter being typed must not warn in the console.
-	HashSet<String> stored;
 	for (const Node *item : nodes) {
 		List<PropertyInfo> list;
 		item->get_property_list(&list);
 		for (const PropertyInfo &info : list) {
 			if (info.usage & PROPERTY_USAGE_STORAGE) {
-				stored.insert(info.name);
+				stored_properties.insert(info.name);
 			}
 		}
 	}
+}
+
+Ref<DataTable> NodeTableDialog::_create_table(bool p_preview) const {
+	Node *node = _get_node();
+	ERR_FAIL_NULL_V(node, Ref<DataTable>());
+	// Only entries that match something are given on: a filter being typed must not warn in the console.
 	const PackedStringArray entries = parse_filter(filter_edit->get_text());
 	PackedStringArray valid;
 	for (const String &entry : entries) {
-		String prefix, value;
-		_node_table_split_entry(entry, prefix, value);
-		bool ok = false;
-		if (prefix == "p") {
-			ok = stored.has(value.get_slicec('.', 0));
-		} else if (prefix == "c") {
-			LocalVector<String> names;
-			ok = PropertyFilter::get_declared_properties(value, names);
-		} else {
-			const Variant::Type type = Variant::get_type_by_name(value);
-			ok = type != Variant::VARIANT_MAX && type != Variant::NIL;
-		}
-		if (ok) {
+		if (PropertyFilter::is_entry_valid(entry, stored_properties)) {
 			valid.push_back(entry);
 		}
 	}
@@ -247,7 +281,39 @@ Ref<DataTable> NodeTableDialog::_create_table() const {
 	Ref<SerializerOptions> options;
 	options.instantiate();
 	options->set_property_filter(valid);
-	Ref<DataTable> table = DataTable::create_from_nodes(node, _get_table_mode(), options, relative_check->is_pressed());
+	Ref<DataTable> table;
+	if (p_preview && nodes.size() > (uint32_t)PREVIEW_ROWS) {
+		// The first PREVIEW_ROWS nodes, the first node of each class first so that its columns show.
+		LocalVector<bool> taken;
+		taken.resize(nodes.size());
+		HashSet<String> kinds;
+		int count = 0;
+		for (uint32_t idx = 0; idx < nodes.size(); idx++) {
+			taken[idx] = false;
+			const Ref<Script> script = nodes[idx]->get_script();
+			const String kind = String(nodes[idx]->get_class_name()) + ":" + (script.is_valid() ? script->get_path() : String());
+			if (count < PREVIEW_ROWS && !kinds.has(kind)) {
+				kinds.insert(kind);
+				taken[idx] = true;
+				count++;
+			}
+		}
+		for (uint32_t idx = 0; idx < nodes.size() && count < PREVIEW_ROWS; idx++) {
+			if (!taken[idx]) {
+				taken[idx] = true;
+				count++;
+			}
+		}
+		LocalVector<Node *> subset;
+		for (uint32_t idx = 0; idx < nodes.size(); idx++) {
+			if (taken[idx]) {
+				subset.push_back(nodes[idx]);
+			}
+		}
+		table = DataTable::create_from_node_list(node, subset, options, relative_check->is_pressed());
+	} else {
+		table = DataTable::create_from_node_list(node, nodes, options, relative_check->is_pressed());
+	}
 	if (table.is_valid()) {
 		table->set_name(vformat(TTR("%s nodes"), String(node->get_name())));
 	}
@@ -256,7 +322,8 @@ Ref<DataTable> NodeTableDialog::_create_table() const {
 
 String NodeTableDialog::_get_metadata_key(const Node *p_node) const {
 	const Node *scene = EditorNode::get_singleton()->get_edited_scene();
-	const String scene_path = scene ? scene->get_scene_file_path() : String();
+	// An unsaved scene has no path: its root name keeps the unsaved scenes apart.
+	const String scene_path = scene ? (scene->get_scene_file_path().is_empty() ? "unsaved:" + String(scene->get_name()) : scene->get_scene_file_path()) : String();
 	const String node_path = scene && (scene == p_node || scene->is_ancestor_of(p_node)) ? String(scene->get_path_to(p_node)) : String(".");
 	return (scene_path + "::" + node_path).md5_text();
 }
@@ -285,8 +352,7 @@ void NodeTableDialog::_load_choice(const Node *p_node) {
 void NodeTableDialog::_rebuild_classes() {
 	Node *node = _get_node();
 	ERR_FAIL_NULL(node);
-	LocalVector<Node *> nodes;
-	collect_nodes(node, mode_button->get_selected() == 1, include_check->is_pressed(), nodes);
+	_collect();
 	collect_classes(nodes, classes);
 	const TreeItem *previous = class_tree->get_selected();
 	const StringName selected = previous ? StringName(String(previous->get_metadata(0))) : StringName();
@@ -330,11 +396,6 @@ void NodeTableDialog::_rebuild_properties() {
 	property_label->set_text(vformat(TTR("Properties of %s"), String(class_name)));
 	// The types come from the first node of the class.
 	HashMap<String, Variant::Type> types;
-	Node *node = _get_node();
-	LocalVector<Node *> nodes;
-	if (node) {
-		collect_nodes(node, mode_button->get_selected() == 1, include_check->is_pressed(), nodes);
-	}
 	for (const Node *item : nodes) {
 		LocalVector<StringName> chain;
 		_node_table_get_chain(item, chain);
@@ -389,17 +450,30 @@ void NodeTableDialog::_update_checks() {
 }
 
 void NodeTableDialog::_update_preview() {
-	const Ref<DataTable> table = _create_table();
-	preview->set_table(table);
-	const bool has_filter = !parse_filter(filter_edit->get_text()).is_empty();
-	if (table.is_null()) {
-		preview_label->set_text(has_filter ? TTR("The filter matches no property.") : TTR("No nodes."));
-	} else {
-		const int rows = table->get_row_count();
-		preview_label->set_text(vformat(TTR("Preview: the first %d of %d rows, %d columns"), MIN(rows, PREVIEW_ROWS), rows, table->get_column_count()));
+	if (!_get_node()) {
+		return;
 	}
+	const Ref<DataTable> table = _create_table(true);
+	preview->set_table(table);
+	const PackedStringArray entries = parse_filter(filter_edit->get_text());
+	PackedStringArray ignored;
+	for (const String &entry : entries) {
+		if (!PropertyFilter::is_entry_valid(entry, stored_properties)) {
+			ignored.push_back(entry);
+		}
+	}
+	String text;
+	if (table.is_null()) {
+		text = entries.is_empty() ? TTR("No nodes.") : TTR("The filter matches no property.");
+	} else {
+		text = vformat(TTR("Preview: the first %d of %d rows, %d columns"), MIN((int)nodes.size(), PREVIEW_ROWS), (int)nodes.size(), table->get_column_count());
+	}
+	if (!ignored.is_empty()) {
+		text += " " + vformat(TTR("Ignored: %s"), join_filter(ignored));
+	}
+	preview_label->set_text(text);
 	// A filter that matches nothing is shown in the error color.
-	if (table.is_null() && has_filter) {
+	if (table.is_null() && !entries.is_empty()) {
 		filter_edit->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
 	} else {
 		filter_edit->remove_theme_color_override(SceneStringName(font_color));
@@ -447,9 +521,17 @@ void NodeTableDialog::_options_changed() {
 	_update_preview();
 }
 
-void NodeTableDialog::_filter_changed(const String &p_text) {
+void NodeTableDialog::_filter_changed(const String &) {
+	// The checks follow at once, the preview when the typing pauses.
 	_update_checks();
-	_update_preview();
+	filter_timer->start();
+}
+
+void NodeTableDialog::_visibility_changed() {
+	// Closing with the window button saves the choice too.
+	if (!is_visible()) {
+		_save_choice();
+	}
 }
 
 void NodeTableDialog::_copy_filter() {
@@ -458,7 +540,7 @@ void NodeTableDialog::_copy_filter() {
 
 void NodeTableDialog::_confirmed() {
 	_save_choice();
-	const Ref<DataTable> table = _create_table();
+	const Ref<DataTable> table = _create_table(false);
 	if (table.is_null()) {
 		EditorToaster::get_singleton()->popup_str(TTR("The node table is empty: no node or no property matches."), EditorToaster::SEVERITY_WARNING);
 		return;
@@ -495,85 +577,95 @@ void NodeTableDialog::popup_apply(Node *p_node) {
 	apply_dialog->popup_file_dialog();
 }
 
-void NodeTableDialog::_apply_file_selected(const String &p_path) {
-	Node *node = ObjectDB::get_instance<Node>(apply_node_id);
-	ERR_FAIL_NULL(node);
-	Ref<DataTable> table;
-	table.instantiate();
-	if (table->load(p_path) != OK) {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't read the table \"%s\"."), p_path.get_file()), EditorToaster::SEVERITY_ERROR);
-		return;
-	}
-	int path_column = table->find_column("node_path");
-	if (path_column == -1 && table->get_key_column() != StringName()) {
-		path_column = table->find_column(table->get_key_column());
+Error NodeTableDialog::compute_apply(Node *p_root, const Ref<DataTable> &p_table, LocalVector<ApplyChange> &r_changes) {
+	ERR_FAIL_NULL_V(p_root, ERR_INVALID_PARAMETER);
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	r_changes.clear();
+	int path_column = p_table->find_column("node_path");
+	if (path_column == -1 && p_table->get_key_column() != StringName()) {
+		path_column = p_table->find_column(p_table->get_key_column());
 	}
 	if (path_column == -1) {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" has no node_path column."), p_path.get_file()), EditorToaster::SEVERITY_ERROR);
-		return;
+		return ERR_INVALID_DATA;
 	}
-	// The values before: the properties of the columns on the nodes of the rows.
-	struct Before {
-		ObjectID id;
-		StringName property;
-		Variant value;
-	};
-	LocalVector<Before> before;
+	// The values before: every cell's property on the node of its row (or on the resource of a dotted column).
 	HashSet<String> seen;
-	LocalVector<StringName> properties;
-	for (int column = 0; column < table->get_column_count(); column++) {
-		if (column != path_column) {
-			properties.push_back(StringName(String(table->get_column_name(column)).get_slicec('.', 0)));
-		}
-	}
-	for (int row = 0; row < table->get_row_count(); row++) {
-		if (!table->has_cell(row, path_column)) {
+	LocalVector<_NodeTableSnapshot> before;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		if (!p_table->has_cell(row, path_column)) {
 			continue;
 		}
-		Node *target = node->get_node_or_null(NodePath(String(table->get_cell(row, path_column))));
+		Node *target = p_root->get_node_or_null(NodePath(String(p_table->get_cell(row, path_column))));
 		if (!target) {
 			continue;
 		}
-		for (const StringName &property : properties) {
-			bool valid = false;
-			const Variant value = target->get(property, &valid);
-			const String key = itos(target->get_instance_id()) + ":" + String(property);
-			if (valid && !seen.has(key)) {
-				seen.insert(key);
-				Before item;
-				item.id = target->get_instance_id();
-				item.property = property;
-				item.value = value;
-				before.push_back(item);
+		for (int column = 0; column < p_table->get_column_count(); column++) {
+			if (column == path_column || !p_table->has_cell(row, column)) {
+				continue;
+			}
+			const Vector<String> parts = String(p_table->get_column_name(column)).split(".");
+			Object *holder = _node_table_get_holder(target, parts);
+			if (holder) {
+				_node_table_snapshot(holder, StringName(parts[parts.size() - 1]), p_table->get_cell(row, column), seen, before);
 			}
 		}
 	}
-	table->apply_to_nodes(node);
-	LocalVector<Before> changed;
-	for (const Before &item : before) {
-		const Object *object = ObjectDB::get_instance(item.id);
-		if (!object) {
+	const Error err = p_table->apply_to_nodes(p_root);
+	// The nodes get their old values back: the undo action sets the new ones, so that it is one consistent action.
+	for (const _NodeTableSnapshot &item : before) {
+		Object *holder = ObjectDB::get_instance(item.holder);
+		if (!holder) {
 			continue;
 		}
-		const Variant now = object->get(item.property);
-		if (now.get_type() != item.value.get_type() || now != item.value) {
-			changed.push_back(item);
+		const Variant now = holder->get(item.property);
+		if (now.get_type() == item.before.get_type() && now == item.before) {
+			continue;
 		}
+		ApplyChange change;
+		change.holder = item.holder;
+		change.property = item.property;
+		change.before = item.before;
+		change.after = _node_table_copy(now);
+		r_changes.push_back(change);
 	}
-	if (changed.is_empty()) {
+	for (int idx = (int)r_changes.size() - 1; idx >= 0; idx--) {
+		ObjectDB::get_instance(r_changes[idx].holder)->set(r_changes[idx].property, r_changes[idx].before);
+	}
+	return err;
+}
+
+Error NodeTableDialog::compute_apply_file(Node *p_root, const String &p_path, LocalVector<ApplyChange> &r_changes) {
+	r_changes.clear();
+	Ref<DataTable> table;
+	table.instantiate();
+	if (table->load(p_path) != OK) {
+		return ERR_FILE_CANT_READ;
+	}
+	return compute_apply(p_root, table, r_changes);
+}
+
+void NodeTableDialog::_apply_file_selected(const String &p_path) {
+	Node *node = ObjectDB::get_instance<Node>(apply_node_id);
+	ERR_FAIL_NULL(node);
+	LocalVector<ApplyChange> changes;
+	const Error err = compute_apply_file(node, p_path, changes);
+	if (err == ERR_FILE_CANT_READ) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't read the table \"%s\"."), p_path.get_file()), EditorToaster::SEVERITY_ERROR);
+		return;
+	}
+	if (err == ERR_INVALID_DATA) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" has no node_path column."), p_path.get_file()), EditorToaster::SEVERITY_ERROR);
+		return;
+	}
+	if (changes.is_empty()) {
 		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" changes no property."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
 		return;
 	}
-	// The nodes are changed already: the one action only records the change for undo and redo.
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action(TTR("Apply Node Table"), UndoRedo::MERGE_DISABLE, EditorNode::get_singleton()->get_edited_scene());
-	for (const Before &item : changed) {
-		Object *object = ObjectDB::get_instance(item.id);
-		undo_redo->add_do_property(object, item.property, object->get(item.property));
-		undo_redo->add_undo_property(object, item.property, item.value);
-	}
-	undo_redo->commit_action(false);
-	EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied \"%s\": %d properties changed."), p_path.get_file(), (int)changed.size()), EditorToaster::SEVERITY_INFO);
+	add_apply_changes(changes, undo_redo);
+	undo_redo->commit_action();
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied \"%s\": %d properties changed."), p_path.get_file(), (int)changes.size()), EditorToaster::SEVERITY_INFO);
 }
 
 void NodeTableDialog::_notification(int p_what) {
@@ -587,7 +679,8 @@ void NodeTableDialog::_notification(int p_what) {
 NodeTableDialog::NodeTableDialog() {
 	set_ok_button_text(TTR("Open in Data Table Dock"));
 	connect(SceneStringName(confirmed), callable_mp(this, &NodeTableDialog::_confirmed));
-	connect("canceled", callable_mp(this, &NodeTableDialog::_save_choice));
+	connect(SNAME("canceled"), callable_mp(this, &NodeTableDialog::_save_choice));
+	connect(SceneStringName(visibility_changed), callable_mp(this, &NodeTableDialog::_visibility_changed));
 
 	VBoxContainer *main = memnew(VBoxContainer);
 	add_child(main);
@@ -638,8 +731,8 @@ NodeTableDialog::NodeTableDialog() {
 	class_tree->set_hide_root(true);
 	class_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	class_tree->set_custom_minimum_size(Size2(260, 200) * EDSCALE);
-	class_tree->connect("item_selected", callable_mp(this, &NodeTableDialog::_class_selected));
-	class_tree->connect("item_edited", callable_mp(this, &NodeTableDialog::_class_edited));
+	class_tree->connect(SceneStringName(item_selected), callable_mp(this, &NodeTableDialog::_class_selected));
+	class_tree->connect(SNAME("item_edited"), callable_mp(this, &NodeTableDialog::_class_edited));
 	class_box->add_child(class_tree);
 
 	VBoxContainer *property_box = memnew(VBoxContainer);
@@ -651,7 +744,7 @@ NodeTableDialog::NodeTableDialog() {
 	property_tree->set_hide_root(true);
 	property_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	property_tree->set_custom_minimum_size(Size2(260, 200) * EDSCALE);
-	property_tree->connect("item_edited", callable_mp(this, &NodeTableDialog::_property_edited));
+	property_tree->connect(SNAME("item_edited"), callable_mp(this, &NodeTableDialog::_property_edited));
 	property_box->add_child(property_tree);
 
 	HBoxContainer *filter_box = memnew(HBoxContainer);
@@ -668,6 +761,11 @@ NodeTableDialog::NodeTableDialog() {
 	copy_button->set_text(TTR("Copy"));
 	copy_button->connect(SceneStringName(pressed), callable_mp(this, &NodeTableDialog::_copy_filter));
 	filter_box->add_child(copy_button);
+	filter_timer = memnew(Timer);
+	filter_timer->set_one_shot(true);
+	filter_timer->set_wait_time(0.3);
+	filter_timer->connect(SNAME("timeout"), callable_mp(this, &NodeTableDialog::_update_preview));
+	add_child(filter_timer);
 
 	preview_label = memnew(Label);
 	main->add_child(preview_label);
@@ -682,6 +780,6 @@ NodeTableDialog::NodeTableDialog() {
 	apply_dialog->set_file_mode(FileDialog::FILE_MODE_OPEN_FILE);
 	apply_dialog->set_access(FileDialog::ACCESS_RESOURCES);
 	apply_dialog->set_title(TTR("Apply Node Table"));
-	apply_dialog->connect("file_selected", callable_mp(this, &NodeTableDialog::_apply_file_selected));
+	apply_dialog->connect(SNAME("file_selected"), callable_mp(this, &NodeTableDialog::_apply_file_selected));
 	add_child(apply_dialog);
 }

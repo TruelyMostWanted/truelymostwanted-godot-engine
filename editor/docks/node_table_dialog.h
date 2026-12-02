@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/data_table.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "scene/gui/dialogs.h"
 
@@ -43,6 +44,7 @@ class LineEdit;
 class MenuButton;
 class Node;
 class OptionButton;
+class Timer;
 class Tree;
 class TreeItem;
 
@@ -63,6 +65,14 @@ public:
 		int count = 0; // The nodes of this class, derived classes included.
 	};
 
+	// One property that Apply changes: `holder` is the node or the nested resource that owns `property`.
+	struct ApplyChange {
+		ObjectID holder;
+		StringName property;
+		Variant before;
+		Variant after;
+	};
+
 	static constexpr int PREVIEW_ROWS = 10;
 
 private:
@@ -72,6 +82,10 @@ private:
 	ObjectID apply_node_id;
 	bool updating = false;
 	LocalVector<ClassEntry> classes;
+	// Cached per node set (rebuilt when an option changes), not per keystroke.
+	LocalVector<Node *> nodes;
+	HashSet<String> stored_properties;
+	Timer *filter_timer = nullptr;
 
 	OptionButton *mode_button = nullptr;
 	CheckBox *include_check = nullptr;
@@ -88,7 +102,8 @@ private:
 
 	Node *_get_node() const;
 	int _get_table_mode() const;
-	Ref<DataTable> _create_table() const;
+	Ref<DataTable> _create_table(bool p_preview) const;
+	void _collect();
 	String _get_metadata_key(const Node *p_node) const;
 	void _save_choice() const;
 	void _load_choice(const Node *p_node);
@@ -102,9 +117,10 @@ private:
 	void _property_edited();
 	void _type_menu_pressed(int p_id);
 	void _options_changed();
-	void _filter_changed(const String &p_text);
+	void _filter_changed(const String &);
 	void _copy_filter();
 	void _confirmed();
+	void _visibility_changed();
 	void _apply_file_selected(const String &p_path);
 
 protected:
@@ -120,6 +136,23 @@ public:
 	static String join_filter(const PackedStringArray &p_filter);
 	// The filter with `p_entry` added at the end or removed (a `p:` prefix is the same as none).
 	static PackedStringArray set_filter_entry(const PackedStringArray &p_filter, const String &p_entry, bool p_on);
+
+	// The changes a table file makes on the nodes below `p_root`, found without leaving the nodes changed: each property is
+	// read before and after DataTable::apply_to_nodes() by its holder (the node, or the resource of a dotted column such as
+	// `material.albedo_color`), then restored. ERR_FILE_CANT_READ for a file that does not load, ERR_INVALID_DATA without a
+	// `node_path` or key column. Rows whose node is missing are skipped.
+	static Error compute_apply(Node *p_root, const Ref<DataTable> &p_table, LocalVector<ApplyChange> &r_changes);
+	static Error compute_apply_file(Node *p_root, const String &p_path, LocalVector<ApplyChange> &r_changes);
+	// Adds the changes to the open action of an EditorUndoRedoManager or an UndoRedo; commit it with execute.
+	template <typename T>
+	static void add_apply_changes(const LocalVector<ApplyChange> &p_changes, T *p_undo_redo) {
+		for (const ApplyChange &change : p_changes) {
+			Object *holder = ObjectDB::get_instance(change.holder);
+			ERR_CONTINUE(holder == nullptr);
+			p_undo_redo->add_do_property(holder, change.property, change.after);
+			p_undo_redo->add_undo_property(holder, change.property, change.before);
+		}
+	}
 
 	void popup_create(Node *p_node);
 	void popup_apply(Node *p_node);
