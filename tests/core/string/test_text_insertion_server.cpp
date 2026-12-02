@@ -100,6 +100,12 @@ TEST_CASE("[TextInsertionServer] Sources: args, providers, values, resources by 
 	args["title"] = "arg";
 	CHECK(server->insert("{title}", args) == "arg");
 
+	// get_names() lists every source once, sorted.
+	const PackedStringArray names = server->get_names();
+	CHECK(names.has("title"));
+	CHECK(names.has("realm"));
+	CHECK(names.find("title") == names.rfind("title"));
+
 	server->unregister_provider("title");
 	server->remove_value("title");
 	server->remove_values(low);

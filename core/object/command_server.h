@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  console_server.h                                                      */
+/*  command_server.h                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,19 +30,21 @@
 
 #pragma once
 
+#include "core/object/command.h"
 #include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
+#include "core/variant/typed_array.h"
 
 #include <atomic>
 
-class ConsoleLogger;
+class CommandLogger;
 
-// The outcome of ConsoleServer.execute(): the error code, a readable message when it failed, and the return value.
-class ConsoleResult : public RefCounted {
-	GDCLASS(ConsoleResult, RefCounted);
+// The outcome of CommandServer.run(): the error code, a readable message when it failed, and the return value.
+class CommandResult : public RefCounted {
+	GDCLASS(CommandResult, RefCounted);
 
 	Error error = OK;
 	String message;
@@ -52,7 +54,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static Ref<ConsoleResult> create(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	static Ref<CommandResult> create(Error p_error, const String &p_message, const Variant &p_value = Variant());
 
 	bool is_ok() const { return error == OK; }
 	Error get_error() const { return error; }
@@ -60,18 +62,14 @@ public:
 	Variant get_value() const { return value; }
 };
 
-// Runs typed command lines: commands are registered callables, their parameters come from the method info or an override.
-class ConsoleServer : public Object {
-	GDCLASS(ConsoleServer, Object);
+// Runs command lines `/domain [name] [subcommand] parameters...` of the registered Commands resources: resolves the
+// Command, converts the words to its parameter columns and calls its `call_name` through the CallableServer.
+class CommandServer : public Object {
+	GDCLASS(CommandServer, Object);
 
-	friend class ConsoleLogger;
+	friend class CommandLogger;
 
 public:
-	enum CommandFlags {
-		COMMAND_CHEAT = 1,
-		COMMAND_HIDDEN = 2,
-	};
-
 	enum OutputLevel {
 		OUTPUT_INFO,
 		OUTPUT_WARNING,
@@ -79,48 +77,54 @@ public:
 		OUTPUT_COMMAND,
 	};
 
-	enum Availability {
-		AVAILABILITY_DEBUG_ONLY,
-		AVAILABILITY_ALWAYS,
-		AVAILABILITY_NEVER,
+	struct Token {
+		String text;
+		bool quoted = false;
 	};
 
-	struct Parameter {
-		String name;
-		Variant::Type type = Variant::NIL;
-		bool has_default = false;
-		Variant default_value;
-		String hint;
-	};
-
-	static constexpr const char *SETTING_AVAILABILITY = "application/console/availability";
+	static constexpr const char *SETTING_CONSOLE = "application/commands/console";
+	static constexpr const char *HELP = "help";
 	static constexpr int MAX_QUEUED_LINES = 1000;
 
 private:
-	struct Command {
-		Callable callable;
-		String description;
-		BitField<CommandFlags> flags = {};
-		LocalVector<Parameter> parameters;
-		// No parameter info (lambda, callable_mp): every token is passed as a String; -1 accepts any count.
-		bool untyped = false;
-		int untyped_count = -1;
-	};
-
 	struct QueuedLine {
 		String text;
 		OutputLevel level = OUTPUT_INFO;
 	};
 
-	static ConsoleServer *singleton;
+	struct ShortValue {
+		Ref<Command> command;
+		String value;
+	};
+
+	struct Resolved {
+		Ref<Command> command;
+		// The first parameter token.
+		int next = 0;
+		// FLAG_SHORT_VALUES: the enum value the first word stood for.
+		String short_value;
+		bool is_short = false;
+	};
+
+	static CommandServer *singleton;
 	// True while output_added is emitted on this thread: prints of listeners are not queued again.
 	static thread_local bool emitting;
 
 	mutable Mutex mutex;
-	HashMap<String, Command> commands;
+	LocalVector<Ref<Commands>> registered;
+	// Rebuilt from `registered` when a Commands or Command changes.
+	HashMap<String, LocalVector<Ref<Command>>> domains;
+	HashMap<String, ShortValue> short_values;
+	LocalVector<Ref<Resource>> watched;
+	bool index_dirty = false;
+	// The index warnings printed by the last rebuild, so a rebuild does not repeat them.
+	HashSet<String> warned;
+	BitField<Command::CommandKind> enabled_kinds = {};
+
 	LocalVector<String> history;
 	int history_size = 100;
-	std::atomic<bool> cheats_enabled = false;
+	String history_path = "user://command_history.txt";
+	bool history_loaded = false;
 
 	// Static: the logger outlives the server and reads the singleton under this lock, so destruction waits for a running log call.
 	static Mutex queue_mutex;
@@ -130,56 +134,54 @@ private:
 	static std::atomic<bool> logging_enabled;
 
 	void _emit(const String &p_text, OutputLevel p_level);
-	bool _find_command(const String &p_name, Command &r_command);
-	static void _parameters_from_method(const Callable &p_callable, Command &r_command);
-	static Error _parameters_from_array(const Array &p_parameters, LocalVector<Parameter> &r_parameters, String &r_error);
-	static String _usage(const String &p_name, const Command &p_command);
-	static String _type_name(Variant::Type p_type);
-	static bool _parse_int(const String &p_token, int64_t p_min, int64_t p_max, int64_t &r_value);
-	Ref<ConsoleResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	void _mark_dirty();
+	void _update_index();
+	bool _is_allowed(const Command *p_command, bool p_typed) const;
+	Error _resolve(const LocalVector<Token> &p_tokens, Resolved &r_resolved, String &r_message);
+	Error _convert(const Resolved &p_resolved, const LocalVector<Token> &p_tokens, Dictionary &r_arguments, String &r_message) const;
+	Ref<CommandResult> _help(const LocalVector<Token> &p_tokens, bool p_typed);
+	Ref<CommandResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	void _load_history();
+	void _save_history() const;
 
 protected:
 	static void _bind_methods();
 
 public:
-	static ConsoleServer *get_singleton() { return singleton; }
+	static CommandServer *get_singleton() { return singleton; }
 	static void register_settings();
 
-	// Splits a line on spaces; "..." groups words, \" and \ escape inside quotes.
-	static Error tokenize(const String &p_line, Vector<String> &r_tokens, String &r_error);
-	// Converts one token to the parameter type; false for a token that does not fit or an unsupported type.
-	static bool convert_token(const String &p_token, Variant::Type p_type, Variant &r_value);
+	// Splits a line on spaces; "..." groups words (and marks the token as quoted), \" and \ escape inside quotes.
+	static Error tokenize(const String &p_line, LocalVector<Token> &r_tokens, String &r_error);
 
-	bool is_available() const;
+	void add_commands(const Ref<Commands> &p_commands);
+	void remove_commands(const Ref<Commands> &p_commands);
+	TypedArray<Command> get_commands();
 
-	Error add_command(const String &p_name, const Callable &p_callable, const String &p_description = String(), BitField<CommandFlags> p_flags = 0, const Array &p_parameters = Array());
-	bool remove_command(const String &p_name);
-	bool has_command(const String &p_name);
-	PackedStringArray get_commands(bool p_include_hidden = false);
-	Dictionary get_command_info(const String &p_name);
+	Ref<Command> resolve(const String &p_line);
+	Ref<CommandResult> run(const String &p_line, bool p_typed = false);
+	PackedStringArray complete(const String &p_line);
 
-	Ref<ConsoleResult> execute(const String &p_line);
-	PackedStringArray complete(const String &p_prefix);
+	void set_enabled_kinds(BitField<Command::CommandKind> p_kinds);
+	BitField<Command::CommandKind> get_enabled_kinds() const;
+	bool is_console_available() const;
 
-	PackedStringArray get_history() const;
+	PackedStringArray get_history();
 	void clear_history();
 	void set_history_size(int p_size);
 	int get_history_size() const;
-
-	void set_cheats_enabled(bool p_enabled);
-	bool is_cheats_enabled() const;
+	void set_history_path(const String &p_path);
+	String get_history_path() const;
 
 	// Queues a line for output_added from any thread; flush_output() emits it. Drops lines beyond MAX_QUEUED_LINES.
 	static void queue_output(const String &p_text, OutputLevel p_level);
 	// Emits the queued log lines on the main thread; Main::iteration() calls it once per frame.
 	void flush_output();
-	// Releases every callable before the script languages finish.
+	// Releases the registered resources before the script languages finish.
 	void finish();
 
-	ConsoleServer();
-	~ConsoleServer();
+	CommandServer();
+	~CommandServer();
 };
 
-VARIANT_BITFIELD_CAST(ConsoleServer::CommandFlags);
-VARIANT_ENUM_CAST(ConsoleServer::OutputLevel);
-VARIANT_ENUM_CAST(ConsoleServer::Availability);
+VARIANT_ENUM_CAST(CommandServer::OutputLevel);
