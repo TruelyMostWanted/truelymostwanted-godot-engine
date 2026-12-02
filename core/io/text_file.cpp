@@ -50,6 +50,10 @@ void TextFile::reload_from_file() {
 	load_text(path);
 }
 
+void TextFile::warn_embedded(const String &p_file, const String &p_type, bool p_saving) {
+	WARN_PRINT(vformat("'%s' %s a %s inside the resource file. Text files belong in their own file: save it as its own file (for example .json or .csv) and reference it by path.", p_file, p_saving ? "saves" : "stores", p_type));
+}
+
 Error TextFile::load_text(const String &p_path) {
 	Vector<uint8_t> sourcef;
 	Error err;

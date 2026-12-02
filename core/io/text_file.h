@@ -73,4 +73,8 @@ public:
 	String get_error_message() const { return error_message; }
 	int get_error_line() const { return error_line; }
 	int get_error_column() const { return error_column; }
+
+	// The warning of the resource loaders and savers when a text file is stored inside a resource or scene file
+	// (`p_file`) instead of in its own file. Not bound.
+	static void warn_embedded(const String &p_file, const String &p_type, bool p_saving);
 };

@@ -32,7 +32,6 @@
 
 #include "core/input/input.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -43,8 +42,10 @@
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_quick_open_dialog.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/plugins/editor_resource_conversion_plugin.h"
@@ -439,9 +440,16 @@ void EditorResourcePicker::_new_file_selected(const String &p_path) {
 	Ref<Resource> new_file = pending_new_file;
 	pending_new_file = Ref<Resource>();
 	ERR_FAIL_COND(new_file.is_null());
+	// TextFile.save() writes plain text files too (they have no resource saver).
+	const Error err = Ref<TextFile>(new_file)->save(p_path);
+	if (err != OK) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't save the new file \"%s\": %s."), p_path, error_names[err]), EditorToaster::SEVERITY_ERROR);
+		return;
+	}
 	new_file->set_path(p_path, true);
-	const Error err = ResourceSaver::save(new_file, p_path);
-	ERR_FAIL_COND_MSG(err != OK, vformat("Can't save the new file '%s'.", p_path));
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(p_path);
+	}
 	edited_resource = new_file;
 	_resource_changed();
 }
@@ -660,6 +668,11 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
 				if (const TextDataFile *data_file = Object::cast_to<TextDataFile>(resp.ptr())) {
 					for (const String &E : data_file->get_recognized_extensions()) {
 						new_file_dialog->add_filter("*." + E, E.to_upper());
+					}
+				} else {
+					// A plain TextFile: the text extensions of the editor.
+					for (const String &E : String(EDITOR_GET("docks/filesystem/textfile_extensions")).split(",", false)) {
+						new_file_dialog->add_filter("*." + E.strip_edges(), E.strip_edges().to_upper());
 					}
 				}
 				new_file_dialog->popup_file_dialog();

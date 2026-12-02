@@ -598,7 +598,7 @@ Error ResourceLoaderText::load() {
 
 				if (!warned_text_file && Object::cast_to<TextFile>(r)) {
 					warned_text_file = true;
-					WARN_PRINT(vformat("'%s' stores a '%s' inside the resource file. Text files live in their own file now; save it as its own file (for example .json or .csv) and reference it by path (#612).", local_path, type));
+					TextFile::warn_embedded(local_path, type, false);
 				}
 
 				res = Ref<Resource>(r);
@@ -754,7 +754,7 @@ Error ResourceLoaderText::load() {
 
 					if (!warned_text_file && Object::cast_to<TextFile>(r)) {
 						warned_text_file = true;
-						WARN_PRINT(vformat("'%s' stores a '%s' inside the resource file. Text files live in their own file now; save it as its own file (for example .json or .csv) and reference it by path (#612).", local_path, res_type));
+						TextFile::warn_embedded(local_path, res_type, false);
 					}
 
 					resource = Ref<Resource>(r);
@@ -1710,6 +1710,9 @@ void ResourceFormatSaverTextInstance::_find_resources(const Variant &p_variant, 
 			}
 
 			resource_set.insert(res);
+			if (!p_main && Object::cast_to<TextFile>(res.ptr())) {
+				TextFile::warn_embedded(local_path, res->get_class(), true);
+			}
 
 			List<PropertyInfo> property_list;
 

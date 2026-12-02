@@ -731,6 +731,11 @@ Error ResourceLoaderBinary::load() {
 			}
 		}
 
+		if (!main && !warned_text_file && Object::cast_to<TextFile>(r)) {
+			warned_text_file = true;
+			TextFile::warn_embedded(local_path, t, false);
+		}
+
 		if (r) {
 			if (!path.is_empty()) {
 				if (cache_mode != ResourceFormatLoader::CACHE_MODE_IGNORE) {
@@ -1992,6 +1997,9 @@ void ResourceFormatSaverBinaryInstance::_find_resources(const Variant &p_variant
 			}
 
 			resource_set.insert(res);
+			if (!p_main && Object::cast_to<TextFile>(res.ptr())) {
+				TextFile::warn_embedded(local_path, res->get_class(), true);
+			}
 
 			List<PropertyInfo> property_list;
 

@@ -32,12 +32,18 @@
 
 TEST_FORCE_LINK(test_json_round_trip)
 
+#include "core/io/data_table_column.h"
+#include "core/io/data_table_schema.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/io/serializer_options.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/typed_dictionary.h"
+#include "tests/test_utils.h"
 
 // Round trips of resources through JSON text (#612). They ran on the base branch before the parsers were reworked
 // and stay in the test suite: same expectations before and after.
@@ -365,8 +371,8 @@ TEST_CASE("[JSON][RoundTrip] A reference cycle ends without a crash") {
 	ERR_PRINT_OFF;
 	const String text = JSON::serialize(a, Ref<SerializerOptions>());
 	ERR_PRINT_ON;
-	// Documented result: the call returns (an error or a cut text), never an endless loop.
-	MESSAGE("cycle text: ", text.length(), " characters");
+	// Documented result: the call returns an empty text and prints the error "contains itself (a cycle)".
+	CHECK(text.is_empty());
 	// Break the cycle so both resources are freed.
 	a->set_next(Ref<RtNode>());
 	b->set_next(Ref<RtNode>());
@@ -389,6 +395,113 @@ TEST_CASE("[JSON][RoundTrip] from_native and to_native keep their results") {
 	const Variant denied = JSON::to_native(full, false);
 	ERR_PRINT_ON;
 	CHECK(denied.get_type() != Variant::OBJECT);
+}
+
+TEST_CASE("[JSON][RoundTrip] int and float without a type hint and with a schema") {
+	register_test_classes();
+	// Without a type hint, the root type comes from `$type`; the declared property types keep int and float.
+	Ref<RtTop> top = make_top();
+	top->set_number(3);
+	top->set_ratio(3.0);
+	const Ref<RtTop> back = JSON::deserialize(JSON::serialize(top, marker_options()));
+	REQUIRE(back.is_valid());
+	CHECK(back->get_number() == 3);
+	CHECK(back->get_ratio() == 3.0);
+
+	// Plain data has no declared type: JSON numbers read as float, as in Godot.
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse("[{\"n\": 3, \"r\": 3.0}]") == OK);
+	const Dictionary row = Array(json->get_data())[0];
+	CHECK(row["n"].get_type() == Variant::FLOAT);
+	CHECK(row["r"].get_type() == Variant::FLOAT);
+
+	// With a schema, the column type decides: a whole float is an int, 3.5 is not.
+	Ref<DataTableSchema> schema;
+	schema.instantiate();
+	Ref<DataTableColumn> n_column;
+	n_column.instantiate();
+	n_column->set_column_name("n");
+	n_column->set_value_type(Variant::INT);
+	schema->add_column(n_column);
+	Ref<DataTableColumn> r_column;
+	r_column.instantiate();
+	r_column->set_column_name("r");
+	r_column->set_value_type(Variant::FLOAT);
+	schema->add_column(r_column);
+	CHECK(json->validate(schema)->is_valid());
+	Variant typed;
+	REQUIRE(DataTableColumn::coerce(Variant::INT, row["n"], typed));
+	CHECK(typed.get_type() == Variant::INT);
+	CHECK(int64_t(typed) == 3);
+	REQUIRE(json->parse("[{\"n\": 3.5, \"r\": 1}]") == OK);
+	CHECK_FALSE(json->validate(schema)->is_valid());
+}
+
+// Counts the warnings of the resource loaders and savers about text files inside a resource file.
+struct EmbeddedWarnings {
+	static void _handle(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		EmbeddedWarnings *self = (EmbeddedWarnings *)p_self;
+		const String message = String::utf8(p_errorexp != nullptr && p_errorexp[0] != '\0' ? p_errorexp : p_error);
+		if (p_type == ERR_HANDLER_WARNING && message.contains("inside the resource file")) {
+			self->count++;
+		}
+	}
+	EmbeddedWarnings() {
+		handler.errfunc = _handle;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~EmbeddedWarnings() { remove_error_handler(&handler); }
+
+	ErrorHandlerList handler;
+	int count = 0;
+};
+
+TEST_CASE("[JSON][RoundTrip] An old .tres holding a JSON still loads, with the warning") {
+	const String path = TestUtils::get_temp_path("json_round_trip_old.tres");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[sub_resource type=\"JSON\" id=\"JSON_1\"]\ndata = {\n\"a\": 1\n}\n\n[resource]\nmetadata/json = SubResource(\"JSON_1\")\n");
+	}
+	EmbeddedWarnings warnings;
+	ERR_PRINT_OFF;
+	const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	ERR_PRINT_ON;
+	REQUIRE(loaded.is_valid());
+	const Ref<JSON> json = loaded->get_meta("json");
+	REQUIRE(json.is_valid());
+	CHECK(int(Dictionary(json->get_data())["a"]) == 1);
+	CHECK(warnings.count == 1);
+}
+
+TEST_CASE("[JSON][RoundTrip] An embedded JSON warns when a .tres or .res is saved and loaded") {
+	Ref<JSON> json;
+	json.instantiate();
+	Dictionary data;
+	data["a"] = 1;
+	json->set_data(data);
+	Ref<Resource> holder;
+	holder.instantiate();
+	holder->set_meta("json", json);
+	for (const String extension : { "tres", "res" }) {
+		const String path = TestUtils::get_temp_path("json_round_trip_embedded." + extension);
+		EmbeddedWarnings warnings;
+		ERR_PRINT_OFF;
+		const Error err = ResourceSaver::save(holder, path);
+		ERR_PRINT_ON;
+		REQUIRE(err == OK);
+		CHECK_MESSAGE(warnings.count == 1, extension);
+		ERR_PRINT_OFF;
+		const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		ERR_PRINT_ON;
+		REQUIRE(loaded.is_valid());
+		CHECK_MESSAGE(warnings.count == 2, extension);
+		const Ref<JSON> loaded_json = loaded->get_meta("json");
+		REQUIRE(loaded_json.is_valid());
+		CHECK(int(Dictionary(loaded_json->get_data())["a"]) == 1);
+	}
 }
 
 } // namespace TestJsonRoundTrip

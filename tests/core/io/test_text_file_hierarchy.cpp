@@ -88,7 +88,8 @@ TEST_CASE("[TextDataFile] The kept text and the error live in the TextFile part"
 	Dictionary data = json->get_data();
 	data["b"] = 2;
 	json->set_data(data);
-	CHECK_FALSE(json->has_text());
+	CHECK(json->has_text()); // The encoded data is the text.
+	CHECK(json->get_parsed_text().is_empty());
 	CHECK(json->get_text().contains("\"b\": 2"));
 	// set_text() parses.
 	json->set_text("[1, 2");
