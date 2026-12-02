@@ -75,6 +75,7 @@ void ProjectSettingsEditor::popup_project_settings(bool p_clear_filter) {
 	autoload_settings->update_autoload();
 	group_settings->update_groups();
 	achievements_editor->update_catalog();
+	cheat_codes_editor->update_cheat_codes();
 	plugin_settings->update_plugins();
 	import_defaults_editor->clear();
 
@@ -863,6 +864,12 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	achievements_editor->set_name(TTRC("Achievements"));
 	achievements_editor->connect("catalog_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	tab_container->add_child(achievements_editor);
+
+	// Truely (#647): cheat codes of `cheat_codes/<name>`, edited like the Input Map.
+	cheat_codes_editor = memnew(CheatCodesSettingsEditor);
+	cheat_codes_editor->set_name(TTRC("Cheat Codes"));
+	cheat_codes_editor->connect("cheat_codes_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
+	tab_container->add_child(cheat_codes_editor);
 
 	addons_container = memnew(TabContainer);
 	addons_container->set_theme_type_variation("TabContainerInner");

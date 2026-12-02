@@ -42,6 +42,8 @@
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
 
+int CommandConsole::open_count = 0;
+
 bool CommandConsole::_is_runtime() const {
 	return !Engine::get_singleton()->is_editor_hint();
 }
@@ -63,6 +65,7 @@ void CommandConsole::_update_state() {
 	}
 	if (now != open_state) {
 		open_state = now;
+		open_count += now ? 1 : -1;
 		if (now) {
 			Control *owner = get_viewport() ? get_viewport()->gui_get_focus_owner() : nullptr;
 			previous_focus = (owner && !is_ancestor_of(owner)) ? owner->get_instance_id() : ObjectID();
@@ -212,6 +215,9 @@ void CommandConsole::_notification(int p_what) {
 			}
 			touches_down.clear();
 			tap_candidate = false;
+			if (open_state) {
+				open_count--;
+			}
 			open_state = false;
 			previous_focus = ObjectID();
 		} break;

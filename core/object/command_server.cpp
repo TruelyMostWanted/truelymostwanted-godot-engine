@@ -914,8 +914,13 @@ void CommandServer::finish() {
 		MutexLock lock(mutex);
 		registered.clear();
 		index_dirty = true;
+		cheat_codes.clear();
+		cheats_fired.clear();
+		project_cheats_loaded.store(true);
+		cheat_index_dirty.store(true);
 	}
 	_update_index();
+	_update_cheat_index();
 	MutexLock lock(queue_mutex);
 	queue.clear();
 }
@@ -927,6 +932,9 @@ void CommandServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("resolve", "line"), &CommandServer::resolve);
 	ClassDB::bind_method(D_METHOD("run", "line", "typed"), &CommandServer::run, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("complete", "line"), &CommandServer::complete);
+	ClassDB::bind_method(D_METHOD("add_cheat_code", "code"), &CommandServer::add_cheat_code);
+	ClassDB::bind_method(D_METHOD("remove_cheat_code", "code"), &CommandServer::remove_cheat_code);
+	ClassDB::bind_method(D_METHOD("get_cheat_codes"), &CommandServer::get_cheat_codes);
 	ClassDB::bind_method(D_METHOD("set_enabled_kinds", "kinds"), &CommandServer::set_enabled_kinds);
 	ClassDB::bind_method(D_METHOD("get_enabled_kinds"), &CommandServer::get_enabled_kinds);
 	ClassDB::bind_method(D_METHOD("is_console_available"), &CommandServer::is_console_available);
@@ -942,6 +950,7 @@ void CommandServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "history_path"), "set_history_path", "get_history_path");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "history"), "", "get_history");
 
+	ADD_SIGNAL(MethodInfo("cheat_code_matched", PropertyInfo(Variant::OBJECT, "code", PROPERTY_HINT_RESOURCE_TYPE, CheatCode::get_class_static()), PropertyInfo(Variant::OBJECT, "result", PROPERTY_HINT_RESOURCE_TYPE, CommandResult::get_class_static())));
 	ADD_SIGNAL(MethodInfo("output_added", PropertyInfo(Variant::STRING, "text"), PropertyInfo(Variant::INT, "level", PROPERTY_HINT_ENUM, "", PROPERTY_USAGE_CLASS_IS_ENUM, "CommandServer.OutputLevel")));
 
 	BIND_ENUM_CONSTANT(OUTPUT_INFO);

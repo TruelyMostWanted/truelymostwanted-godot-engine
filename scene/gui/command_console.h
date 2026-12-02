@@ -53,6 +53,8 @@ class CommandConsole : public Control {
 
 	bool open_state = false;
 	ObjectID previous_focus;
+	// Open consoles of the running project; cheat codes skip input while one is open (#647). Main thread only.
+	static int open_count;
 
 	// Three-finger tap: touches that are down, and the time the first one went down (the whole tap counts from there).
 	HashSet<int> touches_down;
@@ -95,6 +97,7 @@ public:
 	void close();
 	void toggle();
 	bool is_open() const;
+	static int get_open_count() { return open_count; }
 
 	Ref<CommandResult> submit(const String &p_line);
 	void clear();
