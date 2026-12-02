@@ -32,14 +32,19 @@
 
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
-#include "scene/resources/statistic.h"
 #include "scene/resources/statistic_state.h"
+#include "scene/resources/statistics.h"
 
-// Holds the values of the registered statistics (#651), clamps and converts them, and saves them per player as a
-// ConfigFile (section `statistics`). A game loads the file in Main::start() before its autoloads, saves on quit, on focus
-// loss and pause, and every `auto_save_interval` with AUTO_SAVE_INTERVAL; the editor never saves on its own. Main thread only.
+class PCKMountResult;
+
+// Holds the values of the statistics of the loaded `Statistics` resources (#651, #659), clamps and converts them, and
+// saves them per player as a ConfigFile (section `statistics`, file `statistics/values`). With `statistics/enabled` a game
+// loads the file and `statistics/definitions` in Main::start() before its autoloads, loads `statistics.json` of mounted
+// packs with `statistics/auto_load_packs`, saves on quit, on focus loss and pause, and every `auto_save_interval` with
+// AUTO_SAVE_INTERVAL; the editor never saves on its own. The calls from code work without `enabled`. Main thread only.
 class StatisticsServer : public Object {
 	GDCLASS(StatisticsServer, Object);
 
@@ -50,9 +55,12 @@ public:
 		AUTO_SAVE_NEVER,
 	};
 
-	static constexpr const char *SETTING_SAVE_PATH = "application/achievements/save_path";
-	static constexpr const char *SETTING_AUTO_SAVE = "application/achievements/auto_save";
-	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "application/achievements/auto_save_interval";
+	static constexpr const char *SETTING_ENABLED = "statistics/enabled";
+	static constexpr const char *SETTING_DEFINITIONS = "statistics/definitions";
+	static constexpr const char *SETTING_VALUES = "statistics/values";
+	static constexpr const char *SETTING_AUTO_SAVE = "statistics/auto_save";
+	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "statistics/auto_save_interval";
+	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "statistics/auto_load_packs";
 	static constexpr const char *SAVE_SECTION = "statistics";
 	static constexpr const char *SAVE_TIME_SECTION = "statistics_changed_time"; // Unix time of the last change per id; old files have none.
 
@@ -65,8 +73,17 @@ private:
 		bool from_sync = false;
 	};
 
+	struct Loaded {
+		Ref<Statistics> statistics;
+		LocalVector<Ref<Statistic>> definitions; // With the id prefix of the resource.
+		uint64_t sequence = 0; // Load order: on equal priority the later resource wins.
+	};
+
 	static StatisticsServer *singleton;
 
+	HashMap<StringName, Loaded> loaded;
+	HashMap<String, LocalVector<StringName>> pack_statistics; // Pack path -> ids loaded by auto_load_packs.
+	uint64_t next_sequence = 0;
 	HashMap<StringName, Entry> entries;
 	String save_path;
 	bool started = false;
@@ -85,6 +102,10 @@ private:
 
 	Error _change(const StringName &p_id, const Variant &p_value, ChangeMode p_mode);
 	void _statistic_changed(const StringName &p_id);
+	void _rebuild();
+	Error _load_statistics(const String &p_path, StringName *r_id, bool p_skip_loaded);
+	void _pack_mounted(const String &p_path, const Ref<PCKMountResult> &p_result);
+	void _pack_unmounted(const String &p_path, const Ref<PCKMountResult> &p_result);
 
 protected:
 	static void _bind_methods();
@@ -92,8 +113,13 @@ protected:
 public:
 	static StatisticsServer *get_singleton() { return singleton; }
 
-	Error register_statistic(const Ref<Statistic> &p_statistic);
-	Error unregister_statistic(const StringName &p_id);
+	Error load_statistics(const String &p_path);
+	Error add_statistics(const Ref<Statistics> &p_statistics);
+	Error unload_statistics(const StringName &p_id);
+	bool has_statistics(const StringName &p_id) const;
+	Ref<Statistics> get_statistics(const StringName &p_id) const;
+	TypedArray<StringName> get_loaded_ids() const;
+
 	bool has_statistic(const StringName &p_id) const;
 	Ref<Statistic> get_statistic(const StringName &p_id) const;
 	TypedArray<StringName> get_statistic_ids() const;
@@ -115,12 +141,15 @@ public:
 	Error save();
 	Error load();
 
-	// Engine hooks, not bound. start(): Main::start() of a game loads the file and enables the auto saves.
+	// Engine hooks, not bound. start(): Main::start() of a game with `statistics/enabled` loads the file and the definitions
+	// and enables the auto saves.
 	void start();
 	// Main::iteration(): saves when AUTO_SAVE_INTERVAL is due.
 	void process();
 	// SceneTree on focus loss and pause (the web has no visibilitychange hook): saves unless AUTO_SAVE_NEVER.
 	void save_on_suspend();
+	// AchievementsServer after an unlock: saves a dirty file with AUTO_SAVE_ON_UNLOCK.
+	void save_on_unlock();
 	// Main::cleanup(): saves on quit and releases the definitions.
 	void finish();
 

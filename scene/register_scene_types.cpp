@@ -143,9 +143,9 @@
 #include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
 #include "scene/resources/achievement.h"
-#include "scene/resources/achievement_catalog.h"
 #include "scene/resources/achievement_condition.h"
 #include "scene/resources/achievement_state.h"
+#include "scene/resources/achievements.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
@@ -188,6 +188,7 @@
 #include "scene/resources/sprite_sheet.h"
 #include "scene/resources/statistic.h"
 #include "scene/resources/statistic_state.h"
+#include "scene/resources/statistics.h"
 #if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
 #include "scene/resources/navigation_mesh.h"
 #endif // !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
@@ -1172,7 +1173,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StatisticState); // Fork: read-only copy of the state of one statistic (#651).
 	GDREGISTER_CLASS(AchievementCondition); // Fork: condition of an achievement on a statistic (#652).
 	GDREGISTER_CLASS(Achievement); // Fork: definition of one achievement (#652).
-	GDREGISTER_CLASS(AchievementCatalog); // Fork: statistics and achievements of a game or pack (#652).
+	GDREGISTER_CLASS(Statistics); // Fork: statistic definitions of a game or pack (#659).
+	GDREGISTER_CLASS(Achievements); // Fork: achievements of a game or pack (#659).
 	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
 
 	GDREGISTER_CLASS(SkeletonProfile);

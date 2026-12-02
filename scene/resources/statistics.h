@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  achievement_catalog.h                                                 */
+/*  statistics.h                                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -32,19 +32,17 @@
 
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
-#include "scene/resources/achievement.h"
 #include "scene/resources/statistic.h"
 
-// The statistics and achievements of a game or a community pack (#652), as a resource file (`.tres`) or as
-// `achievements.json` (two arrays `statistics` and `achievements` with the property names). `AchievementsServer` loads
-// catalogs; the ids of a catalog with an `id` get it as a prefix (`meatpack/meat_master`), the game catalog has none.
-class AchievementCatalog : public Resource {
-	GDCLASS(AchievementCatalog, Resource);
+// The statistic definitions of a game or a community pack (#659), as a resource file (`.tres`) or as `statistics.json`
+// (`id`, `priority`, `entries` with the property names of Statistic). `StatisticsServer` loads them; the ids of a resource
+// with an `id` get it as a prefix (`meatpack/kills`), the game resource has none.
+class Statistics : public Resource {
+	GDCLASS(Statistics, Resource);
 
 	StringName id;
 	int priority = 0;
-	TypedArray<Statistic> statistics;
-	TypedArray<Achievement> achievements;
+	TypedArray<Statistic> entries;
 
 protected:
 	static void _bind_methods();
@@ -54,15 +52,13 @@ public:
 	StringName get_id() const { return id; }
 	void set_priority(int p_priority);
 	int get_priority() const { return priority; }
-	void set_statistics(const TypedArray<Statistic> &p_statistics);
-	TypedArray<Statistic> get_statistics() const { return statistics; }
-	void set_achievements(const TypedArray<Achievement> &p_achievements);
-	TypedArray<Achievement> get_achievements() const { return achievements; }
+	void set_entries(const TypedArray<Statistic> &p_entries);
+	TypedArray<Statistic> get_entries() const { return entries; }
 
-	// `<id>/<p_local_id>`, or `p_local_id` for a catalog without id.
+	// `<id>/<p_local_id>`, or `p_local_id` for a resource without id.
 	StringName get_prefixed_id(const StringName &p_local_id) const;
 
-	// Replaces the content with the JSON text of an achievements.json. Icon paths are relative to `p_base_dir` or absolute.
-	Error parse_json(const String &p_text, const String &p_base_dir = String());
+	// Replaces the content with the JSON text of a statistics.json.
+	Error parse_json(const String &p_text);
 	String to_json() const;
 };

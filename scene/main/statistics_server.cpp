@@ -34,11 +34,15 @@
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/pck_mount_result.h"
+#include "core/io/pck_package_server.h"
+#include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/os/time.h"
+#include "core/templates/hash_set.h"
 
 StatisticsServer *StatisticsServer::singleton = nullptr;
 
@@ -130,45 +134,184 @@ void StatisticsServer::_statistic_changed(const StringName &p_id) {
 	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, false);
 }
 
-Error StatisticsServer::register_statistic(const Ref<Statistic> &p_statistic) {
-	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V_MSG(p_statistic.is_null(), ERR_INVALID_PARAMETER, "StatisticsServer.register_statistic(): the statistic is null.");
-	const StringName id = p_statistic->get_id();
-	ERR_FAIL_COND_V_MSG(id == StringName(), ERR_INVALID_PARAMETER, "StatisticsServer.register_statistic(): the statistic has no id.");
-	Entry *entry = entries.getptr(id);
-	if (entry && entry->statistic == p_statistic) {
-		return OK;
-	}
-	ERR_FAIL_COND_V_MSG(entry && entry->statistic.is_valid(), ERR_ALREADY_EXISTS, vformat("StatisticsServer.register_statistic(): another statistic is registered as \"%s\".", id));
-
-	// A value loaded before the registration wins over the default.
-	Variant value = p_statistic->get_typed_default();
-	if (entry) {
-		Variant stored;
-		if (p_statistic->convert_value(entry->value, stored)) {
-			value = stored;
+void StatisticsServer::_rebuild() {
+	// Lower priority first, so a higher one overwrites a statistic of the same id; equal: the later load wins.
+	struct ResourceOrder {
+		_FORCE_INLINE_ bool operator()(const Loaded *p_a, const Loaded *p_b) const {
+			const int priority_a = p_a->statistics->get_priority();
+			const int priority_b = p_b->statistics->get_priority();
+			return priority_a != priority_b ? priority_a < priority_b : p_a->sequence < p_b->sequence;
 		}
-		entry->statistic = p_statistic;
-		entry->value = value;
-	} else {
-		entries.insert(id, Entry{ p_statistic, value });
+	};
+	LocalVector<const Loaded *> order;
+	for (const KeyValue<StringName, Loaded> &kv : resources) {
+		order.push_back(&kv.value);
 	}
-	p_statistic->connect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(id));
-	emit_signal(SNAME("statistics_changed"));
+	order.sort_custom<ResourceOrder>();
+	HashMap<StringName, Ref<Statistic>> winners;
+	for (const Loaded *loaded_resource : order) {
+		for (const Ref<Statistic> &statistic : loaded_resource->definitions) {
+			winners[statistic->get_id()] = statistic;
+		}
+	}
+
+	// A statistic that is not defined any more keeps its value: it is saved again and applied when it comes back.
+	for (KeyValue<StringName, Entry> &kv : entries) {
+		if (kv.value.statistic.is_valid() && !winners.has(kv.key)) {
+			kv.value.statistic->disconnect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(kv.key));
+			kv.value.statistic.unref();
+		}
+	}
+	for (const KeyValue<StringName, Ref<Statistic>> &kv : winners) {
+		Entry *entry = entries.getptr(kv.key);
+		if (entry && entry->statistic == kv.value) {
+			continue;
+		}
+		// A value loaded before the definition wins over the default.
+		const bool replaced = entry && entry->statistic.is_valid();
+		Variant value = kv.value->get_typed_default();
+		const Variant old_value = entry ? entry->value : Variant();
+		if (entry) {
+			Variant stored;
+			if (kv.value->convert_value(entry->value, stored)) {
+				value = stored;
+			}
+			if (replaced) {
+				entry->statistic->disconnect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(kv.key));
+			}
+			entry->statistic = kv.value;
+			entry->value = value;
+		} else {
+			entries.insert(kv.key, Entry{ kv.value, value });
+		}
+		kv.value->connect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(kv.key));
+		if (replaced && old_value != value) {
+			entry->changed_time = int64_t(Time::get_singleton()->get_unix_time_from_system());
+			entry->from_sync = false;
+			dirty = true;
+			emit_signal(SNAME("statistic_changed"), kv.key, old_value, value, false);
+		}
+	}
+}
+
+Error StatisticsServer::_load_statistics(const String &p_path, StringName *r_id, bool p_skip_loaded) {
+	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_FILE_BAD_PATH, "StatisticsServer.load_statistics(): the path is empty.");
+	Ref<Statistics> statistics;
+	if (p_path.get_extension().to_lower() == "json") {
+		Error error = OK;
+		const String text = FileAccess::get_file_as_string(p_path, &error);
+		ERR_FAIL_COND_V_MSG(error != OK, error, vformat("StatisticsServer.load_statistics(): could not read \"%s\".", p_path));
+		statistics.instantiate();
+		error = statistics->parse_json(text);
+		ERR_FAIL_COND_V_MSG(error != OK, error, vformat("StatisticsServer.load_statistics(): \"%s\" is not a valid statistics.json.", p_path));
+	} else {
+		statistics = ResourceLoader::load(p_path);
+		ERR_FAIL_COND_V_MSG(statistics.is_null(), ERR_FILE_UNRECOGNIZED, vformat("StatisticsServer.load_statistics(): \"%s\" is not a Statistics resource.", p_path));
+	}
+	if (p_skip_loaded && resources.has(statistics->get_id())) {
+		return ERR_ALREADY_EXISTS; // Silent: a pack may carry statistics that are loaded already.
+	}
+	const Error error = add_statistics(statistics);
+	if (error == OK && r_id) {
+		*r_id = statistics->get_id();
+	}
+	return error;
+}
+
+Error StatisticsServer::load_statistics(const String &p_path) {
+	return _load_statistics(p_path, nullptr, false);
+}
+
+Error StatisticsServer::add_statistics(const Ref<Statistics> &p_statistics) {
+	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V_MSG(p_statistics.is_null(), ERR_INVALID_PARAMETER, "StatisticsServer.add_statistics(): the statistics resource is null.");
+	const StringName id = p_statistics->get_id();
+	ERR_FAIL_COND_V_MSG(resources.has(id), ERR_ALREADY_EXISTS, vformat("StatisticsServer.add_statistics(): a statistics resource with the id \"%s\" is already loaded.", id));
+
+	Loaded entry;
+	entry.statistics = p_statistics;
+	entry.sequence = next_sequence++;
+	HashSet<StringName> seen_ids;
+	for (const Variant &item : p_statistics->get_entries()) {
+		Ref<Statistic> statistic = item;
+		if (statistic.is_null() || statistic->get_id() == StringName()) {
+			continue;
+		}
+		if (seen_ids.has(statistic->get_id())) {
+			WARN_PRINT(vformat("StatisticsServer.add_statistics(): \"%s\" has the statistic id \"%s\" more than once; the last one counts.", id, statistic->get_id()));
+		}
+		seen_ids.insert(statistic->get_id());
+		const StringName statistic_id = p_statistics->get_prefixed_id(statistic->get_id());
+		if (statistic_id != statistic->get_id()) {
+			// The resource keeps its local ids; the server gets a copy with the prefix.
+			statistic = statistic->duplicate();
+			statistic->set_id(statistic_id);
+		}
+		entry.definitions.push_back(statistic);
+	}
+	resources.insert(id, entry);
+	_rebuild();
+	emit_signal(SNAME("statistics_loaded"), id);
 	return OK;
 }
 
-Error StatisticsServer::unregister_statistic(const StringName &p_id) {
+Error StatisticsServer::unload_statistics(const StringName &p_id) {
 	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
-	Entry *entry = _find_registered(p_id, "unregister_statistic");
-	if (!entry) {
-		return ERR_DOES_NOT_EXIST;
-	}
-	// The value stays: it is saved again and applied when the statistic comes back.
-	entry->statistic->disconnect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(p_id));
-	entry->statistic.unref();
-	emit_signal(SNAME("statistics_changed"));
+	ERR_FAIL_COND_V_MSG(!resources.has(p_id), ERR_DOES_NOT_EXIST, vformat("StatisticsServer.unload_statistics(): no statistics resource with the id \"%s\" is loaded.", p_id));
+	resources.erase(p_id);
+	_rebuild();
+	emit_signal(SNAME("statistics_unloaded"), p_id);
 	return OK;
+}
+
+bool StatisticsServer::has_statistics(const StringName &p_id) const {
+	return resources.has(p_id);
+}
+
+Ref<Statistics> StatisticsServer::get_statistics(const StringName &p_id) const {
+	const Loaded *entry = resources.getptr(p_id);
+	return entry ? entry->statistics : Ref<Statistics>();
+}
+
+TypedArray<StringName> StatisticsServer::get_loaded_ids() const {
+	TypedArray<StringName> result;
+	for (const KeyValue<StringName, Loaded> &kv : resources) {
+		result.push_back(kv.key);
+	}
+	return result;
+}
+
+void StatisticsServer::_pack_mounted(const String &p_path, const Ref<PCKMountResult> &p_result) {
+	if (p_result.is_null() || !GLOBAL_GET(SETTING_ENABLED) || !GLOBAL_GET(SETTING_AUTO_LOAD_PACKS)) {
+		return;
+	}
+	for (const String &file : p_result->get_added_files()) {
+		if (file.get_file() != "statistics.json") {
+			continue;
+		}
+		StringName id;
+		if (_load_statistics(file, &id, true) == OK) {
+			LocalVector<StringName> &ids = pack_statistics[p_path];
+			if (!ids.has(id)) {
+				ids.push_back(id);
+			}
+		}
+	}
+}
+
+void StatisticsServer::_pack_unmounted(const String &p_path, const Ref<PCKMountResult> &p_result) {
+	LocalVector<StringName> *ids = pack_statistics.getptr(p_path);
+	if (!ids) {
+		return;
+	}
+	const LocalVector<StringName> loaded_ids(*ids);
+	pack_statistics.erase(p_path);
+	for (const StringName &id : loaded_ids) {
+		if (resources.has(id)) {
+			unload_statistics(id); // The values stay.
+		}
+	}
 }
 
 bool StatisticsServer::has_statistic(const StringName &p_id) const {
@@ -264,7 +407,7 @@ void StatisticsServer::set_save_path(const String &p_path) {
 }
 
 String StatisticsServer::get_save_path() const {
-	return save_path.is_empty() ? String(GLOBAL_GET(SETTING_SAVE_PATH)) : save_path;
+	return save_path.is_empty() ? String(GLOBAL_GET(SETTING_VALUES)) : save_path;
 }
 
 Error StatisticsServer::save() {
@@ -274,26 +417,12 @@ Error StatisticsServer::save() {
 #ifdef WEB_ENABLED
 	ERR_FAIL_COND_V_MSG(!path.begins_with("user://"), ERR_FILE_BAD_PATH, "StatisticsServer.save(): on the web the save path must start with user://.");
 #endif
-	// Other sections of the file (achievements) stay.
+	// The file is written whole: a damaged one never blocks a save.
 	Ref<ConfigFile> file;
 	file.instantiate();
-	if (FileAccess::exists(path)) {
-		if (file->load(path) != OK) {
-			// A damaged file must not block every later save: it is replaced.
-			WARN_PRINT(vformat("StatisticsServer.save(): could not read \"%s\"; its content is replaced.", path));
-			file.instantiate();
-		}
-		if (file->has_section(SAVE_SECTION)) {
-			file->erase_section(SAVE_SECTION);
-		}
-		if (file->has_section(SAVE_TIME_SECTION)) {
-			file->erase_section(SAVE_TIME_SECTION);
-		}
-	} else {
-		const String folder = path.get_base_dir();
-		if (!DirAccess::exists(folder)) {
-			DirAccess::make_dir_recursive_absolute(folder);
-		}
+	const String folder = path.get_base_dir();
+	if (!DirAccess::exists(folder)) {
+		DirAccess::make_dir_recursive_absolute(folder);
 	}
 	for (const KeyValue<StringName, Entry> &kv : entries) {
 		file->set_value(SAVE_SECTION, kv.key, kv.value.value);
@@ -365,8 +494,15 @@ Error StatisticsServer::load() {
 }
 
 void StatisticsServer::start() {
+	if (!GLOBAL_GET(SETTING_ENABLED)) {
+		return;
+	}
 	started = true;
 	load();
+	const String definitions_path = GLOBAL_GET(SETTING_DEFINITIONS);
+	if (!definitions_path.is_empty()) {
+		load_statistics(definitions_path);
+	}
 }
 
 void StatisticsServer::process() {
@@ -385,17 +521,29 @@ void StatisticsServer::save_on_suspend() {
 	}
 }
 
+void StatisticsServer::save_on_unlock() {
+	if (started && dirty && GLOBAL_GET_CACHED(int, SETTING_AUTO_SAVE) == AUTO_SAVE_ON_UNLOCK) {
+		save();
+	}
+}
+
 void StatisticsServer::finish() {
 	if (started && dirty) {
 		save();
 	}
 	started = false;
 	entries.clear();
+	resources.clear();
+	pack_statistics.clear();
 }
 
 void StatisticsServer::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("register_statistic", "statistic"), &StatisticsServer::register_statistic);
-	ClassDB::bind_method(D_METHOD("unregister_statistic", "id"), &StatisticsServer::unregister_statistic);
+	ClassDB::bind_method(D_METHOD("load_statistics", "path"), &StatisticsServer::load_statistics);
+	ClassDB::bind_method(D_METHOD("add_statistics", "statistics"), &StatisticsServer::add_statistics);
+	ClassDB::bind_method(D_METHOD("unload_statistics", "id"), &StatisticsServer::unload_statistics);
+	ClassDB::bind_method(D_METHOD("has_statistics", "id"), &StatisticsServer::has_statistics);
+	ClassDB::bind_method(D_METHOD("get_statistics", "id"), &StatisticsServer::get_statistics);
+	ClassDB::bind_method(D_METHOD("get_loaded_ids"), &StatisticsServer::get_loaded_ids);
 	ClassDB::bind_method(D_METHOD("has_statistic", "id"), &StatisticsServer::has_statistic);
 	ClassDB::bind_method(D_METHOD("get_statistic", "id"), &StatisticsServer::get_statistic);
 	ClassDB::bind_method(D_METHOD("get_statistic_ids"), &StatisticsServer::get_statistic_ids);
@@ -418,7 +566,8 @@ void StatisticsServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "save_path"), "set_save_path", "get_save_path");
 
 	ADD_SIGNAL(MethodInfo("statistic_changed", PropertyInfo(Variant::STRING_NAME, "id"), PropertyInfo(Variant::NIL, "old_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), PropertyInfo(Variant::NIL, "new_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), PropertyInfo(Variant::BOOL, "from_sync")));
-	ADD_SIGNAL(MethodInfo("statistics_changed"));
+	ADD_SIGNAL(MethodInfo("statistics_loaded", PropertyInfo(Variant::STRING_NAME, "id")));
+	ADD_SIGNAL(MethodInfo("statistics_unloaded", PropertyInfo(Variant::STRING_NAME, "id")));
 	ADD_SIGNAL(MethodInfo("loaded"));
 	ADD_SIGNAL(MethodInfo("saved"));
 
@@ -429,11 +578,25 @@ void StatisticsServer::_bind_methods() {
 
 StatisticsServer::StatisticsServer() {
 	singleton = this;
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, SETTING_SAVE_PATH), "user://achievements.cfg");
+	GLOBAL_DEF_BASIC(SETTING_ENABLED, false);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, SETTING_DEFINITIONS, PROPERTY_HINT_FILE, "*.tres,*.res,*.json"), "");
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, SETTING_VALUES, PROPERTY_HINT_FILE, "*.cfg"), "user://statistics.cfg");
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_AUTO_SAVE, PROPERTY_HINT_ENUM, "On Unlock,Interval,Never"), AUTO_SAVE_ON_UNLOCK);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, SETTING_AUTO_SAVE_INTERVAL, PROPERTY_HINT_RANGE, "1,3600,1,or_greater,suffix:s"), 60.0);
+	GLOBAL_DEF(SETTING_AUTO_LOAD_PACKS, false);
+
+	PCKPackageServer *packs = PCKPackageServer::get_singleton();
+	if (packs) {
+		packs->connect(SNAME("pack_mounted"), callable_mp(this, &StatisticsServer::_pack_mounted));
+		packs->connect(SNAME("pack_unmounted"), callable_mp(this, &StatisticsServer::_pack_unmounted));
+	}
 }
 
 StatisticsServer::~StatisticsServer() {
+	PCKPackageServer *packs = PCKPackageServer::get_singleton();
+	if (packs) {
+		packs->disconnect(SNAME("pack_mounted"), callable_mp(this, &StatisticsServer::_pack_mounted));
+		packs->disconnect(SNAME("pack_unmounted"), callable_mp(this, &StatisticsServer::_pack_unmounted));
+	}
 	singleton = nullptr;
 }

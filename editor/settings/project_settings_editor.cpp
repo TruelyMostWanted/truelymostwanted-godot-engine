@@ -74,7 +74,6 @@ void ProjectSettingsEditor::popup_project_settings(bool p_clear_filter) {
 	localization_editor->update_translations();
 	autoload_settings->update_autoload();
 	group_settings->update_groups();
-	achievements_editor->update_catalog();
 	cheat_codes_editor->update_cheat_codes();
 	plugin_settings->update_plugins();
 	import_defaults_editor->clear();
@@ -858,12 +857,6 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	group_settings->set_name(TTRC("Groups"));
 	group_settings->connect("group_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	globals_container->add_child(group_settings);
-
-	// Truely (#652): the game catalog of statistics and achievements.
-	achievements_editor = memnew(AchievementsSettingsEditor);
-	achievements_editor->set_name(TTRC("Achievements"));
-	achievements_editor->connect("catalog_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
-	tab_container->add_child(achievements_editor);
 
 	// Truely (#647): cheat codes of `cheat_codes/<name>`, edited like the Input Map.
 	cheat_codes_editor = memnew(CheatCodesSettingsEditor);

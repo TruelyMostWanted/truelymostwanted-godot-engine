@@ -70,7 +70,8 @@ void StatisticLabel::_notification(int p_what) {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
 				server->connect(SNAME("statistic_changed"), callable_mp(this, &StatisticLabel::_statistic_changed));
-				server->connect(SNAME("statistics_changed"), callable_mp(this, &StatisticLabel::_update_text));
+				server->connect(SNAME("statistics_loaded"), callable_mp(this, &StatisticLabel::_update_text).unbind(1));
+				server->connect(SNAME("statistics_unloaded"), callable_mp(this, &StatisticLabel::_update_text).unbind(1));
 				server->connect(SNAME("loaded"), callable_mp(this, &StatisticLabel::_update_text));
 			}
 			_update_text();
@@ -79,7 +80,8 @@ void StatisticLabel::_notification(int p_what) {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
 				server->disconnect(SNAME("statistic_changed"), callable_mp(this, &StatisticLabel::_statistic_changed));
-				server->disconnect(SNAME("statistics_changed"), callable_mp(this, &StatisticLabel::_update_text));
+				server->disconnect(SNAME("statistics_loaded"), callable_mp(this, &StatisticLabel::_update_text).unbind(1));
+				server->disconnect(SNAME("statistics_unloaded"), callable_mp(this, &StatisticLabel::_update_text).unbind(1));
 				server->disconnect(SNAME("loaded"), callable_mp(this, &StatisticLabel::_update_text));
 			}
 		} break;

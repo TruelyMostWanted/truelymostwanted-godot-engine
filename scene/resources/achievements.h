@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  achievements_settings_editor.h                                        */
+/*  achievements.h                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,57 +30,36 @@
 
 #pragma once
 
-#include "core/templates/hash_set.h"
-#include "scene/gui/box_container.h"
-#include "scene/resources/achievement_catalog.h"
+#include "core/io/resource.h"
+#include "core/variant/typed_array.h"
+#include "scene/resources/achievement.h"
 
-class Button;
-class EditorFileDialog;
-class EditorInspector;
-class Label;
-class LineEdit;
-class Timer;
+// The achievements of a game or a community pack (#659), as a resource file (`.tres`) or as `achievements.json` (`id`,
+// `priority`, `entries` with the property names of Achievement). `AchievementsServer` loads them; the ids of a resource
+// with an `id` get it as a prefix (`meatpack/meat_master`), the game resource has none. A condition names a statistic by
+// its full id.
+class Achievements : public Resource {
+	GDCLASS(Achievements, Resource);
 
-// Project Settings tab "Achievements" (#652): the catalog file of `application/achievements/catalog` with Browse and
-// Create, and an Inspector for its statistics and achievements. Every change is saved to the file (`.tres`, `.res` or
-// `achievements.json`) after a short delay and when the dialog closes.
-class AchievementsSettingsEditor : public VBoxContainer {
-	GDCLASS(AchievementsSettingsEditor, VBoxContainer);
-
-	LineEdit *path_edit = nullptr;
-	Button *browse_button = nullptr;
-	Button *create_button = nullptr;
-	EditorFileDialog *open_dialog = nullptr;
-	EditorFileDialog *create_dialog = nullptr;
-	Label *empty_label = nullptr;
-	EditorInspector *inspector = nullptr;
-	Timer *save_timer = nullptr;
-
-	String catalog_path;
-	uint64_t catalog_modified = 0;
-	Ref<AchievementCatalog> catalog;
-	HashSet<ObjectID> watched; // The catalog and its sub-resources whose `changed` signal is connected.
-	bool dirty = false;
-
-	void _watch(const Ref<Resource> &p_resource);
-	void _unwatch_all();
-	void _rewatch();
-	void _resource_changed();
-	void _save_catalog();
-	void _edit(const String &p_path);
-	void _set_catalog_setting(const String &p_path);
-	void _browse_pressed();
-	void _create_pressed();
-	void _file_opened(const String &p_path);
-	void _file_created(const String &p_path);
+	StringName id;
+	int priority = 0;
+	TypedArray<Achievement> entries;
 
 protected:
-	void _notification(int p_what);
 	static void _bind_methods();
 
 public:
-	// Reads the setting again; called when the Project Settings dialog opens.
-	void update_catalog();
+	void set_id(const StringName &p_id);
+	StringName get_id() const { return id; }
+	void set_priority(int p_priority);
+	int get_priority() const { return priority; }
+	void set_entries(const TypedArray<Achievement> &p_entries);
+	TypedArray<Achievement> get_entries() const { return entries; }
 
-	AchievementsSettingsEditor();
+	// `<id>/<p_local_id>`, or `p_local_id` for a resource without id.
+	StringName get_prefixed_id(const StringName &p_local_id) const;
+
+	// Replaces the content with the JSON text of an achievements.json. Icon paths are relative to `p_base_dir` or absolute.
+	Error parse_json(const String &p_text, const String &p_base_dir = String());
+	String to_json() const;
 };

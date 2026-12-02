@@ -155,7 +155,6 @@
 #include "editor/script/editor_script_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/script/syntax_highlighters.h"
-#include "editor/settings/achievements_settings_editor.h"
 #include "editor/settings/cheat_codes_settings_editor.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
@@ -227,7 +226,6 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_INTERNAL_CLASS(NodeTableDialog); // Fork: the node table dialog of the Scene dock (#615).
-	GDREGISTER_INTERNAL_CLASS(AchievementsSettingsEditor); // Fork: the Project Settings tab "Achievements" (#652).
 	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);

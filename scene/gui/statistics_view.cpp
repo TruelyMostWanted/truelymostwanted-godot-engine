@@ -72,7 +72,8 @@ void StatisticsView::_notification(int p_what) {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
 				server->connect(SNAME("statistic_changed"), callable_mp(this, &StatisticsView::_statistic_changed));
-				server->connect(SNAME("statistics_changed"), callable_mp(this, &StatisticsView::_rebuild));
+				server->connect(SNAME("statistics_loaded"), callable_mp(this, &StatisticsView::_rebuild).unbind(1));
+				server->connect(SNAME("statistics_unloaded"), callable_mp(this, &StatisticsView::_rebuild).unbind(1));
 				server->connect(SNAME("loaded"), callable_mp(this, &StatisticsView::_rebuild));
 			}
 			_rebuild();
@@ -81,7 +82,8 @@ void StatisticsView::_notification(int p_what) {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
 				server->disconnect(SNAME("statistic_changed"), callable_mp(this, &StatisticsView::_statistic_changed));
-				server->disconnect(SNAME("statistics_changed"), callable_mp(this, &StatisticsView::_rebuild));
+				server->disconnect(SNAME("statistics_loaded"), callable_mp(this, &StatisticsView::_rebuild).unbind(1));
+				server->disconnect(SNAME("statistics_unloaded"), callable_mp(this, &StatisticsView::_rebuild).unbind(1));
 				server->disconnect(SNAME("loaded"), callable_mp(this, &StatisticsView::_rebuild));
 			}
 		} break;
