@@ -61,6 +61,14 @@ public:
 		int ysort_parent_abs_z_index; // Absolute Z index of parent. Only populated and used when y-sorting.
 		uint32_t visibility_layer = 0xffffffff;
 
+		// Off-screen test of plain leaf items without the parent's transform: get_rect() in parent space (xform_curr applied).
+		Rect2 parent_space_rect;
+		Rect2 parent_space_rect_source; // get_rect() that parent_space_rect was computed from.
+		bool parent_space_rect_dirty = true; // Set when xform_curr changes.
+		// Global rect of a Y-sorted item, computed by the cull before sorting and reused by _cull_canvas_item() in the same pass.
+		Rect2 ysort_global_rect;
+		bool ysort_global_rect_valid = false;
+
 		Vector<Item *> child_items;
 
 		struct VisibilityNotifierData {
@@ -211,7 +219,9 @@ private:
 
 	void _collect_ysort_children(RendererCanvasCull::Item *p_canvas_item, RendererCanvasCull::Item *p_material_owner, const Color &p_modulate, RendererCanvasCull::Item **r_items, int &r_index, int &r_ysort_children_count, int p_z, uint32_t p_canvas_cull_mask);
 	int _count_ysort_children(RendererCanvasCull::Item *p_canvas_item);
+	bool _is_plain_item(const Item *p_item) const;
 	bool _is_ysort_cullable(const Item *p_item) const;
+	bool _is_leaf_off_screen(Item *p_item, const Rect2 &p_view_in_parent) const;
 	void _mark_ysort_dirty(RendererCanvasCull::Item *ysort_owner);
 
 	static constexpr int z_range = RSE::CANVAS_ITEM_Z_MAX - RSE::CANVAS_ITEM_Z_MIN + 1;
