@@ -118,6 +118,34 @@ bool _nodes_from_cell(const Object *p_object, const StringName &p_property, cons
 		r_value = p_cell;
 		return true;
 	}
+	if (type == Variant::INT && (p_cell.get_type() == Variant::STRING || p_cell.get_type() == Variant::STRING_NAME)) {
+		// An enum or flags property may be written by the name of its value ("Mix", "Add:1").
+		const String text = String(p_cell).strip_edges();
+		List<PropertyInfo> list;
+		p_object->get_property_list(&list);
+		for (const PropertyInfo &info : list) {
+			if (info.name != p_property) {
+				continue;
+			}
+			if (info.hint == PROPERTY_HINT_ENUM || info.hint == PROPERTY_HINT_FLAGS) {
+				int64_t next_value = info.hint == PROPERTY_HINT_FLAGS ? 1 : 0;
+				for (const String &part : info.hint_string.split(",")) {
+					String name = part.strip_edges();
+					const int colon = name.rfind(":");
+					if (colon >= 0 && name.substr(colon + 1).strip_edges().is_valid_int()) {
+						next_value = name.substr(colon + 1).strip_edges().to_int();
+						name = name.substr(0, colon).strip_edges();
+					}
+					if (name == text) {
+						r_value = next_value;
+						return true;
+					}
+					next_value = info.hint == PROPERTY_HINT_FLAGS ? next_value * 2 : next_value + 1;
+				}
+			}
+			break;
+		}
+	}
 	if (type != Variant::OBJECT) {
 		return DataTableColumn::coerce(type, p_cell, r_value);
 	}
