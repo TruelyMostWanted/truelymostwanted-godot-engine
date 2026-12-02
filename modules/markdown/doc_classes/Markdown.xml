@@ -114,7 +114,7 @@
 		<method name="validate" qualifiers="const">
 			<return type="DataTableValidation" />
 			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
-			<param index="1" name="disabled_kinds" type="int[]" default="Array[int]([])" />
+			<param index="1" name="disabled_kinds" type="int[]" default="[]" />
 			<description>
 				Checks the file in one pass and returns the issues in line order. Each has a kind ([enum DataTableValidation.IssueKind]) and a [method DataTableValidation.get_issue_line]; no other position is set.
 				- [constant DataTableValidation.ISSUE_KIND_HEADING_LEVEL_SKIPPED]: a heading is more than one level deeper than the heading before it.
