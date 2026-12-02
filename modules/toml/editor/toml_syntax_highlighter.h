@@ -34,17 +34,15 @@
 
 // Script editor highlighter for TOML files: tables, keys, strings, comments. Registered by the module, so it
 // is gone when the module is disabled.
-class EditorTOMLSyntaxHighlighter : public EditorKeyValueSyntaxHighlighter {
-	GDCLASS(EditorTOMLSyntaxHighlighter, EditorKeyValueSyntaxHighlighter)
-
-protected:
-	virtual int _find_key(const String &p_line, int &r_start, bool &r_section) const override;
+class EditorTOMLSyntaxHighlighter : public EditorDataSyntaxHighlighter {
+	GDCLASS(EditorTOMLSyntaxHighlighter, EditorDataSyntaxHighlighter)
 
 public:
-	virtual void _update_cache() override;
-
 	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "toml" }; }
 	virtual String _get_name() const override { return TTR("TOML"); }
 
 	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorTOMLSyntaxHighlighter() :
+			EditorDataSyntaxHighlighter(DataTable::FORMAT_TOML) {}
 };

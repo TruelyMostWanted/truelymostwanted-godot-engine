@@ -730,8 +730,8 @@ void TextEditorBase::set_edit_state(const Variant &p_state, bool p_grab_focus) {
 	}
 }
 
-TextEditorBase::TextEditorBase() {
-	code_editor = memnew(CodeTextEditor);
+TextEditorBase::TextEditorBase(CodeEdit *p_text_editor) {
+	code_editor = memnew(CodeTextEditor(p_text_editor));
 	code_editor->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	code_editor->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	code_editor->get_text_editor()->set_context_menu_enabled(false);

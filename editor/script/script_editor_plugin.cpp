@@ -2439,7 +2439,13 @@ Ref<TextFile> DocumentEditorContainer::_load_text_file(const String &p_path, Err
 	}
 
 	Ref<TextFile> text_file;
-	text_file.instantiate();
+	if (local_path.get_extension().to_lower() == "md" && ClassDB::class_exists("Markdown")) {
+		// A Markdown file is a Markdown resource (module markdown, #617): outline and checks.
+		text_file = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("Markdown")));
+	}
+	if (text_file.is_null()) {
+		text_file.instantiate();
+	}
 	Error err = text_file->load_text(path);
 
 	ERR_FAIL_COND_V_MSG(err != OK, Ref<Resource>(), "Cannot load text file '" + path + "'.");
