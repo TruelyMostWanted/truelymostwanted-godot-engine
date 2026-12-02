@@ -821,6 +821,86 @@ TEST_CASE("[YAML][DataTreeAdapter] Paths and edits through the YAML API") {
 	CHECK_FALSE(Dictionary(yaml->get_data()).has(""));
 	CHECK(int(Dictionary(yaml->get_data())["b"]) == 2);
 }
+TEST_CASE("[YAML][DataTreeAdapter] Set value and rename keep comments, order and indentation") {
+	const String text = "# header\nname: knight # the hero\nstats:\n  hp: 10   # health\n  # mana next\n  mp: \"5\"\nitems:\n  - sword # first\n  - name: shield\n    cost: 3\nlist:\n- a\n- b\nnote: |\n  multi\n  line\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+
+	String expected = text;
+	CHECK(adapter->set_value(PackedStringArray({ "name" }), "wizard") == OK);
+	expected = expected.replace("name: knight", "name: wizard");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "hp" }), 11) == OK);
+	expected = expected.replace("hp: 10 ", "hp: 11 ");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "mp" }), 7) == OK);
+	expected = expected.replace("mp: \"5\"", "mp: 7");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "items", "0" }), "axe") == OK);
+	expected = expected.replace("- sword #", "- axe #");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "items", "1", "cost" }), 4) == OK);
+	expected = expected.replace("cost: 3", "cost: 4");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "list", "1" }), "c") == OK);
+	expected = expected.replace("- b\n", "- c\n");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "name" }), "a: b") == OK);
+	CHECK(yaml->get_parsed_text().contains("name: \"a: b\" # the hero"));
+	CHECK(adapter->get_text_notice().is_empty());
+
+	// A key keeps its value, comment and place.
+	CHECK(adapter->rename(PackedStringArray({ "stats", "hp" }), "health") == OK);
+	CHECK(yaml->get_parsed_text().contains("  health: 11   # health\n  # mana next\n"));
+	CHECK(adapter->rename(PackedStringArray({ "items" }), "bag") == OK);
+	CHECK(yaml->get_parsed_text().contains("bag:\n  - axe # first\n"));
+	CHECK(adapter->rename(PackedStringArray({ "bag" }), "name") == ERR_ALREADY_EXISTS);
+	CHECK(yaml->get_parsed_text().contains("bag:\n"));
+	CHECK(adapter->get_text_notice().is_empty());
+	CHECK(Dictionary(yaml->get_data()).keys()[2] == Variant("bag"));
+	String saved;
+	String error;
+	CHECK(yaml->get_save_text(saved, error) == OK);
+	CHECK(saved == yaml->get_parsed_text());
+
+	// What cannot be patched is written from the data, with the notice.
+	CHECK(adapter->set_value(PackedStringArray({ "note" }), "short") == OK);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	CHECK(String(yaml->get_value("note")) == "short");
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] Add and remove write the data, a batch patches once") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a: 1 # one\nb: 2\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	adapter->begin_batch();
+	CHECK(adapter->set_value(PackedStringArray({ "a" }), 5) == OK);
+	CHECK(adapter->rename(PackedStringArray({ "b" }), "c") == OK);
+	adapter->end_batch();
+	CHECK(yaml->get_parsed_text() == "a: 5 # one\nc: 2\n");
+	CHECK(adapter->get_text_notice().is_empty());
+	CHECK(adapter->remove(PackedStringArray({ "c" })) == OK);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	CHECK(int(yaml->get_value("a")) == 5);
+	CHECK_FALSE(yaml->has_value("c"));
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A file with several documents is written from the data") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a: 1 # one\n---\nb: 2\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	CHECK(adapter->set_value(PackedStringArray({ "0", "a" }), 3) == OK);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	CHECK(int(yaml->get_value("a")) == 3);
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace TestYAML
