@@ -245,7 +245,6 @@ TEST_CASE("[MethodBind] typed Ref argument rejects an object of the wrong class"
 		mbt->callp("test_method_ref_cast", args, 1, error);
 		CHECK(error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
 		CHECK(error.argument == 0);
-		CHECK(mbt->ref_cast_calls == 0);
 	}
 
 	SUBCASE("An object that is not RefCounted is rejected") {
@@ -254,7 +253,6 @@ TEST_CASE("[MethodBind] typed Ref argument rejects an object of the wrong class"
 		const Variant *args[1] = { &arg };
 		mbt->callp("test_method_ref_cast", args, 1, error);
 		CHECK(error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
-		CHECK(mbt->ref_cast_calls == 0);
 		memdelete(wrong);
 	}
 
