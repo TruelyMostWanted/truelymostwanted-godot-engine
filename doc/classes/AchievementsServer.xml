@@ -1,32 +1,32 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="AchievementsServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Holds the achievements of the loaded catalogs and their unlock state.
+		Holds the achievements of the loaded [Achievements] resources and their unlock state.
 	</brief_description>
 	<description>
-		Works on top of [StatisticsServer]: when a statistic changes, only the achievements whose conditions read it are checked. Achievements come from [AchievementCatalog]s; a game loads the catalog of [member ProjectSettings.application/achievements/catalog] and the save file before its autoloads.
-		The unlock times are saved as the section [code]achievements[/code] of the statistics save file ([member StatisticsServer.save_path]), on quit, on focus loss and pause, and as set in [member ProjectSettings.application/achievements/auto_save]. With [member ProjectSettings.application/achievements/auto_load_packs], every [code]achievements.json[/code] of a pack mounted by [PCKPackageServer] is loaded.
+		Works on top of [StatisticsServer]: when a statistic changes, only the achievements whose conditions read it are checked. Achievements come from [Achievements] resources; with [member ProjectSettings.achievements/enabled] a game loads [member ProjectSettings.achievements/definitions] and the save file before its autoloads. Conditions name statistics by their full id; those statistics must be loaded in [StatisticsServer]. On the same full id the resource with the higher [member Achievements.priority] wins. With [member ProjectSettings.achievements/enabled] and [member ProjectSettings.statistics/enabled] both [code]false[/code], [method load] checks against the default values of the statistics, so a condition that is true at the default (for example [code]&lt;= 0[/code]) unlocks at once.
+		The unlock times are saved as the section [code]achievements[/code] of their own file ([member save_path]), written whole, on quit, on focus loss and pause, and as set in [member ProjectSettings.achievements/auto_save]. An unlock also saves the statistics file with [constant StatisticsServer.AUTO_SAVE_ON_UNLOCK]. With [member ProjectSettings.achievements/auto_load_packs], every [code]achievements.json[/code] of a pack mounted by [PCKPackageServer] is loaded.
 		A store backend listens to [signal achievement_unlocked] and reports store unlocks with [method sync_unlock]; their signals have [code]from_sync = true[/code], so they are not sent back.
 		Call it on the main thread only: calls from other threads print an error and do nothing.
 		[codeblocks]
 		[gdscript]
 		AchievementsServer.achievement_unlocked.connect(_on_achievement_unlocked)
-		AchievementsServer.load_catalog("res://meatpack/achievements.json")
+		AchievementsServer.load_achievements("res://meatpack/achievements.json")
 		[/gdscript]
 		[csharp]
 		AchievementsServer.AchievementUnlocked += OnAchievementUnlocked;
-		AchievementsServer.LoadCatalog("res://meatpack/achievements.json");
+		AchievementsServer.LoadAchievements("res://meatpack/achievements.json");
 		[/csharp]
 		[/codeblocks]
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
-		<method name="add_catalog">
+		<method name="add_achievements">
 			<return type="int" enum="Error" />
-			<param index="0" name="catalog" type="AchievementCatalog" />
+			<param index="0" name="achievements" type="Achievements" />
 			<description>
-				Adds a catalog built in code: registers its statistics, adds its achievements and unlocks those whose conditions already hold. Returns [constant ERR_ALREADY_EXISTS] if a catalog with the same [member AchievementCatalog.id] is loaded.
+				Loads an [Achievements] resource and defines its achievements. Saved unlocks apply and conditions that already hold unlock. Returns [constant ERR_ALREADY_EXISTS] if a resource with the same [member Achievements.id] is loaded. Emits [signal achievements_loaded].
 			</description>
 		</method>
 		<method name="get_achievement" qualifiers="const">
@@ -39,20 +39,14 @@
 		<method name="get_achievement_ids" qualifiers="const">
 			<return type="StringName[]" />
 			<description>
-				Returns the full ids of all achievements of the loaded catalogs.
+				Returns the full ids of all achievements of the loaded resources.
 			</description>
 		</method>
-		<method name="get_catalog" qualifiers="const">
-			<return type="AchievementCatalog" />
+		<method name="get_achievements" qualifiers="const">
+			<return type="Achievements" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Returns a loaded catalog, or [code]null[/code].
-			</description>
-		</method>
-		<method name="get_catalog_ids" qualifiers="const">
-			<return type="StringName[]" />
-			<description>
-				Returns the ids of the loaded catalogs; the game catalog has an empty id.
+				Returns the loaded [Achievements] resource with the id [param id], or [code]null[/code].
 			</description>
 		</method>
 		<method name="get_condition_progress" qualifiers="const">
@@ -61,6 +55,12 @@
 			<param index="1" name="index" type="int" />
 			<description>
 				Returns [code][lb]current, goal[rb][/code] of the condition [param index] of an achievement, such as [code][lb]412, 500[rb][/code]. A met condition, or any condition of an unlocked achievement, reports the goal as current value.
+			</description>
+		</method>
+		<method name="get_loaded_ids" qualifiers="const">
+			<return type="StringName[]" />
+			<description>
+				Returns the ids of the loaded [Achievements] resources.
 			</description>
 		</method>
 		<method name="get_progress" qualifiers="const">
@@ -80,7 +80,7 @@
 		<method name="get_states" qualifiers="const">
 			<return type="AchievementState[]" />
 			<description>
-				Returns the states of all achievements of the loaded catalogs, for example to sync them with a store.
+				Returns the states of all achievements of the loaded resources, for example to sync them with a store.
 			</description>
 		</method>
 		<method name="get_unlock_time" qualifiers="const">
@@ -94,14 +94,14 @@
 			<return type="bool" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Returns [code]true[/code] if a loaded catalog defines the achievement.
+				Returns [code]true[/code] if a loaded resource defines the achievement.
 			</description>
 		</method>
-		<method name="has_catalog" qualifiers="const">
+		<method name="has_achievements" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Returns [code]true[/code] if a catalog with this id is loaded.
+				Returns [code]true[/code] if an [Achievements] resource with the id [param id] is loaded.
 			</description>
 		</method>
 		<method name="is_dirty" qualifiers="const">
@@ -114,33 +114,33 @@
 			<return type="bool" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Returns [code]true[/code] if the achievement is unlocked. Also works for saved achievements whose catalog is not loaded.
+				Returns [code]true[/code] if the achievement is unlocked. Also works for saved achievements whose resource is not loaded.
 			</description>
 		</method>
 		<method name="load">
 			<return type="int" enum="Error" />
 			<description>
-				Reads the unlock state from the statistics save file and replaces the current one. Returns [constant ERR_FILE_NOT_FOUND] without an error message if the file does not exist.
+				Reads the unlock state from [member save_path] and replaces the current one. Returns [constant ERR_FILE_NOT_FOUND] without an error message if the file does not exist.
 			</description>
 		</method>
-		<method name="load_catalog">
+		<method name="load_achievements">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
 			<description>
-				Loads a catalog file, a resource ([code].tres[/code], [code].res[/code]) or an [code]achievements.json[/code], and adds it as [method add_catalog].
+				Loads an [Achievements] resource from [param path] ([code].tres[/code], [code].res[/code] or an [code]achievements.json[/code]) and calls [method add_achievements].
 			</description>
 		</method>
 		<method name="reset">
 			<return type="int" enum="Error" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Locks an achievement again and emits [signal achievement_reset]. If its statistic still meets the condition, it unlocks again (and [signal achievement_unlocked] is emitted again) on the next change of that statistic, on the next load of the statistics and on the next [method add_catalog]. Reset its statistics too.
+				Locks an achievement again and emits [signal achievement_reset]. If its statistic still meets the condition, it unlocks again (and [signal achievement_unlocked] is emitted again) on the next change of that statistic, on the next load of the statistics and on the next [method add_achievements]. Reset its statistics too.
 			</description>
 		</method>
 		<method name="save">
 			<return type="int" enum="Error" />
 			<description>
-				Writes the unlock state into the statistics save file. The other sections of the file stay.
+				Writes the unlock state to [member save_path].
 			</description>
 		</method>
 		<method name="sync_unlock">
@@ -151,11 +151,11 @@
 				Unlocks an achievement that a store reports, with its unlock [param time] (Unix seconds; [code]0[/code] is now). [signal achievement_unlocked] carries [code]from_sync = true[/code].
 			</description>
 		</method>
-		<method name="unload_catalog">
+		<method name="unload_achievements">
 			<return type="int" enum="Error" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Removes a catalog, its achievements and the statistics it registered. The unlock state and the statistic values stay in the save file.
+				Unloads the [Achievements] resource with the id [param id]. The unlock state stays. Emits [signal achievements_unloaded].
 			</description>
 		</method>
 		<method name="unlock">
@@ -166,6 +166,11 @@
 			</description>
 		</method>
 	</methods>
+	<members>
+		<member name="save_path" type="String" setter="set_save_path" getter="get_save_path">
+			The file the unlock state is saved to and loaded from. Empty uses [member ProjectSettings.achievements/states].
+		</member>
+	</members>
 	<signals>
 		<signal name="achievement_progress_changed">
 			<param index="0" name="id" type="StringName" />
@@ -186,16 +191,16 @@
 				Emitted when an achievement unlocks. [param from_sync] is [code]true[/code] for [method sync_unlock].
 			</description>
 		</signal>
-		<signal name="catalog_loaded">
+		<signal name="achievements_loaded">
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Emitted when a catalog was added.
+				Emitted after the [Achievements] resource with the id [param id] was loaded.
 			</description>
 		</signal>
-		<signal name="catalog_unloaded">
+		<signal name="achievements_unloaded">
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Emitted when a catalog was removed.
+				Emitted after the [Achievements] resource with the id [param id] was unloaded.
 			</description>
 		</signal>
 		<signal name="loaded">
@@ -209,4 +214,15 @@
 			</description>
 		</signal>
 	</signals>
+	<constants>
+		<constant name="AUTO_SAVE_ON_UNLOCK" value="0" enum="AutoSave">
+			Saves when an achievement unlocks, besides quit, focus loss and pause.
+		</constant>
+		<constant name="AUTO_SAVE_INTERVAL" value="1" enum="AutoSave">
+			Saves every [member ProjectSettings.achievements/auto_save_interval] seconds when the state changed, besides quit, focus loss and pause.
+		</constant>
+		<constant name="AUTO_SAVE_NEVER" value="2" enum="AutoSave">
+			Saves only on [method save] and on quit.
+		</constant>
+	</constants>
 </class>

@@ -97,14 +97,14 @@ void AchievementItem::_connect_server(bool p_connect) {
 	if (p_connect) {
 		server->connect(SNAME("achievement_unlocked"), changed.unbind(1));
 		server->connect(SNAME("achievement_reset"), changed);
-		server->connect(SNAME("catalog_loaded"), update.unbind(1));
-		server->connect(SNAME("catalog_unloaded"), update.unbind(1));
+		server->connect(SNAME("achievements_loaded"), update.unbind(1));
+		server->connect(SNAME("achievements_unloaded"), update.unbind(1));
 		server->connect(SNAME("loaded"), update);
 	} else {
 		server->disconnect(SNAME("achievement_unlocked"), changed.unbind(1));
 		server->disconnect(SNAME("achievement_reset"), changed);
-		server->disconnect(SNAME("catalog_loaded"), update.unbind(1));
-		server->disconnect(SNAME("catalog_unloaded"), update.unbind(1));
+		server->disconnect(SNAME("achievements_loaded"), update.unbind(1));
+		server->disconnect(SNAME("achievements_unloaded"), update.unbind(1));
 		server->disconnect(SNAME("loaded"), update);
 	}
 }

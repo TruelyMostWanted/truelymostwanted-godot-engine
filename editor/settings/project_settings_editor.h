@@ -36,7 +36,6 @@
 #include "editor/inspector/editor_sectioned_inspector.h"
 #include "editor/plugins/editor_plugin_settings.h"
 #include "editor/scene/group_settings_editor.h"
-#include "editor/settings/achievements_settings_editor.h"
 #include "editor/settings/action_map_editor.h"
 #include "editor/settings/cheat_codes_settings_editor.h"
 #include "editor/settings/editor_autoload_settings.h"
@@ -72,7 +71,6 @@ class ProjectSettingsEditor : public AcceptDialog {
 	EditorAutoloadSettings *autoload_settings = nullptr;
 	ShaderGlobalsEditor *shaders_global_shader_uniforms_editor = nullptr;
 	GroupSettingsEditor *group_settings = nullptr;
-	AchievementsSettingsEditor *achievements_editor = nullptr; // Truely (#652).
 	CheatCodesSettingsEditor *cheat_codes_editor = nullptr; // Truely (#647).
 	TabContainer *addons_container = nullptr;
 	EditorPluginSettings *plugin_settings = nullptr;

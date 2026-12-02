@@ -943,7 +943,7 @@ void SceneTree::_notification(int p_notification) {
 				StatisticsServer::get_singleton()->save_on_suspend();
 			}
 			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && AchievementsServer::get_singleton()) {
-				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652).
+				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
 			}
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
@@ -956,7 +956,7 @@ void SceneTree::_notification(int p_notification) {
 				StatisticsServer::get_singleton()->save_on_suspend();
 			}
 			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && AchievementsServer::get_singleton()) {
-				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652).
+				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
 			}
 			if (Input::get_singleton()) {
 				Input::get_singleton()->application_focused = p_notification == NOTIFICATION_APPLICATION_FOCUS_IN;

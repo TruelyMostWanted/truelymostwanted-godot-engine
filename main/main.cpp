@@ -4705,9 +4705,9 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
-			// Truely (#651): the player's statistics, before the autoloads, which may read them.
+			// Truely (#651, #659): the player's statistics and `statistics/definitions` (with `statistics/enabled`), before the autoloads.
 			StatisticsServer::get_singleton()->start();
-			// Truely (#652): unlock state and the game catalog of application/achievements/catalog.
+			// Truely (#652, #659): unlock state and `achievements/definitions` (with `achievements/enabled`).
 			AchievementsServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
@@ -5347,7 +5347,7 @@ bool Main::iteration() {
 		StatisticsServer::get_singleton()->process();
 	}
 	if (AchievementsServer::get_singleton()) {
-		AchievementsServer::get_singleton()->process(); // Truely (#652).
+		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
 	}
 
 	if (EngineDebugger::is_active()) {
@@ -5483,7 +5483,7 @@ void Main::cleanup(bool p_force) {
 		SettingsServerManager::get_singleton()->finish();
 	}
 	if (AchievementsServer::get_singleton()) {
-		AchievementsServer::get_singleton()->finish(); // Truely (#652): saves the unlock state on quit, before the statistics.
+		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.
 	}
 	if (StatisticsServer::get_singleton()) {
 		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.

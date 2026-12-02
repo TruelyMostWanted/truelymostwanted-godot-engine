@@ -4,7 +4,7 @@
 		A [Label] that shows one statistic of [StatisticsServer].
 	</brief_description>
 	<description>
-		[StatisticLabel] shows the statistic [member statistic] with the text [member format]. It updates when [StatisticsServer] emits [signal StatisticsServer.statistic_changed], [signal StatisticsServer.statistics_changed] or [signal StatisticsServer.loaded], never per frame. The text is not stored in the scene.
+		[StatisticLabel] shows the statistic [member statistic] with the text [member format]. It updates when [StatisticsServer] emits [signal StatisticsServer.statistic_changed], [signal StatisticsServer.statistics_loaded], [signal StatisticsServer.statistics_unloaded] or [signal StatisticsServer.loaded], never per frame. The text is not stored in the scene.
 	</description>
 	<tutorials>
 	</tutorials>

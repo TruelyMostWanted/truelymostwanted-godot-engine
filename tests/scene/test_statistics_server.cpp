@@ -32,9 +32,12 @@
 
 TEST_FORCE_LINK(test_statistics_server)
 
+#include "core/config/project_settings.h"
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/pck_package_server.h"
+#include "core/io/pck_packer.h"
 #include "core/object/callable_mp.h"
 #include "core/os/time.h"
 #include "scene/gui/statistic_label.h"
@@ -42,6 +45,7 @@ TEST_FORCE_LINK(test_statistics_server)
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
 namespace TestStatisticsServer {
@@ -62,6 +66,15 @@ static void record_change(const StringName &p_id, const Variant &p_old_value, co
 	changes.push_back(change(p_id, p_old_value, p_new_value, p_from_sync));
 }
 
+// What SIGNAL_CHECK expects for one emission: [[arguments]].
+static Array emission(const Variant &p_argument) {
+	Array arguments;
+	arguments.push_back(p_argument);
+	Array result;
+	result.push_back(arguments);
+	return result;
+}
+
 static Ref<Statistic> make_statistic(const StringName &p_id, Statistic::Type p_type = Statistic::TYPE_INT, double p_min = -Math::INF, double p_max = Math::INF, bool p_increment_only = false) {
 	Ref<Statistic> statistic;
 	statistic.instantiate();
@@ -73,13 +86,46 @@ static Ref<Statistic> make_statistic(const StringName &p_id, Statistic::Type p_t
 	return statistic;
 }
 
-// Leaves the singleton empty: unregisters everything and loads a missing file, which drops the kept values.
+// The game resource (no id) holds the statistics a test registers one by one.
+static Ref<Statistics> game;
+
+static Error register_statistic(StatisticsServer *p_server, const Ref<Statistic> &p_statistic) {
+	if (p_statistic.is_null() || p_statistic->get_id() == StringName()) {
+		return ERR_INVALID_PARAMETER;
+	}
+	if (game.is_null()) {
+		game.instantiate();
+	}
+	TypedArray<Statistic> entries = game->get_entries();
+	if (!entries.has(p_statistic)) {
+		entries.push_back(p_statistic);
+		game->set_entries(entries);
+	}
+	if (p_server->has_statistics(StringName())) {
+		p_server->unload_statistics(StringName());
+	}
+	return p_server->add_statistics(game);
+}
+
+static Error unregister_statistic(StatisticsServer *p_server, const StringName &p_id) {
+	if (!p_server->has_statistic(p_id)) {
+		return ERR_DOES_NOT_EXIST;
+	}
+	TypedArray<Statistic> entries = game->get_entries();
+	entries.erase(p_server->get_statistic(p_id));
+	game->set_entries(entries);
+	p_server->unload_statistics(StringName());
+	return p_server->add_statistics(game);
+}
+
+// Leaves the singleton empty: unloads everything and loads a missing file, which drops the kept values.
 static void clear_server() {
 	StatisticsServer *server = StatisticsServer::get_singleton();
-	const TypedArray<StringName> ids = server->get_statistic_ids();
+	const TypedArray<StringName> ids = server->get_loaded_ids();
 	for (int i = 0; i < ids.size(); i++) {
-		server->unregister_statistic(ids[i]);
+		server->unload_statistics(ids[i]);
 	}
+	game.unref();
 	server->set_save_path(TestUtils::get_temp_path("statistics_missing.cfg"));
 	server->load();
 	server->set_save_path(String());
@@ -149,7 +195,7 @@ TEST_CASE("[Statistic] Rounds values to a multiple of step") {
 
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
-	server->register_statistic(stack);
+	register_statistic(server, stack);
 	CHECK(server->set_value("stack", 7) == OK);
 	CHECK(int64_t(server->get_value("stack")) == 5);
 	CHECK(server->add_value("stack", 3) == OK);
@@ -160,8 +206,8 @@ TEST_CASE("[Statistic] Rounds values to a multiple of step") {
 TEST_CASE("[StatisticsServer] Returns read-only states") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
-	server->register_statistic(make_statistic("kills"));
-	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
+	register_statistic(server, make_statistic("kills"));
+	register_statistic(server, make_statistic("meters", Statistic::TYPE_FLOAT));
 
 	Ref<StatisticState> state = server->get_state("kills");
 	REQUIRE(state.is_valid());
@@ -195,16 +241,18 @@ TEST_CASE("[StatisticsServer] Registers, changes and refuses values") {
 	server->connect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 
 	Ref<Statistic> kills = make_statistic("kills", Statistic::TYPE_INT, 0, 100, true);
-	CHECK(server->register_statistic(kills) == OK);
-	CHECK(server->register_statistic(kills) == OK);
+	CHECK(register_statistic(server, kills) == OK);
+	CHECK(register_statistic(server, kills) == OK);
 	CHECK(server->has_statistic("kills"));
 	CHECK(server->get_statistic("kills") == kills);
 	CHECK(int64_t(server->get_value("kills")) == 0);
 	CHECK(server->get_statistic_ids().size() == 1);
 
 	ERR_PRINT_OFF;
-	CHECK(server->register_statistic(make_statistic("kills")) == ERR_ALREADY_EXISTS);
-	CHECK(server->register_statistic(make_statistic(StringName())) == ERR_INVALID_PARAMETER);
+	CHECK(server->add_statistics(game) == ERR_ALREADY_EXISTS);
+	CHECK(server->add_statistics(Ref<Statistics>()) == ERR_INVALID_PARAMETER);
+	CHECK(server->unload_statistics("missing") == ERR_DOES_NOT_EXIST);
+	CHECK(register_statistic(server, make_statistic(StringName())) == ERR_INVALID_PARAMETER);
 	CHECK(server->add_value("unknown", 1) == ERR_DOES_NOT_EXIST);
 	CHECK(server->get_value("unknown") == Variant());
 	CHECK(server->set_value("kills", "ten") == ERR_INVALID_PARAMETER);
@@ -244,8 +292,8 @@ TEST_CASE("[StatisticsServer] Registers, changes and refuses values") {
 TEST_CASE("[StatisticsServer] Adds without overflow and mixes INT and FLOAT") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
-	server->register_statistic(make_statistic("big"));
-	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
+	register_statistic(server, make_statistic("big"));
+	register_statistic(server, make_statistic("meters", Statistic::TYPE_FLOAT));
 	CHECK(server->set_value("big", INT64_MAX - 1) == OK);
 	CHECK(server->add_value("big", 5) == OK);
 	CHECK(int64_t(server->get_value("big")) == INT64_MAX);
@@ -259,9 +307,9 @@ TEST_CASE("[StatisticsServer] Adds without overflow and mixes INT and FLOAT") {
 TEST_CASE("[StatisticsServer] Subtracts, raises and lowers values") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
-	server->register_statistic(make_statistic("score"));
-	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
-	server->register_statistic(make_statistic("xp", Statistic::TYPE_INT, 0, 100, true));
+	register_statistic(server, make_statistic("score"));
+	register_statistic(server, make_statistic("meters", Statistic::TYPE_FLOAT));
+	register_statistic(server, make_statistic("xp", Statistic::TYPE_INT, 0, 100, true));
 
 	CHECK(server->set_value("score", 10) == OK);
 	CHECK(server->subtract_value("score", 3) == OK);
@@ -318,15 +366,14 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	const String path = TestUtils::get_temp_path("statistics_test.cfg");
 	DirAccess::remove_absolute(path);
 
-	// Another section of the file stays; a value of an unregistered id is kept.
+	// A value of an unregistered id is kept.
 	Ref<ConfigFile> other;
 	other.instantiate();
-	other->set_value("achievements", "first_blood", true);
 	other->set_value("statistics", "from_pack", 7);
 	REQUIRE(other->save(path) == OK);
 
-	server->register_statistic(make_statistic("kills"));
-	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
+	register_statistic(server, make_statistic("kills"));
+	register_statistic(server, make_statistic("meters", Statistic::TYPE_FLOAT));
 	server->set_save_path(path);
 	CHECK(server->get_save_path() == path);
 	CHECK(server->load() == OK);
@@ -342,7 +389,7 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	Ref<ConfigFile> written;
 	written.instantiate();
 	REQUIRE(written->load(path) == OK);
-	CHECK(bool(written->get_value("achievements", "first_blood")) == true);
+	CHECK_FALSE(written->has_section("achievements")); // The achievements have their own file.
 	CHECK(int64_t(written->get_value("statistics", "kills")) == 12);
 	CHECK(double(written->get_value("statistics", "meters")) == doctest::Approx(3.25));
 	CHECK(int64_t(written->get_value("statistics", "from_pack")) == 7);
@@ -353,14 +400,14 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	CHECK(server->load() == OK);
 	CHECK(int64_t(server->get_value("kills")) == 12);
 	CHECK(server->get_state("kills")->get_changed_time() == kills_time);
-	CHECK(server->register_statistic(make_statistic("from_pack")) == OK);
+	CHECK(register_statistic(server, make_statistic("from_pack")) == OK);
 	CHECK(int64_t(server->get_value("from_pack")) == 7);
 	CHECK(server->get_state("from_pack")->get_changed_time() == 0); // An old file has no time.
 
 	// Unregistering keeps the value for the next registration.
-	CHECK(server->unregister_statistic("kills") == OK);
+	CHECK(unregister_statistic(server, "kills") == OK);
 	CHECK_FALSE(server->has_statistic("kills"));
-	CHECK(server->register_statistic(make_statistic("kills")) == OK);
+	CHECK(register_statistic(server, make_statistic("kills")) == OK);
 	CHECK(int64_t(server->get_value("kills")) == 12);
 
 	// A missing file resets every value to its default.
@@ -375,7 +422,7 @@ TEST_CASE("[StatisticsServer] Applies changed limits to the stored value") {
 	clear_server();
 	server->connect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 	Ref<Statistic> level = make_statistic("level");
-	server->register_statistic(level);
+	register_statistic(server, level);
 	server->set_value("level", 50);
 	changes.clear();
 
@@ -390,7 +437,7 @@ TEST_CASE("[StatisticsServer] Applies changed limits to the stored value") {
 	CHECK(server->get_value("level").get_type() == Variant::FLOAT);
 
 	// An unregistered statistic does not touch the kept value.
-	server->unregister_statistic("level");
+	unregister_statistic(server, "level");
 	level->set_min_value(30);
 	server->disconnect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 	clear_server();
@@ -405,7 +452,7 @@ TEST_CASE("[StatisticsServer] Replaces an unreadable save file") {
 		REQUIRE(file.is_valid());
 		file->store_string(String("[statistics") + String::chr(10) + "kills = = =" + String::chr(10));
 	}
-	server->register_statistic(make_statistic("kills"));
+	register_statistic(server, make_statistic("kills"));
 	server->set_save_path(path);
 	server->add_value("kills", 4);
 	ERR_PRINT_OFF;
@@ -417,12 +464,208 @@ TEST_CASE("[StatisticsServer] Replaces an unreadable save file") {
 	clear_server();
 }
 
+TEST_CASE("[Statistics] Converts to and from JSON") {
+	Ref<Statistics> source;
+	source.instantiate();
+	source->set_id("pack");
+	source->set_priority(5);
+	TypedArray<Statistic> entries;
+	entries.push_back(make_statistic("kills", Statistic::TYPE_INT, 0, 100, true));
+	entries.push_back(make_statistic("meters", Statistic::TYPE_FLOAT));
+	source->set_entries(entries);
+	CHECK(source->get_prefixed_id("kills") == StringName("pack/kills"));
+
+	Ref<Statistics> parsed;
+	parsed.instantiate();
+	CHECK(parsed->parse_json(source->to_json()) == OK);
+	CHECK(parsed->get_id() == StringName("pack"));
+	CHECK(parsed->get_priority() == 5);
+	REQUIRE(parsed->get_entries().size() == 2);
+	Ref<Statistic> kills = parsed->get_entries()[0];
+	CHECK(kills->get_id() == StringName("kills"));
+	CHECK(kills->get_max_value() == 100);
+	CHECK(kills->is_increment_only());
+	Ref<Statistic> meters = parsed->get_entries()[1];
+	CHECK(meters->get_value_type() == Statistic::TYPE_FLOAT);
+	CHECK(Math::is_inf(meters->get_max_value()));
+
+	ERR_PRINT_OFF;
+	CHECK(parsed->parse_json("[1]") == ERR_PARSE_ERROR);
+	CHECK(parsed->parse_json("{") != OK);
+	ERR_PRINT_ON;
+	CHECK(parsed->get_entries().size() == 2); // A failed parse keeps the content.
+}
+
+TEST_CASE("[StatisticsServer] Loads resources with prefix and unloads them") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	SIGNAL_WATCH(server, "statistics_loaded");
+	SIGNAL_WATCH(server, "statistics_unloaded");
+
+	Ref<Statistics> base;
+	base.instantiate();
+	base->set_id("base");
+	TypedArray<Statistic> base_entries;
+	base_entries.push_back(make_statistic("kills", Statistic::TYPE_INT, 0, 10));
+	base->set_entries(base_entries);
+
+	CHECK(server->add_statistics(base) == OK);
+	CHECK(server->has_statistics("base"));
+	CHECK(server->get_statistics("base") == base);
+	CHECK(server->get_loaded_ids().size() == 1);
+	CHECK(server->has_statistic("base/kills"));
+	CHECK_FALSE(server->has_statistic("kills")); // The resource keeps its local ids.
+	CHECK(server->set_value("base/kills", 50) == OK);
+	CHECK(int64_t(server->get_value("base/kills")) == 10);
+	SIGNAL_CHECK("statistics_loaded", emission(StringName("base")));
+
+	CHECK(server->unload_statistics("base") == OK);
+	SIGNAL_CHECK("statistics_unloaded", emission(StringName("base")));
+	CHECK_FALSE(server->has_statistics("base"));
+	CHECK_FALSE(server->has_statistic("base/kills"));
+	CHECK(server->add_statistics(base) == OK);
+	CHECK(int64_t(server->get_value("base/kills")) == 10); // The kept value returns.
+
+	SIGNAL_UNWATCH(server, "statistics_loaded");
+	SIGNAL_UNWATCH(server, "statistics_unloaded");
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Lets the higher priority win") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	Ref<Statistics> low;
+	low.instantiate();
+	low->set_id("a");
+	TypedArray<Statistic> low_entries;
+	low_entries.push_back(make_statistic("x", Statistic::TYPE_INT, 0, 10));
+	low->set_entries(low_entries);
+	// The same full id "a/x" from a resource without prefix.
+	Ref<Statistics> high;
+	high.instantiate();
+	high->set_priority(3);
+	TypedArray<Statistic> high_entries;
+	high_entries.push_back(make_statistic("a/x", Statistic::TYPE_INT, 0, 100));
+	high->set_entries(high_entries);
+
+	CHECK(server->add_statistics(low) == OK);
+	CHECK(server->set_value("a/x", 50) == OK);
+	CHECK(int64_t(server->get_value("a/x")) == 10);
+	CHECK(server->add_statistics(high) == OK);
+	CHECK(server->get_statistic("a/x")->get_max_value() == 100);
+	CHECK(int64_t(server->get_value("a/x")) == 10);
+	CHECK(server->unload_statistics(StringName()) == OK);
+	CHECK(server->get_statistic("a/x")->get_max_value() == 10); // The lower definition is back.
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Loads statistics.json and resource files") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String json_path = TestUtils::get_temp_path("statistics_defs.json");
+	Ref<Statistics> source;
+	source.instantiate();
+	source->set_id("json");
+	TypedArray<Statistic> entries;
+	entries.push_back(make_statistic("jumps"));
+	source->set_entries(entries);
+	{
+		Ref<FileAccess> file = FileAccess::open(json_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(source->to_json());
+	}
+	CHECK(server->load_statistics(json_path) == OK);
+	CHECK(server->has_statistic("json/jumps"));
+	ERR_PRINT_OFF;
+	CHECK(server->load_statistics(json_path) == ERR_ALREADY_EXISTS);
+	CHECK(server->load_statistics("") == ERR_FILE_BAD_PATH);
+	CHECK(server->load_statistics(TestUtils::get_temp_path("statistics_missing.json")) != OK);
+	ERR_PRINT_ON;
+	DirAccess::remove_absolute(json_path);
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Loads statistics.json of a mounted pack only when enabled") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String pack_path = TestUtils::get_temp_path("statistics_pack.pck");
+	{
+		Ref<Statistics> source;
+		source.instantiate();
+		source->set_id("packed");
+		TypedArray<Statistic> entries;
+		entries.push_back(make_statistic("steps"));
+		source->set_entries(entries);
+		PCKPacker packer;
+		REQUIRE(packer.pck_start(pack_path, 32, "0000000000000000000000000000000000000000000000000000000000000000") == OK);
+		const CharString json = source->to_json().utf8();
+		PackedByteArray bytes;
+		bytes.resize(json.length());
+		memcpy(bytes.ptrw(), json.get_data(), json.length());
+		REQUIRE(packer.add_file_from_buffer("statistics_pack_test/statistics.json", bytes) == OK);
+		REQUIRE(packer.flush() == OK);
+	}
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	// `auto_load_packs` alone loads nothing: the server is not enabled.
+	settings->set_setting(StatisticsServer::SETTING_AUTO_LOAD_PACKS, true);
+	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
+	CHECK_FALSE(server->has_statistics("packed"));
+	REQUIRE(PCKPackageServer::get_singleton()->unmount(pack_path) == OK);
+
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, true);
+	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
+	CHECK(server->has_statistics("packed"));
+	CHECK(server->has_statistic("packed/steps"));
+	REQUIRE(PCKPackageServer::get_singleton()->unmount(pack_path) == OK);
+	CHECK_FALSE(server->has_statistics("packed"));
+
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, false);
+	settings->set_setting(StatisticsServer::SETTING_AUTO_LOAD_PACKS, false);
+	DirAccess::remove_absolute(pack_path);
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] start() and the auto saves need statistics/enabled") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_enabled.cfg");
+	Ref<ConfigFile> file;
+	file.instantiate();
+	file->set_value("statistics", "kills", 5);
+	REQUIRE(file->save(path) == OK);
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+
+	server->start(); // Not enabled: loads nothing.
+	CHECK(int64_t(server->get_value("kills")) == 0);
+	server->add_value("kills", 2);
+	server->save_on_suspend();
+	CHECK(server->is_dirty()); // Not saved either.
+
+	ProjectSettings::get_singleton()->set_setting(StatisticsServer::SETTING_ENABLED, true);
+	server->start();
+	CHECK(int64_t(server->get_value("kills")) == 5);
+	server->add_value("kills", 2);
+	server->save_on_unlock(); // The default mode is On Unlock.
+	CHECK_FALSE(server->is_dirty());
+	server->add_value("kills", 1);
+	server->finish(); // Saves on quit.
+	file.instantiate();
+	REQUIRE(file->load(path) == OK);
+	CHECK(int64_t(file->get_value("statistics", "kills")) == 8);
+
+	ProjectSettings::get_singleton()->set_setting(StatisticsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_server();
+}
+
 TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows statistic_changed") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
 	Ref<Statistic> kills = make_statistic("kills");
 	kills->set_display_name("Enemies");
-	server->register_statistic(kills);
+	register_statistic(server, kills);
 
 	StatisticLabel *label = memnew(StatisticLabel);
 	label->set_statistic("kills");
@@ -441,7 +684,7 @@ TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows statistic_cha
 TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
-	server->register_statistic(make_statistic("kills"));
+	register_statistic(server, make_statistic("kills"));
 
 	StatisticsView *view = memnew(StatisticsView);
 	view->get_column_width(0); // Measured without rows.
@@ -452,13 +695,13 @@ TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 	CHECK(table->get_row_count() == 1);
 	CHECK(table->get_cell(0, 0) == Variant("kills"));
 
-	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
+	register_statistic(server, make_statistic("meters", Statistic::TYPE_FLOAT));
 	CHECK(table->get_row_count() == 2);
 	server->add_value("meters", 1.5);
 	CHECK(double(table->get_cell(1, 1)) == doctest::Approx(1.5));
 	CHECK(view->is_column_expand(0));
 	CHECK_FALSE(view->is_column_expand(1));
-	server->register_statistic(make_statistic("a_much_longer_statistic_name_for_the_width"));
+	register_statistic(server, make_statistic("a_much_longer_statistic_name_for_the_width"));
 	CHECK(view->get_column_width(0) > view->get_column_width(1));
 	memdelete(view);
 	clear_server();

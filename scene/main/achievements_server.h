@@ -34,34 +34,46 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
+#include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
-#include "scene/resources/achievement_catalog.h"
 #include "scene/resources/achievement_state.h"
+#include "scene/resources/achievements.h"
 
 class PCKMountResult;
 
-// Holds the achievements of the loaded catalogs and their unlock state (#652), on top of StatisticsServer. An index
-// statistic -> achievements makes a statistic change check only the achievements that use it. The unlock times are
-// saved as the section `achievements` of the statistics save file. A game loads the save file and the catalog of
-// `application/achievements/catalog` in Main::start() before its autoloads. Main thread only.
+// Holds the achievements of the loaded `Achievements` resources and their unlock state (#652, #659). It reacts to the
+// signals of StatisticsServer: an index statistic -> achievements makes a statistic change check only the achievements
+// that use it. The unlock times are saved as the section `achievements` of the file `achievements/states`. With
+// `achievements/enabled` a game loads the file and `achievements/definitions` in Main::start() before its autoloads,
+// loads `achievements.json` of mounted packs with `achievements/auto_load_packs` and saves by `achievements/auto_save`.
+// The calls from code work without `enabled`. Main thread only.
 class AchievementsServer : public Object {
 	GDCLASS(AchievementsServer, Object);
 
 public:
-	static constexpr const char *SETTING_CATALOG = "application/achievements/catalog";
-	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "application/achievements/auto_load_packs";
+	enum AutoSave {
+		AUTO_SAVE_ON_UNLOCK,
+		AUTO_SAVE_INTERVAL,
+		AUTO_SAVE_NEVER,
+	};
+
+	static constexpr const char *SETTING_ENABLED = "achievements/enabled";
+	static constexpr const char *SETTING_DEFINITIONS = "achievements/definitions";
+	static constexpr const char *SETTING_STATES = "achievements/states";
+	static constexpr const char *SETTING_AUTO_SAVE = "achievements/auto_save";
+	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "achievements/auto_save_interval";
+	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "achievements/auto_load_packs";
 	static constexpr const char *SAVE_SECTION = "achievements";
 
 private:
-	struct Catalog {
-		Ref<AchievementCatalog> catalog;
-		LocalVector<StringName> owned_statistics; // Registered by this catalog; unregistered when it unloads.
-		uint64_t sequence = 0; // Load order: on equal priority the later catalog wins.
+	struct Loaded {
+		Ref<Achievements> achievements;
+		uint64_t sequence = 0; // Load order: on equal priority the later resource wins.
 	};
 
 	struct Definition {
 		Ref<Achievement> achievement;
-		LocalVector<StringName> statistics; // The statistic id of each condition, with the catalog prefix if it is its own.
+		LocalVector<StringName> statistics; // The statistic id of each condition.
 	};
 
 	struct Unlock {
@@ -71,12 +83,13 @@ private:
 
 	static AchievementsServer *singleton;
 
-	HashMap<StringName, Catalog> catalogs;
+	HashMap<StringName, Loaded> resources;
 	HashMap<StringName, Definition> achievements;
 	HashMap<StringName, LocalVector<StringName>> index; // statistic -> achievements that use it.
-	HashMap<StringName, Unlock> unlocks; // Also of achievements whose catalog is not loaded.
-	HashMap<String, LocalVector<StringName>> pack_catalogs; // Pack path -> catalog ids loaded by auto_load_packs.
+	HashMap<StringName, Unlock> unlocks; // Also of achievements whose resource is not loaded.
+	HashMap<String, LocalVector<StringName>> pack_achievements; // Pack path -> ids loaded by auto_load_packs.
 	uint64_t next_sequence = 0;
+	String save_path;
 	bool started = false;
 	bool dirty = false;
 	uint64_t last_save_msec = 0;
@@ -89,7 +102,7 @@ private:
 	void _check(const StringName &p_id);
 	void _check_all();
 	Error _unlock(const StringName &p_id, int64_t p_time, bool p_from_sync);
-	Error _load_catalog(const String &p_path, StringName *r_id, bool p_skip_loaded);
+	Error _load_achievements(const String &p_path, StringName *r_id, bool p_skip_loaded);
 
 	void _statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
 	void _statistics_loaded();
@@ -102,12 +115,12 @@ protected:
 public:
 	static AchievementsServer *get_singleton() { return singleton; }
 
-	Error load_catalog(const String &p_path);
-	Error add_catalog(const Ref<AchievementCatalog> &p_catalog);
-	Error unload_catalog(const StringName &p_id);
-	bool has_catalog(const StringName &p_id) const;
-	Ref<AchievementCatalog> get_catalog(const StringName &p_id) const;
-	TypedArray<StringName> get_catalog_ids() const;
+	Error load_achievements(const String &p_path);
+	Error add_achievements(const Ref<Achievements> &p_achievements);
+	Error unload_achievements(const StringName &p_id);
+	bool has_achievements(const StringName &p_id) const;
+	Ref<Achievements> get_achievements(const StringName &p_id) const;
+	TypedArray<StringName> get_loaded_ids() const;
 
 	bool has_achievement(const StringName &p_id) const;
 	Ref<Achievement> get_achievement(const StringName &p_id) const;
@@ -123,11 +136,13 @@ public:
 	Ref<AchievementState> get_state(const StringName &p_id) const;
 	TypedArray<AchievementState> get_states() const;
 
+	void set_save_path(const String &p_path);
+	String get_save_path() const;
 	bool is_dirty() const { return dirty; }
 	Error save();
 	Error load();
 
-	// Engine hooks, not bound; called next to the StatisticsServer hooks. start(): Main::start() of a game.
+	// Engine hooks, not bound; called next to the StatisticsServer hooks, they do nothing without `achievements/enabled`. start(): Main::start() of a game.
 	void start();
 	void process();
 	void save_on_suspend();
@@ -136,3 +151,5 @@ public:
 	AchievementsServer();
 	~AchievementsServer();
 };
+
+VARIANT_ENUM_CAST(AchievementsServer::AutoSave);

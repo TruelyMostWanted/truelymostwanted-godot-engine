@@ -118,14 +118,14 @@ void AchievementView::_connect_server(bool p_connect) {
 	if (p_connect) {
 		server->connect(SNAME("achievement_unlocked"), state.unbind(1));
 		server->connect(SNAME("achievement_reset"), state);
-		server->connect(SNAME("catalog_loaded"), rebuild.unbind(1));
-		server->connect(SNAME("catalog_unloaded"), rebuild.unbind(1));
+		server->connect(SNAME("achievements_loaded"), rebuild.unbind(1));
+		server->connect(SNAME("achievements_unloaded"), rebuild.unbind(1));
 		server->connect(SNAME("loaded"), rebuild);
 	} else {
 		server->disconnect(SNAME("achievement_unlocked"), state.unbind(1));
 		server->disconnect(SNAME("achievement_reset"), state);
-		server->disconnect(SNAME("catalog_loaded"), rebuild.unbind(1));
-		server->disconnect(SNAME("catalog_unloaded"), rebuild.unbind(1));
+		server->disconnect(SNAME("achievements_loaded"), rebuild.unbind(1));
+		server->disconnect(SNAME("achievements_unloaded"), rebuild.unbind(1));
 		server->disconnect(SNAME("loaded"), rebuild);
 	}
 }

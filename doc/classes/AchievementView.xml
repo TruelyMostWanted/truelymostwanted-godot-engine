@@ -4,7 +4,7 @@
 		Lists all achievements, grouped by category.
 	</brief_description>
 	<description>
-		Shows every achievement of [AchievementsServer] as an [AchievementItem], with a title per [member Achievement.category], sorted by [member Achievement.order]. Rebuilds when catalogs change and, with a [member filter], on unlocks and resets.
+		Shows every achievement of [AchievementsServer] as an [AchievementItem], with a title per [member Achievement.category], sorted by [member Achievement.order]. Rebuilds when [Achievements] resources are loaded or unloaded and, with a [member filter], on unlocks and resets.
 	</description>
 	<tutorials>
 	</tutorials>

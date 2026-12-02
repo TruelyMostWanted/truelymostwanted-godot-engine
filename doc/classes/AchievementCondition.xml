@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Compares the value of a statistic of [StatisticsServer] with [member value], such as [code]enemies_killed &gt;= 500[/code]. An [Achievement] unlocks when all or any of its conditions hold (see [member Achievement.match_mode]).
-		The statistic is an id of the same [AchievementCatalog] (then it gets the catalog prefix) or of any other registered statistic.
+		The statistic is named by its full id, as [StatisticsServer] knows it, including the prefix of its [member Statistics.id].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -23,7 +23,7 @@
 			How the value of the statistic is compared with [member value].
 		</member>
 		<member name="statistic" type="StringName" setter="set_statistic" getter="get_statistic" default="&amp;&quot;&quot;">
-			The id of the statistic. An id of a statistic in the same [AchievementCatalog] gets the catalog prefix; a statistic that is not registered never meets the condition.
+			The full id of the statistic, as in [method StatisticsServer.get_statistic_ids]. A statistic that is not loaded never meets the condition.
 		</member>
 		<member name="value" type="float" setter="set_value" getter="get_value" default="0.0">
 			The value to compare with, the goal of the condition.
