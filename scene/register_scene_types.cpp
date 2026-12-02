@@ -62,6 +62,7 @@
 #include "scene/gui/color_picker_shape.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/control.h"
+#include "scene/gui/data_edit.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
@@ -152,6 +153,7 @@
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/compressed_texture_resource_format.h"
 #include "scene/resources/curve_texture.h"
+#include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/external_texture.h"
@@ -639,6 +641,15 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CodeEdit);
 	GDREGISTER_CLASS(SyntaxHighlighter);
 	GDREGISTER_CLASS(CodeHighlighter);
+	GDREGISTER_CLASS(DataEdit); // Fork: CodeEdit that checks JSON, CSV, INI, XML, YAML and TOML while typing (#584).
+	// Runtime highlighters of DataEdit, created by DataSyntaxHighlighter::create() (#584).
+	GDREGISTER_INTERNAL_CLASS(DataSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(DataCodeSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(JSONSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(INISyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(DataLineStateSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(CSVSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(XMLSyntaxHighlighter);
 
 	GDREGISTER_ABSTRACT_CLASS(TreeItem);
 	GDREGISTER_CLASS(MenuBar);
