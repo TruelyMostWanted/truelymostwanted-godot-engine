@@ -363,9 +363,9 @@ void EditorCSVSyntaxHighlighter::_update_cache() {
 	}
 	symbol_color = EDITOR_GET("text_editor/theme/highlighting/symbol_color");
 
-	// The delimiter of the edited file (its `options`, or the project default).
+	// The delimiter of the edited file (its `delimiter`, or the project default).
 	Ref<TextDataFormat> data_file = _get_edited_resource();
-	delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(data_file.is_valid() ? data_file->get_options() : Ref<SerializerOptions>()));
+	delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file));
 }
 
 int EditorCSVSyntaxHighlighter::_highlight_line(const String &p_line, int p_state, Dictionary &r_colors) const {

@@ -42,7 +42,8 @@ class DataTableSchema;
 // One instance holds the parsed `data` of one text file. Like JSON, the classes are Resources: load() of a
 // plain file returns them, and the static parse_string()/stringify() of every format stay available.
 // The text given to parse() can be kept (the editor does), so saving an unchanged file keeps comments and
-// formatting; any change of `data` drops the kept text.
+// formatting; any change of `data` drops the kept text. The text options of a format (CSV.delimiter, XML.indent, ...) are
+// properties of the format class.
 // Responsibility (#421, #434): the text document only — parse with kept text, errors with line/column, options,
 // load/save, validate, extensions. No data model shared by the formats: each class types `data` and has its own
 // editing API and inspector; docks by use (Data Tree for structure, the shared Data Tables dock). New virtuals
@@ -51,7 +52,6 @@ class TextDataFormat : public Resource {
 	GDCLASS(TextDataFormat, Resource);
 
 	Variant format_data;
-	Ref<SerializerOptions> serializer_options;
 	String parsed_text;
 	String parse_error_message;
 	int parse_error_line = 0;
@@ -60,7 +60,8 @@ class TextDataFormat : public Resource {
 protected:
 	static void _bind_methods();
 
-	// Format hooks. `p_options` may be null (project settings). On error, set r_error and the 1-based
+	// Format hooks. `p_options` maps objects only; its `format` is this resource, so the text options of the format
+	// (delimiter, indent, ...) are its own properties. On error, set r_error and the 1-based
 	// r_line/r_column (0 = unknown).
 	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column);
 	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const;
@@ -69,8 +70,8 @@ protected:
 	// Type `data` must have (Variant::NIL = any).
 	virtual Variant::Type _get_data_type() const { return Variant::NIL; }
 	virtual void _get_extensions(List<String> *r_extensions) const {}
-	// Options for files with the extension of `p_path` when `options` is not set (for example a tab for `.tsv`), or null.
-	virtual Ref<SerializerOptions> _get_path_options(const String &p_path) const { return Ref<SerializerOptions>(); }
+	// Sets the properties the extension of `p_path` needs while they are at their default (a tab for `.tsv`).
+	virtual void _apply_path_defaults(const String &p_path) {}
 	// Called after `data` was replaced (parse(), set_data(), clear()), for caches of subclasses.
 	virtual void _data_replaced() {}
 	// Called by clear(), for state of subclasses beside `data`.
@@ -83,6 +84,7 @@ protected:
 
 	// For subclasses that change `data` in place: drops the kept text and emits `changed`.
 	void _mark_data_changed();
+	// Options for the hooks: default mapping options whose `format` is this resource.
 	// Direct access for subclasses; call _mark_data_changed() after a change.
 	Variant &_get_data_ref() { return format_data; }
 
@@ -90,15 +92,13 @@ public:
 	void set_data(const Variant &p_data);
 	Variant get_data() const { return format_data; }
 
-	void set_options(const Ref<SerializerOptions> &p_options);
-	Ref<SerializerOptions> get_options() const { return serializer_options; }
-	// Without `options`, sets the options that the extension of `p_path` needs (a tab for `.tsv`). Called by
+	// Sets the properties that the extension of `p_path` needs (a tab for `.tsv`) if they are at their default. Called by
 	// load(), save() and the resource loader and saver before reading or writing a file.
-	void apply_path_options(const String &p_path);
+	void apply_path_defaults(const String &p_path);
 
 	// Parses `p_text` into `data`. With `p_keep_text`, the text is kept for get_parsed_text() (also on error).
 	Error parse(const String &p_text, bool p_keep_text = false);
-	// `data` as text of this format, using `options`. Prints an error and returns an empty String if `data` does not fit the format.
+	// `data` as text of this format, using the properties of the format. Prints an error and returns an empty String if `data` does not fit the format.
 	String encode_to_text() const;
 	// Text for saving: the kept text if `data` was not changed since parse(), otherwise the encoded `data`.
 	Error get_save_text(String &r_text, String &r_error) const;

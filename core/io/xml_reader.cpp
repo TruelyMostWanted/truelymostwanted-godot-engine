@@ -524,15 +524,15 @@ bool XMLReader::_read_next() {
 	return true;
 }
 
-Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLReader>(p_path, nullptr, p_options);
+Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLReader>(String(), &p_bytes, p_options);
+Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void XMLReader::_bind_methods() {
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options", "format"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options", "format"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 }

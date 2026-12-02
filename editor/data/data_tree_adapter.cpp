@@ -953,10 +953,8 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	while (last > first && _data_tree_adapter_is_blank_or_comment(lines[last])) {
 		last--;
 	}
-	TextDataFormat *raw = Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name));
-	ERR_FAIL_NULL_V(raw, false);
-	Ref<TextDataFormat> encoder(raw);
-	encoder->set_options(p_format->get_options());
+	Ref<TextDataFormat> encoder = p_format->duplicate(); // Keeps the text options of the format.
+	ERR_FAIL_COND_V(encoder.is_null(), false);
 	Dictionary single;
 	single[key] = value;
 	encoder->set_data(single);
@@ -974,8 +972,8 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	}
 	const String new_text = String("\n").join(result);
 	// Only a result that reads back as exactly the edited data is used.
-	Ref<TextDataFormat> checker(Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name)));
-	checker->set_options(p_format->get_options());
+	Ref<TextDataFormat> checker = p_format->duplicate();
+	ERR_FAIL_COND_V(checker.is_null(), false);
 	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
 		return false;
 	}
@@ -1937,7 +1935,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 	Vector<String> lines = old_text.split("\n");
 	const LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
 	const String cr = old_text.contains("\r\n") ? "\r" : "";
-	const bool plain = ResourceTextSerializer::get_options(ini->get_options()).ini_plain_values;
+	const bool plain = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
 	// Where appended lines go: before the empty element of a final line break.
 	const int end = lines.size() > 0 && lines[lines.size() - 1].is_empty() ? lines.size() - 1 : lines.size();
 

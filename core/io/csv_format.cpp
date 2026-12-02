@@ -41,11 +41,11 @@ static String _csv_format_cell_text(const Variant &p_value) {
 	return p_value.get_type() == Variant::NIL ? String() : String(p_value);
 }
 
-Error CSV::parse_text(const String &p_text, const Ref<SerializerOptions> &p_options, Array &r_data, String &r_error, int &r_line) {
+Error CSV::parse_text(const String &p_text, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format, Array &r_data, String &r_error, int &r_line) {
 	r_data = Array();
 	r_error = String();
 	r_line = 0;
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, p_format);
 	Vector<Vector<String>> rows;
 	const Error err = ResourceTextSerializer::parse_csv_rows(p_text, ResourceTextSerializer::get_csv_delimiter(options), rows, r_error, r_line);
 	if (err != OK) {
@@ -88,8 +88,8 @@ Error CSV::parse_text(const String &p_text, const Ref<SerializerOptions> &p_opti
 	return OK;
 }
 
-Error CSV::write_text(const Array &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+Error CSV::write_text(const Array &p_data, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format, String &r_text, String &r_error) {
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, p_format);
 	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(options);
 	if (p_data.is_empty()) {
 		r_text = String();
@@ -149,7 +149,7 @@ Error CSV::write_text(const Array &p_data, const Ref<SerializerOptions> &p_optio
 Error CSV::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
 	r_column = 0;
 	header = PackedStringArray();
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<CSV *>(this)));
 	Vector<Vector<String>> rows;
 	const Error err = ResourceTextSerializer::parse_csv_rows(p_text, ResourceTextSerializer::get_csv_delimiter(options), rows, r_error, r_line);
 	if (err != OK) {
@@ -183,8 +183,8 @@ Error CSV::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 }
 
 Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
-	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(options);
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<CSV *>(this)));
+	const char32_t separator = ResourceTextSerializer::get_csv_delimiter(options);
 	const Array rows = p_data;
 	String text;
 	if (!header.is_empty()) {
@@ -198,7 +198,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 			const PackedStringArray values = rows[i];
 			cells.resize(MAX(cells.size(), values.size()));
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, delimiter);
+		text += ResourceTextSerializer::write_csv_row(cells, separator);
 	}
 	for (int i = 0; i < rows.size(); i++) {
 		const Variant &row = rows[i];
@@ -211,7 +211,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 		for (const String &value : values) {
 			cells.push_back(value);
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, delimiter);
+		text += ResourceTextSerializer::write_csv_row(cells, separator);
 	}
 	r_text = text;
 	return OK;
@@ -222,15 +222,21 @@ void CSV::_get_extensions(List<String> *r_extensions) const {
 	r_extensions->push_back("tsv");
 }
 
-Ref<SerializerOptions> CSV::_get_path_options(const String &p_path) const {
-	if (p_path.get_extension().nocasecmp_to("tsv") != 0) {
-		return Ref<SerializerOptions>();
+void CSV::_apply_path_defaults(const String &p_path) {
+	// Tab-separated values: the other properties keep their values.
+	if (p_path.get_extension().nocasecmp_to("tsv") == 0 && delimiter == ",") {
+		delimiter = "\t";
 	}
-	// Tab-separated values: the other options keep their defaults.
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter("\t");
-	return options;
+}
+
+void CSV::set_delimiter(const String &p_delimiter) {
+	delimiter = p_delimiter;
+	emit_changed();
+}
+
+void CSV::set_headers(bool p_enable) {
+	headers = p_enable;
+	emit_changed();
 }
 
 Array CSV::_get_rows() const {
@@ -427,37 +433,37 @@ PackedInt32Array CSV::find_rows(int p_column, const String &p_value) const {
 	return result;
 }
 
-Array CSV::parse_string(const String &p_text, const Ref<SerializerOptions> &p_options) {
+Array CSV::parse_string(const String &p_text, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
 	Array result;
 	String error;
 	int line = 0;
-	if (parse_text(p_text, p_options, result, error, line) != OK) {
+	if (parse_text(p_text, p_options, p_format, result, error, line) != OK) {
 		ERR_PRINT("CSV parse error: " + error);
 		return Array();
 	}
 	return result;
 }
 
-String CSV::stringify(const Array &p_data, const Ref<SerializerOptions> &p_options) {
+String CSV::stringify(const Array &p_data, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
 	String text;
 	String error;
-	if (write_text(p_data, p_options, text, error) != OK) {
+	if (write_text(p_data, p_options, p_format, text, error) != OK) {
 		ERR_PRINT(error);
 		return String();
 	}
 	return text;
 }
 
-String CSV::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String CSV::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_CSV, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_CSV, p_options, p_format);
 }
 
-Ref<Resource> CSV::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> CSV::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_CSV, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_CSV, p_type_hint, p_options, p_format);
 }
 
 Ref<DataTableValidation> CSV::_validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const {
@@ -471,7 +477,7 @@ Ref<DataTableValidation> CSV::_validate_data(const Ref<DataTableSchema> &p_schem
 void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const {
 	// The line on which each record starts, with the quote and line break rules of parse_csv_rows():
 	// a quoted cell can span lines, empty lines are no records.
-	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(get_options()));
+	const char32_t separator = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), Ref<Resource>(const_cast<CSV *>(this))));
 	LocalVector<int> record_lines;
 	bool in_quotes = false;
 	bool in_record = false;
@@ -508,7 +514,7 @@ void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, con
 			record_lines.push_back(line);
 		}
 		in_quotes = c == '"' && cell_start;
-		cell_start = c == delimiter;
+		cell_start = c == separator;
 	}
 
 	// Data row n is record n + 1 when the first record is the header; issues without a row belong to the header.
@@ -713,6 +719,10 @@ Ref<DataTableValidation> CSV::validate_translation(const Ref<DataTableValidation
 }
 
 void CSV::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_delimiter", "delimiter"), &CSV::set_delimiter);
+	ClassDB::bind_method(D_METHOD("get_delimiter"), &CSV::get_delimiter);
+	ClassDB::bind_method(D_METHOD("set_headers", "enable"), &CSV::set_headers);
+	ClassDB::bind_method(D_METHOD("has_headers"), &CSV::has_headers);
 	ClassDB::bind_method(D_METHOD("set_header", "header"), &CSV::set_header);
 	ClassDB::bind_method(D_METHOD("get_header"), &CSV::get_header);
 	ClassDB::bind_method(D_METHOD("get_row_count"), &CSV::get_row_count);
@@ -737,10 +747,12 @@ void CSV::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_typed_column", "column", "schema"), &CSV::get_typed_column);
 	ClassDB::bind_method(D_METHOD("validate_translation", "options"), &CSV::validate_translation, DEFVAL(Ref<DataTableValidationOptions>()));
 
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "delimiter"), "set_delimiter", "get_delimiter");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "headers"), "set_headers", "has_headers");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "header"), "set_header", "get_header");
 
-	ClassDB::bind_static_method("CSV", D_METHOD("parse_string", "text", "options"), &CSV::parse_string, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("CSV", D_METHOD("stringify", "data", "options"), &CSV::stringify, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("CSV", D_METHOD("serialize", "resource", "options"), &CSV::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("CSV", D_METHOD("deserialize", "text", "type_hint", "options"), &CSV::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("CSV", D_METHOD("parse_string", "text", "options", "format"), &CSV::parse_string, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSV", D_METHOD("stringify", "data", "options", "format"), &CSV::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSV", D_METHOD("serialize", "resource", "options", "format"), &CSV::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSV", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &CSV::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 }

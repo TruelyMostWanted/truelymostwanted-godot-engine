@@ -1490,19 +1490,19 @@ static String _detect_csv_delimiter(const String &p_text) {
 }
 
 // JSON is not a TextDataFormat (null; handled by the callers). CSV is read and written as rows: no header mode.
-static Ref<TextDataFormat> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options, const String &p_text = String()) {
-	Ref<SerializerOptions> options = p_options;
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		options = p_options.is_valid() ? Ref<SerializerOptions>(p_options->duplicate()) : Ref<SerializerOptions>(memnew(SerializerOptions));
-		options->set_csv_headers(false);
-		if (p_options.is_null() && !p_text.is_empty()) {
-			options->set_csv_delimiter(_detect_csv_delimiter(p_text));
+static Ref<TextDataFormat> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format, const String &p_text = String()) {
+	Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(p_format, p_text_format);
+	const Ref<CSV> csv = format;
+	if (csv.is_valid()) {
+		csv->set_headers(false);
+		if (p_text_format.is_null() && !p_text.is_empty()) {
+			csv->set_delimiter(_detect_csv_delimiter(p_text));
 		}
 	}
-	return ResourceTextSerializer::create_data_format(p_format, options);
+	return format;
 }
 
-Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) {
+Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) {
 	Variant data;
 	Error err = OK;
 	String error;
@@ -1515,7 +1515,7 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 		error = json->get_error_message();
 		line = json->get_error_line();
 	} else {
-		const Ref<TextDataFormat> format = _create_text_format(p_format, p_options, p_text);
+		const Ref<TextDataFormat> format = _create_text_format(p_format, p_text_format, p_text);
 		ERR_FAIL_COND_V(format.is_null(), ERR_UNAVAILABLE);
 		err = format->parse(p_text);
 		data = format->get_data();
@@ -1537,7 +1537,7 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 	return err;
 }
 
-String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) const {
+String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
 	Variant data;
 	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
 		data = _get_rows();
@@ -1545,9 +1545,9 @@ String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, con
 		data = p_format == ResourceTextSerializer::FORMAT_XML ? _data_to_xml(_get_data(), _get_extra_name()) : _get_data();
 	}
 	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
-		return JSON::stringify(data, p_options.is_valid() ? ResourceTextSerializer::get_options(p_options).indent : String("\t"), false);
+		return JSON::stringify(data, p_text_format.is_valid() ? ResourceTextSerializer::get_options(Ref<SerializerOptions>(), p_text_format).indent : String("\t"), false);
 	}
-	const Ref<TextDataFormat> format = _create_text_format(p_format, p_options);
+	const Ref<TextDataFormat> format = _create_text_format(p_format, p_text_format);
 	ERR_FAIL_COND_V(format.is_null(), String());
 	format->set_data(data);
 	String text, error;
@@ -1728,8 +1728,8 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &LocalizationCatalog::set_from_data_table);
 	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
-	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "options"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &LocalizationCatalog::to_text, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "text_format"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &LocalizationCatalog::to_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &LocalizationCatalog::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &LocalizationCatalog::save_to_file);
 

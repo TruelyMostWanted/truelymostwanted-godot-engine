@@ -31,10 +31,13 @@
 #include "resource_text_serializer.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/missing_resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/text_data_format.h"
+#include "core/io/xml_format.h"
 #include "core/math/aabb.h"
 #include "core/math/basis.h"
 #include "core/math/color.h"
@@ -103,7 +106,7 @@ void ResourceTextSerializer::register_settings() {
 	GLOBAL_DEF(SETTING_FULL_PRECISION_FLOATS, false);
 	GLOBAL_DEF(SETTING_CSV_DELIMITER, ",");
 	GLOBAL_DEF(SETTING_CSV_HEADERS, true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(INI::VALUE_SYNTAX_GODOT_VARIANT));
 	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
 }
 
@@ -131,9 +134,9 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	if (settings->has_setting(SETTING_CSV_HEADERS)) {
 		options.csv_headers = settings->get_setting_with_override(SETTING_CSV_HEADERS);
 	}
-	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT);
-	if (ini_style != SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT) {
-		options.ini_plain_values = ini_style == SerializerOptions::INI_VALUE_SYNTAX_PLAIN;
+	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(INI::VALUE_SYNTAX_GODOT_VARIANT);
+	if (ini_style != INI::VALUE_SYNTAX_GODOT_VARIANT) {
+		options.ini_plain_values = ini_style == INI::VALUE_SYNTAX_PLAIN;
 	} else if (settings->has_setting(SETTING_INI_PLAIN_VALUES_LEGACY)) {
 		options.ini_plain_values = settings->get_setting_with_override(SETTING_INI_PLAIN_VALUES_LEGACY);
 	}
@@ -143,22 +146,45 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	return options;
 }
 
-ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options) {
+// Text options of the format resources (JSON.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
+// YAML module is not known here, so its indent is read by property name.
+static void _apply_format_options(ResourceTextSerializer::Options &r_options, const Ref<Resource> &p_format) {
+	if (p_format.is_null()) {
+		return;
+	}
+	if (const JSON *json = Object::cast_to<JSON>(p_format.ptr())) {
+		r_options.indent = json->get_indent();
+		r_options.json_root_key = json->is_root_key();
+		r_options.json_spacing = json->get_spacing();
+	} else if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
+		r_options.csv_delimiter = csv->get_delimiter();
+		r_options.csv_headers = csv->has_headers();
+	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {
+		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
+		r_options.ini_list_separator = ini->get_list_separator();
+	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
+		r_options.indent = xml->get_indent();
+		r_options.xml_declaration = xml->has_declaration();
+		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
+	} else if (p_format->is_class("YAML")) {
+		r_options.indent = p_format->get("indent");
+	}
+}
+
+ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	if (p_options.is_null()) {
-		return get_default_options();
+		Options defaults = get_default_options();
+		_apply_format_options(defaults, p_format);
+		return defaults;
 	}
 	// Read through the getters once per call, so the formats never call Object::get().
 	Options options;
-	options.indent = p_options->get_indent();
 	options.enums_as_names = p_options->is_enums_as_names();
 	options.defaults = p_options->get_defaults();
 	options.include_type_marker = p_options->is_include_type_marker();
 	options.sort_keys = p_options->is_sort_keys();
 	options.full_precision_floats = p_options->is_full_precision_floats();
-	options.csv_delimiter = p_options->get_csv_delimiter();
-	options.csv_headers = p_options->is_csv_headers();
-	options.ini_plain_values = p_options->get_ini_value_style() == SerializerOptions::INI_VALUE_SYNTAX_PLAIN;
-	options.xml_declaration = p_options->is_xml_declaration();
+	_apply_format_options(options, p_format);
 	return options;
 }
 
@@ -2500,8 +2526,8 @@ void ResourceTextSerializer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("can_serialize", "resource", "format"), &ResourceTextSerializer::can_serialize);
 
-	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options", "text_format"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options", "text_format"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("is_format_available", "format"), &ResourceTextSerializer::is_format_available);
 	ClassDB::bind_method(D_METHOD("get_available_formats"), &ResourceTextSerializer::get_available_formats);
 	ClassDB::bind_method(D_METHOD("get_format_extension", "format"), &ResourceTextSerializer::get_format_extension);
@@ -2528,7 +2554,7 @@ ResourceTextSerializer::~ResourceTextSerializer() {
 	singleton = nullptr;
 }
 
-Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, const Ref<SerializerOptions> &p_options) {
+Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
 	static const char *format_classes[FORMAT_MAX] = { nullptr, "INI", "CSV", "XML", "TOML", "YAML" };
 	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFormat>());
 	if (!format_classes[p_format]) {
@@ -2538,8 +2564,10 @@ Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, 
 	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFormat>(), vformat("The %s format is not available in this build.", format_class));
 	Ref<TextDataFormat> format = Object::cast_to<TextDataFormat>(ClassDB::instantiate(format_class));
 	ERR_FAIL_COND_V(format.is_null(), format);
-	if (p_options.is_valid()) {
-		format->set_options(p_options);
+	// The text options of `p_source`, if it is an instance of the same class.
+	if (p_source.is_valid() && p_source->get_class() == format->get_class()) {
+		Ref<TextDataFormat> copy = p_source->duplicate();
+		return copy;
 	}
 	return format;
 }

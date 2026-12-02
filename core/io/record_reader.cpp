@@ -467,12 +467,13 @@ Error RecordReader::_reopen() {
 	return OK;
 }
 
-Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options) {
+Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	close();
 	options = p_options;
 	if (options.is_null()) {
 		options.instantiate();
 	}
+	text_options = ResourceTextSerializer::get_options(options, p_format);
 	max_record_size = options->get_max_record_size() > 0 ? options->get_max_record_size() : DEFAULT_MAX_RECORD_SIZE;
 	path = p_path;
 	from_bytes = p_bytes != nullptr;
@@ -497,12 +498,12 @@ Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, 
 	return err;
 }
 
-Error RecordReader::open_file(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open(p_path, nullptr, p_options);
+Error RecordReader::open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open(p_path, nullptr, p_options, p_format);
 }
 
-Error RecordReader::open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open(String(), &p_bytes, p_options);
+Error RecordReader::open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open(String(), &p_bytes, p_options, p_format);
 }
 
 void RecordReader::close() {
@@ -1237,17 +1238,17 @@ bool INIReader::_read_next() {
 	return true;
 }
 
-Ref<INIReader> INIReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIReader>(p_path, nullptr, p_options);
+Ref<INIReader> INIReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<INIReader> INIReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIReader>(String(), &p_bytes, p_options);
+Ref<INIReader> INIReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void INIReader::_bind_methods() {
-	ClassDB::bind_static_method("INIReader", D_METHOD("open", "path", "options"), &INIReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("INIReader", D_METHOD("open_buffer", "bytes", "options"), &INIReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("INIReader", D_METHOD("open", "path", "options", "format"), &INIReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+	ClassDB::bind_static_method("INIReader", D_METHOD("open_buffer", "bytes", "options", "format"), &INIReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
 }
 
 // JSONReader: a boundary scanner finds one record, JSON parses it.
@@ -1759,17 +1760,17 @@ bool JSONReader::_read_next() {
 	return true;
 }
 
-Ref<JSONReader> JSONReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONReader>(p_path, nullptr, p_options);
+Ref<JSONReader> JSONReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<JSONReader> JSONReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONReader>(String(), &p_bytes, p_options);
+Ref<JSONReader> JSONReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void JSONReader::_bind_methods() {
-	ClassDB::bind_static_method("JSONReader", D_METHOD("open", "path", "options"), &JSONReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("JSONReader", D_METHOD("open_buffer", "bytes", "options"), &JSONReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("JSONReader", D_METHOD("open", "path", "options", "format"), &JSONReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+	ClassDB::bind_static_method("JSONReader", D_METHOD("open_buffer", "bytes", "options", "format"), &JSONReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
 }
 
 // RecordReaderCursor.

@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_record_writers)
 
+#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/io/data_table_schema.h"
@@ -105,8 +106,47 @@ static Ref<DataTable> make_items(bool p_keyed) {
 	return table;
 }
 
+// The text format instance of one variant for one format: each format keeps its own properties.
+static Ref<Resource> format_instance(DataTable::Format p_format, int p_variant) {
+	const String indent = p_variant == 1 ? String() : (p_variant == 2 ? String("	") : String("  "));
+	switch (p_format) {
+		case DataTable::FORMAT_JSON: {
+			Ref<JSON> json;
+			json.instantiate();
+			json->set_indent(indent);
+			json->set_root_key(p_variant == 3);
+			return json;
+		}
+		case DataTable::FORMAT_XML: {
+			Ref<XML> xml;
+			xml.instantiate();
+			xml->set_indent(indent);
+			xml->set_declaration(p_variant != 3);
+			xml->set_cell_style(p_variant == 2 ? XML::CELL_MARKUP_ATTRIBUTES : XML::CELL_MARKUP_ELEMENTS);
+			return xml;
+		}
+		case DataTable::FORMAT_INI: {
+			Ref<INI> ini;
+			ini.instantiate();
+			ini->set_value_style(p_variant == 3 ? INI::VALUE_SYNTAX_PLAIN : INI::VALUE_SYNTAX_GODOT_VARIANT);
+			return ini;
+		}
+#ifdef MODULE_YAML_ENABLED
+		case DataTable::FORMAT_YAML: {
+			Ref<YAML> yaml;
+			yaml.instantiate();
+			yaml->set_indent(indent);
+			return yaml;
+		}
+#endif
+		default:
+			break;
+	}
+	return Ref<Resource>();
+}
+
 // The text of the codecs before #537: the whole document built in memory, then written by the format.
-static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_format, const Ref<SerializerOptions> &p_options) {
+static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_format, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	DataTableCodecContext context;
 	context.options = p_options;
 	context.table_name = p_table->get_table_name();
@@ -119,10 +159,11 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 	switch (p_format) {
 		case DataTable::FORMAT_JSON: {
 			DataTableRecords::write(source, context, records);
-			if (p_options->is_json_root_key()) {
+			const Ref<JSON> json_format = p_text_format;
+			if (json_format->is_root_key()) {
 				records = Dictionary{ { "Items", records } };
 			}
-			return JSON::stringify(records, p_options->get_indent(), p_options->is_sort_keys(), true);
+			return JSON::stringify(records, json_format->get_indent(), p_options->is_sort_keys(), true);
 		}
 		case DataTable::FORMAT_INI: {
 			DataTableRecords::write(source, context, records);
@@ -137,11 +178,13 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 					sections["Items." + itos(row)] = list[row];
 				}
 			}
-			INI::write_text(sections, p_options, text, error);
+			const Ref<INI> ini_format = p_text_format;
+			INI::write_text(sections, p_options, ini_format, text, error);
 			return text;
 		}
 		case DataTable::FORMAT_XML: {
-			const bool attributes = p_options->get_xml_cell_style() == SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES;
+			const Ref<XML> xml_format = p_text_format;
+			const bool attributes = xml_format->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
 			Array rows;
 			Variant value;
 			for (int row = 0; row < source.get_row_count(); row++) {
@@ -161,13 +204,13 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 				}
 				rows.push_back(Dictionary{ { XML::KEY_NAME, "Item" }, { XML::KEY_ATTRIBUTES, cell_attributes }, { XML::KEY_CHILDREN, cells } });
 			}
-			XML::write_text(Dictionary{ { XML::KEY_NAME, "Items" }, { XML::KEY_ATTRIBUTES, Dictionary() }, { XML::KEY_CHILDREN, rows } }, p_options, text, error);
+			XML::write_text(Dictionary{ { XML::KEY_NAME, "Items" }, { XML::KEY_ATTRIBUTES, Dictionary() }, { XML::KEY_CHILDREN, rows } }, p_options, xml_format, text, error);
 			return text;
 		}
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
 			DataTableRecords::write(source, context, records);
-			YAML::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options), text, error);
+			YAML::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options, p_text_format), text, error);
 			return text;
 		}
 #endif
@@ -194,25 +237,21 @@ TEST_CASE("[RecordWriter] Output is the same as the whole-document writers") {
 	for (int keyed = 0; keyed < 2; keyed++) {
 		const Ref<DataTable> items = make_items(keyed);
 		for (int variant = 0; variant < 4; variant++) {
-			Ref<SerializerOptions> options;
-			options.instantiate();
-			options->set_indent(variant == 1 ? String() : (variant == 2 ? String("\t") : String("  ")));
-			options->set_json_root_key(variant == 3);
-			options->set_xml_declaration(variant != 3);
-			options->set_xml_cell_style(variant == 2 ? SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES : SerializerOptions::XML_CELL_MARKUP_ELEMENTS);
-			options->set_ini_value_style(variant == 3 ? SerializerOptions::INI_VALUE_SYNTAX_PLAIN : SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT);
 			for (DataTable::Format format : formats) {
 				if (format == DataTable::FORMAT_XML && keyed) {
 					continue;
 				}
+				Ref<SerializerOptions> options;
+				options.instantiate();
+				const Ref<Resource> text_format = format_instance(format, variant);
 				INFO(vformat("%s keyed=%d variant=%d", DataTable::get_format_name(format), keyed, variant));
-				CHECK(items->to_text(format, options) == document_text(items, format, options));
+				CHECK(items->to_text(format, options, text_format) == document_text(items, format, options, text_format));
 				// Empty tables too.
 				const Ref<DataTable> empty = items->duplicate();
 				if (empty->get_row_count() > 0) {
 					empty->remove_rows(0, empty->get_row_count());
 				}
-				CHECK(empty->to_text(format, options) == document_text(empty, format, options));
+				CHECK(empty->to_text(format, options, text_format) == document_text(empty, format, options, text_format));
 			}
 		}
 	}
@@ -316,10 +355,10 @@ TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with col
 	CHECK(FileAccess::get_file_as_string(path) == "a,b\n");
 	CHECK(DirAccess::remove_absolute(path) == OK);
 	// A non-ASCII delimiter cannot be read back: refused.
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter(String::utf8("ä"));
-	Ref<CSVWriter> utf8_writer = CSVWriter::open_buffer(options);
+	Ref<CSV> csv_format;
+	csv_format.instantiate();
+	csv_format->set_delimiter(String::utf8("ä"));
+	Ref<CSVWriter> utf8_writer = CSVWriter::open_buffer(Ref<SerializerOptions>(), csv_format);
 	utf8_writer->set_columns({ "a" });
 	ERR_PRINT_OFF;
 	CHECK(utf8_writer->write_row(Array{ 1 }) == ERR_INVALID_PARAMETER);

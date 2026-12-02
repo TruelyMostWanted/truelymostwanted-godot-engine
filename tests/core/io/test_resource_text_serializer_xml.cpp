@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_resource_text_serializer_xml)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/typed_dictionary.h"
@@ -313,11 +314,13 @@ TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	check_xml_entry(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML), "Ann", 3);
 
 	// An empty indent writes one line.
+	Ref<XML> line_xml;
+	line_xml.instantiate();
+	line_xml->set_indent("");
 	Ref<SerializerOptions> line_options;
 	line_options.instantiate();
-	line_options->set_indent("");
 	line_options->set_enums_as_names(false);
-	const String line = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, line_options);
+	const String line = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, line_options, line_xml);
 	CHECK_FALSE(line.contains("\n"));
 	CHECK(line.contains("<mode>5</mode>"));
 	check_xml_entry(serializer->deserialize(line, ResourceTextSerializer::FORMAT_XML), "Ann", 3);
@@ -342,12 +345,12 @@ TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property"
 	CHECK(text.count("type=\"") == 1);
 
 	check_xml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML));
-	Ref<SerializerOptions> indent_options;
-	indent_options.instantiate();
-	indent_options->set_indent("");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, indent_options), ResourceTextSerializer::FORMAT_XML));
-	indent_options->set_indent("\t");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, indent_options), ResourceTextSerializer::FORMAT_XML));
+	Ref<XML> indent_xml;
+	indent_xml.instantiate();
+	indent_xml->set_indent("");
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), indent_xml), ResourceTextSerializer::FORMAT_XML));
+	indent_xml->set_indent("\t");
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), indent_xml), ResourceTextSerializer::FORMAT_XML));
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Through ResourceSaver and ResourceLoader") {

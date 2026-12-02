@@ -1808,7 +1808,7 @@ Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_op
 }
 
 Error YAML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAML *>(this)));
 	Error err = write_text(p_data, options, r_text, r_error);
 	for (int i = 0; i < extra_documents.size() && err == OK; i++) {
 		String document;
@@ -1986,26 +1986,26 @@ Variant YAML::parse_string(const String &p_text) {
 	return result;
 }
 
-String YAML::stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options) {
+String YAML::stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	String text;
 	String error;
-	if (write_text(p_data, ResourceTextSerializer::get_options(p_options), text, error) != OK) {
+	if (write_text(p_data, ResourceTextSerializer::get_options(p_options, p_format), text, error) != OK) {
 		ERR_PRINT(error);
 		return String();
 	}
 	return text;
 }
 
-String YAML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String YAML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_YAML, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_YAML, p_options, p_format);
 }
 
-Ref<Resource> YAML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> YAML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_YAML, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_YAML, p_type_hint, p_options, p_format);
 }
 
 YAML::YAML() {
@@ -2013,7 +2013,16 @@ YAML::YAML() {
 	_get_data_ref() = Dictionary();
 }
 
+void YAML::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
+}
+
 void YAML::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAML::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &YAML::get_indent);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+
 	ClassDB::bind_method(D_METHOD("get_value", "path", "default"), &YAML::get_value, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("set_value", "path", "value"), &YAML::set_value);
 	ClassDB::bind_method(D_METHOD("has_value", "path"), &YAML::has_value);
@@ -2024,7 +2033,7 @@ void YAML::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_document", "index"), &YAML::remove_document);
 
 	ClassDB::bind_static_method("YAML", D_METHOD("parse_string", "text"), &YAML::parse_string);
-	ClassDB::bind_static_method("YAML", D_METHOD("stringify", "data", "options"), &YAML::stringify, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("YAML", D_METHOD("serialize", "resource", "options"), &YAML::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("YAML", D_METHOD("deserialize", "text", "type_hint", "options"), &YAML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("YAML", D_METHOD("stringify", "data", "options", "format"), &YAML::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+	ClassDB::bind_static_method("YAML", D_METHOD("serialize", "resource", "options", "format"), &YAML::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+	ClassDB::bind_static_method("YAML", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &YAML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
 }

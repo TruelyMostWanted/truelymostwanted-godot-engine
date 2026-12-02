@@ -68,7 +68,7 @@ public:
 		FORMAT_MAX,
 	};
 
-	// The values of a SerializerOptions, copied once per call so the formats do not call Object::get().
+	// The values of a SerializerOptions and of a format instance (JSON, CSV, INI, XML or YAML), copied once per call so the formats do not call Object::get().
 	struct Options {
 		String indent = "  "; // JSON and XML indentation; empty writes one line.
 		bool enums_as_names = true; // Enum properties as names instead of numbers.
@@ -80,6 +80,10 @@ public:
 		bool csv_headers = true; // CSV header row; without it, the columns are all stored properties in property order.
 		bool ini_plain_values = false; // INI values without type syntax (other tools can read them).
 		bool xml_declaration = true; // XML: `<?xml version="1.0" encoding="UTF-8"?>` first.
+		bool xml_cell_attributes = false; // XML tables: one attribute per cell instead of one child element.
+		bool json_root_key = false; // JSON records: wrapped in an object with the table name as the key.
+		int json_spacing = 0; // JSON::Whitespace flags of one-line JSON.
+		String ini_list_separator = "."; // INI records: `[Items.0]`.
 	};
 
 	// One INI section: the path (`root`, `root/entries/0`) and its keys.
@@ -89,8 +93,8 @@ public:
 
 	static void register_settings();
 	static Options get_default_options();
-	// The options of `p_options`, or of the project settings if it is null.
-	static Options get_options(const Ref<SerializerOptions> &p_options);
+	// The mapping options of `p_options` and the text options of `p_format` (a JSON, CSV, INI, XML or YAML instance); the project settings for what is null.
+	static Options get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 
 	// The properties of an object that are written to the text formats (storage usage, without script and path).
 	static void get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
@@ -168,9 +172,9 @@ public:
 	static String get_format_file_extension(Format p_format);
 	// FORMAT_MAX if the extension belongs to no format. Case-insensitive, a leading dot is ignored, "yml" is YAML.
 	static Format get_format_for_extension(const String &p_extension);
-	// A new TextDataFormat of `p_format` (INI, CSV, XML, TOML, YAML) with `p_options`; null for JSON (the JSON
+	// A new TextDataFormat of `p_format` (INI, CSV, XML, TOML, YAML) with the text options of `p_source` (an instance of the same class); null for JSON (the JSON
 	// class is no TextDataFormat) and, with an error, for formats whose module is not in this build.
-	static Ref<TextDataFormat> create_data_format(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<TextDataFormat> create_data_format(Format p_format, const Ref<Resource> &p_source = Ref<Resource>());
 
 	// Bound API.
 	Dictionary resource_to_dictionary(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
@@ -178,8 +182,9 @@ public:
 
 	bool can_serialize(const Ref<Resource> &p_resource, Format p_format) const;
 
-	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
-	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	// `p_text_format`: a JSON, CSV, INI, XML or YAML instance that sets the text; null = the project settings.
+	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
 	bool is_format_available(Format p_format) const;
 	PackedInt32Array get_available_formats() const;
 	String get_format_extension(Format p_format) const;

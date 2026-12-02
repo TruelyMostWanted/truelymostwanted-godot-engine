@@ -81,7 +81,7 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 	Ref<TextDataFormat> format = _instantiate_format(format_class);
 	ERR_FAIL_COND_V(format.is_null(), Ref<Resource>());
 	const bool editor = Engine::get_singleton()->is_editor_hint();
-	format->apply_path_options(p_path);
+	format->apply_path_defaults(p_path);
 	// Only the editor keeps the text (comments and formatting survive saving); games do not keep a second copy.
 	err = format->parse(text, editor);
 	if (err != OK) {
@@ -135,7 +135,7 @@ ResourceFormatSaverTextData::ResourceFormatSaverTextData(const StringName &p_cla
 Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
 	const Ref<TextDataFormat> format = p_resource;
 	ERR_FAIL_COND_V(format.is_null(), ERR_INVALID_PARAMETER);
-	format->apply_path_options(p_path);
+	format->apply_path_defaults(p_path);
 	String text;
 	String message;
 	Error err = format->get_save_text(text, message);
