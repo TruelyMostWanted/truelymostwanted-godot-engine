@@ -2406,6 +2406,10 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 	Rect2 cull_rect;
 	bool cull = p_cull_commands && !command_cull_screen_rect.encloses(p_item->global_rect_cache) && get_command_cull_rect(command_cull_screen_rect, command_cull_canvas_transform * base_transform, cull_rect);
 
+	// Consecutive rects mostly share one texture (tiles, glyphs): reuse the last texture lookup.
+	TextureState last_rect_tex_state;
+	TextureInfo *last_rect_tex_info = nullptr;
+
 	const Item::Command *c = p_item->commands;
 	while (c) {
 		if (skipping && c->type != Item::Command::TYPE_ANIMATION_SLICE) {
@@ -2455,10 +2459,15 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 
 				bool has_msdf = bool(rect->flags & CANVAS_RECT_MSDF);
 				TextureState tex_state(rect->texture, texture_filter, rect_repeat, has_msdf, use_linear_colors);
-				TextureInfo *tex_info = texture_info_map.getptr(tex_state);
-				if (!tex_info) {
-					tex_info = &texture_info_map.insert(tex_state, TextureInfo())->value;
-					_prepare_batch_texture_info(rect->texture, tex_state, tex_info);
+				TextureInfo *tex_info = last_rect_tex_info;
+				if (!tex_info || !(tex_state == last_rect_tex_state)) {
+					tex_info = texture_info_map.getptr(tex_state);
+					if (!tex_info) {
+						tex_info = &texture_info_map.insert(tex_state, TextureInfo())->value;
+						_prepare_batch_texture_info(rect->texture, tex_state, tex_info);
+					}
+					last_rect_tex_state = tex_state;
+					last_rect_tex_info = tex_info;
 				}
 
 				if (has_msdf != r_current_batch->use_msdf || rect->px_range != r_current_batch->msdf_pix_range || rect->outline != r_current_batch->msdf_outline) {
