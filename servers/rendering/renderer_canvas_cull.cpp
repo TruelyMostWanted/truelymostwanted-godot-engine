@@ -164,6 +164,12 @@ void RendererCanvasCull::_collect_ysort_children(RendererCanvasCull::Item *p_can
 	}
 }
 
+bool RendererCanvasCull::_is_ysort_cullable(const Item *p_item) const {
+	// An item that draws only its own commands: no children of its own (Y-sorted ones are in the flattened list), no clip,
+	// no repeat, no visibility notifier, back buffer copy, viewport render or canvas group, and in canvas space.
+	return (p_item->sort_y || p_item->child_items.is_empty()) && !p_item->clip && !p_item->repeat_source && p_item->repeat_source_item == nullptr && !p_item->visibility_notifier && !p_item->copy_back_buffer && !p_item->vp_render && !p_item->canvas_group && !p_item->use_identity_transform;
+}
+
 int RendererCanvasCull::_count_ysort_children(RendererCanvasCull::Item *p_canvas_item) {
 	int ysort_children_count = 0;
 	int child_item_count = p_canvas_item->child_items.size();
@@ -451,6 +457,22 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 			child_items[0] = ci;
 			int i = 1;
 			_collect_ysort_children(ci, p_material_owner, Color(1, 1, 1, 1), child_items, i, child_item_count, p_z, p_canvas_cull_mask);
+
+			// Cull before sorting: drop plain items that are fully off screen, so only the rest is sorted.
+			// Same rect and test as _cull_canvas_item() and _attach_canvas_item_for_draw(), so the drawn items do not change.
+			int kept_count = 1;
+			for (i = 1; i < child_item_count; i++) {
+				Item *item = child_items[i];
+				if (_is_ysort_cullable(item)) {
+					Rect2 item_rect = (final_xform * item->ysort_xform).xform(item->get_rect());
+					item_rect.position += p_clip_rect.position;
+					if (!p_clip_rect.intersects(item_rect, true)) {
+						continue;
+					}
+				}
+				child_items[kept_count++] = item;
+			}
+			child_item_count = kept_count;
 
 			SortArray<Item *, ItemYSort> sorter;
 			sorter.sort(child_items, child_item_count);
