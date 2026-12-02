@@ -4,7 +4,7 @@
 		Returns the icon of an input event from one [InputIconTheme] per device family.
 	</brief_description>
 	<description>
-		[InputIconServer] holds one [InputIconTheme] per [enum InputIconFamily] (keyboard and mouse, generic gamepad, Xbox, PlayStation, Nintendo). The sets come from the project settings [code]input_devices/icons/keyboard_mouse[/code], [code]input_devices/icons/generic_gamepad[/code], [code]input_devices/icons/xbox[/code], [code]input_devices/icons/playstation[/code] and [code]input_devices/icons/nintendo[/code] (loaded on first use), or from [method set_icon_theme] at runtime.
+		[InputIconServer] holds one [InputIconTheme] per [enum InputIconFamily] (keyboard and mouse, generic gamepad, Xbox, PlayStation, Nintendo). The themes come from the project settings [code]input_devices/icons/keyboard_mouse[/code], [code]input_devices/icons/generic_gamepad[/code], [code]input_devices/icons/xbox[/code], [code]input_devices/icons/playstation[/code] and [code]input_devices/icons/nintendo[/code] (loaded on first use), or from [method set_icon_theme] at runtime.
 		[method get_icon] picks the family from the event: keys and mouse buttons use [constant INPUT_ICON_FAMILY_KEYBOARD_MOUSE]; gamepad events use [member gamepad_family] if it is set, else the family of the event's device (joypad name and vendor id), else, for events of all devices, the family of the first connected gamepad, else [constant INPUT_ICON_FAMILY_GENERIC_GAMEPAD].
 		The editor's Input Map uses the same icons when they are set and the theme icons otherwise.
 		[codeblocks]
@@ -67,7 +67,7 @@
 			<param index="0" name="event" type="InputEvent" />
 			<param index="1" name="family" type="int" enum="InputIconServer.InputIconFamily" default="-1" />
 			<description>
-				Returns the icon of [param event]. With [constant INPUT_ICON_FAMILY_AUTO], the family is chosen as described in the class description. The lookup order is: the icon of the event in the family's set, the icon in the [constant INPUT_ICON_FAMILY_GENERIC_GAMEPAD] set (for the Xbox, PlayStation and Nintendo families), the fallback icon of the event type in the same order. Returns [code]null[/code] if no set has an icon.
+				Returns the icon of [param event]. With [constant INPUT_ICON_FAMILY_AUTO], the family is chosen as described in the class description. The lookup order is: the icon of the event in the family's theme, the icon in the [constant INPUT_ICON_FAMILY_GENERIC_GAMEPAD] theme (for the Xbox, PlayStation and Nintendo families), the fallback icon of the event type in the same order. Returns [code]null[/code] if no theme has an icon.
 			</description>
 		</method>
 		<method name="get_icon_for_text">
@@ -82,29 +82,29 @@
 			<return type="InputIconTheme" />
 			<param index="0" name="family" type="int" enum="InputIconServer.InputIconFamily" />
 			<description>
-				Returns the set of a family: the set of [method set_icon_theme], else the set of the project setting [code]input_devices/icons/&lt;family&gt;[/code], else [code]null[/code].
+				Returns the theme of a family: the theme of [method set_icon_theme], else the theme of the project setting [code]input_devices/icons/&lt;family&gt;[/code], else [code]null[/code].
 			</description>
 		</method>
 		<method name="has_icon_theme_override" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="family" type="int" enum="InputIconServer.InputIconFamily" />
 			<description>
-				Returns [code]true[/code] if the family's set was set with [method set_icon_theme] and the project setting is ignored.
+				Returns [code]true[/code] if the family's theme was set with [method set_icon_theme] and the project setting is ignored.
 			</description>
 		</method>
 		<method name="reset_icon_theme">
 			<return type="void" />
 			<param index="0" name="family" type="int" enum="InputIconServer.InputIconFamily" />
 			<description>
-				Drops the set of [method set_icon_theme]; the project setting applies again. Emits [signal icon_theme_changed].
+				Drops the theme of [method set_icon_theme]; the project setting applies again. Emits [signal icon_theme_changed].
 			</description>
 		</method>
 		<method name="set_icon_theme">
 			<return type="void" />
 			<param index="0" name="family" type="int" enum="InputIconServer.InputIconFamily" />
-			<param index="1" name="set" type="InputIconTheme" />
+			<param index="1" name="theme" type="InputIconTheme" />
 			<description>
-				Sets the set of a family at runtime, in place of the project setting. [code]null[/code] means no set for this family; use [method reset_icon_theme] to return to the project setting. Emits [signal icon_theme_changed].
+				Sets the theme of a family at runtime, in place of the project setting. [code]null[/code] means no theme for this family; use [method reset_icon_theme] to return to the project setting. Emits [signal icon_theme_changed].
 			</description>
 		</method>
 	</methods>
@@ -117,7 +117,7 @@
 		<signal name="icon_theme_changed">
 			<param index="0" name="family" type="int" enum="InputIconServer.InputIconFamily" />
 			<description>
-				Emitted when the set of [param family] was replaced or reset, when its project setting changed, or when the set itself changed (for example when it is edited in the Inspector). Prompts should look up their icons again. When [member gamepad_family] changes, it is emitted with [constant INPUT_ICON_FAMILY_GENERIC_GAMEPAD].
+				Emitted when the theme of [param family] was replaced or reset, when its project setting changed, or when the theme itself changed (for example when it is edited in the Inspector). Prompts should look up their icons again. When [member gamepad_family] changes, it is emitted with [constant INPUT_ICON_FAMILY_GENERIC_GAMEPAD].
 			</description>
 		</signal>
 	</signals>

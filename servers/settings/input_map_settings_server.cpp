@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
+#include "core/string/char_utils.h"
 #include "core/templates/hash_map.h"
 #include "servers/display/display_server.h"
 
@@ -240,6 +241,35 @@ Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<
 	return storage;
 }
 
+// The type of the root resource of a text file with a type tag: the first `$type` key (JSON, INI, TOML, YAML) or
+// the `type` attribute of the root element (XML). Empty if the file has none.
+static String _get_root_type(const String &p_text, ResourceTextSerializer::Format p_format) {
+	int start = -1;
+	if (p_format == ResourceTextSerializer::FORMAT_XML) {
+		start = p_text.find(" type=");
+		if (start >= 0) {
+			start += 6;
+		}
+	} else {
+		start = p_text.find(ResourceTextSerializer::KEY_TYPE);
+		if (start >= 0) {
+			start += int(strlen(ResourceTextSerializer::KEY_TYPE));
+		}
+	}
+	if (start < 0) {
+		return String();
+	}
+	const int length = p_text.length();
+	while (start < length && !is_ascii_identifier_char(p_text[start])) {
+		start++;
+	}
+	int end = start;
+	while (end < length && is_ascii_identifier_char(p_text[end])) {
+		end++;
+	}
+	return p_text.substr(start, end - start);
+}
+
 String InputMapSettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
 	// Version 2 files: `action,deadzone,bindings` in CSV, the type InputMapSettings in the other formats
 	// (JSON and INI files are migrated as a tree, see _migrate_settings()).
@@ -247,8 +277,10 @@ String InputMapSettingsServer::_get_storage_type_for_text(const String &p_text, 
 		const String header = p_text.get_slicec('\n', 0);
 		return header.contains("bindings") ? String(InputMapSettings::get_class_static()) : String(InputMapSettingEvents::get_class_static());
 	}
-	// The name of the version 2 type is the start of the name of the version 3 type: check the longer one first.
-	if (!p_text.contains(InputMapSettingsActions::get_class_static()) && (p_text.contains(InputMapSettings::get_class_static()) || p_text.contains("InputMapSettingsRows"))) {
+	// The name of the version 2 type is the start of the name of the version 3 type: the root type token decides,
+	// not a name somewhere in the text (an action can be called "InputMapSettings").
+	const String root_type = _get_root_type(p_text, p_format);
+	if (root_type == String(InputMapSettings::get_class_static()) || root_type == "InputMapSettingsRows") {
 		return InputMapSettings::get_class_static();
 	}
 	return InputMapSettingsActions::get_class_static();
@@ -438,7 +470,7 @@ StringName InputMapSettingsServer::get_records_property() const {
 	return SNAME("actions");
 }
 
-StringName InputMapSettingsServer::get_entry_key() const {
+StringName InputMapSettingsServer::get_record_key() const {
 	return SNAME("action");
 }
 
@@ -927,7 +959,7 @@ void InputMapSettingsServer::reset_action(const StringName &p_action) {
 	if (values_equal(action, project_action)) {
 		return;
 	}
-	// Replaces the entry in place, so the order of the list stays.
+	// Replaces the record in place, so the order of the list stays.
 	const Ref<InputAction> copy = copy_value(project_action);
 	_get_actions()->add_action(copy);
 	notify_value_changed(get_records_property());

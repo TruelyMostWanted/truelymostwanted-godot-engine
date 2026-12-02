@@ -106,7 +106,7 @@ String AudioBusSetting::get_bus_name() const {
 }
 
 void AudioBusSetting::set_volume_db(float p_volume_db) {
-	// Hand-edited files and set_entry_value() bypass the validation of the server, so the value is clamped here.
+	// Hand-edited files and set_record_value() bypass the validation of the server, so the value is clamped here.
 	volume_db = Math::is_nan(p_volume_db) ? 0.0f : CLAMP(p_volume_db, MIN_VOLUME_DB, MAX_VOLUME_DB);
 	present |= STORED_VOLUME;
 	emit_changed();

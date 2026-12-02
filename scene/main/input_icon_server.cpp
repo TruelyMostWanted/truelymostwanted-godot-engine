@@ -166,20 +166,20 @@ void InputIconServer::_emit_icon_theme_changed(InputIconFamily p_family) {
 	}
 }
 
-void InputIconServer::set_icon_theme(InputIconFamily p_family, const Ref<InputIconTheme> &p_set) {
+void InputIconServer::set_icon_theme(InputIconFamily p_family, const Ref<InputIconTheme> &p_theme) {
 	ERR_FAIL_INDEX(int(p_family), int(INPUT_ICON_FAMILY_MAX));
 	Ref<InputIconTheme> old_set;
 	{
 		MutexLock lock(mutex);
 		Slot &slot = slots[p_family];
 		old_set = slot.set;
-		slot.set = p_set;
+		slot.set = p_theme;
 		slot.overridden = true;
 		slot.loaded = false;
 		slot.loaded_path = String();
 	}
-	if (old_set != p_set) {
-		_update_connections(old_set, p_set);
+	if (old_set != p_theme) {
+		_update_connections(old_set, p_theme);
 	}
 	_emit_icon_theme_changed(p_family);
 }
@@ -356,7 +356,7 @@ Ref<Texture2D> InputIconServer::get_icon_for_text(const String &p_text, InputIco
 }
 
 void InputIconServer::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_icon_theme", "family", "set"), &InputIconServer::set_icon_theme);
+	ClassDB::bind_method(D_METHOD("set_icon_theme", "family", "theme"), &InputIconServer::set_icon_theme);
 	ClassDB::bind_method(D_METHOD("get_icon_theme", "family"), &InputIconServer::get_icon_theme);
 	ClassDB::bind_method(D_METHOD("reset_icon_theme", "family"), &InputIconServer::reset_icon_theme);
 	ClassDB::bind_method(D_METHOD("has_icon_theme_override", "family"), &InputIconServer::has_icon_theme_override);

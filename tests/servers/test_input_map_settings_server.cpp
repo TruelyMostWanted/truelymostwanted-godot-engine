@@ -175,7 +175,7 @@ TEST_CASE("[InputMapSettingsServer] The domain is an engine singleton registered
 	CHECK(server->get_domain() == StringName("input_map"));
 	CHECK(server->get_apply_phase() == SettingsServer::APPLY_PHASE_SERVERS);
 	CHECK(server->get_records_property() == StringName("actions"));
-	CHECK(server->get_entry_key() == StringName("action"));
+	CHECK(server->get_record_key() == StringName("action"));
 	CHECK(ProjectSettings::get_singleton()->has_setting(SETTING_SAVE_MODE));
 	CHECK_FALSE(ProjectSettings::get_singleton()->has_setting("settings/input_map/include_builtin_actions"));
 }
@@ -695,6 +695,22 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		memdelete(server);
 	}
 	{
+		// The root type decides, not a name in the text: an action called "InputMapSettings" in a file of the current layout.
+		const String path = temp_file("input_map_v3_named.json");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(vformat("{\"$type\": \"InputMapSettingsActions\", \"metadata/settings_version\": 3, \"actions\": [{\"action\": \"InputMapSettings\", \"deadzone\": 0.3, \"input_events\": []}, {\"action\": \"%s\", \"deadzone\": 0.4}]}", JUMP));
+		file.unref();
+
+		load_project_actions();
+		InputMapSettingsServer *server = memnew(InputMapSettingsServer);
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		server->apply();
+		CHECK(server->get_action_deadzone(JUMP) == doctest::Approx(0.4));
+		memdelete(server);
+	}
+	{
 		// A file of the first layout (InputActions with InputAction.bindings, version 1).
 		for (const String &extension : { String("json"), String("csv") }) {
 			const String path = temp_file("input_map_v1." + extension);
@@ -1035,14 +1051,14 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] A saved action that no longer exi
 		gone->set_action("kb_test_removed");
 		gone->add_event(InputAction::text_to_event("KeyboardLabel:G"));
 		ERR_PRINT_OFF; // Applying warns once that the project has no such action.
-		server->add_entry(gone);
+		server->add_record(gone);
 		ERR_PRINT_ON;
 		CHECK(server->rebind(JUMP, make_pressed_key(Key::W)) == OK);
 		// The file of an older version has no entry for fire.
-		for (int i = server->get_entry_count() - 1; i >= 0; i--) {
-			const Ref<InputAction> row = server->get_entry(i);
+		for (int i = server->get_record_count() - 1; i >= 0; i--) {
+			const Ref<InputAction> row = server->get_record(i);
 			if (row->get_action() == StringName(FIRE)) {
-				server->remove_entry(i);
+				server->remove_record(i);
 			}
 		}
 		CHECK(server->save() == OK);

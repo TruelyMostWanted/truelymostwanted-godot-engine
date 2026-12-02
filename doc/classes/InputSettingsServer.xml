@@ -60,6 +60,14 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="apply_to_direction" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="device" type="int" enum="InputSettingsServer.Device" />
+			<param index="1" name="vector" type="Vector2" />
+			<description>
+				Returns [param vector] multiplied by the sensitivity of [param device], with its inverted axes negated. No deadzone and no smoothing.
+			</description>
+		</method>
 		<method name="apply_to_mouse_motion">
 			<return type="Vector2" />
 			<param index="0" name="relative" type="Vector2" />
@@ -81,14 +89,6 @@
 				[/csharp]
 				[/codeblocks]
 				[b]Note:[/b] Pass the raw stick position (deadzone [code]0.0[/code]), otherwise the deadzone is applied twice.
-			</description>
-		</method>
-		<method name="apply_to_direction" qualifiers="const">
-			<return type="Vector2" />
-			<param index="0" name="device" type="int" enum="InputSettingsServer.Device" />
-			<param index="1" name="vector" type="Vector2" />
-			<description>
-				Returns [param vector] multiplied by the sensitivity of [param device], with its inverted axes negated. No deadzone and no smoothing.
 			</description>
 		</method>
 		<method name="get_first_player_device_id" qualifiers="const">

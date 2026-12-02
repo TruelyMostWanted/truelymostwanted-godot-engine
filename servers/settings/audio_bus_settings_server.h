@@ -38,7 +38,7 @@
 // The project's AudioBusLayout is the only source of buses, effects, routing and default values (#185): the domain
 // stores volume, mute and solo of the player buses (`settings/audio_bus/player_buses`, empty = all buses), and only
 // the values whose `settings/audio_bus/store_*` setting is on. Buses are identified by name, so a changed bus layout
-// keeps the values of the buses it still has; a bus that the layout does not have is skipped (its entry stays).
+// keeps the values of the buses it still has; a bus that the layout does not have is skipped (its record stays).
 class AudioBusSettingsServer : public RecordSettingsServer {
 	GDCLASS(AudioBusSettingsServer, RecordSettingsServer);
 
@@ -50,13 +50,13 @@ class AudioBusSettingsServer : public RecordSettingsServer {
 	bool store_solo = false;
 
 	HashSet<String> warned_buses; // Buses missing in the layout that were reported once.
-	Array signaled_buses; // The bus entries the typed signals last reported (or read from the engine).
+	Array signaled_buses; // The bus records the typed signals last reported (or read from the engine).
 	Array layout_buses; // The values of the layout, read from AudioServer when the defaults were captured.
 	Ref<AudioBusSettings> current_preset; // The preset of the last apply_preset().
 
 	uint32_t _get_stored_values() const;
-	Ref<AudioBusSetting> _get_layout_entry(const String &p_bus) const;
-	Array _make_layout_entries() const;
+	Ref<AudioBusSetting> _get_layout_record(const String &p_bus) const;
+	Array _make_layout_records() const;
 	void _on_loaded();
 	void _on_save_finished();
 	void _connect_audio_server();
@@ -77,6 +77,7 @@ protected:
 	// The file holds the AudioBusSettings itself: only the stored values are written.
 	virtual Ref<Resource> _settings_to_storage(const Ref<Resource> &p_settings) const override;
 	virtual Ref<Resource> _settings_from_storage(const Ref<Resource> &p_storage) const override;
+	virtual Dictionary _get_legacy_type_names(const String &p_text) const override;
 
 public:
 	static AudioBusSettingsServer *get_singleton();
@@ -85,7 +86,7 @@ public:
 	virtual StringName get_domain() const override;
 	virtual ApplyPhase get_apply_phase() const override;
 	virtual StringName get_records_property() const override;
-	virtual StringName get_entry_key() const override;
+	virtual StringName get_record_key() const override;
 
 	void set_player_buses(const PackedStringArray &p_buses);
 	PackedStringArray get_player_buses() const;

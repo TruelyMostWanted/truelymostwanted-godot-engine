@@ -83,7 +83,7 @@ protected:
 public:
 	static InputIconServer *get_singleton();
 
-	void set_icon_theme(InputIconFamily p_family, const Ref<InputIconTheme> &p_set);
+	void set_icon_theme(InputIconFamily p_family, const Ref<InputIconTheme> &p_theme);
 	Ref<InputIconTheme> get_icon_theme(InputIconFamily p_family);
 	// Drops the set of set_icon_theme(); the project setting applies again.
 	void reset_icon_theme(InputIconFamily p_family);

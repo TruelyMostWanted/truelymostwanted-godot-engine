@@ -4,8 +4,8 @@
 		The stored volume, mute and solo values of one audio bus.
 	</brief_description>
 	<description>
-		One entry of [AudioBusSettings], the settings resource of [AudioBusSettingsServer]. The bus is identified by [member bus_name]. In the settings file, each entry has only the values that the project stores ([member ProjectSettings.settings/audio_bus/store_volume], [member ProjectSettings.settings/audio_bus/store_mute], [member ProjectSettings.settings/audio_bus/store_solo]); the other values of an entry are the values of the bus layout. When [AudioBusSettingsServer] reads a file, it accepts every value, ignores the values that are not stored and takes stored values that the file does not have from the bus layout.
-		Change the values through [AudioBusSettingsServer] (for example [method AudioBusSettingsServer.set_bus_volume_db]) or [method RecordSettingsServer.set_entry_value], not on the entries of [method SettingsServer.get_settings] directly, so that the change is applied and saved.
+		One record of [AudioBusSettings], the settings resource of [AudioBusSettingsServer]. The bus is identified by [member bus_name]. In the settings file, each record has only the values that the project stores ([member ProjectSettings.settings/audio_bus/store_volume], [member ProjectSettings.settings/audio_bus/store_mute], [member ProjectSettings.settings/audio_bus/store_solo]); the other values of a record are the values of the bus layout. When [AudioBusSettingsServer] reads a file, it accepts every value, ignores the values that are not stored and takes stored values that the file does not have from the bus layout.
+		Change the values through [AudioBusSettingsServer] (for example [method AudioBusSettingsServer.set_bus_volume_db]) or [method RecordSettingsServer.set_record_value], not on the records of [method SettingsServer.get_settings] directly, so that the change is applied and saved.
 	</description>
 	<tutorials>
 	</tutorials>

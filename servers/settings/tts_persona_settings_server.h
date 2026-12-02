@@ -44,14 +44,15 @@ class TTSPersonaSettingsServer : public RecordSettingsServer {
 
 	HashSet<String> warned_voices; // "<persona>/<voice>" pairs reported once as missing.
 
-	Ref<TTSPersonaSetting> _get_entry_by_name(const StringName &p_name) const;
-	static PackedInt32Array _find_missing_voices(const Array &p_entries);
+	Ref<TTSPersonaSetting> _get_record_by_name(const StringName &p_name) const;
+	static PackedInt32Array _find_missing_voices(const Array &p_records);
 
 protected:
 	static void _bind_methods();
 
 	virtual Ref<Resource> _create_default_settings() const override;
 	virtual void _apply_settings(const Ref<Resource> &p_settings, const PackedStringArray &p_names) override;
+	virtual Dictionary _get_legacy_type_names(const String &p_text) const override;
 
 public:
 	static TTSPersonaSettingsServer *get_singleton();
@@ -59,7 +60,7 @@ public:
 	virtual StringName get_domain() const override;
 	virtual ApplyPhase get_apply_phase() const override;
 	virtual StringName get_records_property() const override;
-	virtual StringName get_entry_key() const override;
+	virtual StringName get_record_key() const override;
 
 	PackedStringArray get_persona_names() const;
 	bool has_persona(const StringName &p_name) const;

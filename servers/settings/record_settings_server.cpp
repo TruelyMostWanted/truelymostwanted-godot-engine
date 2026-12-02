@@ -50,9 +50,9 @@ StringName RecordSettingsServer::get_records_property() const {
 	return StringName();
 }
 
-StringName RecordSettingsServer::get_entry_key() const {
+StringName RecordSettingsServer::get_record_key() const {
 	StringName ret;
-	GDVIRTUAL_CALL(_get_entry_key, ret);
+	GDVIRTUAL_CALL(_get_record_key, ret);
 	return ret;
 }
 
@@ -75,7 +75,7 @@ ResourceTextSerializer::Format RecordSettingsServer::_get_file_format() {
 
 Array RecordSettingsServer::_get_list() const {
 	const StringName property = get_records_property();
-	ERR_FAIL_COND_V_MSG(property == StringName(), Array(), vformat("Settings domain \"%s\" has no Array property for its entries.", get_domain()));
+	ERR_FAIL_COND_V_MSG(property == StringName(), Array(), vformat("Settings domain \"%s\" has no Array property for its records.", get_domain()));
 	return get_pending_settings()->get(property);
 }
 
@@ -86,11 +86,11 @@ void RecordSettingsServer::_set_list(const Array &p_list) {
 	notify_value_changed(property);
 }
 
-int RecordSettingsServer::get_entry_count() const {
+int RecordSettingsServer::get_record_count() const {
 	return _get_list().size();
 }
 
-Ref<Resource> RecordSettingsServer::get_entry(int p_index) const {
+Ref<Resource> RecordSettingsServer::get_record(int p_index) const {
 	const Array list = _get_list();
 	ERR_FAIL_INDEX_V(p_index, list.size(), Ref<Resource>());
 	return list[p_index];
@@ -98,56 +98,56 @@ Ref<Resource> RecordSettingsServer::get_entry(int p_index) const {
 
 TypedArray<Resource> RecordSettingsServer::get_records() const {
 	const Array list = _get_list();
-	TypedArray<Resource> entries;
+	TypedArray<Resource> records;
 	for (int i = 0; i < list.size(); i++) {
-		entries.push_back(list[i]);
+		records.push_back(list[i]);
 	}
-	return entries;
+	return records;
 }
 
-int RecordSettingsServer::find_entry(const Variant &p_key) const {
-	const StringName key = get_entry_key();
-	ERR_FAIL_COND_V_MSG(key == StringName(), -1, vformat("Settings domain \"%s\" has no entry key: implement _get_entry_key().", get_domain()));
+int RecordSettingsServer::find_record(const Variant &p_key) const {
+	const StringName key = get_record_key();
+	ERR_FAIL_COND_V_MSG(key == StringName(), -1, vformat("Settings domain \"%s\" has no record key: implement _get_record_key().", get_domain()));
 	const Array list = _get_list();
 	for (int i = 0; i < list.size(); i++) {
-		const Ref<Resource> entry = list[i];
-		if (entry.is_valid() && entry->get(key) == p_key) {
+		const Ref<Resource> record = list[i];
+		if (record.is_valid() && record->get(key) == p_key) {
 			return i;
 		}
 	}
 	return -1;
 }
 
-void RecordSettingsServer::add_entry(const Ref<Resource> &p_entry, int p_at_index) {
-	ERR_FAIL_COND(p_entry.is_null());
-	// Float values of a new entry have at most three decimals, like set_entry_value().
-	snap_resource_floats(p_entry);
+void RecordSettingsServer::add_record(const Ref<Resource> &p_record, int p_at_index) {
+	ERR_FAIL_COND(p_record.is_null());
+	// Float values of a new record have at most three decimals, like set_record_value().
+	snap_resource_floats(p_record);
 	Array list = _get_list().duplicate(false);
 	if (p_at_index < 0 || p_at_index >= list.size()) {
-		list.push_back(p_entry);
+		list.push_back(p_record);
 	} else {
-		list.insert(p_at_index, p_entry);
+		list.insert(p_at_index, p_record);
 	}
 	_set_list(list);
 }
 
-void RecordSettingsServer::remove_entry(int p_index) {
+void RecordSettingsServer::remove_record(int p_index) {
 	Array list = _get_list().duplicate(false);
 	ERR_FAIL_INDEX(p_index, list.size());
 	list.remove_at(p_index);
 	_set_list(list);
 }
 
-void RecordSettingsServer::move_entry(int p_from, int p_to) {
+void RecordSettingsServer::move_record(int p_from, int p_to) {
 	Array list = _get_list().duplicate(false);
 	ERR_FAIL_INDEX(p_from, list.size());
 	ERR_FAIL_INDEX(p_to, list.size());
 	if (p_from == p_to) {
 		return;
 	}
-	const Variant entry = list[p_from];
+	const Variant record = list[p_from];
 	list.remove_at(p_from);
-	list.insert(p_to, entry);
+	list.insert(p_to, record);
 	_set_list(list);
 }
 
@@ -160,77 +160,77 @@ void RecordSettingsServer::clear_records() {
 	_set_list(list);
 }
 
-void RecordSettingsServer::set_entry_value(int p_index, const StringName &p_name, const Variant &p_value) {
+void RecordSettingsServer::set_record_value(int p_index, const StringName &p_name, const Variant &p_value) {
 	const Array list = _get_list();
 	ERR_FAIL_INDEX(p_index, list.size());
-	const Ref<Resource> entry = list[p_index];
-	ERR_FAIL_COND(entry.is_null());
+	const Ref<Resource> record = list[p_index];
+	ERR_FAIL_COND(record.is_null());
 	bool valid = false;
-	const Variant current = entry->get(p_name, &valid);
-	ERR_FAIL_COND_MSG(!valid, vformat("Settings domain \"%s\": the entries have no value \"%s\".", get_domain(), p_name));
-	// Entry values are validated like single values: range and enum hints of the entry, then _validate_entry_value().
-	const Variant value = _validate_entry(p_index, entry, p_name, p_value);
+	const Variant current = record->get(p_name, &valid);
+	ERR_FAIL_COND_MSG(!valid, vformat("Settings domain \"%s\": the records have no value \"%s\".", get_domain(), p_name));
+	// Record values are validated like single values: range and enum hints of the record, then _validate_record_value().
+	const Variant value = _validate_record(p_index, record, p_name, p_value);
 	if (values_equal(current, value)) {
 		return;
 	}
-	entry->set(p_name, value);
+	record->set(p_name, value);
 	notify_value_changed(get_records_property());
 }
 
-Variant RecordSettingsServer::_validate_entry(int p_index, const Ref<Resource> &p_entry, const StringName &p_name, const Variant &p_value) const {
-	Variant value = validate_property_value(p_entry.ptr(), p_name, p_value);
+Variant RecordSettingsServer::_validate_record(int p_index, const Ref<Resource> &p_record, const StringName &p_name, const Variant &p_value) const {
+	Variant value = validate_property_value(p_record.ptr(), p_name, p_value);
 	Variant ret;
-	if (GDVIRTUAL_CALL(_validate_entry_value, p_index, p_name, value, ret)) {
-		// A value returned by _validate_entry_value() is snapped too.
-		value = snap_property_value(p_entry.ptr(), p_name, ret);
+	if (GDVIRTUAL_CALL(_validate_record_value, p_index, p_name, value, ret)) {
+		// A value returned by _validate_record_value() is snapped too.
+		value = snap_property_value(p_record.ptr(), p_name, ret);
 	}
 	return value;
 }
 
 void RecordSettingsServer::_validate_loaded_settings(const Ref<Resource> &p_settings) {
-	// Hand-edited entries are clamped like hand-edited single values.
+	// Hand-edited records are clamped like hand-edited single values.
 	const StringName property = get_records_property();
 	if (property == StringName() || p_settings.is_null()) {
 		return;
 	}
 	const Array list = p_settings->get(property);
 	for (int i = 0; i < list.size(); i++) {
-		const Ref<Resource> entry = list[i];
-		if (entry.is_null()) {
+		const Ref<Resource> record = list[i];
+		if (record.is_null()) {
 			continue;
 		}
 		LocalVector<PropertyInfo> infos;
-		get_value_infos(entry.ptr(), infos);
+		get_value_infos(record.ptr(), infos);
 		for (const PropertyInfo &info : infos) {
-			entry->set(info.name, _validate_entry(i, entry, info.name, entry->get(info.name)));
+			record->set(info.name, _validate_record(i, record, info.name, record->get(info.name)));
 		}
 	}
 }
 
-Variant RecordSettingsServer::get_entry_value(int p_index, const StringName &p_name) const {
+Variant RecordSettingsServer::get_record_value(int p_index, const StringName &p_name) const {
 	const Array list = _get_list();
 	ERR_FAIL_INDEX_V(p_index, list.size(), Variant());
-	const Ref<Resource> entry = list[p_index];
-	ERR_FAIL_COND_V(entry.is_null(), Variant());
+	const Ref<Resource> record = list[p_index];
+	ERR_FAIL_COND_V(record.is_null(), Variant());
 	// A 32-bit member reads back as 0.20000000298023224; the value is 0.2.
-	return snap_property_value(entry.ptr(), p_name, entry->get(p_name));
+	return snap_property_value(record.ptr(), p_name, record->get(p_name));
 }
 
 void RecordSettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_records_property"), &RecordSettingsServer::get_records_property);
-	ClassDB::bind_method(D_METHOD("get_entry_key"), &RecordSettingsServer::get_entry_key);
-	ClassDB::bind_method(D_METHOD("get_entry_count"), &RecordSettingsServer::get_entry_count);
-	ClassDB::bind_method(D_METHOD("get_entry", "index"), &RecordSettingsServer::get_entry);
+	ClassDB::bind_method(D_METHOD("get_record_key"), &RecordSettingsServer::get_record_key);
+	ClassDB::bind_method(D_METHOD("get_record_count"), &RecordSettingsServer::get_record_count);
+	ClassDB::bind_method(D_METHOD("get_record", "index"), &RecordSettingsServer::get_record);
 	ClassDB::bind_method(D_METHOD("get_records"), &RecordSettingsServer::get_records);
-	ClassDB::bind_method(D_METHOD("find_entry", "key"), &RecordSettingsServer::find_entry);
-	ClassDB::bind_method(D_METHOD("add_entry", "entry", "at_index"), &RecordSettingsServer::add_entry, DEFVAL(-1));
-	ClassDB::bind_method(D_METHOD("remove_entry", "index"), &RecordSettingsServer::remove_entry);
-	ClassDB::bind_method(D_METHOD("move_entry", "from", "to"), &RecordSettingsServer::move_entry);
+	ClassDB::bind_method(D_METHOD("find_record", "key"), &RecordSettingsServer::find_record);
+	ClassDB::bind_method(D_METHOD("add_record", "record", "at_index"), &RecordSettingsServer::add_record, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("remove_record", "index"), &RecordSettingsServer::remove_record);
+	ClassDB::bind_method(D_METHOD("move_record", "from", "to"), &RecordSettingsServer::move_record);
 	ClassDB::bind_method(D_METHOD("clear_records"), &RecordSettingsServer::clear_records);
-	ClassDB::bind_method(D_METHOD("set_entry_value", "index", "name", "value"), &RecordSettingsServer::set_entry_value);
-	ClassDB::bind_method(D_METHOD("get_entry_value", "index", "name"), &RecordSettingsServer::get_entry_value);
+	ClassDB::bind_method(D_METHOD("set_record_value", "index", "name", "value"), &RecordSettingsServer::set_record_value);
+	ClassDB::bind_method(D_METHOD("get_record_value", "index", "name"), &RecordSettingsServer::get_record_value);
 
 	GDVIRTUAL_BIND(_get_records_property);
-	GDVIRTUAL_BIND(_get_entry_key);
-	GDVIRTUAL_BIND(_validate_entry_value, "index", "name", "value");
+	GDVIRTUAL_BIND(_get_record_key);
+	GDVIRTUAL_BIND(_validate_record_value, "index", "name", "value");
 }

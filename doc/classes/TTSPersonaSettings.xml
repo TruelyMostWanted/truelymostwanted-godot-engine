@@ -4,13 +4,13 @@
 		Settings resource of [TTSPersonaSettingsServer]: the player's text-to-speech personas.
 	</brief_description>
 	<description>
-		The data of the settings domain [code]"tts_personas"[/code]: one [TTSPersonaSetting] per persona the player created or changed. The player's default persona is the entry with [member TTSPersonaSetting.default] set, so the resource holds nothing but the list and [TTSPersonaSettingsServer] can store it as CSV with one row per persona. [TTSPersonaSettingsServer] keeps three copies of it (defaults, applied and pending values, see [method SettingsServer.get_settings]); use the methods of [TTSPersonaSettingsServer] and [RecordSettingsServer] to change the entries.
+		The data of the settings domain [code]"tts_personas"[/code]: one [TTSPersonaSetting] per persona the player created or changed. The player's default persona is the record with [member TTSPersonaSetting.default] set, so the resource holds nothing but the list and [TTSPersonaSettingsServer] can store it as CSV with one row per persona. [TTSPersonaSettingsServer] keeps three copies of it (defaults, applied and pending values, see [method SettingsServer.get_settings]); use the methods of [TTSPersonaSettingsServer] and [RecordSettingsServer] to change the records.
 	</description>
 	<tutorials>
 	</tutorials>
 	<members>
 		<member name="personas" type="TTSPersonaSetting[]" setter="set_personas" getter="get_personas" default="[]">
-			The entries, one per persona, identified by [member TTSPersonaSetting.persona_name].
+			The records, one per persona, identified by [member TTSPersonaSetting.persona_name].
 		</member>
 	</members>
 </class>

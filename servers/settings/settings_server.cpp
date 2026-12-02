@@ -43,6 +43,7 @@
 #include "core/object/class_db.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/string/char_utils.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
@@ -227,12 +228,12 @@ void SettingsServer::snap_resource_floats(const Ref<Resource> &p_resource) {
 				p_resource->set(info.name, snapped);
 			}
 		} else if (value.get_type() == Variant::ARRAY) {
-			// List entries. Entries with a resource path are shared (like copy_value(), which keeps them) and left alone.
+			// List records. Records with a resource path are shared (like copy_value(), which keeps them) and left alone.
 			const Array list = value;
 			for (int i = 0; i < list.size(); i++) {
-				const Ref<Resource> entry = list[i];
-				if (entry.is_valid() && entry != p_resource && entry->get_path().is_empty()) {
-					snap_resource_floats(entry);
+				const Ref<Resource> record = list[i];
+				if (record.is_valid() && record != p_resource && record->get_path().is_empty()) {
+					snap_resource_floats(record);
 				}
 			}
 		}
@@ -379,6 +380,33 @@ Variant SettingsServer::_validate_setting(const StringName &p_name, const Varian
 String SettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
 	const Ref<Resource> storage_defaults = _settings_to_storage_for_format(defaults, p_format);
 	return ResourceTextSerializer::get_type_name(storage_defaults.ptr());
+}
+
+String SettingsServer::_rename_type_names(const String &p_text, const Dictionary &p_names) {
+	if (p_names.is_empty()) {
+		return p_text;
+	}
+	// One pass over the identifiers, so names that swap their meaning (an old name that is the current name of
+	// another class) are not renamed twice.
+	String result;
+	const int length = p_text.length();
+	int i = 0;
+	while (i < length) {
+		const char32_t c = p_text[i];
+		if (is_ascii_identifier_char(c)) {
+			int end = i;
+			while (end < length && is_ascii_identifier_char(p_text[end])) {
+				end++;
+			}
+			const String token = p_text.substr(i, end - i);
+			result += p_names.has(token) ? String(p_names[token]) : token;
+			i = end;
+		} else {
+			result += c;
+			i++;
+		}
+	}
+	return result;
 }
 
 Dictionary SettingsServer::_migrate_settings(int p_from_version, const Dictionary &p_data) {
@@ -1173,12 +1201,15 @@ Error SettingsServer::load() {
 	}
 
 	Error err = OK;
-	const String text = FileAccess::get_file_as_string(read_path, &err);
+	String text = FileAccess::get_file_as_string(read_path, &err);
 	String error;
 	Ref<Resource> loaded;
 	PackedStringArray present;
 	// The extension decides; an unknown extension is read in the format of the domain.
 	const ResourceTextSerializer::Format format = _get_format_for_path(read_path);
+	if (err == OK && format != ResourceTextSerializer::FORMAT_CSV) {
+		text = _rename_type_names(text, _get_legacy_type_names(text));
+	}
 	const String type_name = _get_storage_type_for_text(text, format);
 
 	if (err != OK) {

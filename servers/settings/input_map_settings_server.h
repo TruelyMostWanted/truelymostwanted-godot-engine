@@ -117,7 +117,7 @@ public:
 	virtual int get_format_version() const override;
 	virtual ApplyPhase get_apply_phase() const override;
 	virtual StringName get_records_property() const override;
-	virtual StringName get_entry_key() const override;
+	virtual StringName get_record_key() const override;
 
 	void set_save_mode(SaveMode p_save_mode);
 	SaveMode get_save_mode() const;

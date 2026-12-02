@@ -128,17 +128,17 @@
 				Returns the cells of the row at index [param row]. Prints an error and returns an empty array if [param row] is out of range.
 			</description>
 		</method>
+		<method name="get_row_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of data rows, not counting the header.
+			</description>
+		</method>
 		<method name="get_row_values" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="row" type="int" />
 			<description>
 				Returns the row at index [param row] as a [Dictionary] keyed by the column names of [member header]. Prints an error if [member header] is empty or [param row] is out of range.
-			</description>
-		</method>
-		<method name="get_row_count" qualifiers="const">
-			<return type="int" />
-			<description>
-				Returns the number of data rows, not counting the header.
 			</description>
 		</method>
 		<method name="get_typed_column" qualifiers="const">

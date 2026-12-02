@@ -69,7 +69,7 @@ public:
 	void set_default(bool p_default);
 	bool is_default() const;
 
-	// A new TTSPersona with these values (not shared with this entry).
+	// A new TTSPersona with these values (not shared with this record).
 	Ref<TTSPersona> to_persona() const;
 	// Takes the values of `p_persona` (everything but `default`).
 	void copy_from_persona(const Ref<TTSPersona> &p_persona);

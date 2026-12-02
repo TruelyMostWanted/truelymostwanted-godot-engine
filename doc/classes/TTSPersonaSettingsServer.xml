@@ -6,9 +6,9 @@
 	<description>
 		[TTSPersonaSettingsServer] is the settings domain [code]"tts_personas"[/code]: it stores the [TTSPersona]s the player created or changed (voice, language, volume, pitch, rate, interrupt) and the player's default persona, loads them when the game starts and applies them to [TTSServer] (in [constant SettingsServer.APPLY_PHASE_SERVERS]).
 		The personas of the game stay unchanged. The player's personas are applied as [i]persona overrides[/i] ([method TTSServer.set_persona_override], [method TTSServer.set_default_persona_override]): [method TTSServer.get_persona], [method TTSServer.speak_with_persona] and the default persona see the player's version first, even if the game adds its personas later (for example in [method Node._ready]). Removing the player's version ([method remove_persona], [method SettingsServer.reset_to_defaults]) brings the game's persona back. The defaults of this domain are empty: only what the player created or changed is stored.
-		The settings resource is a [TTSPersonaSettings] with one [TTSPersonaSetting] entry per persona, identified by [member TTSPersonaSetting.persona_name]. The default persona is the entry with [member TTSPersonaSetting.default] set, so the resource holds nothing but the list: with [member ProjectSettings.settings/general/default_format], or the format of the domain group [code]settings/&lt;domain&gt;/[/code], set to [constant ResourceTextSerializer.FORMAT_CSV], the file [code]user://settings/tts_personas.csv[/code] has one row per persona. The default file is [code]user://settings/tts_personas.ini[/code].
+		The settings resource is a [TTSPersonaSettings] with one [TTSPersonaSetting] record per persona, identified by [member TTSPersonaSetting.persona_name]. The default persona is the record with [member TTSPersonaSetting.default] set, so the resource holds nothing but the list: with [member ProjectSettings.settings/general/default_format], or the format of the domain group [code]settings/&lt;domain&gt;/[/code], set to [constant ResourceTextSerializer.FORMAT_CSV], the file [code]user://settings/tts_personas.csv[/code] has one row per persona. The default file is [code]user://settings/tts_personas.ini[/code].
 		A stored voice that does not exist on the current device is kept (it may exist on the player's other device). [TTSServer] picks another voice then (see [method TTSServer.resolve_voice_id]), a warning is printed once per persona and voice, and [method get_missing_voice_personas] returns the persona, so an options menu can show it.
-		The typed methods below go through [method RecordSettingsServer.set_entry_value] or [method RecordSettingsServer.add_entry]: in [constant SettingsServer.APPLY_MODE_IMMEDIATE] a change reaches [TTSServer] at once and is saved at the end of the frame; in [constant SettingsServer.APPLY_MODE_MANUAL] it waits for [method SettingsServer.apply].
+		The typed methods below go through [method RecordSettingsServer.set_record_value] or [method RecordSettingsServer.add_record]: in [constant SettingsServer.APPLY_MODE_IMMEDIATE] a change reaches [TTSServer] at once and is saved at the end of the frame; in [constant SettingsServer.APPLY_MODE_MANUAL] it waits for [method SettingsServer.apply].
 		[codeblocks]
 		[gdscript]
 		func _ready():
@@ -58,8 +58,8 @@
 			<return type="void" />
 			<param index="0" name="persona" type="TTSPersona" />
 			<description>
-				Stores a copy of [param persona] as the player's persona under its [member TTSPersona.persona_name]. An entry with the same name is replaced (its position and its [member TTSPersonaSetting.default] flag stay). If the game has a persona with this name, the player's version replaces it in [TTSServer]. Reports an error if [param persona] is [code]null[/code] or has no name.
-				Changing [param persona] later does not change the stored entry; call [method add_persona] again or use [method set_persona_value].
+				Stores a copy of [param persona] as the player's persona under its [member TTSPersona.persona_name]. A record with the same name is replaced (its position and its [member TTSPersonaSetting.default] flag stay). If the game has a persona with this name, the player's version replaces it in [TTSServer]. Reports an error if [param persona] is [code]null[/code] or has no name.
+				Changing [param persona] later does not change the stored record; call [method add_persona] again or use [method set_persona_value].
 			</description>
 		</method>
 		<method name="get_default_persona" qualifiers="const">
@@ -114,7 +114,7 @@
 			<return type="void" />
 			<param index="0" name="name" type="StringName" />
 			<description>
-				Makes the persona called [param name] the player's default persona: [method TTSServer.speak] without a persona uses it. If the player has no persona with this name yet, the entry is created from the game's persona in [TTSServer] (a copy of its current values). Reports an error if there is no such persona. An empty [param name] removes the player's choice, so the default persona of the game is used again.
+				Makes the persona called [param name] the player's default persona: [method TTSServer.speak] without a persona uses it. If the player has no persona with this name yet, the record is created from the game's persona in [TTSServer] (a copy of its current values). Reports an error if there is no such persona. An empty [param name] removes the player's choice, so the default persona of the game is used again.
 			</description>
 		</method>
 		<method name="set_persona_value">
@@ -123,7 +123,7 @@
 			<param index="1" name="property" type="StringName" />
 			<param index="2" name="value" type="Variant" />
 			<description>
-				Sets the value [param property] of the player's persona called [param name] (a property of [TTSPersonaSetting], for example [code]"voice"[/code], [code]"volume"[/code] or [code]"rate"[/code]). The value is clamped to the range of the property. If the player has no persona with this name yet but the game has one, the player's entry is created from the values of the game first. Setting [code]"default"[/code] calls [method set_default_persona]. The name itself can't be changed. Reports an error if there is no such persona or property.
+				Sets the value [param property] of the player's persona called [param name] (a property of [TTSPersonaSetting], for example [code]"voice"[/code], [code]"volume"[/code] or [code]"rate"[/code]). The value is clamped to the range of the property. If the player has no persona with this name yet but the game has one, the player's record is created from the values of the game first. Setting [code]"default"[/code] calls [method set_default_persona]. The name itself can't be changed. Reports an error if there is no such persona or property.
 			</description>
 		</method>
 	</methods>

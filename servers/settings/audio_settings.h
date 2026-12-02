@@ -103,7 +103,7 @@ public:
 	bool has_value(StoredValue p_value) const;
 };
 
-// Settings of the `audio_bus` domain: one entry per player bus. In `res://` it is also a preset (AudioBusSettingsServer::apply_preset()). It is the file of the domain as well (CSV: one line per bus).
+// Settings of the `audio_bus` domain: one record per player bus. In `res://` it is also a preset (AudioBusSettingsServer::apply_preset()). It is the file of the domain as well (CSV: one line per bus).
 class AudioBusSettings : public Resource {
 	GDCLASS(AudioBusSettings, Resource);
 
