@@ -196,8 +196,7 @@ void CheatCodesSettingsEditor::update_cheat_codes() {
 		for (int column = 0; column < COLUMN_MAX; column++) {
 			code_item->set_custom_bg_color(column, get_theme_color(SNAME("prop_subsection"), EditorStringName(Editor)));
 		}
-		code_item->set_text(COLUMN_KEY, code->get_command_line());
-		code_item->set_custom_color(COLUMN_KEY, get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor)));
+		code_item->set_tooltip_text(COLUMN_NAME, code->get_command_line());
 		code_item->add_button(COLUMN_BUTTONS, get_editor_theme_icon(SNAME("Add")), BUTTON_ADD_STEP, false, TTR("Add Step"));
 		code_item->add_button(COLUMN_BUTTONS, get_editor_theme_icon(SNAME("Keyboard")), BUTTON_FILL_FROM_NAME, false, TTR("Fill From Name: one key step per character of the name."));
 		code_item->add_button(COLUMN_BUTTONS, get_editor_theme_icon(SNAME("Remove")), BUTTON_REMOVE, false, TTR("Remove Cheat Code"));

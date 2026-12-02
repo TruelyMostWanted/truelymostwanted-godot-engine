@@ -36,11 +36,11 @@
 				Returns [code]true[/code] if no field is set. Empty steps are skipped.
 			</description>
 		</method>
-		<method name="matches" qualifiers="const">
+		<method name="matches_event" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="event" type="InputEvent" />
 			<description>
-				Returns [code]true[/code] if [param event] equals the field of its kind, modifiers included. A joypad motion compares the axis and the direction.
+				Returns [code]true[/code] if [param event] equals the field of its kind, modifiers included, like [method Shortcut.matches_event]. A joypad motion compares the axis and the direction.
 			</description>
 		</method>
 	</methods>

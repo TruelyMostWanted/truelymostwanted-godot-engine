@@ -228,12 +228,11 @@ TEST_CASE("[CheatCode] Fills keys from the name and round-trips the setting dict
 
 TEST_CASE("[CheatCode] A step matches its kind; modifiers count") {
 	const Ref<CheatStep> step = _step(_key(Key::A), _joy_button(JoyButton::B));
-	CHECK(step->matches(_key(Key::A)));
-	CHECK_FALSE(step->matches(_key(Key::A, true, true)));
-	CHECK(step->matches_event(_key(Key::A, true, true), (uint32_t)KeyModifierMask::CTRL));
-	CHECK(step->matches(_joy_button(JoyButton::B)));
-	CHECK_FALSE(step->matches(_joy_button(JoyButton::A)));
-	CHECK_FALSE(step->matches(_mouse(MouseButton::LEFT)));
+	CHECK(step->matches_event(_key(Key::A)));
+	CHECK_FALSE(step->matches_event(_key(Key::A, true, true)));
+	CHECK(step->matches_event(_joy_button(JoyButton::B)));
+	CHECK_FALSE(step->matches_event(_joy_button(JoyButton::A)));
+	CHECK_FALSE(step->matches_event(_mouse(MouseButton::LEFT)));
 	CHECK(step->get_kind_mask() == (CheatStep::KIND_BIT_KEY | CheatStep::KIND_BIT_JOYPAD_BUTTON));
 }
 

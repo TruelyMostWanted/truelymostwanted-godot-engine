@@ -59,48 +59,24 @@ int CheatStep::get_kind_mask() const {
 			(joypad_button.is_valid() ? KIND_BIT_JOYPAD_BUTTON : 0) | (joypad_motion.is_valid() ? KIND_BIT_JOYPAD_MOTION : 0);
 }
 
-Ref<InputEvent> CheatStep::get_event_of_kind(const Ref<InputEvent> &p_event, int &r_kind_bit) const {
-	r_kind_bit = 0;
+bool CheatStep::matches_event(const Ref<InputEvent> &p_event) const {
+	if (p_event.is_null()) {
+		return false;
+	}
+	// The field of the event's kind; joypad motion and buttons have no modifiers, keys and mouse buttons compare them.
 	if (Object::cast_to<InputEventKey>(p_event.ptr())) {
-		r_kind_bit = KIND_BIT_KEY;
-		return key;
+		return key.is_valid() && key->is_match(p_event, true);
 	}
 	if (Object::cast_to<InputEventMouseButton>(p_event.ptr())) {
-		r_kind_bit = KIND_BIT_MOUSE_BUTTON;
-		return mouse_button;
+		return mouse_button.is_valid() && mouse_button->is_match(p_event, true);
 	}
 	if (Object::cast_to<InputEventJoypadButton>(p_event.ptr())) {
-		r_kind_bit = KIND_BIT_JOYPAD_BUTTON;
-		return joypad_button;
+		return joypad_button.is_valid() && joypad_button->is_match(p_event, true);
 	}
 	if (Object::cast_to<InputEventJoypadMotion>(p_event.ptr())) {
-		r_kind_bit = KIND_BIT_JOYPAD_MOTION;
-		return joypad_motion;
+		return joypad_motion.is_valid() && joypad_motion->is_match(p_event, true);
 	}
-	return Ref<InputEvent>();
-}
-
-bool CheatStep::matches_event(const Ref<InputEvent> &p_event, uint32_t p_ignored_modifiers, int p_motion_direction) const {
-	int kind_bit = 0;
-	const Ref<InputEvent> field = get_event_of_kind(p_event, kind_bit);
-	if (field.is_null()) {
-		return false;
-	}
-	if (kind_bit == KIND_BIT_JOYPAD_MOTION) {
-		const InputEventJoypadMotion *motion = Object::cast_to<InputEventJoypadMotion>(p_event.ptr());
-		const int direction = p_motion_direction != 0 ? p_motion_direction : (motion->get_axis_value() < 0 ? -1 : 1);
-		return joypad_motion->get_axis() == motion->get_axis() && (joypad_motion->get_axis_value() < 0) == (direction < 0);
-	}
-	if (!field->is_match(p_event, false)) {
-		return false;
-	}
-	const InputEventWithModifiers *mods = Object::cast_to<InputEventWithModifiers>(p_event.ptr());
-	const InputEventWithModifiers *field_mods = Object::cast_to<InputEventWithModifiers>(field.ptr());
-	if (!mods || !field_mods) {
-		return true;
-	}
-	const uint32_t keep = ~p_ignored_modifiers;
-	return ((uint32_t)(KeyModifierMask)mods->get_modifiers_mask() & keep) == ((uint32_t)(KeyModifierMask)field_mods->get_modifiers_mask() & keep);
+	return false;
 }
 
 Dictionary CheatStep::to_dictionary() const {
@@ -139,7 +115,7 @@ void CheatStep::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_joypad_button"), &CheatStep::get_joypad_button);
 	ClassDB::bind_method(D_METHOD("set_joypad_motion", "joypad_motion"), &CheatStep::set_joypad_motion);
 	ClassDB::bind_method(D_METHOD("get_joypad_motion"), &CheatStep::get_joypad_motion);
-	ClassDB::bind_method(D_METHOD("matches", "event"), &CheatStep::matches);
+	ClassDB::bind_method(D_METHOD("matches_event", "event"), &CheatStep::matches_event);
 	ClassDB::bind_method(D_METHOD("is_empty"), &CheatStep::is_empty);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "key", PROPERTY_HINT_RESOURCE_TYPE, InputEventKey::get_class_static()), "set_key", "get_key");

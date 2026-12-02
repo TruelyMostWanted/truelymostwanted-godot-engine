@@ -65,15 +65,12 @@ public:
 	void set_joypad_motion(const Ref<InputEventJoypadMotion> &p_joypad_motion);
 	Ref<InputEventJoypadMotion> get_joypad_motion() const { return joypad_motion; }
 
-	// The field of the event's kind (KIND_BIT_*), or null; sets r_kind_bit to the kind of the event or 0.
-	Ref<InputEvent> get_event_of_kind(const Ref<InputEvent> &p_event, int &r_kind_bit) const;
 	// The KIND_BIT_* of the fields that are set.
 	int get_kind_mask() const;
 	bool is_empty() const { return get_kind_mask() == 0; }
-	// True if the event equals the field of its kind; modifiers count, except the ones in p_ignored_modifiers.
-	// A joypad motion compares the axis and the direction (p_motion_direction -1 or 1; 0 takes the sign of the event).
-	bool matches_event(const Ref<InputEvent> &p_event, uint32_t p_ignored_modifiers = 0, int p_motion_direction = 0) const;
-	bool matches(const Ref<InputEvent> &p_event) const { return matches_event(p_event); }
+	// True if the event equals the field of its kind, modifiers included; a joypad motion compares axis and direction.
+	// Like Shortcut::matches_event(). CommandServer matches with precomputed keys and the same rules.
+	bool matches_event(const Ref<InputEvent> &p_event) const;
 
 	// `{ "key": InputEventKey, ... }` with the fields that are set; the format of the `cheat_codes/<name>` setting.
 	Dictionary to_dictionary() const;
