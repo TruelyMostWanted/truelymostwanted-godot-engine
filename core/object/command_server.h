@@ -42,7 +42,7 @@
 
 class CommandLogger;
 
-// The outcome of CommandServer.execute(): the error code, a readable message when it failed, and the return value.
+// The outcome of CommandServer.run(): the error code, a readable message when it failed, and the return value.
 class CommandResult : public RefCounted {
 	GDCLASS(CommandResult, RefCounted);
 
@@ -62,7 +62,8 @@ public:
 	Variant get_value() const { return value; }
 };
 
-// Runs typed command lines: commands are registered callables, their parameters come from the method info or an override.
+// Runs command lines `/domain [name] [subcommand] parameters...` of the registered Commands resources: resolves the
+// Command, converts the words to its parameter columns and calls its `call_name` through the CallableServer.
 class CommandServer : public Object {
 	GDCLASS(CommandServer, Object);
 
@@ -76,13 +77,13 @@ public:
 		OUTPUT_COMMAND,
 	};
 
-	enum Availability {
-		AVAILABILITY_DEBUG_ONLY,
-		AVAILABILITY_ALWAYS,
-		AVAILABILITY_NEVER,
+	struct Token {
+		String text;
+		bool quoted = false;
 	};
 
-	static constexpr const char *SETTING_AVAILABILITY = "application/commands/availability";
+	static constexpr const char *SETTING_CONSOLE = "application/commands/console";
+	static constexpr const char *HELP = "help";
 	static constexpr int MAX_QUEUED_LINES = 1000;
 
 private:
@@ -91,15 +92,37 @@ private:
 		OutputLevel level = OUTPUT_INFO;
 	};
 
+	struct ShortValue {
+		Ref<Command> command;
+		String value;
+	};
+
+	struct Resolved {
+		Ref<Command> command;
+		// The first parameter token.
+		int next = 0;
+		// FLAG_SHORT_VALUES: the enum value the first word stood for.
+		String short_value;
+		bool is_short = false;
+	};
+
 	static CommandServer *singleton;
 	// True while output_added is emitted on this thread: prints of listeners are not queued again.
 	static thread_local bool emitting;
 
 	mutable Mutex mutex;
-	HashMap<String, Ref<Command>> commands;
+	LocalVector<Ref<Commands>> registered;
+	// Rebuilt from `registered` when a Commands or Command changes.
+	HashMap<String, LocalVector<Ref<Command>>> domains;
+	HashMap<String, ShortValue> short_values;
+	LocalVector<Ref<Resource>> watched;
+	bool index_dirty = false;
+	BitField<Command::CommandKind> enabled_kinds = {};
+
 	LocalVector<String> history;
 	int history_size = 100;
-	std::atomic<bool> cheats_enabled = false;
+	String history_path = "user://command_history.txt";
+	bool history_loaded = false;
 
 	// Static: the logger outlives the server and reads the singleton under this lock, so destruction waits for a running log call.
 	static Mutex queue_mutex;
@@ -109,11 +132,15 @@ private:
 	static std::atomic<bool> logging_enabled;
 
 	void _emit(const String &p_text, OutputLevel p_level);
-	bool _find_command(const String &p_name, Ref<Command> &r_command);
-	static void _parameters_from_method(const Callable &p_callable, Command &r_command);
-	static Error _parameters_from_array(const Array &p_parameters, LocalVector<Command::Parameter> &r_parameters, String &r_error);
-	static bool _parse_int(const String &p_token, int64_t p_min, int64_t p_max, int64_t &r_value);
+	void _mark_dirty();
+	void _update_index();
+	bool _is_allowed(const Command *p_command, bool p_typed) const;
+	Error _resolve(const LocalVector<Token> &p_tokens, Resolved &r_resolved, String &r_message);
+	Error _convert(const Resolved &p_resolved, const LocalVector<Token> &p_tokens, Dictionary &r_arguments, String &r_message) const;
+	Ref<CommandResult> _help(const LocalVector<Token> &p_tokens, bool p_typed);
 	Ref<CommandResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	void _load_history();
+	void _save_history() const;
 
 protected:
 	static void _bind_methods();
@@ -122,35 +149,33 @@ public:
 	static CommandServer *get_singleton() { return singleton; }
 	static void register_settings();
 
-	// Splits a line on spaces; "..." groups words, \" and \ escape inside quotes.
-	static Error tokenize(const String &p_line, Vector<String> &r_tokens, String &r_error);
-	// Converts one token to the parameter type; false for a token that does not fit or an unsupported type.
-	static bool convert_token(const String &p_token, Variant::Type p_type, Variant &r_value);
+	// Splits a line on spaces; "..." groups words (and marks the token as quoted), \" and \ escape inside quotes.
+	static Error tokenize(const String &p_line, LocalVector<Token> &r_tokens, String &r_error);
 
-	bool is_available() const;
+	void add_commands(const Ref<Commands> &p_commands);
+	void remove_commands(const Ref<Commands> &p_commands);
+	TypedArray<Command> get_commands();
 
-	Ref<Command> add_command(const String &p_name, const Callable &p_callable, const String &p_description = String(), BitField<Command::Flags> p_flags = 0, const Array &p_parameters = Array());
-	bool remove_command(const String &p_name);
-	bool has_command(const String &p_name);
-	TypedArray<Command> get_commands(bool p_include_hidden = false);
-	Ref<Command> get_command(const String &p_name);
+	Ref<Command> resolve(const String &p_line);
+	Ref<CommandResult> run(const String &p_line, bool p_typed = false);
+	PackedStringArray complete(const String &p_line);
 
-	Ref<CommandResult> execute(const String &p_line);
-	PackedStringArray complete(const String &p_prefix);
+	void set_enabled_kinds(BitField<Command::CommandKind> p_kinds);
+	BitField<Command::CommandKind> get_enabled_kinds() const;
+	bool is_console_available() const;
 
-	PackedStringArray get_history() const;
+	PackedStringArray get_history();
 	void clear_history();
 	void set_history_size(int p_size);
 	int get_history_size() const;
-
-	void set_cheats_enabled(bool p_enabled);
-	bool is_cheats_enabled() const;
+	void set_history_path(const String &p_path);
+	String get_history_path() const;
 
 	// Queues a line for output_added from any thread; flush_output() emits it. Drops lines beyond MAX_QUEUED_LINES.
 	static void queue_output(const String &p_text, OutputLevel p_level);
 	// Emits the queued log lines on the main thread; Main::iteration() calls it once per frame.
 	void flush_output();
-	// Releases every callable before the script languages finish.
+	// Releases the registered resources before the script languages finish.
 	void finish();
 
 	CommandServer();
@@ -158,4 +183,3 @@ public:
 };
 
 VARIANT_ENUM_CAST(CommandServer::OutputLevel);
-VARIANT_ENUM_CAST(CommandServer::Availability);

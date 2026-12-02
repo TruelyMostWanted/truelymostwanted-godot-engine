@@ -33,24 +33,27 @@
 TEST_FORCE_LINK(test_command_server)
 
 #include "core/config/engine.h"
-#include "core/config/project_settings.h"
+#include "core/io/data_table_column.h"
+#include "core/io/dir_access.h"
 #include "core/object/callable_mp.h"
+#include "core/object/callable_server.h"
 #include "core/object/command_server.h"
+#include "core/os/os.h"
+#include "core/string/text_insertion_server.h"
+#include "tests/test_utils.h"
 
 namespace TestCommandServer {
 
-static Array calls_log;
+static Array calls;
 static Array outputs;
 
-static String _join(const String &p_a, const String &p_b) {
-	return p_a + p_b;
+// The callable of every test command: records the arguments and returns the number of keys.
+static int _record(const Dictionary &p_arguments) {
+	calls.push_back(p_arguments);
+	return p_arguments.size();
 }
 
-static void _move(const Vector3 &p_to, double p_speed, bool p_run) {
-	calls_log.push_back(Array({ p_to, p_speed, p_run }));
-}
-
-static int _print_hello() {
+static int _print_hello(const Dictionary &p_arguments) {
 	print_line("hello from the command");
 	return 7;
 }
@@ -65,249 +68,357 @@ static void _record_and_print(const String &p_text, int p_level) {
 	print_line("listener echo");
 }
 
-static PackedStringArray _names(const TypedArray<Command> &p_commands) {
-	PackedStringArray names;
-	for (int i = 0; i < p_commands.size(); i++) {
-		names.push_back(Ref<Command>(p_commands[i])->get_name());
+static Ref<DataTableColumn> _column(const String &p_name, Variant::Type p_type, bool p_required, const Variant &p_default = Variant(), PropertyHint p_hint = PROPERTY_HINT_NONE, const String &p_hint_string = String()) {
+	Ref<DataTableColumn> column;
+	column.instantiate();
+	column->set_column_name(p_name);
+	column->set_value_type(p_type);
+	column->set_required(p_required);
+	column->set_default_value(p_default);
+	column->set_hint(p_hint);
+	column->set_hint_string(p_hint_string);
+	return column;
+}
+
+static Ref<Command> _command(const String &p_domain, const String &p_name, const String &p_subcommand, const Vector<Ref<DataTableColumn>> &p_columns = Vector<Ref<DataTableColumn>>(), Command::CommandKind p_kind = Command::KIND_GAMEPLAY, int p_flags = 0, const StringName &p_call_name = "test/record") {
+	Ref<Command> command;
+	command.instantiate();
+	command->set_domain(p_domain);
+	command->set_command_name(p_name);
+	command->set_subcommand(p_subcommand);
+	command->set_kind(p_kind);
+	command->set_flags(p_flags);
+	command->set_call_name(p_call_name);
+	Ref<DataTableSchema> schema;
+	schema.instantiate();
+	for (const Ref<DataTableColumn> &column : p_columns) {
+		schema->add_column(column);
 	}
-	return names;
+	command->set_parameters(schema);
+	return command;
 }
 
-static void _set_availability(CommandServer::Availability p_availability) {
-	ProjectSettings::get_singleton()->set_setting(CommandServer::SETTING_AVAILABILITY, p_availability);
+// The commands of the examples: /reload, /emote dance, /dance, /item add torch 20 {self}, /item slot set 1 torch 20 {self}.
+struct Fixture {
+	Ref<Commands> commands;
+	int callable_id = 0;
+	BitField<Command::CommandKind> kinds;
+
+	Fixture() {
+		CommandServer *server = CommandServer::get_singleton();
+		kinds = server->get_enabled_kinds();
+		server->set_history_path(String());
+		server->clear_history();
+		calls.clear();
+		callable_id = CallableServer::get_singleton()->register_callable("test/record", callable_mp_static(&_record));
+		TextInsertionServer::get_singleton()->set_value("self", 17);
+
+		const Ref<DataTableColumn> item_name = _column("ItemName", Variant::STRING, true);
+		Ref<DataTableColumn> item_amount = _column("ItemAmount", Variant::INT, false, 1, PROPERTY_HINT_RANGE, "1,99");
+		const Ref<DataTableColumn> target = _column("TargetInventory", Variant::INT, false);
+		const Ref<DataTableColumn> slot = _column("Slot", Variant::INT, true);
+
+		TypedArray<Command> list;
+		list.push_back(_command("reload", "", ""));
+		list.push_back(_command("emote", "", "", { _column("Emote", Variant::STRING, true, Variant(), PROPERTY_HINT_ENUM, "Dance,Laugh,Wave"), _column("Target", Variant::INT, false) }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
+		list.push_back(_command("item", "", "", { _column("Query", Variant::STRING, false, "all") }));
+		list.push_back(_command("item", "add", "", { item_name, item_amount, target }));
+		list.push_back(_command("item", "add all", "", { target }));
+		list.push_back(_command("item", "slot", "set", { slot, item_name, item_amount, target }));
+		list.push_back(_command("item", "slot", "clear", { slot }));
+		list.push_back(_command("god", "", "", {}, Command::KIND_CHEAT));
+		list.push_back(_command("noclip", "", "", {}, Command::KIND_DEBUG));
+		list.push_back(_command("cheats", "", "enable", {}, Command::KIND_API));
+		list.push_back(_command("secret", "", "", {}, Command::KIND_GAMEPLAY, Command::FLAG_HIDDEN));
+		list.push_back(_command("broken", "", "", {}, Command::KIND_GAMEPLAY, 0, "test/not_registered"));
+		commands.instantiate();
+		commands->set_commands(list);
+		server->add_commands(commands);
+	}
+
+	~Fixture() {
+		CommandServer *server = CommandServer::get_singleton();
+		server->remove_commands(commands);
+		server->set_enabled_kinds(kinds);
+		server->clear_history();
+		CallableServer::get_singleton()->unregister_callable("test/record", callable_id);
+		TextInsertionServer::get_singleton()->remove_value("self");
+		calls.clear();
+	}
+
+	Dictionary last_call() const {
+		return calls.is_empty() ? Dictionary() : Dictionary(calls[calls.size() - 1]);
+	}
+};
+
+static Error _run(const String &p_line, bool p_typed = false) {
+	ERR_PRINT_OFF;
+	const Ref<CommandResult> result = CommandServer::get_singleton()->run(p_line, p_typed);
+	ERR_PRINT_ON;
+	return result->get_error();
 }
 
-TEST_CASE("[CommandServer] Tokenizer splits on spaces and keeps quoted words") {
-	Vector<String> tokens;
+TEST_CASE("[CommandServer] Tokenizer splits on spaces, keeps quoted words and marks them") {
+	LocalVector<CommandServer::Token> tokens;
 	String error;
 	CHECK(CommandServer::tokenize("give  \"red potion\"\t5", tokens, error) == OK);
 	REQUIRE(tokens.size() == 3);
-	CHECK(tokens[0] == "give");
-	CHECK(tokens[1] == "red potion");
-	CHECK(tokens[2] == "5");
+	CHECK(tokens[0].text == "give");
+	CHECK_FALSE(tokens[0].quoted);
+	CHECK(tokens[1].text == "red potion");
+	CHECK(tokens[1].quoted);
+	CHECK(tokens[2].text == "5");
 
 	CHECK(CommandServer::tokenize("say \"a \\\"b\\\" \\\\c\" \"\"", tokens, error) == OK);
 	REQUIRE(tokens.size() == 3);
-	CHECK(tokens[1] == "a \"b\" \\c");
-	CHECK(tokens[2] == "");
-
-	CHECK(CommandServer::tokenize("   ", tokens, error) == OK);
-	CHECK(tokens.is_empty());
+	CHECK(tokens[1].text == "a \"b\" \\c");
+	CHECK(tokens[2].text.is_empty());
+	CHECK(tokens[2].quoted);
 
 	CHECK(CommandServer::tokenize("say \"open", tokens, error) == ERR_PARSE_ERROR);
-	CHECK(!error.is_empty());
 }
 
-TEST_CASE("[CommandServer] Token conversion by parameter type") {
-	Variant value;
-	CHECK(CommandServer::convert_token("42", Variant::INT, value));
-	CHECK(value == Variant(42));
-	CHECK_FALSE(CommandServer::convert_token("4x", Variant::INT, value));
-	CHECK(CommandServer::convert_token("2.5", Variant::FLOAT, value));
-	CHECK(value == Variant(2.5));
-	CHECK_FALSE(CommandServer::convert_token("abc", Variant::FLOAT, value));
-	CHECK(CommandServer::convert_token("on", Variant::BOOL, value));
-	CHECK(value == Variant(true));
-	CHECK(CommandServer::convert_token("0", Variant::BOOL, value));
-	CHECK(value == Variant(false));
-	CHECK_FALSE(CommandServer::convert_token("maybe", Variant::BOOL, value));
-	CHECK(CommandServer::convert_token("1, 2,3", Variant::VECTOR3, value));
-	CHECK(value == Variant(Vector3(1, 2, 3)));
-	CHECK(CommandServer::convert_token("4,5", Variant::VECTOR2I, value));
-	CHECK(value == Variant(Vector2i(4, 5)));
-	CHECK_FALSE(CommandServer::convert_token("1,2.5", Variant::VECTOR2I, value));
-	CHECK_FALSE(CommandServer::convert_token("1,2", Variant::VECTOR3, value));
-	CHECK(CommandServer::convert_token("-2147483648,2147483647", Variant::VECTOR2I, value));
-	CHECK(value == Variant(Vector2i(INT32_MIN, INT32_MAX)));
-	CHECK_FALSE(CommandServer::convert_token("2147483648,0", Variant::VECTOR2I, value));
-	CHECK(CommandServer::convert_token("9223372036854775807", Variant::INT, value));
-	CHECK(value == Variant(INT64_MAX));
-	CHECK(CommandServer::convert_token("-0009223372036854775808", Variant::INT, value));
-	CHECK(value == Variant(INT64_MIN));
-	CHECK_FALSE(CommandServer::convert_token("9223372036854775808", Variant::INT, value));
-	CHECK_FALSE(CommandServer::convert_token("99999999999999999999", Variant::INT, value));
-	CHECK(CommandServer::convert_token("hero", Variant::STRING_NAME, value));
-	CHECK(value.get_type() == Variant::STRING_NAME);
-	CHECK_FALSE(CommandServer::convert_token("#fff", Variant::COLOR, value));
-}
-
-TEST_CASE("[CommandServer] Parameters and defaults come from the method info") {
+TEST_CASE("[CommandServer] Resolution: domain only, longest name, subcommand, default variant, none") {
+	Fixture fixture;
 	CommandServer *server = CommandServer::get_singleton();
-	Object *object = memnew(Object);
-	CHECK(server->add_command("plural", Callable(object, "tr_n"), "Plural form").is_valid());
-
-	const Ref<Command> command = server->get_command("plural");
-	REQUIRE(command.is_valid());
-	const Array parameters = command->get_parameters();
-	REQUIRE(parameters.size() == 4);
-	CHECK(Dictionary(parameters[2])["type"] == Variant(Variant::INT));
-	CHECK(Dictionary(parameters[2])["name"] == Variant("n"));
-	CHECK_FALSE(Dictionary(parameters[2]).has("default"));
-	CHECK(Dictionary(parameters[3]).has("default"));
-	CHECK(command->get_usage().begins_with("plural <message: StringName>"));
-	CHECK(command->get_description() == "Plural form");
-	CHECK(command->get_name() == "plural");
-
-	Ref<CommandResult> result = server->execute("plural apple apples 2");
-	CHECK(result->is_ok());
-	CHECK(result->get_value() == Variant("apples"));
-
-	result = server->execute("plural apple apples two");
-	CHECK(result->get_error() == ERR_INVALID_PARAMETER);
-	CHECK(result->get_message().contains("\"n\""));
-	CHECK(server->execute("plural apple")->get_error() == ERR_INVALID_PARAMETER);
-	CHECK(server->execute("plural a b 1 c d")->get_error() == ERR_INVALID_PARAMETER);
-
-	// Bound arguments fill the last parameters.
-	CHECK(server->add_command("plural_one", Callable(object, "tr_n").bind(1, StringName())).is_valid());
-	CHECK(server->get_command("plural_one")->get_parameters().size() == 2);
-	CHECK(server->execute("plural_one apple apples")->get_value() == Variant("apple"));
-
-	CHECK(server->remove_command("plural"));
-	CHECK(server->remove_command("plural_one"));
-	memdelete(object);
-}
-
-TEST_CASE("[CommandServer] The parameters override and untyped callables") {
-	CommandServer *server = CommandServer::get_singleton();
-	calls_log.clear();
-	Array parameters;
-	parameters.push_back(Dictionary({ { "name", "to" }, { "type", Variant::VECTOR3 } }));
-	parameters.push_back(Dictionary({ { "name", "speed" }, { "type", Variant::FLOAT }, { "default", 1.5 } }));
-	parameters.push_back(Dictionary({ { "name", "run" }, { "type", Variant::BOOL }, { "default", false }, { "hint", "Run instead of walk" } }));
-	CHECK(server->add_command("move", callable_mp_static(&_move), "", 0, parameters).is_valid());
-	CHECK(server->execute("move 1,2,3 2 on")->is_ok());
-	CHECK(server->execute("move 4,5,6")->is_ok());
-	REQUIRE(calls_log.size() == 2);
-	CHECK(Array(calls_log[0]) == Array({ Vector3(1, 2, 3), 2.0, true }));
-	CHECK(Array(calls_log[1]) == Array({ Vector3(4, 5, 6), 1.5, false }));
-	CHECK(server->execute("move 1,2")->get_error() == ERR_INVALID_PARAMETER);
+	CHECK(server->resolve("/reload")->get_full_name() == "reload");
+	CHECK(server->resolve("item add torch")->get_full_name() == "item add");
+	CHECK(server->resolve("/item add all 3")->get_full_name() == "item add all");
+	CHECK(server->resolve("/item slot set 1 torch")->get_full_name() == "item slot set");
+	CHECK(server->resolve("/item slot clear 1")->get_full_name() == "item slot clear");
+	CHECK(server->resolve("/item")->get_full_name() == "item");
+	CHECK(server->resolve("/item sword")->get_full_name() == "item");
+	CHECK(server->resolve("/dance")->get_full_name() == "emote");
+	CHECK(server->resolve("/cheats enable")->get_full_name() == "cheats enable");
+	CHECK(server->resolve("/unknown").is_null());
+	CHECK(server->resolve("/item slot").is_null());
+	CHECK(server->resolve("/cheats").is_null());
 
 	ERR_PRINT_OFF;
-	Array broken;
-	broken.push_back(5);
-	CHECK(server->add_command("broken", callable_mp_static(&_move), "", 0, broken).is_null());
+	Ref<CommandResult> result = server->run("/item slot 1");
 	ERR_PRINT_ON;
-	CHECK_FALSE(server->has_command("broken"));
-
-	// callable_mp has no method info: every token is a String.
-	CHECK(server->add_command("join", callable_mp_static(&_join)).is_valid());
-	CHECK(server->execute("join a \"b c\"")->get_value() == Variant("ab c"));
-	CHECK(server->execute("join a")->get_error() == ERR_INVALID_PARAMETER);
-	CHECK(server->get_command("join")->get_usage() == "join <arg1: String> <arg2: String>");
-
-	server->remove_command("move");
-	server->remove_command("join");
-	calls_log.clear();
-}
-
-TEST_CASE("[CommandServer] Availability gate and cheats") {
-	CommandServer *server = CommandServer::get_singleton();
-	CHECK(server->add_command("god", callable_mp_static(&_print_hello), "God mode", Command::COMMAND_CHEAT).is_valid());
-	CHECK_FALSE(server->is_cheats_enabled());
-	CHECK(server->execute("god")->get_error() == ERR_UNAUTHORIZED);
-	CHECK(server->complete("go").is_empty());
-	server->set_cheats_enabled(true);
-	CHECK(server->execute("god")->get_value() == Variant(7));
-	CHECK(server->complete("go") == PackedStringArray({ "god" }));
-
-	_set_availability(CommandServer::AVAILABILITY_NEVER);
-	CHECK_FALSE(server->is_available());
-	CHECK(server->execute("god")->get_error() == ERR_UNAVAILABLE);
-	_set_availability(CommandServer::AVAILABILITY_ALWAYS);
-	CHECK(server->is_available());
-	CHECK(server->execute("god")->is_ok());
-	_set_availability(CommandServer::AVAILABILITY_DEBUG_ONLY);
-#ifdef DEBUG_ENABLED
-	CHECK(server->is_available());
-#endif
-
-	server->set_cheats_enabled(false);
-	server->remove_command("god");
-}
-
-TEST_CASE("[CommandServer] Name collisions, freed objects, hidden commands and unknown names") {
-	CommandServer *server = CommandServer::get_singleton();
-	Object *object = memnew(Object);
-	CHECK(server->add_command("plural", Callable(object, "tr_n")).is_valid());
-	ERR_PRINT_OFF;
-	CHECK(server->add_command("plural", callable_mp_static(&_join)).is_null());
-	CHECK(server->add_command("two words", callable_mp_static(&_join)).is_null());
-	CHECK(server->add_command("empty", Callable()).is_null());
-	ERR_PRINT_ON;
-
-	memdelete(object);
-	CHECK_FALSE(server->has_command("plural"));
-	CHECK(server->execute("plural a b 2")->get_error() == ERR_DOES_NOT_EXIST);
-	CHECK(server->add_command("plural", callable_mp_static(&_join)).is_valid());
-
-	CHECK(server->add_command("secret", callable_mp_static(&_join), "", Command::COMMAND_HIDDEN).is_valid());
-	CHECK(server->add_command("print", callable_mp_static(&_print_hello)).is_valid());
-	CHECK(_names(server->get_commands()) == PackedStringArray({ "plural", "print" }));
-	CHECK(_names(server->get_commands(true)) == PackedStringArray({ "plural", "print", "secret" }));
-	CHECK(server->complete("p") == PackedStringArray({ "plural", "print" }));
-	CHECK(server->complete("s").is_empty());
-	CHECK(server->complete("print x").is_empty());
-	CHECK(server->execute("secret a b")->is_ok());
-	CHECK(server->get_command("missing").is_null());
-
-	Ref<CommandResult> result = server->execute("nothing here");
 	CHECK(result->get_error() == ERR_DOES_NOT_EXIST);
-	CHECK(result->get_message() == "Unknown command \"nothing\".");
-	result = server->execute("say \"open");
-	CHECK(result->get_error() == ERR_PARSE_ERROR);
-	CHECK(result->get_message() == "Missing closing quote.");
-
-	// No method info and no argument count: a call error is reported, not printed.
-	Object *target = memnew(Object);
-	CHECK(server->add_command("missing_method", Callable(target, "no_such_method")).is_valid());
-	ERR_PRINT_OFF;
-	result = server->execute("missing_method");
-	CHECK(result->get_error() == ERR_SCRIPT_FAILED);
-	CHECK(result->get_message().contains("no_such_method"));
-	ERR_PRINT_ON;
-	memdelete(target);
-
-	server->remove_command("plural");
-	server->remove_command("secret");
-	server->remove_command("print");
+	CHECK(result->get_message() == "\"/item slot\" needs a subcommand: set, clear.");
 }
 
-TEST_CASE("[CommandServer] History is bounded and skips repeated lines") {
+TEST_CASE("[CommandServer] The examples run with typed arguments") {
+	Fixture fixture;
+	CHECK(_run("/reload") == OK);
+	CHECK(fixture.last_call().is_empty());
+
+	CHECK(_run("/item add torch 20 {self}") == OK);
+	CHECK(fixture.last_call() == Dictionary({ { "ItemName", "torch" }, { "ItemAmount", 20 }, { "TargetInventory", 17 } }));
+	CHECK(fixture.last_call()["TargetInventory"].get_type() == Variant::INT);
+
+	CHECK(_run("/item slot set 1 torch 20 {self}") == OK);
+	CHECK(fixture.last_call() == Dictionary({ { "Slot", 1 }, { "ItemName", "torch" }, { "ItemAmount", 20 }, { "TargetInventory", 17 } }));
+
+	// Defaults: the column default, else the zero value of the type.
+	CHECK(_run("/item add torch") == OK);
+	CHECK(fixture.last_call() == Dictionary({ { "ItemName", "torch" }, { "ItemAmount", 1 }, { "TargetInventory", 0 } }));
+
+	CHECK(_run("/emote dance") == OK);
+	const Dictionary long_form = fixture.last_call();
+	CHECK(long_form == Dictionary({ { "Emote", "Dance" }, { "Target", 0 } }));
+	CHECK(_run("/dance") == OK);
+	CHECK(fixture.last_call() == long_form);
+	CHECK(_run("/Laugh 5") == OK);
+	CHECK(fixture.last_call() == Dictionary({ { "Emote", "Laugh" }, { "Target", 5 } }));
+
+	const Ref<CommandResult> result = CommandServer::get_singleton()->run("/item add torch 2");
+	CHECK(result->is_ok());
+	CHECK(int(result->get_value()) == 3);
+}
+
+TEST_CASE("[CommandServer] Quoted words never match a name or subcommand") {
+	Fixture fixture;
+	CHECK(_run("/item \"add\"") == OK);
+	CHECK(fixture.last_call() == Dictionary({ { "Query", "add" } }));
+	CHECK(_run("/item add \"all\"") == OK);
+	CHECK(fixture.last_call()["ItemName"] == Variant("all"));
+	CHECK(_run("\"reload\"") == ERR_DOES_NOT_EXIST);
+	CHECK(_run("/item add \"torch with spaces\" 2") == OK);
+	CHECK(fixture.last_call()["ItemName"] == Variant("torch with spaces"));
+}
+
+TEST_CASE("[CommandServer] Placeholders keep their type, mixed text converts, unknown ones fail") {
+	Fixture fixture;
+	CHECK(_run("/item add {self} 2") == OK);
+	CHECK(fixture.last_call()["ItemName"] == Variant("17"));
+	CHECK(_run("/item add torch \"{self}\"") == OK);
+	CHECK(fixture.last_call()["ItemAmount"] == Variant(17));
+	CHECK(_run("/item add torch 2 \"{self}0\"") == OK);
+	CHECK(fixture.last_call()["TargetInventory"] == Variant(170));
+	CHECK(_run("/item add torch 2 {nobody}") == ERR_CANT_RESOLVE);
+}
+
+TEST_CASE("[CommandServer] Each error has its code and names the column") {
+	Fixture fixture;
 	CommandServer *server = CommandServer::get_singleton();
-	server->clear_history();
-	CHECK(server->get_history_size() == 100);
+	struct Case {
+		const char *line;
+		Error error;
+		const char *message;
+	};
+	const Case cases[] = {
+		{ "/unknown", ERR_DOES_NOT_EXIST, "Unknown command \"/unknown\"." },
+		{ "/item add \"torch", ERR_PARSE_ERROR, "Missing closing quote." },
+		{ "/item add", ERR_INVALID_PARAMETER, "Missing ItemName (String). Usage: /item add <ItemName: String> [ItemAmount: int = 1] [TargetInventory: int]" },
+		{ "/item add torch 1 2 3", ERR_INVALID_PARAMETER, "Too many parameters. Usage: /item add <ItemName: String> [ItemAmount: int = 1] [TargetInventory: int]" },
+		{ "/item add torch many", ERR_INVALID_DATA, "ItemAmount expects int, got \"many\"." },
+		{ "/item add torch 500", ERR_PARAMETER_RANGE_ERROR, "ItemAmount: 500 is outside the range 1.0 to 99.0." },
+		{ "/emote fly", ERR_PARAMETER_RANGE_ERROR, "Emote: \"fly\" is not one of: Dance,Laugh,Wave." },
+		{ "/god", ERR_UNAUTHORIZED, "\"/god\" is a CHEAT command and CHEAT commands are not enabled." },
+		{ "/broken", ERR_UNCONFIGURED, "\"/broken\": no callable is registered under \"test/not_registered\"." },
+	};
+	for (const Case &test_case : cases) {
+		ERR_PRINT_OFF;
+		const Ref<CommandResult> result = server->run(test_case.line);
+		ERR_PRINT_ON;
+		INFO(test_case.line);
+		CHECK(result->get_error() == test_case.error);
+		CHECK(result->get_message() == test_case.message);
+	}
+	CHECK(calls.is_empty());
+}
+
+TEST_CASE("[CommandServer] Kinds: enabled_kinds, API typed only with its bit, DEBUG only in debug builds") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	const BitField<Command::CommandKind> defaults = server->get_enabled_kinds();
+	CHECK(defaults.has_flag(Command::KIND_CHAT));
+	CHECK(defaults.has_flag(Command::KIND_GAMEPLAY));
+	CHECK_FALSE(defaults.has_flag(Command::KIND_API));
+	CHECK_FALSE(defaults.has_flag(Command::KIND_CHEAT));
+
+	// API: always from code, typed only with the bit.
+	CHECK(_run("/cheats enable") == OK);
+	CHECK(_run("/cheats enable", true) == ERR_UNAUTHORIZED);
+	server->set_enabled_kinds(int64_t(defaults) | Command::KIND_API | Command::KIND_CHEAT);
+	CHECK(_run("/cheats enable", true) == OK);
+	CHECK(_run("/god", true) == OK);
+
+	server->set_enabled_kinds(Command::KIND_DEBUG);
+#ifdef DEBUG_ENABLED
+	CHECK(server->get_enabled_kinds().has_flag(Command::KIND_DEBUG));
+	CHECK(_run("/noclip") == OK);
+#else
+	CHECK_FALSE(server->get_enabled_kinds().has_flag(Command::KIND_DEBUG));
+	CHECK(_run("/noclip") == ERR_UNAUTHORIZED);
+#endif
+	CHECK(_run("/reload") == ERR_UNAUTHORIZED);
+	CHECK(_run("/dance") == ERR_UNAUTHORIZED);
+}
+
+TEST_CASE("[CommandServer] SHORT_VALUES: a domain wins, the first command wins, help is never shadowed") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	TypedArray<Command> list;
+	list.push_back(_command("gesture", "", "", { _column("Gesture", Variant::STRING, true, Variant(), PROPERTY_HINT_ENUM, "Dance,Reload,Help,Bow") }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
+	Ref<Commands> more;
+	more.instantiate();
+	more->set_commands(list);
+	ERR_PRINT_OFF;
+	server->add_commands(more);
+	ERR_PRINT_ON;
+
+	CHECK(server->resolve("/dance")->get_full_name() == "emote");
+	CHECK(server->resolve("/reload")->get_full_name() == "reload");
+	CHECK(server->resolve("/bow")->get_full_name() == "gesture");
+	CHECK(server->resolve("/gesture dance")->get_full_name() == "gesture");
+	CHECK(_run("/help") == OK);
+	CHECK(calls.is_empty());
+	server->remove_commands(more);
+	CHECK(server->resolve("/bow").is_null());
+}
+
+TEST_CASE("[CommandServer] The index follows changes of a registered Command") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	const Ref<Command> reload = server->resolve("/reload");
+	REQUIRE(reload.is_valid());
+	reload->set_domain("refresh");
+	CHECK(server->resolve("/reload").is_null());
+	CHECK(server->resolve("/refresh") == reload);
+}
+
+TEST_CASE("[CommandServer] Help lists the visible commands, completion follows the line") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	Ref<CommandResult> result = server->run("/help");
+	const String help = result->get_value();
+	CHECK(help.contains("/item add <ItemName: String> [ItemAmount: int = 1] [TargetInventory: int]"));
+	CHECK(help.contains("/emote <Emote: Dance|Laugh|Wave> [Target: int]"));
+	CHECK_FALSE(help.contains("/secret"));
+	CHECK_FALSE(help.contains("/god"));
+	result = server->run("/help item");
+	CHECK(String(result->get_value()).begins_with("/item"));
+	CHECK_FALSE(String(result->get_value()).contains("/emote"));
+	CHECK(_run("/help nothing") == ERR_DOES_NOT_EXIST);
+
+	CHECK(server->complete("") == PackedStringArray({ "broken", "dance", "emote", "help", "item", "laugh", "noclip", "reload", "wave" }));
+	CHECK(server->complete("/it") == PackedStringArray({ "item" }));
+	CHECK(server->complete("/item ") == PackedStringArray({ "add", "slot" }));
+	CHECK(server->complete("/item add ") == PackedStringArray({ "all" }));
+	CHECK(server->complete("/item slot ") == PackedStringArray({ "clear", "set" }));
+	CHECK(server->complete("/emote ") == PackedStringArray({ "Dance", "Laugh", "Wave" }));
+	CHECK(server->complete("/emote L") == PackedStringArray({ "Laugh" }));
+	CHECK(server->complete("/item add torch 2 {s").has("{self}"));
+	CHECK(server->complete("/cheats ").is_empty());
+}
+
+TEST_CASE("[CommandServer] History keeps typed lines only, is bounded and saved") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
 	server->set_history_size(2);
-	server->execute("first");
-	server->execute("second");
-	server->execute("second");
-	server->execute("third");
-	server->execute("   ");
-	CHECK(server->get_history() == PackedStringArray({ "second", "third" }));
+	_run("/reload", true);
+	_run("/reload");
+	_run("/item", true);
+	_run("/item", true);
+	_run("/dance", true);
+	_run("   ", true);
+	CHECK(server->get_history() == PackedStringArray({ "/item", "/dance" }));
 	server->set_history_size(1);
-	CHECK(server->get_history() == PackedStringArray({ "third" }));
+	CHECK(server->get_history() == PackedStringArray({ "/dance" }));
 	server->set_history_size(100);
+
+	const String path = TestUtils::get_temp_path("command_history.txt");
+	server->set_history_path(path);
 	server->clear_history();
+	_run("/reload", true);
+	_run("/item sword", true);
+	server->set_history_path(String());
 	CHECK(server->get_history().is_empty());
+	server->set_history_path(path);
+	CHECK(server->get_history() == PackedStringArray({ "/reload", "/item sword" }));
+	server->set_history_path(String());
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[CommandServer] output_added reports the line, prints of the command and the result in order") {
+	Fixture fixture;
 	CommandServer *server = CommandServer::get_singleton();
+	const int print_id = CallableServer::get_singleton()->register_callable("test/print", callable_mp_static(&_print_hello));
+	TypedArray<Command> list;
+	list.push_back(_command("print", "", "", {}, Command::KIND_GAMEPLAY, 0, "test/print"));
+	Ref<Commands> more;
+	more.instantiate();
+	more->set_commands(list);
+	server->add_commands(more);
+
 	outputs.clear();
 	const Callable recorder = callable_mp_static(&_record_output);
 	server->connect("output_added", recorder);
-	CHECK(server->add_command("print", callable_mp_static(&_print_hello)).is_valid());
-
-	server->execute("print");
+	server->run("/print");
 	REQUIRE(outputs.size() == 3);
-	CHECK(Array(outputs[0]) == Array({ "print", int(CommandServer::OUTPUT_COMMAND) }));
+	CHECK(Array(outputs[0]) == Array({ "/print", int(CommandServer::OUTPUT_COMMAND) }));
 	CHECK(Array(outputs[1]) == Array({ "hello from the command", int(CommandServer::OUTPUT_INFO) }));
 	CHECK(Array(outputs[2]) == Array({ "7", int(CommandServer::OUTPUT_INFO) }));
 
 	outputs.clear();
-	server->execute("unknown");
+	server->run("unknown");
 	REQUIRE(outputs.size() == 2);
-	CHECK(Array(outputs[1]) == Array({ "Unknown command \"unknown\".", int(CommandServer::OUTPUT_ERROR) }));
+	CHECK(Array(outputs[1]) == Array({ "Unknown command \"/unknown\".", int(CommandServer::OUTPUT_ERROR) }));
 
 	server->disconnect("output_added", recorder);
 	server->flush_output();
@@ -316,8 +427,8 @@ TEST_CASE("[CommandServer] output_added reports the line, prints of the command 
 	server->flush_output();
 	CHECK(outputs.is_empty());
 
-	server->remove_command("print");
-	server->clear_history();
+	server->remove_commands(more);
+	CallableServer::get_singleton()->unregister_callable("test/print", print_id);
 }
 
 TEST_CASE("[CommandServer] The logger queues engine output with levels, strips ANSI codes and caps the queue") {
@@ -374,6 +485,34 @@ TEST_CASE("[CommandServer] Prints of a listener are not fed back") {
 	CHECK(Array(outputs[0])[0] == Variant("first line"));
 	server->disconnect("output_added", listener);
 	outputs.clear();
+}
+
+TEST_CASE("[CommandServer] Measurements") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	const int runs = 1000;
+	uint64_t start = OS::get_singleton()->get_ticks_usec();
+	for (int i = 0; i < runs; i++) {
+		server->run("/item add torch 20 {self}");
+	}
+	const double run_us = double(OS::get_singleton()->get_ticks_usec() - start) / runs;
+
+	TypedArray<Command> list;
+	for (int i = 0; i < 1000; i++) {
+		list.push_back(_command("domain" + itos(i), "name", ""));
+	}
+	Ref<Commands> many;
+	many.instantiate();
+	many->set_commands(list);
+	server->add_commands(many);
+	start = OS::get_singleton()->get_ticks_usec();
+	for (int i = 0; i < runs; i++) {
+		server->resolve("/domain500 name");
+	}
+	const double resolve_us = double(OS::get_singleton()->get_ticks_usec() - start) / runs;
+	server->remove_commands(many);
+	MESSAGE(vformat("Run /item add torch 20 {self}: %.2f us; resolve with 1000 more commands: %.2f us.", run_us, resolve_us));
+	CHECK(run_us > 0);
 }
 
 } // namespace TestCommandServer

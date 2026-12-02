@@ -1,50 +1,106 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="Command" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="Command" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		A command of [CommandServer]: a name, the function it runs and its typed parameters.
+		One command of [CommandServer]: [code]/domain [name] [subcommand] parameters...[/code] and the call it makes.
 	</brief_description>
 	<description>
-		[method CommandServer.add_command] creates a [Command] and returns it. [method CommandServer.get_command] and [method CommandServer.get_commands] hand it out again. A [Command] is read-only: to change one, remove it with [method CommandServer.remove_command] and add it again.
-		Use [member usage] and [member description] to build help texts.
+		A [Command] describes one line a player or the game can run, for example [code]/item add torch 20 {self}[/code]: [member domain] [code]item[/code], [member name] [code]add[/code] and three [member parameters]. [CommandServer] converts the words to the column types of [member parameters] and calls [member call_name] through [CallableServer] with one [Dictionary] of the values, keyed by column name.
+		Put the commands of one part of a game into a [Commands] resource and register it with [method CommandServer.add_commands]. A change of a registered [Command] is picked up on the next run.
 		[codeblocks]
 		[gdscript]
-		var command = CommandServer.add_command("give", give_item, "Give an item")
-		print(command.usage) # Prints "give &lt;item: String&gt; [count: int = 1]".
+		var amount = DataTableColumn.new()
+		amount.name = &amp;"ItemAmount"
+		amount.type = TYPE_INT
+		amount.default_value = 1
+		var schema = DataTableSchema.new()
+		schema.add_column(amount)
+
+		var command = Command.new()
+		command.domain = "item"
+		command.name = "add"
+		command.call_name = &amp;"add_item_to_player_inventory"
+		command.parameters = schema
+		print(command.get_usage()) # Prints "/item add [ItemAmount: int = 1]".
 		[/gdscript]
 		[csharp]
-		Command command = CommandServer.AddCommand("give", new Callable(this, MethodName.GiveItem), "Give an item");
-		GD.Print(command.Usage);
+		var amount = new DataTableColumn { Name = "ItemAmount", Type = Variant.Type.Int, DefaultValue = 1 };
+		var schema = new DataTableSchema();
+		schema.AddColumn(amount);
+
+		var command = new Command
+		{
+			Domain = "item",
+			Name = "add",
+			CallName = "add_item_to_player_inventory",
+			Parameters = schema,
+		};
+		GD.Print(command.GetUsage()); // Prints "/item add [ItemAmount: int = 1]".
 		[/csharp]
 		[/codeblocks]
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="get_full_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns [member domain], [member name] and [member subcommand], separated by single spaces and without empty parts, for example [code]item slot set[/code].
+			</description>
+		</method>
+		<method name="get_usage" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the usage text built from [method get_full_name] and [member parameters]: [code]&lt;Name: type&gt;[/code] for a required column, [code][Name: type = default][/code] for an optional one, and the values [code]a|b|c[/code] instead of the type for an enum column. Example: [code]/item add &lt;ItemName: String&gt; [ItemAmount: int = 1][/code].
+			</description>
+		</method>
+	</methods>
 	<members>
-		<member name="callable" type="Callable" setter="" getter="get_callable" default="Callable()">
-			The function the command calls.
+		<member name="call_name" type="StringName" setter="set_call_name" getter="get_call_name" default="&amp;&quot;&quot;">
+			The [CallableServer] name the command calls. The callable receives one [Dictionary] with a value per column of [member parameters]; its return value becomes [member CommandResult.value].
 		</member>
-		<member name="description" type="String" setter="" getter="get_description" default="&quot;&quot;">
-			A short text for help lists. Empty if none was given.
+		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
+			What the command does, shown by [code]/help[/code]. Describe the parameters in [member DataTableColumn.description] instead.
 		</member>
-		<member name="flags" type="int" setter="" getter="get_flags" default="0">
-			A bit mask of [enum Flags].
+		<member name="domain" type="String" setter="set_domain" getter="get_domain" default="&quot;&quot;">
+			The first word of the line, for example [code]item[/code] in [code]/item add torch[/code]. Must not be empty or [code]help[/code]. Several commands share a domain.
 		</member>
-		<member name="name" type="String" setter="" getter="get_name" default="&quot;&quot;">
-			The first word of a line that runs the command. It is case-sensitive.
+		<member name="flags" type="int" setter="set_flags" getter="get_flags" enum="Command.CommandFlag" is_bitfield="true" default="0">
+			A mask of [enum CommandFlag] values.
 		</member>
-		<member name="parameters" type="Array" setter="" getter="get_parameters" default="[]">
-			The parameters, one [Dictionary] each: [code skip-lint]name[/code] ([String]), [code]type[/code] ([enum Variant.Type], [constant TYPE_NIL] for a [String] word), [code]default[/code] (only if the parameter has a default value) and [code]hint[/code] ([String]). A command without parameter information (a lambda, [code]Callable.From()[/code] in C#, [code]callable_mp[/code] in C++) has an empty array and takes its words as [String]s.
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="Command.CommandKind" is_bitfield="true" default="2">
+			Who may run the command: one [enum CommandKind] value. [member CommandServer.enabled_kinds] decides which kinds run.
 		</member>
-		<member name="usage" type="String" setter="" getter="get_usage" default="&quot;&quot;">
-			A usage text like [code]give &lt;item: String&gt; [lb]count: int = 1[rb][/code]. Parameters in angle brackets are required, in square brackets they have a default value.
+		<member name="name" type="String" setter="set_command_name" getter="get_command_name" default="&quot;&quot;">
+			The words after [member domain], for example [code]add[/code] or [code]slot[/code]. Several words are allowed; among the commands of a domain, the longest matching name wins. An empty name is the command of the domain alone, for example [code]/reload[/code].
+		</member>
+		<member name="parameters" type="DataTableSchema" setter="set_parameters" getter="get_parameters">
+			One column per parameter, in order: [member DataTableColumn.name] is the key in the [Dictionary], [member DataTableColumn.type] the type, [member DataTableColumn.required] and [member DataTableColumn.default_value] decide what a missing word means, and the hint ([constant PROPERTY_HINT_RANGE], [constant PROPERTY_HINT_ENUM]) checks the value. An enum column also takes the value names, case-insensitive. A missing optional word without a default gets the empty value of the type.
+		</member>
+		<member name="subcommand" type="String" setter="set_subcommand" getter="get_subcommand" default="&quot;&quot;">
+			An optional word after [member name] that picks a variant, for example [code]set[/code] in [code]/item slot set 1 torch[/code]. The command with an empty subcommand is the default variant; it runs when the next word is not a subcommand.
 		</member>
 	</members>
 	<constants>
-		<constant name="COMMAND_CHEAT" value="1" enum="Flags" is_bitfield="true">
-			The command is a cheat: it only runs while [member CommandServer.cheats_enabled] is [code]true[/code].
+		<constant name="KIND_CHAT" value="1" enum="CommandKind" is_bitfield="true">
+			A chat command such as [code]/emote dance[/code]. Enabled by default.
 		</constant>
-		<constant name="COMMAND_HIDDEN" value="2" enum="Flags" is_bitfield="true">
-			The command runs but is not listed by [method CommandServer.get_commands] or [method CommandServer.complete].
+		<constant name="KIND_GAMEPLAY" value="2" enum="CommandKind" is_bitfield="true">
+			A command of the game rules, for example [code]/gamemode creative[/code]. Enabled by default.
+		</constant>
+		<constant name="KIND_DEBUG" value="4" enum="CommandKind" is_bitfield="true">
+			A developer command. Enabled by default in debug builds; never runs in release builds.
+		</constant>
+		<constant name="KIND_API" value="8" enum="CommandKind" is_bitfield="true">
+			A command for code and cheat codes, for example [code]/cheats enable[/code]. Always runs from code; a typed line (see [method CommandServer.run]) needs this bit in [member CommandServer.enabled_kinds].
+		</constant>
+		<constant name="KIND_CHEAT" value="16" enum="CommandKind" is_bitfield="true">
+			A cheat, for example [code]/god[/code]. Runs only while this bit is in [member CommandServer.enabled_kinds].
+		</constant>
+		<constant name="FLAG_HIDDEN" value="1" enum="CommandFlag" is_bitfield="true">
+			Not listed by [code]/help[/code] and not completed by [method CommandServer.complete]. It still runs.
+		</constant>
+		<constant name="FLAG_SHORT_VALUES" value="2" enum="CommandFlag" is_bitfield="true">
+			Each value of the first enum column is also a command of its own: [code]/dance[/code] runs [code]/emote dance[/code]. A domain of the same name wins, the first registered command wins over a later one (with a warning), and [code]/help[/code] is never replaced. The long form always works.
 		</constant>
 	</constants>
 </class>

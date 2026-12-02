@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Commands" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A list of [Command]s that [CommandServer] registers together.
+	</brief_description>
+	<description>
+		Keep the commands of one part of a game in one [Commands] resource (a [code].tres[/code] file edited in the Inspector, or built in code) and pass it to [method CommandServer.add_commands]. [method CommandServer.remove_commands] removes all of them again. Changes to [member commands] of a registered resource are picked up on the next run.
+		[codeblocks]
+		[gdscript]
+		var commands = load("res://commands/items.tres")
+		CommandServer.add_commands(commands)
+		[/gdscript]
+		[csharp]
+		var commands = GD.Load&lt;Commands&gt;("res://commands/items.tres");
+		CommandServer.AddCommands(commands);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="commands" type="Command[]" setter="set_commands" getter="get_commands" default="[]">
+			The commands. When two have the same [method Command.get_full_name], the first one is used and a warning is printed.
+		</member>
+	</members>
+</class>

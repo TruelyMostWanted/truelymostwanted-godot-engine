@@ -404,6 +404,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(CallableServer);
 	callable_server = memnew(CallableServer);
 	GDREGISTER_CLASS(Command);
+	GDREGISTER_CLASS(Commands);
 	GDREGISTER_CLASS(CommandResult);
 	GDREGISTER_ABSTRACT_CLASS(CommandServer);
 	command_server = memnew(CommandServer);

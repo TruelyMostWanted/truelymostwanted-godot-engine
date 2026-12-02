@@ -30,50 +30,90 @@
 
 #pragma once
 
-#include "core/object/ref_counted.h"
-#include "core/templates/local_vector.h"
+#include "core/io/data_table_schema.h"
+#include "core/io/resource.h"
 #include "core/variant/binder_common.h"
+#include "core/variant/typed_array.h"
 
-// A command of the CommandServer: a name, the callable it runs and its typed parameters. Created by CommandServer.add_command().
-class Command : public RefCounted {
-	GDCLASS(Command, RefCounted);
+// One command of the CommandServer: `/domain [name] [subcommand] parameters...`. The parameters are the columns of a
+// DataTableSchema; the server converts the words to a Dictionary and calls `call_name` through the CallableServer.
+class Command : public Resource {
+	GDCLASS(Command, Resource);
 
 public:
-	enum Flags {
-		COMMAND_CHEAT = 1,
-		COMMAND_HIDDEN = 2,
+	// One value per command; CommandServer.enabled_kinds is a mask of these bits.
+	enum CommandKind {
+		KIND_CHAT = 1,
+		KIND_GAMEPLAY = 2,
+		KIND_DEBUG = 4,
+		KIND_API = 8,
+		KIND_CHEAT = 16,
 	};
 
-	struct Parameter {
-		String name;
-		Variant::Type type = Variant::NIL;
-		bool has_default = false;
-		Variant default_value;
-		String hint;
+	enum CommandFlag {
+		FLAG_HIDDEN = 1,
+		FLAG_SHORT_VALUES = 2,
 	};
 
-	// Filled by the server before the command is shared; read only afterwards.
-	String name;
-	Callable callable;
+private:
+	String domain;
+	String command_name;
+	Vector<String> name_words;
+	String subcommand;
+	CommandKind kind = KIND_GAMEPLAY;
+	BitField<CommandFlag> flags = {};
+	StringName call_name;
+	Ref<DataTableSchema> parameters;
 	String description;
-	BitField<Flags> flags = {};
-	LocalVector<Parameter> parameters;
-	// No parameter info (lambda, callable_mp): every token is passed as a String; -1 accepts any count.
-	bool untyped = false;
-	int untyped_count = -1;
 
 protected:
 	static void _bind_methods();
 
 public:
-	static String type_name(Variant::Type p_type);
+	static String kind_name(CommandKind p_kind);
+	// The values of an enum column (`hint_string` "Laugh,Cry" or "Laugh:4,Cry:7"); the numbers count up like a PropertyInfo enum.
+	static void get_enum_items(const DataTableColumn *p_column, PackedStringArray &r_names, Vector<int64_t> &r_values);
 
-	String get_name() const { return name; }
-	Callable get_callable() const { return callable; }
+	void set_domain(const String &p_domain);
+	String get_domain() const { return domain; }
+	void set_command_name(const String &p_name);
+	String get_command_name() const { return command_name; }
+	// The words of `name`; an empty name has none.
+	const Vector<String> &get_name_words() const { return name_words; }
+	void set_subcommand(const String &p_subcommand);
+	String get_subcommand() const { return subcommand; }
+	void set_kind(CommandKind p_kind);
+	CommandKind get_kind() const { return kind; }
+	void set_flags(BitField<CommandFlag> p_flags);
+	BitField<CommandFlag> get_flags() const { return flags; }
+	void set_call_name(const StringName &p_call_name);
+	StringName get_call_name() const { return call_name; }
+	void set_parameters(const Ref<DataTableSchema> &p_parameters);
+	Ref<DataTableSchema> get_parameters() const { return parameters; }
+	void set_description(const String &p_description);
 	String get_description() const { return description; }
-	int64_t get_flags() const { return int64_t(flags); }
-	Array get_parameters() const;
+
+	// `domain name subcommand`, words separated by one space.
+	String get_full_name() const;
+	// The path and its parameters: `<Name: type>` required, `[Name: type = default]` optional, enums as `a|b|c`.
 	String get_usage() const;
+	// Index of the first column with an enum hint, or -1 (the column of FLAG_SHORT_VALUES).
+	int get_enum_column() const;
 };
 
-VARIANT_BITFIELD_CAST(Command::Flags);
+// The commands of one part of a game, registered together with CommandServer.add_commands().
+class Commands : public Resource {
+	GDCLASS(Commands, Resource);
+
+	TypedArray<Command> commands;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_commands(const TypedArray<Command> &p_commands);
+	TypedArray<Command> get_commands() const { return commands; }
+};
+
+VARIANT_BITFIELD_CAST(Command::CommandKind);
+VARIANT_BITFIELD_CAST(Command::CommandFlag);

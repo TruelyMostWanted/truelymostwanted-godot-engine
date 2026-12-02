@@ -901,7 +901,7 @@ void Main::test_cleanup() {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
-		CommandServer::get_singleton()->finish(); // Truely (#645): command callables reference scripts.
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
 	PropertyListHelper::clear_base_helpers();
 
@@ -5497,7 +5497,7 @@ void Main::cleanup(bool p_force) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
-		CommandServer::get_singleton()->finish(); // Truely (#645): command callables reference scripts.
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
 	PropertyListHelper::clear_base_helpers();
 

@@ -330,8 +330,8 @@
 		<member name="application/callable_server/names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
 			The names a project calls through the [CallableServer], for example [code]shop/buy[/code]. The Inspector suggests them for [member NamedCall.call_name], and a [CallableButton] warns about a call name that is not in this list. When the list is empty, nothing is suggested and no name is reported.
 		</member>
-		<member name="application/commands/availability" type="int" setter="" getter="" default="0">
-			Where [CommandServer] runs command lines and collects the log: [code]0[/code] ([constant CommandServer.AVAILABILITY_DEBUG_ONLY]) in the editor and in debug exports only, [code]1[/code] ([constant CommandServer.AVAILABILITY_ALWAYS]) also in release exports, [code]2[/code] ([constant CommandServer.AVAILABILITY_NEVER]) nowhere. Outside the gate [method CommandServer.execute] returns [constant ERR_UNAVAILABLE].
+		<member name="application/commands/console" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a developer console may also open in release builds (see [method CommandServer.is_console_available]). Debug builds always allow it. Commands run from code and chat lines work in every build; [constant Command.KIND_DEBUG] commands never run in release builds.
 		</member>
 		<member name="application/config/auto_accept_quit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application automatically accepts quitting requests.
