@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StatisticsView" inherits="DataTableGrid" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A read-only table of all statistics of [StatisticsServer].
+	</brief_description>
+	<description>
+		[StatisticsView] lists every registered statistic with its translated name and value, in the order of registration. A change updates one cell; registering, unregistering and [method StatisticsServer.load] rebuild the table. It never polls. Sorting and filtering of [DataTableGrid] work as usual; the table is filled by the view and cannot be edited.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="column_types_visible" type="bool" setter="set_column_types_visible" getter="is_column_types_visible" overrides="DataTableGrid" default="false" />
+		<member name="row_header" type="int" setter="set_row_header" getter="get_row_header" overrides="DataTableGrid" enum="DataTableGrid.RowHeaderMode" default="3" />
+	</members>
+</class>

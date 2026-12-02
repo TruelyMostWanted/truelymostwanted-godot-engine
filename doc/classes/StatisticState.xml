@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StatisticState" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Read-only copy of the state of one [Statistic].
+	</brief_description>
+	<description>
+		[StatisticState] is returned by [method StatisticsServer.get_state] and [method StatisticsServer.get_states]. It holds the value of a statistic and when and how it last changed. [StatisticsServer] keeps its values compact and builds a state only on request, so a state is a snapshot: it does not follow later changes and changing it changes nothing in the server.
+		[codeblocks]
+		[gdscript]
+		var state = StatisticsServer.get_state(&amp;"enemies_killed")
+		print(state.value, " at ", Time.get_datetime_string_from_unix_time(state.changed_time))
+		[/gdscript]
+		[csharp]
+		StatisticState state = StatisticsServer.GetState("enemies_killed");
+		GD.Print(state.Value, " at ", Time.GetDatetimeStringFromUnixTime(state.ChangedTime));
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="changed_time" type="int" setter="" getter="get_changed_time">
+			Unix time in seconds of the last change of the value. It is saved in the section [code]statistics_changed_time[/code] of the save file and restored by [method StatisticsServer.load]. [code]0[/code] if the value never changed, or the file has no time for it (an older file).
+		</member>
+		<member name="from_sync" type="bool" setter="" getter="is_from_sync">
+			[code]true[/code] if the last change came from [method StatisticsServer.sync_value].
+		</member>
+		<member name="id" type="StringName" setter="" getter="get_id">
+			The id of the statistic.
+		</member>
+		<member name="value" type="Variant" setter="" getter="get_value">
+			The value, an [int] or a [float] like the [member Statistic.value_type].
+		</member>
+	</members>
+</class>

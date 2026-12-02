@@ -74,6 +74,7 @@
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
@@ -4703,6 +4704,8 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
+			// Truely (#651): the player's statistics, before the autoloads, which may read them.
+			StatisticsServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
@@ -5336,6 +5339,10 @@ bool Main::iteration() {
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->flush_output();
 	}
+	// Truely (#651): saves the statistics when the auto save interval is due.
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->process();
+	}
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5468,6 +5475,9 @@ void Main::cleanup(bool p_force) {
 
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
+	}
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.
 	}
 
 	GDExtensionManager::get_singleton()->shutdown();

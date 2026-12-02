@@ -48,6 +48,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/gui/control.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/timer_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
@@ -935,12 +936,20 @@ void SceneTree::_notification(int p_notification) {
 		case NOTIFICATION_APPLICATION_PAUSED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_ENTERED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_EXITED: {
+			// Truely (#651): mobile systems may end a paused app without a quit.
+			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && StatisticsServer::get_singleton()) {
+				StatisticsServer::get_singleton()->save_on_suspend();
+			}
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
 		} break;
 
 		case NOTIFICATION_APPLICATION_FOCUS_IN:
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+			// Truely (#651): the web has no visibilitychange hook; focus loss of the canvas is the closest event.
+			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && StatisticsServer::get_singleton()) {
+				StatisticsServer::get_singleton()->save_on_suspend();
+			}
 			if (Input::get_singleton()) {
 				Input::get_singleton()->application_focused = p_notification == NOTIFICATION_APPLICATION_FOCUS_IN;
 

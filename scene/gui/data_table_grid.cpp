@@ -178,6 +178,11 @@ void DataTableGrid::_rows_changed() {
 	extent_first = -1;
 	_clamp_row_range();
 	text_cache.clear();
+	for (ColumnView &view : column_views) {
+		if (view.auto_width_rows == 0) {
+			view.auto_width = -1; // Measured without rows: fit the content now.
+		}
+	}
 	hovered_view_row = -1;
 	_free_accessibility_rows();
 	_queue_layout();

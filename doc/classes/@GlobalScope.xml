@@ -1735,6 +1735,9 @@
 		<member name="ShadowSettingsServer" type="ShadowSettingsServer" setter="" getter="">
 			The [ShadowSettingsServer] singleton.
 		</member>
+		<member name="StatisticsServer" type="StatisticsServer" setter="" getter="">
+			The [StatisticsServer] singleton.
+		</member>
 		<member name="StreamingAssetsServer" type="StreamingAssetsServer" setter="" getter="">
 			The [StreamingAssetsServer] singleton.
 		</member>
