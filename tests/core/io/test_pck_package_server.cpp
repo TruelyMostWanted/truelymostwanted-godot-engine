@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_pck_package_server)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/file_access_pack.h"
+#include "core/io/files_manifest_server.h"
 #include "core/io/pck_mount_result.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
@@ -43,7 +44,9 @@ TEST_FORCE_LINK(test_pck_package_server)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
@@ -553,8 +556,10 @@ TEST_CASE("[PCKPackageServer] Cached resources follow the file of an unmounted p
 	// `Evict`: the next load reads the file again.
 	REQUIRE(packed_data->add_pack(second_path, true, 0) == OK);
 	settings->set_setting("application/packs/replaced_resources", PCKPackageServer::REPLACED_EVICT);
+	last_reloaded = PackedStringArray({ "unchanged" });
 	CHECK(server->unmount(second_path) == OK);
-	CHECK(last_reloaded == PackedStringArray({ file }));
+	// Evicted resources are not reloaded: no `resources_reloaded` signal.
+	CHECK(last_reloaded == PackedStringArray({ "unchanged" }));
 	CHECK(resource->get_path().is_empty());
 	Ref<Resource> fresh = ResourceLoader::load(file);
 	REQUIRE(fresh.is_valid());
@@ -564,6 +569,126 @@ TEST_CASE("[PCKPackageServer] Cached resources follow the file of an unmounted p
 	settings->set_setting("application/packs/replaced_resources", PCKPackageServer::REPLACED_RELOAD);
 	server->disconnect("resources_reloaded", callable_mp_static(&_on_reloaded));
 	CHECK(packed_data->remove_pack(first_path) == OK);
+}
+
+TEST_CASE("[PCKMountResult] remove_pack lists a file once, as removed or restored") {
+	PackedData *packed_data = PackedData::get_singleton();
+	REQUIRE(packed_data);
+	const String first_path = TestUtils::get_temp_path("pck_dedupe_first.pck");
+	const String second_path = TestUtils::get_temp_path("pck_dedupe_second.pck");
+	Dictionary files;
+	files["pck_dedupe_test/shared.txt"] = "One";
+	_write_pack(first_path, files);
+	files["pck_dedupe_test/shared.txt"] = "Two";
+	_write_pack(second_path, files);
+	REQUIRE(packed_data->add_pack(first_path, true, 0) == OK);
+	REQUIRE(packed_data->add_pack(second_path, true, 0) == OK);
+
+	// Both packs go in one change list: the file is restored by the first removal and gone after the second.
+	PackChanges changes;
+	REQUIRE(packed_data->remove_pack(second_path, &changes) == OK);
+	CHECK(changes.restored == Vector<String>({ "res://pck_dedupe_test/shared.txt" }));
+	REQUIRE(packed_data->remove_pack(first_path, &changes) == OK);
+	CHECK(changes.removed == Vector<String>({ "res://pck_dedupe_test/shared.txt" }));
+	CHECK(changes.restored.is_empty());
+}
+
+static Ref<PCKMountResult> last_mounted;
+
+static void _on_mounted(const String &p_path, const Ref<PCKMountResult> &p_result) {
+	last_mounted = p_result;
+}
+
+static void _mount_in_thread(void *p_path) {
+	PCKPackageServer::get_singleton()->mount(*static_cast<String *>(p_path));
+}
+
+TEST_CASE("[PCKPackageServer] Empty packs and mounts on other threads report to the signal") {
+	PCKPackageServer *server = PCKPackageServer::get_singleton();
+	PackedData *packed_data = PackedData::get_singleton();
+	REQUIRE(packed_data);
+	const String empty_path = TestUtils::get_temp_path("pck_signal_empty.pck");
+	_write_pack(empty_path, Dictionary());
+
+	PackChanges changes;
+	REQUIRE(packed_data->add_pack(empty_path, true, 0, Vector<uint8_t>(), &changes) == OK);
+	CHECK(changes.file_count == 0);
+	CHECK(changes.added.is_empty());
+	CHECK(changes.replaced.is_empty());
+	CHECK(changes.removed.is_empty());
+
+	// Unmounting an empty pack still sends the signal, with empty lists.
+	last_unmounted = Ref<PCKMountResult>();
+	server->connect("pack_unmounted", callable_mp_static(&_on_unmounted));
+	CHECK(server->unmount(empty_path) == OK);
+	REQUIRE(last_unmounted.is_valid());
+	CHECK(last_unmounted->get_file_count() == 0);
+	CHECK(last_unmounted->get_removed_files().is_empty());
+	CHECK(last_unmounted->get_restored_files().is_empty());
+	server->disconnect("pack_unmounted", callable_mp_static(&_on_unmounted));
+
+	// Mounted on another thread, the signal waits for the main thread.
+	last_mounted = Ref<PCKMountResult>();
+	server->connect("pack_mounted", callable_mp_static(&_on_mounted));
+	String path = empty_path;
+	Thread thread;
+	thread.start(&_mount_in_thread, &path);
+	thread.wait_to_finish();
+	CHECK(server->is_mounted(empty_path));
+	CHECK(last_mounted.is_null());
+	MessageQueue::get_singleton()->flush();
+	REQUIRE(last_mounted.is_valid());
+	CHECK(last_mounted->get_path() == empty_path);
+	CHECK(last_mounted->get_file_count() == 0);
+	server->disconnect("pack_mounted", callable_mp_static(&_on_mounted));
+	last_mounted = Ref<PCKMountResult>();
+	CHECK(server->unmount(empty_path) == OK);
+}
+
+static Vector<String> manifest_added;
+static Vector<String> manifest_removed;
+
+static void _on_manifest_added(const String &p_name, const String &p_path) {
+	manifest_added.push_back(p_path);
+}
+
+static void _on_manifest_removed(const String &p_name, const String &p_path) {
+	manifest_removed.push_back(p_path);
+}
+
+TEST_CASE("[PCKPackageServer] Watched file manifests report the files of an unmounted pack") {
+	PCKPackageServer *server = PCKPackageServer::get_singleton();
+	FilesManifestServer *manifests = FilesManifestServer::get_singleton();
+	PackedData *packed_data = PackedData::get_singleton();
+	REQUIRE(manifests);
+	REQUIRE(packed_data);
+	const String pack_path = TestUtils::get_temp_path("pck_manifest.pck");
+	const String file = "res://pck_manifest_test/only_pack.tres";
+	Dictionary files;
+	files["pck_manifest_test/only_pack.tres"] = "[gd_resource type=\"Resource\" format=3]\n\n[resource]\n";
+	_write_pack(pack_path, files);
+
+	REQUIRE(packed_data->add_pack(pack_path, true, 0) == OK);
+	Ref<FilesManifest> manifest;
+	manifest.instantiate();
+	REQUIRE(manifests->register_manifest("pck_manifest_test", manifest) == OK);
+	REQUIRE(manifests->add_file("pck_manifest_test", file) == OK);
+	CHECK(manifests->set_watching("pck_manifest_test", true) == OK);
+	CHECK(manifests->get_file_paths("pck_manifest_test") == PackedStringArray({ file }));
+
+	manifest_added = Vector<String>();
+	manifest_removed = Vector<String>();
+	manifests->connect("file_added", callable_mp_static(&_on_manifest_added));
+	manifests->connect("file_removed", callable_mp_static(&_on_manifest_removed));
+	ERR_PRINT_OFF;
+	// The signal arrives from `unmount()`, without waiting for the poll.
+	CHECK(server->unmount(pack_path) == OK);
+	ERR_PRINT_ON;
+	CHECK(manifest_removed == Vector<String>({ file }));
+	CHECK(manifest_added.is_empty());
+	manifests->disconnect("file_added", callable_mp_static(&_on_manifest_added));
+	manifests->disconnect("file_removed", callable_mp_static(&_on_manifest_removed));
+	CHECK(manifests->unregister_manifest("pck_manifest_test") == OK);
 }
 
 TEST_CASE("[PCKMountResult][.measure] Extra time of the file lists when mounting 1,000 files") {

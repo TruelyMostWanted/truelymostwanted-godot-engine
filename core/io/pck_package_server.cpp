@@ -85,11 +85,12 @@ void PCKPackageServer::_finish(const StringName &p_signal, const Ref<PCKMountRes
 				continue;
 			}
 			if (mode == REPLACED_EVICT) {
+				// Dropped from the cache, not reloaded: no `resources_reloaded` entry.
 				resource->set_path(String());
 			} else {
 				resource->reload_from_file();
+				reloaded.push_back(file);
 			}
-			reloaded.push_back(file);
 		}
 	}
 	emit_signal(p_signal, p_result->path, p_result);

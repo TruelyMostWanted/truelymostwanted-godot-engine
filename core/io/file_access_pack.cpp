@@ -56,6 +56,17 @@ Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t 
 	return ERR_FILE_UNRECOGNIZED;
 }
 
+// Moves a path to one list, so it is in exactly one of `removed` and `restored` once.
+static void _move_path(Vector<String> &r_from, Vector<String> &r_to, const String &p_path) {
+	const int64_t at = r_from.find(p_path);
+	if (at >= 0) {
+		r_from.remove_at(at);
+	}
+	if (!r_to.has(p_path)) {
+		r_to.push_back(p_path);
+	}
+}
+
 Error PackedData::remove_pack(const String &p_path, PackChanges *r_changes) {
 	HashSet<String> before;
 	Vector<String> provided;
@@ -102,11 +113,15 @@ Error PackedData::remove_pack(const String &p_path, PackChanges *r_changes) {
 		const HashSet<String> after = get_file_paths();
 		r_changes->file_count += provided.size();
 		for (const String &path : provided) {
-			(after.has(path) ? r_changes->restored : r_changes->removed).push_back("res://" + path);
+			if (after.has(path)) {
+				_move_path(r_changes->removed, r_changes->restored, "res://" + path);
+			} else {
+				_move_path(r_changes->restored, r_changes->removed, "res://" + path);
+			}
 		}
 		for (const String &path : after) {
 			if (!before.has(path)) {
-				r_changes->restored.push_back("res://" + path);
+				_move_path(r_changes->removed, r_changes->restored, "res://" + path);
 			}
 		}
 	}
