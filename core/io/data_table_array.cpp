@@ -440,23 +440,26 @@ class ArrayFiller : public DataTableRowSink {
 			if (child.get_type() != Variant::OBJECT || child.operator Object *() == nullptr) {
 				const PropertyInfo *known = i == 0 ? properties.getptr(r_column.path[0]) : nullptr;
 				const String class_name = known != nullptr ? known->hint_string : String();
-				Object *created = nullptr;
+				// A script class is made by its own `new()` (its typed properties accept only such an object).
+				Variant created;
 				if (ScriptServer::is_global_class(class_name)) {
 					const Ref<Script> script = ResourceLoader::load(ScriptServer::get_global_class_path(class_name), "Script");
 					if (script.is_valid()) {
-						created = ClassDB::instantiate(script->get_instance_base_type());
-						if (created != nullptr) {
-							created->set_script(script);
+						Callable::CallError call_error;
+						created = script->callp(SNAME("new"), nullptr, 0, call_error);
+						if (call_error.error != Callable::CallError::CALL_OK) {
+							created = Variant();
 						}
 					}
 				} else if (ClassDB::class_exists(class_name)) {
-					created = ClassDB::instantiate(class_name);
+					Object *native = ClassDB::instantiate(class_name);
+					created = native != nullptr ? Variant(native) : Variant();
 				}
-				if (created == nullptr) {
+				if (created.get_type() != Variant::OBJECT || created.operator Object *() == nullptr) {
 					_fail(r_column);
 					return;
 				}
-				object->set(r_column.path[i], Variant(created));
+				object->set(r_column.path[i], created);
 				child = object->get(r_column.path[i]);
 			}
 			object = child.operator Object *();
