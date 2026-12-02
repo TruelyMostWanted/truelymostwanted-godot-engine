@@ -291,4 +291,33 @@ TEST_CASE("[SceneTree][DataTable][Nodes] c: takes a script class_name") {
 }
 #endif // MODULE_GDSCRIPT_ENABLED
 
+TEST_CASE("[SceneTree][DataTable][Nodes] Enum properties read back from a CSV text, by name or by number") {
+	Node *root = make_tree();
+	Node2D *a = Object::cast_to<Node2D>(root->get_node(NodePath("A")));
+	Ref<CanvasItemMaterial> material;
+	material.instantiate();
+	material->set_blend_mode(CanvasItemMaterial::BLEND_MODE_ADD);
+	material->set_light_mode(CanvasItemMaterial::LIGHT_MODE_UNSHADED);
+	a->set_material(material);
+	const Ref<DataTable> table = root->create_node_table(Node::NODE_TABLE_CHILDREN, PackedStringArray{ "p:material" });
+	const String text = table->to_text(DataTable::FORMAT_CSV);
+	material->set_blend_mode(CanvasItemMaterial::BLEND_MODE_MIX);
+	material->set_light_mode(CanvasItemMaterial::LIGHT_MODE_NORMAL);
+	const Ref<DataTable> loaded = DataTable::create_from_text(text, DataTable::FORMAT_CSV);
+	CHECK(root->apply_node_table(loaded) == OK);
+	CHECK(material->get_blend_mode() == CanvasItemMaterial::BLEND_MODE_ADD);
+	CHECK(material->get_light_mode() == CanvasItemMaterial::LIGHT_MODE_UNSHADED);
+
+	// Names as spelled in the hint, and a numeric string.
+	REQUIRE(loaded->find_column("material.blend_mode") != -1);
+	loaded->set_column_type(loaded->find_column("material.blend_mode"), Variant::NIL);
+	loaded->set_value("A", "material.blend_mode", "Mix");
+	CHECK(root->apply_node_table(loaded) == OK);
+	CHECK(material->get_blend_mode() == CanvasItemMaterial::BLEND_MODE_MIX);
+	loaded->set_value("A", "material.blend_mode", "4");
+	CHECK(root->apply_node_table(loaded) == OK);
+	CHECK(material->get_blend_mode() == CanvasItemMaterial::BLEND_MODE_PREMULT_ALPHA);
+	memdelete(root);
+}
+
 } // namespace TestDataTableNodes
