@@ -34,17 +34,15 @@
 
 // Script editor highlighter for YAML files: keys, strings, comments. Registered by the module, so it is
 // gone when the module is disabled.
-class EditorYAMLSyntaxHighlighter : public EditorKeyValueSyntaxHighlighter {
-	GDCLASS(EditorYAMLSyntaxHighlighter, EditorKeyValueSyntaxHighlighter)
-
-protected:
-	virtual int _find_key(const String &p_line, int &r_start, bool &r_section) const override;
+class EditorYAMLSyntaxHighlighter : public EditorDataSyntaxHighlighter {
+	GDCLASS(EditorYAMLSyntaxHighlighter, EditorDataSyntaxHighlighter)
 
 public:
-	virtual void _update_cache() override;
-
 	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "yaml", "yml" }; }
 	virtual String _get_name() const override { return TTR("YAML"); }
 
 	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorYAMLSyntaxHighlighter() :
+			EditorDataSyntaxHighlighter(DataTable::FORMAT_YAML) {}
 };

@@ -33,6 +33,8 @@
 #include "core/io/data_table_validation.h"
 #include "editor/script/script_editor_base.h"
 
+class DataEdit;
+
 class TextEditor : public TextEditorBase {
 	GDCLASS(TextEditor, TextEditorBase);
 
@@ -40,9 +42,9 @@ class TextEditor : public TextEditorBase {
 
 	static inline EditMenus *edit_menus = nullptr;
 
-	// Live errors of data files: at most this many schema issues per check, all with a line are marked.
-	static constexpr int MAX_ISSUES = 200;
-	Ref<DataTableValidationOptions> validation_options;
+	// Data files (JSON, INI, CSV, XML, TOML, YAML) are edited in a DataEdit, which marks the lines of the parse error or of
+	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
+	DataEdit *data_edit = nullptr;
 	LocalVector<int> issue_lines; // Marked lines (0-based), sorted.
 
 	void _caret_changed();
@@ -71,5 +73,5 @@ public:
 
 	static void register_editor();
 
-	TextEditor();
+	TextEditor(bool p_data_file = false);
 };
