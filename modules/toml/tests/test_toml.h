@@ -771,6 +771,30 @@ TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the
 	}
 }
 
+TEST_CASE("[TOML][DataTreeAdapter] A key edit sets the notice when the text had a comment") {
+	// Per case: a comment line, a '#' only inside strings (no comment), a trailing comment.
+	const char *texts[3] = { "# note\n[server]\nport = 8080\n", "[server]\nport = 8080\nname = \"a#b\"\n", "[server]\nport = 8080 # the port\n" };
+	const bool lost[3] = { true, false, true };
+	for (int edit = 0; edit < 3; edit++) {
+		for (int c = 0; c < 3; c++) {
+			Ref<TOML> toml;
+			toml.instantiate();
+			REQUIRE(toml->parse(texts[c], true) == OK);
+			const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+			Error err = FAILED;
+			if (edit == 0) {
+				err = adapter->set_value(PackedStringArray({ "server", "port" }), 9090);
+			} else if (edit == 1) {
+				err = adapter->add_value(PackedStringArray({ "server" }), "host", "x");
+			} else {
+				err = adapter->remove(PackedStringArray({ "server", "port" }));
+			}
+			CHECK(err == OK);
+			CHECK(adapter->get_text_notice().is_empty() == !lost[c]);
+		}
+	}
+}
+
 TEST_CASE("[TOML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
 	for (int with_blank = 0; with_blank < 2; with_blank++) {
 		Ref<TOML> toml;
