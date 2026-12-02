@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="JSON" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="JSON" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Helper class for creating and parsing JSON data.
 	</brief_description>
 	<description>
 		The [JSON] class enables all data types to be converted to and from a JSON string. This is useful for serializing data, e.g. to save to a file or send over the network.
 		[method stringify] is used to convert any data type into a JSON string.
-		[method parse] is used to convert any existing JSON data into a [Variant] that can be used within Godot. If successfully parsed, use [member data] to retrieve the [Variant], and use [method @GlobalScope.typeof] to check if the Variant's type is what you expect. JSON Objects are converted into a [Dictionary], but JSON data can be used to store [Array]s, numbers, [String]s and even just a boolean.
+		[method TextDataFile.parse] is used to convert any existing JSON data into a [Variant] that can be used within Godot. If successfully parsed, use [member TextDataFile.data] to retrieve the [Variant], and use [method @GlobalScope.typeof] to check if the Variant's type is what you expect. JSON Objects are converted into a [Dictionary], but JSON data can be used to store [Array]s, numbers, [String]s and even just a boolean.
 		[codeblock]
 		var data_to_send = ["a", "b", "c"]
 		var json_string = JSON.stringify(data_to_send)
@@ -45,7 +45,7 @@
 			<param index="3" name="format" type="JSON" default="null" />
 			<description>
 				Creates a [Resource] from JSON [param text] written by [method serialize]. The class comes from the key [code]"$type"[/code] of the root object, or from [param type_hint]. Returns [code]null[/code] and prints an error if the text can't be read. The same as [code]ResourceTextSerializer.deserialize(text, ResourceTextSerializer.FORMAT_JSON, type_hint, options)[/code].
-				[b]Note:[/b] Use [method parse] or [method parse_string] for plain data; [method deserialize] is for resources only.
+				[b]Note:[/b] Use [method TextDataFile.parse] or [method parse_string] for plain data; [method deserialize] is for resources only.
 				[param format]: A [JSON] whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
@@ -61,35 +61,6 @@
 				func encode_data(value, full_objects = false):
 					return JSON.stringify(JSON.from_native(value, full_objects))
 				[/codeblock]
-			</description>
-		</method>
-		<method name="get_error_line" qualifiers="const">
-			<return type="int" />
-			<description>
-				Returns [code]0[/code] if the last call to [method parse] was successful, or the line number where the parse failed.
-			</description>
-		</method>
-		<method name="get_error_message" qualifiers="const">
-			<return type="String" />
-			<description>
-				Returns an empty string if the last call to [method parse] was successful, or the error message if it failed.
-			</description>
-		</method>
-		<method name="get_parsed_text" qualifiers="const">
-			<return type="String" />
-			<description>
-				Return the text parsed by [method parse] (requires passing [code]keep_text[/code] to [method parse]).
-			</description>
-		</method>
-		<method name="parse">
-			<return type="int" enum="Error" />
-			<param index="0" name="json_text" type="String" />
-			<param index="1" name="keep_text" type="bool" default="false" />
-			<description>
-				Attempts to parse the [param json_text] provided.
-				Returns an [enum Error]. If the parse was successful, it returns [constant OK] and the result can be retrieved using [member data]. If unsuccessful, use [method get_error_line] and [method get_error_message] to identify the source of the failure.
-				Non-static variant of [method parse_string], if you want custom error handling.
-				The optional [param keep_text] argument instructs the parser to keep a copy of the original text. This text can be obtained later by using the [method get_parsed_text] function and is used when saving the resource (instead of generating new text from [member data]).
 			</description>
 		</method>
 		<method name="parse_string" qualifiers="static">
@@ -187,9 +158,6 @@
 		</method>
 	</methods>
 	<members>
-		<member name="data" type="Variant" setter="set_data" getter="get_data" default="null">
-			Contains the parsed JSON data in [Variant] form. Setting it clears the parsed text ([method get_parsed_text]) and the error of the last [method parse].
-		</member>
 		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;  &quot;">
 			The indentation of one level. An empty string writes the JSON on one line.
 		</member>

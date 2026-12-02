@@ -151,7 +151,7 @@
 			A value of a [member DataTableColumn.unique] column repeats. [method CSV.validate_translation] reports repeated keys and repeated [code]?context[/code]/[code]?plural[/code] columns with this kind.
 		</constant>
 		<constant name="ISSUE_KIND_PARSE_ERROR" value="8" enum="IssueKind">
-			The text could not be parsed (see [method TextDataFile.get_error_message]).
+			The text could not be parsed (see [method TextFile.get_error_message]).
 		</constant>
 		<constant name="ISSUE_KIND_INVALID_LOCALE" value="9" enum="IssueKind">
 			A header cell of a translation table is no locale or has an unknown language code, or the table has no column with a known language code (see [method CSV.validate_translation]).
