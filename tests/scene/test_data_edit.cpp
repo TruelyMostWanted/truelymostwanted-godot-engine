@@ -61,6 +61,17 @@ static bool has_mark(DataEdit *p_edit, int p_line) {
 	return p_edit->get_line_background_color(p_line).a > 0;
 }
 
+TEST_CASE("[SceneTree][DataEdit] JSON error on line 2 is marked on text line index 1") {
+	DataEdit *edit = make_edit();
+	edit->set_text("{\n@@ ,,\n}");
+	edit->check();
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
+	CHECK(edit->get_error_line() == 2);
+	CHECK(has_mark(edit, 1));
+	CHECK_FALSE(has_mark(edit, 0));
+	memdelete(edit);
+}
+
 TEST_CASE("[SceneTree][DataEdit] JSON check marks the error line and clears it again") {
 	DataEdit *edit = make_edit();
 	SIGNAL_WATCH(edit, "checked");

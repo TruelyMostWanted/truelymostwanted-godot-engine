@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/data_table_schema.h"
+#include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -250,7 +251,8 @@ void DataEdit::_run_check(bool p_forced) {
 	const bool parsed = file->get_parsed_text() == source && !source.is_empty();
 	const bool parse_failed = parsed ? !file->get_error_message().is_empty() : file->parse(source, true) != OK;
 	if (parse_failed) {
-		const int line = MAX(file->get_error_line(), 0);
+		// JSON::get_error_line() counts from 0 like Godot; every other format counts from 1.
+		const int line = MAX(file->get_error_line(), 0) + (Object::cast_to<JSON>(file.ptr()) ? 1 : 0);
 		PackedInt32Array lines;
 		if (line > 0) {
 			lines.push_back(line);
