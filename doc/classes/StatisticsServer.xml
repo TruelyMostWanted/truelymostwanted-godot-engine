@@ -17,7 +17,7 @@
 			StatisticsServer.add_stat(&amp;"enemies_killed")
 
 		func _on_stat_changed(id, old_value, new_value, from_sync):
-			print(id, ": ", old_value, " -> ", new_value)
+			print(id, ": ", old_value, " -&gt; ", new_value)
 		[/gdscript]
 		[csharp]
 		public override void _Ready()
@@ -32,7 +32,7 @@
 
 		private void OnStatChanged(StringName id, Variant oldValue, Variant newValue, bool fromSync)
 		{
-			GD.Print(id, ": ", oldValue, " -> ", newValue);
+			GD.Print(id, ": ", oldValue, " -&gt; ", newValue);
 		}
 		[/csharp]
 		[/codeblocks]

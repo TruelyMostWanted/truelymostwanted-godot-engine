@@ -47,7 +47,7 @@ void Statistic::set_description(const String &p_description) {
 	emit_changed();
 }
 
-void Statistic::set_value_type(ValueType p_value_type) {
+void Statistic::set_value_type(Type p_value_type) {
 	ERR_FAIL_INDEX(p_value_type, 2);
 	value_type = p_value_type;
 	emit_changed();
@@ -74,7 +74,7 @@ void Statistic::set_increment_only(bool p_increment_only) {
 }
 
 bool Statistic::convert_value(const Variant &p_value, Variant &r_value) const {
-	if (p_value.get_type() == Variant::INT && value_type == VALUE_TYPE_INT) {
+	if (p_value.get_type() == Variant::INT && value_type == TYPE_INT) {
 		// Stays an int64 so large counters keep every digit.
 		int64_t value = p_value;
 		if (value < min_value) {
@@ -94,7 +94,7 @@ bool Statistic::convert_value(const Variant &p_value, Variant &r_value) const {
 		return false;
 	}
 	value = CLAMP(value, min_value, max_value);
-	if (value_type == VALUE_TYPE_FLOAT) {
+	if (value_type == TYPE_FLOAT) {
 		r_value = value;
 		return true;
 	}
@@ -144,6 +144,6 @@ void Statistic::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_value"), "set_max_value", "get_max_value");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "increment_only"), "set_increment_only", "is_increment_only");
 
-	BIND_ENUM_CONSTANT(VALUE_TYPE_INT);
-	BIND_ENUM_CONSTANT(VALUE_TYPE_FLOAT);
+	BIND_ENUM_CONSTANT(TYPE_INT);
+	BIND_ENUM_CONSTANT(TYPE_FLOAT);
 }

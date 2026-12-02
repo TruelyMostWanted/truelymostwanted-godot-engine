@@ -29,7 +29,7 @@
 		<method name="get_typed_default" qualifiers="const">
 			<return type="Variant" />
 			<description>
-				Returns [member default_value] in the [member value_type], clamped into [member min_value] and [member max_value]: an [int] for [constant VALUE_TYPE_INT], a [float] for [constant VALUE_TYPE_FLOAT].
+				Returns [member default_value] in the [member value_type], clamped into [member min_value] and [member max_value]: an [int] for [constant TYPE_INT], a [float] for [constant TYPE_FLOAT].
 			</description>
 		</method>
 	</methods>
@@ -55,15 +55,15 @@
 		<member name="min_value" type="float" setter="set_min_value" getter="get_min_value" default="-inf">
 			The lowest value. Lower values are clamped. [code]-INF[/code] means no limit.
 		</member>
-		<member name="value_type" type="int" setter="set_value_type" getter="get_value_type" enum="Statistic.ValueType" default="0">
+		<member name="value_type" type="int" setter="set_value_type" getter="get_value_type" enum="Statistic.Type" default="0">
 			Whether the value is an [int] or a [float]. Values of the other type are converted; a [float] is truncated like [code skip-lint]int()[/code].
 		</member>
 	</members>
 	<constants>
-		<constant name="VALUE_TYPE_INT" value="0" enum="ValueType">
+		<constant name="TYPE_INT" value="0" enum="Type">
 			The value is a 64-bit [int]. Adding past the limits of [int] stops at the limit.
 		</constant>
-		<constant name="VALUE_TYPE_FLOAT" value="1" enum="ValueType">
+		<constant name="TYPE_FLOAT" value="1" enum="Type">
 			The value is a [float].
 		</constant>
 	</constants>

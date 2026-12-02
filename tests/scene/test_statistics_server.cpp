@@ -60,7 +60,7 @@ static void record_change(const StringName &p_id, const Variant &p_old_value, co
 	changes.push_back(change(p_id, p_old_value, p_new_value, p_from_sync));
 }
 
-static Ref<Statistic> make_statistic(const StringName &p_id, Statistic::ValueType p_type = Statistic::VALUE_TYPE_INT, double p_min = -Math::INF, double p_max = Math::INF, bool p_increment_only = false) {
+static Ref<Statistic> make_statistic(const StringName &p_id, Statistic::Type p_type = Statistic::TYPE_INT, double p_min = -Math::INF, double p_max = Math::INF, bool p_increment_only = false) {
 	Ref<Statistic> statistic;
 	statistic.instantiate();
 	statistic->set_id(p_id);
@@ -85,7 +85,7 @@ static void clear_server() {
 }
 
 TEST_CASE("[Statistic] Converts and clamps values") {
-	Ref<Statistic> counter = make_statistic("counter", Statistic::VALUE_TYPE_INT, 0, 10);
+	Ref<Statistic> counter = make_statistic("counter", Statistic::TYPE_INT, 0, 10);
 	Variant value;
 	CHECK(counter->convert_value(5, value));
 	CHECK(value.get_type() == Variant::INT);
@@ -100,7 +100,7 @@ TEST_CASE("[Statistic] Converts and clamps values") {
 	CHECK_FALSE(counter->convert_value("5", value));
 	CHECK_FALSE(counter->convert_value(Math::NaN, value));
 
-	Ref<Statistic> distance = make_statistic("distance", Statistic::VALUE_TYPE_FLOAT, 0.0, 100.5);
+	Ref<Statistic> distance = make_statistic("distance", Statistic::TYPE_FLOAT, 0.0, 100.5);
 	CHECK(distance->convert_value(3, value));
 	CHECK(value.get_type() == Variant::FLOAT);
 	CHECK(double(value) == doctest::Approx(3.0));
@@ -113,7 +113,7 @@ TEST_CASE("[Statistic] Converts and clamps values") {
 	CHECK(huge->convert_value(INT64_MAX, value));
 	CHECK(int64_t(value) == INT64_MAX);
 
-	Ref<Statistic> with_minimum = make_statistic("with_minimum", Statistic::VALUE_TYPE_INT, 5, 10);
+	Ref<Statistic> with_minimum = make_statistic("with_minimum", Statistic::TYPE_INT, 5, 10);
 	CHECK(int64_t(with_minimum->get_typed_default()) == 5);
 }
 
@@ -123,7 +123,7 @@ TEST_CASE("[StatisticsServer] Registers, changes and refuses values") {
 	clear_server();
 	server->connect(SNAME("stat_changed"), callable_mp_static(&record_change));
 
-	Ref<Statistic> kills = make_statistic("kills", Statistic::VALUE_TYPE_INT, 0, 100, true);
+	Ref<Statistic> kills = make_statistic("kills", Statistic::TYPE_INT, 0, 100, true);
 	CHECK(server->register_statistic(kills) == OK);
 	CHECK(server->register_statistic(kills) == OK);
 	CHECK(server->has_statistic("kills"));
@@ -174,7 +174,7 @@ TEST_CASE("[StatisticsServer] Adds without overflow and mixes INT and FLOAT") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
 	server->register_statistic(make_statistic("big"));
-	server->register_statistic(make_statistic("meters", Statistic::VALUE_TYPE_FLOAT));
+	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
 	CHECK(server->set_stat("big", INT64_MAX - 1) == OK);
 	CHECK(server->add_stat("big", 5) == OK);
 	CHECK(int64_t(server->get_stat("big")) == INT64_MAX);
@@ -199,7 +199,7 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	REQUIRE(other->save(path) == OK);
 
 	server->register_statistic(make_statistic("kills"));
-	server->register_statistic(make_statistic("meters", Statistic::VALUE_TYPE_FLOAT));
+	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
 	server->set_save_path(path);
 	CHECK(server->get_save_path() == path);
 	CHECK(server->load() == OK);
@@ -271,7 +271,7 @@ TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 	CHECK(table->get_row_count() == 1);
 	CHECK(table->get_cell(0, 0) == Variant("kills"));
 
-	server->register_statistic(make_statistic("meters", Statistic::VALUE_TYPE_FLOAT));
+	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
 	CHECK(table->get_row_count() == 2);
 	server->add_stat("meters", 1.5);
 	CHECK(double(table->get_cell(1, 1)) == doctest::Approx(1.5));

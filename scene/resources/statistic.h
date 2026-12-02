@@ -39,16 +39,16 @@ class Statistic : public Resource {
 	GDCLASS(Statistic, Resource);
 
 public:
-	enum ValueType {
-		VALUE_TYPE_INT,
-		VALUE_TYPE_FLOAT,
+	enum Type {
+		TYPE_INT,
+		TYPE_FLOAT,
 	};
 
 private:
 	StringName id;
 	String display_name;
 	String description;
-	ValueType value_type = VALUE_TYPE_INT;
+	Type value_type = TYPE_INT;
 	double default_value = 0.0;
 	double min_value = -Math::INF;
 	double max_value = Math::INF;
@@ -64,8 +64,8 @@ public:
 	String get_display_name() const { return display_name; }
 	void set_description(const String &p_description);
 	String get_description() const { return description; }
-	void set_value_type(ValueType p_value_type);
-	ValueType get_value_type() const { return value_type; }
+	void set_value_type(Type p_value_type);
+	Type get_value_type() const { return value_type; }
 	void set_default_value(double p_value);
 	double get_default_value() const { return default_value; }
 	void set_min_value(double p_value);
@@ -82,4 +82,4 @@ public:
 	Variant get_typed_default() const;
 };
 
-VARIANT_ENUM_CAST(Statistic::ValueType);
+VARIANT_ENUM_CAST(Statistic::Type);
