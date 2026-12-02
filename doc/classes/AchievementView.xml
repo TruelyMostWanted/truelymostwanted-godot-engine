@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementView" inherits="ScrollContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Lists all achievements, grouped by category.
+	</brief_description>
+	<description>
+		Shows every achievement of [AchievementsServer] as an [AchievementItem], with a title per [member Achievement.category], sorted by [member Achievement.order]. Rebuilds when catalogs change and, with a [member filter], on unlocks and resets.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="filter" type="int" setter="set_filter" getter="get_filter" enum="AchievementView.FilterMode" default="0">
+			Which achievements are listed.
+		</member>
+		<member name="horizontal_scroll_mode" type="int" setter="set_horizontal_scroll_mode" getter="get_horizontal_scroll_mode" overrides="ScrollContainer" enum="ScrollContainer.ScrollMode" default="0" />
+	</members>
+	<constants>
+		<constant name="FILTER_ALL" value="0" enum="FilterMode">
+			All achievements.
+		</constant>
+		<constant name="FILTER_UNLOCKED" value="1" enum="FilterMode">
+			Only unlocked achievements.
+		</constant>
+		<constant name="FILTER_LOCKED" value="2" enum="FilterMode">
+			Only locked achievements.
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="separation" data_type="constant" type="int" default="4">
+			The space between the rows.
+		</theme_item>
+	</theme_items>
+</class>

@@ -49,6 +49,10 @@
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
+#include "scene/gui/achievement_item.h"
+#include "scene/gui/achievement_popup.h"
+#include "scene/gui/achievement_progress_bar.h"
+#include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/box_container.h"
@@ -112,6 +116,7 @@
 #include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/gui/virtual_joystick.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/cutscene_player.h"
@@ -137,6 +142,10 @@
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
+#include "scene/resources/achievement.h"
+#include "scene/resources/achievement_catalog.h"
+#include "scene/resources/achievement_condition.h"
+#include "scene/resources/achievement_state.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
@@ -428,6 +437,7 @@ static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimerServer *timer_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
+static AchievementsServer *achievements_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
 static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
@@ -676,6 +686,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CommandConsole); // Fork: in-app console control on CommandServer (#650).
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
+	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
+	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
+	GDREGISTER_CLASS(AchievementProgressBar); // Fork: progress of one achievement (#652).
+	GDREGISTER_CLASS(AchievementPopup); // Fork: shows unlocks one after another (#652).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
 
@@ -1156,6 +1170,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Gradient);
 	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
 	GDREGISTER_CLASS(StatisticState); // Fork: read-only copy of the state of one statistic (#651).
+	GDREGISTER_CLASS(AchievementCondition); // Fork: condition of an achievement on a statistic (#652).
+	GDREGISTER_CLASS(Achievement); // Fork: definition of one achievement (#652).
+	GDREGISTER_CLASS(AchievementCatalog); // Fork: statistics and achievements of a game or pack (#652).
+	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);
@@ -1523,6 +1541,10 @@ void unregister_scene_types() {
 		memdelete(timer_server);
 		timer_server = nullptr;
 	}
+	if (achievements_server) {
+		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
+		achievements_server = nullptr;
+	}
 	if (statistics_server) {
 		memdelete(statistics_server);
 		statistics_server = nullptr;
@@ -1656,6 +1678,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("StatisticsServer", StatisticsServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(AchievementsServer); // Fork: achievements on top of StatisticsServer (#652).
+	achievements_server = memnew(AchievementsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("AchievementsServer", AchievementsServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

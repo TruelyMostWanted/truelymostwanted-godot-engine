@@ -1552,6 +1552,9 @@
 		</member>
 		<member name="AccessibilitySettingsServer" type="AccessibilitySettingsServer" setter="" getter="">
 		</member>
+		<member name="AchievementsServer" type="AchievementsServer" setter="" getter="">
+			The [AchievementsServer] singleton.
+		</member>
 		<member name="AudioBusSettingsServer" type="AudioBusSettingsServer" setter="" getter="">
 			The [AudioBusSettingsServer] singleton.
 		</member>

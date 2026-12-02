@@ -978,6 +978,16 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("scrollbar_h_separation", "Tree", Math::round(4 * scale));
 	theme->set_constant("scrollbar_v_separation", "Tree", Math::round(4 * scale));
 
+	// Achievements (fork, #652).
+	theme->set_stylebox(SceneStringName(panel), "AchievementItem", make_flat_stylebox(style_normal_color, 8, 8, 8, 8));
+	theme->set_constant("icon_size", "AchievementItem", Math::round(64 * scale));
+	theme->set_constant("separation", "AchievementItem", Math::round(8 * scale));
+	theme->set_color("icon_locked_modulate", "AchievementItem", Color(0.35, 0.35, 0.35));
+	theme->set_color("description_color", "AchievementItem", control_font_low_color);
+	theme->set_constant("separation", "AchievementView", Math::round(4 * scale));
+	theme->set_stylebox(SceneStringName(panel), "AchievementPopup", make_flat_stylebox(style_popup_color, 4, 4, 4, 4));
+	theme->set_constant("margin", "AchievementPopup", Math::round(16 * scale));
+
 	// CommandConsole (fork, #650).
 	theme->set_stylebox(SceneStringName(panel), "CommandConsole", make_flat_stylebox(Color(0, 0, 0, 0.8), 8, 8, 8, 8, 0));
 	theme->set_font(SceneStringName(font), "CommandConsole", Ref<Font>());

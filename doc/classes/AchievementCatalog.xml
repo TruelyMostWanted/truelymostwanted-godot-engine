@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementCatalog" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The statistics and achievements of a game or of a community pack.
+	</brief_description>
+	<description>
+		A catalog holds [Statistic] and [Achievement] definitions. Load it with [method AchievementsServer.load_catalog] or add it with [method AchievementsServer.add_catalog]. The game catalog is set in [member ProjectSettings.application/achievements/catalog].
+		A catalog is a resource file ([code].tres[/code]) or an [code]achievements.json[/code] with the property names: [code skip-lint]id[/code], [code skip-lint]priority[/code], an array [code skip-lint]statistics[/code] and an array [code skip-lint]achievements[/code] whose [code]conditions[/code] use the names [code]equal[/code], [code]not_equal[/code], [code]less_than[/code], [code]less_equal[/code], [code]greater_than[/code] and [code]greater_equal[/code].
+		A catalog with an [member id] is a pack: its statistic and achievement ids get the prefix [code]&lt;id&gt;/[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_prefixed_id" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="local_id" type="StringName" />
+			<description>
+				Returns [code]&lt;id&gt;/&lt;local_id&gt;[/code], or [param local_id] if [member id] is empty.
+			</description>
+		</method>
+		<method name="parse_json">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="base_dir" type="String" default="&quot;&quot;" />
+			<description>
+				Replaces the content with the text of an [code]achievements.json[/code]. Icon paths are relative to [param base_dir] or absolute. Returns an error and changes nothing if the text is not a JSON object. An achievement with a condition that is not an object or has an unknown [code]compare[/code] is skipped with an error, so it never unlocks on fewer conditions.
+			</description>
+		</method>
+		<method name="to_json" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the content as the text of an [code]achievements.json[/code]. Icons are written as their resource paths; open limits of statistics are left out.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="achievements" type="Achievement[]" setter="set_achievements" getter="get_achievements" default="[]">
+			The achievements of the catalog.
+		</member>
+		<member name="id" type="StringName" setter="set_id" getter="get_id" default="&amp;&quot;&quot;">
+			Empty for the game catalog. The prefix of the ids of a pack, such as [code]meatpack[/code]. Two loaded catalogs cannot share an id.
+		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="0">
+			On equal full ids, the achievement of the catalog with the higher priority wins; on equal priority, the catalog loaded later.
+		</member>
+		<member name="statistics" type="Statistic[]" setter="set_statistics" getter="get_statistics" default="[]">
+			The statistics of the catalog. [AchievementsServer] registers them in [StatisticsServer] with the prefix; a statistic that is already registered stays as it is.
+		</member>
+	</members>
+</class>

@@ -74,6 +74,7 @@ void ProjectSettingsEditor::popup_project_settings(bool p_clear_filter) {
 	localization_editor->update_translations();
 	autoload_settings->update_autoload();
 	group_settings->update_groups();
+	achievements_editor->update_catalog();
 	plugin_settings->update_plugins();
 	import_defaults_editor->clear();
 
@@ -856,6 +857,12 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	group_settings->set_name(TTRC("Groups"));
 	group_settings->connect("group_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	globals_container->add_child(group_settings);
+
+	// Truely (#652): the game catalog of statistics and achievements.
+	achievements_editor = memnew(AchievementsSettingsEditor);
+	achievements_editor->set_name(TTRC("Achievements"));
+	achievements_editor->connect("catalog_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
+	tab_container->add_child(achievements_editor);
 
 	addons_container = memnew(TabContainer);
 	addons_container->set_theme_type_variation("TabContainerInner");
