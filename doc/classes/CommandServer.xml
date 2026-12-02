@@ -103,18 +103,18 @@
 				Returns [code]true[/code] if a developer console may open: always in debug builds, in release builds only with [member ProjectSettings.application/commands/console]. Running commands does not depend on it.
 			</description>
 		</method>
-		<method name="remove_commands">
-			<return type="void" />
-			<param index="0" name="commands" type="Commands" />
-			<description>
-				Removes the commands of [param commands] that [method add_commands] registered.
-			</description>
-		</method>
 		<method name="remove_cheat_code">
 			<return type="void" />
 			<param index="0" name="code" type="CheatCode" />
 			<description>
 				Removes a registered cheat code; its progress is lost.
+			</description>
+		</method>
+		<method name="remove_commands">
+			<return type="void" />
+			<param index="0" name="commands" type="Commands" />
+			<description>
+				Removes the commands of [param commands] that [method add_commands] registered.
 			</description>
 		</method>
 		<method name="resolve">
