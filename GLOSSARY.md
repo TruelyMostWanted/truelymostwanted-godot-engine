@@ -209,6 +209,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### P
 
+**parse_document** (`RecordReader.parse_document()`, #612): the whole file of a record reader as one tree (`Dictionary` or `Array`), read by the document parser of the format (`TextDataFile.parse()` of a copy of the given format instance). The parse-once fallback of XML, YAML and TOML uses the same parser; the record position does not change. In code: `core/io/record_reader.*`, `tests/core/io/test_record_readers.cpp`.
+
 **Parse-once fallback** (#537): what a `RecordReader` does for a layout it cannot cut into records (INI records spread over the file, an XML table below another element, YAML flow style or several documents, TOML keys at the root): it parses the whole file when it opens, prints a warning and reports `is_streamed() == false`. The records read the same, the memory is that of the file. In code: `core/io/record_reader.*`.
 
 **Fast scan** (`RecordReader::fast_scan`, `RecordScan`, #597): how the record readers read plain records of CSV, JSON, INI, XML, YAML and TOML straight from the window memory (`RecordWindow::view()`/`advance()`), without a `Variant` or `String` per cell: numbers by `RecordScan::parse_int()`/`parse_float()` (exact fast path, no library), cells collected as `PendingCell` and flushed to the sink once the record is complete; any other shape (nesting, unusual escapes, CDATA, comments, multi-line values) takes the generic reader unchanged. `fast_scan = false` forces the generic path (tests compare both). `core/io/record_scan.h`, `core/io/record_reader.*`, `tests/core/io/test_record_fast_scan.cpp`.

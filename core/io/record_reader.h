@@ -140,6 +140,8 @@ private:
 
 	// Parse-once fallback: the records of the whole file (Dictionaries, with the field Key when keyed).
 	Array fallback_records;
+	// The format instance given to open (its text properties, like the CSV delimiter); null = a new instance of the format.
+	Ref<TextDataFile> format_source;
 
 	// read_record(): a sink that builds one Dictionary.
 	class DictionarySink : public DataTableRowSink {
@@ -219,6 +221,11 @@ protected:
 	Error _fall_back(const Variant &p_document, const String &p_reason);
 	// The file as one String (parse-once fallback), from the start.
 	String _read_all_text();
+	// A new instance of the format of this reader (JSON, CSV, INI, XML, YAML, TOML).
+	virtual Ref<TextDataFile> _new_format() const = 0;
+	// The whole document as a tree, read by the format's document parser: the parser of parse_document() and of the
+	// parse-once fallback. On an error, the reader fails with the line of the parser.
+	Error _parse_document_text(const String &p_text, Variant &r_document);
 	bool _check_size(int64_t p_size);
 	// Calls `p_each(begin, end, line)` for every line from the window position on, in the window's memory without a copy
 	// (`end` is before the "\n" and a "\r" in front of it; `line` is the 1-based line number). `p_each` returns false to stop,
@@ -354,6 +361,9 @@ public:
 	String get_error_message() const { return error_message; }
 	int get_error_line() const { return error_line; }
 
+	// The whole file or buffer as one tree (Dictionary or Array), read by the same document parser the reader hands its
+	// nested records and its parse-once fallback to. The record position does not change. Null on an error.
+	Variant parse_document();
 	Dictionary read_record();
 	Array read_records(int p_count);
 	Error skip_records(int p_count);
@@ -396,6 +406,7 @@ class INIReader : public RecordReader {
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(INI); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;
@@ -430,6 +441,7 @@ class JSONReader : public RecordReader {
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(JSON); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;

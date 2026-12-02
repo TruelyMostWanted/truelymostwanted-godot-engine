@@ -230,6 +230,39 @@ String RecordReader::_read_all_text() {
 	return String::utf8((const char *)bytes.ptr(), int(read));
 }
 
+Error RecordReader::_parse_document_text(const String &p_text, Variant &r_document) {
+	// A copy of the given format: parsing sets its data, layout and error, the caller's instance stays as it is.
+	Ref<TextDataFile> parser = format_source.is_valid() ? Ref<TextDataFile>(format_source->duplicate()) : _new_format();
+	parser->apply_path_defaults(path.is_empty() ? "document." + extension : path);
+	const Error err = parser->parse(p_text);
+	if (err != OK) {
+		_fail(err, vformat("Line %d: %s", parser->get_error_line(), parser->get_error_message()), parser->get_error_line());
+		return err;
+	}
+	r_document = parser->get_data();
+	return OK;
+}
+
+Variant RecordReader::parse_document() {
+	ERR_FAIL_COND_V_MSG(!opened, Variant(), "Open a file or a buffer first.");
+	String text;
+	if (from_bytes) {
+		text = _read_all_text(); // Reads the buffer, the window stays where it is.
+	} else {
+		Error err = OK;
+		text = FileAccess::get_file_as_string(path, &err);
+		if (err != OK) {
+			_fail(err, vformat("Cannot read \"%s\".", path), 0);
+			return Variant();
+		}
+	}
+	Variant document;
+	if (_parse_document_text(text, document) != OK) {
+		return Variant();
+	}
+	return document;
+}
+
 void RecordReader::_fall_back_records(const Array &p_records, const String &p_reason) {
 	fallback_records = p_records;
 	streamed = false;
@@ -475,6 +508,7 @@ Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, 
 		options.instantiate();
 	}
 	text_options = ResourceTextSerializer::get_options(options, p_format);
+	format_source = Ref<TextDataFile>(Object::cast_to<TextDataFile>(p_format.ptr()));
 	max_record_size = options->get_max_record_size() > 0 ? options->get_max_record_size() : DEFAULT_MAX_RECORD_SIZE;
 	path = p_path;
 	from_bytes = p_bytes != nullptr;
@@ -662,6 +696,7 @@ RecordReader::~RecordReader() {
 
 void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("close"), &RecordReader::close);
+	ClassDB::bind_method(D_METHOD("parse_document"), &RecordReader::parse_document);
 	ClassDB::bind_method(D_METHOD("is_open"), &RecordReader::is_open);
 	ClassDB::bind_method(D_METHOD("get_path"), &RecordReader::get_path);
 	ClassDB::bind_method(D_METHOD("is_eof"), &RecordReader::is_eof);
@@ -707,8 +742,8 @@ INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p
 	}
 	String name;
 	String value;
-	String error;
-	switch (KeyValueScanner::classify(String::utf8(p_begin, int(p_end - p_begin)), p_line == 1, name, value, error)) {
+	String scan_error;
+	switch (KeyValueScanner::classify(String::utf8(p_begin, int(p_end - p_begin)), p_line == 1, name, value, scan_error)) {
 		case KeyValueScanner::KIND_SKIP:
 			return LINE_SKIP;
 		case KeyValueScanner::KIND_SECTION: {
@@ -724,7 +759,7 @@ INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p
 		case KeyValueScanner::KIND_ENTRY:
 			return LINE_KEY;
 		default:
-			_fail(ERR_PARSE_ERROR, vformat("Line %d: %s", p_line, error), p_line);
+			_fail(ERR_PARSE_ERROR, vformat("Line %d: %s", p_line, scan_error), p_line);
 			return LINE_ERROR;
 	}
 }
@@ -1188,8 +1223,8 @@ bool INIReader::_read_next() {
 		}
 		String key;
 		String value_text;
-		String error;
-		KeyValueScanner::classify(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()), false, key, value_text, error);
+		String scan_error;
+		KeyValueScanner::classify(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()), false, key, value_text, scan_error);
 		const Variant value = INI::text_to_value(value_text);
 		if (current_sub.is_empty()) {
 			_field_value(key, value);
