@@ -293,12 +293,19 @@ static void check_xml_settings(const Ref<Resource> &p_resource) {
 	CHECK(anything[5].get_type() == Variant::ARRAY);
 }
 
+static Ref<SerializerOptions> metadata_options() {
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_include_metadata(true);
+	return options;
+}
+
 TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	REQUIRE(serializer != nullptr);
 	const Ref<XMLTestEntry> entry = make_xml_entry("Ann", 3);
 
-	const String text = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML);
+	const String text = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, metadata_options());
 	CHECK(text ==
 			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 			"<resource type=\"XMLTestEntry\" format_version=\"1\">\n"
@@ -323,14 +330,14 @@ TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	const String line = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, line_options, line_xml);
 	CHECK_FALSE(line.contains("\n"));
 	CHECK(line.contains("<mode>5</mode>"));
-	check_xml_entry(serializer->deserialize(line, ResourceTextSerializer::FORMAT_XML), "Ann", 3);
+	check_xml_entry(serializer->deserialize(line, ResourceTextSerializer::FORMAT_XML, "XMLTestEntry"), "Ann", 3);
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	const Ref<XMLTestSettings> settings = make_xml_settings();
 
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML);
+	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options());
 	CHECK(text.contains("<resource type=\"XMLTestSettings\" format_version=\"1\">"));
 	CHECK(text.contains("<title>Fish &amp; &lt;Chips&gt; \"quoted\"\nsecond line&#13;\n</title>"));
 	CHECK(text.contains("<entries kind=\"array\">"));
@@ -348,9 +355,9 @@ TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property"
 	Ref<XML> indent_xml;
 	indent_xml.instantiate();
 	indent_xml->set_indent("");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), indent_xml), ResourceTextSerializer::FORMAT_XML));
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options(), indent_xml), ResourceTextSerializer::FORMAT_XML));
 	indent_xml->set_indent("\t");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), indent_xml), ResourceTextSerializer::FORMAT_XML));
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options(), indent_xml), ResourceTextSerializer::FORMAT_XML));
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Through ResourceSaver and ResourceLoader") {
@@ -470,8 +477,8 @@ TEST_CASE("[ResourceTextSerializer] serialize() and deserialize() for all format
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML) == expected);
 
 	// JSON has one number type, so only the XML round trip is checked in full here.
-	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON).is_valid());
-	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI), ResourceTextSerializer::FORMAT_INI).is_valid());
+	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON, "XMLTestSettings").is_valid());
+	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI), ResourceTextSerializer::FORMAT_INI, "XMLTestSettings").is_valid());
 
 #ifndef MODULE_YAML_ENABLED
 	ERR_PRINT_OFF;

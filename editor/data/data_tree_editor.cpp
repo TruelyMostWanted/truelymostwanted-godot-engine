@@ -671,7 +671,7 @@ void DataTreeEditor::_update() {
 	}
 	tree->set_visible(file != nullptr);
 	if (!file) {
-		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI, CFG or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
 		container->set_empty_text(vformat(TTR("The text can't be parsed: %s"), error));
 	} else {

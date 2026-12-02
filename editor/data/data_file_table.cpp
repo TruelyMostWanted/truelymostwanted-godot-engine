@@ -31,6 +31,7 @@
 #include "data_file_table.h"
 
 #include "core/core_string_names.h"
+#include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
@@ -774,7 +775,7 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		const String path = p_resource->get_path();
 		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
 	}
-	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFile>(p_resource.ptr()))) {
+	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || Object::cast_to<CFG>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFile>(p_resource.ptr()))) {
 		return false;
 	}
 	const String path = p_resource->get_path();

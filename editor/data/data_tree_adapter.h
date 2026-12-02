@@ -383,6 +383,16 @@ public:
 	virtual Error move(const PackedStringArray &p_path, int p_index) override;
 };
 
+// CFG: one flat Dictionary of keys to Variant values, no sections. Edits write the whole file (it has no comments
+// to keep).
+class CFGTreeAdapter : public DataTreeAdapter {
+	GDCLASS(CFGTreeAdapter, DataTreeAdapter);
+
+protected:
+	virtual Variant _get_root() const override;
+	virtual void _commit() override;
+};
+
 // CSV in path form (header Path,Key,Value): one row per value, Path is the container ("This/Is/A", empty at the
 // top level). A row with a Path and no Key keeps an empty container. Values are text.
 class CSVTreeAdapter : public FlatDataTreeAdapter {

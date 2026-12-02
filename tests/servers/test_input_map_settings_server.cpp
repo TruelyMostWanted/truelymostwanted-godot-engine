@@ -505,7 +505,7 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Every format writes the fields of
 		CHECK_MESSAGE(text.contains("Label"), extension);
 		CHECK_MESSAGE(text.contains("Ctrl"), extension);
 		if (extension == "json") {
-			CHECK(text.contains("InputMapSettingsActions"));
+			CHECK_FALSE(text.contains("$type")); // Plain data: the reader knows the type.
 			CHECK(text.contains("\"input_events\""));
 			CHECK(text.contains("\"key_mode\""));
 			CHECK(text.contains("\"device_id\""));
@@ -628,6 +628,8 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		old_file->set_actions(rows);
 
 		ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+		options.include_type_marker = true; // Files of the older version carry the type.
+		options.include_format_version = true;
 		String text;
 		String error;
 		Error err = OK;

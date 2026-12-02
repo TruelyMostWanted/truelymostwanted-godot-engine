@@ -31,6 +31,7 @@
 #include "data_tree_adapter.h"
 
 #include "core/core_string_names.h"
+#include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_column.h"
@@ -78,6 +79,8 @@ Ref<DataTreeAdapter> DataTreeAdapter::create_for(const Ref<Resource> &p_resource
 		adapter = Ref<DataTreeAdapter>(memnew(JSONTreeAdapter));
 	} else if (Object::cast_to<INI>(object)) {
 		adapter = Ref<DataTreeAdapter>(memnew(INITreeAdapter));
+	} else if (Object::cast_to<CFG>(object)) {
+		adapter = Ref<DataTreeAdapter>(memnew(CFGTreeAdapter));
 	} else if (Object::cast_to<XML>(object)) {
 		adapter = Ref<DataTreeAdapter>(memnew(XMLTreeAdapter));
 	} else if (Object::cast_to<CSV>(object)) {
@@ -1358,7 +1361,7 @@ void JSONTreeAdapter::_set_kept_text(const String &p_text) {
 
 void JSONTreeAdapter::_drop_kept_text() {
 	Ref<JSON> json = resource;
-	json->set_data(json->get_data()); // A save writes the data.
+	json->set_parsed_text(String()); // A save writes the data.
 }
 
 bool JSONTreeAdapter::_parse_text(const String &p_text, Variant &r_data) const {
@@ -1690,6 +1693,19 @@ Error FlatDataTreeAdapter::set_container(const PackedStringArray &p_path, const 
 		return _set_named(p_path, p_data, p_origin);
 	}
 	return ERR_INVALID_PARAMETER;
+}
+
+// CFGTreeAdapter
+
+Variant CFGTreeAdapter::_get_root() const {
+	const Ref<CFG> cfg = resource;
+	return cfg.is_valid() ? cfg->get_data() : Variant();
+}
+
+void CFGTreeAdapter::_commit() {
+	Ref<CFG> cfg = resource;
+	ERR_FAIL_COND(cfg.is_null());
+	cfg->set_data(cfg->get_data()); // A save writes the data.
 }
 
 // INITreeAdapter

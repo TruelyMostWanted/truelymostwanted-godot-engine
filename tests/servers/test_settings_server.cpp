@@ -481,7 +481,7 @@ TEST_CASE("[SettingsServer] The file of the old domain name is read once") {
 	// startup() writes the new file once; the old file stays.
 	CHECK(FileAccess::exists(path));
 	CHECK(FileAccess::exists(legacy_path));
-	CHECK(FileAccess::get_file_as_string(path).contains("TestDomainSettings"));
+	CHECK(FileAccess::get_file_as_string(path).contains("quality"));
 	memdelete(started);
 
 	// From now on the new file is read, not the old one.

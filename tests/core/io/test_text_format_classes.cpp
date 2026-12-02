@@ -435,9 +435,9 @@ TEST_CASE("[TextFormatClasses] serialize() and deserialize() match ResourceTextS
 	CHECK(CSV::serialize(list) == serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV));
 	CHECK_FALSE(XML::serialize(item).is_empty());
 
-	check_item(JSON::deserialize(JSON::serialize(item)), "Ann & <Bob>", 3);
-	check_item(XML::deserialize(XML::serialize(item)), "Ann & <Bob>", 3);
-	check_item(INI::deserialize(INI::serialize(item)), "Ann & <Bob>", 3);
+	check_item(JSON::deserialize(JSON::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
+	check_item(XML::deserialize(XML::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
+	check_item(INI::deserialize(INI::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
 	check_item(XML::deserialize(XML::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
 
 	const Ref<FormatClassList> loaded = CSV::deserialize(CSV::serialize(list), "FormatClassList");

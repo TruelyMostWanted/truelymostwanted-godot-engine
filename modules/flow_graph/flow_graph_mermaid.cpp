@@ -119,7 +119,9 @@ String _unescape_label(const String &p_text) {
 String _to_json(const Ref<Resource> &p_resource, std::initializer_list<const char *> p_skip_keys) {
 	Dictionary tree;
 	String error;
-	const Error err = ResourceTextSerializer::encode_resource(p_resource, ResourceTextSerializer::Options(), true, tree, error);
+	ResourceTextSerializer::Options options;
+	options.include_type_marker = true; // The loader needs the node class.
+	const Error err = ResourceTextSerializer::encode_resource(p_resource, options, true, tree, error);
 	ERR_FAIL_COND_V_MSG(err != OK, "{}", error);
 	for (const char *key : p_skip_keys) {
 		tree.erase(key);

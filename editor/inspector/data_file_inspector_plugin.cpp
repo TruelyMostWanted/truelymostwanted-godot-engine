@@ -42,6 +42,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/gui/create_dialog.h"
+#include "editor/inspector/cfg_inspector_plugin.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
@@ -255,6 +256,9 @@ DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
 	Ref<EditorInspectorPluginINI> ini_plugin;
 	ini_plugin.instantiate();
 	add_inspector_plugin(ini_plugin);
+	Ref<EditorInspectorPluginCFG> cfg_plugin;
+	cfg_plugin.instantiate();
+	add_inspector_plugin(cfg_plugin);
 	Ref<EditorInspectorPluginXML> xml_plugin;
 	xml_plugin.instantiate();
 	add_inspector_plugin(xml_plugin);

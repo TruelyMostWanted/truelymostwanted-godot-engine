@@ -560,7 +560,10 @@ TEST_CASE("[YAML] Stringify and read back") {
 
 TEST_CASE("[YAML] Resource round trip as text") {
 	const Ref<YAMLTestSettings> settings = make_yaml_settings();
-	const String text = YAML::serialize(settings);
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true);
+	const String text = YAML::serialize(settings, marked);
 	CHECK(text.begins_with("$type: YAMLTestSettings\n$format_version: 1\n"));
 	CHECK(text.find("volume: ") < text.find("title: "));
 	CHECK(text.contains("\nnotes: |\n  First line\n    indented # not a comment\n\n  last\n"));
@@ -589,7 +592,7 @@ TEST_CASE("[YAML] Resource round trip as text") {
 	numbers_options->set_enums_as_names(false);
 	const String numbers = YAML::serialize(settings, numbers_options);
 	CHECK(numbers.contains("mode: 5"));
-	check_yaml_settings(YAML::deserialize(numbers));
+	check_yaml_settings(YAML::deserialize(numbers, "YAMLTestSettings"));
 }
 
 TEST_CASE("[YAML] Hand-written resource file") {
@@ -717,8 +720,8 @@ TEST_CASE("[YAML] Registered as text format FORMAT_YAML") {
 	String error;
 	REQUIRE(YAML::write_resource(settings, ResourceTextSerializer::get_default_options(), expected, error) == OK);
 	CHECK(text == expected);
-	check_yaml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_YAML));
-	check_yaml_settings(YAML::deserialize(text));
+	check_yaml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_YAML, "YAMLTestSettings"));
+	check_yaml_settings(YAML::deserialize(text, "YAMLTestSettings"));
 }
 
 #ifdef TOOLS_ENABLED
