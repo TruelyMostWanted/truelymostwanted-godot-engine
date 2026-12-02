@@ -1,0 +1,561 @@
+/**************************************************************************/
+/*  test_achievements_server.cpp                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_achievements_server)
+
+#include "core/config/project_settings.h"
+#include "core/io/config_file.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/pck_package_server.h"
+#include "core/io/pck_packer.h"
+#include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
+#include "scene/gui/achievement_item.h"
+#include "scene/gui/achievement_popup.h"
+#include "scene/gui/achievement_progress_bar.h"
+#include "scene/gui/achievement_view.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/label.h"
+#include "scene/main/achievements_server.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/statistics_server.h"
+#include "scene/main/window.h"
+#include "tests/signal_watcher.h"
+#include "tests/test_utils.h"
+
+namespace TestAchievementsServer {
+
+static Array unlocked;
+
+static void record_unlock(const StringName &p_id, bool p_from_sync) {
+	Array entry;
+	entry.push_back(p_id);
+	entry.push_back(p_from_sync);
+	unlocked.push_back(entry);
+}
+
+// What SIGNAL_CHECK expects for one emission: [[arguments]].
+static Array emission(const Variant &p_argument) {
+	Array arguments;
+	arguments.push_back(p_argument);
+	Array result;
+	result.push_back(arguments);
+	return result;
+}
+
+static Array emission_without_arguments() {
+	Array result;
+	result.push_back(Array());
+	return result;
+}
+
+// The content of `unlocked` after one unlock.
+static Array one_unlock(const StringName &p_id, bool p_from_sync) {
+	Array entry;
+	entry.push_back(p_id);
+	entry.push_back(p_from_sync);
+	Array result;
+	result.push_back(entry);
+	return result;
+}
+
+static Ref<Statistic> make_statistic(const StringName &p_id) {
+	Ref<Statistic> statistic;
+	statistic.instantiate();
+	statistic->set_id(p_id);
+	return statistic;
+}
+
+static Ref<AchievementCondition> make_condition(const StringName &p_statistic, AchievementCondition::Comparison p_compare, double p_value) {
+	Ref<AchievementCondition> condition;
+	condition.instantiate();
+	condition->set_statistic(p_statistic);
+	condition->set_compare(p_compare);
+	condition->set_value(p_value);
+	return condition;
+}
+
+static Ref<Achievement> make_achievement(const StringName &p_id, const TypedArray<AchievementCondition> &p_conditions = TypedArray<AchievementCondition>()) {
+	Ref<Achievement> achievement;
+	achievement.instantiate();
+	achievement->set_id(p_id);
+	achievement->set_conditions(p_conditions);
+	return achievement;
+}
+
+// A catalog with the statistic "kills" and the achievements "first_blood" (kills >= 1) and "killer" (kills >= 100).
+static Ref<AchievementCatalog> make_catalog(const StringName &p_id = StringName()) {
+	Ref<AchievementCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_id(p_id);
+	TypedArray<Statistic> statistics;
+	statistics.push_back(make_statistic("kills"));
+	catalog->set_statistics(statistics);
+	TypedArray<Achievement> achievements;
+	TypedArray<AchievementCondition> first;
+	first.push_back(make_condition("kills", AchievementCondition::GREATER_EQUAL, 1));
+	achievements.push_back(make_achievement("first_blood", first));
+	TypedArray<AchievementCondition> killer;
+	killer.push_back(make_condition("kills", AchievementCondition::GREATER_EQUAL, 100));
+	achievements.push_back(make_achievement("killer", killer));
+	catalog->set_achievements(achievements);
+	return catalog;
+}
+
+// Unloads every catalog, unregisters every statistic and clears the unlock state and the values.
+static void clear_servers() {
+	AchievementsServer *achievements = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	const TypedArray<StringName> catalog_ids = achievements->get_catalog_ids();
+	for (int i = 0; i < catalog_ids.size(); i++) {
+		achievements->unload_catalog(catalog_ids[i]);
+	}
+	const TypedArray<StringName> statistic_ids = statistics->get_statistic_ids();
+	for (int i = 0; i < statistic_ids.size(); i++) {
+		statistics->unregister_statistic(statistic_ids[i]);
+	}
+	statistics->set_save_path(TestUtils::get_temp_path("achievements_missing.cfg"));
+	statistics->load();
+	achievements->load();
+	statistics->set_save_path(String());
+	unlocked.clear();
+}
+
+TEST_CASE("[AchievementCondition] Compares a value") {
+	Ref<AchievementCondition> condition = make_condition("kills", AchievementCondition::GREATER_EQUAL, 10);
+	CHECK(condition->is_met(10));
+	CHECK_FALSE(condition->is_met(9.5));
+	condition->set_compare(AchievementCondition::LESS_THAN);
+	CHECK(condition->is_met(9.5));
+	condition->set_compare(AchievementCondition::NOT_EQUAL);
+	CHECK_FALSE(condition->is_met(10));
+	CHECK(AchievementCondition::find_compare("Greater_Equal") == AchievementCondition::GREATER_EQUAL);
+	CHECK(AchievementCondition::find_compare("bigger") == -1);
+	CHECK(String(AchievementCondition::get_compare_name(AchievementCondition::LESS_EQUAL)) == "less_equal");
+}
+
+TEST_CASE("[AchievementCatalog] Prefixes ids and round-trips achievements.json") {
+	Ref<AchievementCatalog> catalog = make_catalog("meatpack");
+	CHECK(catalog->get_prefixed_id("meat_master") == StringName("meatpack/meat_master"));
+	catalog->set_priority(3);
+	Ref<Achievement> hidden = catalog->get_achievements()[1];
+	hidden->set_hidden(true);
+	hidden->set_category("Combat");
+	hidden->set_order(2);
+	hidden->set_match_mode(Achievement::MATCH_ANY);
+
+	Ref<AchievementCatalog> copy;
+	copy.instantiate();
+	REQUIRE(copy->parse_json(catalog->to_json()) == OK);
+	CHECK(copy->get_id() == StringName("meatpack"));
+	CHECK(copy->get_priority() == 3);
+	REQUIRE(copy->get_statistics().size() == 1);
+	Ref<Statistic> statistic = copy->get_statistics()[0];
+	CHECK(statistic->get_id() == StringName("kills"));
+	CHECK(Math::is_inf(statistic->get_max_value()));
+	REQUIRE(copy->get_achievements().size() == 2);
+	Ref<Achievement> achievement = copy->get_achievements()[1];
+	CHECK(achievement->get_id() == StringName("killer"));
+	CHECK(achievement->is_hidden());
+	CHECK(achievement->get_category() == "Combat");
+	CHECK(achievement->get_order() == 2);
+	CHECK(achievement->get_match_mode() == Achievement::MATCH_ANY);
+	REQUIRE(achievement->get_conditions().size() == 1);
+	Ref<AchievementCondition> condition = achievement->get_conditions()[0];
+	CHECK(condition->get_statistic() == StringName("kills"));
+	CHECK(condition->get_compare() == AchievementCondition::GREATER_EQUAL);
+	CHECK(condition->get_value() == doctest::Approx(100.0));
+
+	ERR_PRINT_OFF;
+	CHECK(copy->parse_json("[1, 2]") != OK);
+	CHECK(copy->parse_json("{ broken") != OK);
+	ERR_PRINT_ON;
+	CHECK(copy->get_achievements().size() == 2); // A failed parse changes nothing.
+}
+
+TEST_CASE("[AchievementsServer] Unlocks from statistics and reports progress") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	clear_servers();
+	server->connect("achievement_unlocked", callable_mp_static(&record_unlock));
+	SIGNAL_WATCH(server, "achievement_progress_changed");
+	SIGNAL_WATCH(server, "catalog_loaded");
+
+	REQUIRE(server->add_catalog(make_catalog()) == OK);
+	SIGNAL_CHECK("catalog_loaded", emission(StringName()));
+	CHECK(statistics->has_statistic("kills"));
+	CHECK(server->has_achievement("first_blood"));
+	CHECK(server->get_achievement_ids().size() == 2);
+	CHECK_FALSE(server->is_unlocked("first_blood"));
+	CHECK(server->get_progress("killer") == doctest::Approx(0.0));
+
+	statistics->add_value("kills", 1);
+	CHECK(server->is_unlocked("first_blood"));
+	CHECK(server->get_unlock_time("first_blood") > 0);
+	CHECK(unlocked == one_unlock(StringName("first_blood"), false));
+	SIGNAL_CHECK("achievement_progress_changed", emission(StringName("killer")));
+
+	statistics->add_value("kills", 40);
+	PackedFloat64Array progress = server->get_condition_progress("killer", 0);
+	REQUIRE(progress.size() == 2);
+	CHECK(progress[0] == doctest::Approx(41.0));
+	CHECK(progress[1] == doctest::Approx(100.0));
+	CHECK(server->get_progress("first_blood") == doctest::Approx(1.0));
+
+	Ref<AchievementState> state = server->get_state("killer");
+	REQUIRE(state.is_valid());
+	CHECK(state->get_id() == StringName("killer"));
+	CHECK_FALSE(state->is_unlocked());
+	CHECK(state->get_condition_count() == 1);
+	CHECK(state->get_condition_progress(0)[0] == doctest::Approx(41.0));
+	CHECK(server->get_states().size() == 2);
+
+	// Unlocking twice sends no second signal.
+	unlocked.clear();
+	CHECK(server->unlock("first_blood") == OK);
+	CHECK(unlocked.is_empty());
+
+	// A store sync carries from_sync.
+	CHECK(server->sync_unlock("killer", 1700000000) == OK);
+	CHECK(unlocked == one_unlock(StringName("killer"), true));
+	CHECK(server->get_unlock_time("killer") == 1700000000);
+	CHECK(server->get_state("killer")->is_from_sync());
+	CHECK(server->get_condition_progress("killer", 0)[0] == doctest::Approx(100.0)); // Unlocked: full.
+
+	SIGNAL_WATCH(server, "achievement_reset");
+	CHECK(server->reset("killer") == OK);
+	SIGNAL_CHECK("achievement_reset", emission(StringName("killer")));
+	CHECK_FALSE(server->is_unlocked("killer"));
+	CHECK(server->reset("killer") == OK);
+	SIGNAL_CHECK_FALSE("achievement_reset");
+
+	ERR_PRINT_OFF;
+	CHECK(server->unlock("missing") == ERR_DOES_NOT_EXIST);
+	CHECK(server->sync_unlock("missing") == ERR_DOES_NOT_EXIST);
+	CHECK(server->reset("missing") == ERR_DOES_NOT_EXIST);
+	CHECK(server->get_state("missing").is_null());
+	CHECK(server->get_condition_progress("killer", 5).is_empty());
+	ERR_PRINT_ON;
+
+	SIGNAL_UNWATCH(server, "achievement_reset");
+	SIGNAL_UNWATCH(server, "catalog_loaded");
+	SIGNAL_UNWATCH(server, "achievement_progress_changed");
+	server->disconnect("achievement_unlocked", callable_mp_static(&record_unlock));
+	clear_servers();
+}
+
+TEST_CASE("[AchievementsServer] Match modes and achievements without conditions") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	clear_servers();
+	statistics->register_statistic(make_statistic("deaths"));
+	statistics->register_statistic(make_statistic("time"));
+
+	Ref<AchievementCatalog> catalog;
+	catalog.instantiate();
+	TypedArray<AchievementCondition> both;
+	both.push_back(make_condition("deaths", AchievementCondition::EQUAL, 0));
+	both.push_back(make_condition("time", AchievementCondition::GREATER_EQUAL, 60));
+	Ref<Achievement> careful = make_achievement("careful", both);
+	Ref<Achievement> either = make_achievement("either", both.duplicate());
+	either->set_match_mode(Achievement::MATCH_ANY);
+	TypedArray<Achievement> list;
+	list.push_back(careful);
+	list.push_back(either);
+	list.push_back(make_achievement("by_code"));
+	catalog->set_achievements(list);
+
+	// "deaths == 0" holds right away: ANY unlocks when the catalog is added, ALL waits for the time.
+	REQUIRE(server->add_catalog(catalog) == OK);
+	CHECK(server->is_unlocked("either"));
+	CHECK_FALSE(server->is_unlocked("careful"));
+	CHECK(server->get_progress("careful") == doctest::Approx(0.5));
+	statistics->set_value("time", 61);
+	CHECK(server->is_unlocked("careful"));
+
+	CHECK_FALSE(server->is_unlocked("by_code"));
+	CHECK(server->get_progress("by_code") == doctest::Approx(0.0));
+	CHECK(server->unlock("by_code") == OK);
+	CHECK(server->get_progress("by_code") == doctest::Approx(1.0));
+	clear_servers();
+}
+
+TEST_CASE("[AchievementsServer] Packs: prefix, collisions, priority and unload") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	clear_servers();
+	statistics->register_statistic(make_statistic("enemies"));
+
+	// The pack has its own "kills" and reads the game statistic "enemies".
+	Ref<AchievementCatalog> pack = make_catalog("meatpack");
+	Ref<Achievement> hunter = make_achievement("hunter");
+	TypedArray<AchievementCondition> hunter_conditions;
+	hunter_conditions.push_back(make_condition("enemies", AchievementCondition::GREATER_EQUAL, 2));
+	hunter->set_conditions(hunter_conditions);
+	TypedArray<Achievement> pack_achievements = pack->get_achievements();
+	pack_achievements.push_back(hunter);
+	pack->set_achievements(pack_achievements);
+
+	REQUIRE(server->add_catalog(pack) == OK);
+	CHECK(statistics->has_statistic("meatpack/kills"));
+	CHECK_FALSE(statistics->has_statistic("kills"));
+	CHECK(Ref<Statistic>(pack->get_statistics()[0])->get_id() == StringName("kills")); // The catalog keeps its ids.
+	CHECK(server->has_achievement("meatpack/first_blood"));
+	statistics->add_value("meatpack/kills", 1);
+	CHECK(server->is_unlocked("meatpack/first_blood"));
+	statistics->add_value("enemies", 2);
+	CHECK(server->is_unlocked("meatpack/hunter"));
+
+	ERR_PRINT_OFF;
+	CHECK(server->add_catalog(make_catalog("meatpack")) == ERR_ALREADY_EXISTS);
+	ERR_PRINT_ON;
+
+	REQUIRE(server->unload_catalog("meatpack") == OK);
+	CHECK_FALSE(statistics->has_statistic("meatpack/kills"));
+	CHECK(server->is_unlocked("meatpack/first_blood")); // The unlock state stays.
+
+	// Equal full ids: the higher priority wins.
+	Ref<AchievementCatalog> first = make_catalog("a");
+	Ref<AchievementCatalog> second;
+	second.instantiate();
+	second->set_id("");
+	Ref<Achievement> clash = make_achievement("a/killer");
+	clash->set_display_name("From the game");
+	TypedArray<Achievement> clash_list;
+	clash_list.push_back(clash);
+	second->set_achievements(clash_list);
+	second->set_priority(5);
+	REQUIRE(server->add_catalog(first) == OK);
+	REQUIRE(server->add_catalog(second) == OK);
+	CHECK(server->get_achievement("a/killer")->get_display_name() == "From the game");
+	second->set_priority(-5);
+	REQUIRE(server->unload_catalog("") == OK);
+	REQUIRE(server->add_catalog(second) == OK);
+	CHECK(server->get_achievement("a/killer")->get_display_name() == "");
+	clear_servers();
+}
+
+TEST_CASE("[AchievementsServer] Saves and loads the unlock state next to the statistics") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_test.cfg");
+	DirAccess::remove_absolute(path);
+	statistics->set_save_path(path);
+
+	REQUIRE(server->add_catalog(make_catalog()) == OK);
+	statistics->add_value("kills", 3);
+	CHECK(server->is_unlocked("first_blood"));
+	CHECK(server->is_dirty());
+	CHECK(statistics->save() == OK);
+	CHECK(server->save() == OK);
+	CHECK_FALSE(server->is_dirty());
+
+	Ref<ConfigFile> written;
+	written.instantiate();
+	REQUIRE(written->load(path) == OK);
+	CHECK(int64_t(written->get_value("statistics", "kills")) == 3);
+	CHECK(int64_t(written->get_value("achievements", "first_blood")) == server->get_unlock_time("first_blood"));
+
+	// An unlock of a pack that is not loaded is kept.
+	written->set_value("achievements", "otherpack/old", 1600000000);
+	REQUIRE(written->save(path) == OK);
+	CHECK(server->reset("first_blood") == OK);
+	SIGNAL_WATCH(server, "loaded");
+	CHECK(server->load() == OK);
+	SIGNAL_CHECK("loaded", emission_without_arguments());
+	SIGNAL_UNWATCH(server, "loaded");
+	CHECK(server->is_unlocked("first_blood"));
+	CHECK(server->get_unlock_time("otherpack/old") == 1600000000);
+	CHECK(server->save() == OK);
+	REQUIRE(written->load(path) == OK);
+	CHECK(written->has_section_key("achievements", "otherpack/old"));
+	CHECK(written->has_section_key("statistics", "kills"));
+
+	DirAccess::remove_absolute(path);
+	clear_servers();
+}
+
+TEST_CASE("[AchievementsServer] Loads catalogs from .tres and achievements.json") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	const String tres_path = TestUtils::get_temp_path("achievements_catalog.tres");
+	const String json_path = TestUtils::get_temp_path("achievements.json");
+	REQUIRE(ResourceSaver::save(make_catalog("tres"), tres_path) == OK);
+	{
+		Ref<FileAccess> file = FileAccess::open(json_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(make_catalog("json")->to_json());
+	}
+	SIGNAL_WATCH(server, "catalog_unloaded");
+	CHECK(server->load_catalog(tres_path) == OK);
+	CHECK(server->load_catalog(json_path) == OK);
+	CHECK(server->has_catalog("tres"));
+	CHECK(server->has_catalog("json"));
+	CHECK(server->has_achievement("json/killer"));
+	CHECK(server->unload_catalog("json") == OK);
+	SIGNAL_CHECK("catalog_unloaded", emission(StringName("json")));
+	SIGNAL_UNWATCH(server, "catalog_unloaded");
+
+	ERR_PRINT_OFF;
+	CHECK(server->load_catalog(TestUtils::get_temp_path("missing.json")) != OK);
+	CHECK(server->unload_catalog("json") == ERR_DOES_NOT_EXIST);
+	CHECK(server->add_catalog(Ref<AchievementCatalog>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	DirAccess::remove_absolute(tres_path);
+	DirAccess::remove_absolute(json_path);
+	clear_servers();
+}
+
+TEST_CASE("[AchievementsServer] auto_load_packs loads achievements.json of a mounted pack") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	const String pack_path = TestUtils::get_temp_path("achievements_pack.pck");
+	{
+		PCKPacker packer;
+		REQUIRE(packer.pck_start(pack_path, 32, "0000000000000000000000000000000000000000000000000000000000000000") == OK);
+		const CharString json = make_catalog("autopack")->to_json().utf8();
+		PackedByteArray bytes;
+		bytes.resize(json.length());
+		memcpy(bytes.ptrw(), json.get_data(), json.length());
+		REQUIRE(packer.add_file_from_buffer("achievements_pack_test/achievements.json", bytes) == OK);
+		REQUIRE(packer.flush() == OK);
+	}
+	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_LOAD_PACKS, true);
+	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
+	CHECK(server->has_catalog("autopack"));
+	CHECK(server->has_achievement("autopack/first_blood"));
+	REQUIRE(PCKPackageServer::get_singleton()->unmount(pack_path) == OK);
+	CHECK_FALSE(server->has_catalog("autopack"));
+	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_LOAD_PACKS, false);
+	DirAccess::remove_absolute(pack_path);
+	clear_servers();
+}
+
+TEST_CASE("[SceneTree][AchievementItem][AchievementProgressBar] Show an achievement and follow the signals") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	clear_servers();
+	Ref<AchievementCatalog> catalog = make_catalog();
+	Ref<Achievement> killer = catalog->get_achievements()[1];
+	killer->set_display_name("Killer");
+	killer->set_description("Defeat 100 enemies.");
+	killer->set_hidden(true);
+	REQUIRE(server->add_catalog(catalog) == OK);
+
+	AchievementItem *item = memnew(AchievementItem);
+	item->set_achievement("killer");
+	AchievementProgressBar *bar = memnew(AchievementProgressBar);
+	bar->set_achievement("killer");
+	bar->set_condition_index(0);
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_child(item);
+	root->add_child(bar);
+
+	// Internal children: row -> column -> name label.
+	Label *name_label = Object::cast_to<Label>(item->get_child(0, true)->get_child(1)->get_child(0));
+	REQUIRE(name_label);
+	CHECK(name_label->get_text() == "???"); // Hidden while locked.
+	CHECK(bar->get_max() == doctest::Approx(100.0));
+	statistics->add_value("kills", 25);
+	CHECK(bar->get_value() == doctest::Approx(25.0));
+	bar->set_condition_index(-1);
+	CHECK(bar->get_max() == doctest::Approx(1.0));
+	CHECK(bar->get_value() == doctest::Approx(0.0));
+	statistics->add_value("kills", 75);
+	CHECK(server->is_unlocked("killer"));
+	CHECK(bar->get_value() == doctest::Approx(1.0));
+	CHECK(name_label->get_text() == "Killer");
+
+	memdelete(bar);
+	memdelete(item);
+	clear_servers();
+}
+
+TEST_CASE("[SceneTree][AchievementView] Lists, groups and filters the achievements") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	REQUIRE(server->add_catalog(make_catalog()) == OK);
+	Ref<Achievement> first = server->get_achievement("first_blood");
+	first->set_category("Combat");
+
+	AchievementView *view = memnew(AchievementView);
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	Node *list = nullptr;
+	for (int i = 0; i < view->get_child_count(true); i++) {
+		if (Object::cast_to<VBoxContainer>(view->get_child(i, true))) {
+			list = view->get_child(i, true);
+		}
+	}
+	REQUIRE(list);
+	// "killer" without category first, then the title "Combat" and "first_blood".
+	CHECK(list->get_child_count() == 3);
+	CHECK(Object::cast_to<AchievementItem>(list->get_child(0))->get_achievement() == StringName("killer"));
+	CHECK(Object::cast_to<Label>(list->get_child(1))->get_text() == "Combat");
+
+	view->set_filter(AchievementView::FILTER_UNLOCKED);
+	CHECK(list->get_child_count() == 0);
+	server->unlock("killer");
+	MessageQueue::get_singleton()->flush(); // The rebuild is deferred.
+	CHECK(list->get_child_count() == 1);
+
+	memdelete(view);
+	clear_servers();
+}
+
+TEST_CASE("[SceneTree][AchievementPopup] Shows unlocks one after another") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	REQUIRE(server->add_catalog(make_catalog()) == OK);
+	AchievementPopup *popup = memnew(AchievementPopup);
+	popup->set_duration(1.0);
+	SceneTree::get_singleton()->get_root()->add_child(popup);
+	CHECK_FALSE(popup->is_visible());
+
+	server->unlock("first_blood");
+	server->unlock("killer");
+	CHECK(popup->is_visible());
+	CHECK(popup->get_current_achievement() == StringName("first_blood"));
+	CHECK(popup->get_queued_count() == 1);
+
+	// A synced unlock is not shown by default.
+	server->reset("killer");
+	server->sync_unlock("killer");
+	CHECK(popup->get_queued_count() == 1);
+
+	memdelete(popup);
+	clear_servers();
+}
+
+} // namespace TestAchievementsServer

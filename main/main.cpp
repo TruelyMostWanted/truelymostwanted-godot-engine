@@ -73,6 +73,7 @@
 #include "main/performance.h"
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
@@ -4706,6 +4707,8 @@ int Main::start() {
 			ResourceDatabase::get_singleton()->preload_project_preloads();
 			// Truely (#651): the player's statistics, before the autoloads, which may read them.
 			StatisticsServer::get_singleton()->start();
+			// Truely (#652): unlock state and the game catalog of application/achievements/catalog.
+			AchievementsServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
@@ -5343,6 +5346,9 @@ bool Main::iteration() {
 	if (StatisticsServer::get_singleton()) {
 		StatisticsServer::get_singleton()->process();
 	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->process(); // Truely (#652).
+	}
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5475,6 +5481,9 @@ void Main::cleanup(bool p_force) {
 
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
+	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->finish(); // Truely (#652): saves the unlock state on quit, before the statistics.
 	}
 	if (StatisticsServer::get_singleton()) {
 		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.
