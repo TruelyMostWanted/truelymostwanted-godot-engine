@@ -178,14 +178,22 @@
 		</signal>
 		<signal name="pack_mounted">
 			<param index="0" name="path" type="String" />
+			<param index="1" name="result" type="PCKMountResult" />
 			<description>
-				Emitted on the main thread after the pack [param path] was mounted with [method mount] or [method ProjectSettings.load_resource_pack].
+				Emitted on the main thread after the pack [param path] was mounted with [method mount] or [method ProjectSettings.load_resource_pack]. [param result] lists the files the pack added, replaced and removed. The lists are collected while the pack is read, so the signal costs no second scan. Cached resources of replaced files are already handled (see [member ProjectSettings.application/packs/replaced_resources]).
 			</description>
 		</signal>
 		<signal name="pack_unmounted">
 			<param index="0" name="path" type="String" />
+			<param index="1" name="result" type="PCKMountResult" />
 			<description>
-				Emitted on the main thread after the pack [param path] was unmounted with [method unmount].
+				Emitted on the main thread after the pack [param path] was unmounted with [method unmount]. [param result] lists the files that disappeared ([member PCKMountResult.removed_files]) and the files that an earlier pack or a removal of the unmounted pack gave back ([member PCKMountResult.restored_files]).
+			</description>
+		</signal>
+		<signal name="resources_reloaded">
+			<param index="0" name="paths" type="PackedStringArray" />
+			<description>
+				Emitted on the main thread, right after [signal pack_mounted] or [signal pack_unmounted], when cached resources were reloaded or evicted because a pack changed their file. [param paths] are the [code]res://[/code] paths of these resources. Not emitted when [member ProjectSettings.application/packs/replaced_resources] is [code]Keep[/code] or no replaced file was cached.
 			</description>
 		</signal>
 	</signals>
@@ -198,6 +206,15 @@
 		</constant>
 		<constant name="EXTRACT_RENAME" value="2" enum="ExtractPolicy">
 			[method extract] writes files that already exist in the target folder under a free name ([code]a_2.txt[/code], [code]a_3.txt[/code], …) and lists them in [member PCKExtractResult.renamed].
+		</constant>
+		<constant name="REPLACED_KEEP" value="0" enum="ReplacedResources">
+			Cached resources keep their old content when a pack replaces their file. Value [code]Keep[/code] of [member ProjectSettings.application/packs/replaced_resources].
+		</constant>
+		<constant name="REPLACED_RELOAD" value="1" enum="ReplacedResources">
+			Cached resources are reloaded in place with [code]Resource.reload_from_file()[/code]. Value [code]Reload[/code] (default).
+		</constant>
+		<constant name="REPLACED_EVICT" value="2" enum="ReplacedResources">
+			Cached resources are removed from the cache (their path is cleared), so the next [method ResourceLoader.load] reads the new file. Value [code]Evict[/code].
 		</constant>
 	</constants>
 </class>

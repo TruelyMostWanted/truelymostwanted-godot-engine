@@ -408,6 +408,9 @@
 		<member name="application/data_tables/undo_confirm_mb" type="int" setter="" getter="" default="32">
 			The size in MiB that one edit in the data docks may keep for undo without asking: removing rows or a column, or changing the type of a column, keeps the removed cells or the old column. A larger edit asks first. [code]0[/code] never asks.
 		</member>
+		<member name="application/packs/replaced_resources" type="int" setter="" getter="" default="1">
+			What [PCKPackageServer] does with resources that are already in the cache when a mounted pack replaces their file (or an unmounted pack gives the old file back). [code]Keep[/code] (0) leaves them unchanged, [code]Reload[/code] (1) reloads them in place with [code]Resource.reload_from_file()[/code], [code]Evict[/code] (2) removes them from the cache so the next [method ResourceLoader.load] reads the new file. Reloaded and evicted paths are reported by [signal PCKPackageServer.resources_reloaded].
+		</member>
 		<member name="application/run/delta_smoothing" type="bool" setter="" getter="" default="true">
 			Time samples for frame deltas are subject to random variation introduced by the platform, even when frames are displayed at regular intervals thanks to V-Sync. This can lead to jitter. Delta smoothing can often give a better result by filtering the input deltas to correct for minor fluctuations from the refresh rate.
 			[b]Note:[/b] Delta smoothing is only attempted when [member display/window/vsync/vsync_mode] is set to [code]enabled[/code], as it does not work well without V-Sync.
