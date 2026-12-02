@@ -1135,6 +1135,20 @@ TEST_CASE("[YAML][DataTreeAdapter] A row added to the documents of a file is a n
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[YAML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
+	for (int with_comment = 0; with_comment < 2; with_comment++) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		const String text = String("a:\n") + (with_comment ? "  # the x\n" : "") + "  x: 1\nb: 2\n";
+		REQUIRE(yaml->parse(text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		Dictionary a;
+		a["x"] = 5;
+		CHECK(adapter->set_container(PackedStringArray({ "a" }), a, PackedInt32Array()) == OK);
+		CHECK(int(Dictionary(Dictionary(yaml->get_data())["a"])["x"]) == 5);
+		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
+	}
+}
 #endif // TOOLS_ENABLED
 
 } // namespace TestYAML

@@ -755,6 +755,21 @@ TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
 	CHECK_FALSE(toml->has_table("server"));
 	CHECK(toml->encode_to_text().contains("paladin"));
 }
+
+TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
+	for (int with_comment = 0; with_comment < 2; with_comment++) {
+		Ref<TOML> toml;
+		toml.instantiate();
+		const String text = String("title = \"Game\"\n\n[server]\n") + (with_comment ? "# the port\n" : "") + "port = 8080\n\n[other]\nx = 1\n";
+		REQUIRE(toml->parse(text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+		Dictionary server;
+		server["port"] = 9090;
+		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
+		CHECK(int(toml->get_value("server", "port")) == 9090);
+		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
+	}
+}
 #endif // TOOLS_ENABLED
 
 } // namespace TestTOML

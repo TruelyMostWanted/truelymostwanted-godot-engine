@@ -873,7 +873,8 @@ static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStr
 
 // True when the lines of the top-level key of `p_path` were replaced and the result parses to the expected data; false
 // changes nothing. A deeper path changes the container inside the value of its first segment: that key is written again.
-static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedStringArray &p_path, const Variant &p_container) {
+// r_comments_lost is set when the replaced lines held a comment (the new lines have none).
+static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedStringArray &p_path, const Variant &p_container, bool &r_comments_lost) {
 	const String key = p_path[0];
 	const String class_name = p_format->get_class();
 	const bool yaml = class_name == "YAML";
@@ -976,6 +977,12 @@ static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedS
 	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
 		return false;
 	}
+	for (int idx = first; idx <= last; idx++) {
+		if (lines[idx].contains("#")) { // Also a '#' in a string: the notice errs on the side of telling.
+			r_comments_lost = true;
+			break;
+		}
+	}
 	p_format->parse(new_text, true);
 	p_format->emit_changed();
 	return true;
@@ -986,7 +993,11 @@ Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Vari
 		return _set_root(p_data);
 	}
 	TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
-	if (format && _data_tree_adapter_splice_text(format, p_path, p_data)) {
+	bool comments_lost = false;
+	if (format && _data_tree_adapter_splice_text(format, p_path, p_data, comments_lost)) {
+		if (comments_lost) {
+			_set_lost_notice();
+		}
 		return OK;
 	}
 	return set_value(p_path, p_data);
