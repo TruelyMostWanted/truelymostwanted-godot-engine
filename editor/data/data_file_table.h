@@ -154,6 +154,10 @@ public:
 	virtual bool is_outdated() const { return false; }
 	// True while edits wait for a Save of their own (SQLite); the other sources write to the resource at once.
 	virtual bool has_pending_changes() const { return false; }
+	// The notice of the text edits of this source: an edit could not keep the comments and formatting of the file
+	// (#581). Empty when nothing was lost. clear_text_notice() after a save or when the text is back.
+	virtual String get_text_notice() const { return String(); }
+	virtual void clear_text_notice() {}
 	// The error of the last write-back (a Key that is taken: ERR_ALREADY_EXISTS), then OK again.
 	Error get_last_error() const { return last_error; }
 	Error take_last_error() {

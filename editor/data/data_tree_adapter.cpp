@@ -780,10 +780,9 @@ Variant DataTreeAdapter::get_container(const PackedStringArray &p_path) const {
 	return _resolve(p_path, node) ? _get_data(node) : Variant();
 }
 
-// Text of a top-level key in the kept text of a YAML or TOML file (#481, #477): the encoder writes the whole file
-// again, so an edit of a container would lose every comment. Only the lines of the top-level key that holds the edited
-// container are replaced, the rest of the text stays as it is. Comments inside that key are lost (the encoder does not
-// write them).
+// Text of a key in the kept text of a YAML or TOML file (#481, #477, #581): the encoder writes the whole file again, so
+// an edit of a container would lose every comment. Only the lines of the key that holds the edited container are
+// replaced, the rest of the text stays as it is. Comments inside that key are lost (the encoder does not write them).
 static bool _data_tree_adapter_is_yaml_key_line(const String &p_line, const String &p_key) {
 	if (p_line.is_empty() || p_line[0] == ' ' || p_line[0] == '\t' || p_line[0] == '#' || p_line[0] == '-') {
 		return false;
@@ -871,9 +870,43 @@ static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStr
 	return false;
 }
 
-// True when the lines of the top-level key of `p_path` were replaced and the result parses to the expected data; false
-// changes nothing. A deeper path changes the container inside the value of its first segment: that key is written again.
-static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedStringArray &p_path, const Variant &p_container) {
+// Leading spaces of a YAML line.
+static int _data_tree_adapter_get_yaml_indent(const String &p_line) {
+	int indent = 0;
+	while (indent < p_line.length() && p_line[indent] == ' ') {
+		indent++;
+	}
+	return indent;
+}
+
+// The value at the keys of p_path[0..p_count) inside p_node, or false when one is missing.
+static bool _data_tree_adapter_get_nested(const Variant &p_node, const PackedStringArray &p_path, int p_count, Variant &r_value) {
+	Variant node = p_node;
+	for (int idx = 0; idx < p_count; idx++) {
+		if (node.get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		bool found = false;
+		for (const KeyValue<Variant, Variant> &kv : Dictionary(node)) {
+			if (String(kv.key) == p_path[idx]) {
+				node = kv.value;
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			return false;
+		}
+	}
+	r_value = node;
+	return true;
+}
+
+// True when the lines of the key that holds `p_path` were replaced and the result parses to the expected data; false
+// changes nothing. YAML: the deepest key of the path written as a block key line (`root:` then `  sub:`), so only that
+// key's block changes; TOML: the tables of the top-level key. r_formatting_lost is set when the replaced lines held a
+// comment or more blank lines than the new ones (the encoder writes no comments).
+static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedStringArray &p_path, const Variant &p_container, bool &r_formatting_lost) {
 	const String key = p_path[0];
 	const String class_name = p_format->get_class();
 	const bool yaml = class_name == "YAML";
@@ -882,35 +915,60 @@ static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedS
 	}
 	const String text = p_format->get_parsed_text();
 	Dictionary expected = Dictionary(p_format->get_data()).duplicate(true);
-	if (text.is_empty() || !expected.has(key)) {
+	if (text.is_empty() || !_data_tree_adapter_set_nested(expected, p_path, 0, p_container)) {
 		return false;
 	}
-	Variant value = p_container;
-	if (p_path.size() > 1) {
-		value = Variant(expected[key]).duplicate(true);
-		if (!_data_tree_adapter_set_nested(value, p_path, 1, p_container)) {
-			return false;
-		}
-	}
-	expected[key] = value;
 	const Vector<String> lines = text.split("\n", true);
 	int first = -1;
 	int last = -1;
+	int depth = 1; // Segments of p_path whose block is replaced.
+	int key_indent = 0;
 	if (yaml) {
-		for (int idx = 0; idx < lines.size() && first < 0; idx++) {
-			first = _data_tree_adapter_is_yaml_key_line(lines[idx], key) ? idx : -1;
+		int indent = 0;
+		int scope_from = 0;
+		int scope_to = lines.size() - 1;
+		for (int level = 0; level < p_path.size(); level++) {
+			int found = -1;
+			for (int idx = scope_from; idx <= scope_to && found < 0; idx++) {
+				const String &line = lines[idx];
+				if (_data_tree_adapter_get_yaml_indent(line) == indent && _data_tree_adapter_is_yaml_key_line(line.substr(indent), p_path[level])) {
+					found = idx;
+				}
+			}
+			if (found < 0) {
+				break;
+			}
+			// The block: deeper lines, blank and comment lines, and a block sequence at the indent of the key.
+			int block_last = found;
+			for (int idx = found + 1; idx <= scope_to; idx++) {
+				const String &line = lines[idx];
+				const String rest = line.substr(indent);
+				if (line.strip_edges().is_empty() || line.strip_edges().begins_with("#") || _data_tree_adapter_get_yaml_indent(line) > indent || (_data_tree_adapter_get_yaml_indent(line) == indent && (rest == "-" || rest.begins_with("- ") || rest.begins_with("-\r")))) {
+					block_last = idx;
+				} else {
+					break;
+				}
+			}
+			first = found;
+			last = block_last;
+			depth = level + 1;
+			key_indent = indent;
+			// The keys of the next level: the indent of the first line with content in the block.
+			int child_indent = -1;
+			for (int idx = found + 1; idx <= block_last && child_indent < 0; idx++) {
+				if (!_data_tree_adapter_is_blank_or_comment(lines[idx])) {
+					child_indent = _data_tree_adapter_get_yaml_indent(lines[idx]);
+				}
+			}
+			if (child_indent <= indent) {
+				break; // A value on the key line or a sequence: no deeper key line.
+			}
+			indent = child_indent;
+			scope_from = found + 1;
+			scope_to = block_last;
 		}
 		if (first < 0) {
 			return false;
-		}
-		last = first;
-		for (int idx = first + 1; idx < lines.size(); idx++) {
-			const String &line = lines[idx];
-			if (line.strip_edges().is_empty() || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || line == "-" || line.begins_with("- ") || line.begins_with("-\r")) {
-				last = idx;
-			} else {
-				break;
-			}
 		}
 	} else {
 		bool in_block = false;
@@ -952,10 +1010,14 @@ static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedS
 	while (last > first && _data_tree_adapter_is_blank_or_comment(lines[last])) {
 		last--;
 	}
+	Variant value;
+	if (!_data_tree_adapter_get_nested(expected, p_path, depth, value)) {
+		return false;
+	}
 	Ref<TextDataFile> encoder = p_format->duplicate(); // Keeps the text options of the format.
 	ERR_FAIL_COND_V(encoder.is_null(), false);
 	Dictionary single;
-	single[key] = value;
+	single[p_path[depth - 1]] = value;
 	encoder->set_data(single);
 	const String node_text = encoder->encode_to_text();
 	if (node_text.strip_edges().is_empty()) {
@@ -965,7 +1027,12 @@ static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedS
 	for (int idx = 0; idx < first; idx++) {
 		result.push_back(lines[idx]);
 	}
-	result.push_back(node_text.trim_suffix("\n"));
+	const String prefix = String(" ").repeat(key_indent);
+	int new_blank_count = 0;
+	for (const String &line : node_text.trim_suffix("\n").split("\n", true)) {
+		new_blank_count += line.strip_edges().is_empty() ? 1 : 0;
+		result.push_back(line.strip_edges().is_empty() ? line : prefix + line);
+	}
 	for (int idx = last + 1; idx < lines.size(); idx++) {
 		result.push_back(lines[idx]);
 	}
@@ -976,6 +1043,14 @@ static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedS
 	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
 		return false;
 	}
+	int old_blank_count = 0;
+	for (int idx = first; idx <= last; idx++) {
+		old_blank_count += lines[idx].strip_edges().is_empty() ? 1 : 0;
+		if (lines[idx].contains("#")) { // Also a '#' in a string: the notice errs on the side of telling.
+			r_formatting_lost = true;
+		}
+	}
+	r_formatting_lost = r_formatting_lost || old_blank_count > new_blank_count;
 	p_format->parse(new_text, true);
 	p_format->emit_changed();
 	return true;
@@ -986,7 +1061,11 @@ Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Vari
 		return _set_root(p_data);
 	}
 	TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
-	if (format && _data_tree_adapter_splice_text(format, p_path, p_data)) {
+	bool formatting_lost = false;
+	if (format && _data_tree_adapter_splice_text(format, p_path, p_data, formatting_lost)) {
+		if (formatting_lost) {
+			_set_lost_notice();
+		}
 		return OK;
 	}
 	return set_value(p_path, p_data);
