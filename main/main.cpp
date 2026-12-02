@@ -52,6 +52,7 @@
 #include "core/io/resource_saver.h"
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/console_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -898,6 +899,9 @@ void Main::test_cleanup() {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (ConsoleServer::get_singleton()) {
+		ConsoleServer::get_singleton()->finish(); // Truely (#645): command callables reference scripts.
 	}
 	PropertyListHelper::clear_base_helpers();
 
@@ -5328,6 +5332,9 @@ bool Main::iteration() {
 	GodotProfileZoneGrouped(_profile_zone, "AudioServer::update");
 	AudioServer::get_singleton()->update();
 
+	// Truely (#645): emits the queued log lines of the console on the main thread.
+	ConsoleServer::get_singleton()->flush_output();
+
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
 	}
@@ -5486,6 +5493,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (ConsoleServer::get_singleton()) {
+		ConsoleServer::get_singleton()->finish(); // Truely (#645): command callables reference scripts.
 	}
 	PropertyListHelper::clear_base_helpers();
 
