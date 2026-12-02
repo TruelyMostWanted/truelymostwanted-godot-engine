@@ -245,8 +245,10 @@ TEST_CASE("[CommandServer] Placeholders keep their type, mixed text converts, un
 	Fixture fixture;
 	CHECK(_run("/item add {self} 2") == OK);
 	CHECK(fixture.last_call()["ItemName"] == Variant("17"));
-	CHECK(_run("/item add torch \"{self}\"") == OK);
-	CHECK(fixture.last_call()["ItemAmount"] == Variant(17));
+	// A quoted word that is exactly a placeholder stays literal text.
+	CHECK(_run("/item add \"{self}\"") == OK);
+	CHECK(fixture.last_call()["ItemName"] == Variant("{self}"));
+	CHECK(_run("/item add torch \"{self}\"") == ERR_INVALID_DATA);
 	CHECK(_run("/item add torch 2 \"{self}0\"") == OK);
 	CHECK(fixture.last_call()["TargetInventory"] == Variant(170));
 	CHECK(_run("/item add torch 2 {nobody}") == ERR_CANT_RESOLVE);
@@ -365,6 +367,49 @@ TEST_CASE("[CommandServer] Help lists the visible commands, completion follows t
 	CHECK(server->complete("/emote L") == PackedStringArray({ "Laugh" }));
 	CHECK(server->complete("/item add torch 2 {s").has("{self}"));
 	CHECK(server->complete("/cheats ").is_empty());
+	CHECK(server->complete("/help ") == PackedStringArray({ "broken", "emote", "item", "noclip", "reload" }));
+	CHECK(server->complete("/help i") == PackedStringArray({ "item" }));
+}
+
+TEST_CASE("[CommandServer] get_commands() is sorted by the full name") {
+	Fixture fixture;
+	const TypedArray<Command> list = CommandServer::get_singleton()->get_commands();
+	REQUIRE(list.size() > 2);
+	for (int i = 1; i < list.size(); i++) {
+		CHECK(String(Ref<Command>(list[i - 1])->get_full_name()) <= String(Ref<Command>(list[i])->get_full_name()));
+	}
+}
+
+static int warning_count = 0;
+static void _count_warning(void *, const char *, const char *, int, const char *, const char *, bool, ErrorHandlerType p_type) {
+	if (p_type == ERR_HANDLER_WARNING) {
+		warning_count++;
+	}
+}
+
+TEST_CASE("[CommandServer] An index warning is printed once, not on every rebuild") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	TypedArray<Command> list;
+	list.push_back(_command("reload", "", ""));
+	Ref<Commands> twin;
+	twin.instantiate();
+	twin->set_commands(list);
+
+	ErrorHandlerList handler;
+	handler.errfunc = _count_warning;
+	add_error_handler(&handler);
+	warning_count = 0;
+	ERR_PRINT_OFF;
+	server->add_commands(twin);
+	CHECK(warning_count == 1);
+	// Another edit rebuilds the index with the same duplicate.
+	server->resolve("/reload")->set_description("changed");
+	server->resolve("/reload");
+	CHECK(warning_count == 1);
+	server->remove_commands(twin);
+	ERR_PRINT_ON;
+	remove_error_handler(&handler);
 }
 
 TEST_CASE("[CommandServer] History keeps typed lines only, is bounded and saved") {

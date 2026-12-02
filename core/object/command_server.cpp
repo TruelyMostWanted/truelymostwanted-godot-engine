@@ -146,6 +146,12 @@ static bool _is_placeholder(const String &p_text) {
 	return p_text.length() > 2 && p_text.begins_with("{") && p_text.ends_with("}") && p_text.count("{") == 1 && p_text.count("}") == 1;
 }
 
+struct CommandNameComparator {
+	bool operator()(const Ref<Command> &p_a, const Ref<Command> &p_b) const {
+		return p_a->get_full_name() < p_b->get_full_name();
+	}
+};
+
 void CommandServer::_emit(const String &p_text, OutputLevel p_level) {
 	const bool was_emitting = emitting;
 	emitting = true;
@@ -296,9 +302,15 @@ void CommandServer::_update_index() {
 			resource->connect(CoreStringName(changed), dirty);
 		}
 	}
+	// Each warning once: a rebuild repeats the ones of an earlier rebuild only after they went away.
+	HashSet<String> current;
 	for (const String &warning : warnings) {
-		WARN_PRINT(warning);
+		current.insert(warning);
+		if (!warned.has(warning)) {
+			WARN_PRINT(warning);
+		}
 	}
+	warned = current;
 }
 
 void CommandServer::add_commands(const Ref<Commands> &p_commands) {
@@ -329,11 +341,17 @@ void CommandServer::remove_commands(const Ref<Commands> &p_commands) {
 TypedArray<Command> CommandServer::get_commands() {
 	_update_index();
 	TypedArray<Command> result;
+	LocalVector<Ref<Command>> commands;
 	MutexLock lock(mutex);
 	for (const KeyValue<String, LocalVector<Ref<Command>>> &kv : domains) {
 		for (const Ref<Command> &command : kv.value) {
-			result.push_back(command);
+			commands.push_back(command);
 		}
+	}
+	// HashMap order is not stable: sort by the full name.
+	commands.sort_custom<CommandNameComparator>();
+	for (const Ref<Command> &command : commands) {
+		result.push_back(command);
 	}
 	return result;
 }
@@ -468,10 +486,12 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 		const String column_name = column->get_column_name();
 		const Variant::Type type = column->get_value_type();
 		String text;
+		bool quoted = false;
 		bool has_text = true;
 		if (i == short_column) {
 			text = p_resolved.short_value;
 		} else if (token_index < (int)p_tokens.size()) {
+			quoted = p_tokens[token_index].quoted;
 			text = p_tokens[token_index++].text;
 		} else {
 			has_text = false;
@@ -492,7 +512,7 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 			continue;
 		}
 
-		if (_is_placeholder(text)) {
+		if (!quoted && _is_placeholder(text)) {
 			// `{self}` keeps the type of its value.
 			const String placeholder = text.substr(1, text.length() - 2);
 			Variant resolved;
@@ -506,7 +526,8 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 				return ERR_INVALID_DATA;
 			}
 		} else {
-			if (text.contains_char('{') && TextInsertionServer::get_singleton()) {
+			// A quoted word that is exactly `{name}` stays literal text.
+			if (text.contains_char('{') && !(quoted && _is_placeholder(text)) && TextInsertionServer::get_singleton()) {
 				text = TextInsertionServer::get_singleton()->insert(text, Dictionary(), TextInsertionServer::ESCAPE_NONE);
 			}
 			// Enum values also by name, case-insensitive.
@@ -686,6 +707,15 @@ PackedStringArray CommandServer::complete(const String &p_line) {
 			found.insert(HELP);
 		}
 		const TypedArray<Command> commands = get_commands();
+		if (count == 1 && !tokens[0].quoted && tokens[0].text == HELP) {
+			// `/help <domain>`: the domains a typed line may use.
+			for (int i = 0; i < commands.size(); i++) {
+				const Ref<Command> command = commands[i];
+				if (!command->get_flags().has_flag(Command::FLAG_HIDDEN) && _is_allowed(command.ptr(), true)) {
+					found.insert(command->get_domain());
+				}
+			}
+		}
 		for (int i = 0; i < commands.size(); i++) {
 			const Ref<Command> command = commands[i];
 			if (command->get_flags().has_flag(Command::FLAG_HIDDEN) || !_is_allowed(command.ptr(), true)) {

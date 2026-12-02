@@ -117,6 +117,8 @@ private:
 	HashMap<String, ShortValue> short_values;
 	LocalVector<Ref<Resource>> watched;
 	bool index_dirty = false;
+	// The index warnings printed by the last rebuild, so a rebuild does not repeat them.
+	HashSet<String> warned;
 	BitField<Command::CommandKind> enabled_kinds = {};
 
 	LocalVector<String> history;
