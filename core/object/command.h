@@ -105,14 +105,14 @@ public:
 class Commands : public Resource {
 	GDCLASS(Commands, Resource);
 
-	TypedArray<Command> commands;
+	TypedArray<Command> entries;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_commands(const TypedArray<Command> &p_commands);
-	TypedArray<Command> get_commands() const { return commands; }
+	void set_entries(const TypedArray<Command> &p_entries);
+	TypedArray<Command> get_entries() const { return entries; }
 };
 
 VARIANT_BITFIELD_CAST(Command::CommandKind);

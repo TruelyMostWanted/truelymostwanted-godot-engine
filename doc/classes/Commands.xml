@@ -4,7 +4,7 @@
 		A list of [Command]s that [CommandServer] registers together.
 	</brief_description>
 	<description>
-		Keep the commands of one part of a game in one [Commands] resource (a [code].tres[/code] file edited in the Inspector, or built in code) and pass it to [method CommandServer.add_commands]. [method CommandServer.remove_commands] removes all of them again. Changes to [member commands] of a registered resource are picked up on the next run.
+		Keep the commands of one part of a game in one [Commands] resource (a [code].tres[/code] file edited in the Inspector, or built in code) and pass it to [method CommandServer.add_commands]. [method CommandServer.remove_commands] removes all of them again. Changes to [member entries] of a registered resource are picked up on the next run.
 		[codeblocks]
 		[gdscript]
 		var commands = load("res://commands/items.tres")
@@ -19,7 +19,7 @@
 	<tutorials>
 	</tutorials>
 	<members>
-		<member name="commands" type="Command[]" setter="set_commands" getter="get_commands" default="[]">
+		<member name="entries" type="Command[]" setter="set_entries" getter="get_entries" default="[]">
 			The commands. When two have the same [method Command.get_full_name], the first one is used and a warning is printed.
 		</member>
 	</members>

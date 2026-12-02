@@ -237,7 +237,7 @@ void CommandServer::_update_index() {
 		LocalVector<Ref<Command>> short_commands;
 		for (const Ref<Commands> &group : registered) {
 			new_watched.push_back(group);
-			const TypedArray<Command> commands = group->get_commands();
+			const TypedArray<Command> commands = group->get_entries();
 			for (int i = 0; i < commands.size(); i++) {
 				const Ref<Command> command = commands[i];
 				if (command.is_null()) {

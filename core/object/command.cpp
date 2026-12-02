@@ -201,14 +201,14 @@ void Command::_bind_methods() {
 	BIND_BITFIELD_FLAG(FLAG_SHORT_VALUES);
 }
 
-void Commands::set_commands(const TypedArray<Command> &p_commands) {
-	commands = p_commands;
+void Commands::set_entries(const TypedArray<Command> &p_entries) {
+	entries = p_entries;
 	emit_changed();
 }
 
 void Commands::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_commands", "commands"), &Commands::set_commands);
-	ClassDB::bind_method(D_METHOD("get_commands"), &Commands::get_commands);
+	ClassDB::bind_method(D_METHOD("set_entries", "entries"), &Commands::set_entries);
+	ClassDB::bind_method(D_METHOD("get_entries"), &Commands::get_entries);
 
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "commands", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("Command")), "set_commands", "get_commands");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "entries", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("Command")), "set_entries", "get_entries");
 }

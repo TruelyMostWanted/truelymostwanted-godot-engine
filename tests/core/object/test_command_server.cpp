@@ -132,7 +132,7 @@ struct Fixture {
 		list.push_back(_command("secret", "", "", {}, Command::KIND_GAMEPLAY, Command::FLAG_HIDDEN));
 		list.push_back(_command("broken", "", "", {}, Command::KIND_GAMEPLAY, 0, "test/not_registered"));
 		commands.instantiate();
-		commands->set_commands(list);
+		commands->set_entries(list);
 		server->add_commands(commands);
 	}
 
@@ -319,7 +319,7 @@ TEST_CASE("[CommandServer] SHORT_VALUES: a domain wins, the first command wins, 
 	list.push_back(_command("gesture", "", "", { _column("Gesture", Variant::STRING, true, Variant(), PROPERTY_HINT_ENUM, "Dance,Reload,Help,Bow") }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
 	Ref<Commands> more;
 	more.instantiate();
-	more->set_commands(list);
+	more->set_entries(list);
 	ERR_PRINT_OFF;
 	server->add_commands(more);
 	ERR_PRINT_ON;
@@ -394,7 +394,7 @@ TEST_CASE("[CommandServer] An index warning is printed once, not on every rebuil
 	list.push_back(_command("reload", "", ""));
 	Ref<Commands> twin;
 	twin.instantiate();
-	twin->set_commands(list);
+	twin->set_entries(list);
 
 	ErrorHandlerList handler;
 	handler.errfunc = _count_warning;
@@ -448,7 +448,7 @@ TEST_CASE("[CommandServer] output_added reports the line, prints of the command 
 	list.push_back(_command("print", "", "", {}, Command::KIND_GAMEPLAY, 0, "test/print"));
 	Ref<Commands> more;
 	more.instantiate();
-	more->set_commands(list);
+	more->set_entries(list);
 	server->add_commands(more);
 
 	outputs.clear();
@@ -548,7 +548,7 @@ TEST_CASE("[CommandServer] Measurements") {
 	}
 	Ref<Commands> many;
 	many.instantiate();
-	many->set_commands(list);
+	many->set_entries(list);
 	server->add_commands(many);
 	start = OS::get_singleton()->get_ticks_usec();
 	for (int i = 0; i < runs; i++) {
