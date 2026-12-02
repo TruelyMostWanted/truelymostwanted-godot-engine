@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_property_filter)
 
 #include "core/error/error_macros.h"
 #include "core/io/csv_format.h"
+#include "core/io/csv_reader.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
@@ -124,6 +125,68 @@ protected:
 public:
 	void set_holder(const Ref<FilterHolder> &p_value) { holder = p_value; }
 	Ref<FilterHolder> get_holder() const { return holder; }
+};
+
+class FilterNestedExtra : public FilterNested {
+	GDCLASS(FilterNestedExtra, FilterNested);
+
+	int bonus = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_bonus", "value"), &FilterNestedExtra::set_bonus);
+		ClassDB::bind_method(D_METHOD("get_bonus"), &FilterNestedExtra::get_bonus);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "bonus"), "set_bonus", "get_bonus");
+	}
+
+public:
+	void set_bonus(int p_value) { bonus = p_value; }
+	int get_bonus() const { return bonus; }
+};
+
+// A resource that holds the next one of its own class: a chain deeper than MAX_FLATTEN_DEPTH.
+class FilterChain : public Resource {
+	GDCLASS(FilterChain, Resource);
+
+	int value = 0;
+	Ref<FilterChain> next;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_value", "value"), &FilterChain::set_value);
+		ClassDB::bind_method(D_METHOD("get_value"), &FilterChain::get_value);
+		ClassDB::bind_method(D_METHOD("set_next", "value"), &FilterChain::set_next);
+		ClassDB::bind_method(D_METHOD("get_next"), &FilterChain::get_next);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "value"), "set_value", "get_value");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "next", PROPERTY_HINT_RESOURCE_TYPE, "FilterChain"), "set_next", "get_next");
+	}
+
+public:
+	void set_value(int p_value) { value = p_value; }
+	int get_value() const { return value; }
+	void set_next(const Ref<FilterChain> &p_value) { next = p_value; }
+	Ref<FilterChain> get_next() const { return next; }
+};
+
+// Counts the warnings and keeps the last message.
+struct WarningCounter {
+	static void _handle(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		WarningCounter *self = (WarningCounter *)p_self;
+		if (p_type == ERR_HANDLER_WARNING) {
+			self->count++;
+			self->last = String::utf8(p_errorexp != nullptr && p_errorexp[0] != '\0' ? p_errorexp : p_error);
+		}
+	}
+	WarningCounter() {
+		handler.errfunc = _handle;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~WarningCounter() { remove_error_handler(&handler); }
+
+	ErrorHandlerList handler;
+	int count = 0;
+	String last;
 };
 
 static void register_test_classes() {
@@ -324,6 +387,71 @@ TEST_CASE("[SerializerOptions][Nested] NESTED_OBJECT omits $type for a resource 
 	REQUIRE(table.is_valid());
 	const Dictionary same = table->get_cell(0, 0);
 	CHECK_FALSE(same.has("$type"));
+}
+
+TEST_CASE("[SerializerOptions][Nested] NESTED_OBJECT writes $type for a resource of a derived class") {
+	register_test_classes();
+	TypedArray<FilterHolder> holders = make_holders();
+	Ref<FilterNestedExtra> extra;
+	extra.instantiate();
+	extra->set_bonus(7);
+	Ref<FilterHolder>(holders[1])->set_data(extra);
+	const Ref<DataTable> table = DataTable::create_from_array(holders, Ref<DataTableSchema>(), make_options(PackedStringArray({ "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_OBJECT));
+	REQUIRE(table.is_valid());
+	const Dictionary same = table->get_cell(0, 0);
+	const Dictionary derived = table->get_cell(1, 0);
+	CHECK_FALSE(same.has("$type"));
+	REQUIRE(derived.has("$type"));
+	CHECK(derived["$type"] == "FilterNestedExtra");
+	CHECK(derived["bonus"] == Variant(7));
+}
+
+TEST_CASE("[SerializerOptions][Nested] The flatten depth stops at MAX_FLATTEN_DEPTH with one warning") {
+	register_test_classes();
+	Ref<FilterChain> head;
+	for (int i = 7; i >= 0; i--) {
+		Ref<FilterChain> link;
+		link.instantiate();
+		link->set_value(i);
+		link->set_next(head);
+		head = link;
+	}
+	TypedArray<FilterChain> chains;
+	chains.push_back(head);
+	WarningCounter warnings;
+	ERR_PRINT_OFF;
+	const Ref<DataTable> table = DataTable::create_from_array(chains, Ref<DataTableSchema>(), make_options(PackedStringArray(), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_FLATTEN));
+	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
+	const PackedStringArray names = column_names(table);
+	int max_dots = 0;
+	for (const String &name : names) {
+		max_dots = MAX(max_dots, name.get_slice_count(".") - 1);
+	}
+	CHECK(max_dots == 4);
+	CHECK(names.has("next.next.next.next.value"));
+	CHECK(names.has("next.next.next.next.next")); // The resource path of the level that is not flattened.
+	CHECK_FALSE(names.has("next.next.next.next.next.value"));
+	CHECK(warnings.count == 1);
+	CHECK(warnings.last.contains("4 levels"));
+}
+
+TEST_CASE("[SerializerOptions][Format] The format argument of a reader and writer is typed with its own format class") {
+	// A script that passes another class (a JSON to a CSVReader) is rejected by the analyzer (GDScript) or the compiler (C#).
+	// A dynamic call cannot check the class of a Ref argument, so the bound type is the contract.
+	const char *classes[][2] = { { "CSV", "CSVReader" }, { "CSV", "CSVWriter" }, { "INI", "INIReader" }, { "INI", "INIWriter" }, { "JSON", "JSONReader" }, { "JSON", "JSONWriter" }, { "XML", "XMLReader" }, { "XML", "XMLWriter" }, { "YAML", "YAMLReader" }, { "YAML", "YAMLWriter" } };
+	for (const char *const(&pair)[2] : classes) {
+		for (const char *name : { "open", "open_buffer" }) {
+			const MethodBind *method = ClassDB::get_method(pair[1], name);
+			if (method == nullptr) {
+				continue; // YAML is a module and may be disabled.
+			}
+			const PropertyInfo last = method->get_argument_info(method->get_argument_count() - 1);
+			CHECK(last.name == "format");
+			CHECK(last.type == Variant::OBJECT);
+			CHECK(last.class_name == StringName(pair[0]));
+		}
+	}
 }
 
 TEST_CASE("[SerializerOptions][Format] The text options of a format instance reach the writers") {
