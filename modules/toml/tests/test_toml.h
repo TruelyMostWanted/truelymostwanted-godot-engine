@@ -650,8 +650,11 @@ TEST_CASE("[TOML] Registered as text format FORMAT_TOML") {
 	CHECK(serializer->can_serialize(make_toml_settings(), ResourceTextSerializer::FORMAT_TOML));
 
 	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML);
-	CHECK(text == TOML::serialize(settings));
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true); // The type of the root, so deserialize() needs no type hint.
+	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML, marked);
+	CHECK(text == TOML::serialize(settings, marked));
 	check_toml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_TOML));
 }
 

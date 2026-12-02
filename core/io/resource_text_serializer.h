@@ -87,6 +87,10 @@ public:
 		String ini_list_separator = "."; // INI records: `[Items.0]`.
 	};
 
+	// Reserved keys and the section of the root. Property names cannot start with `$`, so these never collide with properties.
+	static constexpr const char *KEY_TYPE = "$type";
+	static constexpr const char *SECTION_ROOT = "root";
+
 	// One INI section: the path (`root`, `root/entries/0`) and its keys.
 	typedef Pair<String, Dictionary> Section;
 
@@ -117,48 +121,15 @@ public:
 	static Error encode_resource(const Ref<Resource> &p_resource, const Options &p_options, bool p_plain, Dictionary &r_tree, String &r_error, LocalVector<Section> *r_sections = nullptr);
 	static Error decode_resource(const Dictionary &p_tree, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
 
-	// Type in the file: the `type` key of a JSON object or of the INI section `[root]`, if it names a Resource class.
-	static String get_json_marker_type(const Variant &p_data);
-	static String get_ini_marker_type(const String &p_text);
+	// INI section paths use `/` between parts; parts are escaped so keys such as "metadata/x" stay one part.
+	static String section_part_encode(const String &p_part);
+	static String section_part_decode(const String &p_part);
 
-	// JSON.
-	static Error write_json(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
-	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
-	static Error parse_json(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
-
-	// INI.
-	static Error write_ini(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
-	// On error, r_error_line (if given) is the 1-based line of the problem.
-	static Error parse_ini_sections(const String &p_text, LocalVector<Section> &r_sections, String &r_error, int *r_error_line = nullptr);
-	// One INI value as text: Godot Variant syntax (strings quoted), or plain text other tools can read.
-	static String ini_value_to_text(const Variant &p_value, bool p_plain);
-	// Reads an INI value written by ini_value_to_text() in either mode.
-	static Variant ini_text_to_value(const String &p_text);
-	// The tree of an INI text, in the layout of encode_resource(), without creating a resource.
-	static Error parse_ini_tree(const String &p_text, Dictionary &r_tree, String &r_error);
-	static Error parse_ini(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
-
-	// CSV.
-	static Error check_csv(const Ref<Resource> &p_resource, String &r_error);
-	static Error write_csv(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
-	static Error parse_csv(const String &p_text, const String &p_type_hint, const Options &p_options, Ref<Resource> &r_resource, String &r_error);
-	static Vector<Vector<String>> parse_csv_rows(const String &p_text, char32_t p_delimiter);
-	// Like parse_csv_rows(), but fails with ERR_PARSE_ERROR on a quote that is not closed (r_error_line is 1-based).
-	static Error parse_csv_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line);
-	// The delimiter of the options: one character, ',' if the option is empty, longer or a quote or line break.
-	static char32_t get_csv_delimiter(const Options &p_options);
-	static String write_csv_row(const Vector<String> &p_cells, char32_t p_delimiter);
-
-	// XML: one element per resource (`<resource type="..." format_version="1">`), one child element per property.
-	// Implemented in resource_text_serializer_xml.cpp.
-	static String get_xml_marker_type(const String &p_text);
-	static Error write_xml(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
-	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
-	static Error parse_xml(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
+	// The text of each format is written and read by its class: JSON, INI, CSV and XML (write_resource(), parse_resource()).
 
 	// Implementations of the Format values, for serialize() and deserialize(). Core registers JSON, INI, CSV and XML;
 	// modules register theirs (the TOML module registers FORMAT_TOML). The last registration wins. Thread-safe.
-	// Implemented in resource_text_serializer_xml.cpp.
+	// Implemented in resource_text_serializer_formats.cpp.
 	typedef Error (*FormatWriteFunction)(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
 	typedef Error (*FormatParseFunction)(const String &p_text, const String &p_type_hint, const Options &p_options, Ref<Resource> &r_resource, String &r_error);
 	static void register_format(Format p_format, FormatWriteFunction p_write, FormatParseFunction p_parse);

@@ -88,7 +88,7 @@ Checklist for new features: [section 8](#8-checklist-for-new-features).
 #ifdef MODULE_TINYEXR_ENABLED
 ```
 
-**Truely** · `tests/core/io/test_resource_text_serializer_xml.cpp`
+**Truely** · `tests/core/io/test_resource_text_serializer_formats.cpp`
 
 ```cpp
 #include "modules/modules_enabled.gen.h"

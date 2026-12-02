@@ -614,8 +614,7 @@ Variant DataTreeAdapter::_get_data(const Variant &p_node) const {
 
 Error DataTreeAdapter::_set_root(const Variant &p_data) {
 	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
-		json->set_data(p_data);
-		json->emit_changed();
+		json->set_data(p_data); // Emits changed.
 		return OK;
 	}
 	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
@@ -1382,7 +1381,9 @@ Error JSONTreeAdapter::_set_root(const Variant &p_data) {
 	Ref<JSON> json = resource;
 	ERR_FAIL_COND_V(json.is_null(), ERR_UNAVAILABLE);
 	_stage(PATCH_SET_VALUE, PackedStringArray(), String(), p_data, -1);
+	json->set_block_signals(true); // _commit() emits changed once.
 	json->set_data(p_data);
+	json->set_block_signals(false);
 	_commit();
 	return OK;
 }
@@ -1760,7 +1761,7 @@ String INITreeAdapter::format_path(const PackedStringArray &p_path) const {
 	return section.is_empty() ? key : "[" + section + "] " + key;
 }
 
-// What one line of INI text is, by the rules of ResourceTextSerializer::parse_ini_sections(): one item per line,
+// What one line of INI text is, by the rules of INI::parse_sections(): one item per line,
 // `;` and `#` start a comment line, keys before the first header belong to the section "".
 struct INITreeTextLine {
 	enum Kind {
@@ -1790,7 +1791,7 @@ static LocalVector<INITreeTextLine> _ini_tree_scan(const Vector<String> &p_lines
 			info.kind = INITreeTextLine::KIND_KEY;
 			info.key = line.substr(0, MAX(line.find_char('='), 0)).strip_edges();
 			if (info.key.begins_with("\"")) {
-				const Variant parsed = ResourceTextSerializer::ini_text_to_value(info.key);
+				const Variant parsed = INI::text_to_value(info.key);
 				if (parsed.get_type() == Variant::STRING) {
 					info.key = parsed;
 				}
@@ -1963,7 +1964,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 					const String line = lines[i].trim_suffix("\r");
 					const int equal = line.find_char('=');
 					const bool space = line.substr(equal + 1).begins_with(" ");
-					_ini_tree_set_line(lines, i, line.substr(0, equal + 1) + (space ? " " : "") + ResourceTextSerializer::ini_value_to_text(p_value, plain));
+					_ini_tree_set_line(lines, i, line.substr(0, equal + 1) + (space ? " " : "") + INI::value_to_text(p_value, plain));
 					break;
 				}
 			}
@@ -2008,7 +2009,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 					lines.insert(at, cr); // A blank line before the first header.
 				}
 			}
-			lines.insert(at, p_key.property_name_encode() + "=" + ResourceTextSerializer::ini_value_to_text(p_value, plain) + cr);
+			lines.insert(at, p_key.property_name_encode() + "=" + INI::value_to_text(p_value, plain) + cr);
 		} break;
 		case INI_TEXT_ADD_SECTION: {
 			int at = end;

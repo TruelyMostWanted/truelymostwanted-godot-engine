@@ -34,7 +34,7 @@
 #include "core/templates/local_vector.h"
 
 // Internal line scanner of the `key=value` text of INI and CFG files (no class, not bound). It splits the text into
-// section headers and entries; the callers turn the value text into Variants (ResourceTextSerializer::ini_text_to_value())
+// section headers and entries; the callers turn the value text into Variants (INI::text_to_value())
 // and decide what a section means (INI: a Dictionary of keys; CFG: an error).
 class KeyValueScanner {
 public:

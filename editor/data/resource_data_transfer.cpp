@@ -33,6 +33,7 @@
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -84,7 +85,7 @@ static bool _rdt_get_file_keys(const Ref<Resource> &p_resource, RTS::Format p_fo
 		} break;
 		case RTS::FORMAT_INI: {
 			Dictionary tree;
-			if (RTS::parse_ini_tree(p_text, tree, error) != OK) {
+			if (INI::parse_tree(p_text, tree, error) != OK) {
 				return false;
 			}
 			root = tree;

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
@@ -128,6 +129,17 @@ public:
 	Variant get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const;
 
 	// `p_format`: a CSV whose delimiter and headers set the text; null = a new CSV (the project settings).
+	// A list Resource as CSV, and back (the layout of ResourceTextSerializer).
+	static Error check_resource(const Ref<Resource> &p_resource, String &r_error);
+	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+	static Error parse_resource(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error);
+	static Vector<Vector<String>> parse_rows(const String &p_text, char32_t p_delimiter);
+	// Like parse_rows(), but fails with ERR_PARSE_ERROR on a quote that is not closed (r_error_line is 1-based).
+	static Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line);
+	// The delimiter of the options: one character, ',' if the option is empty, longer or a quote or line break.
+	static char32_t get_delimiter_char(const ResourceTextSerializer::Options &p_options);
+	static String write_row(const Vector<String> &p_cells, char32_t p_delimiter);
+
 	static Array parse_string(const String &p_text, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	static String stringify(const Array &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());

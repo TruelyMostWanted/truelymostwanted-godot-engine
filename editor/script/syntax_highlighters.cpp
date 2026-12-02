@@ -31,6 +31,7 @@
 #include "syntax_highlighters.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
@@ -365,7 +366,7 @@ void EditorCSVSyntaxHighlighter::_update_cache() {
 
 	// The delimiter of the edited file (its `delimiter`, or the project default).
 	Ref<TextDataFile> data_file = _get_edited_resource();
-	delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file));
+	delimiter = CSV::get_delimiter_char(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file));
 }
 
 int EditorCSVSyntaxHighlighter::_highlight_line(const String &p_line, int p_state, Dictionary &r_colors) const {

@@ -28,6 +28,8 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_resource_text_serializer_xml)
@@ -381,16 +383,16 @@ TEST_CASE("[ResourceTextSerializer][XML] Other XML files are left to other loade
 	}
 	// Without a marker the file is a plain data file and loads as XML (#268).
 	CHECK(ResourceLoader::get_resource_type(path) == "XML");
-	CHECK(ResourceTextSerializer::get_xml_marker_type(FileAccess::get_file_as_string(path)).is_empty());
+	CHECK(XML::get_marker_type(FileAccess::get_file_as_string(path)).is_empty());
 
 	Ref<Resource> resource;
 	String error;
-	CHECK(ResourceTextSerializer::parse_xml(FileAccess::get_file_as_string(path), String(), resource, error) == ERR_FILE_UNRECOGNIZED);
+	CHECK(XML::parse_resource(FileAccess::get_file_as_string(path), String(), resource, error) == ERR_FILE_UNRECOGNIZED);
 	CHECK(resource.is_null());
 
 	// <resource> with a type that is not a Resource class is not a marker either.
-	CHECK(ResourceTextSerializer::get_xml_marker_type("<resource type=\"Node\"/>").is_empty());
-	CHECK(ResourceTextSerializer::get_xml_marker_type("<resource type=\"XMLTestEntry\"/>") == "XMLTestEntry");
+	CHECK(XML::get_marker_type("<resource type=\"Node\"/>").is_empty());
+	CHECK(XML::get_marker_type("<resource type=\"XMLTestEntry\"/>") == "XMLTestEntry");
 
 	// With a type hint any root element is read as that type.
 	ERR_PRINT_OFF;
@@ -469,11 +471,11 @@ TEST_CASE("[ResourceTextSerializer] serialize() and deserialize() for all format
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(Ref<SerializerOptions>());
 	String expected;
 	String error;
-	REQUIRE(ResourceTextSerializer::write_json(settings, options, expected, error) == OK);
+	REQUIRE(JSON::write_resource(settings, options, expected, error) == OK);
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON) == expected);
-	REQUIRE(ResourceTextSerializer::write_ini(settings, options, expected, error) == OK);
+	REQUIRE(INI::write_resource(settings, options, expected, error) == OK);
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI) == expected);
-	REQUIRE(ResourceTextSerializer::write_xml(settings, options, expected, error) == OK);
+	REQUIRE(XML::write_resource(settings, options, expected, error) == OK);
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML) == expected);
 
 	// JSON has one number type, so only the XML round trip is checked in full here.

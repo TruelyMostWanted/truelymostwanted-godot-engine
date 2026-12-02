@@ -680,7 +680,7 @@ void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("count_records"), &RecordReader::count_records);
 }
 
-// INIReader: lines straight from the window; values like ConfigFile (ResourceTextSerializer::ini_text_to_value()).
+// INIReader: lines straight from the window; values like ConfigFile (INI::text_to_value()).
 
 INIReader::LineKind INIReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
 	const char *begin = p_begin;
@@ -1220,12 +1220,12 @@ bool INIReader::_read_next() {
 		const int equal = line_text.find_char('=');
 		String key = line_text.substr(0, equal).strip_edges();
 		if (key.begins_with("\"")) {
-			const Variant parsed = ResourceTextSerializer::ini_text_to_value(key);
+			const Variant parsed = INI::text_to_value(key);
 			if (parsed.get_type() == Variant::STRING) {
 				key = parsed;
 			}
 		}
-		const Variant value = ResourceTextSerializer::ini_text_to_value(line_text.substr(equal + 1));
+		const Variant value = INI::text_to_value(line_text.substr(equal + 1));
 		if (current_sub.is_empty()) {
 			_field_value(key, value);
 		} else {

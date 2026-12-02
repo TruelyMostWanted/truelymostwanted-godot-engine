@@ -306,7 +306,7 @@ TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 TEST_CASE("[ResourceTextSerializer] Dictionary tree") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	const Ref<TextFormatSettings> settings = make_settings();
-	const Dictionary tree = serializer->resource_to_dictionary(settings);
+	const Dictionary tree = serializer->resource_to_dictionary(settings, metadata_options());
 	CHECK(String(tree["$type"]) == "TextFormatSettings");
 	CHECK(String(tree["quality"]) == "High");
 	const Array cell = tree["cell"];

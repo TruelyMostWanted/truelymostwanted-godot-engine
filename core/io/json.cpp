@@ -1560,3 +1560,56 @@ Variant JSON::_to_native(const Variant &p_json, bool p_allow_objects, int p_dept
 #undef VALUE_TYPE
 #undef ARGS
 #undef PROPS
+
+/////////////////////////////////////////////////////////////////////////////
+// JSON.
+
+String JSON::get_marker_type(const Variant &p_data) {
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return String();
+	}
+	const Dictionary dict = p_data;
+	const Variant type = dict.get(ResourceTextSerializer::KEY_TYPE, Variant());
+	if (type.get_type() != Variant::STRING) {
+		return String();
+	}
+	const String type_name = type;
+	if (type_name == "JSON" || !ResourceTextSerializer::is_resource_type(type_name)) {
+		return String();
+	}
+	return type_name;
+}
+
+Error JSON::write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+	Dictionary tree;
+	const Error err = ResourceTextSerializer::encode_resource(p_resource, p_options, true, tree, r_error);
+	if (err != OK) {
+		return err;
+	}
+	r_text = JSON::stringify(tree, p_options.indent, p_options.sort_keys, true);
+	if (!p_options.indent.is_empty()) {
+		r_text += "\n";
+	}
+	return OK;
+}
+
+Error JSON::parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
+	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
+	Ref<JSON> json;
+	json.instantiate();
+	const Error err = json->parse(p_text);
+	if (err != OK) {
+		r_error = vformat("JSON parse error on line %d: %s", json->get_error_line(), json->get_error_message());
+		return hint.is_empty() ? ERR_FILE_UNRECOGNIZED : ERR_PARSE_ERROR;
+	}
+	const Variant data = json->get_data();
+	if (hint.is_empty() && JSON::get_marker_type(data).is_empty()) {
+		r_error = vformat("The JSON has no key \"%s\" with a Resource type.", ResourceTextSerializer::KEY_TYPE);
+		return ERR_FILE_UNRECOGNIZED;
+	}
+	if (data.get_type() != Variant::DICTIONARY) {
+		r_error = "The JSON must contain an object.";
+		return ERR_INVALID_DATA;
+	}
+	return ResourceTextSerializer::decode_resource(data, hint, r_resource, r_error);
+}

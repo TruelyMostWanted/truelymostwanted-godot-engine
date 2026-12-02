@@ -32,6 +32,7 @@
 
 #include "core/io/data_table_column.h"
 #include "core/io/dir_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/record_reader.h"
 #include "core/object/class_db.h"
@@ -513,7 +514,7 @@ Error INIWriter::_write_record() {
 			error_message = vformat("The section \"%s\" has an empty key.", section);
 			return ERR_INVALID_DATA;
 		}
-		_write(columns[column].property_name_encode() + "=" + ResourceTextSerializer::ini_value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n");
+		_write(columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n");
 	}
 	return OK;
 }

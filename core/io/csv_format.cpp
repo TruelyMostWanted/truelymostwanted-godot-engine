@@ -31,8 +31,11 @@
 #include "csv_format.h"
 
 #include "core/io/data_table_schema.h"
+#include "core/io/ini_format.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/resource_text_serializer_internal.h"
 #include "core/object/class_db.h"
+#include "core/object/script_language.h"
 #include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/variant_utility.h"
@@ -47,7 +50,7 @@ Error CSV::parse_text(const String &p_text, const Ref<SerializerOptions> &p_opti
 	r_line = 0;
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, p_format);
 	Vector<Vector<String>> rows;
-	const Error err = ResourceTextSerializer::parse_csv_rows(p_text, ResourceTextSerializer::get_csv_delimiter(options), rows, r_error, r_line);
+	const Error err = CSV::parse_rows(p_text, CSV::get_delimiter_char(options), rows, r_error, r_line);
 	if (err != OK) {
 		return err;
 	}
@@ -90,7 +93,7 @@ Error CSV::parse_text(const String &p_text, const Ref<SerializerOptions> &p_opti
 
 Error CSV::write_text(const Array &p_data, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format, String &r_text, String &r_error) {
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, p_format);
-	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(options);
+	const char32_t delimiter = CSV::get_delimiter_char(options);
 	if (p_data.is_empty()) {
 		r_text = String();
 		return OK;
@@ -121,7 +124,7 @@ Error CSV::write_text(const Array &p_data, const Ref<SerializerOptions> &p_optio
 
 	String text;
 	if (records && options.csv_headers) {
-		text += ResourceTextSerializer::write_csv_row(columns, delimiter);
+		text += CSV::write_row(columns, delimiter);
 	}
 	for (int i = 0; i < p_data.size(); i++) {
 		const Variant &row = p_data[i];
@@ -140,7 +143,7 @@ Error CSV::write_text(const Array &p_data, const Ref<SerializerOptions> &p_optio
 			r_error = vformat("Row %d: a row must be an Array, a PackedStringArray or a Dictionary.", i + 1);
 			return ERR_INVALID_DATA;
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, delimiter);
+		text += CSV::write_row(cells, delimiter);
 	}
 	r_text = text;
 	return OK;
@@ -151,7 +154,7 @@ Error CSV::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 	header = PackedStringArray();
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<CSV *>(this)));
 	Vector<Vector<String>> rows;
-	const Error err = ResourceTextSerializer::parse_csv_rows(p_text, ResourceTextSerializer::get_csv_delimiter(options), rows, r_error, r_line);
+	const Error err = CSV::parse_rows(p_text, CSV::get_delimiter_char(options), rows, r_error, r_line);
 	if (err != OK) {
 		return err;
 	}
@@ -184,7 +187,7 @@ Error CSV::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 
 Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<CSV *>(this)));
-	const char32_t separator = ResourceTextSerializer::get_csv_delimiter(options);
+	const char32_t separator = CSV::get_delimiter_char(options);
 	const Array rows = p_data;
 	String text;
 	if (!header.is_empty()) {
@@ -198,7 +201,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 			const PackedStringArray values = rows[i];
 			cells.resize(MAX(cells.size(), values.size()));
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, separator);
+		text += CSV::write_row(cells, separator);
 	}
 	for (int i = 0; i < rows.size(); i++) {
 		const Variant &row = rows[i];
@@ -211,7 +214,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 		for (const String &value : values) {
 			cells.push_back(value);
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, separator);
+		text += CSV::write_row(cells, separator);
 	}
 	r_text = text;
 	return OK;
@@ -477,7 +480,7 @@ Ref<DataTableValidation> CSV::_validate_data(const Ref<DataTableSchema> &p_schem
 void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const {
 	// The line on which each record starts, with the quote and line break rules of parse_csv_rows():
 	// a quoted cell can span lines, empty lines are no records.
-	const char32_t separator = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), Ref<Resource>(const_cast<CSV *>(this))));
+	const char32_t separator = CSV::get_delimiter_char(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), Ref<Resource>(const_cast<CSV *>(this))));
 	LocalVector<int> record_lines;
 	bool in_quotes = false;
 	bool in_record = false;
@@ -755,4 +758,382 @@ void CSV::_bind_methods() {
 	ClassDB::bind_static_method("CSV", D_METHOD("stringify", "data", "options", "format"), &CSV::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 	ClassDB::bind_static_method("CSV", D_METHOD("serialize", "resource", "options", "format"), &CSV::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 	ClassDB::bind_static_method("CSV", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &CSV::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+}
+
+static char32_t _csv_delimiter(const ResourceTextSerializer::Options &p_options) {
+	if (p_options.csv_delimiter.length() != 1) {
+		return ',';
+	}
+	const char32_t c = p_options.csv_delimiter[0];
+	if (c == '"' || c == '\n' || c == '\r') {
+		return ',';
+	}
+	return c;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// CSV.
+
+Vector<Vector<String>> CSV::parse_rows(const String &p_text, char32_t p_delimiter) {
+	// An unclosed quote takes the rest of the text as its cell.
+	Vector<Vector<String>> rows;
+	String error;
+	int error_line = 0;
+	CSV::parse_rows(p_text, p_delimiter, rows, error, error_line);
+	return rows;
+}
+
+Error CSV::parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line) {
+	r_rows.clear();
+	Vector<String> row;
+	String cell;
+	bool in_quotes = false;
+	bool row_has_content = false;
+	int line = 1;
+	int quote_line = 0;
+	int start = 0;
+	if (!p_text.is_empty() && p_text[0] == 0xFEFF) {
+		start = 1; // UTF-8 byte order mark.
+	}
+	const int length = p_text.length();
+	for (int i = start; i < length; i++) {
+		const char32_t c = p_text[i];
+		if (c == '\n') {
+			line++;
+		}
+		if (in_quotes) {
+			if (c == '"') {
+				if (i + 1 < length && p_text[i + 1] == '"') {
+					cell += '"';
+					i++;
+				} else {
+					in_quotes = false;
+				}
+			} else {
+				cell += c;
+			}
+			continue;
+		}
+		if (c == '"' && cell.is_empty()) {
+			in_quotes = true;
+			quote_line = line;
+			row_has_content = true;
+		} else if (c == p_delimiter) {
+			row.push_back(cell);
+			cell = String();
+			row_has_content = true;
+		} else if (c == '\n' || c == '\r') {
+			if (c == '\r' && i + 1 < length && p_text[i + 1] == '\n') {
+				i++;
+				line++;
+			}
+			if (row_has_content || !cell.is_empty()) {
+				row.push_back(cell);
+				r_rows.push_back(row);
+			}
+			row.clear();
+			cell = String();
+			row_has_content = false;
+		} else {
+			cell += c;
+		}
+	}
+	if (row_has_content || !cell.is_empty()) {
+		row.push_back(cell);
+		r_rows.push_back(row);
+	}
+	if (in_quotes) {
+		r_error = vformat("Line %d: the quoted cell is not closed.", quote_line);
+		r_error_line = quote_line;
+		return ERR_PARSE_ERROR;
+	}
+	return OK;
+}
+
+char32_t CSV::get_delimiter_char(const ResourceTextSerializer::Options &p_options) {
+	return _csv_delimiter(p_options);
+}
+
+String CSV::write_row(const Vector<String> &p_cells, char32_t p_delimiter) {
+	String line;
+	if (p_cells.size() == 1 && p_cells[0].is_empty()) {
+		return "\"\"\n"; // An empty line is no row when reading.
+	}
+	for (int i = 0; i < p_cells.size(); i++) {
+		if (i > 0) {
+			line += p_delimiter;
+		}
+		const String &cell = p_cells[i];
+		if (cell.contains_char(p_delimiter) || cell.contains_char('"') || cell.contains_char('\n') || cell.contains_char('\r') || cell != cell.strip_edges()) {
+			line += "\"" + cell.replace("\"", "\"\"") + "\"";
+		} else {
+			line += cell;
+		}
+	}
+	return line + "\n";
+}
+
+static bool _is_simple_csv_type(Variant::Type p_type) {
+	return p_type != Variant::OBJECT && p_type != Variant::ARRAY && p_type != Variant::DICTIONARY && !ResourceTextSerializerInternal::is_packed_type(p_type) && p_type != Variant::RID && p_type != Variant::CALLABLE && p_type != Variant::SIGNAL;
+}
+
+// The one typed resource array of a list resource.
+static Error _find_csv_list(const Ref<Resource> &p_resource, PropertyInfo &r_list, String &r_error) {
+	LocalVector<PropertyInfo> properties;
+	ResourceTextSerializer::get_serialized_properties(p_resource.ptr(), properties);
+	int found = 0;
+	for (const PropertyInfo &info : properties) {
+		if (info.type != Variant::ARRAY) {
+			continue;
+		}
+		const Array array = p_resource->get(info.name);
+		if (array.is_typed() && array.get_typed_builtin() == Variant::OBJECT) {
+			r_list = info;
+			found++;
+		}
+	}
+	if (found != 1) {
+		r_error = vformat("CSV needs exactly one typed array of resources (for example Array[Entry]) in %s; found %d.", ResourceTextSerializer::get_type_name(p_resource.ptr()), found);
+		return ERR_INVALID_DATA;
+	}
+	return OK;
+}
+
+// Columns of a CSV without header row: the stored properties of the element class, in property order.
+static bool _is_csv_positional_column(const PropertyInfo &p_info) {
+	return !(p_info.name == "resource_local_to_scene" || p_info.name == "resource_name" || p_info.name.begins_with("metadata/"));
+}
+
+static Ref<Resource> _instantiate_element(const Array &p_list, String &r_error) {
+	const Ref<Script> script = p_list.get_typed_script();
+	if (script.is_valid()) {
+		return ResourceTextSerializerInternal::instantiate_script(script, r_error);
+	}
+	return ResourceTextSerializer::instantiate_type(p_list.get_typed_class_name(), r_error);
+}
+
+static String _csv_cell_text(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			return String();
+		case Variant::BOOL:
+			return bool(p_value) ? "true" : "false";
+		case Variant::INT:
+			return itos(p_value);
+		case Variant::FLOAT:
+			return INI::value_to_text(p_value, true);
+		case Variant::ARRAY: {
+			const Array array = p_value;
+			String text;
+			for (int i = 0; i < array.size(); i++) {
+				if (i > 0) {
+					text += ", ";
+				}
+				text += _csv_cell_text(array[i]);
+			}
+			return text;
+		}
+		default:
+			return p_value;
+	}
+}
+
+Error CSV::check_resource(const Ref<Resource> &p_resource, String &r_error) {
+	if (p_resource.is_null()) {
+		r_error = "The resource is null.";
+		return ERR_INVALID_PARAMETER;
+	}
+	PropertyInfo list_info;
+	Error err = _find_csv_list(p_resource, list_info, r_error);
+	if (err != OK) {
+		return err;
+	}
+	const String type = ResourceTextSerializer::get_type_name(p_resource.ptr());
+
+	// Other properties are not lost only if they keep their defaults.
+	String instantiate_error;
+	const Ref<Resource> fresh = ResourceTextSerializerInternal::instantiate_like(p_resource, instantiate_error);
+	if (fresh.is_null()) {
+		r_error = instantiate_error;
+		return ERR_INVALID_DATA;
+	}
+	LocalVector<PropertyInfo> properties;
+	ResourceTextSerializer::get_serialized_properties(p_resource.ptr(), properties);
+	for (const PropertyInfo &info : properties) {
+		if (info.name == list_info.name) {
+			continue;
+		}
+		const Variant value = p_resource->get(info.name);
+		if (ResourceTextSerializerInternal::is_skipped_default(info.name, value)) {
+			continue;
+		}
+		if (info.name.begins_with("metadata/") || !bool(Variant::evaluate(Variant::OP_EQUAL, value, fresh->get(info.name)))) {
+			r_error = vformat("%s can't be saved as CSV: the property '%s' is not the list and would be lost. Use JSON or INI.", type, info.name);
+			return ERR_INVALID_DATA;
+		}
+	}
+
+	const Array list = p_resource->get(list_info.name);
+	Variant element_script;
+	const PropertyInfo element_info = ResourceTextSerializerInternal::get_element_info(list_info, list, element_script);
+	const String element_type = ResourceTextSerializerInternal::get_declared_type(element_info, element_script);
+	// CSV::write_resource() instantiates the element class for the columns: an abstract one (Array[InputEvent]) can't be written (#404).
+	String element_error;
+	if (_instantiate_element(list, element_error).is_null()) {
+		r_error = vformat("%s can't be saved as CSV: %s", type, element_error);
+		return ERR_INVALID_DATA;
+	}
+	for (int i = 0; i < list.size(); i++) {
+		const Ref<Resource> element = list[i];
+		if (element.is_null()) {
+			r_error = vformat("%s can't be saved as CSV: element %d of '%s' is null.", type, i, list_info.name);
+			return ERR_INVALID_DATA;
+		}
+		if (ResourceTextSerializer::get_type_name(element.ptr()) != element_type || element->get_script().get_validated_object() != list.get_typed_script().get_validated_object()) {
+			r_error = vformat("%s can't be saved as CSV: element %d of '%s' is a %s, not a %s.", type, i, list_info.name, ResourceTextSerializer::get_type_name(element.ptr()), element_type);
+			return ERR_INVALID_DATA;
+		}
+		LocalVector<PropertyInfo> element_properties;
+		ResourceTextSerializer::get_serialized_properties(element.ptr(), element_properties);
+		for (const PropertyInfo &info : element_properties) {
+			const Variant value = element->get(info.name);
+			const Variant::Type value_type = info.type == Variant::NIL ? value.get_type() : info.type;
+			if (info.name.begins_with("metadata/") || !_is_simple_csv_type(value_type)) {
+				r_error = vformat("%s can't be saved as CSV: the property '%s' of element %d is not a simple value (%s). Use JSON or INI.", type, info.name, i, info.name.begins_with("metadata/") ? String("metadata") : Variant::get_type_name(value_type));
+				return ERR_INVALID_DATA;
+			}
+		}
+	}
+	return OK;
+}
+
+Error CSV::write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+	Error err = CSV::check_resource(p_resource, r_error);
+	if (err != OK) {
+		return err;
+	}
+	PropertyInfo list_info;
+	err = _find_csv_list(p_resource, list_info, r_error);
+	if (err != OK) {
+		return err;
+	}
+	const Array list = p_resource->get(list_info.name);
+	const char32_t delimiter = _csv_delimiter(p_options);
+
+	// Columns: the stored properties of the element class.
+	String instantiate_error;
+	const Ref<Resource> sample = _instantiate_element(list, instantiate_error);
+	if (sample.is_null()) {
+		r_error = instantiate_error;
+		return ERR_INVALID_DATA;
+	}
+	LocalVector<PropertyInfo> columns;
+	LocalVector<PropertyInfo> properties;
+	ResourceTextSerializer::get_serialized_properties(sample.ptr(), properties);
+	for (const PropertyInfo &info : properties) {
+		if (!p_options.csv_headers) {
+			// Without a header the reader maps the cells by position: always the same columns.
+			if (_is_csv_positional_column(info)) {
+				columns.push_back(info);
+			}
+			continue;
+		}
+		bool used = !(info.name == "resource_local_to_scene" || info.name == "resource_name");
+		for (int i = 0; i < list.size() && !used; i++) {
+			const Ref<Resource> element = list[i];
+			used = !ResourceTextSerializerInternal::is_skipped_default(info.name, element->get(info.name));
+		}
+		if (used) {
+			columns.push_back(info);
+		}
+	}
+
+	String text;
+	if (p_options.csv_headers) {
+		Vector<String> header;
+		for (const PropertyInfo &info : columns) {
+			header.push_back(info.name);
+		}
+		text += CSV::write_row(header, delimiter);
+	}
+	for (int i = 0; i < list.size(); i++) {
+		const Ref<Resource> element = list[i];
+		Vector<String> cells;
+		for (const PropertyInfo &info : columns) {
+			bool omit = false;
+			const Variant value = ResourceTextSerializerInternal::encode_plain_value(element->get(info.name), info, p_options.enums_as_names, p_options.full_precision_floats, vformat("%s/%d/%s", list_info.name, i, info.name), omit);
+			cells.push_back(omit ? String() : _csv_cell_text(value));
+		}
+		text += CSV::write_row(cells, delimiter);
+	}
+	r_text = text;
+	return OK;
+}
+
+Error CSV::parse_resource(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
+	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
+	if (hint.is_empty()) {
+		r_error = "A CSV file has no type of its own: load it with a type hint, for example ResourceLoader.load(path, \"MyList\").";
+		return ERR_INVALID_PARAMETER;
+	}
+	String instantiate_error;
+	const Ref<Resource> probe = ResourceTextSerializer::instantiate_type(hint, instantiate_error);
+	if (probe.is_null()) {
+		r_error = instantiate_error;
+		return ERR_INVALID_PARAMETER;
+	}
+	PropertyInfo list_info;
+	const Error err = _find_csv_list(probe, list_info, r_error);
+	if (err != OK) {
+		return err;
+	}
+
+	const Vector<Vector<String>> rows = CSV::parse_rows(p_text, _csv_delimiter(p_options));
+	Array items;
+	Vector<String> header;
+	int first_row = 1;
+	if (!p_options.csv_headers) {
+		// No header row: the columns are the stored properties of the element class.
+		String element_error;
+		const Ref<Resource> sample = _instantiate_element(probe->get(list_info.name), element_error);
+		if (sample.is_null()) {
+			r_error = element_error;
+			return ERR_INVALID_DATA;
+		}
+		LocalVector<PropertyInfo> properties;
+		ResourceTextSerializer::get_serialized_properties(sample.ptr(), properties);
+		for (const PropertyInfo &info : properties) {
+			if (_is_csv_positional_column(info)) {
+				header.push_back(info.name);
+			}
+		}
+		first_row = 0;
+	} else if (!rows.is_empty()) {
+		header = rows[0];
+		for (int c = 0; c < header.size(); c++) {
+			header.write[c] = header[c].strip_edges();
+		}
+	}
+	if (!rows.is_empty()) {
+		bool warned = false;
+		for (int r = first_row; r < rows.size(); r++) {
+			const Vector<String> &row = rows[r];
+			if (row.size() > header.size() && !warned) {
+				WARN_PRINT(vformat("CSV row %d has more cells than the header; extra cells are skipped.", r + 1));
+				warned = true;
+			}
+			Dictionary item;
+			for (int c = 0; c < MIN(row.size(), header.size()); c++) {
+				if (!header[c].is_empty()) {
+					item[header[c]] = row[c];
+				}
+			}
+			items.push_back(item);
+		}
+	}
+
+	Dictionary tree;
+	tree[ResourceTextSerializer::KEY_TYPE] = hint;
+	tree[list_info.name] = items;
+	return ResourceTextSerializer::decode_resource(tree, hint, r_resource, r_error);
 }

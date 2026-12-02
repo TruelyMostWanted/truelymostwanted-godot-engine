@@ -30,10 +30,13 @@
 
 #include "resource_format_text_tree.h"
 
+#include "core/io/csv_format.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/text_data_file.h"
+#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/string/char_utils.h"
@@ -254,7 +257,7 @@ bool ResourceFormatSaverTextTree::recognize_path(const Ref<Resource> &p_resource
 // JSON.
 
 Error ResourceFormatLoaderResourceJSON::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_json(p_text, p_type_hint, r_resource, r_error);
+	return JSON::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 String ResourceFormatLoaderResourceJSON::_get_marker_type(const String &p_text) const {
@@ -267,14 +270,14 @@ bool ResourceFormatLoaderResourceJSON::handles_type(const String &p_type) const 
 }
 
 Error ResourceFormatSaverResourceJSON::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_json(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
+	return JSON::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // INI.
 
 Error ResourceFormatLoaderResourceINI::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_ini(p_text, p_type_hint, r_resource, r_error);
+	return INI::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 String ResourceFormatLoaderResourceINI::_get_marker_type(const String &p_text) const {
@@ -282,31 +285,31 @@ String ResourceFormatLoaderResourceINI::_get_marker_type(const String &p_text) c
 }
 
 Error ResourceFormatSaverResourceINI::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_ini(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
+	return INI::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // CSV.
 
 Error ResourceFormatLoaderResourceCSV::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_csv(p_text, p_type_hint, ResourceTextSerializer::get_file_options(), r_resource, r_error);
+	return CSV::parse_resource(p_text, p_type_hint, ResourceTextSerializer::get_file_options(), r_resource, r_error);
 }
 
 Error ResourceFormatSaverResourceCSV::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_csv(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
+	return CSV::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // XML.
 
 Error ResourceFormatLoaderResourceXML::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_xml(p_text, p_type_hint, r_resource, r_error);
+	return XML::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 String ResourceFormatLoaderResourceXML::_get_marker_type(const String &p_text) const {
-	return ResourceTextSerializer::get_xml_marker_type(p_text);
+	return XML::get_marker_type(p_text);
 }
 
 Error ResourceFormatSaverResourceXML::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_xml(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
+	return XML::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
