@@ -213,6 +213,8 @@ void Variant::_register_variant_constructors() {
 	add_constructor<VariantConstructorToArray<PackedVector3Array>>(sarray("from"));
 	add_constructor<VariantConstructorToArray<PackedColorArray>>(sarray("from"));
 	add_constructor<VariantConstructorToArray<PackedVector4Array>>(sarray("from"));
+	add_constructor<VariantConstructorArrayCapacity>(sarray("capacity"));
+	add_constructor<VariantConstructorTypedArrayCapacity>(sarray("base", "type", "class_name", "script", "capacity"));
 
 	add_constructor<VariantConstructNoArgs<PackedByteArray>>(sarray());
 	add_constructor<VariantConstructor<PackedByteArray, PackedByteArray>>(sarray("from"));

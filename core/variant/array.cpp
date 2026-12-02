@@ -326,9 +326,28 @@ Error Array::resize(int p_new_size) {
 	return err;
 }
 
-Error Array::reserve(int p_new_size) {
+Error Array::reserve(int64_t p_capacity) {
 	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
-	return _p->array.reserve(p_new_size);
+	ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
+	ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+	return _p->array.reserve(p_capacity);
+}
+
+int64_t Array::capacity() const {
+	return _p->array.capacity();
+}
+
+Error Array::set_capacity(int64_t p_capacity) {
+	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
+	ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
+	ERR_FAIL_COND_V_MSG(p_capacity < size(), ERR_INVALID_PARAMETER, vformat("Capacity %d must not be smaller than the size %d.", p_capacity, size()));
+	ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+	return _p->array.reserve_exact(p_capacity);
+}
+
+Error Array::trim_excess() {
+	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
+	return _p->array.shrink_to_fit();
 }
 
 Error Array::insert(int p_pos, const Variant &p_value) {

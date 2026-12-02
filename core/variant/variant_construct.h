@@ -574,6 +574,96 @@ public:
 	}
 };
 
+// Array(capacity: int).
+class VariantConstructorArrayCapacity {
+public:
+	static void construct(Variant &r_ret, const Variant **p_args, Callable::CallError &r_error) {
+		if (p_args[0]->get_type() != Variant::INT && p_args[0]->get_type() != Variant::FLOAT) {
+			r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+			r_error.argument = 0;
+			r_error.expected = Variant::INT;
+			return;
+		}
+
+		Array arr;
+		arr.reserve(p_args[0]->operator int64_t());
+		r_ret = arr;
+	}
+
+	static inline void validated_construct(Variant *r_ret, const Variant **p_args) {
+		Array arr;
+		arr.reserve(VariantInternalAccessor<int64_t>::get(p_args[0]));
+		*r_ret = arr;
+	}
+
+	static void ptr_construct(void *p_base, const void **p_args) {
+		Array arr;
+		arr.reserve(PtrToArg<int64_t>::convert(p_args[0]));
+		PtrConstruct<Array>::construct(arr, p_base);
+	}
+
+	static int get_argument_count() {
+		return 1;
+	}
+
+	static Variant::Type get_argument_type(int p_arg) {
+		return Variant::INT;
+	}
+
+	static Variant::Type get_base_type() {
+		return Variant::ARRAY;
+	}
+};
+
+// Array(base, type, class_name, script, capacity).
+class VariantConstructorTypedArrayCapacity {
+public:
+	static void construct(Variant &r_ret, const Variant **p_args, Callable::CallError &r_error) {
+		if (p_args[4]->get_type() != Variant::INT && p_args[4]->get_type() != Variant::FLOAT) {
+			r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+			r_error.argument = 4;
+			r_error.expected = Variant::INT;
+			return;
+		}
+
+		VariantConstructorTypedArray::construct(r_ret, p_args, r_error);
+		if (r_error.error == Callable::CallError::CALL_OK) {
+			VariantInternalAccessor<Array>::get(&r_ret).reserve(p_args[4]->operator int64_t());
+		}
+	}
+
+	static inline void validated_construct(Variant *r_ret, const Variant **p_args) {
+		VariantConstructorTypedArray::validated_construct(r_ret, p_args);
+		VariantInternalAccessor<Array>::get(r_ret).reserve(VariantInternalAccessor<int64_t>::get(p_args[4]));
+	}
+
+	static void ptr_construct(void *p_base, const void **p_args) {
+		const Array &base_arr = PtrToArg<Array>::convert(p_args[0]);
+		const uint32_t type = PtrToArg<uint32_t>::convert(p_args[1]);
+		const StringName &class_name = PtrToArg<StringName>::convert(p_args[2]);
+		const Variant &script = PtrToArg<Variant>::convert(p_args[3]);
+		Array dst_arr = Array(base_arr, type, class_name, script);
+		dst_arr.reserve(PtrToArg<int64_t>::convert(p_args[4]));
+
+		PtrConstruct<Array>::construct(dst_arr, p_base);
+	}
+
+	static int get_argument_count() {
+		return 5;
+	}
+
+	static Variant::Type get_argument_type(int p_arg) {
+		if (p_arg == 4) {
+			return Variant::INT;
+		}
+		return VariantConstructorTypedArray::get_argument_type(p_arg);
+	}
+
+	static Variant::Type get_base_type() {
+		return Variant::ARRAY;
+	}
+};
+
 template <typename T>
 class VariantConstructorToArray {
 public:
