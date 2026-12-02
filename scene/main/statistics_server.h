@@ -54,6 +54,7 @@ public:
 	static constexpr const char *SETTING_AUTO_SAVE = "application/achievements/auto_save";
 	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "application/achievements/auto_save_interval";
 	static constexpr const char *SAVE_SECTION = "statistics";
+	static constexpr const char *SAVE_TIME_SECTION = "statistics_changed_time"; // Unix time of the last change per id; old files have none.
 
 private:
 	// A registered statistic with its value, or only a value from the save file whose id is not registered (yet).

@@ -334,6 +334,8 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 
 	server->add_value("kills", 12);
 	server->add_value("meters", 3.25);
+	const int64_t kills_time = server->get_state("kills")->get_changed_time();
+	CHECK(kills_time > 0);
 	CHECK(server->save() == OK);
 	CHECK_FALSE(server->is_dirty());
 
@@ -344,12 +346,16 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	CHECK(int64_t(written->get_value("statistics", "kills")) == 12);
 	CHECK(double(written->get_value("statistics", "meters")) == doctest::Approx(3.25));
 	CHECK(int64_t(written->get_value("statistics", "from_pack")) == 7);
+	CHECK(int64_t(written->get_value("statistics_changed_time", "kills")) == kills_time);
+	CHECK_FALSE(written->has_section_key("statistics_changed_time", "from_pack"));
 
 	server->reset_value("kills");
 	CHECK(server->load() == OK);
 	CHECK(int64_t(server->get_value("kills")) == 12);
+	CHECK(server->get_state("kills")->get_changed_time() == kills_time);
 	CHECK(server->register_statistic(make_statistic("from_pack")) == OK);
 	CHECK(int64_t(server->get_value("from_pack")) == 7);
+	CHECK(server->get_state("from_pack")->get_changed_time() == 0); // An old file has no time.
 
 	// Unregistering keeps the value for the next registration.
 	CHECK(server->unregister_statistic("kills") == OK);

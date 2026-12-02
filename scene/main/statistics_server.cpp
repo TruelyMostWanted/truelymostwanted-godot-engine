@@ -286,6 +286,9 @@ Error StatisticsServer::save() {
 		if (file->has_section(SAVE_SECTION)) {
 			file->erase_section(SAVE_SECTION);
 		}
+		if (file->has_section(SAVE_TIME_SECTION)) {
+			file->erase_section(SAVE_TIME_SECTION);
+		}
 	} else {
 		const String folder = path.get_base_dir();
 		if (!DirAccess::exists(folder)) {
@@ -294,6 +297,9 @@ Error StatisticsServer::save() {
 	}
 	for (const KeyValue<StringName, Entry> &kv : entries) {
 		file->set_value(SAVE_SECTION, kv.key, kv.value.value);
+		if (kv.value.changed_time != 0) {
+			file->set_value(SAVE_TIME_SECTION, kv.key, kv.value.changed_time);
+		}
 	}
 	const Error error = file->save(path);
 	ERR_FAIL_COND_V_MSG(error != OK, error, vformat("StatisticsServer.save(): could not write \"%s\".", path));
@@ -318,6 +324,8 @@ Error StatisticsServer::load() {
 	// The file replaces every value: registered statistics missing in it go back to their default.
 	LocalVector<StringName> unknown;
 	for (KeyValue<StringName, Entry> &kv : entries) {
+		kv.value.changed_time = 0;
+		kv.value.from_sync = false;
 		if (kv.value.statistic.is_valid()) {
 			kv.value.value = kv.value.statistic->get_typed_default();
 		} else {
@@ -338,6 +346,15 @@ Error StatisticsServer::load() {
 				}
 			} else if (_is_number(value)) {
 				entries.insert(key, Entry{ Ref<Statistic>(), value });
+			}
+		}
+	}
+	if (file->has_section(SAVE_TIME_SECTION)) {
+		for (const String &key : file->get_section_keys(SAVE_TIME_SECTION)) {
+			Entry *entry = entries.getptr(key);
+			const Variant time = file->get_value(SAVE_TIME_SECTION, key);
+			if (entry && time.get_type() == Variant::INT) {
+				entry->changed_time = time;
 			}
 		}
 	}

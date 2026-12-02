@@ -20,7 +20,7 @@
 	</tutorials>
 	<members>
 		<member name="changed_time" type="int" setter="" getter="get_changed_time">
-			Unix time in seconds of the last change of the value. [code]0[/code] if it never changed in this run, for example when it was loaded from the save file.
+			Unix time in seconds of the last change of the value. It is saved in the section [code]statistics_changed_time[/code] of the save file and restored by [method StatisticsServer.load]. [code]0[/code] if the value never changed, or the file has no time for it (an older file).
 		</member>
 		<member name="from_sync" type="bool" setter="" getter="is_from_sync">
 			[code]true[/code] if the last change came from [method StatisticsServer.sync_value].
