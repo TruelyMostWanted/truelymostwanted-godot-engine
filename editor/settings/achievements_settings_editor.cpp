@@ -108,6 +108,7 @@ void AchievementsSettingsEditor::_save_catalog() {
 		error = ResourceSaver::save(catalog, catalog_path);
 	}
 	ERR_FAIL_COND_MSG(error != OK, vformat("Achievements: could not save the catalog \"%s\".", catalog_path));
+	catalog_modified = FileAccess::get_modified_time(catalog_path);
 	if (EditorFileSystem::get_singleton()) {
 		EditorFileSystem::get_singleton()->update_file(catalog_path);
 	}
@@ -118,6 +119,7 @@ void AchievementsSettingsEditor::_edit(const String &p_path) {
 	_unwatch_all();
 	catalog_path = p_path;
 	catalog.unref();
+	catalog_modified = FileAccess::exists(p_path) ? FileAccess::get_modified_time(p_path) : 0;
 	path_edit->set_text(p_path);
 	if (!p_path.is_empty() && FileAccess::exists(p_path)) {
 		if (p_path.get_extension().to_lower() == "json") {
@@ -180,7 +182,8 @@ void AchievementsSettingsEditor::_file_created(const String &p_path) {
 
 void AchievementsSettingsEditor::update_catalog() {
 	const String path = GLOBAL_GET(AchievementsServer::SETTING_CATALOG);
-	if (path != catalog_path || catalog.is_null()) {
+	// Also reload when the file changed on disk (version control, another editor).
+	if (path != catalog_path || catalog.is_null() || (!dirty && !path.is_empty() && FileAccess::exists(path) && FileAccess::get_modified_time(path) != catalog_modified)) {
 		_edit(path);
 	}
 }

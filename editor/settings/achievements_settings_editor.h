@@ -57,6 +57,7 @@ class AchievementsSettingsEditor : public VBoxContainer {
 	Timer *save_timer = nullptr;
 
 	String catalog_path;
+	uint64_t catalog_modified = 0;
 	Ref<AchievementCatalog> catalog;
 	HashSet<ObjectID> watched; // The catalog and its sub-resources whose `changed` signal is connected.
 	bool dirty = false;

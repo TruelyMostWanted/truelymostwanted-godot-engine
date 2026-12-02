@@ -131,7 +131,7 @@ bool AchievementsServer::_is_met(const Definition &p_definition) const {
 	for (int i = 0; i < conditions.size(); i++) {
 		const Ref<AchievementCondition> condition = conditions[i];
 		double value;
-		const bool met = condition.is_valid() && _get_statistic_value(p_definition.statistics[i], value) && condition->is_met(value);
+		const bool met = condition.is_valid() && i < p_definition.statistics.size() && _get_statistic_value(p_definition.statistics[i], value) && condition->is_met(value);
 		if (met && match_any) {
 			return true;
 		}
@@ -208,8 +208,11 @@ void AchievementsServer::_pack_mounted(const String &p_path, const Ref<PCKMountR
 			continue;
 		}
 		StringName id;
-		if (_load_catalog(file, &id) == OK) {
-			pack_catalogs[p_path].push_back(id);
+		if (_load_catalog(file, &id, true) == OK) {
+			LocalVector<StringName> &ids = pack_catalogs[p_path];
+			if (!ids.has(id)) {
+				ids.push_back(id);
+			}
 		}
 	}
 }
@@ -228,7 +231,7 @@ void AchievementsServer::_pack_unmounted(const String &p_path, const Ref<PCKMoun
 	}
 }
 
-Error AchievementsServer::_load_catalog(const String &p_path, StringName *r_id) {
+Error AchievementsServer::_load_catalog(const String &p_path, StringName *r_id, bool p_skip_loaded) {
 	ACHIEVEMENTS_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_FILE_BAD_PATH, "AchievementsServer.load_catalog(): the path is empty.");
 	Ref<AchievementCatalog> catalog;
@@ -243,6 +246,9 @@ Error AchievementsServer::_load_catalog(const String &p_path, StringName *r_id) 
 		catalog = ResourceLoader::load(p_path);
 		ERR_FAIL_COND_V_MSG(catalog.is_null(), ERR_FILE_UNRECOGNIZED, vformat("AchievementsServer.load_catalog(): \"%s\" is not an AchievementCatalog.", p_path));
 	}
+	if (p_skip_loaded && catalogs.has(catalog->get_id())) {
+		return ERR_ALREADY_EXISTS; // Silent: a pack may carry a catalog that is loaded already.
+	}
 	const Error error = add_catalog(catalog);
 	if (error == OK && r_id) {
 		*r_id = catalog->get_id();
@@ -251,7 +257,7 @@ Error AchievementsServer::_load_catalog(const String &p_path, StringName *r_id) 
 }
 
 Error AchievementsServer::load_catalog(const String &p_path) {
-	return _load_catalog(p_path, nullptr);
+	return _load_catalog(p_path, nullptr, false);
 }
 
 Error AchievementsServer::add_catalog(const Ref<AchievementCatalog> &p_catalog) {
@@ -259,6 +265,18 @@ Error AchievementsServer::add_catalog(const Ref<AchievementCatalog> &p_catalog) 
 	ERR_FAIL_COND_V_MSG(p_catalog.is_null(), ERR_INVALID_PARAMETER, "AchievementsServer.add_catalog(): the catalog is null.");
 	const StringName id = p_catalog->get_id();
 	ERR_FAIL_COND_V_MSG(catalogs.has(id), ERR_ALREADY_EXISTS, vformat("AchievementsServer.add_catalog(): a catalog with the id \"%s\" is already loaded.", id));
+
+	HashSet<StringName> seen_ids;
+	for (const Variant &item : p_catalog->get_achievements()) {
+		const Ref<Achievement> achievement = item;
+		if (achievement.is_null() || achievement->get_id() == StringName()) {
+			continue;
+		}
+		if (seen_ids.has(achievement->get_id())) {
+			WARN_PRINT(vformat("AchievementsServer.add_catalog(): the catalog \"%s\" has the achievement id \"%s\" more than once; the last one counts.", id, achievement->get_id()));
+		}
+		seen_ids.insert(achievement->get_id());
+	}
 
 	Catalog entry;
 	entry.catalog = p_catalog;
@@ -397,7 +415,7 @@ double AchievementsServer::get_progress(const StringName &p_id) const {
 	for (int i = 0; i < conditions.size(); i++) {
 		const Ref<AchievementCondition> condition = conditions[i];
 		double value;
-		if (condition.is_valid() && _get_statistic_value(definition->statistics[i], value) && condition->is_met(value)) {
+		if (condition.is_valid() && i < (int)definition->statistics.size() && _get_statistic_value(definition->statistics[i], value) && condition->is_met(value)) {
 			met++;
 		}
 	}
@@ -419,8 +437,9 @@ PackedFloat64Array AchievementsServer::get_condition_progress(const StringName &
 		return result;
 	}
 	const double goal = condition->get_value();
-	double value;
-	const bool known = _get_statistic_value(definition->statistics[p_index], value);
+	double value = 0.0;
+	// A condition added after the catalog was loaded has no statistic in the snapshot: not met.
+	const bool known = p_index < (int)definition->statistics.size() && _get_statistic_value(definition->statistics[p_index], value);
 	// A met condition (or an unlocked achievement) reports the goal, so a bar is full.
 	result.push_back(unlocks.has(p_id) || (known && condition->is_met(value)) ? goal : value);
 	result.push_back(goal);

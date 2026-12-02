@@ -89,7 +89,7 @@ private:
 	void _check(const StringName &p_id);
 	void _check_all();
 	Error _unlock(const StringName &p_id, int64_t p_time, bool p_from_sync);
-	Error _load_catalog(const String &p_path, StringName *r_id);
+	Error _load_catalog(const String &p_path, StringName *r_id, bool p_skip_loaded);
 
 	void _statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
 	void _statistics_loaded();

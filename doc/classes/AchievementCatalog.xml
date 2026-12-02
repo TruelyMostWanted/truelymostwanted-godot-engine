@@ -23,7 +23,7 @@
 			<param index="0" name="text" type="String" />
 			<param index="1" name="base_dir" type="String" default="&quot;&quot;" />
 			<description>
-				Replaces the content with the text of an [code]achievements.json[/code]. Icon paths are relative to [param base_dir] or absolute. Returns an error and changes nothing if the text is not a JSON object.
+				Replaces the content with the text of an [code]achievements.json[/code]. Icon paths are relative to [param base_dir] or absolute. Returns an error and changes nothing if the text is not a JSON object. An achievement with a condition that is not an object or has an unknown [code]compare[/code] is skipped with an error, so it never unlocks on fewer conditions.
 			</description>
 		</method>
 		<method name="to_json" qualifiers="const">

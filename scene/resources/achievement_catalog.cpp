@@ -119,18 +119,30 @@ Error AchievementCatalog::parse_json(const String &p_text, const String &p_base_
 		achievement->set_match_mode(String(data.get("match_mode", "all")).to_lower() == "any" ? Achievement::MATCH_ANY : Achievement::MATCH_ALL);
 		TypedArray<AchievementCondition> conditions;
 		const Array condition_list = data.get("conditions", Array());
+		bool valid = true; // An achievement with a bad condition is skipped whole: it must never unlock on fewer conditions.
 		for (const Variant &condition_item : condition_list) {
-			ERR_CONTINUE_MSG(condition_item.get_type() != Variant::DICTIONARY, "AchievementCatalog.parse_json(): a condition must be an object.");
+			if (condition_item.get_type() != Variant::DICTIONARY) {
+				ERR_PRINT(vformat("AchievementCatalog.parse_json(): a condition of \"%s\" must be an object; the achievement is skipped.", String(data.get("id", String()))));
+				valid = false;
+				break;
+			}
 			const Dictionary condition_data = condition_item;
 			const String compare_name = condition_data.get("compare", "greater_equal");
 			const int compare = AchievementCondition::find_compare(compare_name);
-			ERR_CONTINUE_MSG(compare < 0, vformat("AchievementCatalog.parse_json(): unknown compare \"%s\".", compare_name));
+			if (compare < 0) {
+				ERR_PRINT(vformat("AchievementCatalog.parse_json(): unknown compare \"%s\" in \"%s\"; the achievement is skipped.", compare_name, String(data.get("id", String()))));
+				valid = false;
+				break;
+			}
 			Ref<AchievementCondition> condition;
 			condition.instantiate();
 			condition->set_statistic(String(condition_data.get("statistic", String())));
 			condition->set_compare(AchievementCondition::Comparison(compare));
 			condition->set_value(condition_data.get("value", 0.0));
 			conditions.push_back(condition);
+		}
+		if (!valid) {
+			continue;
 		}
 		achievement->set_conditions(conditions);
 		new_achievements.push_back(achievement);

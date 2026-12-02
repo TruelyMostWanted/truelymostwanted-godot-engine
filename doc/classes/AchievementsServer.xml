@@ -7,7 +7,7 @@
 		Works on top of [StatisticsServer]: when a statistic changes, only the achievements whose conditions read it are checked. Achievements come from [AchievementCatalog]s; a game loads the catalog of [member ProjectSettings.application/achievements/catalog] and the save file before its autoloads.
 		The unlock times are saved as the section [code]achievements[/code] of the statistics save file ([member StatisticsServer.save_path]), on quit, on focus loss and pause, and as set in [member ProjectSettings.application/achievements/auto_save]. With [member ProjectSettings.application/achievements/auto_load_packs], every [code]achievements.json[/code] of a pack mounted by [PCKPackageServer] is loaded.
 		A store backend listens to [signal achievement_unlocked] and reports store unlocks with [method sync_unlock]; their signals have [code]from_sync = true[/code], so they are not sent back.
-		Call it on the main thread only.
+		Call it on the main thread only: calls from other threads print an error and do nothing.
 		[codeblocks]
 		[gdscript]
 		AchievementsServer.achievement_unlocked.connect(_on_achievement_unlocked)
@@ -134,7 +134,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Locks an achievement again. Reset its statistics too, or the next change unlocks it again.
+				Locks an achievement again and emits [signal achievement_reset]. If its statistic still meets the condition, it unlocks again (and [signal achievement_unlocked] is emitted again) on the next change of that statistic, on the next load of the statistics and on the next [method add_catalog]. Reset its statistics too.
 			</description>
 		</method>
 		<method name="save">

@@ -302,7 +302,7 @@
 			If [code]true[/code], [AnimationMixer] prints the warning of no matching object of the track path in the scene.
 		</member>
 		<member name="application/achievements/auto_load_packs" type="bool" setter="" getter="" default="false">
-			If [code]true[/code], [AchievementsServer] loads every [code]achievements.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these catalogs when the pack is unmounted. If [code]false[/code], the game calls [method AchievementsServer.load_catalog] for the packs it accepts.
+			If [code]true[/code], [AchievementsServer] loads every [code]achievements.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these catalogs when the pack is unmounted. If [code]false[/code], the game calls [method AchievementsServer.load_catalog] for the packs it accepts. The unlocks of these catalogs are saved like all others, as set in [member application/achievements/auto_save] and [member application/achievements/auto_save_interval].
 		</member>
 		<member name="application/achievements/auto_save" type="int" setter="" getter="" default="0">
 			When [StatisticsServer] saves on its own in a running game, besides quit: [code]0[/code] ([constant StatisticsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks (statistic values alone are not saved mid-session: call [method StatisticsServer.save] after important changes, or use [code]1[/code]), [code]1[/code] ([constant StatisticsServer.AUTO_SAVE_INTERVAL]) every [member application/achievements/auto_save_interval] seconds, [code]2[/code] ([constant StatisticsServer.AUTO_SAVE_NEVER]) only on [method StatisticsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused.
@@ -311,7 +311,7 @@
 			The seconds between two saves of [StatisticsServer] with [constant StatisticsServer.AUTO_SAVE_INTERVAL]. A save happens only when a value changed.
 		</member>
 		<member name="application/achievements/catalog" type="String" setter="" getter="" default="&quot;&quot;">
-			The [AchievementCatalog] of the game ([code].tres[/code], [code].res[/code] or [code]achievements.json[/code]). A game loads it at start, before the autoloads. Edited in the Project Settings tab "Achievements".
+			The [AchievementCatalog] of the game ([code].tres[/code], [code].res[/code] or [code]achievements.json[/code]). A game loads it at start, before the autoloads. Edited in the Project Settings tab "Achievements". The unlocks are saved with the statistics, as set in [member application/achievements/auto_save] and [member application/achievements/auto_save_interval].
 		</member>
 		<member name="application/achievements/save_path" type="String" setter="" getter="" default="&quot;user://achievements.cfg&quot;">
 			The file [StatisticsServer] loads at the start of a game and saves to. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].

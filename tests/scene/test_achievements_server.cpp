@@ -463,6 +463,64 @@ TEST_CASE("[AchievementsServer] auto_load_packs loads achievements.json of a mou
 	clear_servers();
 }
 
+TEST_CASE("[AchievementsServer] A condition added after the load does not crash or unlock early") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	StatisticsServer *statistics = StatisticsServer::get_singleton();
+	clear_servers();
+	Ref<AchievementCatalog> catalog = make_catalog();
+	REQUIRE(server->add_catalog(catalog) == OK);
+	Ref<Achievement> killer = catalog->get_achievements()[1];
+	TypedArray<AchievementCondition> conditions = killer->get_conditions();
+	conditions.push_back(make_condition("kills", AchievementCondition::GREATER_EQUAL, 1));
+	killer->set_conditions(conditions);
+	statistics->add_value("kills", 100);
+	CHECK(server->get_progress("killer") == doctest::Approx(0.5)); // The new condition is not in the snapshot: not met.
+	PackedFloat64Array progress = server->get_condition_progress("killer", 1);
+	REQUIRE(progress.size() == 2);
+	CHECK(progress[0] == doctest::Approx(0.0));
+	CHECK_FALSE(server->is_unlocked("killer"));
+	CHECK(server->get_state("killer").is_valid());
+	clear_servers();
+}
+
+TEST_CASE("[AchievementCatalog] Skips an achievement with an unknown compare") {
+	Ref<AchievementCatalog> catalog;
+	catalog.instantiate();
+	ERR_PRINT_OFF;
+	REQUIRE(catalog->parse_json(R"({"id": "c", "achievements": [
+		{"id": "bad", "conditions": [{"statistic": "a", "compare": "greater_equal", "value": 1}, {"statistic": "b", "compare": "bigger", "value": 1}]},
+		{"id": "good", "conditions": [{"statistic": "a", "compare": "greater_equal", "value": 1}]}]})") == OK);
+	ERR_PRINT_ON;
+	REQUIRE(catalog->get_achievements().size() == 1);
+	Ref<Achievement> achievement = catalog->get_achievements()[0];
+	CHECK(achievement->get_id() == StringName("good"));
+}
+
+TEST_CASE("[AchievementsServer] A pack with a catalog that is loaded already is skipped") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	const String pack_path = TestUtils::get_temp_path("achievements_pack_twice.pck");
+	{
+		PCKPacker packer;
+		REQUIRE(packer.pck_start(pack_path, 32, "0000000000000000000000000000000000000000000000000000000000000000") == OK);
+		const CharString json = make_catalog("twice")->to_json().utf8();
+		PackedByteArray bytes;
+		bytes.resize(json.length());
+		memcpy(bytes.ptrw(), json.get_data(), json.length());
+		REQUIRE(packer.add_file_from_buffer("achievements_pack_twice_test/achievements.json", bytes) == OK);
+		REQUIRE(packer.flush() == OK);
+	}
+	REQUIRE(server->add_catalog(make_catalog("twice")) == OK);
+	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_LOAD_PACKS, true);
+	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
+	CHECK(server->has_catalog("twice"));
+	REQUIRE(PCKPackageServer::get_singleton()->unmount(pack_path) == OK);
+	CHECK(server->has_catalog("twice")); // Not loaded by the pack: stays.
+	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_LOAD_PACKS, false);
+	DirAccess::remove_absolute(pack_path);
+	clear_servers();
+}
+
 TEST_CASE("[SceneTree][AchievementItem][AchievementProgressBar] Show an achievement and follow the signals") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	StatisticsServer *statistics = StatisticsServer::get_singleton();

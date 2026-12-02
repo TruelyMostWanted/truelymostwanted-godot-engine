@@ -25,7 +25,7 @@
 	</methods>
 	<members>
 		<member name="from_sync" type="bool" setter="" getter="is_from_sync">
-			[code]true[/code] if the achievement was unlocked by [method AchievementsServer.sync_unlock].
+			[code]true[/code] if the achievement was unlocked by [method AchievementsServer.sync_unlock]. It lasts for the session only: it is not saved, so an achievement loaded from the save file reports [code]false[/code].
 		</member>
 		<member name="id" type="StringName" setter="" getter="get_id">
 			The full id of the achievement.
