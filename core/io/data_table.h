@@ -180,6 +180,9 @@ private:
 protected:
 	static void _bind_methods();
 	static void _bind_node_methods(); // data_table_nodes.cpp: the bindings that name Node (#614).
+	// A table of create_from_nodes() with Dictionary cells, as dotted columns for a CSV file (nested_mode DEFAULT writes
+	// flat there); null if the table or the options need no change.
+	Ref<DataTable> _get_flat_node_table(Format p_format, const Ref<SerializerOptions> &p_options) const;
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
 
 public:

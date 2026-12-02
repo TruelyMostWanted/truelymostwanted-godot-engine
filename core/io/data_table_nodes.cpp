@@ -296,7 +296,96 @@ Ref<DataTable> DataTable::create_from_nodes(Node *p_root, int p_mode, const Ref<
 	}
 	table->add_rows(rows);
 	table->set_key_column(_nodes_path_column());
+	table->set_meta("node_table", true);
 	return table;
+}
+
+namespace {
+
+// The leaves of nested Dictionaries as dotted names, in the order they are first seen.
+void _nodes_flat_names(const String &p_prefix, const Dictionary &p_tree, LocalVector<String> &r_names) {
+	for (const Variant &key : p_tree.get_key_list()) {
+		const String name = p_prefix + "." + String(key);
+		if (p_tree[key].get_type() == Variant::DICTIONARY) {
+			_nodes_flat_names(name, p_tree[key], r_names);
+		} else if (!r_names.has(name)) {
+			r_names.push_back(name);
+		}
+	}
+}
+
+bool _nodes_flat_value(const Dictionary &p_tree, const Vector<String> &p_parts, int p_index, Variant &r_value) {
+	if (!p_tree.has(p_parts[p_index])) {
+		return false;
+	}
+	const Variant value = p_tree[p_parts[p_index]];
+	if (p_index == p_parts.size() - 1) {
+		r_value = value;
+		return value.get_type() != Variant::DICTIONARY;
+	}
+	return value.get_type() == Variant::DICTIONARY && _nodes_flat_value(value, p_parts, p_index + 1, r_value);
+}
+
+} //namespace
+
+Ref<DataTable> DataTable::_get_flat_node_table(Format p_format, const Ref<SerializerOptions> &p_options) const {
+	if (p_format != FORMAT_CSV || !get_meta("node_table", false) || (p_options.is_valid() && p_options->get_nested_mode() != SerializerOptions::NESTED_DEFAULT)) {
+		return Ref<DataTable>();
+	}
+	bool nested = false;
+	for (int column = 0; column < get_column_count(); column++) {
+		nested = nested || get_column_type(column) == Variant::DICTIONARY;
+	}
+	if (!nested) {
+		return Ref<DataTable>();
+	}
+	Ref<DataTable> flat;
+	flat.instantiate();
+	TypedArray<Dictionary> rows;
+	for (int row = 0; row < get_row_count(); row++) {
+		rows.push_back(Dictionary());
+	}
+	for (int column = 0; column < get_column_count(); column++) {
+		const String name = get_column_name(column);
+		if (get_column_type(column) != Variant::DICTIONARY) {
+			flat->add_column(name, get_column_type(column));
+			for (int row = 0; row < get_row_count(); row++) {
+				if (has_cell(row, column)) {
+					Dictionary record = rows[row];
+					record[name] = get_cell(row, column);
+				}
+			}
+			continue;
+		}
+		LocalVector<String> names;
+		for (int row = 0; row < get_row_count(); row++) {
+			if (has_cell(row, column) && get_cell(row, column).get_type() == Variant::DICTIONARY) {
+				_nodes_flat_names(name, get_cell(row, column), names);
+			}
+		}
+		for (const String &leaf : names) {
+			const Vector<String> parts = leaf.split(".");
+			Variant::Type type = Variant::NIL;
+			for (int row = 0; row < get_row_count(); row++) {
+				Variant value;
+				if (!has_cell(row, column) || get_cell(row, column).get_type() != Variant::DICTIONARY || !_nodes_flat_value(get_cell(row, column), parts, 1, value)) {
+					continue;
+				}
+				if (type == Variant::NIL) {
+					type = value.get_type();
+				}
+				Variant converted;
+				if (type == value.get_type() || DataTableColumn::coerce(type, value, converted)) {
+					Dictionary record = rows[row];
+					record[leaf] = type == value.get_type() ? value : converted;
+				}
+			}
+			flat->add_column(leaf, type);
+		}
+	}
+	flat->add_rows(rows);
+	flat->set_key_column(get_key_column());
+	return flat;
 }
 
 Error DataTable::apply_to_nodes(Node *p_root) const {

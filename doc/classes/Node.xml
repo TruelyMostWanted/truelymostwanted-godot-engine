@@ -266,7 +266,7 @@
 				If the node is not inside the tree, returns [code]false[/code] no matter the value of [member process_mode].
 			</description>
 		</method>
-		<method name="create_node_table">
+		<method name="create_node_table" qualifiers="const">
 			<return type="DataTable" />
 			<param index="0" name="mode" type="int" enum="Node.NodeTableMode" />
 			<param index="1" name="property_filter" type="PackedStringArray" default="PackedStringArray()" />

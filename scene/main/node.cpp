@@ -2371,13 +2371,13 @@ Node *Node::find_common_parent_with(const Node *p_node) const {
 	return const_cast<Node *>(common_parent);
 }
 
-Ref<DataTable> Node::create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter, bool p_use_relative_paths) {
+Ref<DataTable> Node::create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter, bool p_use_relative_paths) const {
 	Ref<SerializerOptions> options;
 	if (!p_property_filter.is_empty()) {
 		options.instantiate();
 		options->set_property_filter(p_property_filter);
 	}
-	return DataTable::create_from_nodes(this, p_mode, options, p_use_relative_paths);
+	return DataTable::create_from_nodes(const_cast<Node *>(this), p_mode, options, p_use_relative_paths);
 }
 
 Error Node::apply_node_table(const Ref<DataTable> &p_table) {

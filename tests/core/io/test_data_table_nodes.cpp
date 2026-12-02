@@ -211,6 +211,20 @@ TEST_CASE("[SceneTree][DataTable][Nodes] Nested resources follow nested_mode") {
 	CHECK(object->get_value("A", "material").get_type() == Variant::DICTIONARY);
 	CHECK_FALSE(object->has_cell(object->find_row("B"), object->find_column("material")));
 
+	// A CSV file is flat: the default object cells are written as dotted columns, and read back into the nested resource.
+	const String csv_path = OS::get_singleton()->get_cache_path().path_join("test_data_table_nodes.csv");
+	CHECK(object->save(csv_path) == OK);
+	const Ref<DataTable> loaded = DataTable::load_table(csv_path);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->find_column("material") == -1);
+	REQUIRE(loaded->find_column("material.particles_animation") != -1);
+	CHECK(loaded->to_text(DataTable::FORMAT_CSV).contains("material.particles_animation"));
+	loaded->set_cell(0, loaded->find_column("material.particles_animation"), false); // Row 0 is A.
+	CHECK(root->apply_node_table(loaded) == OK);
+	CHECK_FALSE(material->get_particles_animation());
+	DirAccess::remove_absolute(csv_path);
+	material->set_particles_animation(true);
+
 	Ref<SerializerOptions> flatten = make_filter(filter);
 	flatten->set_nested_mode(SerializerOptions::NESTED_FLATTEN);
 	const Ref<DataTable> flat = DataTable::create_from_nodes(root, Node::NODE_TABLE_CHILDREN, flatten);

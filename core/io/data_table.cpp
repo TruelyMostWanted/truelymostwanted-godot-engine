@@ -2405,6 +2405,10 @@ String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_optio
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, String(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	ERR_FAIL_COND_V_MSG(!codec->write_text && !codec->create_writer, String(), vformat("%s is no text format.", get_format_name(p_format)));
+	const Ref<DataTable> flat = _get_flat_node_table(p_format, p_options);
+	if (flat.is_valid()) {
+		return flat->to_text(p_format, p_options, p_text_format);
+	}
 	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 	String text;
 	Error err = OK;
@@ -2555,6 +2559,10 @@ Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_opti
 }
 
 Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
+	const Ref<DataTable> flat = _get_flat_node_table(get_format_from_path(p_path), p_options);
+	if (flat.is_valid()) {
+		return flat->save(p_path, p_options, p_text_format);
+	}
 	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 	return _write_file(p_path, context, RowSource(*this));
 }

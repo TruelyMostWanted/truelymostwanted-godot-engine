@@ -580,7 +580,7 @@ public:
 	Node *find_common_parent_with(const Node *p_node) const;
 
 	// Thin wrappers over DataTable.create_from_nodes() and DataTable.apply_to_nodes() (#614).
-	Ref<DataTable> create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter = PackedStringArray(), bool p_use_relative_paths = true);
+	Ref<DataTable> create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter = PackedStringArray(), bool p_use_relative_paths = true) const;
 	Error apply_node_table(const Ref<DataTable> &p_table);
 
 	void add_to_group(const StringName &p_identifier, bool p_persistent = false);
