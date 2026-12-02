@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_data_edit)
 #include "core/io/data_table_column.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/json.h"
+#include "core/os/os.h"
 #include "scene/gui/data_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
@@ -411,6 +412,25 @@ TEST_CASE("[SceneTree][DataEdit] a line-state highlighter follows one TextEdit o
 	CHECK(first->call("get_signal_connection_list", "lines_edited_from").operator Array().size() < connected);
 	memdelete(second);
 	memdelete(first);
+}
+
+TEST_CASE("[SceneTree][DataEdit] measure: one JSON check by text size") {
+	DataEdit *edit = make_edit();
+	edit->set_max_check_size(8 * 1024 * 1024);
+	for (const int kib : { 64, 256, 1024 }) {
+		String text = "[";
+		while (text.length() < kib * 1024) {
+			text += "{\"id\": 1, \"name\": \"Sword\", \"tags\": [1, 2, 3]}, ";
+		}
+		text += "0]";
+		edit->set_text(text);
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		edit->check();
+		const double ms = (OS::get_singleton()->get_ticks_usec() - start) / 1000.0;
+		CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
+		MESSAGE(vformat("JSON %d KiB: %.1f ms.", kib, ms));
+	}
+	memdelete(edit);
 }
 
 } // namespace TestDataEdit
