@@ -4,7 +4,7 @@
 		Definition of one statistic, such as enemies killed or distance walked.
 	</brief_description>
 	<description>
-		A [Statistic] defines one counted value of a game: its id, the name shown to the player, whether it holds an [int] or a [float], a default value, limits and whether it may only grow. It holds no value itself: register it with [method StatisticsServer.register_statistic], then change the value with [method StatisticsServer.add_stat] and friends.
+		A [Statistic] defines one counted value of a game: its id, the name shown to the player, whether it holds an [int] or a [float], a default value, limits and whether it may only grow. It holds no value itself: register it with [method StatisticsServer.register_statistic], then change the value with [method StatisticsServer.add_value] and friends.
 		Save a [Statistic] as a [code].tres[/code] file to edit it in the Inspector, or create it in code.
 		[codeblocks]
 		[gdscript]
@@ -12,14 +12,14 @@
 		kills.id = &amp;"enemies_killed"
 		kills.display_name = "Enemies killed"
 		StatisticsServer.register_statistic(kills)
-		StatisticsServer.add_stat(&amp;"enemies_killed")
+		StatisticsServer.add_value(&amp;"enemies_killed")
 		[/gdscript]
 		[csharp]
 		var kills = new Statistic();
 		kills.Id = "enemies_killed";
 		kills.DisplayName = "Enemies killed";
 		StatisticsServer.RegisterStatistic(kills);
-		StatisticsServer.AddStat("enemies_killed");
+		StatisticsServer.AddValue("enemies_killed");
 		[/csharp]
 		[/codeblocks]
 	</description>
@@ -35,7 +35,7 @@
 	</methods>
 	<members>
 		<member name="default_value" type="float" setter="set_default_value" getter="get_default_value" default="0.0">
-			The value after registration, after [method StatisticsServer.reset_stat], and when a loaded save file has no value for this statistic.
+			The value after registration, after [method StatisticsServer.reset_value], and when a loaded save file has no value for this statistic.
 		</member>
 		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
 			A longer text for the player. Controls translate it.
@@ -47,7 +47,7 @@
 			The unique id, used by every method of [StatisticsServer] and as the key in the save file. Set it before the statistic is registered.
 		</member>
 		<member name="increment_only" type="bool" setter="set_increment_only" getter="is_increment_only" default="false">
-			If [code]true[/code], [method StatisticsServer.set_stat] and [method StatisticsServer.add_stat] refuse a lower value. [method StatisticsServer.reset_stat] and [method StatisticsServer.sync_stat] still set it.
+			If [code]true[/code], [method StatisticsServer.set_value] and [method StatisticsServer.add_value] refuse a lower value. [method StatisticsServer.reset_value] and [method StatisticsServer.sync_value] still set it.
 		</member>
 		<member name="max_value" type="float" setter="set_max_value" getter="get_max_value" default="inf">
 			The highest value. Higher values are clamped. [code]INF[/code] means no limit.

@@ -41,7 +41,7 @@ class StatisticLabel : public Label {
 	String format = "{name}: {value}";
 
 	void _update_text();
-	void _stat_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
+	void _statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
 
 protected:
 	void _validate_property(PropertyInfo &p_property) const;

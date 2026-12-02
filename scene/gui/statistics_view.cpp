@@ -44,7 +44,7 @@ void StatisticsView::_rebuild() {
 			const String display_name = server->get_statistic(id)->get_display_name();
 			Dictionary row;
 			row["name"] = display_name.is_empty() ? String(id) : atr(display_name);
-			row["value"] = server->get_stat(id);
+			row["value"] = server->get_value(id);
 			values.push_back(row);
 			rows.insert(id, i);
 		}
@@ -52,7 +52,7 @@ void StatisticsView::_rebuild() {
 	statistics->set_rows(values);
 }
 
-void StatisticsView::_stat_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync) {
+void StatisticsView::_statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync) {
 	const int *row = rows.getptr(p_id);
 	if (row) {
 		statistics->set_cell(*row, 1, p_new_value);
@@ -71,7 +71,7 @@ void StatisticsView::_notification(int p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
-				server->connect(SNAME("stat_changed"), callable_mp(this, &StatisticsView::_stat_changed));
+				server->connect(SNAME("statistic_changed"), callable_mp(this, &StatisticsView::_statistic_changed));
 				server->connect(SNAME("statistics_changed"), callable_mp(this, &StatisticsView::_rebuild));
 				server->connect(SNAME("loaded"), callable_mp(this, &StatisticsView::_rebuild));
 			}
@@ -80,7 +80,7 @@ void StatisticsView::_notification(int p_what) {
 		case NOTIFICATION_EXIT_TREE: {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
-				server->disconnect(SNAME("stat_changed"), callable_mp(this, &StatisticsView::_stat_changed));
+				server->disconnect(SNAME("statistic_changed"), callable_mp(this, &StatisticsView::_statistic_changed));
 				server->disconnect(SNAME("statistics_changed"), callable_mp(this, &StatisticsView::_rebuild));
 				server->disconnect(SNAME("loaded"), callable_mp(this, &StatisticsView::_rebuild));
 			}

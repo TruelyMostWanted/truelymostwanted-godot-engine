@@ -70,7 +70,16 @@ private:
 	uint64_t last_save_msec = 0;
 
 	Entry *_find_registered(const StringName &p_id, const char *p_method);
-	Error _change(const StringName &p_id, const Variant &p_value, bool p_add, bool p_from_sync);
+	enum ChangeMode {
+		CHANGE_SET,
+		CHANGE_ADD,
+		CHANGE_SUBTRACT,
+		CHANGE_RAISE,
+		CHANGE_LOWER,
+		CHANGE_SYNC,
+	};
+
+	Error _change(const StringName &p_id, const Variant &p_value, ChangeMode p_mode);
 	void _statistic_changed(const StringName &p_id);
 
 protected:
@@ -85,11 +94,14 @@ public:
 	Ref<Statistic> get_statistic(const StringName &p_id) const;
 	TypedArray<StringName> get_statistic_ids() const;
 
-	Error set_stat(const StringName &p_id, const Variant &p_value);
-	Error add_stat(const StringName &p_id, const Variant &p_amount);
-	Variant get_stat(const StringName &p_id) const;
-	Error reset_stat(const StringName &p_id);
-	Error sync_stat(const StringName &p_id, const Variant &p_value);
+	Error set_value(const StringName &p_id, const Variant &p_value);
+	Error add_value(const StringName &p_id, const Variant &p_amount);
+	Error subtract_value(const StringName &p_id, const Variant &p_amount);
+	Error raise_value(const StringName &p_id, const Variant &p_value);
+	Error lower_value(const StringName &p_id, const Variant &p_value);
+	Variant get_value(const StringName &p_id) const;
+	Error reset_value(const StringName &p_id);
+	Error sync_value(const StringName &p_id, const Variant &p_value);
 
 	void set_save_path(const String &p_path);
 	String get_save_path() const;

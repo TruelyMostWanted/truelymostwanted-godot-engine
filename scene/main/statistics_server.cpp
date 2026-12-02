@@ -61,8 +61,10 @@ StatisticsServer::Entry *StatisticsServer::_find_registered(const StringName &p_
 	return entry;
 }
 
-Error StatisticsServer::_change(const StringName &p_id, const Variant &p_value, bool p_add, bool p_from_sync) {
-	const char *method = p_add ? "add_stat" : (p_from_sync ? "sync_stat" : "set_stat");
+Error StatisticsServer::_change(const StringName &p_id, const Variant &p_value, ChangeMode p_mode) {
+	static const char *const methods[] = { "set_value", "add_value", "subtract_value", "raise_value", "lower_value", "sync_value" };
+	const char *method = methods[p_mode];
+	const bool from_sync = p_mode == CHANGE_SYNC;
 	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	Entry *entry = _find_registered(p_id, method);
 	if (!entry) {
@@ -72,33 +74,38 @@ Error StatisticsServer::_change(const StringName &p_id, const Variant &p_value, 
 
 	const Variant old_value = entry->value;
 	Variant target = p_value;
-	if (p_add) {
+	if (p_mode == CHANGE_ADD || p_mode == CHANGE_SUBTRACT) {
+		const bool subtract = p_mode == CHANGE_SUBTRACT;
 		if (old_value.get_type() == Variant::INT && p_value.get_type() == Variant::INT) {
-			// Saturates instead of wrapping around.
 			const int64_t old_int = old_value;
 			const int64_t amount = p_value;
-			if (amount > 0 && old_int > INT64_MAX - amount) {
-				target = INT64_MAX;
-			} else if (amount < 0 && old_int < INT64_MIN - amount) {
-				target = INT64_MIN;
+			// Saturates instead of wrapping around.
+			int64_t result;
+			if (subtract) {
+				result = (amount < 0 && old_int > INT64_MAX + amount) ? INT64_MAX : ((amount > 0 && old_int < INT64_MIN + amount) ? INT64_MIN : old_int - amount);
 			} else {
-				target = old_int + amount;
+				result = (amount > 0 && old_int > INT64_MAX - amount) ? INT64_MAX : ((amount < 0 && old_int < INT64_MIN - amount) ? INT64_MIN : old_int + amount);
 			}
+			target = result;
 		} else {
-			target = double(old_value) + double(p_value);
+			target = subtract ? double(old_value) - double(p_value) : double(old_value) + double(p_value);
 		}
+	} else if (p_mode == CHANGE_RAISE && !_is_lower(old_value, p_value)) {
+		return OK;
+	} else if (p_mode == CHANGE_LOWER && !_is_lower(p_value, old_value)) {
+		return OK;
 	}
 	Variant new_value;
 	ERR_FAIL_COND_V_MSG(!entry->statistic->convert_value(target, new_value), ERR_INVALID_PARAMETER, vformat("StatisticsServer.%s(): \"%s\" got NaN.", method, p_id));
 	if (new_value == old_value) {
 		return OK;
 	}
-	ERR_FAIL_COND_V_MSG(!p_from_sync && entry->statistic->is_increment_only() && _is_lower(new_value, old_value), ERR_INVALID_PARAMETER,
+	ERR_FAIL_COND_V_MSG(!from_sync && entry->statistic->is_increment_only() && _is_lower(new_value, old_value), ERR_INVALID_PARAMETER,
 			vformat("StatisticsServer.%s(): \"%s\" is increment-only; %s is lower than %s.", method, p_id, new_value, old_value));
 
 	entry->value = new_value;
 	dirty = true;
-	emit_signal(SNAME("stat_changed"), p_id, old_value, new_value, p_from_sync);
+	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, from_sync);
 	return OK;
 }
 
@@ -115,7 +122,7 @@ void StatisticsServer::_statistic_changed(const StringName &p_id) {
 	const Variant old_value = entry->value;
 	entry->value = new_value;
 	dirty = true;
-	emit_signal(SNAME("stat_changed"), p_id, old_value, new_value, false);
+	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, false);
 }
 
 Error StatisticsServer::register_statistic(const Ref<Statistic> &p_statistic) {
@@ -179,27 +186,39 @@ TypedArray<StringName> StatisticsServer::get_statistic_ids() const {
 	return result;
 }
 
-Error StatisticsServer::set_stat(const StringName &p_id, const Variant &p_value) {
-	return _change(p_id, p_value, false, false);
+Error StatisticsServer::set_value(const StringName &p_id, const Variant &p_value) {
+	return _change(p_id, p_value, CHANGE_SET);
 }
 
-Error StatisticsServer::add_stat(const StringName &p_id, const Variant &p_amount) {
-	return _change(p_id, p_amount, true, false);
+Error StatisticsServer::add_value(const StringName &p_id, const Variant &p_amount) {
+	return _change(p_id, p_amount, CHANGE_ADD);
 }
 
-Error StatisticsServer::sync_stat(const StringName &p_id, const Variant &p_value) {
-	return _change(p_id, p_value, false, true);
+Error StatisticsServer::subtract_value(const StringName &p_id, const Variant &p_amount) {
+	return _change(p_id, p_amount, CHANGE_SUBTRACT);
 }
 
-Variant StatisticsServer::get_stat(const StringName &p_id) const {
+Error StatisticsServer::raise_value(const StringName &p_id, const Variant &p_value) {
+	return _change(p_id, p_value, CHANGE_RAISE);
+}
+
+Error StatisticsServer::lower_value(const StringName &p_id, const Variant &p_value) {
+	return _change(p_id, p_value, CHANGE_LOWER);
+}
+
+Error StatisticsServer::sync_value(const StringName &p_id, const Variant &p_value) {
+	return _change(p_id, p_value, CHANGE_SYNC);
+}
+
+Variant StatisticsServer::get_value(const StringName &p_id) const {
 	const Entry *entry = entries.getptr(p_id);
-	ERR_FAIL_COND_V_MSG(!entry || entry->statistic.is_null(), Variant(), vformat("StatisticsServer.get_stat(): unknown statistic \"%s\".", p_id));
+	ERR_FAIL_COND_V_MSG(!entry || entry->statistic.is_null(), Variant(), vformat("StatisticsServer.get_value(): unknown statistic \"%s\".", p_id));
 	return entry->value;
 }
 
-Error StatisticsServer::reset_stat(const StringName &p_id) {
+Error StatisticsServer::reset_value(const StringName &p_id) {
 	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
-	Entry *entry = _find_registered(p_id, "reset_stat");
+	Entry *entry = _find_registered(p_id, "reset_value");
 	if (!entry) {
 		return ERR_DOES_NOT_EXIST;
 	}
@@ -210,7 +229,7 @@ Error StatisticsServer::reset_stat(const StringName &p_id) {
 	}
 	entry->value = new_value;
 	dirty = true;
-	emit_signal(SNAME("stat_changed"), p_id, old_value, new_value, false);
+	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, false);
 	return OK;
 }
 
@@ -340,11 +359,14 @@ void StatisticsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("has_statistic", "id"), &StatisticsServer::has_statistic);
 	ClassDB::bind_method(D_METHOD("get_statistic", "id"), &StatisticsServer::get_statistic);
 	ClassDB::bind_method(D_METHOD("get_statistic_ids"), &StatisticsServer::get_statistic_ids);
-	ClassDB::bind_method(D_METHOD("set_stat", "id", "value"), &StatisticsServer::set_stat);
-	ClassDB::bind_method(D_METHOD("add_stat", "id", "amount"), &StatisticsServer::add_stat, DEFVAL(1));
-	ClassDB::bind_method(D_METHOD("get_stat", "id"), &StatisticsServer::get_stat);
-	ClassDB::bind_method(D_METHOD("reset_stat", "id"), &StatisticsServer::reset_stat);
-	ClassDB::bind_method(D_METHOD("sync_stat", "id", "value"), &StatisticsServer::sync_stat);
+	ClassDB::bind_method(D_METHOD("set_value", "id", "value"), &StatisticsServer::set_value);
+	ClassDB::bind_method(D_METHOD("add_value", "id", "amount"), &StatisticsServer::add_value, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("subtract_value", "id", "amount"), &StatisticsServer::subtract_value, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("raise_value", "id", "value"), &StatisticsServer::raise_value);
+	ClassDB::bind_method(D_METHOD("lower_value", "id", "value"), &StatisticsServer::lower_value);
+	ClassDB::bind_method(D_METHOD("get_value", "id"), &StatisticsServer::get_value);
+	ClassDB::bind_method(D_METHOD("reset_value", "id"), &StatisticsServer::reset_value);
+	ClassDB::bind_method(D_METHOD("sync_value", "id", "value"), &StatisticsServer::sync_value);
 	ClassDB::bind_method(D_METHOD("set_save_path", "path"), &StatisticsServer::set_save_path);
 	ClassDB::bind_method(D_METHOD("get_save_path"), &StatisticsServer::get_save_path);
 	ClassDB::bind_method(D_METHOD("is_dirty"), &StatisticsServer::is_dirty);
@@ -353,7 +375,7 @@ void StatisticsServer::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "save_path"), "set_save_path", "get_save_path");
 
-	ADD_SIGNAL(MethodInfo("stat_changed", PropertyInfo(Variant::STRING_NAME, "id"), PropertyInfo(Variant::NIL, "old_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), PropertyInfo(Variant::NIL, "new_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), PropertyInfo(Variant::BOOL, "from_sync")));
+	ADD_SIGNAL(MethodInfo("statistic_changed", PropertyInfo(Variant::STRING_NAME, "id"), PropertyInfo(Variant::NIL, "old_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), PropertyInfo(Variant::NIL, "new_value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), PropertyInfo(Variant::BOOL, "from_sync")));
 	ADD_SIGNAL(MethodInfo("statistics_changed"));
 	ADD_SIGNAL(MethodInfo("loaded"));
 	ADD_SIGNAL(MethodInfo("saved"));

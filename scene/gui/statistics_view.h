@@ -34,7 +34,7 @@
 #include "scene/gui/data_table_grid.h"
 
 // Read-only table of every registered statistic of StatisticsServer (#651): columns `name` and `value`, rows in the
-// order of registration. Updates one cell on `stat_changed` and the whole table on `statistics_changed` and `loaded`.
+// order of registration. Updates one cell on `statistic_changed` and the whole table on `statistics_changed` and `loaded`.
 class StatisticsView : public DataTableGrid {
 	GDCLASS(StatisticsView, DataTableGrid);
 
@@ -42,7 +42,7 @@ class StatisticsView : public DataTableGrid {
 	HashMap<StringName, int> rows;
 
 	void _rebuild();
-	void _stat_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
+	void _statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
 
 protected:
 	virtual String _get_column_title(int p_column) const override;

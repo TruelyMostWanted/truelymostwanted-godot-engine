@@ -43,7 +43,7 @@ void StatisticLabel::_update_text() {
 		if (!definition->get_display_name().is_empty()) {
 			name_text = atr(definition->get_display_name());
 		}
-		value_text = server->get_stat(statistic);
+		value_text = server->get_value(statistic);
 	}
 	Dictionary values;
 	values["name"] = name_text;
@@ -51,7 +51,7 @@ void StatisticLabel::_update_text() {
 	set_text(format.format(values));
 }
 
-void StatisticLabel::_stat_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync) {
+void StatisticLabel::_statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync) {
 	if (p_id == statistic) {
 		_update_text();
 	}
@@ -69,7 +69,7 @@ void StatisticLabel::_notification(int p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
-				server->connect(SNAME("stat_changed"), callable_mp(this, &StatisticLabel::_stat_changed));
+				server->connect(SNAME("statistic_changed"), callable_mp(this, &StatisticLabel::_statistic_changed));
 				server->connect(SNAME("statistics_changed"), callable_mp(this, &StatisticLabel::_update_text));
 				server->connect(SNAME("loaded"), callable_mp(this, &StatisticLabel::_update_text));
 			}
@@ -78,7 +78,7 @@ void StatisticLabel::_notification(int p_what) {
 		case NOTIFICATION_EXIT_TREE: {
 			StatisticsServer *server = StatisticsServer::get_singleton();
 			if (server) {
-				server->disconnect(SNAME("stat_changed"), callable_mp(this, &StatisticLabel::_stat_changed));
+				server->disconnect(SNAME("statistic_changed"), callable_mp(this, &StatisticLabel::_statistic_changed));
 				server->disconnect(SNAME("statistics_changed"), callable_mp(this, &StatisticLabel::_update_text));
 				server->disconnect(SNAME("loaded"), callable_mp(this, &StatisticLabel::_update_text));
 			}

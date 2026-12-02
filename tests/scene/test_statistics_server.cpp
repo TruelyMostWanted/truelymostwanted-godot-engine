@@ -45,7 +45,7 @@ TEST_FORCE_LINK(test_statistics_server)
 
 namespace TestStatisticsServer {
 
-// stat_changed has four arguments: SignalWatcher takes up to three.
+// statistic_changed has four arguments: SignalWatcher takes up to three.
 static Array changes;
 
 static Array change(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync) {
@@ -122,42 +122,42 @@ TEST_CASE("[StatisticsServer] Registers, changes and refuses values") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	REQUIRE(server);
 	clear_server();
-	server->connect(SNAME("stat_changed"), callable_mp_static(&record_change));
+	server->connect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 
 	Ref<Statistic> kills = make_statistic("kills", Statistic::TYPE_INT, 0, 100, true);
 	CHECK(server->register_statistic(kills) == OK);
 	CHECK(server->register_statistic(kills) == OK);
 	CHECK(server->has_statistic("kills"));
 	CHECK(server->get_statistic("kills") == kills);
-	CHECK(int64_t(server->get_stat("kills")) == 0);
+	CHECK(int64_t(server->get_value("kills")) == 0);
 	CHECK(server->get_statistic_ids().size() == 1);
 
 	ERR_PRINT_OFF;
 	CHECK(server->register_statistic(make_statistic("kills")) == ERR_ALREADY_EXISTS);
 	CHECK(server->register_statistic(make_statistic(StringName())) == ERR_INVALID_PARAMETER);
-	CHECK(server->add_stat("unknown", 1) == ERR_DOES_NOT_EXIST);
-	CHECK(server->get_stat("unknown") == Variant());
-	CHECK(server->set_stat("kills", "ten") == ERR_INVALID_PARAMETER);
+	CHECK(server->add_value("unknown", 1) == ERR_DOES_NOT_EXIST);
+	CHECK(server->get_value("unknown") == Variant());
+	CHECK(server->set_value("kills", "ten") == ERR_INVALID_PARAMETER);
 	ERR_PRINT_ON;
 
-	CHECK(server->add_stat("kills", 1) == OK);
-	CHECK(server->add_stat("kills", 2.7) == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 3);
-	CHECK(server->set_stat("kills", 500) == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 100);
-	CHECK(server->set_stat("kills", 100) == OK);
+	CHECK(server->add_value("kills", 1) == OK);
+	CHECK(server->add_value("kills", 2.7) == OK);
+	CHECK(int64_t(server->get_value("kills")) == 3);
+	CHECK(server->set_value("kills", 500) == OK);
+	CHECK(int64_t(server->get_value("kills")) == 100);
+	CHECK(server->set_value("kills", 100) == OK);
 	CHECK(server->is_dirty());
 
 	ERR_PRINT_OFF;
-	CHECK(server->set_stat("kills", 50) == ERR_INVALID_PARAMETER);
-	CHECK(server->add_stat("kills", -1) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("kills", 50) == ERR_INVALID_PARAMETER);
+	CHECK(server->add_value("kills", -1) == ERR_INVALID_PARAMETER);
 	ERR_PRINT_ON;
-	CHECK(int64_t(server->get_stat("kills")) == 100);
+	CHECK(int64_t(server->get_value("kills")) == 100);
 
-	CHECK(server->sync_stat("kills", 40) == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 40);
-	CHECK(server->reset_stat("kills") == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 0);
+	CHECK(server->sync_value("kills", 40) == OK);
+	CHECK(int64_t(server->get_value("kills")) == 40);
+	CHECK(server->reset_value("kills") == OK);
+	CHECK(int64_t(server->get_value("kills")) == 0);
 
 	Array expected;
 	expected.push_back(change("kills", 0, 1, false));
@@ -167,7 +167,7 @@ TEST_CASE("[StatisticsServer] Registers, changes and refuses values") {
 	expected.push_back(change("kills", 40, 0, false));
 	CHECK(changes == expected);
 
-	server->disconnect(SNAME("stat_changed"), callable_mp_static(&record_change));
+	server->disconnect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 	clear_server();
 }
 
@@ -176,13 +176,69 @@ TEST_CASE("[StatisticsServer] Adds without overflow and mixes INT and FLOAT") {
 	clear_server();
 	server->register_statistic(make_statistic("big"));
 	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
-	CHECK(server->set_stat("big", INT64_MAX - 1) == OK);
-	CHECK(server->add_stat("big", 5) == OK);
-	CHECK(int64_t(server->get_stat("big")) == INT64_MAX);
-	CHECK(server->add_stat("meters", 2) == OK);
-	CHECK(server->add_stat("meters", 0.5) == OK);
-	CHECK(server->get_stat("meters").get_type() == Variant::FLOAT);
-	CHECK(double(server->get_stat("meters")) == doctest::Approx(2.5));
+	CHECK(server->set_value("big", INT64_MAX - 1) == OK);
+	CHECK(server->add_value("big", 5) == OK);
+	CHECK(int64_t(server->get_value("big")) == INT64_MAX);
+	CHECK(server->add_value("meters", 2) == OK);
+	CHECK(server->add_value("meters", 0.5) == OK);
+	CHECK(server->get_value("meters").get_type() == Variant::FLOAT);
+	CHECK(double(server->get_value("meters")) == doctest::Approx(2.5));
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Subtracts, raises and lowers values") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	server->register_statistic(make_statistic("score"));
+	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
+	server->register_statistic(make_statistic("xp", Statistic::TYPE_INT, 0, 100, true));
+
+	CHECK(server->set_value("score", 10) == OK);
+	CHECK(server->subtract_value("score", 3) == OK);
+	CHECK(int64_t(server->get_value("score")) == 7);
+	CHECK(server->subtract_value("score", 1) == OK);
+	CHECK(int64_t(server->get_value("score")) == 6);
+	CHECK(server->set_value("score", INT64_MIN + 1) == OK);
+	CHECK(server->subtract_value("score", 5) == OK);
+	CHECK(int64_t(server->get_value("score")) == INT64_MIN);
+	CHECK(server->set_value("meters", 2.5) == OK);
+	CHECK(server->subtract_value("meters", 0.5) == OK);
+	CHECK(double(server->get_value("meters")) == doctest::Approx(2.0));
+
+	// Only a change emits the signal.
+	CHECK(server->set_value("score", 10) == OK);
+	changes.clear();
+	server->connect(SNAME("statistic_changed"), callable_mp_static(&record_change));
+	CHECK(server->raise_value("score", 4) == OK);
+	CHECK(int64_t(server->get_value("score")) == 10);
+	CHECK(changes.is_empty());
+	CHECK(server->raise_value("score", 12) == OK);
+	CHECK(int64_t(server->get_value("score")) == 12);
+	CHECK(changes.size() == 1);
+	CHECK(server->lower_value("score", 20) == OK);
+	CHECK(int64_t(server->get_value("score")) == 12);
+	CHECK(changes.size() == 1);
+	CHECK(server->lower_value("score", 5) == OK);
+	CHECK(int64_t(server->get_value("score")) == 5);
+	CHECK(server->raise_value("meters", 9.5) == OK);
+	CHECK(double(server->get_value("meters")) == doctest::Approx(9.5));
+	server->disconnect(SNAME("statistic_changed"), callable_mp_static(&record_change));
+
+	ERR_PRINT_OFF;
+	CHECK(server->raise_value("unknown", 1) == ERR_DOES_NOT_EXIST);
+	CHECK(server->lower_value("score", "low") == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+
+	// increment_only refuses a lower value, also from subtract_value and lower_value, but raise_value is fine.
+	CHECK(server->set_value("xp", 50) == OK);
+	ERR_PRINT_OFF;
+	CHECK(server->subtract_value("xp", 1) == ERR_INVALID_PARAMETER);
+	CHECK(server->lower_value("xp", 10) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(server->raise_value("xp", 60) == OK);
+	CHECK(int64_t(server->get_value("xp")) == 60);
+	CHECK(server->raise_value("xp", 10) == OK);
+	CHECK(int64_t(server->get_value("xp")) == 60);
 	clear_server();
 }
 
@@ -206,8 +262,8 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	CHECK(server->load() == OK);
 	CHECK_FALSE(server->has_statistic("from_pack"));
 
-	server->add_stat("kills", 12);
-	server->add_stat("meters", 3.25);
+	server->add_value("kills", 12);
+	server->add_value("meters", 3.25);
 	CHECK(server->save() == OK);
 	CHECK_FALSE(server->is_dirty());
 
@@ -219,48 +275,48 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	CHECK(double(written->get_value("statistics", "meters")) == doctest::Approx(3.25));
 	CHECK(int64_t(written->get_value("statistics", "from_pack")) == 7);
 
-	server->reset_stat("kills");
+	server->reset_value("kills");
 	CHECK(server->load() == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 12);
+	CHECK(int64_t(server->get_value("kills")) == 12);
 	CHECK(server->register_statistic(make_statistic("from_pack")) == OK);
-	CHECK(int64_t(server->get_stat("from_pack")) == 7);
+	CHECK(int64_t(server->get_value("from_pack")) == 7);
 
 	// Unregistering keeps the value for the next registration.
 	CHECK(server->unregister_statistic("kills") == OK);
 	CHECK_FALSE(server->has_statistic("kills"));
 	CHECK(server->register_statistic(make_statistic("kills")) == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 12);
+	CHECK(int64_t(server->get_value("kills")) == 12);
 
 	// A missing file resets every value to its default.
 	DirAccess::remove_absolute(path);
 	CHECK(server->load() == ERR_FILE_NOT_FOUND);
-	CHECK(int64_t(server->get_stat("kills")) == 0);
+	CHECK(int64_t(server->get_value("kills")) == 0);
 	clear_server();
 }
 
 TEST_CASE("[StatisticsServer] Applies changed limits to the stored value") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
-	server->connect(SNAME("stat_changed"), callable_mp_static(&record_change));
+	server->connect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 	Ref<Statistic> level = make_statistic("level");
 	server->register_statistic(level);
-	server->set_stat("level", 50);
+	server->set_value("level", 50);
 	changes.clear();
 
 	level->set_max_value(10);
-	CHECK(int64_t(server->get_stat("level")) == 10);
+	CHECK(int64_t(server->get_value("level")) == 10);
 	CHECK(changes.size() == 1);
 	CHECK(changes[0] == change("level", 50, 10, false));
 	level->set_max_value(100);
 	level->set_min_value(20);
-	CHECK(int64_t(server->get_stat("level")) == 20);
+	CHECK(int64_t(server->get_value("level")) == 20);
 	level->set_value_type(Statistic::TYPE_FLOAT);
-	CHECK(server->get_stat("level").get_type() == Variant::FLOAT);
+	CHECK(server->get_value("level").get_type() == Variant::FLOAT);
 
 	// An unregistered statistic does not touch the kept value.
 	server->unregister_statistic("level");
 	level->set_min_value(30);
-	server->disconnect(SNAME("stat_changed"), callable_mp_static(&record_change));
+	server->disconnect(SNAME("statistic_changed"), callable_mp_static(&record_change));
 	clear_server();
 }
 
@@ -275,17 +331,17 @@ TEST_CASE("[StatisticsServer] Replaces an unreadable save file") {
 	}
 	server->register_statistic(make_statistic("kills"));
 	server->set_save_path(path);
-	server->add_stat("kills", 4);
+	server->add_value("kills", 4);
 	ERR_PRINT_OFF;
 	CHECK(server->save() == OK);
 	ERR_PRINT_ON;
 	CHECK(server->load() == OK);
-	CHECK(int64_t(server->get_stat("kills")) == 4);
+	CHECK(int64_t(server->get_value("kills")) == 4);
 	DirAccess::remove_absolute(path);
 	clear_server();
 }
 
-TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows stat_changed") {
+TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows statistic_changed") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
 	Ref<Statistic> kills = make_statistic("kills");
@@ -296,7 +352,7 @@ TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows stat_changed"
 	label->set_statistic("kills");
 	SceneTree::get_singleton()->get_root()->add_child(label);
 	CHECK(label->get_text() == "Enemies: 0");
-	server->add_stat("kills", 3);
+	server->add_value("kills", 3);
 	CHECK(label->get_text() == "Enemies: 3");
 	label->set_format("{value}");
 	CHECK(label->get_text() == "3");
@@ -322,7 +378,7 @@ TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 
 	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
 	CHECK(table->get_row_count() == 2);
-	server->add_stat("meters", 1.5);
+	server->add_value("meters", 1.5);
 	CHECK(double(table->get_cell(1, 1)) == doctest::Approx(1.5));
 	CHECK(view->is_column_expand(0));
 	CHECK_FALSE(view->is_column_expand(1));
