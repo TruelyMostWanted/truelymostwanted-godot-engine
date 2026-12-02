@@ -452,10 +452,13 @@ protected:
 		reload_after_commit = reload_after_commit || keyed || err != OK;
 	}
 
-	// JSON keeps its text: when the rows are the rows of the file (same count, same keys, same order), only the
-	// cells that differ are patched, so the spelling of the other cells (1.50, escapes) stays. False: not applicable.
+	// JSON and YAML patch their text per value: when the rows are the rows of the file (same count, same keys, same
+	// order), only the cells that differ are written through set_value() like a tree edit, so the spelling of the other
+	// cells (1.50, escapes), comments and blank lines stay (#581). TOML::set_value() writes the data again, so TOML keeps
+	// the key splice of set_container(). False: not applicable.
 	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
-		if (!Object::cast_to<JSON>(resource.ptr())) {
+		const String class_name = resource.is_valid() ? resource->get_class() : String();
+		if (class_name != "JSON" && class_name != "YAML") {
 			return false;
 		}
 		const Variant old_data = adapter->get_container(path);

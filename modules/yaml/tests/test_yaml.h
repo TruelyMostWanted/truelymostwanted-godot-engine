@@ -1149,6 +1149,86 @@ TEST_CASE("[YAML][DataTreeAdapter] A sub-container edit sets the notice when the
 		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
 	}
 }
+
+static Ref<DataFileTable> _make_table(const Ref<YAML> &p_yaml, const String &p_key) {
+	DataFileTable::Location location;
+	location.kind = SNAME("document");
+	location.key = p_key;
+	return DataFileTable::create_for(p_yaml, location);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A table cell edit of a nested map patches only its line") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	// An inline comment, a comment line and a blank line between the two maps: all stay.
+	const String text = "# stats\nstats:\n  knight:\n    hp: 100 # c\n    mp: 5\n\n  # the archer\n  archer:\n    hp: 80\n    mp: 9\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_table(yaml, "stats");
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	const int mp_column = table->find_column("mp");
+	REQUIRE(mp_column >= 0);
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ mp_column }), Array{ 6 }));
+	CHECK(yaml->get_parsed_text() == text.replace("mp: 5", "mp: 6"));
+	CHECK(table->get_text_notice().is_empty());
+
+	// The table of the map itself: its rows are plain values, the same line is patched.
+	Ref<DataFileTable> knight = _make_table(yaml, "stats/knight");
+	REQUIRE(knight.is_valid());
+	REQUIRE(knight->get_row_count() == 2);
+	const int value_column = knight->find_column("value");
+	REQUIRE(value_column >= 0);
+	CHECK(DataTableActions::set_cells(0, knight, PackedInt32Array({ 1 }), PackedInt32Array({ value_column }), Array{ 7 }));
+	CHECK(yaml->get_parsed_text() == text.replace("mp: 5", "mp: 7"));
+	CHECK(knight->get_text_notice().is_empty());
+
+	knight.unref();
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A row added to a nested table replaces only the block of its key") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	for (int with_comment = 0; with_comment < 2; with_comment++) {
+		const String head = "# head\nroot:\n  sub:\n";
+		const String tail = "  other: 3 # kept\n\ntop: 4 # kept\n";
+		const String body = String("    a:\n      x: 1\n") + (with_comment ? "    # the b\n" : "") + "    b:\n      x: 2\n";
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(head + body + tail, true) == OK);
+		Ref<DataFileTable> table = _make_table(yaml, "root/sub");
+		REQUIRE(table.is_valid());
+		REQUIRE(table->get_row_count() == 2);
+		CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+		CHECK(Dictionary(Dictionary(Dictionary(yaml->get_data())["root"])["sub"]).size() == 3);
+		const String result = yaml->get_parsed_text();
+		CHECK(result.begins_with(head + "    a:\n      x: 1\n"));
+		CHECK(result.ends_with(tail));
+		CHECK(table->get_text_notice().is_empty() == (with_comment == 0));
+		table.unref();
+	}
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
+	for (int with_blank = 0; with_blank < 2; with_blank++) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(String("a:\n  x: 1\n") + (with_blank ? "\n" : "") + "  y: 2\nb: 2\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		Dictionary a;
+		a["x"] = 5;
+		a["y"] = 2;
+		CHECK(adapter->set_container(PackedStringArray({ "a" }), a, PackedInt32Array()) == OK);
+		CHECK(yaml->get_parsed_text().ends_with("b: 2\n"));
+		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
+	}
+}
 #endif // TOOLS_ENABLED
 
 } // namespace TestYAML

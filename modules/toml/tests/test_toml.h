@@ -770,6 +770,21 @@ TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the
 		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
 	}
 }
+
+TEST_CASE("[TOML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
+	for (int with_blank = 0; with_blank < 2; with_blank++) {
+		Ref<TOML> toml;
+		toml.instantiate();
+		REQUIRE(toml->parse(String("[server]\nport = 8080\n") + (with_blank ? "\n" : "") + "host = \"a\"\n\n[other]\nx = 1\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+		Dictionary server;
+		server["port"] = 9090;
+		server["host"] = "a";
+		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
+		CHECK(toml->get_parsed_text().ends_with("[other]\nx = 1\n"));
+		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
+	}
+}
 #endif // TOOLS_ENABLED
 
 } // namespace TestTOML
