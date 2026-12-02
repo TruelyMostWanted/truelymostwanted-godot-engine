@@ -49,7 +49,7 @@
 			The line [method CommandServer.run] runs when the code matches, for example [code]/cheats enable[/code]. Empty runs nothing; [signal CommandServer.cheat_code_matched] is emitted anyway.
 		</member>
 		<member name="hold" type="CheatStep" setter="set_hold" getter="get_hold">
-			An optional step that must stay pressed for the whole code, for example Ctrl or a shoulder button. Every kind it has must be pressed (Ctrl [i]and[/i] L1); releasing one starts over. The modifiers of a hold key are ignored in the steps, so with Ctrl held the step [code]T[/code] matches Ctrl+T.
+			An optional step that must stay pressed for the whole code, for example Ctrl or a shoulder button. Every kind it has must be pressed (Ctrl and L1); releasing one starts over. The modifiers of a hold key are ignored in the steps, so with Ctrl held the step [code]T[/code] matches Ctrl+T.
 		</member>
 		<member name="name" type="String" setter="set_code_name" getter="get_code_name" default="&quot;&quot;">
 			The name of the code. [method CommandServer.add_cheat_code] replaces a code with the same name. The project setting [code]cheat_codes/&lt;name&gt;[/code] uses it as key.
