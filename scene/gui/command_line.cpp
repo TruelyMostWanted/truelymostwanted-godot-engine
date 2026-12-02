@@ -37,7 +37,7 @@
 void CommandLine::_reset_navigation() {
 	history_index = -1;
 	draft = String();
-	completion_list.clear();
+	completions.clear();
 	completion_index = -1;
 	completion_text = String();
 	completion_head = String();
@@ -46,6 +46,14 @@ void CommandLine::_reset_navigation() {
 void CommandLine::_set_line(const String &p_text) {
 	set_text(p_text);
 	set_caret_column(p_text.length());
+}
+
+String CommandLine::_history_line(const String &p_entry) const {
+	// The server stores lines with `/`; a custom prefix is swapped back so the entry runs again.
+	if (command_prefix == "/" || command_prefix.is_empty() || !p_entry.begins_with("/")) {
+		return p_entry;
+	}
+	return command_prefix + p_entry.substr(1);
 }
 
 void CommandLine::_history_step(int p_direction) {
@@ -65,14 +73,14 @@ void CommandLine::_history_step(int p_direction) {
 		} else {
 			history_index = MAX(history_index - 1, 0);
 		}
-		_set_line(history[history_index]);
+		_set_line(_history_line(history[history_index]));
 	} else if (history_index != -1) {
 		history_index++;
 		if (history_index >= count) {
 			history_index = -1;
 			_set_line(draft);
 		} else {
-			_set_line(history[history_index]);
+			_set_line(_history_line(history[history_index]));
 		}
 	}
 }
@@ -87,29 +95,29 @@ void CommandLine::_complete() {
 	if (!server || !_is_command(line_text)) {
 		return;
 	}
-	if (!completion_list.is_empty() && line_text == completion_text) {
-		completion_index = (completion_index + 1) % completion_list.size();
-		completion_text = completion_head + completion_list[completion_index];
+	if (!completions.is_empty() && line_text == completion_text) {
+		completion_index = (completion_index + 1) % completions.size();
+		completion_text = completion_head + completions[completion_index];
 		_set_line(completion_text);
 		return;
 	}
 	// The server completes the last word (never the prefix); a line ending with a space starts a new one.
 	const int word_start = MAX(line_text.rfind_char(' ') + 1, command_prefix.length());
 	completion_head = line_text.substr(0, word_start);
-	completion_list = server->complete(command_prefix.is_empty() ? "/" + line_text : "/" + line_text.substr(command_prefix.length()));
+	completions = server->complete(command_prefix.is_empty() ? "/" + line_text : "/" + line_text.substr(command_prefix.length()));
 	completion_index = -1;
 	completion_text = String();
-	const int count = completion_list.size();
+	const int count = completions.size();
 	if (count == 0) {
 		return;
 	}
 	if (count == 1) {
-		_set_line(completion_head + completion_list[0] + " ");
-		completion_list.clear();
+		_set_line(completion_head + completions[0] + " ");
+		completions.clear();
 		return;
 	}
-	String common = completion_list[0];
-	for (const String &candidate : completion_list) {
+	String common = completions[0];
+	for (const String &candidate : completions) {
 		int length = 0;
 		while (length < common.length() && length < candidate.length() && common[length] == candidate[length]) {
 			length++;
@@ -120,7 +128,7 @@ void CommandLine::_complete() {
 		_set_line(completion_head + common);
 	}
 	completion_text = get_text();
-	emit_signal(SNAME("completions_listed"), completion_list);
+	emit_signal(SNAME("completions_listed"), completions);
 }
 
 void CommandLine::_text_submitted(const String &p_text) {
@@ -149,7 +157,7 @@ Ref<CommandResult> CommandLine::submit(const String &p_line) {
 	if (!server) {
 		return CommandResult::create(ERR_UNAVAILABLE, "CommandServer is not available.");
 	}
-	// The server knows `/`: a custom prefix is swapped for it, and the typed line stays the history entry.
+	// The server knows `/`: a custom prefix is swapped for it, and the history swaps it back on recall.
 	const String line = command_prefix == "/" || command_prefix.is_empty() ? p_line : "/" + p_line.substr(command_prefix.length());
 	Ref<CommandResult> result = server->run(line, true);
 	emit_signal(SNAME("executed"), result);

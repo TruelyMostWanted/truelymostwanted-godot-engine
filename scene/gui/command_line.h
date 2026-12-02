@@ -45,13 +45,14 @@ class CommandLine : public LineEdit {
 	String command_prefix = "/";
 
 	// Tab: the candidates for the word being typed; the text before that word and the text after the candidate in use.
-	PackedStringArray completion_list;
+	PackedStringArray completions;
 	int completion_index = -1;
 	String completion_text;
 	String completion_head;
 
 	void _reset_navigation();
 	void _set_line(const String &p_text);
+	String _history_line(const String &p_entry) const;
 	void _history_step(int p_direction);
 	void _complete();
 	bool _is_command(const String &p_text) const;

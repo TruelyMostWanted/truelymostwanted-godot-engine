@@ -329,12 +329,30 @@ TEST_CASE("[SceneTree][CommandLine] Prefixed lines run, other lines are plain te
 	CHECK(executed_count == 2);
 	CHECK(plain_texts.size() == 2);
 
+	// The history recalls the entry with the custom prefix.
+	line->set_text("");
+	_press_key(line, Key::UP);
+	CHECK(line->get_text() == "!say yo");
+
 	// An empty prefix: every line is a command.
 	line->set_command_prefix("");
 	line->submit("say all");
 	CHECK(executed_count == 3);
 
 	last_result.unref();
+	memdelete(line);
+}
+
+TEST_CASE("[SceneTree][CommandLine] Submit does nothing in the editor") {
+	Fixture fixture;
+	CommandLine *line = memnew(CommandLine);
+	SceneTree::get_singleton()->get_root()->add_child(line);
+	Engine::get_singleton()->set_editor_hint(true);
+	Ref<CommandResult> result = line->submit("/say hi");
+	Engine::get_singleton()->set_editor_hint(false);
+	REQUIRE(result.is_valid());
+	CHECK(result->get_error() == ERR_UNAVAILABLE);
+	CHECK(CommandServer::get_singleton()->get_history().is_empty());
 	memdelete(line);
 }
 

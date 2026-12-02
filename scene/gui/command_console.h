@@ -111,7 +111,6 @@ public:
 	RichTextLabel *get_log() const { return log_label; }
 
 	Size2 get_minimum_size() const override;
-	void _on_focus_lost();
 
 	CommandConsole();
 };
