@@ -54,6 +54,8 @@ class AchievementPopup : public PanelContainer {
 	void _place();
 	void _show_next();
 	void _fit();
+	void _minimum_size_changed();
+	bool refit_pending = false;
 	void _unlocked(const StringName &p_id, bool p_from_sync);
 
 protected:

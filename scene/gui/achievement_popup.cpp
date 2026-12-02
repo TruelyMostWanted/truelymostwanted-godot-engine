@@ -43,8 +43,21 @@ void AchievementPopup::_place() {
 }
 
 void AchievementPopup::_fit() {
+	refit_pending = false;
+	if (!is_visible()) {
+		return;
+	}
 	reset_size();
 	_place();
+}
+
+void AchievementPopup::_minimum_size_changed() {
+	// An anchored Control never shrinks by itself, so refit once (coalesced) when the minimum size changes.
+	if (refit_pending || !is_visible()) {
+		return;
+	}
+	refit_pending = true;
+	callable_mp(this, &AchievementPopup::_fit).call_deferred();
 }
 
 void AchievementPopup::_show_next() {
@@ -64,8 +77,6 @@ void AchievementPopup::_show_next() {
 	show();
 	reset_size();
 	_place();
-	// The minimum size may still be stale on the first show; redo it once layout has settled.
-	callable_mp(this, &AchievementPopup::_fit).call_deferred();
 	set_process_internal(true);
 }
 
@@ -159,4 +170,5 @@ AchievementPopup::AchievementPopup() {
 	item = memnew(AchievementItem);
 	add_child(item, false, INTERNAL_MODE_FRONT);
 	set_mouse_filter(MOUSE_FILTER_IGNORE);
+	connect(SNAME("minimum_size_changed"), callable_mp(this, &AchievementPopup::_minimum_size_changed));
 }
