@@ -225,7 +225,7 @@ void TextDataFile::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("encode_to_text"), &TextDataFile::encode_to_text);
 	ClassDB::bind_method(D_METHOD("clear"), &TextDataFile::clear);
 	ClassDB::bind_method(D_METHOD("validate", "schema", "options"), &TextDataFile::validate, DEFVAL(Ref<DataTableValidationOptions>()));
-	ClassDB::bind_method(D_METHOD("get_text"), &TextDataFile::get_text);
+	ClassDB::bind_method(D_METHOD("get_parsed_text"), &TextDataFile::get_parsed_text);
 	ClassDB::bind_method(D_METHOD("get_recognized_extensions"), &TextDataFile::get_recognized_extensions);
 
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data", "get_data");
