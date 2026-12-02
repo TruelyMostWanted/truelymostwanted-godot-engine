@@ -42,6 +42,7 @@ TEST_FORCE_LINK(test_data_table_nodes)
 #include "scene/2d/node_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/canvas_item_material.h"
 
 #ifdef MODULE_GDSCRIPT_ENABLED
 #include "modules/gdscript/gdscript.h"
@@ -192,6 +193,54 @@ TEST_CASE("[SceneTree][DataTable][Nodes] apply_node_table writes changed cells b
 	ERR_PRINT_OFF;
 	CHECK(root->apply_node_table(plain) == ERR_INVALID_DATA);
 	ERR_PRINT_ON;
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][DataTable][Nodes] Nested resources follow nested_mode") {
+	Node *root = make_tree();
+	Node2D *a = Object::cast_to<Node2D>(root->get_node(NodePath("A")));
+	Ref<CanvasItemMaterial> material;
+	material.instantiate();
+	material->set_particles_animation(true);
+	a->set_material(material);
+	const PackedStringArray filter{ "p:material" };
+
+	// The default is the object layout: one Dictionary cell, also for a resource without a path.
+	const Ref<DataTable> object = root->create_node_table(Node::NODE_TABLE_CHILDREN, filter);
+	CHECK(object->get_column_types()["material"] == Variant(int(Variant::DICTIONARY)));
+	CHECK(object->get_value("A", "material").get_type() == Variant::DICTIONARY);
+	CHECK_FALSE(object->has_cell(object->find_row("B"), object->find_column("material")));
+
+	Ref<SerializerOptions> flatten = make_filter(filter);
+	flatten->set_nested_mode(SerializerOptions::NESTED_FLATTEN);
+	const Ref<DataTable> flat = DataTable::create_from_nodes(root, Node::NODE_TABLE_CHILDREN, flatten);
+	CHECK(flat->find_column("material") == -1);
+	REQUIRE(flat->find_column("material.particles_animation") != -1);
+	CHECK(flat->get_value("A", "material.particles_animation") == Variant(true));
+	CHECK_FALSE(flat->has_cell(flat->find_row("B"), flat->find_column("material.particles_animation")));
+
+	// A dotted column is written back into the nested resource.
+	flat->set_value("A", "material.particles_animation", false);
+	CHECK(root->apply_node_table(flat) == OK);
+	CHECK_FALSE(material->get_particles_animation());
+
+	Ref<SerializerOptions> path = make_filter(filter);
+	path->set_nested_mode(SerializerOptions::NESTED_PATH);
+	const Ref<DataTable> by_path = DataTable::create_from_nodes(root, Node::NODE_TABLE_CHILDREN, path);
+	CHECK_FALSE(by_path->has_cell(by_path->find_row("A"), by_path->find_column("material"))); // No path.
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][DataTable][Nodes] A column without any value stays untyped") {
+	Node *root = make_tree();
+	// No node has a material: every cell is absent, the column stays untyped (NIL) and apply skips it.
+	const Ref<DataTable> table = root->create_node_table(Node::NODE_TABLE_DESCENDANTS, PackedStringArray{ "p:material", "p:visible" });
+	REQUIRE(table->find_column("material") != -1);
+	CHECK(table->get_column_types()["material"] == Variant(int(Variant::NIL)));
+	for (int row = 0; row < table->get_row_count(); row++) {
+		CHECK_FALSE(table->has_cell(row, table->find_column("material")));
+	}
+	CHECK(root->apply_node_table(table) == OK);
 	memdelete(root);
 }
 

@@ -63,8 +63,8 @@ Object *_nodes_get_holder(Object *p_object, const Vector<String> &p_parts) {
 	return object;
 }
 
-// A property value as a cell: a resource is its path (NESTED_OBJECT: a Dictionary of its fields); a resource without a
-// path and other objects have no cell.
+// A property value as a cell: a resource is a Dictionary of its fields (NESTED_DEFAULT, NESTED_OBJECT) or its path
+// (NESTED_PATH, and NESTED_FLATTEN below the flatten depth); a resource without a path and other objects have no cell.
 bool _nodes_to_cell(const Variant &p_value, SerializerOptions::NestedLayout p_nested, const ResourceTextSerializer::Options &p_text, Variant &r_cell) {
 	if (p_value.get_type() == Variant::NIL) {
 		return false;
@@ -80,7 +80,7 @@ bool _nodes_to_cell(const Variant &p_value, SerializerOptions::NestedLayout p_ne
 	if (resource.is_null()) {
 		return false;
 	}
-	if (p_nested == SerializerOptions::NESTED_OBJECT) {
+	if (p_nested == SerializerOptions::NESTED_DEFAULT || p_nested == SerializerOptions::NESTED_OBJECT) {
 		Dictionary tree;
 		String error;
 		if (ResourceTextSerializer::encode_resource(resource, p_text, true, tree, error) != OK) {
@@ -155,6 +155,43 @@ bool _nodes_from_cell(const Object *p_object, const StringName &p_property, cons
 	return false;
 }
 
+constexpr int NODES_MAX_FLATTEN_DEPTH = 4; // Levels of nested resources that become columns, as in the array serializer.
+
+// The first resource at the dotted `p_name` of the nodes, to flatten into the columns of its fields.
+Ref<Resource> _nodes_sample_resource(const LocalVector<Node *> &p_nodes, const String &p_name) {
+	const Vector<String> parts = p_name.split(".");
+	for (Node *node : p_nodes) {
+		Object *holder = _nodes_get_holder(node, parts);
+		if (holder == nullptr) {
+			continue;
+		}
+		bool valid = false;
+		const Variant value = holder->get(parts[parts.size() - 1], &valid);
+		const Ref<Resource> resource = valid && value.get_type() == Variant::OBJECT ? Ref<Resource>(value) : Ref<Resource>();
+		if (resource.is_valid()) {
+			return resource;
+		}
+	}
+	return Ref<Resource>();
+}
+
+// NESTED_FLATTEN: a column that holds a resource becomes one column per field (`material.albedo_color`).
+void _nodes_add_flat_columns(const LocalVector<Node *> &p_nodes, const String &p_name, const HashSet<String> &p_excluded, int p_depth, LocalVector<String> &r_names) {
+	const Ref<Resource> resource = _nodes_sample_resource(p_nodes, p_name);
+	if (resource.is_null() || p_depth >= NODES_MAX_FLATTEN_DEPTH) {
+		r_names.push_back(p_name);
+		return;
+	}
+	LocalVector<PropertyInfo> properties;
+	ResourceTextSerializer::get_serialized_properties(resource.ptr(), properties);
+	for (const PropertyInfo &info : properties) {
+		const String sub = p_name + "." + info.name;
+		if (!ClassDB::has_property("Resource", info.name) && !p_excluded.has(sub)) {
+			_nodes_add_flat_columns(p_nodes, sub, p_excluded, p_depth + 1, r_names);
+		}
+	}
+}
+
 Ref<DataTable> _nodes_create_bind(Node *p_root, Node::NodeTableMode p_mode, const Ref<SerializerOptions> &p_options, bool p_use_relative_paths) {
 	return DataTable::create_from_nodes(p_root, p_mode, p_options, p_use_relative_paths);
 }
@@ -197,6 +234,13 @@ Ref<DataTable> DataTable::create_from_nodes(Node *p_root, int p_mode, const Ref<
 		}
 	}
 	const SerializerOptions::NestedLayout nested = p_options.is_valid() ? p_options->get_nested_mode() : SerializerOptions::NESTED_DEFAULT;
+	if (nested == SerializerOptions::NESTED_FLATTEN) {
+		LocalVector<String> flat;
+		for (const String &name : names) {
+			_nodes_add_flat_columns(nodes, name, excluded, 0, flat);
+		}
+		names = flat;
+	}
 	ResourceTextSerializer::Options text = ResourceTextSerializer::get_options(p_options);
 	text.include_type_marker = false;
 	text.include_format_version = false;
