@@ -70,8 +70,9 @@ class DataTableActions {
 	static void _restore(const Ref<DataFileTable> &p_table, const Variant &p_snapshot);
 	static void _call(const Ref<DataFileTable> &p_table, const Callable &p_callable);
 	// The text change of an edit of a text source as [from, old text, new text], only the part that differs (empty when
-	// the source keeps no text). Undo and redo splice it in when the patched text differs: a reverted cell or a row
-	// that comes back is written by the adapter in its own spelling, the file gets its exact text back.
+	// the source keeps no text; [whole text before] when the edit dropped the text). Undo and redo splice it in when the
+	// patched text differs: a reverted cell or a row that comes back is written by the adapter in its own spelling, the
+	// file gets its exact text back.
 	static Array _text_change(const String &p_before, const String &p_after);
 	static bool _splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
 	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change);

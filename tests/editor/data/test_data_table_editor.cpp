@@ -304,7 +304,7 @@ TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited t
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
 }
 
-TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level key again") {
+TEST_CASE("[DataTableEditor] A YAML cell edit at depth 2 patches only its line") {
 	Ref<TextDataFile> yaml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(yaml.is_valid());
 	const String text = "# The game.\ntitle: units # shown in the menu\n\nconfig:\n  # Inside the edited key.\n  units:\n    - name: knight\n    - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
@@ -317,13 +317,9 @@ TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level ke
 	file->flush();
 	CHECK(file->take_last_error() == OK);
 	const String saved = yaml->get_parsed_text();
-	// Outside the top-level key `config`: untouched, comments included.
-	CHECK(saved.begins_with("# The game.\ntitle: units # shown in the menu\n\nconfig:"));
-	CHECK(saved.contains("# Settings below.\nsettings:\n  volume: 3 # loud\n"));
-	CHECK(saved.contains("mage"));
-	CHECK_FALSE(saved.contains("archer"));
-	// Inside the edited key the encoder writes no comments: this is the documented limit.
-	CHECK_FALSE(saved.contains("# Inside the edited key."));
+	// A cell edit is a value edit like in the tree: only its line changes, comments inside the key included (#581).
+	CHECK(saved == text.replace("archer", "mage"));
+	CHECK(file->get_text_notice().is_empty());
 	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));

@@ -263,7 +263,12 @@ void DataTableActions::_apply(const Ref<DataFileTable> &p_table, const Ref<DataO
 void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change) {
 	p_table->flush();
 	String text;
-	const bool exact = _splice_text(p_table->get_kept_text(), p_text_change, false, text);
+	// An edit that dropped the text keeps the whole text before it: undo gives it back and clears the notice (#581).
+	const bool dropped = p_text_change.size() == 1;
+	if (dropped) {
+		text = p_text_change[0];
+	}
+	const bool exact = dropped ? !text.is_empty() : _splice_text(p_table->get_kept_text(), p_text_change, false, text);
 	if (p_table->get_table()->revert_operation(p_operation) != OK) {
 		return; // Nothing changed: the origins and the file stay as they are.
 	}
@@ -274,6 +279,9 @@ void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<Data
 	p_table->flush();
 	if (exact && p_table->get_kept_text() != text) {
 		p_table->set_kept_text(text);
+	}
+	if (dropped && exact) {
+		p_table->clear_text_notice();
 	}
 }
 
@@ -321,9 +329,9 @@ bool DataTableActions::_merge(int p_history_id, const Ref<DataFileTable> &p_tabl
 		return false;
 	}
 	if (has_text) {
-		// The action holds the same Array: it is updated in place (emptied when the source dropped its text).
+		// The action holds the same Array: it is updated in place ([whole text before] when the source dropped its text).
 		const String after = p_table->get_kept_text();
-		const Array change = after.is_empty() ? Array() : _text_change(before, after);
+		const Array change = after.is_empty() ? Array{ before } : _text_change(before, after);
 		last->text_change.resize(change.size());
 		for (int i = 0; i < change.size(); i++) {
 			last->text_change[i] = change[i];
@@ -495,9 +503,10 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 	if (error_before == OK && p_table->get_last_error() != OK) {
 		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
 	}
-	// Only while the source keeps its text before and after (a format that drops it encodes its data on save).
+	// Only while the source keeps its text (a format without it encodes its data on save). An edit that drops the text
+	// keeps the whole text before it, [text], so undo restores it exactly.
 	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
-	const Array text_change = text_after.is_empty() ? Array() : _text_change(text_before, text_after);
+	const Array text_change = text_before.is_empty() ? Array() : (text_after.is_empty() ? Array{ text_before } : _text_change(text_before, text_after));
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	UndoRedo *history = test_undo_redo;
 	if (undo_redo) {

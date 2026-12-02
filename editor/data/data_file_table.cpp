@@ -348,9 +348,20 @@ class DocumentFile : public DataFileTable {
 		return child;
 	}
 
+public:
+	virtual String get_text_notice() const override { return adapter.is_valid() ? adapter->get_text_notice() : String(); }
+	virtual void clear_text_notice() override {
+		if (adapter.is_valid()) {
+			adapter->clear_text_notice();
+		}
+	}
+
 protected:
 	virtual void _load() override {
-		adapter = DataTreeAdapter::create_for(resource);
+		// The adapter stays over a reload (a keyed table reloads after each write): it holds the notice of its edits (#581).
+		if (adapter.is_null() || adapter->get_resource() != resource) {
+			adapter = DataTreeAdapter::create_for(resource);
+		}
 		path = DataTreeAdapter::split_path(String(location.key));
 		const Variant container = adapter.is_valid() ? adapter->get_container(path) : Variant();
 		plain.clear();
@@ -441,10 +452,13 @@ protected:
 		reload_after_commit = reload_after_commit || keyed || err != OK;
 	}
 
-	// JSON keeps its text: when the rows are the rows of the file (same count, same keys, same order), only the
-	// cells that differ are patched, so the spelling of the other cells (1.50, escapes) stays. False: not applicable.
+	// JSON and YAML patch their text per value: when the rows are the rows of the file (same count, same keys, same
+	// order), only the cells that differ are written through set_value() like a tree edit, so the spelling of the other
+	// cells (1.50, escapes), comments and blank lines stay (#581). TOML::set_value() writes the data again, so TOML keeps
+	// the key splice of set_container(). False: not applicable.
 	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
-		if (!Object::cast_to<JSON>(resource.ptr())) {
+		const String class_name = resource.is_valid() ? resource->get_class() : String();
+		if (class_name != "JSON" && class_name != "YAML") {
 			return false;
 		}
 		const Variant old_data = adapter->get_container(path);
