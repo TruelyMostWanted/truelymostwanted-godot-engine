@@ -713,11 +713,6 @@ void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> 
 }
 
 String DataTableActions::get_text(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		const String text = json->get_parsed_text();
-		// Full precision: numbers the edit did not touch keep their value.
-		return text.is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : text;
-	}
 	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
@@ -735,18 +730,11 @@ TextEditorBase *DataTableActions::get_text_editor(const Ref<Resource> &p_resourc
 String DataTableActions::take_over_text(const Ref<Resource> &p_resource) {
 	TextEditorBase *text_editor = get_text_editor(p_resource);
 	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
-	JSON *json = Object::cast_to<JSON>(p_resource.ptr());
 	TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (text_edit && text_edit->get_text() != _data_table_actions_lf(get_text(p_resource.ptr()))) {
-		if (json) {
-			json->parse(text_edit->get_text(), true);
-			json->emit_changed(); // JSON.parse() emits no `changed`: the table rebuilds with it.
-		} else if (format) {
+		if (format) {
 			format->parse(text_edit->get_text(), true); // Emits `changed`.
 		}
-	}
-	if (json) {
-		return json->get_error_message();
 	}
 	return format ? format->get_error_message() : String();
 }

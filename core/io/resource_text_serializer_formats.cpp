@@ -33,9 +33,6 @@
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/xml_format.h"
-#include "core/io/xml_parser.h"
-#include "core/io/xml_writer.h"
-#include "core/math/math_defs.h"
 #include "core/os/mutex.h"
 
 /////////////////////////////////////////////////////////////////////////////

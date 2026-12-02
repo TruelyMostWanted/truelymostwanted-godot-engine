@@ -118,9 +118,6 @@ static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalo
 }
 
 String DataTableEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
 	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
@@ -1830,9 +1827,8 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 		return;
 	}
 	String message = vformat(TTR("\"%s\" has no table-shaped data."), selected[0].get_file());
-	const JSON *json = Object::cast_to<JSON>(resource.ptr());
 	const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
-	const String error = json ? json->get_error_message() : (format ? format->get_error_message() : String());
+	const String error = format ? format->get_error_message() : String();
 	if (resource.is_null() || !error.is_empty()) {
 		message = vformat(TTR("\"%s\" can't be parsed: %s"), selected[0].get_file(), error);
 	}
@@ -1868,7 +1864,7 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 		add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 		return;
 	}
-	if (type != "JSON" && !ClassDB::is_parent_class(type, "TextDataFile")) {
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return;
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));

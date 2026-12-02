@@ -31,7 +31,6 @@
 #include "key_value_scanner.h"
 
 #include "core/io/ini_format.h"
-#include "core/io/resource_text_serializer.h"
 
 Error KeyValueScanner::scan(const String &p_text, bool p_allow_sections, LocalVector<Line> &r_lines, String &r_error, int &r_line) {
 	r_lines.clear();

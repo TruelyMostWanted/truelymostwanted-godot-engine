@@ -53,7 +53,7 @@ static thread_local String text_tree_hint_type;
 // Resource classes that load from plain files of their own format (JSON, INI, CSV, XML, TOML, YAML, ...)
 // are never handled by the text-tree loaders and savers.
 static bool _is_plain_data_class(const String &p_type) {
-	return p_type == "JSON" || p_type == "TextDataFile" || ClassDB::is_parent_class(p_type, "TextDataFile");
+	return p_type == "TextDataFile" || ClassDB::is_parent_class(p_type, "TextDataFile");
 }
 
 String ResourceFormatLoaderTextTree::_read_head(const String &p_path) {
@@ -245,8 +245,8 @@ void ResourceFormatSaverTextTree::get_recognized_extensions(const Ref<Resource> 
 }
 
 bool ResourceFormatSaverTextTree::recognize(const Ref<Resource> &p_resource) const {
-	// JSON and TextDataFile resources (INI, CSV, XML, TOML, YAML) keep their own savers, which write plain text.
-	return p_resource.is_valid() && p_resource->get_class_name() != JSON::get_class_static() && Object::cast_to<TextDataFile>(p_resource.ptr()) == nullptr;
+	// TextDataFile resources (JSON, INI, CFG, CSV, XML, TOML, YAML) keep their own savers, which write plain text.
+	return p_resource.is_valid() && Object::cast_to<TextDataFile>(p_resource.ptr()) == nullptr;
 }
 
 bool ResourceFormatSaverTextTree::recognize_path(const Ref<Resource> &p_resource, const String &p_path) const {

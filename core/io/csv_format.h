@@ -128,7 +128,6 @@ public:
 	Error append_typed_row(const Dictionary &p_values, const Ref<DataTableSchema> &p_schema);
 	Variant get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const;
 
-	// `p_format`: a CSV whose delimiter and headers set the text; null = a new CSV (the project settings).
 	// A list Resource as CSV, and back (the layout of ResourceTextSerializer).
 	static Error check_resource(const Ref<Resource> &p_resource, String &r_error);
 	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
@@ -140,6 +139,7 @@ public:
 	static char32_t get_delimiter_char(const ResourceTextSerializer::Options &p_options);
 	static String write_row(const Vector<String> &p_cells, char32_t p_delimiter);
 
+	// `p_format`: a CSV whose delimiter and headers set the text; null = a new CSV (the project settings).
 	static Array parse_string(const String &p_text, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	static String stringify(const Array &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());

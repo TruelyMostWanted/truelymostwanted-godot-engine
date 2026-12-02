@@ -1756,11 +1756,8 @@ ResourceTextSerializer::~ResourceTextSerializer() {
 }
 
 Ref<TextDataFile> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
-	static const char *format_classes[FORMAT_MAX] = { nullptr, "INI", "CSV", "XML", "TOML", "YAML" };
+	static const char *format_classes[FORMAT_MAX] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
 	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFile>());
-	if (!format_classes[p_format]) {
-		return Ref<TextDataFile>();
-	}
 	const StringName format_class = format_classes[p_format];
 	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFile>(), vformat("The %s format is not available in this build.", format_class));
 	Ref<TextDataFile> format = Object::cast_to<TextDataFile>(ClassDB::instantiate(format_class));

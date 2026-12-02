@@ -146,8 +146,8 @@ public:
 	static String get_format_file_extension(Format p_format);
 	// FORMAT_MAX if the extension belongs to no format. Case-insensitive, a leading dot is ignored, "yml" is YAML.
 	static Format get_format_for_extension(const String &p_extension);
-	// A new TextDataFile of `p_format` (INI, CSV, XML, TOML, YAML) with the text options of `p_source` (an instance of the same class); null for JSON (the JSON
-	// class is no TextDataFile) and, with an error, for formats whose module is not in this build.
+	// A new TextDataFile of `p_format` (JSON, INI, CSV, XML, TOML, YAML) with the text options of `p_source` (an instance of the same class);
+	// null, with an error, for formats whose module is not in this build.
 	static Ref<TextDataFile> create_data_format(Format p_format, const Ref<Resource> &p_source = Ref<Resource>());
 
 	// Bound API.

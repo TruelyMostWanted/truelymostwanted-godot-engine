@@ -71,10 +71,9 @@ int DataFileInspectorView::get_row_count(const Ref<Resource> &p_resource) {
 
 String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) {
 	const Ref<TextDataFile> format = p_resource;
-	const Ref<JSON> json = p_resource;
-	const String error = format.is_valid() ? format->get_error_message() : (json.is_valid() ? json->get_error_message() : String());
+	const String error = format.is_valid() ? format->get_error_message() : String();
 	if (!error.is_empty()) {
-		const int line = format.is_valid() ? format->get_error_line() : json->get_error_line() + 1; // JSON counts lines from 0.
+		const int line = format->get_error_line() + (Object::cast_to<JSON>(p_resource.ptr()) ? 1 : 0); // JSON counts lines from 0.
 		return vformat(TTR("%s: parse error at line %d: %s"), p_resource->get_class(), line, error);
 	}
 	const int rows = get_row_count(p_resource);

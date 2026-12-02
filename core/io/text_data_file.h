@@ -73,6 +73,8 @@ protected:
 	virtual void _data_replaced() {}
 	// Called by clear(), for state of subclasses beside `data`.
 	virtual void _cleared() {}
+	// Data files reload like any Resource after an external edit (a plain TextFile does not).
+	virtual bool editor_can_reload_from_file() override { return true; }
 
 	// Validates `data` against a schema (default: DataTableSchema.validate(data)).
 	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const;
@@ -112,6 +114,7 @@ public:
 
 	// TextFile: the text is the kept text of the last parse(); get_text() is the text the file has when saved (the kept
 	// text, or `data` encoded); set_text() parses the text and keeps it.
+	virtual bool has_text() const override { return !get_text().is_empty(); }
 	virtual String get_text() const override;
 	virtual void set_text(const String &p_code) override;
 	virtual void reload_from_file() override;

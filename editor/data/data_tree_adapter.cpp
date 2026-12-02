@@ -613,12 +613,8 @@ Variant DataTreeAdapter::_get_data(const Variant &p_node) const {
 }
 
 Error DataTreeAdapter::_set_root(const Variant &p_data) {
-	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
-		json->set_data(p_data); // Emits changed.
-		return OK;
-	}
 	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
-		format->set_data(p_data);
+		format->set_data(p_data); // Emits `changed`.
 		return OK;
 	}
 	return ERR_UNAVAILABLE;

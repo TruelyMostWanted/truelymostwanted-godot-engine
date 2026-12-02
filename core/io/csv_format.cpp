@@ -189,7 +189,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<CSV *>(this)));
 	const char32_t separator = CSV::get_delimiter_char(options);
 	const Array rows = p_data;
-	String text;
+	String result;
 	if (!header.is_empty()) {
 		Vector<String> cells;
 		for (const String &column : header) {
@@ -201,7 +201,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 			const PackedStringArray values = rows[i];
 			cells.resize(MAX(cells.size(), values.size()));
 		}
-		text += CSV::write_row(cells, separator);
+		result += CSV::write_row(cells, separator);
 	}
 	for (int i = 0; i < rows.size(); i++) {
 		const Variant &row = rows[i];
@@ -214,9 +214,9 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 		for (const String &value : values) {
 			cells.push_back(value);
 		}
-		text += CSV::write_row(cells, separator);
+		result += CSV::write_row(cells, separator);
 	}
-	r_text = text;
+	r_text = result;
 	return OK;
 }
 
@@ -760,17 +760,6 @@ void CSV::_bind_methods() {
 	ClassDB::bind_static_method("CSV", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &CSV::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 }
 
-static char32_t _csv_delimiter(const ResourceTextSerializer::Options &p_options) {
-	if (p_options.csv_delimiter.length() != 1) {
-		return ',';
-	}
-	const char32_t c = p_options.csv_delimiter[0];
-	if (c == '"' || c == '\n' || c == '\r') {
-		return ',';
-	}
-	return c;
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // CSV.
 
@@ -851,7 +840,14 @@ Error CSV::parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<
 }
 
 char32_t CSV::get_delimiter_char(const ResourceTextSerializer::Options &p_options) {
-	return _csv_delimiter(p_options);
+	if (p_options.csv_delimiter.length() != 1) {
+		return ',';
+	}
+	const char32_t c = p_options.csv_delimiter[0];
+	if (c == '"' || c == '\n' || c == '\r') {
+		return ',';
+	}
+	return c;
 }
 
 String CSV::write_row(const Vector<String> &p_cells, char32_t p_delimiter) {
@@ -1018,7 +1014,7 @@ Error CSV::write_resource(const Ref<Resource> &p_resource, const ResourceTextSer
 		return err;
 	}
 	const Array list = p_resource->get(list_info.name);
-	const char32_t delimiter = _csv_delimiter(p_options);
+	const char32_t delimiter = get_delimiter_char(p_options);
 
 	// Columns: the stored properties of the element class.
 	String instantiate_error;
@@ -1088,7 +1084,7 @@ Error CSV::parse_resource(const String &p_text, const String &p_type_hint, const
 		return err;
 	}
 
-	const Vector<Vector<String>> rows = CSV::parse_rows(p_text, _csv_delimiter(p_options));
+	const Vector<Vector<String>> rows = CSV::parse_rows(p_text, get_delimiter_char(p_options));
 	Array items;
 	Vector<String> header;
 	int first_row = 1;

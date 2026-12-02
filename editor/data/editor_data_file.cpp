@@ -47,7 +47,7 @@ bool EditorDataFile::is_large(const String &p_path) {
 		return false;
 	}
 	const String type = ResourceLoader::get_resource_type(p_path);
-	if (type != "JSON" && !ClassDB::is_parent_class(type, "TextDataFile")) {
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return false; // .gdtable, SQLite, translation CSVs and catalogs load as they are.
 	}
 	return FileAccess::get_size(p_path) > DataTableLoadTask::get_document_limit();

@@ -32,7 +32,6 @@
 
 #include "core/io/ini_format.h"
 #include "core/io/key_value_scanner.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 
 Error CFG::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
@@ -48,15 +47,15 @@ Error CFG::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 
 Error CFG::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
 	const Dictionary entries = p_data;
-	String text;
+	String result;
 	for (const KeyValue<Variant, Variant> &kv : entries) {
 		if (kv.key.get_type() != Variant::STRING || String(kv.key).is_empty()) {
 			r_error = "The keys of a CFG must be non-empty Strings.";
 			return ERR_INVALID_DATA;
 		}
-		text += String(kv.key).property_name_encode() + "=" + INI::value_to_text(kv.value, false) + "\n";
+		result += String(kv.key).property_name_encode() + "=" + INI::value_to_text(kv.value, false) + "\n";
 	}
-	r_text = text;
+	r_text = result;
 	return OK;
 }
 
