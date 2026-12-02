@@ -291,11 +291,11 @@ bool CSVReader::_read_next() {
 	return true;
 }
 
-Ref<CSVReader> CSVReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+Ref<CSVReader> CSVReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
 	return _open_as<CSVReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<CSVReader> CSVReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+Ref<CSVReader> CSVReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
 	return _open_as<CSVReader>(String(), &p_bytes, p_options, p_format);
 }
 
@@ -326,8 +326,8 @@ Array CSVReader::read_rows(int p_count) {
 }
 
 void CSVReader::_bind_methods() {
-	ClassDB::bind_static_method("CSVReader", D_METHOD("open", "path", "options", "format"), &CSVReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
-	ClassDB::bind_static_method("CSVReader", D_METHOD("open_buffer", "bytes", "options", "format"), &CSVReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("CSVReader", D_METHOD("open", "path", "options", "format"), &CSVReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSVReader", D_METHOD("open_buffer", "bytes", "options", "format"), &CSVReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 	ClassDB::bind_method(D_METHOD("get_header"), &CSVReader::get_header);
 	ClassDB::bind_method(D_METHOD("read_row"), &CSVReader::read_row);
 	ClassDB::bind_method(D_METHOD("read_rows", "count"), &CSVReader::read_rows);

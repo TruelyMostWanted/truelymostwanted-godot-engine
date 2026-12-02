@@ -32,6 +32,7 @@
 
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/record_scan.h"
 #include "core/io/resource_text_serializer.h"
@@ -400,8 +401,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
-	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 };
 
 // A JSON table: an array of records, or a dictionary of records, at the root or under one root key.
@@ -434,8 +435,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
-	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 };
 
 // The rows of a RecordReader as a DataTableReader cursor (#528): the column indices are the cursor's own.

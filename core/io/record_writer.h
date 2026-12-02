@@ -30,8 +30,11 @@
 
 #pragma once
 
+#include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
@@ -186,8 +189,8 @@ protected:
 	virtual bool _columns_fixed() const override { return _is_begun(); }
 
 public:
-	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
-	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	virtual ~CSVWriter() override { close(); }
 };
 
@@ -204,8 +207,8 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
-	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 	virtual ~INIWriter() override { close(); }
 };
 
@@ -228,7 +231,7 @@ protected:
 	virtual Error _write_end() override;
 
 public:
-	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
-	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 	virtual ~JSONWriter() override { close(); }
 };

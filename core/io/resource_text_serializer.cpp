@@ -31,6 +31,7 @@
 #include "resource_text_serializer.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/missing_resource.h"
@@ -145,29 +146,28 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	return options;
 }
 
-// Text options of the format resources (JSON.indent, CSV.delimiter, ...), read by property name: the format classes of
-// modules are not known here.
+// Text options of the format resources (JSON.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
+// YAML module is not known here, so its indent is read by property name.
 static void _apply_format_options(ResourceTextSerializer::Options &r_options, const Ref<Resource> &p_format) {
 	if (p_format.is_null()) {
 		return;
 	}
-	Resource *format = p_format.ptr();
-	if (format->is_class("JSON")) {
-		r_options.indent = format->get("indent");
-		r_options.json_root_key = format->get("root_key");
-		r_options.json_spacing = format->get("spacing");
-	} else if (format->is_class("CSV")) {
-		r_options.csv_delimiter = format->get("delimiter");
-		r_options.csv_headers = format->get("headers");
-	} else if (format->is_class("INI")) {
-		r_options.ini_plain_values = int(format->get("value_style")) == INI::VALUE_STYLE_PLAIN;
-		r_options.ini_list_separator = format->get("list_separator");
-	} else if (format->is_class("XML")) {
-		r_options.indent = format->get("indent");
-		r_options.xml_declaration = format->get("declaration");
-		r_options.xml_cell_attributes = int(format->get("cell_style")) == XML::CELL_STYLE_ATTRIBUTES;
-	} else if (format->is_class("YAML")) {
-		r_options.indent = format->get("indent");
+	if (const JSON *json = Object::cast_to<JSON>(p_format.ptr())) {
+		r_options.indent = json->get_indent();
+		r_options.json_root_key = json->is_root_key();
+		r_options.json_spacing = json->get_spacing();
+	} else if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
+		r_options.csv_delimiter = csv->get_delimiter();
+		r_options.csv_headers = csv->has_headers();
+	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {
+		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_STYLE_PLAIN;
+		r_options.ini_list_separator = ini->get_list_separator();
+	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
+		r_options.indent = xml->get_indent();
+		r_options.xml_declaration = xml->has_declaration();
+		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_STYLE_ATTRIBUTES;
+	} else if (p_format->is_class("YAML")) {
+		r_options.indent = p_format->get("indent");
 	}
 }
 

@@ -88,9 +88,13 @@ bool PropertyFilter::select(const LocalVector<Property> &p_available, const Pack
 	for (const String &entry : p_filter) {
 		String prefix = "p";
 		String value = entry.strip_edges();
-		if (value.length() > 2 && value[1] == ':' && (value[0] == 'p' || value[0] == 'c' || value[0] == 't')) {
+		if (value.length() >= 2 && value[1] == ':' && (value[0] == 'p' || value[0] == 'c' || value[0] == 't')) {
 			prefix = value.substr(0, 1);
 			value = value.substr(2).strip_edges();
+		}
+		if (value.is_empty()) {
+			WARN_PRINT(vformat("The property filter entry \"%s\" is empty.", entry));
+			continue;
 		}
 		if (prefix == "p") {
 			const String root = value.get_slicec('.', 0);

@@ -109,12 +109,30 @@ public:
 	Ref<FilterNested> get_data() const { return data; }
 };
 
+class FilterOuter : public Resource {
+	GDCLASS(FilterOuter, Resource);
+
+	Ref<FilterHolder> holder;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_holder", "value"), &FilterOuter::set_holder);
+		ClassDB::bind_method(D_METHOD("get_holder"), &FilterOuter::get_holder);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "holder", PROPERTY_HINT_RESOURCE_TYPE, "FilterHolder"), "set_holder", "get_holder");
+	}
+
+public:
+	void set_holder(const Ref<FilterHolder> &p_value) { holder = p_value; }
+	Ref<FilterHolder> get_holder() const { return holder; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(FilterNested);
 		GDREGISTER_CLASS(FilterHolder);
+		GDREGISTER_CLASS(FilterOuter);
 	}
 }
 
@@ -242,6 +260,70 @@ TEST_CASE("[SerializerOptions][Nested] A CSV round trip flattens nested resource
 	// Without a filter, CSV flattens by default.
 	CHECK(DataTable::save_array(make_holders(), path) == OK);
 	CHECK(FileAccess::get_file_as_string(path).contains("data.label"));
+}
+
+TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a given schema") {
+	register_test_classes();
+	Array records;
+	records.push_back(Dictionary{ { "a", 1 }, { "b", "x" }, { "c", 2.5 } });
+	records.push_back(Dictionary{ { "a", 2 }, { "b", "y" }, { "c", 3.5 } });
+	Ref<DataTable> table = DataTable::create_from_array(records, Ref<DataTableSchema>(), make_options(PackedStringArray({ "c", "a" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "c", "a" }));
+	CHECK(table->get_cell(1, 0) == Variant(3.5));
+	table = DataTable::create_from_array(records, Ref<DataTableSchema>(), make_options(PackedStringArray({ "b" }), SerializerOptions::FILTER_EXCLUDE));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "a", "c" }));
+	const Ref<DataTableSchema> schema = DataTableSchema::create_from_class(make_holders());
+	REQUIRE(schema.is_valid());
+	table = DataTable::create_from_array(make_holders(), schema, make_options(PackedStringArray({ "hp", "title" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "hp", "title" }));
+	CHECK(table->get_cell(0, 0) == Variant(20));
+}
+
+TEST_CASE("[PropertyFilter] Null options, an empty entry and a missing nested field") {
+	register_test_classes();
+	const Ref<DataTable> plain = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), Ref<SerializerOptions>());
+	REQUIRE(plain.is_valid());
+	CHECK(plain->get_column_count() == 5);
+	ERR_PRINT_OFF;
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:", "c:", "p:data.nope", "p:hp" })));
+	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table).has("hp"));
+	CHECK_FALSE(column_names(table).has(""));
+}
+
+TEST_CASE("[SerializerOptions][Nested] A resource two levels deep is created by its declared class") {
+	register_test_classes();
+	TypedArray<FilterOuter> outers;
+	for (int i = 0; i < 2; i++) {
+		Ref<FilterOuter> outer;
+		outer.instantiate();
+		outer->set_holder(make_holders()[i]);
+		outers.push_back(outer);
+	}
+	const String path = TestUtils::get_temp_path("property_filter_deep.csv");
+	const Ref<SerializerOptions> options = make_options(PackedStringArray({ "holder.title", "holder.data.price" }));
+	CHECK(DataTable::save_array(outers, path, options) == OK);
+	TypedArray<FilterOuter> loaded;
+	CHECK(DataTable::load_array(path, loaded, options) == OK);
+	REQUIRE(loaded.size() == 2);
+	const Ref<FilterOuter> second = loaded[1];
+	REQUIRE(second->get_holder().is_valid());
+	CHECK(second->get_holder()->get_title() == "Bob");
+	REQUIRE(second->get_holder()->get_data().is_valid());
+	CHECK(second->get_holder()->get_data()->get_price() == 6);
+}
+
+TEST_CASE("[SerializerOptions][Nested] NESTED_OBJECT omits $type for a resource of the declared class") {
+	register_test_classes();
+	TypedArray<FilterHolder> holders = make_holders();
+	const Ref<DataTable> table = DataTable::create_from_array(holders, Ref<DataTableSchema>(), make_options(PackedStringArray({ "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_OBJECT));
+	REQUIRE(table.is_valid());
+	const Dictionary same = table->get_cell(0, 0);
+	CHECK_FALSE(same.has("$type"));
 }
 
 TEST_CASE("[SerializerOptions][Format] The text options of a format instance reach the writers") {

@@ -116,6 +116,11 @@ class ArrayRowSource : public DataTableRowSource {
 	SerializerOptions::NestedMode nested = SerializerOptions::NESTED_DEFAULT;
 	ResourceTextSerializer::Options text_options;
 	bool customized = false; // The columns come from a filter or a nested mode, not from the class.
+	// Per column, the class a nested resource is declared as, to write `$type` only when the real type differs.
+	LocalVector<StringName> declared;
+	bool depth_warned = false;
+	bool field_warned = false;
+	static constexpr int MAX_FLATTEN_DEPTH = 4; // Levels of nested resources that become columns.
 
 	// The first value at `p_parts` of the elements that has one: the type and the nested resource of a column.
 	Variant _sample(const LocalVector<StringName> &p_parts) const {
@@ -136,12 +141,55 @@ class ArrayRowSource : public DataTableRowSource {
 		return Variant();
 	}
 
-	void _add_column(const String &p_path, const HashMap<String, Variant::Type> &p_base, const HashSet<String> &p_excluded, bool p_flatten, int p_depth, LocalVector<StringName> &r_names, LocalVector<Variant::Type> &r_types, LocalVector<LocalVector<StringName>> &r_parts) const {
+	// The declared resource class of the property at `p_parts`, from the property list of its parent.
+	StringName _declared_class(const LocalVector<StringName> &p_parts) const {
+		LocalVector<StringName> parent_parts = p_parts;
+		const StringName property = parent_parts[parent_parts.size() - 1];
+		parent_parts.resize(parent_parts.size() - 1);
+		Object *parent = nullptr;
+		if (parent_parts.is_empty()) {
+			for (const Variant &element : array) {
+				if (element.get_type() == Variant::OBJECT) {
+					parent = element.operator Object *();
+					break;
+				}
+			}
+		} else {
+			const Variant sample = _sample(parent_parts);
+			parent = sample.get_type() == Variant::OBJECT ? sample.operator Object *() : nullptr;
+		}
+		if (parent == nullptr) {
+			return StringName();
+		}
+		List<PropertyInfo> list;
+		parent->get_property_list(&list);
+		for (const PropertyInfo &info : list) {
+			if (info.name == property && info.hint == PROPERTY_HINT_RESOURCE_TYPE) {
+				return StringName(info.hint_string);
+			}
+		}
+		return StringName();
+	}
+
+	void _add_column(const String &p_path, const HashMap<String, Variant::Type> &p_base, const HashSet<String> &p_excluded, bool p_flatten, int p_depth, LocalVector<StringName> &r_names, LocalVector<Variant::Type> &r_types, LocalVector<LocalVector<StringName>> &r_parts, LocalVector<StringName> &r_declared) {
 		LocalVector<StringName> path_parts;
 		for (const String &part : p_path.split(".")) {
 			path_parts.push_back(part);
 		}
 		const Variant sample = _sample(path_parts);
+		if (path_parts.size() > 1 && !field_warned) {
+			LocalVector<StringName> parent_parts = path_parts;
+			parent_parts.resize(parent_parts.size() - 1);
+			const Variant parent = _sample(parent_parts);
+			if (parent.get_type() == Variant::OBJECT && parent.operator Object *() != nullptr) {
+				bool valid = false;
+				parent.operator Object *()->get(path_parts[path_parts.size() - 1], &valid);
+				if (!valid) {
+					field_warned = true;
+					WARN_PRINT(vformat("The property filter entry \"%s\": the nested resource has no field \"%s\".", p_path, path_parts[path_parts.size() - 1]));
+				}
+			}
+		}
 		Variant::Type type = Variant::NIL;
 		if (path_parts.size() == 1) {
 			const Variant::Type *base = p_base.getptr(p_path);
@@ -151,7 +199,11 @@ class ArrayRowSource : public DataTableRowSource {
 		}
 		const Ref<Resource> resource = sample.get_type() == Variant::OBJECT ? Ref<Resource>(sample) : Ref<Resource>();
 		if (resource.is_valid()) {
-			if (p_flatten && p_depth < 4) {
+			if (p_flatten && p_depth >= MAX_FLATTEN_DEPTH && !depth_warned) {
+				depth_warned = true;
+				WARN_PRINT(vformat("Nested resources are flattened up to %d levels; the column \"%s\" holds the resource path.", MAX_FLATTEN_DEPTH, p_path));
+			}
+			if (p_flatten && p_depth < MAX_FLATTEN_DEPTH) {
 				LocalVector<PropertyInfo> properties;
 				ResourceTextSerializer::get_serialized_properties(resource.ptr(), properties);
 				for (const PropertyInfo &info : properties) {
@@ -159,7 +211,7 @@ class ArrayRowSource : public DataTableRowSource {
 					if (ClassDB::has_property("Resource", info.name) || p_excluded.has(sub)) {
 						continue;
 					}
-					_add_column(sub, p_base, p_excluded, p_flatten, p_depth + 1, r_names, r_types, r_parts);
+					_add_column(sub, p_base, p_excluded, p_flatten, p_depth + 1, r_names, r_types, r_parts, r_declared);
 				}
 				return;
 			}
@@ -168,13 +220,14 @@ class ArrayRowSource : public DataTableRowSource {
 		r_names.push_back(p_path);
 		r_types.push_back(type);
 		r_parts.push_back(path_parts);
+		r_declared.push_back(resource.is_valid() ? _declared_class(path_parts) : StringName());
 	}
 
 	// The columns of the options: the filter chooses and orders the properties, the nested mode turns nested resources into
 	// columns of their fields (flatten), a Dictionary (object) or a path.
 	void _apply_options(const Ref<SerializerOptions> &p_options, bool p_flatten_default) {
 		nested = p_options.is_valid() ? p_options->get_nested_mode() : SerializerOptions::NESTED_DEFAULT;
-		const bool flatten = nested == SerializerOptions::NESTED_FLATTEN || (nested == SerializerOptions::NESTED_DEFAULT && p_flatten_default);
+		const bool flatten = !records && (nested == SerializerOptions::NESTED_FLATTEN || (nested == SerializerOptions::NESTED_DEFAULT && p_flatten_default));
 		const PackedStringArray filter = p_options.is_valid() ? p_options->get_property_filter() : PackedStringArray();
 		if (!flatten && filter.is_empty() && nested != SerializerOptions::NESTED_OBJECT) {
 			return;
@@ -200,16 +253,32 @@ class ArrayRowSource : public DataTableRowSource {
 		LocalVector<StringName> new_names;
 		LocalVector<Variant::Type> new_types;
 		LocalVector<LocalVector<StringName>> new_parts;
-		for (const String &column : columns) {
-			_add_column(column, base, excluded, flatten, 0, new_names, new_types, new_parts);
+		LocalVector<StringName> new_declared;
+		if (records) {
+			// The keys of the records: the filter chooses and orders them (a nested field of a record is no column).
+			HashSet<String> seen;
+			for (const String &column : columns) {
+				const String key = column.get_slicec('.', 0);
+				const Variant::Type *type = base.getptr(key);
+				if (type != nullptr && !seen.has(key)) {
+					seen.insert(key);
+					new_names.push_back(key);
+					new_types.push_back(*type);
+				}
+			}
+		} else {
+			for (const String &column : columns) {
+				_add_column(column, base, excluded, flatten, 0, new_names, new_types, new_parts, new_declared);
+			}
 		}
 		names = new_names;
 		types = new_types;
 		parts = new_parts;
+		declared = new_declared;
 		customized = true;
 	}
 
-	bool _object_to_cell(const Variant &p_value, Variant &r_value) const {
+	bool _object_to_cell(const Variant &p_value, int p_column, Variant &r_value) const {
 		const Ref<Resource> resource = p_value;
 		if (resource.is_null()) {
 			return false;
@@ -217,7 +286,15 @@ class ArrayRowSource : public DataTableRowSource {
 		if (nested == SerializerOptions::NESTED_OBJECT) {
 			Dictionary tree;
 			String error;
-			if (ResourceTextSerializer::encode_resource(resource, text_options, true, tree, error) != OK) {
+			// The type marker only when the resource is not of the declared class (polymorphism).
+			ResourceTextSerializer::Options options = text_options;
+			StringName actual = resource->get_class();
+			const Ref<Script> script = resource->get_script();
+			if (script.is_valid() && script->get_global_name() != StringName()) {
+				actual = script->get_global_name();
+			}
+			options.include_type_marker = p_column >= int(declared.size()) || declared[p_column] == StringName() || declared[p_column] != actual;
+			if (ResourceTextSerializer::encode_resource(resource, options, true, tree, error) != OK) {
 				return false;
 			}
 			r_value = tree;
@@ -258,9 +335,7 @@ public:
 					non_string_keys = non_string_keys || (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME);
 				}
 			}
-			if (!records && p_schema.is_null()) {
-				_apply_options(p_options, p_flatten_default);
-			}
+			_apply_options(p_options, p_flatten_default && p_schema.is_null());
 			return OK;
 		}
 		// Records: the union of the keys; a column has the type of its values if all agree, else it holds any Variant.
@@ -286,6 +361,7 @@ public:
 				}
 			}
 		}
+		_apply_options(p_options, false);
 		return OK;
 	}
 
@@ -342,7 +418,7 @@ public:
 			}
 		}
 		if (value.get_type() == Variant::OBJECT) {
-			return _object_to_cell(value, r_value);
+			return _object_to_cell(value, p_column, r_value);
 		}
 		if (value.get_type() == Variant::NIL) {
 			return false;
@@ -438,8 +514,21 @@ class ArrayFiller : public DataTableRowSink {
 		for (uint32_t i = 0; i + 1 < r_column.path.size(); i++) {
 			Variant child = object->get(r_column.path[i]);
 			if (child.get_type() != Variant::OBJECT || child.operator Object *() == nullptr) {
-				const PropertyInfo *known = i == 0 ? properties.getptr(r_column.path[0]) : nullptr;
-				const String class_name = known != nullptr ? known->hint_string : String();
+				// The class is the declared type of the property in the parent, at every level.
+				String class_name;
+				if (i == 0) {
+					const PropertyInfo *known = properties.getptr(r_column.path[0]);
+					class_name = known != nullptr ? known->hint_string : String();
+				} else {
+					List<PropertyInfo> parent_properties;
+					object->get_property_list(&parent_properties);
+					for (const PropertyInfo &info : parent_properties) {
+						if (info.name == r_column.path[i]) {
+							class_name = info.hint_string;
+							break;
+						}
+					}
+				}
 				// A script class is made by its own `new()` (its typed properties accept only such an object).
 				Variant created;
 				if (ScriptServer::is_global_class(class_name)) {
