@@ -49,7 +49,7 @@ Error DataTableLoadTask::check_path(const String &p_path) {
 	return DataTable::get_format_from_path(p_path) == DataTable::FORMAT_MAX ? ERR_FILE_UNRECOGNIZED : OK;
 }
 
-Error DataTableLoadTask::start(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<DataTable> &p_table, const Callable &p_on_chunk, const Callable &p_on_end, bool p_threaded) {
+Error DataTableLoadTask::start(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<DataTable> &p_table, const Callable &p_on_chunk, const Callable &p_on_end, bool p_threaded, const Ref<Resource> &p_text_format) {
 	// A cancelled task may still read: a new load needs a new task.
 	ERR_FAIL_COND_V_MSG(loading || task_id != WorkerThreadPool::INVALID_TASK_ID, ERR_BUSY, "The table is loading already.");
 	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
@@ -59,6 +59,7 @@ Error DataTableLoadTask::start(const String &p_path, const Ref<SerializerOptions
 	}
 	path = p_path;
 	options = p_options;
+	text_format = p_text_format;
 	schema = p_schema;
 	reader.instantiate();
 	table = p_table;
@@ -90,7 +91,7 @@ void DataTableLoadTask::_read(uint64_t p_usec) {
 		// The first step opens the file. Whole-file formats (JSON, YAML, TOML, INI, XML) parse here, on a worker thread
 		// on the worker path.
 		chunk.clear();
-		chunk_error = reader->open(path, options, schema);
+		chunk_error = reader->open(path, options, schema, text_format);
 		if (chunk_error != OK) {
 			return;
 		}

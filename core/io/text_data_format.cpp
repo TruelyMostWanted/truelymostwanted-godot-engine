@@ -88,19 +88,12 @@ void TextDataFormat::apply_path_defaults(const String &p_path) {
 	_apply_path_defaults(p_path);
 }
 
-Ref<SerializerOptions> TextDataFormat::_make_hook_options() const {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_format(Ref<Resource>(const_cast<TextDataFormat *>(this)));
-	return options;
-}
-
 Error TextDataFormat::parse(const String &p_text, bool p_keep_text) {
 	Variant parsed;
 	String parse_error;
 	int line = 0;
 	int column = 0;
-	const Error err = _parse_data(p_text, _make_hook_options(), parsed, parse_error, line, column);
+	const Error err = _parse_data(p_text, Ref<SerializerOptions>(), parsed, parse_error, line, column);
 	parsed_text = p_keep_text ? p_text : String();
 	if (err != OK) {
 		format_data = _get_empty_data();
@@ -121,7 +114,7 @@ Error TextDataFormat::parse(const String &p_text, bool p_keep_text) {
 String TextDataFormat::encode_to_text() const {
 	String result;
 	String encode_error;
-	if (_encode_data(format_data, _make_hook_options(), result, encode_error) != OK) {
+	if (_encode_data(format_data, Ref<SerializerOptions>(), result, encode_error) != OK) {
 		ERR_PRINT(vformat("Can't encode %s data: %s", get_class(), encode_error));
 		return String();
 	}
@@ -133,7 +126,7 @@ Error TextDataFormat::get_save_text(String &r_text, String &r_error) const {
 		r_text = parsed_text;
 		return OK;
 	}
-	return _encode_data(format_data, _make_hook_options(), r_text, r_error);
+	return _encode_data(format_data, Ref<SerializerOptions>(), r_text, r_error);
 }
 
 void TextDataFormat::clear() {

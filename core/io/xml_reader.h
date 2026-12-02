@@ -73,6 +73,6 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 };

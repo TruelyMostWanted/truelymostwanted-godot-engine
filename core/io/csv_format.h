@@ -84,9 +84,9 @@ public:
 	Ref<DataTableValidation> validate_translation(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// On error, r_line is the 1-based line of the problem.
-	static Error parse_text(const String &p_text, const Ref<SerializerOptions> &p_options, Array &r_data, String &r_error, int &r_line);
+	static Error parse_text(const String &p_text, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format, Array &r_data, String &r_error, int &r_line);
 	// Rows are arrays (PackedStringArray or Array) or dictionaries (columns in order of first appearance).
-	static Error write_text(const Array &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error);
+	static Error write_text(const Array &p_data, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format, String &r_text, String &r_error);
 
 	// One character; `.tsv` files get a tab if it is still the comma.
 	void set_delimiter(const String &p_delimiter);
@@ -127,10 +127,11 @@ public:
 	Error append_typed_row(const Dictionary &p_values, const Ref<DataTableSchema> &p_schema);
 	Variant get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const;
 
-	static Array parse_string(const String &p_text, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String stringify(const Array &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	// `p_format`: a CSV whose delimiter and headers set the text; null = a new CSV (the project settings).
+	static Array parse_string(const String &p_text, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static String stringify(const Array &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 
 	CSV();
 };

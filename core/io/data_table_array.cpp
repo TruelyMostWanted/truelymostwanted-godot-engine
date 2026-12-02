@@ -758,7 +758,7 @@ Error DataTable::fill_array(Array p_target) const {
 	return filler.finish(p_target);
 }
 
-Error DataTable::save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options) {
+Error DataTable::save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	ArrayRowSource source;
 	// CSV and INI have no nested values: a nested resource becomes columns of its fields unless the options say otherwise.
 	const String extension = p_path.get_extension().to_lower();
@@ -766,17 +766,17 @@ Error DataTable::save_array(const Array &p_array, const String &p_path, const Re
 	if (err != OK) {
 		return err;
 	}
-	DataTableCodecContext context = _make_context(p_options);
+	DataTableCodecContext context = _make_context(p_options, p_text_format);
 	context.row_name = source.class_name;
 	return _write_file(p_path, context, source);
 }
 
-Error DataTable::load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options, const Ref<DataTableValidation> &p_validation) {
+Error DataTable::load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options, const Ref<DataTableValidation> &p_validation, const Ref<Resource> &p_text_format) {
 	ArrayKind kind;
 	ERR_FAIL_COND_V_MSG(!_array_get_kind(p_target, kind), ERR_INVALID_PARAMETER, "The target must be an array typed with a class or Dictionary, or untyped.");
 	if (kind.records) {
 		// The table infers the types of the cells of untyped formats.
-		const Ref<DataTable> table = load_table(p_path, Ref<DataTableSchema>(), p_options);
+		const Ref<DataTable> table = load_table(p_path, Ref<DataTableSchema>(), p_options, p_text_format);
 		return table.is_null() ? ERR_PARSE_ERROR : table->fill_array(p_target);
 	}
 	ArrayFiller filler;
@@ -785,7 +785,7 @@ Error DataTable::load_array(const String &p_path, Array p_target, const Ref<Seri
 		return err;
 	}
 	filler.set_validation(p_validation);
-	DataTableCodecContext context = _make_context(p_options);
+	DataTableCodecContext context = _make_context(p_options, p_text_format);
 	context.expected_columns = filler.get_expected_columns();
 	const DataTableCodec *codec = nullptr;
 	err = _read_file(p_path, context, filler, codec);

@@ -35,7 +35,7 @@
 
 // How objects become data in the text formats of ResourceTextSerializer and in DataTable (JSON, INI, CSV, XML, YAML, TOML):
 // enums, type marker, defaults, which properties, nested resources. How the text looks (indent, delimiter, ...) is set on the
-// format resources (JSON, CSV, INI, XML, YAML); `format` gives such an instance to the readers, writers and DataTable.
+// format resources (JSON, CSV, INI, XML, YAML); the readers, writers and DataTable take such an instance as their own argument.
 // A Resource, so a set of options can be edited in the Inspector and saved as a preset (.tres).
 // Formats registered by modules or extensions subclass it for their own options.
 class SerializerOptions : public Resource {
@@ -88,7 +88,6 @@ private:
 	PackedStringArray property_filter;
 	FilterMode filter_mode = FILTER_INCLUDE_ONLY;
 	NestedMode nested_mode = NESTED_DEFAULT;
-	Ref<Resource> format;
 
 protected:
 	static void _bind_methods();
@@ -129,10 +128,6 @@ public:
 
 	void set_nested_mode(NestedMode p_mode);
 	NestedMode get_nested_mode() const;
-
-	// An instance of JSON, CSV, INI, XML or YAML whose properties set the text (indent, delimiter, ...). Null = the project settings.
-	void set_format(const Ref<Resource> &p_format);
-	Ref<Resource> get_format() const;
 };
 
 VARIANT_ENUM_CAST(SerializerOptions::SqliteWriteMode);

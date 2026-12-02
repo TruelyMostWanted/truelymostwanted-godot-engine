@@ -57,8 +57,8 @@ Error INI::parse_text(const String &p_text, Dictionary &r_data, String &r_error,
 	return OK;
 }
 
-Error INI::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+Error INI::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format, String &r_text, String &r_error) {
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, p_format);
 	Vector<String> section_names;
 	for (const KeyValue<Variant, Variant> &kv : p_data) {
 		if (kv.value.get_type() != Variant::DICTIONARY) {
@@ -124,7 +124,7 @@ Error INI::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 }
 
 Error INI::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	return write_text(p_data, p_options, r_text, r_error);
+	return write_text(p_data, p_options, Ref<INI>(const_cast<INI *>(this)), r_text, r_error);
 }
 
 void INI::_get_extensions(List<String> *r_extensions) const {
@@ -339,26 +339,26 @@ Dictionary INI::parse_string(const String &p_text) {
 	return result;
 }
 
-String INI::stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options) {
+String INI::stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
 	String text;
 	String error;
-	if (write_text(p_data, p_options, text, error) != OK) {
+	if (write_text(p_data, p_options, p_format, text, error) != OK) {
 		ERR_PRINT(error);
 		return String();
 	}
 	return text;
 }
 
-String INI::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String INI::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_INI, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_INI, p_options, p_format);
 }
 
-Ref<Resource> INI::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> INI::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_INI, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_INI, p_type_hint, p_options, p_format);
 }
 
 INI::INI() {
@@ -404,7 +404,7 @@ void INI::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("from_config_file", "config"), &INI::from_config_file);
 
 	ClassDB::bind_static_method("INI", D_METHOD("parse_string", "text"), &INI::parse_string);
-	ClassDB::bind_static_method("INI", D_METHOD("stringify", "data", "options"), &INI::stringify, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("INI", D_METHOD("serialize", "resource", "options"), &INI::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("INI", D_METHOD("deserialize", "text", "type_hint", "options"), &INI::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("INI", D_METHOD("stringify", "data", "options", "format"), &INI::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+	ClassDB::bind_static_method("INI", D_METHOD("serialize", "resource", "options", "format"), &INI::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+	ClassDB::bind_static_method("INI", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &INI::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
 }

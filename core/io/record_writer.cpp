@@ -112,7 +112,7 @@ Error RecordWriter::abort(const String &p_message) {
 	return _fail(ERR_INVALID_DATA, p_message);
 }
 
-Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options) {
+Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	close();
 	error = OK;
 	error_message = String();
@@ -120,7 +120,8 @@ Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<Seriali
 	if (options.is_null()) {
 		options.instantiate();
 	}
-	text_options = ResourceTextSerializer::get_options(options);
+	format = p_format;
+	text_options = ResourceTextSerializer::get_options(options, p_format);
 	path = p_path;
 	buffer_mode = p_buffer;
 	record_mode = true;
@@ -143,13 +144,13 @@ Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<Seriali
 	return OK;
 }
 
-Error RecordWriter::open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension) {
+Error RecordWriter::open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension, const Ref<Resource> &p_format) {
 	extension = p_extension;
-	return _open(p_path, false, p_options);
+	return _open(p_path, false, p_options, p_format);
 }
 
-Error RecordWriter::open_bytes(const Ref<SerializerOptions> &p_options) {
-	return _open(String(), true, p_options);
+Error RecordWriter::open_bytes(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open(String(), true, p_options, p_format);
 }
 
 void RecordWriter::set_table_name(const String &p_name) {
@@ -457,17 +458,17 @@ Error CSVWriter::_write_record() {
 	return OK;
 }
 
-Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<CSVWriter>(p_path, false, p_options);
+Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<CSVWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<CSVWriter> CSVWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<CSVWriter>(String(), true, p_options);
+Ref<CSVWriter> CSVWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<CSVWriter>(String(), true, p_options, p_format);
 }
 
 void CSVWriter::_bind_methods() {
-	ClassDB::bind_static_method("CSVWriter", D_METHOD("open", "path", "options"), &CSVWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("CSVWriter", D_METHOD("open_buffer", "options"), &CSVWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("CSVWriter", D_METHOD("open", "path", "options", "format"), &CSVWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("CSVWriter", D_METHOD("open_buffer", "options", "format"), &CSVWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 }
 
 // INIWriter.
@@ -523,17 +524,17 @@ Error INIWriter::_write_comment(const String &p_text) {
 	return OK;
 }
 
-Ref<INIWriter> INIWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIWriter>(p_path, false, p_options);
+Ref<INIWriter> INIWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<INIWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<INIWriter> INIWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIWriter>(String(), true, p_options);
+Ref<INIWriter> INIWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<INIWriter>(String(), true, p_options, p_format);
 }
 
 void INIWriter::_bind_methods() {
-	ClassDB::bind_static_method("INIWriter", D_METHOD("open", "path", "options"), &INIWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("INIWriter", D_METHOD("open_buffer", "options"), &INIWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("INIWriter", D_METHOD("open", "path", "options", "format"), &INIWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("INIWriter", D_METHOD("open_buffer", "options", "format"), &INIWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 }
 
 // JSONWriter: the framing of JSON.stringify() around one stringified record at a time.
@@ -580,15 +581,15 @@ Error JSONWriter::_write_end() {
 	return OK;
 }
 
-Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONWriter>(p_path, false, p_options);
+Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<JSONWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<JSONWriter> JSONWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONWriter>(String(), true, p_options);
+Ref<JSONWriter> JSONWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<JSONWriter>(String(), true, p_options, p_format);
 }
 
 void JSONWriter::_bind_methods() {
-	ClassDB::bind_static_method("JSONWriter", D_METHOD("open", "path", "options"), &JSONWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("JSONWriter", D_METHOD("open_buffer", "options"), &JSONWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("JSONWriter", D_METHOD("open", "path", "options", "format"), &JSONWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("JSONWriter", D_METHOD("open_buffer", "options", "format"), &JSONWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 }

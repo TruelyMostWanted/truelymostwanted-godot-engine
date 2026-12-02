@@ -69,7 +69,7 @@ protected:
 public:
 	// On error, r_line is the 1-based line of the problem. Repeated sections are merged.
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
-	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error);
+	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format, String &r_text, String &r_error);
 
 	void set_value_style(ValueStyle p_style);
 	ValueStyle get_value_style() const { return value_style; }
@@ -96,9 +96,9 @@ public:
 	Error from_config_file(const Ref<ConfigFile> &p_config);
 
 	static Dictionary parse_string(const String &p_text);
-	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 
 	INI();
 };

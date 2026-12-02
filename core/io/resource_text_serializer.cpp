@@ -171,9 +171,11 @@ static void _apply_format_options(ResourceTextSerializer::Options &r_options, co
 	}
 }
 
-ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options) {
+ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	if (p_options.is_null()) {
-		return get_default_options();
+		Options defaults = get_default_options();
+		_apply_format_options(defaults, p_format);
+		return defaults;
 	}
 	// Read through the getters once per call, so the formats never call Object::get().
 	Options options;
@@ -182,7 +184,7 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<Se
 	options.include_type_marker = p_options->is_include_type_marker();
 	options.sort_keys = p_options->is_sort_keys();
 	options.full_precision_floats = p_options->is_full_precision_floats();
-	_apply_format_options(options, p_options->get_format());
+	_apply_format_options(options, p_format);
 	return options;
 }
 
@@ -2524,8 +2526,8 @@ void ResourceTextSerializer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("can_serialize", "resource", "format"), &ResourceTextSerializer::can_serialize);
 
-	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options", "text_format"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options", "text_format"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("is_format_available", "format"), &ResourceTextSerializer::is_format_available);
 	ClassDB::bind_method(D_METHOD("get_available_formats"), &ResourceTextSerializer::get_available_formats);
 	ClassDB::bind_method(D_METHOD("get_format_extension", "format"), &ResourceTextSerializer::get_format_extension);
@@ -2552,7 +2554,7 @@ ResourceTextSerializer::~ResourceTextSerializer() {
 	singleton = nullptr;
 }
 
-Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, const Ref<SerializerOptions> &p_options) {
+Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
 	static const char *format_classes[FORMAT_MAX] = { nullptr, "INI", "CSV", "XML", "TOML", "YAML" };
 	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFormat>());
 	if (!format_classes[p_format]) {
@@ -2562,10 +2564,9 @@ Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, 
 	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFormat>(), vformat("The %s format is not available in this build.", format_class));
 	Ref<TextDataFormat> format = Object::cast_to<TextDataFormat>(ClassDB::instantiate(format_class));
 	ERR_FAIL_COND_V(format.is_null(), format);
-	// The text options of `p_options.format`, if it is an instance of the same class.
-	const Ref<Resource> source = p_options.is_valid() ? p_options->get_format() : Ref<Resource>();
-	if (source.is_valid() && source->get_class() == format->get_class()) {
-		Ref<TextDataFormat> copy = source->duplicate();
+	// The text options of `p_source`, if it is an instance of the same class.
+	if (p_source.is_valid() && p_source->get_class() == format->get_class()) {
+		Ref<TextDataFormat> copy = p_source->duplicate();
 		return copy;
 	}
 	return format;

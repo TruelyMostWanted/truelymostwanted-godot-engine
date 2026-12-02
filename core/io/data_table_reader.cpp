@@ -165,7 +165,7 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	if (codec->create_reader) {
 		Ref<RecordReader> reader = codec->create_reader();
 		reader->set_extension(path.get_extension().to_lower());
-		if (reader->open_file(path, context.options) != OK) {
+		if (reader->open_file(path, context.options, context.format) != OK) {
 			context.error = reader->get_error_message();
 			return nullptr;
 		}
@@ -174,7 +174,7 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 		}
 		return memnew(RecordReaderCursor(reader));
 	}
-	const Ref<DataTable> table = DataTable::load_table(path, schema, context.options);
+	const Ref<DataTable> table = DataTable::load_table(path, schema, context.options, context.format);
 	if (table.is_null()) {
 		context.error = "The file cannot be read as a table.";
 		return nullptr;
@@ -186,12 +186,13 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	return memnew(DataTableWholeCursor(table));
 }
 
-Error DataTableReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema) {
+Error DataTableReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<Resource> &p_text_format) {
 	close();
 	path = p_path;
 	schema = p_schema;
 	context = DataTableCodecContext();
 	context.options = p_options;
+	context.format = p_text_format;
 	if (context.options.is_null()) {
 		context.options.instantiate();
 	}
@@ -631,7 +632,7 @@ DataTableReader::~DataTableReader() {
 }
 
 void DataTableReader::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema"), &DataTableReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()));
+	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema", "text_format"), &DataTableReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("close"), &DataTableReader::close);
 	ClassDB::bind_method(D_METHOD("is_open"), &DataTableReader::is_open);
 	ClassDB::bind_method(D_METHOD("is_eof"), &DataTableReader::is_eof);

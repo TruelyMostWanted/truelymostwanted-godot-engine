@@ -96,9 +96,9 @@ public:
 	void remove_document(int p_index);
 
 	static Variant parse_string(const String &p_text);
-	static String stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static String stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
+	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
+	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
 
 	YAML();
 };

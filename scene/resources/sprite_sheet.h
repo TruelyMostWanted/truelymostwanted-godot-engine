@@ -139,7 +139,7 @@ public:
 
 	// Fixed text layouts (see the class reference): FORMAT_JSON, FORMAT_CSV and FORMAT_INI; other formats are ERR_UNAVAILABLE.
 	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format);
-	String to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	String to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>()) const;
 	// TexturePacker JSON (Hash or Array). `meta.image` is relative to `p_base_dir`.
 	Error import_texture_packer_json(const String &p_text, const String &p_base_dir = String());
 

@@ -69,8 +69,8 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<XMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<XMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<XMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<XMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 
 	static bool is_valid_name(const String &p_name);
 	static String escape_text(const String &p_text);

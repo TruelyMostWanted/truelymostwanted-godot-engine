@@ -70,6 +70,7 @@ private:
 protected:
 	String path;
 	Ref<SerializerOptions> options;
+	Ref<Resource> format; // The JSON, CSV, INI, XML or YAML instance that sets the text.
 	ResourceTextSerializer::Options text_options;
 	String extension;
 	String table_name;
@@ -119,20 +120,20 @@ protected:
 	// New columns may come with a record after the first one.
 	virtual bool _columns_fixed() const { return false; }
 
-	Error _open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options);
+	Error _open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 	template <typename T>
-	static Ref<T> _open_as(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options) {
+	static Ref<T> _open_as(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>()) {
 		Ref<T> writer;
 		writer.instantiate();
-		const Error err = writer->_open(p_path, p_buffer, p_options);
+		const Error err = writer->_open(p_path, p_buffer, p_options, p_format);
 		ERR_FAIL_COND_V_MSG(err != OK, Ref<T>(), vformat("Cannot open \"%s\" with %s: %s", p_path, T::get_class_static(), writer->error_message));
 		return writer;
 	}
 
 public:
 	// C++ (codecs): open a file or a buffer on an existing writer, with the file extension ("tsv").
-	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension = String());
-	Error open_bytes(const Ref<SerializerOptions> &p_options);
+	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension = String(), const Ref<Resource> &p_format = Ref<Resource>());
+	Error open_bytes(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 	// C++: the cells of a row straight from a table, without a Dictionary.
 	Error write_row_from(const DataTableRowSource &p_source, int p_row);
 	// C++: the key column of a table whose format has no dictionary of records: CSV leaves the first header cell empty, XML
@@ -185,8 +186,8 @@ protected:
 	virtual bool _columns_fixed() const override { return _is_begun(); }
 
 public:
-	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 	virtual ~CSVWriter() override { close(); }
 };
 
@@ -203,8 +204,8 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 	virtual ~INIWriter() override { close(); }
 };
 
@@ -227,7 +228,7 @@ protected:
 	virtual Error _write_end() override;
 
 public:
-	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 	virtual ~JSONWriter() override { close(); }
 };

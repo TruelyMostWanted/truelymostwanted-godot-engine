@@ -175,7 +175,7 @@ protected:
 	RecordWindow window;
 	String path;
 	Ref<SerializerOptions> options;
-	ResourceTextSerializer::Options text_options; // The text options of `options.format`.
+	ResourceTextSerializer::Options text_options; // The mapping options and the text options of the format instance.
 	int64_t max_record_size = DEFAULT_MAX_RECORD_SIZE;
 	// The table the caller asks for (C++, the codecs): a root key, a root element or an INI section prefix.
 	String table_hint;
@@ -311,13 +311,13 @@ protected:
 	// The fields of a record Dictionary; with `p_key`, the field Key first.
 	void _field_record(const Dictionary &p_record, const Variant *p_key = nullptr);
 
-	Error _open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options);
+	Error _open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 
 	template <typename T>
-	static Ref<T> _open_as(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options) {
+	static Ref<T> _open_as(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>()) {
 		Ref<T> reader;
 		reader.instantiate();
-		const Error err = reader->_open(p_path, p_bytes, p_options);
+		const Error err = reader->_open(p_path, p_bytes, p_options, p_format);
 		ERR_FAIL_COND_V_MSG(err != OK, Ref<T>(), vformat("Cannot open \"%s\" with %s: %s", p_bytes ? String("the buffer") : p_path, T::get_class_static(), reader->error_message));
 		return reader;
 	}
@@ -331,8 +331,9 @@ public:
 	// C++ (codecs): the table to choose and the file extension, before opening with open_file() or open_bytes().
 	void set_table_hint(const String &p_table) { table_hint = p_table; }
 	void set_extension(const String &p_extension) { extension = p_extension; }
-	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options);
-	Error open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options);
+	// `p_format`: a JSON, CSV, INI, XML or YAML instance that sets the text; null = the project settings.
+	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
+	Error open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 	// Reads the next record into the sink: add_row(), then add_column() and set_text()/set_cell() for its fields.
 	Error read_into(DataTableRowSink &r_sink);
 	bool is_keyed() const { return keyed; }
@@ -399,8 +400,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 };
 
 // A JSON table: an array of records, or a dictionary of records, at the root or under one root key.
@@ -433,8 +434,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 };
 
 // The rows of a RecordReader as a DataTableReader cursor (#528): the column indices are the cursor's own.

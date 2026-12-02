@@ -365,12 +365,7 @@ void EditorCSVSyntaxHighlighter::_update_cache() {
 
 	// The delimiter of the edited file (its `delimiter`, or the project default).
 	Ref<TextDataFormat> data_file = _get_edited_resource();
-	Ref<SerializerOptions> hook_options;
-	if (data_file.is_valid()) {
-		hook_options.instantiate();
-		hook_options->set_format(data_file);
-	}
-	delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(hook_options));
+	delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file));
 }
 
 int EditorCSVSyntaxHighlighter::_highlight_line(const String &p_line, int p_state, Dictionary &r_colors) const {

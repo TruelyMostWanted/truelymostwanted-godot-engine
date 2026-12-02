@@ -580,7 +580,7 @@ void DataTableViewScan::_finish_reading() {
 
 Error DataTableViewScan::_open_reader() {
 	reader.instantiate();
-	return reader->open(path, options, schema);
+	return reader->open(path, options, schema, text_format);
 }
 
 void DataTableViewScan::_work(uint64_t p_usec) {
@@ -781,14 +781,14 @@ float DataTableView::get_progress() const {
 
 Error DataTableView::_open_reader() {
 	reader.instantiate();
-	const Error err = reader->open(path, options, schema);
+	const Error err = reader->open(path, options, schema, text_format);
 	if (err != OK) {
 		reader.unref();
 	}
 	return err;
 }
 
-Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema) {
+Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<Resource> &p_text_format) {
 	close();
 	if (!FileAccess::exists(p_path)) {
 		return ERR_FILE_NOT_FOUND;
@@ -801,6 +801,7 @@ Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_
 	}
 	path = p_path;
 	options = p_options;
+	text_format = p_text_format;
 	schema = p_schema;
 	table.instantiate();
 	scratch.instantiate();
@@ -843,6 +844,7 @@ void DataTableView::close() {
 	}
 	table.unref();
 	options.unref();
+	text_format.unref();
 	schema.unref();
 	path = String();
 	source_rows = 0;
@@ -917,6 +919,7 @@ void DataTableView::_start_view_scan() {
 	scan->view_id = get_instance_id();
 	scan->path = path;
 	scan->options = options;
+	scan->text_format = text_format;
 	scan->schema = schema;
 	scan->file_size = FileAccess::get_size(path);
 	scan->column_count = table->get_column_count();
@@ -1487,6 +1490,7 @@ class DataTableViewSaveSource : public DataTableRowSource {
 	const LocalVector<int32_t> &order;
 	String path;
 	Ref<SerializerOptions> options;
+	Ref<Resource> text_format;
 	Ref<DataTableSchema> schema;
 	int32_t source_rows = 0;
 	LocalVector<StringName> names;
@@ -1507,7 +1511,7 @@ class DataTableViewSaveSource : public DataTableRowSource {
 		current_id = -1;
 		if (reader.is_null() || p_id < next_row) {
 			reader.instantiate();
-			if (reader->open(path, options, schema) != OK) {
+			if (reader->open(path, options, schema, text_format) != OK) {
 				reader.unref();
 				return;
 			}
@@ -1561,8 +1565,8 @@ public:
 		return _data_table_view_convert(table.get_column_type(p_column), (*cells)[reader_column], r_value);
 	}
 
-	DataTableViewSaveSource(const DataTable &p_table, const DataTableChanges &p_changes, const LocalVector<int32_t> &p_order, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, int32_t p_source_rows) :
-			table(p_table), changes(p_changes), order(p_order), path(p_path), options(p_options), schema(p_schema), source_rows(p_source_rows) {
+	DataTableViewSaveSource(const DataTable &p_table, const DataTableChanges &p_changes, const LocalVector<int32_t> &p_order, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const Ref<DataTableSchema> &p_schema, int32_t p_source_rows) :
+			table(p_table), changes(p_changes), order(p_order), path(p_path), options(p_options), text_format(p_text_format), schema(p_schema), source_rows(p_source_rows) {
 		for (int i = 0; i < p_table.get_column_count(); i++) {
 			names.push_back(p_table.get_column_name(i));
 		}
@@ -1636,8 +1640,8 @@ Error DataTableView::save() {
 	const String temp_path = path.get_base_dir().path_join("." + path.get_file().get_basename() + ".view-save." + path.get_extension());
 	Error err = OK;
 	{
-		DataTableViewSaveSource source(*table.ptr(), changes, order, path, options, schema, source_rows);
-		err = table->save_rows(source, temp_path, options);
+		DataTableViewSaveSource source(*table.ptr(), changes, order, path, options, text_format, schema, source_rows);
+		err = table->save_rows(source, temp_path, options, text_format);
 	}
 	if (err != OK) {
 		DirAccess::remove_absolute(temp_path);
@@ -1719,7 +1723,7 @@ void DataTableView::_bind_methods() {
 	ClassDB::bind_static_method("DataTableView", D_METHOD("is_pageable", "path", "options"), &DataTableView::is_pageable, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTableView", D_METHOD("needs_view", "path", "options"), &DataTableView::needs_view, DEFVAL(Ref<SerializerOptions>()));
 
-	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema"), &DataTableView::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()));
+	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema", "text_format"), &DataTableView::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("close"), &DataTableView::close);
 	ClassDB::bind_method(D_METHOD("get_path"), &DataTableView::get_path);
 	ClassDB::bind_method(D_METHOD("get_state"), &DataTableView::get_state);

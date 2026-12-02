@@ -85,7 +85,6 @@ protected:
 	// For subclasses that change `data` in place: drops the kept text and emits `changed`.
 	void _mark_data_changed();
 	// Options for the hooks: default mapping options whose `format` is this resource.
-	Ref<SerializerOptions> _make_hook_options() const;
 	// Direct access for subclasses; call _mark_data_changed() after a change.
 	Variant &_get_data_ref() { return format_data; }
 

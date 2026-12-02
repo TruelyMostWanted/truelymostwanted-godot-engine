@@ -52,6 +52,7 @@ public:
 private:
 	String path;
 	Ref<SerializerOptions> options;
+	Ref<Resource> text_format;
 	Ref<DataTableSchema> schema;
 	Ref<DataTableReader> reader;
 	Ref<DataTable> table;
@@ -91,7 +92,7 @@ public:
 	// Returns the check_path() errors and ERR_BUSY at once. `p_threaded` false forces the frame path (tests); without
 	// THREADS_ENABLED the frame path is always used. The frame path steps itself from SceneTree::process_frame when a
 	// SceneTree runs, else the caller calls step().
-	Error start(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<DataTable> &p_table, const Callable &p_on_chunk, const Callable &p_on_end, bool p_threaded = true);
+	Error start(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<DataTable> &p_table, const Callable &p_on_chunk, const Callable &p_on_end, bool p_threaded = true, const Ref<Resource> &p_text_format = Ref<Resource>());
 	bool is_threaded() const { return threaded; }
 	bool is_loading() const { return loading; }
 	// True while loading until the file is open (whole-file formats: parsed); the progress stays 0 until then.

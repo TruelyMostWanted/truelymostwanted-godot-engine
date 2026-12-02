@@ -61,8 +61,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<YAMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<YAMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<YAMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<YAMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 };
 
 // Writes `Items:` with a block sequence of records (or a mapping keyed by the key column), each record emitted by YAML
@@ -81,7 +81,7 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<YAMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<YAMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<YAMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
+	static Ref<YAMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_format = Ref<Resource>());
 	virtual ~YAMLWriter() override { close(); }
 };

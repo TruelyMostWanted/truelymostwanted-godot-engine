@@ -113,7 +113,7 @@ private:
 	Layout layout;
 
 	static Error _parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, Layout *r_layout);
-	static Error _write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Layout *p_layout, String &r_text, String &r_error);
+	static Error _write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format, const Layout *p_layout, String &r_text, String &r_error);
 
 protected:
 	static void _bind_methods();
@@ -149,7 +149,7 @@ public:
 
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
 	// Writes an element dictionary as an XML document.
-	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error);
+	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format, String &r_text, String &r_error);
 
 	// Called by XMLElement views after they changed the tree.
 	void notify_tree_changed() { _mark_data_changed(); }
@@ -161,9 +161,9 @@ public:
 	TypedArray<XMLElement> find_all(const String &p_path);
 
 	static Dictionary parse_string(const String &p_text);
-	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
 
 	XML();
 };

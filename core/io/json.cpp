@@ -635,16 +635,16 @@ Variant JSON::parse_string(const String &p_json_string) {
 	return json->get_data();
 }
 
-String JSON::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String JSON::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_JSON, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_JSON, p_options, p_format);
 }
 
-Ref<Resource> JSON::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> JSON::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_JSON, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_JSON, p_type_hint, p_options, p_format);
 }
 
 void JSON::set_indent(const String &p_indent) {
@@ -687,8 +687,8 @@ void JSON::_bind_methods() {
 
 	ClassDB::bind_static_method("JSON", D_METHOD("from_native", "variant", "full_objects"), &JSON::from_native, DEFVAL(false));
 	ClassDB::bind_static_method("JSON", D_METHOD("to_native", "json", "allow_objects"), &JSON::to_native, DEFVAL(false));
-	ClassDB::bind_static_method("JSON", D_METHOD("serialize", "resource", "options"), &JSON::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("JSON", D_METHOD("deserialize", "text", "type_hint", "options"), &JSON::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("JSON", D_METHOD("serialize", "resource", "options", "format"), &JSON::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+	ClassDB::bind_static_method("JSON", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &JSON::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data", "get_data"); // Ensures that it can be serialized as binary.
 }

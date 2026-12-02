@@ -236,7 +236,7 @@ void XMLWriter::clear() {
 	if (is_open()) {
 		_clear_output();
 	} else {
-		open_bytes(options);
+		open_bytes(options, format);
 		record_mode = false;
 	}
 	stack.clear();
@@ -363,12 +363,12 @@ Error XMLWriter::_write_end() {
 	return OK;
 }
 
-Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLWriter>(p_path, false, p_options);
+Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<XMLWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<XMLWriter> XMLWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLWriter>(String(), true, p_options);
+Ref<XMLWriter> XMLWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open_as<XMLWriter>(String(), true, p_options, p_format);
 }
 
 XMLWriter::XMLWriter() {
@@ -377,8 +377,8 @@ XMLWriter::XMLWriter() {
 }
 
 void XMLWriter::_bind_methods() {
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("open", "path", "options"), &XMLWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("open_buffer", "options"), &XMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("XMLWriter", D_METHOD("open", "path", "options", "format"), &XMLWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("XMLWriter", D_METHOD("open_buffer", "options", "format"), &XMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("is_valid_name", "name"), &XMLWriter::is_valid_name);
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_text", "text"), &XMLWriter::escape_text);
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_attribute", "value"), &XMLWriter::escape_attribute);

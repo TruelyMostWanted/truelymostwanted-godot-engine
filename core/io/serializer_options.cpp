@@ -144,15 +144,6 @@ SerializerOptions::NestedMode SerializerOptions::get_nested_mode() const {
 	return nested_mode;
 }
 
-void SerializerOptions::set_format(const Ref<Resource> &p_format) {
-	format = p_format;
-	emit_changed();
-}
-
-Ref<Resource> SerializerOptions::get_format() const {
-	return format;
-}
-
 void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_enums_as_names", "enable"), &SerializerOptions::set_enums_as_names);
 	ClassDB::bind_method(D_METHOD("is_enums_as_names"), &SerializerOptions::is_enums_as_names);
@@ -178,8 +169,6 @@ void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_filter_mode"), &SerializerOptions::get_filter_mode);
 	ClassDB::bind_method(D_METHOD("set_nested_mode", "mode"), &SerializerOptions::set_nested_mode);
 	ClassDB::bind_method(D_METHOD("get_nested_mode"), &SerializerOptions::get_nested_mode);
-	ClassDB::bind_method(D_METHOD("set_format", "format"), &SerializerOptions::set_format);
-	ClassDB::bind_method(D_METHOD("get_format"), &SerializerOptions::get_format);
 
 	ADD_GROUP("Objects", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enums_as_names"), "set_enums_as_names", "is_enums_as_names");
@@ -192,7 +181,6 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "property_filter"), "set_property_filter", "get_property_filter");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "filter_mode", PROPERTY_HINT_ENUM, "Include Only,Exclude"), "set_filter_mode", "get_filter_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "nested_mode", PROPERTY_HINT_ENUM, "Default,Object,Flatten,Path"), "set_nested_mode", "get_nested_mode");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "format", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_format", "get_format");
 	ADD_GROUP("SQLite", "sqlite_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
 	ADD_GROUP("Binary", "binary_");

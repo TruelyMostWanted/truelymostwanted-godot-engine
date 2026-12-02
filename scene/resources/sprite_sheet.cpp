@@ -1246,10 +1246,10 @@ Error SpriteSheet::load_from_text(const String &p_text, ResourceTextSerializer::
 	return _load_entries(err, path, entries, error, ResourceTextSerializer::get_format_display_name(p_format));
 }
 
-String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) const {
+String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
 	switch (p_format) {
 		case ResourceTextSerializer::FORMAT_JSON:
-			return _write_json(ResourceTextSerializer::get_options(p_options).indent);
+			return _write_json(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), p_text_format).indent);
 		case ResourceTextSerializer::FORMAT_CSV:
 			return _write_csv();
 		case ResourceTextSerializer::FORMAT_INI:
@@ -1330,7 +1330,7 @@ void SpriteSheet::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create_sprite_frames", "prefix", "fps"), &SpriteSheet::create_sprite_frames, DEFVAL(String()), DEFVAL(5.0));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &SpriteSheet::load_from_text);
-	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &SpriteSheet::to_text, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &SpriteSheet::to_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("import_texture_packer_json", "json", "base_dir"), &SpriteSheet::import_texture_packer_json, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &SpriteSheet::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &SpriteSheet::save_to_file);

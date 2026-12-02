@@ -384,7 +384,7 @@ Error DataTableRecordIO::read_with(const DataTableCodec &p_codec, const String &
 	Ref<RecordReader> reader = p_codec.create_reader();
 	reader->set_table_hint(r_context.table_name);
 	reader->set_extension(r_context.extension);
-	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options) : reader->open_file(p_path, r_context.options);
+	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options, r_context.format) : reader->open_file(p_path, r_context.options, r_context.format);
 	if (err != OK) {
 		r_context.error = reader->get_error_message();
 		return err;

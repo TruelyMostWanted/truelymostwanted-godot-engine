@@ -80,6 +80,8 @@ struct DataTableCodecContext {
 	// position; readers set it to `Key` (KEY_COLUMN) when they read such a dictionary, binary and SQLite to the stored name.
 	StringName key_column;
 	Ref<SerializerOptions> options;
+	// The JSON, CSV, INI, XML or YAML instance that sets the text (indent, delimiter, ...); null = the project settings.
+	Ref<Resource> format;
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
 	String extension;
 	// The columns the caller expects, in order (a schema, or the class of load_array()): column name to Variant.Type.
