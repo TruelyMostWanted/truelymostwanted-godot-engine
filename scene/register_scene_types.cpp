@@ -97,6 +97,8 @@
 #include "scene/gui/slider.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/statistic_label.h"
+#include "scene/gui/statistics_view.h"
 #include "scene/gui/subtitle_label.h"
 #include "scene/gui/subviewport_container.h"
 #include "scene/gui/tab_bar.h"
@@ -124,6 +126,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/status_indicator.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/main/timer.h"
@@ -172,6 +175,7 @@
 #include "scene/resources/mesh_texture.h"
 #include "scene/resources/multimesh.h"
 #include "scene/resources/sprite_sheet.h"
+#include "scene/resources/statistic.h"
 #if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
 #include "scene/resources/navigation_mesh.h"
 #endif // !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
@@ -420,6 +424,7 @@ static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimerServer *timer_server = nullptr;
+static StatisticsServer *statistics_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
 static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
@@ -548,6 +553,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(HTTPResponse);
 	GDREGISTER_CLASS(Timer);
 	GDREGISTER_CLASS(TimerInfo);
+	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
 	GDREGISTER_CLASS(TimerInstance);
 	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
@@ -664,6 +670,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(SubtitleLabel); // Fork: subtitle display (#324).
 	GDREGISTER_CLASS(DataTableGrid); // Fork: virtualized table control (#479).
 	GDREGISTER_CLASS(DataTableContainer); // Fork: toolbar, search and status bar around DataTableGrid (#527).
+	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
+	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
 
@@ -1509,6 +1517,10 @@ void unregister_scene_types() {
 		memdelete(timer_server);
 		timer_server = nullptr;
 	}
+	if (statistics_server) {
+		memdelete(statistics_server);
+		statistics_server = nullptr;
+	}
 	LocalizedText::finish();
 
 	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
@@ -1634,6 +1646,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(TimerServer);
 	timer_server = memnew(TimerServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TimerServer", TimerServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
+	statistics_server = memnew(StatisticsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("StatisticsServer", StatisticsServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }
