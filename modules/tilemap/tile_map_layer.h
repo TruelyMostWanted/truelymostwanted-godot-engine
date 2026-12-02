@@ -658,6 +658,12 @@ public:
 	TypedArray<Vector2i> get_disabled_rendering_quadrants() const;
 	void set_disabled_physics_quadrants(const TypedArray<Vector2i> &p_quadrants);
 	TypedArray<Vector2i> get_disabled_physics_quadrants() const;
+	// Read-only views of the internal sets for the editor overlay (no copy per redraw).
+	const HashSet<Vector2i> &get_disabled_rendering_quadrants_set() const { return disabled_rendering_quadrants; }
+	const HashSet<Vector2i> &get_disabled_physics_quadrants_set() const { return disabled_physics_quadrants; }
+	// Not bound, for tests: number of rendering quadrants after the last update, and the quadrant coordinates a cell is disabled by (Vector2i(INT32_MIN, INT32_MIN) if the cell is not drawn).
+	int get_rendering_quadrant_count() const { return rendering_quadrant_map.size(); }
+	Vector2i get_rendering_public_coords_of_cell(const Vector2i &p_cell) const;
 
 	void set_occlusion_enabled(bool p_enabled);
 	bool is_occlusion_enabled() const;

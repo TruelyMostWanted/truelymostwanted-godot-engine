@@ -302,6 +302,18 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 				}
 			}
 
+			if (is_y_sort_enabled()) {
+				// A Y-sorted piece can hold cells of several quadrants (per tile y_sort_origin): the public coordinates are the smallest of them, whatever the insert order.
+				bool first_cell = true;
+				for (const CellData &cell_data : rendering_quadrant->cells) {
+					const Vector2i cell_quadrant = _coords_to_quadrant_coords(cell_data.coords, rendering_quadrant_size);
+					if (first_cell || cell_quadrant < rendering_quadrant->public_coords) {
+						rendering_quadrant->public_coords = cell_quadrant;
+						first_cell = false;
+					}
+				}
+			}
+
 			if (has_a_tile) {
 				// Process the quadrant.
 
@@ -3621,12 +3633,41 @@ static TypedArray<Vector2i> _quadrant_set_to_array(const HashSet<Vector2i> &p_se
 	return ret;
 }
 
-void TileMapLayer::set_disabled_rendering_quadrants(const TypedArray<Vector2i> &p_quadrants) {
-	disabled_rendering_quadrants.clear();
+Vector2i TileMapLayer::get_rendering_public_coords_of_cell(const Vector2i &p_cell) const {
+	const HashMap<Vector2i, CellData>::ConstIterator E = tile_map_layer_data.find(p_cell);
+	if (!E || E->value.rendering_quadrant.is_null()) {
+		return Vector2i(INT32_MIN, INT32_MIN);
+	}
+	return E->value.rendering_quadrant->public_coords;
+}
+
+// Replaces the set, returns true if its content changed.
+static bool _assign_quadrant_set(HashSet<Vector2i> &r_set, const TypedArray<Vector2i> &p_quadrants) {
+	HashSet<Vector2i> new_set;
 	for (const Vector2i q : p_quadrants) {
-		disabled_rendering_quadrants.insert(q);
+		new_set.insert(q);
+	}
+	bool changed = new_set.size() != r_set.size();
+	if (!changed) {
+		for (const Vector2i &q : new_set) {
+			if (!r_set.has(q)) {
+				changed = true;
+				break;
+			}
+		}
+	}
+	if (changed) {
+		r_set = new_set;
+	}
+	return changed;
+}
+
+void TileMapLayer::set_disabled_rendering_quadrants(const TypedArray<Vector2i> &p_quadrants) {
+	if (!_assign_quadrant_set(disabled_rendering_quadrants, p_quadrants)) {
+		return;
 	}
 	_rendering_apply_disabled_quadrants();
+	notify_property_list_changed();
 	emit_signal(CoreStringName(changed));
 }
 
@@ -3635,13 +3676,13 @@ TypedArray<Vector2i> TileMapLayer::get_disabled_rendering_quadrants() const {
 }
 
 void TileMapLayer::set_disabled_physics_quadrants(const TypedArray<Vector2i> &p_quadrants) {
-	disabled_physics_quadrants.clear();
-	for (const Vector2i q : p_quadrants) {
-		disabled_physics_quadrants.insert(q);
+	if (!_assign_quadrant_set(disabled_physics_quadrants, p_quadrants)) {
+		return;
 	}
 #ifndef PHYSICS_2D_DISABLED
 	_physics_apply_disabled_quadrants();
 #endif // PHYSICS_2D_DISABLED
+	notify_property_list_changed();
 	emit_signal(CoreStringName(changed));
 }
 

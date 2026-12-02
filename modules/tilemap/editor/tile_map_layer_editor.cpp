@@ -4359,13 +4359,22 @@ void TileMapLayerEditor::_draw_quadrants(const TileMapLayer *p_layer, const Ref<
 	const Color physics_tint = Color(0.3, 0.5, 1, 0.25);
 	const Color grid_color = Color(1, 1, 1, 0.15);
 
-	// Grid of the quadrants on screen (rendering quadrants), only while it stays readable.
+	// Cells that cover the visible area (the four corners, so rotated and isometric views work too), plus one as margin.
 	const Rect2 view_local = p_xform_inv.xform(Rect2(Vector2(), custom_overlay->get_size()));
-	const Vector2i first = p_layer->get_rendering_quadrant_at(p_tile_set->local_to_map(view_local.position));
-	const Vector2i last = p_layer->get_rendering_quadrant_at(p_tile_set->local_to_map(view_local.position + view_local.size));
-	const Vector2i lo = Vector2i(MIN(first.x, last.x) - 1, MIN(first.y, last.y) - 1);
-	const Vector2i hi = Vector2i(MAX(first.x, last.x) + 1, MAX(first.y, last.y) + 1);
-	if ((hi.x - lo.x) * (hi.y - lo.y) <= 400) {
+	const Vector2 corners[4] = { view_local.position, view_local.position + Vector2(view_local.size.x, 0), view_local.position + Vector2(0, view_local.size.y), view_local.position + view_local.size };
+	Vector2i cell_lo = p_tile_set->local_to_map(corners[0]);
+	Vector2i cell_hi = cell_lo;
+	for (int i = 1; i < 4; i++) {
+		const Vector2i c = p_tile_set->local_to_map(corners[i]);
+		cell_lo = cell_lo.min(c);
+		cell_hi = cell_hi.max(c);
+	}
+	const Rect2i view_cells = Rect2i(cell_lo - Vector2i(1, 1), cell_hi - cell_lo + Vector2i(3, 3));
+	const Vector2i lo = p_layer->get_rendering_quadrant_at(view_cells.position) - Vector2i(1, 1);
+	const Vector2i hi = p_layer->get_rendering_quadrant_at(view_cells.get_end()) + Vector2i(1, 1);
+
+	// Grid of the quadrants on screen (rendering quadrants), only while it stays readable.
+	if ((int64_t(hi.x) - lo.x + 1) * (int64_t(hi.y) - lo.y + 1) <= 400) {
 		for (int y = lo.y; y <= hi.y; y++) {
 			for (int x = lo.x; x <= hi.x; x++) {
 				Vector<Vector2> points = quadrant_polygon(p_layer->get_rendering_quadrant_rect(Vector2i(x, y)));
@@ -4375,15 +4384,18 @@ void TileMapLayerEditor::_draw_quadrants(const TileMapLayer *p_layer, const Ref<
 		}
 	}
 
-	// Disabled quadrants are tinted, independent of the zoom.
-	const TypedArray<Vector2i> disabled_rendering = p_layer->get_disabled_rendering_quadrants();
-	for (const Vector2i q : disabled_rendering) {
-		custom_overlay->draw_colored_polygon(quadrant_polygon(p_layer->get_rendering_quadrant_rect(q)), rendering_tint);
+	// Disabled quadrants are tinted, independent of the zoom, but only those in the visible area are drawn.
+	for (const Vector2i &q : p_layer->get_disabled_rendering_quadrants_set()) {
+		if (q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y) {
+			custom_overlay->draw_colored_polygon(quadrant_polygon(p_layer->get_rendering_quadrant_rect(q)), rendering_tint);
+		}
 	}
-	const TypedArray<Vector2i> disabled_physics = p_layer->get_disabled_physics_quadrants();
-	for (const Vector2i q : disabled_physics) {
-		Vector<Vector2> points = quadrant_polygon(p_layer->get_physics_quadrant_rect(q));
-		custom_overlay->draw_colored_polygon(points, physics_tint);
+	// The physics quadrants have their own size: compare their cell rect with the visible cells.
+	for (const Vector2i &q : p_layer->get_disabled_physics_quadrants_set()) {
+		const Rect2i rect = p_layer->get_physics_quadrant_rect(q);
+		if (rect.intersects(view_cells)) {
+			custom_overlay->draw_colored_polygon(quadrant_polygon(rect), physics_tint);
+		}
 	}
 }
 

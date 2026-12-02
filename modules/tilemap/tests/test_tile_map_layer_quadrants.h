@@ -32,6 +32,11 @@
 
 #include "../tile_map_layer.h"
 
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/packed_scene.h"
+#include "scene/resources/placeholder_textures.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 
 namespace TestTileMapLayerQuadrants {
@@ -145,6 +150,175 @@ TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Changing the quadrant size clear
 	ERR_PRINT_ON;
 	CHECK(layer->get_disabled_physics_quadrants().is_empty());
 	memdelete(layer);
+}
+
+static Ref<TileSet> make_tile_set() {
+	Ref<TileSet> tile_set;
+	tile_set.instantiate();
+	tile_set->set_tile_size(Size2i(16, 16));
+	Ref<PlaceholderTexture2D> texture;
+	texture.instantiate();
+	texture->set_size(Size2(32, 16));
+	Ref<TileSetAtlasSource> atlas;
+	atlas.instantiate();
+	atlas->set_texture(texture);
+	tile_set->add_source(atlas, 0);
+	atlas->create_tile(Vector2i(0, 0));
+	atlas->create_tile(Vector2i(1, 0));
+	// The second tile is drawn one cell lower than it sits.
+	atlas->get_tile_data(Vector2i(1, 0), 0)->set_y_sort_origin(16);
+	return tile_set;
+}
+
+static TileMapLayer *make_layer_in_tree(bool p_y_sort) {
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_tile_set(make_tile_set());
+	layer->set_rendering_quadrant_size(4);
+	layer->set_y_sort_enabled(p_y_sort);
+	SceneTree::get_singleton()->get_root()->add_child(layer);
+	return layer;
+}
+
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Setting the same list does not notify") {
+	TileMapLayer *layer = memnew(TileMapLayer);
+	SIGNAL_WATCH(layer, "changed");
+
+	TypedArray<Vector2i> list = { Vector2i(1, 2), Vector2i(3, 4) };
+	layer->set("disabled_rendering_quadrants", list);
+	{
+		Array emissions;
+		emissions.push_back(Array());
+		SIGNAL_CHECK("changed", emissions);
+	}
+	SIGNAL_DISCARD("changed");
+
+	// Same content in another order and the same list again: nothing changed.
+	layer->set("disabled_rendering_quadrants", TypedArray<Vector2i>({ Vector2i(3, 4), Vector2i(1, 2) }));
+	layer->set("disabled_rendering_quadrants", list);
+	SIGNAL_CHECK_FALSE("changed");
+
+	layer->set("disabled_physics_quadrants", list);
+	{
+		Array emissions;
+		emissions.push_back(Array());
+		SIGNAL_CHECK("changed", emissions);
+	}
+	SIGNAL_DISCARD("changed");
+	layer->set("disabled_physics_quadrants", list);
+	SIGNAL_CHECK_FALSE("changed");
+
+	layer->set("disabled_rendering_quadrants", TypedArray<Vector2i>());
+	{
+		Array emissions;
+		emissions.push_back(Array());
+		SIGNAL_CHECK("changed", emissions);
+	}
+	SIGNAL_UNWATCH(layer, "changed");
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Y-sorted rows split while a quadrant is disabled and join again") {
+	TileMapLayer *layer = make_layer_in_tree(true);
+	// One row of 10 cells: 3 pieces of 4 cells while split, one quadrant while not.
+	for (int x = 0; x < 10; x++) {
+		layer->set_cell(Vector2i(x, 0), 0, Vector2i(0, 0));
+	}
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 1);
+
+	layer->set_rendering_quadrant_enabled(Vector2i(5, 5), false);
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 3);
+	CHECK(layer->get_rendering_public_coords_of_cell(Vector2i(0, 0)) == Vector2i(0, 0));
+	CHECK(layer->get_rendering_public_coords_of_cell(Vector2i(9, 0)) == Vector2i(2, 0));
+
+	layer->set_rendering_quadrant_enabled(Vector2i(5, 5), true);
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 1);
+
+	// Again, and a quadrant of cells being drawn.
+	layer->set_rendering_quadrant_enabled(Vector2i(1, 0), false);
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 3);
+	CHECK_FALSE(layer->is_rendering_quadrant_enabled(Vector2i(1, 0)));
+	layer->set_rendering_quadrant_enabled(Vector2i(1, 0), true);
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 1);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Public coordinates of a Y-sorted piece do not depend on the insert order") {
+	// Cell (0,4) of tile 0 and cell (0,3) of tile 1 (y_sort_origin 16) share one row, but belong to quadrants (0,1) and (0,0).
+	for (int order = 0; order < 2; order++) {
+		TileMapLayer *layer = make_layer_in_tree(true);
+		layer->set_rendering_quadrant_enabled(Vector2i(9, 9), false);
+		if (order == 0) {
+			layer->set_cell(Vector2i(0, 4), 0, Vector2i(0, 0));
+			layer->set_cell(Vector2i(0, 3), 0, Vector2i(1, 0));
+		} else {
+			layer->set_cell(Vector2i(0, 3), 0, Vector2i(1, 0));
+			layer->set_cell(Vector2i(0, 4), 0, Vector2i(0, 0));
+		}
+		layer->update_internals();
+		CHECK(layer->get_rendering_quadrant_count() == 1);
+		CHECK(layer->get_rendering_public_coords_of_cell(Vector2i(0, 4)) == Vector2i(0, 0));
+		CHECK(layer->get_rendering_public_coords_of_cell(Vector2i(0, 3)) == Vector2i(0, 0));
+		memdelete(layer);
+	}
+}
+
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Changing the quadrant size rebuilds a Y-sorted layer") {
+	TileMapLayer *layer = make_layer_in_tree(true);
+	for (int x = 0; x < 10; x++) {
+		layer->set_cell(Vector2i(x, 0), 0, Vector2i(0, 0));
+	}
+	layer->set_rendering_quadrant_enabled(Vector2i(5, 5), false);
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 3);
+
+	ERR_PRINT_OFF;
+	layer->set_rendering_quadrant_size(8);
+	ERR_PRINT_ON;
+	layer->update_internals();
+	// The list was cleared with the size: the rows are whole again.
+	CHECK(layer->get_disabled_rendering_quadrants().is_empty());
+	CHECK(layer->get_rendering_quadrant_count() == 1);
+
+	layer->set_rendering_quadrant_enabled(Vector2i(5, 5), false);
+	layer->update_internals();
+	CHECK(layer->get_rendering_quadrant_count() == 2);
+	CHECK(layer->get_rendering_public_coords_of_cell(Vector2i(9, 0)) == Vector2i(1, 0));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] A saved scene keeps the disabled quadrants of a Y-sorted layer") {
+	TileMapLayer *layer = make_layer_in_tree(true);
+	for (int x = 0; x < 10; x++) {
+		layer->set_cell(Vector2i(x, 0), 0, Vector2i(0, 0));
+	}
+	layer->set_rendering_quadrant_enabled(Vector2i(1, 0), false);
+	layer->set_physics_quadrant_enabled(Vector2i(0, 0), false);
+
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	// The layer is the scene root: take it out of the tree for packing.
+	SceneTree::get_singleton()->get_root()->remove_child(layer);
+	CHECK(scene->pack(layer) == OK);
+	memdelete(layer);
+
+	Node *instance = scene->instantiate();
+	REQUIRE(instance != nullptr);
+	TileMapLayer *loaded = Object::cast_to<TileMapLayer>(instance);
+	REQUIRE(loaded != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(loaded);
+	loaded->update_internals();
+
+	CHECK_FALSE(loaded->is_rendering_quadrant_enabled(Vector2i(1, 0)));
+	CHECK(loaded->is_rendering_quadrant_enabled(Vector2i(0, 0)));
+	CHECK_FALSE(loaded->is_physics_quadrant_enabled(Vector2i(0, 0)));
+	CHECK(loaded->get_rendering_quadrant_count() == 3);
+	CHECK(loaded->get_rendering_public_coords_of_cell(Vector2i(5, 0)) == Vector2i(1, 0));
+	memdelete(loaded);
 }
 
 } // namespace TestTileMapLayerQuadrants
