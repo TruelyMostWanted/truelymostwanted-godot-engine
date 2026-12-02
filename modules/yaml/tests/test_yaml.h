@@ -1056,11 +1056,11 @@ TEST_CASE("[YAML][DataTreeAdapter] Table edits of a flow file keep the notice ov
 	CHECK(Dictionary(yaml->get_data()).size() == 3);
 	CHECK_FALSE(table->get_text_notice().is_empty());
 
-	// A table edit that dropped the text is undone on the data: the text stays lost, so does the notice.
+	// A table edit that dropped the text is undone with the text it had: the exact text comes back, the notice goes.
 	CHECK(undo_redo->undo());
 	CHECK(Dictionary(yaml->get_data()).size() == 2);
-	CHECK(yaml->get_parsed_text().is_empty());
-	CHECK_FALSE(table->get_text_notice().is_empty());
+	CHECK(yaml->get_parsed_text() == text);
+	CHECK(table->get_text_notice().is_empty());
 
 	table.unref();
 	DataTableActions::test_undo_redo = nullptr;
@@ -1148,6 +1148,42 @@ TEST_CASE("[YAML][DataTreeAdapter] A sub-container edit sets the notice when the
 		CHECK(int(Dictionary(Dictionary(yaml->get_data())["a"])["x"]) == 5);
 		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
 	}
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] Undo of a table edit that dropped the text restores the exact text") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "# h\na: 1\nb: 2\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	for (int i = 0; i < 2; i++) {
+		// Do (then redo): the new key rewrites the file, the notice shows.
+		if (i == 0) {
+			CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+		} else {
+			CHECK(undo_redo->redo());
+		}
+		CHECK(Dictionary(yaml->get_data()).size() == 3);
+		CHECK_FALSE(yaml->get_parsed_text().contains("# h"));
+		CHECK_FALSE(table->get_text_notice().is_empty());
+		// Undo: the text of the file before the edit, comment included, and no notice.
+		CHECK(undo_redo->undo());
+		CHECK(yaml->get_parsed_text() == text);
+		CHECK(Dictionary(yaml->get_data()).size() == 2);
+		CHECK(table->get_text_notice().is_empty());
+		String saved;
+		String error;
+		REQUIRE(yaml->get_save_text(saved, error) == OK);
+		CHECK(saved == text);
+	}
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
 }
 
 static Ref<DataFileTable> _make_table(const Ref<YAML> &p_yaml, const String &p_key) {
