@@ -5595,6 +5595,10 @@ Variant GDScriptAnalyzer::make_cast_reduced_value(GDScriptParser::CastNode *p_ca
 	}
 
 	if (cast_type.kind == GDScriptParser::DataType::BUILTIN || cast_type.kind == GDScriptParser::DataType::ENUM) {
+		if (cast_type.builtin_type == Variant::ARRAY && (operand_value.get_type() == Variant::INT || operand_value.get_type() == Variant::FLOAT)) {
+			// Array(capacity) creates an array, it does not convert a number.
+			return Variant();
+		}
 		Variant result;
 		const Variant *argptr = &operand_value;
 		Callable::CallError ce;

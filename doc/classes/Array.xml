@@ -55,6 +55,20 @@
 			<param index="1" name="type" type="int" />
 			<param index="2" name="class_name" type="StringName" />
 			<param index="3" name="script" type="Variant" />
+			<param index="4" name="capacity" type="int" />
+			<description>
+				Creates a typed array from the [param base] array, like the constructor with four parameters, and reserves memory for [param capacity] elements. See [member capacity].
+				[codeblock]
+				var scores: Array[int] = Array([], TYPE_INT, &amp;"", null, 1000)
+				[/codeblock]
+			</description>
+		</constructor>
+		<constructor name="Array">
+			<return type="Array" />
+			<param index="0" name="base" type="Array" />
+			<param index="1" name="type" type="int" />
+			<param index="2" name="class_name" type="StringName" />
+			<param index="3" name="script" type="Variant" />
 			<description>
 				Creates a typed array from the [param base] array. A typed array can only contain elements of the given type, or that inherit from the given class, as described by this constructor's parameters:
 				- [param type] is the built-in [Variant] type, as one the [enum Variant.Type] constants.
@@ -90,6 +104,18 @@
 			<param index="0" name="from" type="Array" />
 			<description>
 				Returns the same array as [param from]. If you need a copy of the array, use [method duplicate].
+			</description>
+		</constructor>
+		<constructor name="Array">
+			<return type="Array" />
+			<param index="0" name="capacity" type="int" />
+			<description>
+				Constructs an empty array that can hold [param capacity] elements without reallocating. See [member capacity].
+				[codeblock]
+				var enemies = Array(1000)
+				print(enemies.size())     # Prints 0
+				print(enemies.capacity)   # Prints 1000
+				[/codeblock]
 			</description>
 		</constructor>
 		<constructor name="Array">
@@ -160,32 +186,6 @@
 			<param index="0" name="from" type="PackedVector4Array" />
 			<description>
 				Constructs an array from a [PackedVector4Array].
-			</description>
-		</constructor>
-		<constructor name="Array">
-			<return type="Array" />
-			<param index="0" name="capacity" type="int" />
-			<description>
-				Constructs an empty array that can hold [param capacity] elements without reallocating. See [member capacity].
-				[codeblock]
-				var enemies = Array(1000)
-				print(enemies.size())     # Prints 0
-				print(enemies.capacity)   # Prints 1000
-				[/codeblock]
-			</description>
-		</constructor>
-		<constructor name="Array">
-			<return type="Array" />
-			<param index="0" name="base" type="Array" />
-			<param index="1" name="type" type="int" />
-			<param index="2" name="class_name" type="StringName" />
-			<param index="3" name="script" type="Variant" />
-			<param index="4" name="capacity" type="int" />
-			<description>
-				Creates a typed array from the [param base] array, like the constructor above with four parameters, and reserves memory for [param capacity] elements. See [member capacity].
-				[codeblock]
-				var scores: Array[int] = Array([], TYPE_INT, &amp;"", null, 1000)
-				[/codeblock]
 			</description>
 		</constructor>
 	</constructors>

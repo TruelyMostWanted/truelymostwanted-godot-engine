@@ -1628,7 +1628,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 #endif
 
 				Callable::CallError err;
-				Variant::construct(to_type, *dst, (const Variant **)&src, 1, err);
+				if (unlikely(to_type == Variant::ARRAY && (src->get_type() == Variant::INT || src->get_type() == Variant::FLOAT))) {
+					// Array(capacity) creates an array, it does not convert a number.
+					err.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+				} else {
+					Variant::construct(to_type, *dst, (const Variant **)&src, 1, err);
+				}
 
 #ifdef DEBUG_ENABLED
 				if (err.error != Callable::CallError::CALL_OK) {
