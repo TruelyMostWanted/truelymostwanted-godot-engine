@@ -4376,13 +4376,13 @@ void TileMapLayerEditor::_draw_quadrants(const TileMapLayer *p_layer, const Ref<
 	}
 
 	// Disabled quadrants are tinted, independent of the zoom.
-	const Vector<Vector2> disabled_rendering = p_layer->get_disabled_rendering_quadrants();
-	for (const Vector2 &q : disabled_rendering) {
-		custom_overlay->draw_colored_polygon(quadrant_polygon(p_layer->get_rendering_quadrant_rect(Vector2i(q))), rendering_tint);
+	const TypedArray<Vector2i> disabled_rendering = p_layer->get_disabled_rendering_quadrants();
+	for (const Vector2i q : disabled_rendering) {
+		custom_overlay->draw_colored_polygon(quadrant_polygon(p_layer->get_rendering_quadrant_rect(q)), rendering_tint);
 	}
-	const Vector<Vector2> disabled_physics = p_layer->get_disabled_physics_quadrants();
-	for (const Vector2 &q : disabled_physics) {
-		Vector<Vector2> points = quadrant_polygon(p_layer->get_physics_quadrant_rect(Vector2i(q)));
+	const TypedArray<Vector2i> disabled_physics = p_layer->get_disabled_physics_quadrants();
+	for (const Vector2i q : disabled_physics) {
+		Vector<Vector2> points = quadrant_polygon(p_layer->get_physics_quadrant_rect(q));
 		custom_overlay->draw_colored_polygon(points, physics_tint);
 	}
 }

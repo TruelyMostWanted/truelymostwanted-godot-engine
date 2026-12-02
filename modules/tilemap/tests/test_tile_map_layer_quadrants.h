@@ -105,21 +105,21 @@ TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Storage properties are sorted, b
 	layer->set_rendering_quadrant_enabled(Vector2i(-1, 5), false);
 	layer->set_rendering_quadrant_enabled(Vector2i(0, 0), false);
 
-	Vector<Vector2> stored = layer->get("disabled_rendering_quadrants");
+	TypedArray<Vector2i> stored = layer->get("disabled_rendering_quadrants");
 	REQUIRE(stored.size() == 3);
-	CHECK(stored[0] == Vector2(-1, 5));
-	CHECK(stored[1] == Vector2(0, 0));
-	CHECK(stored[2] == Vector2(2, 1));
+	CHECK(Vector2i(stored[0]) == Vector2i(-1, 5));
+	CHECK(Vector2i(stored[1]) == Vector2i(0, 0));
+	CHECK(Vector2i(stored[2]) == Vector2i(2, 1));
 
 	TileMapLayer *other = memnew(TileMapLayer);
 	other->set("disabled_rendering_quadrants", stored);
-	other->set("disabled_physics_quadrants", Vector<Vector2>({ Vector2(7, 7) }));
+	other->set("disabled_physics_quadrants", TypedArray<Vector2i>({ Vector2i(7, 7) }));
 	CHECK_FALSE(other->is_rendering_quadrant_enabled(Vector2i(-1, 5)));
 	CHECK_FALSE(other->is_physics_quadrant_enabled(Vector2i(7, 7)));
 	CHECK(other->is_rendering_quadrant_enabled(Vector2i(7, 7)));
 
 	// Setting the property replaces the list.
-	other->set("disabled_rendering_quadrants", Vector<Vector2>());
+	other->set("disabled_rendering_quadrants", TypedArray<Vector2i>());
 	CHECK(other->get_disabled_rendering_quadrants().is_empty());
 	memdelete(other);
 	memdelete(layer);

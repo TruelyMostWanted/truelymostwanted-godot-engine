@@ -252,7 +252,7 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 
 	// Check if anything changed that might change the quadrant shape.
 	// If so, recreate everything.
-	bool quadrant_shape_changed = dirty.flags[DIRTY_FLAGS_LAYER_Y_SORT_ENABLED] || dirty.flags[DIRTY_FLAGS_TILE_SET] ||
+	bool quadrant_shape_changed = _rendering_rows_split_state != _rendering_rows_are_split() || dirty.flags[DIRTY_FLAGS_LAYER_Y_SORT_ENABLED] || dirty.flags[DIRTY_FLAGS_TILE_SET] ||
 			(is_y_sort_enabled() && (dirty.flags[DIRTY_FLAGS_LAYER_Y_SORT_ORIGIN] || dirty.flags[DIRTY_FLAGS_LAYER_X_DRAW_ORDER_REVERSED] || dirty.flags[DIRTY_FLAGS_LAYER_LOCAL_TRANSFORM])) ||
 			dirty.flags[DIRTY_FLAGS_LAYER_RENDERING_QUADRANT_SIZE];
 
@@ -269,6 +269,7 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 		rendering_quadrant_map.clear();
 		_rendering_was_cleaned_up = true;
 	}
+	_rendering_rows_split_state = _rendering_rows_are_split();
 
 	if (!forced_cleanup) {
 		// List all quadrants to update, recreating them if needed.
@@ -424,7 +425,7 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 			sortable_quadrant_keys.reserve(rendering_quadrant_map.size());
 			for (KeyValue<Vector2i, Ref<RenderingQuadrant>> &kv : rendering_quadrant_map) {
 				Vector2 local_coords;
-				if (is_y_sort_enabled()) {
+				if (_rendering_rows_are_split()) {
 					// Rows are split by x into pieces: order by row, then by x in the draw order of the cells (the comparator sorts x in descending order).
 					local_coords = Vector2(x_draw_order_reversed ? kv.value->quadrant_coords.x : -kv.value->quadrant_coords.x, kv.value->quadrant_coords.y);
 				} else {
@@ -500,7 +501,16 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 	_occlusion_was_cleaned_up = cleanup_occlusion;
 }
 
+bool TileMapLayer::_rendering_rows_are_split() const {
+	return is_y_sort_enabled() && !disabled_rendering_quadrants.is_empty();
+}
+
 void TileMapLayer::_rendering_apply_disabled_quadrants() {
+	if (_rendering_rows_split_state != _rendering_rows_are_split()) {
+		// The first quadrant was disabled or the last one enabled on a Y-sorted layer: the rows must be rebuilt.
+		_queue_internal_update();
+		return;
+	}
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (const KeyValue<Vector2i, Ref<RenderingQuadrant>> &kv : rendering_quadrant_map) {
 		const bool quadrant_visible = !disabled_rendering_quadrants.has(kv.value->public_coords);
@@ -568,8 +578,11 @@ void TileMapLayer::_rendering_quadrants_update_cell(CellData &r_cell_data, SelfL
 		Vector2i quadrant_coords;
 		if (is_y_sort_enabled()) {
 			canvas_items_position = Vector2(0, tile_set->map_to_local(r_cell_data.coords).y + tile_y_sort_origin + y_sort_origin);
-			// Rows are split by x into pieces of rendering_quadrant_size cells, so a quadrant stays a square.
-			quadrant_coords = Vector2i(_coords_to_quadrant_coords(r_cell_data.coords, rendering_quadrant_size).x, Vector2i(canvas_items_position * 100).y);
+			quadrant_coords = canvas_items_position * 100;
+			if (_rendering_rows_are_split()) {
+				// While a quadrant is disabled, rows are split by x into pieces of rendering_quadrant_size cells, so a quadrant stays a square.
+				quadrant_coords.x = _coords_to_quadrant_coords(r_cell_data.coords, rendering_quadrant_size).x;
+			}
 		} else {
 			const Vector2i &coords = r_cell_data.coords;
 
@@ -2330,8 +2343,8 @@ void TileMapLayer::_bind_methods() {
 #endif // NAVIGATION_2D_DISABLED
 
 	ADD_GROUP("Quadrants", "");
-	ADD_PROPERTY(PropertyInfo(Variant::PACKED_VECTOR2_ARRAY, "disabled_rendering_quadrants"), "set_disabled_rendering_quadrants", "get_disabled_rendering_quadrants");
-	ADD_PROPERTY(PropertyInfo(Variant::PACKED_VECTOR2_ARRAY, "disabled_physics_quadrants"), "set_disabled_physics_quadrants", "get_disabled_physics_quadrants");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "disabled_rendering_quadrants", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), "set_disabled_rendering_quadrants", "get_disabled_rendering_quadrants");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "disabled_physics_quadrants", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), "set_disabled_physics_quadrants", "get_disabled_physics_quadrants");
 
 	ADD_SIGNAL(MethodInfo(CoreStringName(changed)));
 
@@ -3595,36 +3608,36 @@ void TileMapLayer::set_physics_quadrants_enabled(const Rect2i &p_quadrants, bool
 }
 
 // Sorted, so the saved scene does not change between runs.
-static Vector<Vector2> _quadrant_set_to_array(const HashSet<Vector2i> &p_set) {
+static TypedArray<Vector2i> _quadrant_set_to_array(const HashSet<Vector2i> &p_set) {
 	LocalVector<Vector2i> sorted;
 	for (const Vector2i &q : p_set) {
 		sorted.push_back(q);
 	}
 	sorted.sort();
-	Vector<Vector2> ret;
+	TypedArray<Vector2i> ret;
 	for (const Vector2i &q : sorted) {
-		ret.push_back(Vector2(q));
+		ret.push_back(q);
 	}
 	return ret;
 }
 
-void TileMapLayer::set_disabled_rendering_quadrants(const Vector<Vector2> &p_quadrants) {
+void TileMapLayer::set_disabled_rendering_quadrants(const TypedArray<Vector2i> &p_quadrants) {
 	disabled_rendering_quadrants.clear();
-	for (const Vector2 &q : p_quadrants) {
-		disabled_rendering_quadrants.insert(Vector2i(q));
+	for (const Vector2i q : p_quadrants) {
+		disabled_rendering_quadrants.insert(q);
 	}
 	_rendering_apply_disabled_quadrants();
 	emit_signal(CoreStringName(changed));
 }
 
-Vector<Vector2> TileMapLayer::get_disabled_rendering_quadrants() const {
+TypedArray<Vector2i> TileMapLayer::get_disabled_rendering_quadrants() const {
 	return _quadrant_set_to_array(disabled_rendering_quadrants);
 }
 
-void TileMapLayer::set_disabled_physics_quadrants(const Vector<Vector2> &p_quadrants) {
+void TileMapLayer::set_disabled_physics_quadrants(const TypedArray<Vector2i> &p_quadrants) {
 	disabled_physics_quadrants.clear();
-	for (const Vector2 &q : p_quadrants) {
-		disabled_physics_quadrants.insert(Vector2i(q));
+	for (const Vector2i q : p_quadrants) {
+		disabled_physics_quadrants.insert(q);
 	}
 #ifndef PHYSICS_2D_DISABLED
 	_physics_apply_disabled_quadrants();
@@ -3632,7 +3645,7 @@ void TileMapLayer::set_disabled_physics_quadrants(const Vector<Vector2> &p_quadr
 	emit_signal(CoreStringName(changed));
 }
 
-Vector<Vector2> TileMapLayer::get_disabled_physics_quadrants() const {
+TypedArray<Vector2i> TileMapLayer::get_disabled_physics_quadrants() const {
 	return _quadrant_set_to_array(disabled_physics_quadrants);
 }
 

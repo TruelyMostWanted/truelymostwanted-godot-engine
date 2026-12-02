@@ -456,6 +456,8 @@ private:
 	bool _rendering_was_cleaned_up = true;
 	bool _occlusion_was_cleaned_up = true;
 	void _rendering_update(bool p_force_cleanup);
+	bool _rendering_rows_split_state = false;
+	bool _rendering_rows_are_split() const;
 	void _rendering_apply_disabled_quadrants();
 	void _rendering_notification(int p_what);
 	Color _highlight_color(const Color &p_modulate) const;
@@ -652,10 +654,10 @@ public:
 	bool is_physics_quadrant_enabled(const Vector2i &p_quadrant) const;
 	void set_rendering_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
 	void set_physics_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
-	void set_disabled_rendering_quadrants(const Vector<Vector2> &p_quadrants);
-	Vector<Vector2> get_disabled_rendering_quadrants() const;
-	void set_disabled_physics_quadrants(const Vector<Vector2> &p_quadrants);
-	Vector<Vector2> get_disabled_physics_quadrants() const;
+	void set_disabled_rendering_quadrants(const TypedArray<Vector2i> &p_quadrants);
+	TypedArray<Vector2i> get_disabled_rendering_quadrants() const;
+	void set_disabled_physics_quadrants(const TypedArray<Vector2i> &p_quadrants);
+	TypedArray<Vector2i> get_disabled_physics_quadrants() const;
 
 	void set_occlusion_enabled(bool p_enabled);
 	bool is_occlusion_enabled() const;
