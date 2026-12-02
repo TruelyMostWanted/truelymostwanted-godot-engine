@@ -32,6 +32,8 @@
 
 TEST_FORCE_LINK(test_method_bind)
 
+#include "core/io/json.h"
+#include "core/io/resource.h"
 #include "core/object/class_db.h"
 
 namespace TestMethodBind {
@@ -123,6 +125,14 @@ public:
 		test_valid[TEST_METHOD_OBJECT_CAST] = p_object->value == 1;
 	}
 
+	int ref_cast_calls = 0;
+	bool ref_cast_null = false;
+
+	void test_method_ref_cast(const Ref<Resource> &p_resource) {
+		ref_cast_calls++;
+		ref_cast_null = p_resource.is_null();
+	}
+
 	static void _bind_methods();
 
 	virtual void run_tests() {
@@ -175,6 +185,7 @@ void MethodBindTester::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("test_methodrc_args"), &MethodBindTester::test_methodrc_args);
 	ClassDB::bind_method(D_METHOD("test_method_default_args"), &MethodBindTester::test_method_default_args, DEFVAL(9) /* wrong on purpose */, DEFVAL(4), DEFVAL(5));
 	ClassDB::bind_method(D_METHOD("test_method_object_cast", "object"), &MethodBindTester::test_method_object_cast);
+	ClassDB::bind_method(D_METHOD("test_method_ref_cast", "resource"), &MethodBindTester::test_method_ref_cast);
 
 	BIND_ENUM_CONSTANT(TEST_METHOD);
 	BIND_ENUM_CONSTANT(TEST_METHOD_ARGS);
@@ -219,6 +230,68 @@ TEST_CASE("[MethodBind] check all method binds") {
 
 	memdelete(mbt);
 }
+
+#ifdef DEBUG_ENABLED
+// The class check of a typed `const Ref<T> &` argument only runs in debug builds.
+TEST_CASE("[MethodBind] typed Ref argument rejects an object of the wrong class") {
+	MethodBindTester *mbt = memnew(MethodBindTester);
+	Callable::CallError error;
+
+	SUBCASE("A RefCounted that is not a Resource is rejected") {
+		Ref<RefCounted> wrong;
+		wrong.instantiate();
+		Variant arg = wrong;
+		const Variant *args[1] = { &arg };
+		mbt->callp("test_method_ref_cast", args, 1, error);
+		CHECK(error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+		CHECK(error.argument == 0);
+		CHECK(mbt->ref_cast_calls == 0);
+	}
+
+	SUBCASE("An object that is not RefCounted is rejected") {
+		Object *wrong = memnew(Object);
+		Variant arg = wrong;
+		const Variant *args[1] = { &arg };
+		mbt->callp("test_method_ref_cast", args, 1, error);
+		CHECK(error.error == Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+		CHECK(mbt->ref_cast_calls == 0);
+		memdelete(wrong);
+	}
+
+	SUBCASE("The exact class is accepted") {
+		Ref<Resource> res;
+		res.instantiate();
+		Variant arg = res;
+		const Variant *args[1] = { &arg };
+		mbt->callp("test_method_ref_cast", args, 1, error);
+		CHECK(error.error == Callable::CallError::CALL_OK);
+		CHECK(mbt->ref_cast_calls == 1);
+		CHECK_FALSE(mbt->ref_cast_null);
+	}
+
+	SUBCASE("A subclass is accepted") {
+		Ref<JSON> json;
+		json.instantiate();
+		Variant arg = json;
+		const Variant *args[1] = { &arg };
+		mbt->callp("test_method_ref_cast", args, 1, error);
+		CHECK(error.error == Callable::CallError::CALL_OK);
+		CHECK(mbt->ref_cast_calls == 1);
+		CHECK_FALSE(mbt->ref_cast_null);
+	}
+
+	SUBCASE("null is accepted") {
+		Variant arg;
+		const Variant *args[1] = { &arg };
+		mbt->callp("test_method_ref_cast", args, 1, error);
+		CHECK(error.error == Callable::CallError::CALL_OK);
+		CHECK(mbt->ref_cast_calls == 1);
+		CHECK(mbt->ref_cast_null);
+	}
+
+	memdelete(mbt);
+}
+#endif // DEBUG_ENABLED
 
 TEST_CASE("[MethodBind] check bound enums") {
 	MethodBindTester::initialize_class();
