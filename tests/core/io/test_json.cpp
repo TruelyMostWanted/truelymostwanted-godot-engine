@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_json)
 
 #include "core/io/json.h"
+#include "core/io/record_reader.h"
 #include "core/variant/typed_array.h"
 
 #include <cfloat> // DBL_MAX
@@ -342,7 +343,7 @@ TEST_CASE("[JSON] Parsing escape sequences") {
 	}
 }
 
-TEST_CASE("[JSON] The error line is 1-based") {
+TEST_CASE("[JSON] The error line stays 0-based like Godot, reader messages count from 1") {
 	Ref<JSON> json;
 	json.instantiate();
 	ERR_PRINT_OFF;
@@ -353,11 +354,22 @@ TEST_CASE("[JSON] The error line is 1-based") {
 					  "}",
 				  true) == ERR_PARSE_ERROR);
 	ERR_PRINT_ON;
-	CHECK(json->get_error_line() == 2);
+	CHECK(json->get_error_line() == 1);
 	ERR_PRINT_OFF;
 	CHECK(json->parse("[1, 2,, 3]", true) == ERR_PARSE_ERROR);
 	ERR_PRINT_ON;
-	CHECK(json->get_error_line() == 1);
+	CHECK(json->get_error_line() == 0);
+
+	Ref<JSONReader> reader = JSONReader::open_buffer(String("[{\"Id\": 1},"
+															"\x0a"
+															"{\"Id\": 2,]")
+					.to_utf8_buffer());
+	REQUIRE(reader.is_valid());
+	ERR_PRINT_OFF;
+	CHECK(reader->parse_document().get_type() == Variant::NIL);
+	ERR_PRINT_ON;
+	CHECK(reader->get_error_message().begins_with("Line 2"));
+	CHECK(reader->get_error_line() == 2);
 }
 
 TEST_CASE("[JSON] New data replaces the parse error of the old text") {

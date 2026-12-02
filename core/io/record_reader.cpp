@@ -236,7 +236,8 @@ Error RecordReader::_parse_document_text(const String &p_text, Variant &r_docume
 	parser->apply_path_defaults(path.is_empty() ? "document." + extension : path);
 	const Error err = parser->parse(p_text);
 	if (err != OK) {
-		_fail(err, vformat("Line %d: %s", parser->get_error_line(), parser->get_error_message()), parser->get_error_line());
+		const int error_at = parser->get_error_line() + (Object::cast_to<JSON>(parser.ptr()) ? 1 : 0); // JSON keeps Godot's 0-based error line, the message counts from 1.
+		_fail(err, vformat("Line %d: %s", error_at, parser->get_error_message()), error_at);
 		return err;
 	}
 	r_document = parser->get_data();
@@ -1746,7 +1747,7 @@ bool JSONReader::_read_next() {
 	if (sink) {
 		const Error err = parser->parse(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()));
 		if (err != OK) {
-			const int error_at = line + MAX(parser->get_error_line() - 1, 0);
+			const int error_at = line + parser->get_error_line(); // JSON::get_error_line() is 0-based.
 			_fail(err, vformat("Line %d: %s", error_at, parser->get_error_message()), error_at);
 			return false;
 		}

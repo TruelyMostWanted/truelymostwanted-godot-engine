@@ -544,11 +544,7 @@ Error JSON::_parse_object(Dictionary &r_object, const char32_t *p_str, int &r_in
 }
 
 Error JSON::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
-	const Error err = _parse_string(p_text, r_data, r_error, r_line);
-	if (err != OK) {
-		r_line++; // Truely: the tokenizer counts lines from 0, the error line is 1-based like the other formats.
-	}
-	return err;
+	return _parse_string(p_text, r_data, r_error, r_line);
 }
 
 Error JSON::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {

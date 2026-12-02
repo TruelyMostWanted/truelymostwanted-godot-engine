@@ -19,6 +19,7 @@
 			<return type="int" />
 			<description>
 				Returns the 1-based line of the error of the last call to [method load] (or [method TextDataFile.parse] in a data file), or [code]0[/code] if there was no error.
+				[b]Note:[/b] [JSON] keeps the 0-based value of Godot for compatibility.
 			</description>
 		</method>
 		<method name="get_error_message" qualifiers="const">

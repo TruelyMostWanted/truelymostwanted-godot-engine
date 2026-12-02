@@ -28,6 +28,7 @@
 		[codeblock]
 		var data = JSON.parse_string(json_string) # Returns null if parsing failed.
 		[/codeblock]
+		[b]Note:[/b] [method TextFile.get_error_line] keeps the 0-based line of Godot for compatibility, unlike the 1-based line of the other [TextFile] classes.
 		[b]Note:[/b] Both parse methods do not fully comply with the JSON specification:
 		- Trailing commas in arrays or objects are ignored, instead of causing a parser error.
 		- New line and tab characters are accepted in string literals, and are treated like their corresponding escape sequences [code]\n[/code] and [code]\t[/code].
