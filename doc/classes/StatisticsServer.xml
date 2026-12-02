@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StatisticsServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Holds, changes and saves the values of the registered statistics.
+	</brief_description>
+	<description>
+		[StatisticsServer] holds one value per registered [Statistic]. It converts every value to the statistic's type, clamps it into its limits and emits [signal stat_changed] for every change, so a UI or a store integration can react without polling.
+		Values are saved per player as a [ConfigFile] with the section [code]statistics[/code] at [member save_path]; other sections of the file stay. A running game loads the file before its autoloads and saves it on quit, when the window loses focus, when the app is paused (mobile) and, with [constant AUTO_SAVE_INTERVAL], every [member ProjectSettings.application/achievements/auto_save_interval] seconds. The editor never loads or saves on its own.
+		An unknown id prints an error and changes nothing. All methods must be called on the main thread.
+		[b]Note:[/b] On the web, [member save_path] must start with [code]user://[/code].
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			StatisticsServer.stat_changed.connect(_on_stat_changed)
+
+		func _on_enemy_died():
+			StatisticsServer.add_stat(&amp;"enemies_killed")
+
+		func _on_stat_changed(id, old_value, new_value, from_sync):
+			print(id, ": ", old_value, " -> ", new_value)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			StatisticsServer.StatChanged += OnStatChanged;
+		}
+
+		private void OnEnemyDied()
+		{
+			StatisticsServer.AddStat("enemies_killed");
+		}
+
+		private void OnStatChanged(StringName id, Variant oldValue, Variant newValue, bool fromSync)
+		{
+			GD.Print(id, ": ", oldValue, " -> ", newValue);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_stat">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="StringName" />
+			<param index="1" name="amount" type="Variant" default="1" />
+			<description>
+				Adds [param amount] to the value of the statistic [param id]. Two [int]s stay an [int] and stop at the limits of [int]; otherwise the sum is a [float] converted to the statistic's type. Returns [constant ERR_INVALID_PARAMETER] for a negative amount of an [member Statistic.increment_only] statistic, [constant ERR_DOES_NOT_EXIST] for an unknown id.
+			</description>
+		</method>
+		<method name="get_stat" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Returns the value of the statistic [param id]: an [int] or a [float]. Returns [code]null[/code] and prints an error for an unknown id.
+			</description>
+		</method>
+		<method name="get_statistic" qualifiers="const">
+			<return type="Statistic" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Returns the registered [Statistic] with the id [param id], or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_statistic_ids" qualifiers="const">
+			<return type="StringName[]" />
+			<description>
+				Returns the ids of all registered statistics in the order they were registered.
+			</description>
+		</method>
+		<method name="has_statistic" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Returns [code]true[/code] if a statistic with the id [param id] is registered.
+			</description>
+		</method>
+		<method name="is_dirty" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a value changed since the last [method save] or [method load].
+			</description>
+		</method>
+		<method name="load">
+			<return type="int" enum="Error" />
+			<description>
+				Loads the values from [member save_path]. The file replaces every value: registered statistics that are not in it go back to their [member Statistic.default_value]. Values of ids that are not registered yet are kept and applied by [method register_statistic]. A missing file returns [constant ERR_FILE_NOT_FOUND] without printing an error. Emits [signal loaded], also for a missing file.
+			</description>
+		</method>
+		<method name="register_statistic">
+			<return type="int" enum="Error" />
+			<param index="0" name="statistic" type="Statistic" />
+			<description>
+				Registers [param statistic] under its [member Statistic.id] and sets its value to the loaded value or the default. Registering the same object again does nothing; another statistic with the same id returns [constant ERR_ALREADY_EXISTS]. Emits [signal statistics_changed].
+			</description>
+		</method>
+		<method name="reset_stat">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Sets the statistic [param id] back to its [member Statistic.default_value], also when it is [member Statistic.increment_only].
+			</description>
+		</method>
+		<method name="save">
+			<return type="int" enum="Error" />
+			<description>
+				Writes all values to [member save_path] as the section [code]statistics[/code] of a [ConfigFile], keeping the other sections of the file. Emits [signal saved].
+			</description>
+		</method>
+		<method name="set_stat">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the statistic [param id] to [param value], converted and clamped. Returns [constant ERR_INVALID_PARAMETER] for a value that is not a number and for a lower value of an [member Statistic.increment_only] statistic, [constant ERR_DOES_NOT_EXIST] for an unknown id. Setting the current value again emits nothing.
+			</description>
+		</method>
+		<method name="sync_stat">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the statistic [param id] to a value that comes from a store platform. It is clamped but not refused by [member Statistic.increment_only], because the store holds the truth. [signal stat_changed] then has [code]from_sync = true[/code], so the integration does not send the value back.
+			</description>
+		</method>
+		<method name="unregister_statistic">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Removes the statistic [param id]. Its value stays: it is saved again and applied when a statistic with this id is registered. Emits [signal statistics_changed].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="save_path" type="String" setter="set_save_path" getter="get_save_path">
+			The file the values are saved to and loaded from. Empty uses [member ProjectSettings.application/achievements/save_path]. Change it per player profile or save slot, then call [method load].
+		</member>
+	</members>
+	<signals>
+		<signal name="loaded">
+			<description>
+				Emitted after [method load].
+			</description>
+		</signal>
+		<signal name="saved">
+			<description>
+				Emitted after [method save] wrote the file.
+			</description>
+		</signal>
+		<signal name="stat_changed">
+			<param index="0" name="id" type="StringName" />
+			<param index="1" name="old_value" type="Variant" />
+			<param index="2" name="new_value" type="Variant" />
+			<param index="3" name="from_sync" type="bool" />
+			<description>
+				Emitted when the value of the statistic [param id] changes from [param old_value] to [param new_value]. [param from_sync] is [code]true[/code] when the change came from [method sync_stat].
+			</description>
+		</signal>
+		<signal name="statistics_changed">
+			<description>
+				Emitted when a statistic is registered or unregistered.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="AUTO_SAVE_ON_UNLOCK" value="0" enum="AutoSave">
+			Saves when an achievement unlocks, besides quit, focus loss and pause.
+		</constant>
+		<constant name="AUTO_SAVE_INTERVAL" value="1" enum="AutoSave">
+			Saves every [member ProjectSettings.application/achievements/auto_save_interval] seconds when a value changed, besides quit, focus loss and pause.
+		</constant>
+		<constant name="AUTO_SAVE_NEVER" value="2" enum="AutoSave">
+			Saves only on [method save] and on quit.
+		</constant>
+	</constants>
+</class>

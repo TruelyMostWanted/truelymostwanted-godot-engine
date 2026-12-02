@@ -301,6 +301,15 @@
 		<member name="animation/warnings/check_invalid_track_paths" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [AnimationMixer] prints the warning of no matching object of the track path in the scene.
 		</member>
+		<member name="application/achievements/auto_save" type="int" setter="" getter="" default="0">
+			When [StatisticsServer] saves on its own in a running game, besides quit: [code]0[/code] ([constant StatisticsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks, [code]1[/code] ([constant StatisticsServer.AUTO_SAVE_INTERVAL]) every [member application/achievements/auto_save_interval] seconds, [code]2[/code] ([constant StatisticsServer.AUTO_SAVE_NEVER]) only on [method StatisticsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused.
+		</member>
+		<member name="application/achievements/auto_save_interval" type="float" setter="" getter="" default="60.0">
+			The seconds between two saves of [StatisticsServer] with [constant StatisticsServer.AUTO_SAVE_INTERVAL]. A save happens only when a value changed.
+		</member>
+		<member name="application/achievements/save_path" type="String" setter="" getter="" default="&quot;user://achievements.cfg&quot;">
+			The file [StatisticsServer] loads at the start of a game and saves to. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
+		</member>
 		<member name="application/boot_splash/bg_color" type="Color" setter="" getter="" default="Color(0.14, 0.14, 0.14, 1)">
 			Background color for the boot splash.
 		</member>

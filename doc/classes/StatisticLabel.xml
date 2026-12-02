@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StatisticLabel" inherits="Label" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A [Label] that shows one statistic of [StatisticsServer].
+	</brief_description>
+	<description>
+		[StatisticLabel] shows the statistic [member statistic] with the text [member format]. It updates when [StatisticsServer] emits [signal StatisticsServer.stat_changed], [signal StatisticsServer.statistics_changed] or [signal StatisticsServer.loaded], never per frame. The text is not stored in the scene.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="format" type="String" setter="set_format" getter="get_format" default="&quot;{name}: {value}&quot;">
+			The text to show. [code]{name}[/code] is replaced with the translated [member Statistic.display_name] (or the id when it is empty), [code]{value}[/code] with the value. For an id that is not registered, [code]{value}[/code] is empty.
+		</member>
+		<member name="statistic" type="StringName" setter="set_statistic" getter="get_statistic" default="&amp;&quot;&quot;">
+			The [member Statistic.id] of the statistic to show.
+		</member>
+	</members>
+</class>
