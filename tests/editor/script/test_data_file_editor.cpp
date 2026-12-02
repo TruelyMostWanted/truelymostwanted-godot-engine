@@ -178,6 +178,8 @@ public:
 };
 
 TEST_CASE("[Editor][DataFileEditor] the TextEditor of a data file checks its DataEdit and keeps the issue lines there") {
+	// The shortcut that the script editor registers; the status bar of the code editor reads it.
+	ED_SHORTCUT("script_text_editor/goto_line", TTRC("Go to Line..."), KeyModifierMask::CMD_OR_CTRL | Key::G);
 	TestTextEditor *editor = memnew(TestTextEditor);
 	SceneTree::get_singleton()->get_root()->add_child(editor);
 	DataEdit *data_edit = Object::cast_to<DataEdit>(editor->get_code_editor()->get_text_editor());

@@ -257,8 +257,8 @@ TEST_CASE("[SceneTree][DataEdit] the format gets a runtime highlighter") {
 	edit->set_text("a,b\n\"x\ny\",2\n");
 	Ref<SyntaxHighlighter> csv = edit->get_syntax_highlighter();
 	REQUIRE(csv.is_valid());
-	// Line 2 continues the quoted cell: the comma inside quotes is no delimiter.
-	CHECK(csv->get_line_syntax_highlighting(1).keys() == Array{ 0, 2, 3 });
+	// Line 3 continues the quoted cell: the comma inside quotes is no delimiter.
+	CHECK(csv->get_line_syntax_highlighting(2).keys() == Array{ 0, 2, 3 });
 	memdelete(edit);
 }
 
@@ -290,7 +290,10 @@ TEST_CASE("[SceneTree][DataEdit] the check after a pause skips a large text, che
 	edit->set_text(big);
 
 	// The timer of the pause is the internal child; its timeout is the path of the delayed check.
-	Timer *timer = Object::cast_to<Timer>(edit->get_child(0, true));
+	Timer *timer = nullptr;
+	for (int i = 0; i < edit->get_child_count(true) && timer == nullptr; i++) {
+		timer = Object::cast_to<Timer>(edit->get_child(i, true));
+	}
 	REQUIRE(timer != nullptr);
 	CHECK_FALSE(timer->is_stopped());
 	timer->emit_signal("timeout");
