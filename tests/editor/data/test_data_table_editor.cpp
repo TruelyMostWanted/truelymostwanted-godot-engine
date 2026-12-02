@@ -529,15 +529,24 @@ static Ref<DataOperation> make_large_edit(const Ref<EditorDataFile> &p_file, con
 TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo and save") {
 	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
 	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	Ref<JSON> compact_json;
+	compact_json.instantiate();
+	compact_json->set_indent(String());
 	Ref<SerializerOptions> compact;
 	compact.instantiate();
-	compact->set_indent(String());
+	compact->set_format(compact_json);
+	Ref<JSON> tabs_json;
+	tabs_json.instantiate();
+	tabs_json->set_indent("\t");
 	Ref<SerializerOptions> tabs;
 	tabs.instantiate();
-	tabs->set_indent("\t");
+	tabs->set_format(tabs_json);
+	Ref<JSON> spaces_json;
+	spaces_json.instantiate();
+	spaces_json->set_indent("    ");
 	Ref<SerializerOptions> spaces;
 	spaces.instantiate();
-	spaces->set_indent("    ");
+	spaces->set_format(spaces_json);
 	Ref<SerializerOptions> standard;
 	standard.instantiate();
 	struct Source {

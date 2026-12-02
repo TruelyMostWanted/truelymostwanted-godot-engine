@@ -1,0 +1,278 @@
+/**************************************************************************/
+/*  test_property_filter.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_property_filter)
+
+#include "core/error/error_macros.h"
+#include "core/io/csv_format.h"
+#include "core/io/data_table.h"
+#include "core/io/file_access.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
+#include "core/io/property_filter.h"
+#include "core/io/serializer_options.h"
+#include "core/object/class_db.h"
+#include "tests/test_utils.h"
+
+namespace TestPropertyFilter {
+
+class FilterNested : public Resource {
+	GDCLASS(FilterNested, Resource);
+
+	String label = "none";
+	int price = 1;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_label", "value"), &FilterNested::set_label);
+		ClassDB::bind_method(D_METHOD("get_label"), &FilterNested::get_label);
+		ClassDB::bind_method(D_METHOD("set_price", "value"), &FilterNested::set_price);
+		ClassDB::bind_method(D_METHOD("get_price"), &FilterNested::get_price);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "label"), "set_label", "get_label");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "price"), "set_price", "get_price");
+	}
+
+public:
+	void set_label(const String &p_value) { label = p_value; }
+	String get_label() const { return label; }
+	void set_price(int p_value) { price = p_value; }
+	int get_price() const { return price; }
+};
+
+class FilterHolder : public Resource {
+	GDCLASS(FilterHolder, Resource);
+
+	String title = "t";
+	int hp = 10;
+	Vector2 offset;
+	Color tint;
+	Ref<FilterNested> data;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &FilterHolder::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &FilterHolder::get_title);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &FilterHolder::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &FilterHolder::get_hp);
+		ClassDB::bind_method(D_METHOD("set_offset", "value"), &FilterHolder::set_offset);
+		ClassDB::bind_method(D_METHOD("get_offset"), &FilterHolder::get_offset);
+		ClassDB::bind_method(D_METHOD("set_tint", "value"), &FilterHolder::set_tint);
+		ClassDB::bind_method(D_METHOD("get_tint"), &FilterHolder::get_tint);
+		ClassDB::bind_method(D_METHOD("set_data", "value"), &FilterHolder::set_data);
+		ClassDB::bind_method(D_METHOD("get_data"), &FilterHolder::get_data);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "hp"), "set_hp", "get_hp");
+		ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "offset"), "set_offset", "get_offset");
+		ADD_PROPERTY(PropertyInfo(Variant::COLOR, "tint"), "set_tint", "get_tint");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "data", PROPERTY_HINT_RESOURCE_TYPE, "FilterNested"), "set_data", "get_data");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_hp(int p_value) { hp = p_value; }
+	int get_hp() const { return hp; }
+	void set_offset(const Vector2 &p_value) { offset = p_value; }
+	Vector2 get_offset() const { return offset; }
+	void set_tint(const Color &p_value) { tint = p_value; }
+	Color get_tint() const { return tint; }
+	void set_data(const Ref<FilterNested> &p_value) { data = p_value; }
+	Ref<FilterNested> get_data() const { return data; }
+};
+
+static void register_test_classes() {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		GDREGISTER_CLASS(FilterNested);
+		GDREGISTER_CLASS(FilterHolder);
+	}
+}
+
+static TypedArray<FilterHolder> make_holders() {
+	TypedArray<FilterHolder> holders;
+	for (int i = 0; i < 2; i++) {
+		Ref<FilterHolder> holder;
+		holder.instantiate();
+		holder->set_title(i == 0 ? "Ann" : "Bob");
+		holder->set_hp(20 + i);
+		holder->set_offset(Vector2(i, 2));
+		Ref<FilterNested> nested;
+		nested.instantiate();
+		nested->set_label(i == 0 ? "sword" : "shield");
+		nested->set_price(5 + i);
+		holder->set_data(nested);
+		holders.push_back(holder);
+	}
+	return holders;
+}
+
+static Ref<SerializerOptions> make_options(const PackedStringArray &p_filter, SerializerOptions::FilterMode p_mode = SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NestedMode p_nested = SerializerOptions::NESTED_DEFAULT) {
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_property_filter(p_filter);
+	options->set_filter_mode(p_mode);
+	options->set_nested_mode(p_nested);
+	return options;
+}
+
+static PackedStringArray column_names(const Ref<DataTable> &p_table) {
+	PackedStringArray names;
+	for (int i = 0; i < p_table->get_column_count(); i++) {
+		names.push_back(p_table->get_column_name(i));
+	}
+	return names;
+}
+
+TEST_CASE("[PropertyFilter] p: names and dotted paths, in filter order, duplicates once") {
+	register_test_classes();
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:hp", "title", "p:data.price", "p:hp" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "hp", "title", "data.price" }));
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_cell(0, 0) == Variant(20));
+	CHECK(table->get_cell(1, 1) == "Bob");
+	CHECK(table->get_cell(1, 2) == Variant(6));
+}
+
+TEST_CASE("[PropertyFilter] c: the properties a class declares itself") {
+	register_test_classes();
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "c:FilterHolder" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "title", "hp", "offset", "tint", "data" }));
+	LocalVector<String> declared;
+	CHECK(PropertyFilter::get_declared_properties("FilterNested", declared));
+	CHECK(declared.size() == 2);
+	CHECK_FALSE(PropertyFilter::get_declared_properties("NoSuchClassAnywhere", declared));
+}
+
+TEST_CASE("[PropertyFilter] t: the properties of a Variant type, and mixed prefixes") {
+	register_test_classes();
+	Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "t:Vector2", "t:int" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "offset", "hp" }));
+	table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:title", "t:Color", "c:FilterHolder" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "title", "tint", "hp", "offset", "data" }));
+}
+
+TEST_CASE("[PropertyFilter] FILTER_EXCLUDE keeps all other stored properties") {
+	register_test_classes();
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "t:Color", "p:offset" }), SerializerOptions::FILTER_EXCLUDE));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "title", "hp", "data" }));
+}
+
+TEST_CASE("[PropertyFilter] An unknown entry is a warning, not an error") {
+	register_test_classes();
+	ERR_PRINT_OFF;
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:nope", "c:NoClass", "t:NoType", "p:hp" })));
+	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "hp" }));
+}
+
+TEST_CASE("[PropertyFilter] An empty filter is all properties") {
+	register_test_classes();
+	const Ref<DataTable> filtered = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray()));
+	const Ref<DataTable> plain = DataTable::create_from_array(make_holders());
+	REQUIRE(filtered.is_valid());
+	REQUIRE(plain.is_valid());
+	CHECK(column_names(filtered) == column_names(plain));
+}
+
+TEST_CASE("[SerializerOptions][Nested] NESTED_FLATTEN makes a column per field, NESTED_OBJECT a Dictionary") {
+	register_test_classes();
+	Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "title", "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_FLATTEN));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "title", "data.label", "data.price" }));
+	CHECK(table->get_cell(0, 1) == "sword");
+	table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "title", "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_OBJECT));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "title", "data" }));
+	const Dictionary nested = table->get_cell(1, 1);
+	CHECK(nested["label"] == "shield");
+	CHECK(nested["price"] == Variant(6));
+}
+
+TEST_CASE("[SerializerOptions][Nested] A CSV round trip flattens nested resources and reads them back") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("property_filter_flat.csv");
+	const Ref<SerializerOptions> options = make_options(PackedStringArray({ "title", "data.price", "data.label" }));
+	CHECK(DataTable::save_array(make_holders(), path, options) == OK);
+	CHECK(FileAccess::get_file_as_string(path).begins_with("title,data.price,data.label"));
+	TypedArray<FilterHolder> loaded;
+	CHECK(DataTable::load_array(path, loaded, options) == OK);
+	REQUIRE(loaded.size() == 2);
+	const Ref<FilterHolder> second = loaded[1];
+	CHECK(second->get_title() == "Bob");
+	REQUIRE(second->get_data().is_valid());
+	CHECK(second->get_data()->get_price() == 6);
+	CHECK(second->get_data()->get_label() == "shield");
+	CHECK(second->get_hp() == 10); // Not in the filter: the default.
+	// Without a filter, CSV flattens by default.
+	CHECK(DataTable::save_array(make_holders(), path) == OK);
+	CHECK(FileAccess::get_file_as_string(path).contains("data.label"));
+}
+
+TEST_CASE("[SerializerOptions][Format] The text options of a format instance reach the writers") {
+	Ref<CSV> csv;
+	csv.instantiate();
+	CHECK(csv->get_delimiter() == ",");
+	CHECK(csv->has_headers());
+	csv->set_delimiter(";");
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_format(csv);
+	CHECK(options->get_property_filter().is_empty());
+	CHECK(options->get_filter_mode() == SerializerOptions::FILTER_INCLUDE_ONLY);
+	CHECK(options->get_nested_mode() == SerializerOptions::NESTED_DEFAULT);
+	Array rows;
+	rows.push_back(Dictionary{ { "a", 1 }, { "b", 2 } });
+	CHECK(CSV::stringify(rows, options).begins_with("a;b"));
+	csv->apply_path_defaults("x.tsv");
+	CHECK(csv->get_delimiter() == ";"); // Only a default comma becomes a tab.
+	Ref<CSV> tsv;
+	tsv.instantiate();
+	tsv->apply_path_defaults("x.tsv");
+	CHECK(tsv->get_delimiter() == "\t");
+	Ref<JSON> json;
+	json.instantiate();
+	CHECK(json->get_indent() == "  ");
+	CHECK_FALSE(json->is_root_key());
+	Ref<INI> ini;
+	ini.instantiate();
+	CHECK(ini->get_value_style() == INI::VALUE_STYLE_GODOT_VARIANT);
+	CHECK(ini->get_list_separator() == ".");
+}
+
+} // namespace TestPropertyFilter

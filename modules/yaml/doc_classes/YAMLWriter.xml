@@ -4,7 +4,7 @@
 		Writes a YAML table file record by record.
 	</brief_description>
 	<description>
-		[YAMLWriter] writes a YAML file: [code]Items:[/code] with a block sequence of records, or a mapping keyed by the key column ([method RecordWriter.set_key_column]). Each record is emitted by [YAML] the same way as in a whole document. An empty [member SerializerOptions.indent] writes flow style, which is one line and has no comments. [method RecordWriter.write_comment] writes a [code]# text[/code] line.
+		[YAMLWriter] writes a YAML file: [code]Items:[/code] with a block sequence of records, or a mapping keyed by the key column ([method RecordWriter.set_key_column]). Each record is emitted by [YAML] the same way as in a whole document. An empty [member YAML.indent] writes flow style, which is one line and has no comments. [method RecordWriter.write_comment] writes a [code]# text[/code] line.
 		[codeblocks]
 		[gdscript]
 		var writer = YAMLWriter.open("user://items.yaml")

@@ -4,7 +4,7 @@
 		Reads a JSON table file record by record.
 	</brief_description>
 	<description>
-		[JSONReader] reads a JSON table file, one object at a time. The table is an array of objects, or an object of objects (a dictionary of records: the key of each entry becomes the cell [code]Key[/code]), at the root or under one root key (see [member SerializerOptions.json_root_key]). It is the format [JSONWriter] and [method DataTable.save] write.
+		[JSONReader] reads a JSON table file, one object at a time. The table is an array of objects, or an object of objects (a dictionary of records: the key of each entry becomes the cell [code]Key[/code]), at the root or under one root key (see [member JSON.root_key]). It is the format [JSONWriter] and [method DataTable.save] write.
 		On open the reader scans the root entries once (bytes only) to choose the table the same way [method DataTable.load] does; then it cuts one object at a time out of the file and parses only that object with [JSON]. A document that holds no list of records is an error ([constant ERR_INVALID_DATA]).
 		[codeblocks]
 		[gdscript]

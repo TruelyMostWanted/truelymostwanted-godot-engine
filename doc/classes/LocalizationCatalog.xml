@@ -164,7 +164,7 @@
 			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param options] sets the CSV delimiter ([member SerializerOptions.csv_delimiter]); without options, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
+				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param options] sets the CSV delimiter ([member CSV.delimiter]); without options, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
 			</description>
 		</method>
 		<method name="load_locale">

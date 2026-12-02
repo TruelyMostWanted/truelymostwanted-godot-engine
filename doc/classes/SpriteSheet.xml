@@ -270,16 +270,19 @@
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns the sheet as text in the layout of [param format] described in the class description, with the regions in their order: [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV] (the margin columns are written only if at least one region has a margin) or [constant ResourceTextSerializer.FORMAT_INI]. Other formats print an error and return an empty string.
-				Of [param options], only [member SerializerOptions.indent] is used (JSON indentation per level; an empty string writes one line). The layouts are fixed, so the other options do not apply. If [param options] is [code]null[/code], the project settings [code]filesystem/resources/text_formats/*[/code] are used.
+				Of [param options], only [member SerializerOptions.format] is used: a [JSON] whose [member JSON.indent] sets the indentation per level (an empty string writes one line). The layouts are fixed, so the other options do not apply. If [param options] is [code]null[/code], the project settings [code]filesystem/resources/text_formats/*[/code] are used.
 				[code]TexturePath[/code] is [member texture_path] if it is set; otherwise the [code]uid://[/code] path of [member texture] if the texture has a UID, otherwise its resource path.
 				[codeblocks]
 				[gdscript]
+				var json = JSON.new()
+				json.indent = "\t"
 				var options = SerializerOptions.new()
-				options.indent = "\t"
+				options.format = json
 				var json = sheet.to_text(ResourceTextSerializer.FORMAT_JSON, options)
 				[/gdscript]
 				[csharp]
-				var options = new SerializerOptions { Indent = "\t" };
+				var json = new JSON { Indent = "\t" };
+				var options = new SerializerOptions { Format = json };
 				string json = sheet.ToText(ResourceTextSerializer.Format.Json, options);
 				[/csharp]
 				[/codeblocks]

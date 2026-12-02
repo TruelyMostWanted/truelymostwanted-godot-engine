@@ -127,7 +127,7 @@
 		<method name="read_record">
 			<return type="Dictionary" />
 			<description>
-				Reads the next record: the present cells keyed by column name. Returns an empty [Dictionary] at the end of the file or on an error, and also for a record whose cells are all absent: use [method is_eof] and [method get_error] to tell them apart. CSV and XML cells are text; INI cells follow [member SerializerOptions.ini_value_style]; JSON, YAML and TOML cells have the types of the file.
+				Reads the next record: the present cells keyed by column name. Returns an empty [Dictionary] at the end of the file or on an error, and also for a record whose cells are all absent: use [method is_eof] and [method get_error] to tell them apart. CSV and XML cells are text; INI cells follow [member INI.value_style]; JSON, YAML and TOML cells have the types of the file.
 			</description>
 		</method>
 		<method name="read_records">

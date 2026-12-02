@@ -4,7 +4,7 @@
 		Reads an XML table file record by record.
 	</brief_description>
 	<description>
-		[XMLReader] reads an XML table file, one element at a time. The root element is the table and each of its child elements is a record. The attributes and the child elements of a record are its cells, as text: [code]&lt;Item Id="1"/&gt;[/code] and [code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code] are the same record (see [member SerializerOptions.xml_cell_style]). Names that are no XML names are written as [code]_xHHHH_[/code] and read back. It is the format [XMLWriter] and [method DataTable.save] write.
+		[XMLReader] reads an XML table file, one element at a time. The root element is the table and each of its child elements is a record. The attributes and the child elements of a record are its cells, as text: [code]&lt;Item Id="1"/&gt;[/code] and [code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code] are the same record (see [member XML.cell_style]). Names that are no XML names are written as [code]_xHHHH_[/code] and read back. It is the format [XMLWriter] and [method DataTable.save] write.
 		The reader cuts one record element out of the file and parses only that element with [XMLParser]. If the table is below another element, the file is parsed once ([method RecordReader.is_streamed] returns [code]false[/code]).
 		[codeblocks]
 		[gdscript]

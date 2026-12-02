@@ -83,8 +83,11 @@ TEST_CASE("[CSVReader] Options: no header, other delimiter") {
 	const String path = write_csv("csv_reader_options.csv", "a;b\nc;d\n");
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_csv_delimiter(";");
-	options->set_csv_headers(false);
+	Ref<CSV> csv_format;
+	csv_format.instantiate();
+	csv_format->set_delimiter(";");
+	csv_format->set_headers(false);
+	options->set_format(csv_format);
 	Ref<CSVReader> reader = CSVReader::open(path, options);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->get_header().is_empty());

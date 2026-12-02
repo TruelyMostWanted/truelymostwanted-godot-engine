@@ -4,7 +4,7 @@
 		Writes a CSV table file record by record.
 	</brief_description>
 	<description>
-		[CSVWriter] writes a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8): a header row with the column names (see [member SerializerOptions.csv_headers]), then one line per record. The delimiter comes from [member SerializerOptions.csv_delimiter]. An absent cell is an empty field; an empty text is [code]""[/code], so the reader can tell them apart. The header is written with the first record: after it, a record with a field that is no column is an error. CSV has no comments: [method RecordWriter.write_comment] returns [constant ERR_UNAVAILABLE].
+		[CSVWriter] writes a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8): a header row with the column names (see [member CSV.headers]), then one line per record. The delimiter comes from [member CSV.delimiter]. An absent cell is an empty field; an empty text is [code]""[/code], so the reader can tell them apart. The header is written with the first record: after it, a record with a field that is no column is an error. CSV has no comments: [method RecordWriter.write_comment] returns [constant ERR_UNAVAILABLE].
 		[codeblocks]
 		[gdscript]
 		var writer = CSVWriter.open("user://items.csv")

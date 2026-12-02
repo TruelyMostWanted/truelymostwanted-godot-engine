@@ -104,14 +104,24 @@
 			<return type="DataTable" />
 			<param index="0" name="array" type="Array" />
 			<param index="1" name="schema" type="DataTableSchema" default="null" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Creates a table from an [Array]. A typed array of resources ([code]Array[Item][/code], a class or a script) has one column per stored property of the class, in declaration order (without [code]script[/code] and the properties of [Resource]); an empty typed array gives the columns and no rows. [member row_name] is the name of the class. A resource-valued property is the path of the resource; one without a path is an absent cell. An [code]Array[Dictionary][/code] or an untyped array is a list of records, as in [method create_from_records].
 				[param schema] gives the columns instead of the class: each is read from the property or key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
+				[param options] chooses the columns and their layout: [member SerializerOptions.property_filter], [member SerializerOptions.filter_mode] and [member SerializerOptions.nested_mode] select the properties, and [member SerializerOptions.format] gives the text options of the file written by [method save]. [code]null[/code] uses the defaults. The same filter applies to [method save_array]: CSV and INI flatten nested resources by default.
 				[codeblocks]
 				[gdscript]
 				var items: Array[Item] = [Item.new(), Item.new()]
 				var table = DataTable.create_from_array(items)
 				table.save("user://items.csv")
+
+				# Only the price of nested items as a semicolon-separated CSV
+				var csv = CSV.new()
+				csv.delimiter = ";"
+				var options = SerializerOptions.new()
+				options.property_filter = PackedStringArray(["p:name", "p:data.price"])
+				options.format = csv
+				var filtered = DataTable.create_from_array(items, null, options)
 				[/gdscript]
 				[csharp]
 				var table = DataTable.CreateFromArray(items);
@@ -481,7 +491,7 @@
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns the table in [param format]. The text is canonical: no comments, the order and indent of [param options]. Absent cells are left out (an empty CSV field, [code]NULL[/code] in SQLite); an empty text in CSV is [code]""[/code]. Cells of other types than [bool], [int], [float], [String], [Array] and [Dictionary] are written as Godot Variant text (e.g. [code]Vector2(1, 2)[/code]); read back with a schema, a table is restored exactly, with these limits: a [float] is written with the shortest text that reads back as the same number (CSV, INI and XML also keep [code]inf[/code] and [code]nan[/code], CSV and XML [code]-0.0[/code]; JSON writes [code]-0.0[/code] as [code]0.0[/code] and [code]nan[/code] as [code]null[/code]; numbers below about [code]1e-307[/code] are not exact); a table with a repeated or absent [code]Key[/code] cannot be written as a dictionary of records (error); CSV and XML are flat, see [method get_format_issue]. In XML, characters that are not allowed in a name are written as [code]_xHHHH_[/code] ([code]Max HP[/code] is [code]Max_x0020_HP[/code]) and read back.
-				The shapes: JSON a list of records (under [member table_name] with [member SerializerOptions.json_root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member SerializerOptions.ini_list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member SerializerOptions.xml_cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table with a [member key_column] (at any position) is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]) and as keyed elements in XML, without the key field in the records; read back without a schema the column is [code]Key[/code]. CSV keeps the key column as a normal column; an empty first header cell ([code],en,de[/code]) is read as the key column [code]Key[/code]. The binary format marks the key column (version 1.1), SQLite writes it as [code]PRIMARY KEY[/code] of a [code]WITHOUT ROWID[/code] table. Text keys become [int] keys when every key is an integer without a leading zero ([code]7[/code], not [code]007[/code]), unless a schema gives the type. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
+				The shapes: JSON a list of records (under [member table_name] with [member JSON.root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member INI.list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member XML.cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table with a [member key_column] (at any position) is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]) and as keyed elements in XML, without the key field in the records; read back without a schema the column is [code]Key[/code]. CSV keeps the key column as a normal column; an empty first header cell ([code],en,de[/code]) is read as the key column [code]Key[/code]. The binary format marks the key column (version 1.1), SQLite writes it as [code]PRIMARY KEY[/code] of a [code]WITHOUT ROWID[/code] table. Text keys become [int] keys when every key is an integer without a leading zero ([code]7[/code], not [code]007[/code]), unless a schema gives the type. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
 				[codeblocks]
 				[gdscript]
 				var table = DataTable.load_table("res://data/items.yaml")
