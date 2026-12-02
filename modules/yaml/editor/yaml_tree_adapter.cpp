@@ -401,6 +401,19 @@ void YAMLTreeAdapter::_commit() {
 	_finish_edit();
 }
 
+Error YAMLTreeAdapter::_set_root(const Variant &p_data) {
+	// A new root is written from the data: the comments are lost, with the notice (flow style, several documents).
+	Ref<YAML> yaml = resource;
+	ERR_FAIL_COND_V(yaml.is_null(), ERR_UNAVAILABLE);
+	_stage_lost();
+	yaml->set_block_signals(true); // _commit() emits changed once.
+	yaml->set_data(p_data);
+	yaml->set_block_signals(false);
+	_commit();
+	_clear_patch();
+	return OK;
+}
+
 String YAMLTreeAdapter::_get_kept_text() const {
 	const Ref<YAML> yaml = resource;
 	return yaml.is_valid() && yaml->get_error_message().is_empty() ? yaml->get_parsed_text() : String();

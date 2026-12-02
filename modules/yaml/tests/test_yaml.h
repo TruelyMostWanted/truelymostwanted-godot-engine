@@ -982,6 +982,34 @@ TEST_CASE("[YAML][DataTreeAdapter] CRLF and BOM files, unsupported shapes and bi
 	}
 }
 
+TEST_CASE("[YAML][DataTreeAdapter] A flow file and a file of two documents give the notice on every edit") {
+	// A table edit of the whole root and a scalar edit: the comments are written from the data, and the notice says so.
+	const char *texts[] = { "{a: 1, b: [2, 3]} # c\n", "a: 1 # one\n---\nb: 2\n" };
+	for (const char *text : texts) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		Dictionary data;
+		data["a"] = 5;
+		CHECK(adapter->set_container(PackedStringArray(), data) == OK);
+		CHECK(yaml->get_parsed_text().is_empty());
+		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		adapter->clear_text_notice();
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse("{a: 1, b: [2, 3]} # c\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "a" }), 7) == OK);
+		CHECK(yaml->get_parsed_text().is_empty());
+		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		CHECK(int(yaml->get_value("a")) == 7);
+	}
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace TestYAML

@@ -53,6 +53,7 @@ protected:
 	virtual Variant _get_root() const override;
 	virtual void _decorate(Entry &r_entry, int p_depth) const override;
 	virtual void _commit() override;
+	virtual Error _set_root(const Variant &p_data) override;
 	virtual String _get_kept_text() const override;
 	virtual void _set_kept_text(const String &p_text) override;
 	virtual void _drop_kept_text() override;

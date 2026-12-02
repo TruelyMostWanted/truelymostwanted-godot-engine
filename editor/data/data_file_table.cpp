@@ -348,6 +348,14 @@ class DocumentFile : public DataFileTable {
 		return child;
 	}
 
+public:
+	virtual String get_text_notice() const override { return adapter.is_valid() ? adapter->get_text_notice() : String(); }
+	virtual void clear_text_notice() override {
+		if (adapter.is_valid()) {
+			adapter->clear_text_notice();
+		}
+	}
+
 protected:
 	virtual void _load() override {
 		adapter = DataTreeAdapter::create_for(resource);

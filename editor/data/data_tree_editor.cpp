@@ -497,6 +497,16 @@ void DataTreeEditor::_undo_redo(bool p_redo) {
 	const String action = file ? DataTableActions::step_history(file->history_id, p_redo) : String();
 	if (!action.is_empty()) {
 		message = vformat(p_redo ? TTR("Redo: %s") : TTR("Undo: %s"), action);
+		// An undo gives the file its exact text back: while the file keeps its text, nothing is lost any more.
+		const TextDataFile *format = Object::cast_to<TextDataFile>(file->resource.ptr());
+		if (format && !format->get_parsed_text().is_empty()) {
+			if (file->adapter.is_valid()) {
+				file->adapter->clear_text_notice();
+			}
+			if (file->table.is_valid()) {
+				file->table->clear_text_notice();
+			}
+		}
 	}
 	tree_dirty = true;
 	_queue_update();
@@ -514,6 +524,9 @@ void DataTreeEditor::_save() {
 	EditorNode::get_singleton()->save_resource(file->resource);
 	if (file->adapter.is_valid()) {
 		file->adapter->clear_text_notice();
+	}
+	if (file->table.is_valid()) {
+		file->table->clear_text_notice();
 	}
 	TextEditorBase *text_editor = DataTableActions::get_text_editor(file->resource);
 	if (text_editor && !_is_unsaved(*file)) {
@@ -619,8 +632,10 @@ void DataTreeEditor::_update_status() {
 		const String key = file->table->get_location().key;
 		parts.push_back(key.is_empty() ? TTR("Top level") : file->adapter->format_path(DataTreeAdapter::split_path(key)));
 	}
-	if (file && file->adapter.is_valid() && !file->adapter->get_text_notice().is_empty()) {
-		parts.push_back(file->adapter->get_text_notice());
+	// The edits of the table are made through an adapter of the table, those of the tree through the one of the file.
+	const String notice = file && file->adapter.is_valid() && !file->adapter->get_text_notice().is_empty() ? file->adapter->get_text_notice() : (file && file->table.is_valid() ? file->table->get_text_notice() : String());
+	if (!notice.is_empty()) {
+		parts.push_back(notice);
 	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();
