@@ -54,6 +54,12 @@ public:
 	// filter is empty: all properties, nothing done.
 	static bool select(const LocalVector<Property> &p_available, const PackedStringArray &p_filter, SerializerOptions::FilterRule p_mode, LocalVector<String> &r_columns, HashSet<String> &r_excluded);
 
+	// The prefix (`p`, `c` or `t`; `p` if there is none) and the trimmed value of a filter entry.
+	static void split_entry(const String &p_entry, String &r_prefix, String &r_value);
+	// Whether the entry matches anything of a node set: `p:` needs a stored property in `p_stored` (its first path segment),
+	// `c:` an existing class, `t:` a Variant type. Nothing is printed, unlike select().
+	static bool is_entry_valid(const String &p_entry, const HashSet<String> &p_stored);
+
 	// The properties a class declares itself (`c:`), in declaration order. False if there is no such class.
 	static bool get_declared_properties(const String &p_class, LocalVector<String> &r_names);
 };

@@ -42,6 +42,7 @@
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/groups_dock.h"
 #include "editor/docks/inspector_dock.h"
+#include "editor/docks/node_table_dialog.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
@@ -1367,6 +1368,19 @@ void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
 		} break;
 		case TOOL_HIDE_FILTERED_OUT_PARENTS: {
 			scene_tree->set_hide_filtered_out_parents(!EDITOR_GET("docks/scene_tree/hide_filtered_out_parents"), true);
+		} break;
+		case TOOL_CREATE_NODE_TABLE:
+		case TOOL_APPLY_NODE_TABLE: {
+			// #615: one node, the root of the table.
+			const List<Node *> selection = editor_selection->get_top_selected_node_list();
+			if (selection.size() != 1) {
+				break;
+			}
+			if (p_tool == TOOL_CREATE_NODE_TABLE) {
+				node_table_dialog->popup_create(selection.front()->get());
+			} else {
+				node_table_dialog->popup_apply(selection.front()->get());
+			}
 		} break;
 		case TOOL_ACCESSIBILITY_WARNINGS: {
 			scene_tree->set_accessibility_warnings(!EDITOR_GET("docks/scene_tree/accessibility_warnings"), true);
@@ -4362,6 +4376,16 @@ void SceneTreeDock::_tree_rmb(const Vector2 &p_menu_pos) {
 		}
 	}
 
+	if (selection.size() == 1 && full_selection.size() == 1) {
+		// #615: the table of the children or descendants of the node.
+		BEGIN_SECTION()
+		menu->add_icon_item(get_editor_theme_icon(SNAME("Grid")), TTRC("Create Node Table..."), TOOL_CREATE_NODE_TABLE);
+		if (profile_allow_editing) {
+			menu->add_icon_item(get_editor_theme_icon(SNAME("Grid")), TTRC("Apply Node Table..."), TOOL_APPLY_NODE_TABLE);
+		}
+		END_SECTION()
+	}
+
 	if (profile_allow_editing) {
 		// Allow multi-toggling scene unique names but only if all selected nodes are owned by the edited scene root.
 		bool all_owned = true;
@@ -5439,6 +5463,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 
 	rename_dialog = memnew(RenameDialog(scene_tree));
 	add_child(rename_dialog);
+
+	node_table_dialog = memnew(NodeTableDialog);
+	add_child(node_table_dialog);
 
 	script_create_dialog = memnew(ScriptCreateDialog);
 	script_create_dialog->set_inheritance_base_type("Node");
