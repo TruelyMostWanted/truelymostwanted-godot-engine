@@ -38,6 +38,7 @@
 #include "core/templates/iterable.h"
 #include "scene/scene_string_names.h" // IWYU pragma: export. Make available to all Nodes.
 
+class DataTable;
 class MultiplayerAPI;
 class NodePath;
 class Resource;
@@ -131,6 +132,14 @@ public:
 		AUTO_TRANSLATE_MODE_INHERIT,
 		AUTO_TRANSLATE_MODE_ALWAYS,
 		AUTO_TRANSLATE_MODE_DISABLED,
+	};
+
+	// The nodes of a node table (#614).
+	enum NodeTableMode {
+		NODE_TABLE_CHILDREN,
+		NODE_TABLE_DESCENDANTS,
+		NODE_TABLE_SELF_AND_CHILDREN,
+		NODE_TABLE_SELF_AND_DESCENDANTS,
 	};
 
 	struct Comparator {
@@ -570,6 +579,10 @@ public:
 	NodePath get_path_to(RequiredParam<const Node> p_node, bool p_use_unique_path = false) const;
 	Node *find_common_parent_with(const Node *p_node) const;
 
+	// Thin wrappers over DataTable.create_from_nodes() and DataTable.apply_to_nodes() (#614).
+	Ref<DataTable> create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter = PackedStringArray(), bool p_use_relative_paths = true);
+	Error apply_node_table(const Ref<DataTable> &p_table);
+
 	void add_to_group(const StringName &p_identifier, bool p_persistent = false);
 	void remove_from_group(const StringName &p_identifier);
 	bool is_in_group(const StringName &p_identifier) const;
@@ -910,6 +923,7 @@ VARIANT_BITFIELD_CAST(Node::ProcessThreadMessages);
 VARIANT_ENUM_CAST(Node::InternalMode);
 VARIANT_ENUM_CAST(Node::PhysicsInterpolationMode);
 VARIANT_ENUM_CAST(Node::AutoTranslateMode);
+VARIANT_ENUM_CAST(Node::NodeTableMode);
 
 typedef HashSet<Node *, Node::Comparator> NodeSet;
 

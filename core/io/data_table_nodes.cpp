@@ -1,0 +1,311 @@
+/**************************************************************************/
+/*  data_table_nodes.cpp                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "core/io/data_table.h"
+#include "core/io/property_filter.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_text_serializer.h"
+#include "core/object/class_db.h"
+#include "scene/main/node.h" // Node tables need the node API; core includes it like resource.cpp does.
+
+namespace {
+
+const StringName &_nodes_path_column() {
+	static const StringName column = "node_path";
+	return column;
+}
+
+void _nodes_collect(Node *p_node, bool p_recursive, LocalVector<Node *> &r_nodes) {
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		Node *child = p_node->get_child(i, false);
+		r_nodes.push_back(child);
+		if (p_recursive) {
+			_nodes_collect(child, true, r_nodes);
+		}
+	}
+}
+
+// The object that holds the last part of `p_parts` (`material.albedo_color`: the material), or null.
+Object *_nodes_get_holder(Object *p_object, const Vector<String> &p_parts) {
+	Object *object = p_object;
+	for (int i = 0; i + 1 < p_parts.size() && object != nullptr; i++) {
+		bool valid = false;
+		const Variant value = object->get(p_parts[i], &valid);
+		object = valid && value.get_type() == Variant::OBJECT ? value.get_validated_object() : nullptr;
+	}
+	return object;
+}
+
+// A property value as a cell: a resource is its path (NESTED_OBJECT: a Dictionary of its fields); a resource without a
+// path and other objects have no cell.
+bool _nodes_to_cell(const Variant &p_value, SerializerOptions::NestedLayout p_nested, const ResourceTextSerializer::Options &p_text, Variant &r_cell) {
+	if (p_value.get_type() == Variant::NIL) {
+		return false;
+	}
+	if (p_value.get_type() != Variant::OBJECT) {
+		if (!DataTableColumn::is_data_type(p_value.get_type())) {
+			return false;
+		}
+		r_cell = p_value;
+		return true;
+	}
+	const Ref<Resource> resource = p_value;
+	if (resource.is_null()) {
+		return false;
+	}
+	if (p_nested == SerializerOptions::NESTED_OBJECT) {
+		Dictionary tree;
+		String error;
+		if (ResourceTextSerializer::encode_resource(resource, p_text, true, tree, error) != OK) {
+			return false;
+		}
+		r_cell = tree;
+		return true;
+	}
+	if (resource->get_path().is_empty()) {
+		return false;
+	}
+	r_cell = resource->get_path();
+	return true;
+}
+
+// The type a property declares; for a null value from the property list.
+Variant::Type _nodes_property_type(const Object *p_object, const StringName &p_property, const Variant &p_current) {
+	if (p_current.get_type() != Variant::NIL) {
+		return p_current.get_type();
+	}
+	List<PropertyInfo> list;
+	p_object->get_property_list(&list);
+	for (const PropertyInfo &info : list) {
+		if (info.name == p_property) {
+			return info.type;
+		}
+	}
+	return Variant::NIL;
+}
+
+// The value a cell gives a property that now holds `p_current`; false if the cell does not convert.
+bool _nodes_from_cell(const Object *p_object, const StringName &p_property, const Variant &p_current, const Variant &p_cell, Variant &r_value) {
+	const Variant::Type type = _nodes_property_type(p_object, p_property, p_current);
+	if (type == Variant::NIL || type == p_cell.get_type()) {
+		r_value = p_cell;
+		return true;
+	}
+	if (type != Variant::OBJECT) {
+		return DataTableColumn::coerce(type, p_cell, r_value);
+	}
+	const Ref<Resource> current = p_current;
+	if (p_cell.get_type() == Variant::STRING || p_cell.get_type() == Variant::STRING_NAME) {
+		const String path = p_cell;
+		if (current.is_valid() && current->get_path() == path) {
+			r_value = p_current;
+			return true;
+		}
+		const Ref<Resource> loaded = path.is_empty() ? Ref<Resource>() : ResourceLoader::load(path);
+		r_value = loaded;
+		return loaded.is_valid();
+	}
+	if (p_cell.get_type() == Variant::DICTIONARY) {
+		const String type_hint = current.is_valid() ? ResourceTextSerializer::get_type_name(current.ptr()) : String();
+		Ref<Resource> decoded;
+		String error;
+		if (ResourceTextSerializer::decode_resource(p_cell, type_hint, decoded, error) != OK || decoded.is_null()) {
+			return false;
+		}
+		// The same fields as now: keep the current resource (it may be shared).
+		ResourceTextSerializer::Options text = ResourceTextSerializer::get_options(Ref<SerializerOptions>());
+		text.include_type_marker = false;
+		text.include_format_version = false;
+		Dictionary old_tree;
+		Dictionary new_tree;
+		if (current.is_valid() && ResourceTextSerializer::encode_resource(current, text, true, old_tree, error) == OK && ResourceTextSerializer::encode_resource(decoded, text, true, new_tree, error) == OK && old_tree == new_tree) {
+			r_value = p_current;
+			return true;
+		}
+		r_value = decoded;
+		return true;
+	}
+	return false;
+}
+
+Ref<DataTable> _nodes_create_bind(Node *p_root, Node::NodeTableMode p_mode, const Ref<SerializerOptions> &p_options, bool p_use_relative_paths) {
+	return DataTable::create_from_nodes(p_root, p_mode, p_options, p_use_relative_paths);
+}
+
+} // namespace
+
+Ref<DataTable> DataTable::create_from_nodes(Node *p_root, int p_mode, const Ref<SerializerOptions> &p_options, bool p_use_relative_paths) {
+	ERR_FAIL_NULL_V(p_root, Ref<DataTable>());
+	ERR_FAIL_INDEX_V(p_mode, Node::NODE_TABLE_SELF_AND_DESCENDANTS + 1, Ref<DataTable>());
+	ERR_FAIL_COND_V_MSG(!p_use_relative_paths && !p_root->is_inside_tree(), Ref<DataTable>(), "Absolute node paths need the root node inside the scene tree.");
+	LocalVector<Node *> nodes;
+	if (p_mode == Node::NODE_TABLE_SELF_AND_CHILDREN || p_mode == Node::NODE_TABLE_SELF_AND_DESCENDANTS) {
+		nodes.push_back(p_root);
+	}
+	_nodes_collect(p_root, p_mode == Node::NODE_TABLE_DESCENDANTS || p_mode == Node::NODE_TABLE_SELF_AND_DESCENDANTS, nodes);
+
+	// The stored properties of all nodes, in the order they are first seen.
+	LocalVector<PropertyFilter::Property> available;
+	HashSet<String> known;
+	known.insert(_nodes_path_column());
+	for (Node *node : nodes) {
+		LocalVector<PropertyInfo> properties;
+		ResourceTextSerializer::get_serialized_properties(node, properties);
+		for (const PropertyInfo &info : properties) {
+			if (!known.has(info.name)) {
+				known.insert(info.name);
+				PropertyFilter::Property property;
+				property.name = info.name;
+				property.type = info.type;
+				available.push_back(property);
+			}
+		}
+	}
+	LocalVector<String> names;
+	HashSet<String> excluded;
+	const PackedStringArray filter = p_options.is_valid() ? p_options->get_property_filter() : PackedStringArray();
+	if (!PropertyFilter::select(available, filter, p_options.is_valid() ? p_options->get_filter_mode() : SerializerOptions::FILTER_INCLUDE_ONLY, names, excluded)) {
+		for (const PropertyFilter::Property &property : available) {
+			names.push_back(property.name);
+		}
+	}
+	const SerializerOptions::NestedLayout nested = p_options.is_valid() ? p_options->get_nested_mode() : SerializerOptions::NESTED_DEFAULT;
+	ResourceTextSerializer::Options text = ResourceTextSerializer::get_options(p_options);
+	text.include_type_marker = false;
+	text.include_format_version = false;
+
+	// One record per node; a column has the type of its first present cell.
+	const String path_key = _nodes_path_column();
+	LocalVector<Dictionary> records;
+	records.resize(nodes.size());
+	for (uint32_t row = 0; row < nodes.size(); row++) {
+		const NodePath path = p_use_relative_paths ? p_root->get_path_to(nodes[row]) : nodes[row]->get_path();
+		records[row][path_key] = String(path);
+	}
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column(_nodes_path_column(), Variant::STRING);
+	for (const String &name : names) {
+		const Vector<String> parts = name.split(".");
+		Variant::Type type = Variant::NIL;
+		bool typed = false;
+		bool warned = false;
+		for (uint32_t row = 0; row < nodes.size(); row++) {
+			Object *holder = _nodes_get_holder(nodes[row], parts);
+			if (holder == nullptr) {
+				continue;
+			}
+			bool valid = false;
+			const Variant value = holder->get(parts[parts.size() - 1], &valid);
+			Variant cell;
+			if (!valid || !_nodes_to_cell(value, nested, text, cell)) {
+				continue;
+			}
+			if (!typed) {
+				typed = true;
+				type = cell.get_type();
+			} else if (cell.get_type() != type) {
+				Variant converted;
+				if (!DataTableColumn::coerce(type, cell, converted)) {
+					if (!warned) {
+						warned = true;
+						WARN_PRINT(vformat("Node table column \"%s\": the value of \"%s\" is %s, not %s; its cell is left absent.", name, records[row][path_key], Variant::get_type_name(cell.get_type()), Variant::get_type_name(type)));
+					}
+					continue;
+				}
+				cell = converted;
+			}
+			records[row][name] = cell;
+		}
+		table->add_column(name, type);
+	}
+	TypedArray<Dictionary> rows;
+	for (const Dictionary &record : records) {
+		rows.push_back(record);
+	}
+	table->add_rows(rows);
+	table->set_key_column(_nodes_path_column());
+	return table;
+}
+
+Error DataTable::apply_to_nodes(Node *p_root) const {
+	ERR_FAIL_NULL_V(p_root, ERR_INVALID_PARAMETER);
+	const int path_column = find_column(_nodes_path_column());
+	ERR_FAIL_COND_V_MSG(path_column == -1, ERR_INVALID_DATA, "The table has no \"node_path\" column.");
+	LocalVector<Vector<String>> parts;
+	LocalVector<bool> warned;
+	for (int column = 0; column < get_column_count(); column++) {
+		parts.push_back(String(get_column_name(column)).split("."));
+		warned.push_back(false);
+	}
+	for (int row = 0; row < get_row_count(); row++) {
+		const NodePath path = has_cell(row, path_column) ? NodePath(String(get_cell(row, path_column))) : NodePath();
+		Node *node = nullptr;
+		if (!path.is_empty() && (!path.is_absolute() || p_root->is_inside_tree())) {
+			node = p_root->get_node_or_null(path);
+		}
+		if (node == nullptr) {
+			WARN_PRINT(vformat("Node table row %d: there is no node \"%s\"; the row is skipped.", row, String(path)));
+			continue;
+		}
+		for (int column = 0; column < get_column_count(); column++) {
+			if (column == path_column || !has_cell(row, column)) {
+				continue;
+			}
+			Object *holder = _nodes_get_holder(node, parts[column]);
+			if (holder == nullptr) {
+				continue;
+			}
+			const StringName property = parts[column][parts[column].size() - 1];
+			bool valid = false;
+			const Variant current = holder->get(property, &valid);
+			if (!valid) {
+				continue; // The node does not have this property.
+			}
+			Variant value;
+			if (!_nodes_from_cell(holder, property, current, get_cell(row, column), value)) {
+				if (!warned[column]) {
+					warned[column] = true;
+					WARN_PRINT(vformat("Node table column \"%s\": the cell of \"%s\" does not convert to the property; it is skipped.", get_column_name(column), String(path)));
+				}
+				continue;
+			}
+			if (value.get_type() != current.get_type() || value != current) {
+				holder->set(property, value);
+			}
+		}
+	}
+	return OK;
+}
+
+void DataTable::_bind_node_methods() {
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_nodes", "root", "mode", "options", "use_relative_paths"), &_nodes_create_bind, DEFVAL(Ref<SerializerOptions>()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("apply_to_nodes", "root"), &DataTable::apply_to_nodes);
+}

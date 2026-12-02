@@ -2876,6 +2876,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);
 	ClassDB::bind_static_method("DataTable", D_METHOD("save_array", "array", "path", "options", "text_format"), &DataTable::save_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options", "validation", "text_format"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableValidation>()), DEFVAL(Ref<Resource>()));
+	_bind_node_methods();
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);
 	ClassDB::bind_method(D_METHOD("_get_data"), &DataTable::_get_data);
