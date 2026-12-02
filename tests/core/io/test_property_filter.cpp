@@ -252,13 +252,12 @@ TEST_CASE("[SerializerOptions][Format] The text options of a format instance rea
 	csv->set_delimiter(";");
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_format(csv);
 	CHECK(options->get_property_filter().is_empty());
 	CHECK(options->get_filter_mode() == SerializerOptions::FILTER_INCLUDE_ONLY);
 	CHECK(options->get_nested_mode() == SerializerOptions::NESTED_DEFAULT);
 	Array rows;
 	rows.push_back(Dictionary{ { "a", 1 }, { "b", 2 } });
-	CHECK(CSV::stringify(rows, options).begins_with("a;b"));
+	CHECK(CSV::stringify(rows, options, csv).begins_with("a;b"));
 	csv->apply_path_defaults("x.tsv");
 	CHECK(csv->get_delimiter() == ";"); // Only a default comma becomes a tab.
 	Ref<CSV> tsv;

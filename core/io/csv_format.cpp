@@ -184,7 +184,7 @@ Error CSV::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 
 Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<CSV *>(this)));
-	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(options);
+	const char32_t separator = ResourceTextSerializer::get_csv_delimiter(options);
 	const Array rows = p_data;
 	String text;
 	if (!header.is_empty()) {
@@ -198,7 +198,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 			const PackedStringArray values = rows[i];
 			cells.resize(MAX(cells.size(), values.size()));
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, delimiter);
+		text += ResourceTextSerializer::write_csv_row(cells, separator);
 	}
 	for (int i = 0; i < rows.size(); i++) {
 		const Variant &row = rows[i];
@@ -211,7 +211,7 @@ Error CSV::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 		for (const String &value : values) {
 			cells.push_back(value);
 		}
-		text += ResourceTextSerializer::write_csv_row(cells, delimiter);
+		text += ResourceTextSerializer::write_csv_row(cells, separator);
 	}
 	r_text = text;
 	return OK;
@@ -477,7 +477,7 @@ Ref<DataTableValidation> CSV::_validate_data(const Ref<DataTableSchema> &p_schem
 void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const {
 	// The line on which each record starts, with the quote and line break rules of parse_csv_rows():
 	// a quoted cell can span lines, empty lines are no records.
-	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), Ref<Resource>(const_cast<CSV *>(this))));
+	const char32_t separator = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), Ref<Resource>(const_cast<CSV *>(this))));
 	LocalVector<int> record_lines;
 	bool in_quotes = false;
 	bool in_record = false;
@@ -514,7 +514,7 @@ void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, con
 			record_lines.push_back(line);
 		}
 		in_quotes = c == '"' && cell_start;
-		cell_start = c == delimiter;
+		cell_start = c == separator;
 	}
 
 	// Data row n is record n + 1 when the first record is the header; issues without a row belong to the header.

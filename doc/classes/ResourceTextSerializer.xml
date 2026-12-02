@@ -24,9 +24,8 @@
 		var json = JSON.new()
 		json.indent = ""
 		var options = SerializerOptions.new()
-		options.format = json
 		options.enums_as_names = false
-		var compact = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_JSON, options)
+		var compact = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_JSON, options, json)
 		[/gdscript]
 		[csharp]
 		var settings = new AudioBusSettings(); // A [GlobalClass] Resource.
@@ -43,8 +42,8 @@
 
 		// Options are a SerializerOptions resource (null = the project settings).
 		var json = new JSON { Indent = "" };
-		var options = new SerializerOptions { Format = json, EnumsAsNames = false };
-		string compact = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options);
+		var options = new SerializerOptions { EnumsAsNames = false };
+		string compact = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options, json);
 		[/csharp]
 		[/codeblocks]
 		[b]JSON[/b] ([constant FORMAT_JSON]): one object per resource. The root object has the keys [code]"$type"[/code] (the class name, for example [code]"AudioBusSettings"[/code]) and [code]"$format_version"[/code] (see [constant TEXT_LAYOUT_VERSION]), followed by one key per property in property order. Nested resources are nested objects, arrays of resources are arrays of objects. A nested object only has a [code]"$type"[/code] key if its class differs from the declared type of the property. The type is looked up in the first 4 KB of a file only (savers write it first). A [code].json[/code] file without a [code]"$type"[/code] key that names a [Resource] class is still loaded as [JSON], as before (and [code].ini[/code], [code].xml[/code], [code].toml[/code] and [code].yaml[/code] files without one load as [INI], [XML], [TOML] and [YAML]); [method ResourceLoader.load] with a type hint (for example [code]load(path, "AudioBusSettings")[/code]) also reads such files as that type.
@@ -75,20 +74,21 @@
 			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
 			<param index="2" name="type_hint" type="StringName" default="&amp;&quot;&quot;" />
 			<param index="3" name="options" type="SerializerOptions" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
 			<description>
 				Creates a resource from [param text] in the text format [param format]. The class comes from the type stored in the text ([code]"$type"[/code] in JSON and TOML, [code]$type[/code] in the INI section [code][root][/code], the [code]type[/code] attribute of the XML root element), or from [param type_hint]. CSV text and text written with [member SerializerOptions.include_type_marker] set to [code]false[/code] have no type, so [param type_hint] is required there. Of [param options], CSV reads [member CSV.delimiter] and [member CSV.headers]; [code]null[/code] uses the project settings. Returns [code]null[/code] and prints an error if the text can't be read or the format is not available.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 				[codeblocks]
 				[gdscript]
 				var csv = CSV.new()
 				csv.delimiter = ";"
 				var options = SerializerOptions.new()
-				options.format = csv
-				var list = ResourceTextSerializer.deserialize(csv_text, ResourceTextSerializer.FORMAT_CSV, &amp;"VoiceList", options)
+				var list = ResourceTextSerializer.deserialize(csv_text, ResourceTextSerializer.FORMAT_CSV, &amp;"VoiceList", options, csv)
 				[/gdscript]
 				[csharp]
 				var csv = new CSV { Delimiter = ";" };
-				var options = new SerializerOptions { Format = csv };
-				var list = ResourceTextSerializer.Deserialize(csvText, ResourceTextSerializer.Format.Csv, "VoiceList", options);
+				var options = new SerializerOptions();
+				var list = ResourceTextSerializer.Deserialize(csvText, ResourceTextSerializer.Format.Csv, "VoiceList", options, csv);
 				[/csharp]
 				[/codeblocks]
 			</description>
@@ -141,22 +141,23 @@
 			<param index="0" name="resource" type="Resource" />
 			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="text_format" type="Resource" default="null" />
 			<description>
 				Returns [param resource] as text in the format [param format]. The text is the same that [ResourceSaver] writes into a file with that extension when [param options] is [code]null[/code] (the project settings). See [SerializerOptions] for the options. Returns an empty string and prints an error if the format is not available (for example [constant FORMAT_TOML] without the TOML module) or the resource can't be written (for example if it contains itself, or does not fit CSV).
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 				[codeblocks]
 				[gdscript]
 				var json = JSON.new()
 				json.indent = ""
 				var options = SerializerOptions.new()
-				options.format = json
 				options.enums_as_names = false
-				var compact = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_JSON, options)
+				var compact = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_JSON, options, json)
 				var xml = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_XML)
 				[/gdscript]
 				[csharp]
 				var json = new JSON { Indent = "" };
-				var options = new SerializerOptions { Format = json, EnumsAsNames = false };
-				string compact = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options);
+				var options = new SerializerOptions { EnumsAsNames = false };
+				string compact = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options, json);
 				string xml = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Xml);
 				[/csharp]
 				[/codeblocks]

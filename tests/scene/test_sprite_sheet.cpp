@@ -203,19 +203,16 @@ TEST_CASE("[SceneTree][SpriteSheet] JSON round-trips with order and a prefixed t
 	CHECK(error.contains("\"a\""));
 }
 
-TEST_CASE("[SceneTree][SpriteSheet] to_text uses SerializerOptions and rejects other formats") {
+TEST_CASE("[SceneTree][SpriteSheet] to_text uses a JSON format and rejects other formats") {
 	Ref<ImageTexture> sheet = make_sheet();
 	Ref<SpriteSheet> atlas = make_atlas(sheet);
 
 	Ref<JSON> json_format;
 	json_format.instantiate();
 	json_format->set_indent("\t");
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_format(json_format);
-	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, options).contains("\n\t\"AtlasImages\""));
+	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format).contains("\n\t\"AtlasImages\""));
 	json_format->set_indent("");
-	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, options);
+	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format);
 	CHECK_FALSE(one_line.contains("\n"));
 
 	Ref<SpriteSheet> copy = make_atlas(sheet);

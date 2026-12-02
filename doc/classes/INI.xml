@@ -76,8 +76,10 @@
 			<param index="0" name="text" type="String" />
 			<param index="1" name="type_hint" type="StringName" default="&amp;&quot;&quot;" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="format" type="INI" default="null" />
 			<description>
 				Creates a [Resource] from INI [param text] written by [method serialize]. The class comes from the key [code]$type[/code] of the section [code][root][/code], or from [param type_hint]. Returns [code]null[/code] and prints an error if the text can't be read. The same as [code]ResourceTextSerializer.deserialize(text, ResourceTextSerializer.FORMAT_INI, type_hint, options)[/code].
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="erase_section">
@@ -182,8 +184,10 @@
 			<return type="String" />
 			<param index="0" name="resource" type="Resource" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="INI" default="null" />
 			<description>
 				Returns [param resource] as INI text: one section per resource ([code][root][/code], [code][root/main][/code], [code][root/entries/0][/code]) with one key per stored property, and the type marker [code]$type[/code]. [code]null[/code] [param options] uses the project settings [code]filesystem/resources/text_formats/*[/code]. Returns an empty [String] and prints an error if the resource can't be written. The same as [code]ResourceTextSerializer.serialize(resource, ResourceTextSerializer.FORMAT_INI, options)[/code].
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="set_value">
@@ -199,8 +203,10 @@
 			<return type="String" />
 			<param index="0" name="data" type="Dictionary" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="INI" default="null" />
 			<description>
 				Writes the sections in [param data] as INI text. Every value of [param data] must be a [Dictionary] of keys; the section [code]""[/code] is written first, without a header. [param options] sets the value syntax ([member INI.value_style]) and the order of sections and keys ([member SerializerOptions.sort_keys]); [code]null[/code] uses the project settings. Returns an empty [String] and prints an error if a section is not a [Dictionary], a section name contains [code]][/code] or a line break, or a key is empty.
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="to_config_file" qualifiers="const">

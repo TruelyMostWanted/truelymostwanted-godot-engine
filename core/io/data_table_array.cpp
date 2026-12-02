@@ -173,12 +173,9 @@ class ArrayRowSource : public DataTableRowSource {
 	// The columns of the options: the filter chooses and orders the properties, the nested mode turns nested resources into
 	// columns of their fields (flatten), a Dictionary (object) or a path.
 	void _apply_options(const Ref<SerializerOptions> &p_options, bool p_flatten_default) {
-		if (p_options.is_null()) {
-			return;
-		}
-		nested = p_options->get_nested_mode();
+		nested = p_options.is_valid() ? p_options->get_nested_mode() : SerializerOptions::NESTED_DEFAULT;
 		const bool flatten = nested == SerializerOptions::NESTED_FLATTEN || (nested == SerializerOptions::NESTED_DEFAULT && p_flatten_default);
-		const PackedStringArray filter = p_options->get_property_filter();
+		const PackedStringArray filter = p_options.is_valid() ? p_options->get_property_filter() : PackedStringArray();
 		if (!flatten && filter.is_empty() && nested != SerializerOptions::NESTED_OBJECT) {
 			return;
 		}
@@ -195,7 +192,7 @@ class ArrayRowSource : public DataTableRowSource {
 		}
 		LocalVector<String> columns;
 		HashSet<String> excluded;
-		if (!PropertyFilter::select(available, filter, p_options->get_filter_mode(), columns, excluded)) {
+		if (!PropertyFilter::select(available, filter, p_options.is_valid() ? p_options->get_filter_mode() : SerializerOptions::FILTER_INCLUDE_ONLY, columns, excluded)) {
 			for (const PropertyFilter::Property &property : available) {
 				columns.push_back(property.name);
 			}

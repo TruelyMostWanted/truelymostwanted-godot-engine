@@ -86,8 +86,10 @@
 			<param index="0" name="text" type="String" />
 			<param index="1" name="type_hint" type="StringName" default="&amp;&quot;&quot;" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="format" type="XML" default="null" />
 			<description>
 				Creates a [Resource] from XML [param text] written by [method serialize]. The class comes from the attribute [code]type[/code] of the root element, or from [param type_hint]. Returns [code]null[/code] and prints an error if the text can't be read. The same as [code]ResourceTextSerializer.deserialize(text, ResourceTextSerializer.FORMAT_XML, type_hint, options)[/code].
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="find_all">
@@ -121,17 +123,21 @@
 			<return type="String" />
 			<param index="0" name="resource" type="Resource" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
 			<description>
 				Returns [param resource] as XML text, with its stored properties, sub-resources and the type marker (attribute [code]type[/code] of the root element [code]&lt;resource&gt;[/code]). [code]null[/code] [param options] uses the project settings [code]filesystem/resources/text_formats/*[/code]. Returns an empty [String] and prints an error if the resource can't be written. The same as [code]ResourceTextSerializer.serialize(resource, ResourceTextSerializer.FORMAT_XML, options)[/code].
 				[b]Note:[/b] [method stringify] writes element dictionaries; use [method serialize] for resources.
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="stringify" qualifiers="static">
 			<return type="String" />
 			<param index="0" name="data" type="Dictionary" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
 			<description>
 				Writes the element [Dictionary] [param data] (see the class description) as an XML document. Without [code]"children"[/code], the [String] in [code]"text"[/code] is the content. [param options] sets the indentation ([member XML.indent]), the declaration ([member XML.declaration]) and the attribute order ([member SerializerOptions.sort_keys]); [code]null[/code] uses the project settings. Attribute values and text that are not [String]s are converted with [method @GlobalScope.str]. Returns an empty [String] and prints an error if an element has no valid [code]"name"[/code], an attribute name is invalid or a child is neither a [Dictionary] nor text.
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 	</methods>

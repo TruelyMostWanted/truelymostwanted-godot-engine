@@ -290,8 +290,7 @@ TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 	Ref<JSON> numbers_json;
 	numbers_json.instantiate();
 	numbers_json->set_indent("");
-	numbers_options->set_format(numbers_json);
-	const String numbers = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, numbers_options);
+	const String numbers = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, numbers_options, numbers_json);
 	CHECK(numbers.contains("\"quality\":2"));
 	CHECK_FALSE(numbers.contains("\n"));
 	check_settings(serializer->deserialize(numbers, ResourceTextSerializer::FORMAT_JSON));
@@ -409,13 +408,10 @@ TEST_CASE("[ResourceTextSerializer] INI round trip") {
 	}
 
 	SUBCASE("Plain values") {
-		Ref<SerializerOptions> plain;
-		plain.instantiate();
 		Ref<INI> plain_ini;
 		plain_ini.instantiate();
 		plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
-		plain->set_format(plain_ini);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, plain);
+		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
 		CHECK(text.contains("$type=TextFormatSettings\n"));
 		CHECK(text.contains("quality=High\n"));
 		CHECK(text.contains("cell=1, -2, 3\n"));
@@ -492,15 +488,12 @@ TEST_CASE("[ResourceTextSerializer] CSV round trip") {
 	check_entry(loaded_entries[1], "Cleo, \"the\" 2nd", 2, 6);
 
 	SUBCASE("Other delimiter") {
-		Ref<SerializerOptions> semicolon_options;
-		semicolon_options.instantiate();
 		Ref<CSV> semicolon_csv;
 		semicolon_csv.instantiate();
 		semicolon_csv->set_delimiter(";");
-		semicolon_options->set_format(semicolon_csv);
-		const String semicolons = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, semicolon_options);
+		const String semicolons = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, Ref<SerializerOptions>(), semicolon_csv);
 		CHECK(semicolons.begins_with("name;level;"));
-		const Ref<TextFormatList> back = serializer->deserialize(semicolons, ResourceTextSerializer::FORMAT_CSV, "TextFormatList", semicolon_options);
+		const Ref<TextFormatList> back = serializer->deserialize(semicolons, ResourceTextSerializer::FORMAT_CSV, "TextFormatList", Ref<SerializerOptions>(), semicolon_csv);
 		REQUIRE(back.is_valid());
 		CHECK(back->get_entries().size() == 2);
 	}
@@ -565,13 +558,10 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 	CHECK(json->get_tint() == entry->get_tint());
 	CHECK(json->get_offset() == entry->get_offset());
 
-	Ref<SerializerOptions> plain;
-	plain.instantiate();
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
 	plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
-	plain->set_format(plain_ini);
-	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, plain), ResourceTextSerializer::FORMAT_INI);
+	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), ResourceTextSerializer::FORMAT_INI);
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_speed() == entry->get_speed());
 	CHECK(ini->get_tint() == entry->get_tint());
@@ -589,13 +579,10 @@ TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is wr
 	CHECK(json.contains("0.2"));
 	CHECK_FALSE(json.contains("0.200000"));
 
-	Ref<SerializerOptions> plain;
-	plain.instantiate();
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
 	plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
-	plain->set_format(plain_ini);
-	const String ini = serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, plain);
+	const String ini = serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
 	CHECK(ini.contains("0.2\n"));
 	CHECK_FALSE(ini.contains("0.200000"));
 
@@ -628,7 +615,6 @@ TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is wr
 TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	CHECK(options->get_format().is_null());
 	CHECK(options->is_enums_as_names());
 	CHECK(options->get_defaults().is_null());
 	CHECK(options->is_include_type_marker());
@@ -672,17 +658,11 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<JSON> json_format;
 		json_format.instantiate();
 		json_format->set_indent("\t");
-		Ref<SerializerOptions> json_options;
-		json_options.instantiate();
-		json_options->set_format(json_format);
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, json_options).contains("\n\t\"$type\""));
+		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, Ref<SerializerOptions>(), json_format).contains("\n\t\"$type\""));
 		Ref<XML> xml_format;
 		xml_format.instantiate();
 		xml_format->set_indent("\t");
-		Ref<SerializerOptions> xml_options;
-		xml_options.instantiate();
-		xml_options->set_format(xml_format);
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, xml_options).contains("\n\t<"));
+		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), xml_format).contains("\n\t<"));
 	}
 
 	SUBCASE("enums_as_names") {
@@ -753,12 +733,11 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<CSV> csv_format;
 		csv_format.instantiate();
 		csv_format->set_delimiter(";");
-		options->set_format(csv_format);
-		CHECK(serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options).begins_with("name;level;"));
+		CHECK(serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options, csv_format).begins_with("name;level;"));
 		csv_format->set_headers(false);
-		const String text = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options);
+		const String text = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options, csv_format);
 		CHECK(text.begins_with("Bob;1;"));
-		const Ref<TextFormatList> back = serializer->deserialize(text, ResourceTextSerializer::FORMAT_CSV, "TextFormatList", options);
+		const Ref<TextFormatList> back = serializer->deserialize(text, ResourceTextSerializer::FORMAT_CSV, "TextFormatList", options, csv_format);
 		REQUIRE(back.is_valid());
 		REQUIRE(back->get_entries().size() == 1);
 		check_entry(back->get_entries()[0], "Bob", 1, 0);
@@ -768,8 +747,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<INI> ini_format;
 		ini_format.instantiate();
 		ini_format->set_value_style(INI::VALUE_STYLE_PLAIN);
-		options->set_format(ini_format);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options);
+		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options, ini_format);
 		CHECK(text.contains("cell=1, -2, 3"));
 		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI));
 	}
@@ -779,8 +757,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<XML> xml_format;
 		xml_format.instantiate();
 		xml_format->set_declaration(false);
-		options->set_format(xml_format);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options);
+		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options, xml_format);
 		CHECK(text.begins_with("<resource"));
 		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML));
 	}
@@ -806,22 +783,13 @@ TEST_CASE("[SerializerOptions] Saved as .tres gives the same output") {
 	csv_format->set_delimiter(";");
 
 	const String path = TestUtils::get_temp_path("serializer_options.tres");
-	// The options save one format each, so every format gets its own round trip.
-	options->set_format(json_format);
+	// The format instances are passed beside the options, so each format gets its own round trip.
 	REQUIRE(ResourceSaver::save(Ref<Resource>(options), path) == OK);
 	const Ref<SerializerOptions> loaded = ResourceLoader::load(path, "SerializerOptions", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	REQUIRE(loaded.is_valid());
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, loaded) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options));
-	options->set_format(xml_format);
-	REQUIRE(ResourceSaver::save(Ref<Resource>(options), path) == OK);
-	const Ref<SerializerOptions> loaded_xml = ResourceLoader::load(path, "SerializerOptions", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded_xml.is_valid());
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, loaded_xml) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options));
-	options->set_format(csv_format);
-	REQUIRE(ResourceSaver::save(Ref<Resource>(options), path) == OK);
-	const Ref<SerializerOptions> loaded_csv = ResourceLoader::load(path, "SerializerOptions", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded_csv.is_valid());
-	CHECK(Object::cast_to<CSV>(loaded_csv->get_format().ptr())->get_delimiter() == ";");
+	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, loaded, json_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options, json_format));
+	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, loaded, xml_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options, xml_format));
+	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_CSV, loaded, csv_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_CSV, options, csv_format));
 	DirAccess::remove_absolute(path);
 }
 

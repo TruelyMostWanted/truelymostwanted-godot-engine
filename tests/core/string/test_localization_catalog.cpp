@@ -769,20 +769,17 @@ TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	Ref<CSV> semicolon_format;
 	semicolon_format.instantiate();
 	semicolon_format->set_delimiter(";");
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_format(semicolon_format);
-	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, options);
+	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	CHECK(text.begins_with("keys;en;de"));
 	Ref<TextLocalizationCatalog> copy;
 	copy.instantiate();
-	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, options) == OK);
+	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, semicolon_format) == OK);
 	CHECK(copy->get_text("HELLO", "en") == "Hello");
 	CHECK(semicolon_format->has_headers()); // The caller's format is not changed.
 	CHECK(semicolon_format->get_delimiter() == ";");
 
 	CHECK(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON).is_null());
-	const Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, options);
+	const Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	REQUIRE(format.is_valid());
 	const CSV *catalog_csv = Object::cast_to<CSV>(format.ptr());
 	REQUIRE(catalog_csv != nullptr);

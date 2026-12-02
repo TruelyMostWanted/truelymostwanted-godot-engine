@@ -106,49 +106,47 @@ static Ref<DataTable> make_items(bool p_keyed) {
 	return table;
 }
 
-// The options of one variant for one format: each format keeps its own properties.
-static Ref<SerializerOptions> format_options(DataTable::Format p_format, int p_variant) {
+// The text format instance of one variant for one format: each format keeps its own properties.
+static Ref<Resource> format_instance(DataTable::Format p_format, int p_variant) {
 	const String indent = p_variant == 1 ? String() : (p_variant == 2 ? String("	") : String("  "));
-	Ref<SerializerOptions> options;
-	options.instantiate();
 	switch (p_format) {
 		case DataTable::FORMAT_JSON: {
 			Ref<JSON> json;
 			json.instantiate();
 			json->set_indent(indent);
 			json->set_root_key(p_variant == 3);
-			options->set_format(json);
-		} break;
+			return json;
+		}
 		case DataTable::FORMAT_XML: {
 			Ref<XML> xml;
 			xml.instantiate();
 			xml->set_indent(indent);
 			xml->set_declaration(p_variant != 3);
 			xml->set_cell_style(p_variant == 2 ? XML::CELL_STYLE_ATTRIBUTES : XML::CELL_STYLE_ELEMENTS);
-			options->set_format(xml);
-		} break;
+			return xml;
+		}
 		case DataTable::FORMAT_INI: {
 			Ref<INI> ini;
 			ini.instantiate();
 			ini->set_value_style(p_variant == 3 ? INI::VALUE_STYLE_PLAIN : INI::VALUE_STYLE_GODOT_VARIANT);
-			options->set_format(ini);
-		} break;
+			return ini;
+		}
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
 			Ref<YAML> yaml;
 			yaml.instantiate();
 			yaml->set_indent(indent);
-			options->set_format(yaml);
-		} break;
+			return yaml;
+		}
 #endif
 		default:
 			break;
 	}
-	return options;
+	return Ref<Resource>();
 }
 
 // The text of the codecs before #537: the whole document built in memory, then written by the format.
-static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_format, const Ref<SerializerOptions> &p_options) {
+static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_format, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	DataTableCodecContext context;
 	context.options = p_options;
 	context.table_name = p_table->get_table_name();
@@ -161,7 +159,7 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 	switch (p_format) {
 		case DataTable::FORMAT_JSON: {
 			DataTableRecords::write(source, context, records);
-			const JSON *json_format = Object::cast_to<JSON>(p_options->get_format().ptr());
+			const Ref<JSON> json_format = p_text_format;
 			if (json_format->is_root_key()) {
 				records = Dictionary{ { "Items", records } };
 			}
@@ -180,11 +178,12 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 					sections["Items." + itos(row)] = list[row];
 				}
 			}
-			INI::write_text(sections, p_options, text, error);
+			const Ref<INI> ini_format = p_text_format;
+			INI::write_text(sections, p_options, ini_format, text, error);
 			return text;
 		}
 		case DataTable::FORMAT_XML: {
-			const XML *xml_format = Object::cast_to<XML>(p_options->get_format().ptr());
+			const Ref<XML> xml_format = p_text_format;
 			const bool attributes = xml_format->get_cell_style() == XML::CELL_STYLE_ATTRIBUTES;
 			Array rows;
 			Variant value;
@@ -205,13 +204,13 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 				}
 				rows.push_back(Dictionary{ { XML::KEY_NAME, "Item" }, { XML::KEY_ATTRIBUTES, cell_attributes }, { XML::KEY_CHILDREN, cells } });
 			}
-			XML::write_text(Dictionary{ { XML::KEY_NAME, "Items" }, { XML::KEY_ATTRIBUTES, Dictionary() }, { XML::KEY_CHILDREN, rows } }, p_options, text, error);
+			XML::write_text(Dictionary{ { XML::KEY_NAME, "Items" }, { XML::KEY_ATTRIBUTES, Dictionary() }, { XML::KEY_CHILDREN, rows } }, p_options, xml_format, text, error);
 			return text;
 		}
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
 			DataTableRecords::write(source, context, records);
-			YAML::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options), text, error);
+			YAML::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options, p_text_format), text, error);
 			return text;
 		}
 #endif
@@ -242,15 +241,17 @@ TEST_CASE("[RecordWriter] Output is the same as the whole-document writers") {
 				if (format == DataTable::FORMAT_XML && keyed) {
 					continue;
 				}
-				const Ref<SerializerOptions> options = format_options(format, variant);
+				Ref<SerializerOptions> options;
+				options.instantiate();
+				const Ref<Resource> text_format = format_instance(format, variant);
 				INFO(vformat("%s keyed=%d variant=%d", DataTable::get_format_name(format), keyed, variant));
-				CHECK(items->to_text(format, options) == document_text(items, format, options));
+				CHECK(items->to_text(format, options, text_format) == document_text(items, format, options, text_format));
 				// Empty tables too.
 				const Ref<DataTable> empty = items->duplicate();
 				if (empty->get_row_count() > 0) {
 					empty->remove_rows(0, empty->get_row_count());
 				}
-				CHECK(empty->to_text(format, options) == document_text(empty, format, options));
+				CHECK(empty->to_text(format, options, text_format) == document_text(empty, format, options, text_format));
 			}
 		}
 	}
@@ -354,13 +355,10 @@ TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with col
 	CHECK(FileAccess::get_file_as_string(path) == "a,b\n");
 	CHECK(DirAccess::remove_absolute(path) == OK);
 	// A non-ASCII delimiter cannot be read back: refused.
-	Ref<SerializerOptions> options;
-	options.instantiate();
 	Ref<CSV> csv_format;
 	csv_format.instantiate();
 	csv_format->set_delimiter(String::utf8("ä"));
-	options->set_format(csv_format);
-	Ref<CSVWriter> utf8_writer = CSVWriter::open_buffer(options);
+	Ref<CSVWriter> utf8_writer = CSVWriter::open_buffer(Ref<SerializerOptions>(), csv_format);
 	utf8_writer->set_columns({ "a" });
 	ERR_PRINT_OFF;
 	CHECK(utf8_writer->write_row(Array{ 1 }) == ERR_INVALID_PARAMETER);

@@ -430,10 +430,7 @@ TEST_CASE("[CSV] Blocks of cells for copy, paste and undo") {
 	tsv_format.instantiate();
 	tsv_format->set_delimiter("\t");
 	tsv_format->set_headers(false);
-	Ref<SerializerOptions> tsv_options;
-	tsv_options.instantiate();
-	tsv_options->set_format(tsv_format);
-	const Array tsv = CSV::parse_string("70\t5\r\n50\t3\r\n", tsv_options);
+	const Array tsv = CSV::parse_string("70\t5\r\n50\t3\r\n", Ref<SerializerOptions>(), tsv_format);
 	csv->set_cells(1, 1, tsv);
 	CHECK(csv->get_row_count() == 3);
 	CHECK(csv->get_row(1) == PackedStringArray({ "archer", "70", "5" }));
