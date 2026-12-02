@@ -16,11 +16,11 @@
 		<member name="mask" type="Texture2D" setter="set_mask" getter="get_mask">
 			The texture used as mask. If [code]null[/code], the children are drawn unmasked.
 		</member>
-		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="Mask2D.MaskMode" default="0">
-			How the [member mask] is read. Outside of the texture, non-inverted modes hide the children and inverted modes show them.
-		</member>
 		<member name="mask_transform" type="Transform2D" setter="set_mask_transform" getter="get_mask_transform" default="Transform2D(1, 0, 0, 1, 0, 0)">
 			Placement of the [member mask] in the local space of this node. Changing it costs nothing per frame.
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="Mask2D.MaskMode" default="0">
+			How the [member mask] is read. Outside of the texture, non-inverted modes hide the children and inverted modes show them.
 		</member>
 	</members>
 	<constants>
