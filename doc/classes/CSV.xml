@@ -4,9 +4,9 @@
 		Reads and writes CSV text as arrays, and list resources as CSV.
 	</brief_description>
 	<description>
-		[CSV] converts comma-separated values ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url]) to an [Array] of rows and back, with row, cell and column methods. Files with the extension [code].csv[/code] or [code].tsv[/code] load as [CSV]; for [code].tsv[/code] without [member TextDataFormat.options], the separator is a tab. Parsing, errors, [method TextDataFormat.load] and [method TextDataFormat.save] come from [TextDataFormat]; [method parse_string] and [method stringify] work on data without an instance, [method serialize] and [method deserialize] on resources.
-		Cells that contain the delimiter, a double quote, a line break or leading or trailing spaces are written in double quotes, and a double quote inside is doubled ([code]""[/code]). The delimiter comes from [member SerializerOptions.csv_delimiter] (one character, for example [code];[/code] or a tab).
-		The [member TextDataFormat.data] of an instance is an [Array] of rows, each row a [PackedStringArray]. With [member SerializerOptions.csv_headers] (the default), the first line names the columns: it is stored in [member header] and is not part of the data, and [method get_row_as_dictionary] keys a row by column name. Without it, [member header] is empty and every line is a data row. Columns are [int] indices; [method find_column] resolves a name. Cells are always [String]s, there is no type guessing ([code]007[/code] stays [code]"007"[/code]).
+		[CSV] converts comma-separated values ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url]) to an [Array] of rows and back, with row, cell and column methods. Files with the extension [code].csv[/code] or [code].tsv[/code] load as [CSV]; for [code].tsv[/code] without the format properties, the separator is a tab. Parsing, errors, [method TextDataFormat.load] and [method TextDataFormat.save] come from [TextDataFormat]; [method parse_string] and [method stringify] work on data without an instance, [method serialize] and [method deserialize] on resources.
+		Cells that contain the delimiter, a double quote, a line break or leading or trailing spaces are written in double quotes, and a double quote inside is doubled ([code]""[/code]). The delimiter comes from [member CSV.delimiter] (one character, for example [code];[/code] or a tab).
+		The [member TextDataFormat.data] of an instance is an [Array] of rows, each row a [PackedStringArray]. With [member CSV.headers] (the default), the first line names the columns: it is stored in [member header] and is not part of the data, and [method get_row_as_dictionary] keys a row by column name. Without it, [member header] is empty and every line is a data row. Columns are [int] indices; [method find_column] resolves a name. Cells are always [String]s, there is no type guessing ([code]007[/code] stays [code]"007"[/code]).
 		The static [method parse_string] returns an [Array] of [Dictionary] keyed by column name when headers are on, and an [Array] of [PackedStringArray] otherwise.
 		In the editor, a CSV file opens in the text editor and in the [b]Data Tables[/b] bottom dock at the same time: cells are typed and checked by a [DataTableSchema] (found by [member DataTableSchema.file_patterns]), and both editors always show the same data. A translation CSV (imported as translation, or every header column after the first a locale, a [code]_[/code] note or [code]?context[/code]/[code]?plural[/code]) opens in the same dock, where it is checked with [method validate_translation] and missing translations are marked as gaps.
 		[codeblocks]
@@ -41,7 +41,7 @@
 		[/csharp]
 		[/codeblocks]
 		[b]Resource and files:[/b] [CSV] is a [Resource] (see [TextDataFormat]). [code]load("res://x.csv")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextDataFormat.load] and [method TextDataFormat.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
-		[b]Changes:[/b] changing the data ([member TextDataFormat.data] in the inspector, [member TextDataFormat.data], [method set_cell], [method append_row] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. [member TextDataFormat.options] set to [code]null[/code] uses the project settings.
+		[b]Changes:[/b] changing the data ([member TextDataFormat.data] in the inspector, [member TextDataFormat.data], [method set_cell], [method append_row] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. the format properties set to [code]null[/code] uses the project settings.
 		[b]Import:[/b] In the editor, a [code].csv[/code] file whose header is a translation header (every column after the first is a locale of a known language, a [code]_[/code] note or [code]?context[/code]/[code]?plural[/code]) is imported as a translation (importer "CSV Translation") and loads as [Translation]. Other CSV files, such as [code]unit,id,hp[/code], use the "CSV Dataset" importer and load as [CSV]; so do files imported with [b]Keep File[/b].
 		For files that are too large to keep in memory, [CSVReader] reads rows one by one.
 		[b]Note:[/b] The static methods can be called from any thread. A [CSV] instance should be used by one thread at a time.
@@ -69,8 +69,10 @@
 			<param index="0" name="text" type="String" />
 			<param index="1" name="type_hint" type="StringName" default="&amp;&quot;&quot;" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="format" type="CSV" default="null" />
 			<description>
 				Creates a list [Resource] of the class [param type_hint] from CSV [param text]: every row becomes one element of its typed array of resources. CSV has no type marker, so [param type_hint] is needed. Returns [code]null[/code] and prints an error if the text can't be read. The same as [code]ResourceTextSerializer.deserialize(text, ResourceTextSerializer.FORMAT_CSV, type_hint, options)[/code].
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="find_column" qualifiers="const">
@@ -190,8 +192,10 @@
 			<return type="Array" />
 			<param index="0" name="text" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
 				Parses the CSV [param text] and returns its rows, like [method TextDataFormat.parse]. Returns an empty [Array] and prints the error if the text can't be read.
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="remove_column">
@@ -212,8 +216,10 @@
 			<return type="String" />
 			<param index="0" name="resource" type="Resource" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
 				Returns a list [param resource] as CSV text: the resource needs exactly one typed array of resources with simple properties, and every element becomes one row. Use [method ResourceTextSerializer.can_serialize] to check a resource first. Returns an empty [String] and prints an error if the resource can't be written. The same as [code]ResourceTextSerializer.serialize(resource, ResourceTextSerializer.FORMAT_CSV, options)[/code].
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="set_cell">
@@ -235,14 +241,14 @@
 				Paste tab-separated text copied from a spreadsheet:
 				[codeblocks]
 				[gdscript]
-				var options = SerializerOptions.new()
-				options.csv_delimiter = "\t"
-				options.csv_headers = false
-				csv.set_cells(0, 1, CSV.parse_string(DisplayServer.clipboard_get(), options))
+				var csv_format = CSV.new()
+				csv_format.delimiter = "\t"
+				csv_format.headers = false
+				csv.set_cells(0, 1, CSV.parse_string(DisplayServer.clipboard_get(), null, csv_format))
 				[/gdscript]
 				[csharp]
-				var options = new SerializerOptions { CsvDelimiter = "\t", CsvHeaders = false };
-				csv.SetCells(0, 1, Csv.ParseString(DisplayServer.ClipboardGet(), options));
+				var csvFormat = new Csv { Delimiter = "\t", Headers = false };
+				csv.SetCells(0, 1, Csv.ParseString(DisplayServer.ClipboardGet(), null, csvFormat));
 				[/csharp]
 				[/codeblocks]
 			</description>
@@ -259,8 +265,10 @@
 			<return type="String" />
 			<param index="0" name="data" type="Array" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
-				Writes the rows in [param data] as CSV text. Rows are either all [Dictionary]s or all arrays ([Array] or [PackedStringArray]). For dictionaries, the columns are the keys in order of first appearance (sorted with [member SerializerOptions.sort_keys]), a header row is written unless [member SerializerOptions.csv_headers] is off, and a missing key is an empty cell. Values are converted with [method @GlobalScope.str], [code]null[/code] is an empty cell. Returns an empty [String] and prints an error if a row has another type.
+				Writes the rows in [param data] as CSV text. Rows are either all [Dictionary]s or all arrays ([Array] or [PackedStringArray]). For dictionaries, the columns are the keys in order of first appearance (sorted with [member SerializerOptions.sort_keys]), a header row is written unless [member CSV.headers] is off, and a missing key is an empty cell. Values are converted with [method @GlobalScope.str], [code]null[/code] is an empty cell. Returns an empty [String] and prints an error if a row has another type.
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="validate_translation" qualifiers="const">
@@ -297,8 +305,14 @@
 	</methods>
 	<members>
 		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFormat" default="[]" />
+		<member name="delimiter" type="String" setter="set_delimiter" getter="get_delimiter" default="&quot;,&quot;">
+			The delimiter between cells, one character, for example [code];[/code] for spreadsheets in many European languages or [code]\t[/code] for tab-separated values. A [code].tsv[/code] path gets a tab if the delimiter is still [code],[/code]. Other values (empty, longer than one character, a quote or a line break) fall back to [code],[/code].
+		</member>
 		<member name="header" type="PackedStringArray" setter="set_header" getter="get_header" default="PackedStringArray()">
-			The names of the columns. Filled by [method TextDataFormat.parse] only if [member SerializerOptions.csv_headers] is on; empty otherwise. [method find_column] and [method get_row_as_dictionary] use it, and it is written as the first line, with unnamed columns added for rows that are wider, so the text parses again. Changing it drops the kept parsed text.
+			The names of the columns. Filled by [method TextDataFormat.parse] only if [member CSV.headers] is on; empty otherwise. [method find_column] and [method get_row_as_dictionary] use it, and it is written as the first line, with unnamed columns added for rows that are wider, so the text parses again. Changing it drops the kept parsed text.
+		</member>
+		<member name="headers" type="bool" setter="set_headers" getter="has_headers" default="true">
+			If [code]true[/code], the first row holds the column names and reading maps the cells by these names. If [code]false[/code], there is no header row and the cells are read by position. Use the same value for writing and reading.
 		</member>
 	</members>
 </class>

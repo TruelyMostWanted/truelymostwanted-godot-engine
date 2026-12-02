@@ -502,10 +502,12 @@ TEST_CASE("[YAML] Stringify and read back") {
 	data["# hash"] = "-dash";
 	data["vector"] = Vector2(1, 2);
 
+	Ref<YAML> yaml_format;
+	yaml_format.instantiate();
+	yaml_format->set_indent("  ");
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_indent("  ");
-	const String text = YAML::stringify(data, options);
+	const String text = YAML::stringify(data, options, yaml_format);
 	CHECK(text.begins_with("name: Game\n$type: Settings\nwindow:\n  width: 1280\n  scale: 1.5\n  integral: 2.0\n"));
 	CHECK(text.contains("\ntags:\n  - a\n  - \"b: c\"\n"));
 	CHECK(text.contains("\nplayers:\n  - name: Ann\n    level: 3\n  - name: |-\n      Line\n      break\n  - [1, 2]\n"));
@@ -532,15 +534,15 @@ TEST_CASE("[YAML] Stringify and read back") {
 
 	// Sorted keys, four spaces.
 	options->set_sort_keys(true);
-	options->set_indent("    ");
-	const String sorted = YAML::stringify(window, options);
+	yaml_format->set_indent("    ");
+	const String sorted = YAML::stringify(window, options, yaml_format);
 	CHECK(sorted == "integral: 2.0\nscale: 1.5\nwidth: 1280\n");
-	CHECK(YAML::stringify(data, options).contains("\nwindow:\n    integral: 2.0\n"));
+	CHECK(YAML::stringify(data, options, yaml_format).contains("\nwindow:\n    integral: 2.0\n"));
 
 	// An empty indent writes flow style on one line.
 	options->set_sort_keys(false);
-	options->set_indent("");
-	const String flow = YAML::stringify(players, options);
+	yaml_format->set_indent("");
+	const String flow = YAML::stringify(players, options, yaml_format);
 	CHECK(flow == "[{name: Ann, level: 3}, {name: \"Line\\nbreak\"}, [1, 2]]\n");
 	CHECK(Array(YAML::parse_string(flow)).size() == 3);
 

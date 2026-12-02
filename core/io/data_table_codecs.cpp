@@ -313,7 +313,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 	return ERR_INVALID_DATA;
 }
 
-// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`xml_cell_style`). Readers accept both.
+// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`XML.cell_style`). Readers accept both.
 // A name that is no XML name is written with `_xHHHH_` for each character that is not allowed (`Max HP` is `Max_x0020_HP`);
 // readers undo it.
 
@@ -384,7 +384,7 @@ Error DataTableRecordIO::read_with(const DataTableCodec &p_codec, const String &
 	Ref<RecordReader> reader = p_codec.create_reader();
 	reader->set_table_hint(r_context.table_name);
 	reader->set_extension(r_context.extension);
-	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options) : reader->open_file(p_path, r_context.options);
+	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options, r_context.format) : reader->open_file(p_path, r_context.options, r_context.format);
 	if (err != OK) {
 		r_context.error = reader->get_error_message();
 		return err;

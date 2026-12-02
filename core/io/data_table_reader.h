@@ -119,7 +119,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	Error open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
+	Error open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<Resource> &p_text_format = Ref<Resource>());
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;

@@ -4,7 +4,7 @@
 		Reads an INI table file record by record.
 	</brief_description>
 	<description>
-		[INIReader] reads an INI table file, one section at a time. The records are the sections of the table: [code][Items.0][/code] and [code][Items.1][/code] (the numbered rows of a table, the prefix [code]Items[/code] is the table name), or [code][Items.sword][/code] (a record with its key in the cell [code]Key[/code]). The sub-sections [code][Items.0.Stats][/code] of a record are nested cells ([Dictionary]) of the record. Values are read as [method ConfigFile.get_value] does ([constant SerializerOptions.INI_VALUE_SYNTAX_GODOT_VARIANT]) or as plain text ([constant SerializerOptions.INI_VALUE_SYNTAX_PLAIN]), see [member SerializerOptions.ini_value_style]. The format is the one [INIWriter] and [method DataTable.save] write.
+		[INIReader] reads an INI table file, one section at a time. The records are the sections of the table: [code][Items.0][/code] and [code][Items.1][/code] (the numbered rows of a table, the prefix [code]Items[/code] is the table name), or [code][Items.sword][/code] (a record with its key in the cell [code]Key[/code]). The sub-sections [code][Items.0.Stats][/code] of a record are nested cells ([Dictionary]) of the record. Values are read as [method ConfigFile.get_value] does ([constant INI.VALUE_SYNTAX_GODOT_VARIANT]) or as plain text ([constant INI.VALUE_SYNTAX_PLAIN]), see [member INI.value_style]. The format is the one [INIWriter] and [method DataTable.save] write.
 		On open the reader scans the section lines once (bytes only) to find the table name and to see whether the sections of a record stay together; then it reads one section at a time. If the sections of a record are spread over the file, the file is parsed once ([method RecordReader.is_streamed] returns [code]false[/code]).
 		[codeblocks]
 		[gdscript]
@@ -31,16 +31,20 @@
 			<return type="INIReader" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="INI" default="null" />
 			<description>
 				Opens the file at [param path] and reads what comes before the first record. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened or holds no table.
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="open_buffer" qualifiers="static">
 			<return type="INIReader" />
 			<param index="0" name="bytes" type="PackedByteArray" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="INI" default="null" />
 			<description>
 				Like [method open], for a document that is already in memory, for example from a download. The bytes are kept until the reader is closed.
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 	</methods>

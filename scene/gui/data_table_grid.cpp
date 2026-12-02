@@ -2522,13 +2522,13 @@ void DataTableGrid::_copy_selection() const {
 		}
 		csv_rows.push_back(cells);
 	}
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter("\t");
-	options->set_csv_headers(false);
+	Ref<CSV> tab_format;
+	tab_format.instantiate();
+	tab_format->set_delimiter("\t");
+	tab_format->set_headers(false);
 	String text;
 	String error;
-	if (CSV::write_text(csv_rows, options, text, error) == OK) {
+	if (CSV::write_text(csv_rows, Ref<SerializerOptions>(), tab_format, text, error) == OK) {
 		DisplayServer::get_singleton()->clipboard_set(text);
 	}
 }
@@ -2558,14 +2558,14 @@ void DataTableGrid::_paste() {
 	if (table.is_null() || cursor_row < 0 || cursor_column < 0) {
 		return;
 	}
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter("\t");
-	options->set_csv_headers(false);
+	Ref<CSV> tab_format;
+	tab_format.instantiate();
+	tab_format->set_delimiter("\t");
+	tab_format->set_headers(false);
 	Array csv_rows;
 	String error;
 	int line = 0;
-	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), options, csv_rows, error, line) != OK) {
+	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), Ref<SerializerOptions>(), tab_format, csv_rows, error, line) != OK) {
 		return;
 	}
 	int first_view_row = get_view_row(cursor_row);

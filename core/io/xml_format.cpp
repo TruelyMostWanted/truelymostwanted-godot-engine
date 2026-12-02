@@ -350,14 +350,14 @@ Error XML::_parse(const String &p_text, Dictionary &r_data, String &r_error, int
 	return OK;
 }
 
-Error XML::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) {
-	return _write(p_data, p_options, nullptr, r_text, r_error);
+Error XML::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format, String &r_text, String &r_error) {
+	return _write(p_data, p_options, p_format, nullptr, r_text, r_error);
 }
 
-Error XML::_write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Layout *p_layout, String &r_text, String &r_error) {
-	ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+Error XML::_write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format, const Layout *p_layout, String &r_text, String &r_error) {
+	ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, p_format);
 	String text;
-	if (p_layout && p_layout->known && p_options.is_null()) {
+	if (p_layout && p_layout->known) {
 		// The file as it was read: its declaration (or none), comments and indentation.
 		options.indent = p_layout->indent;
 		text = p_layout->prolog;
@@ -402,7 +402,7 @@ Error XML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 		r_text = String();
 		return OK;
 	}
-	return _write(element, p_options, &layout, r_text, r_error);
+	return _write(element, p_options, Ref<XML>(const_cast<XML *>(this)), &layout, r_text, r_error);
 }
 
 void XML::_get_extensions(List<String> *r_extensions) const {
@@ -507,26 +507,26 @@ Dictionary XML::parse_string(const String &p_text) {
 	return result;
 }
 
-String XML::stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options) {
+String XML::stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
 	String text;
 	String error;
-	if (write_text(p_data, p_options, text, error) != OK) {
+	if (write_text(p_data, p_options, p_format, text, error) != OK) {
 		ERR_PRINT(error);
 		return String();
 	}
 	return text;
 }
 
-String XML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String XML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_XML, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_XML, p_options, p_format);
 }
 
-Ref<Resource> XML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> XML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_XML, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_XML, p_type_hint, p_options, p_format);
 }
 
 XML::XML() {
@@ -536,16 +536,45 @@ XML::XML() {
 	_get_data_ref() = root;
 }
 
+void XML::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
+}
+
+void XML::set_declaration(bool p_enable) {
+	declaration = p_enable;
+	emit_changed();
+}
+
+void XML::set_cell_style(CellMarkup p_style) {
+	ERR_FAIL_INDEX(p_style, CELL_MARKUP_MAX);
+	cell_style = p_style;
+	emit_changed();
+}
+
 void XML::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &XML::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &XML::get_indent);
+	ClassDB::bind_method(D_METHOD("set_declaration", "enable"), &XML::set_declaration);
+	ClassDB::bind_method(D_METHOD("has_declaration"), &XML::has_declaration);
+	ClassDB::bind_method(D_METHOD("set_cell_style", "style"), &XML::set_cell_style);
+	ClassDB::bind_method(D_METHOD("get_cell_style"), &XML::get_cell_style);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "declaration"), "set_declaration", "has_declaration");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "cell_style", PROPERTY_HINT_ENUM, "Elements,Attributes"), "set_cell_style", "get_cell_style");
+	BIND_ENUM_CONSTANT(CELL_MARKUP_ELEMENTS);
+	BIND_ENUM_CONSTANT(CELL_MARKUP_ATTRIBUTES);
+	BIND_ENUM_CONSTANT(CELL_MARKUP_MAX);
+
 	ClassDB::bind_method(D_METHOD("get_root"), &XML::get_root);
 	ClassDB::bind_method(D_METHOD("create_root", "name"), &XML::create_root);
 	ClassDB::bind_method(D_METHOD("find_first", "path"), &XML::find_first);
 	ClassDB::bind_method(D_METHOD("find_all", "path"), &XML::find_all);
 
 	ClassDB::bind_static_method("XML", D_METHOD("parse_string", "text"), &XML::parse_string);
-	ClassDB::bind_static_method("XML", D_METHOD("stringify", "data", "options"), &XML::stringify, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XML", D_METHOD("serialize", "resource", "options"), &XML::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XML", D_METHOD("deserialize", "text", "type_hint", "options"), &XML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("XML", D_METHOD("stringify", "data", "options", "format"), &XML::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XML", D_METHOD("serialize", "resource", "options", "format"), &XML::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XML", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &XML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 }
 
 /////////////////////////////////////////////////////////////////////////////

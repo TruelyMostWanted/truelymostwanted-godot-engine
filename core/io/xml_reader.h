@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/record_reader.h"
+#include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
 
 // An XML table: the root element is the table, each child element one record. A record's attributes and child
@@ -73,6 +74,6 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
 };

@@ -84,15 +84,8 @@ void TextDataFormat::set_data(const Variant &p_data) {
 	emit_changed();
 }
 
-void TextDataFormat::set_options(const Ref<SerializerOptions> &p_options) {
-	serializer_options = p_options;
-	emit_changed();
-}
-
-void TextDataFormat::apply_path_options(const String &p_path) {
-	if (serializer_options.is_null()) {
-		serializer_options = _get_path_options(p_path);
-	}
+void TextDataFormat::apply_path_defaults(const String &p_path) {
+	_apply_path_defaults(p_path);
 }
 
 Error TextDataFormat::parse(const String &p_text, bool p_keep_text) {
@@ -100,7 +93,7 @@ Error TextDataFormat::parse(const String &p_text, bool p_keep_text) {
 	String parse_error;
 	int line = 0;
 	int column = 0;
-	const Error err = _parse_data(p_text, serializer_options, parsed, parse_error, line, column);
+	const Error err = _parse_data(p_text, Ref<SerializerOptions>(), parsed, parse_error, line, column);
 	parsed_text = p_keep_text ? p_text : String();
 	if (err != OK) {
 		format_data = _get_empty_data();
@@ -121,7 +114,7 @@ Error TextDataFormat::parse(const String &p_text, bool p_keep_text) {
 String TextDataFormat::encode_to_text() const {
 	String result;
 	String encode_error;
-	if (_encode_data(format_data, serializer_options, result, encode_error) != OK) {
+	if (_encode_data(format_data, Ref<SerializerOptions>(), result, encode_error) != OK) {
 		ERR_PRINT(vformat("Can't encode %s data: %s", get_class(), encode_error));
 		return String();
 	}
@@ -133,7 +126,7 @@ Error TextDataFormat::get_save_text(String &r_text, String &r_error) const {
 		r_text = parsed_text;
 		return OK;
 	}
-	return _encode_data(format_data, serializer_options, r_text, r_error);
+	return _encode_data(format_data, Ref<SerializerOptions>(), r_text, r_error);
 }
 
 void TextDataFormat::clear() {
@@ -153,12 +146,12 @@ Error TextDataFormat::load(const String &p_path) {
 	if (err != OK) {
 		return err;
 	}
-	apply_path_options(p_path);
+	apply_path_defaults(p_path);
 	return parse(file_text);
 }
 
 Error TextDataFormat::save(const String &p_path) {
-	apply_path_options(p_path);
+	apply_path_defaults(p_path);
 	String save_text;
 	String save_error;
 	Error err = get_save_text(save_text, save_error);
@@ -197,8 +190,6 @@ bool TextDataFormat::is_recognized_path(const String &p_path) const {
 void TextDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_data", "data"), &TextDataFormat::set_data);
 	ClassDB::bind_method(D_METHOD("get_data"), &TextDataFormat::get_data);
-	ClassDB::bind_method(D_METHOD("set_options", "options"), &TextDataFormat::set_options);
-	ClassDB::bind_method(D_METHOD("get_options"), &TextDataFormat::get_options);
 	ClassDB::bind_method(D_METHOD("parse", "text", "keep_text"), &TextDataFormat::parse, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("encode_to_text"), &TextDataFormat::encode_to_text);
 	ClassDB::bind_method(D_METHOD("clear"), &TextDataFormat::clear);
@@ -212,5 +203,4 @@ void TextDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_recognized_extensions"), &TextDataFormat::get_recognized_extensions);
 
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data", "get_data");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "options", PROPERTY_HINT_RESOURCE_TYPE, "SerializerOptions"), "set_options", "get_options");
 }

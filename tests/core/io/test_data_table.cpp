@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_data_table)
 
+#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_format_binary.h"
@@ -371,10 +372,10 @@ TEST_CASE("[DataTable] CSV conversion") {
 
 	CHECK(table->to_text(DataTable::FORMAT_CSV) == "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",\n");
 
-	Ref<SerializerOptions> no_headers;
-	no_headers.instantiate();
-	no_headers->set_csv_headers(false);
-	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), no_headers);
+	Ref<CSV> csv_format;
+	csv_format.instantiate();
+	csv_format->set_headers(false);
+	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), Ref<SerializerOptions>(), csv_format);
 	CHECK(unnamed->get_column_name(1) == StringName("column_2"));
 	CHECK(unnamed->get_cell(0, 1) == Variant("b"));
 }

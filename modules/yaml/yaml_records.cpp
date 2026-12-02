@@ -429,17 +429,17 @@ bool YAMLReader::_read_next() {
 	return true;
 }
 
-Ref<YAMLReader> YAMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<YAMLReader>(p_path, nullptr, p_options);
+Ref<YAMLReader> YAMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
+	return _open_as<YAMLReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<YAMLReader> YAMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<YAMLReader>(String(), &p_bytes, p_options);
+Ref<YAMLReader> YAMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
+	return _open_as<YAMLReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void YAMLReader::_bind_methods() {
-	ClassDB::bind_static_method("YAMLReader", D_METHOD("open", "path", "options"), &YAMLReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("YAMLReader", D_METHOD("open_buffer", "bytes", "options"), &YAMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("YAMLReader", D_METHOD("open", "path", "options", "format"), &YAMLReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+	ClassDB::bind_static_method("YAMLReader", D_METHOD("open_buffer", "bytes", "options", "format"), &YAMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
 }
 
 // YAMLWriter: each record is emitted as the document `{ Items: [record] }` and cut out of it, so the text is the same as
@@ -503,15 +503,15 @@ Error YAMLWriter::_write_comment(const String &p_text) {
 	return OK;
 }
 
-Ref<YAMLWriter> YAMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<YAMLWriter>(p_path, false, p_options);
+Ref<YAMLWriter> YAMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
+	return _open_as<YAMLWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<YAMLWriter> YAMLWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<YAMLWriter>(String(), true, p_options);
+Ref<YAMLWriter> YAMLWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
+	return _open_as<YAMLWriter>(String(), true, p_options, p_format);
 }
 
 void YAMLWriter::_bind_methods() {
-	ClassDB::bind_static_method("YAMLWriter", D_METHOD("open", "path", "options"), &YAMLWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("YAMLWriter", D_METHOD("open_buffer", "options"), &YAMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("YAMLWriter", D_METHOD("open", "path", "options", "format"), &YAMLWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+	ClassDB::bind_static_method("YAMLWriter", D_METHOD("open_buffer", "options", "format"), &YAMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
 }

@@ -2162,8 +2162,9 @@ static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Va
 	return DataTableColumn::coerce(p_type, p_value, r_value);
 }
 
-DataTableCodecContext DataTable::_make_context(const Ref<SerializerOptions> &p_options) {
+DataTableCodecContext DataTable::_make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	DataTableCodecContext context;
+	context.format = p_text_format;
 	context.options = p_options;
 	if (context.options.is_null()) {
 		context.options.instantiate();
@@ -2362,10 +2363,10 @@ static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataT
 	}
 }
 
-Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, Ref<DataTable>(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
-	DataTableCodecContext context = _make_context(p_options);
+	DataTableCodecContext context = _make_context(p_options, p_text_format);
 	_data_table_expect(context, p_schema);
 	RowSink sink;
 	sink.hint = p_schema;
@@ -2400,16 +2401,16 @@ static DataTableCodecContext _data_table_write_context(const DataTable &p_table,
 	return p_context;
 }
 
-String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_options) const {
+String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, String(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	ERR_FAIL_COND_V_MSG(!codec->write_text && !codec->create_writer, String(), vformat("%s is no text format.", get_format_name(p_format)));
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 	String text;
 	Error err = OK;
 	if (codec->create_writer) {
 		Ref<RecordWriter> writer = codec->create_writer();
-		err = writer->open_bytes(context.options);
+		err = writer->open_bytes(context.options, context.format);
 		if (err == OK) {
 			err = DataTableRecordIO::write(*writer.ptr(), RowSource(*this), context, codec->keyed);
 		}
@@ -2425,13 +2426,13 @@ String DataTable::to_text(Format p_format, const Ref<SerializerOptions> &p_optio
 	return text;
 }
 
-PackedByteArray DataTable::to_bytes(Format p_format, const Ref<SerializerOptions> &p_options) const {
+PackedByteArray DataTable::to_bytes(Format p_format, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, PackedByteArray(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	if (!codec->write_bytes && codec->create_writer) {
-		DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+		DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 		Ref<RecordWriter> writer = codec->create_writer();
-		Error err = writer->open_bytes(context.options);
+		Error err = writer->open_bytes(context.options, context.format);
 		if (err == OK) {
 			err = DataTableRecordIO::write(*writer.ptr(), RowSource(*this), context, codec->keyed);
 		}
@@ -2439,21 +2440,21 @@ PackedByteArray DataTable::to_bytes(Format p_format, const Ref<SerializerOptions
 		return writer->get_buffer();
 	}
 	if (!codec->write_bytes) {
-		return to_text(p_format, p_options).to_utf8_buffer();
+		return to_text(p_format, p_options, p_text_format).to_utf8_buffer();
 	}
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 	PackedByteArray bytes;
 	const Error err = codec->write_bytes(RowSource(*this), context, bytes);
 	ERR_FAIL_COND_V_MSG(err != OK, PackedByteArray(), vformat("Cannot write the table as %s: %s", get_format_name(p_format), context.error));
 	return bytes;
 }
 
-Ref<DataTable> DataTable::create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
-	return _create_from(p_text, p_format, p_schema, p_options);
+Ref<DataTable> DataTable::create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
+	return _create_from(p_text, p_format, p_schema, p_options, p_text_format);
 }
 
-Ref<DataTable> DataTable::create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
-	return _create_from(p_bytes, p_format, p_schema, p_options);
+Ref<DataTable> DataTable::create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
+	return _create_from(p_bytes, p_format, p_schema, p_options, p_text_format);
 }
 
 Error DataTable::_read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec) {
@@ -2491,7 +2492,7 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	Error err = OK;
 	if (codec.create_writer) {
 		Ref<RecordWriter> writer = codec.create_writer();
-		err = writer->open_file(p_path, r_context.options, r_context.extension);
+		err = writer->open_file(p_path, r_context.options, r_context.extension, r_context.format);
 		if (err == OK) {
 			err = DataTableRecordIO::write(*writer.ptr(), p_source, r_context, codec.keyed);
 		} else {
@@ -2533,8 +2534,8 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	return OK;
 }
 
-Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	DataTableCodecContext context = _make_context(p_options);
+Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
+	DataTableCodecContext context = _make_context(p_options, p_text_format);
 	context.table_name = table_name;
 	_data_table_expect(context, schema);
 	RowSink sink;
@@ -2553,23 +2554,23 @@ Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_opti
 	return OK;
 }
 
-Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options) const {
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 	return _write_file(p_path, context, RowSource(*this));
 }
 
-Error DataTable::save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options) const {
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options));
+Error DataTable::save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
+	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
 	return _write_file(p_path, context, p_source);
 }
 
-Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	Ref<DataTable> table;
 	table.instantiate();
 	if (p_schema.is_valid()) {
 		table->set_schema(p_schema);
 	}
-	if (table->load(p_path, p_options) != OK) {
+	if (table->load(p_path, p_options, p_text_format) != OK) {
 		return Ref<DataTable>();
 	}
 	return table;
@@ -2863,18 +2864,18 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("validate", "options"), &DataTable::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);
-	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &DataTable::to_text, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("to_bytes", "format", "options"), &DataTable::to_bytes, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_text", "text", "format", "schema", "options"), &DataTable::create_from_text, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_bytes", "bytes", "format", "schema", "options"), &DataTable::create_from_bytes, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("load", "path", "options"), &DataTable::load, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("save", "path", "options"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format", "options", "text_format"), &DataTable::to_text, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("to_bytes", "format", "options", "text_format"), &DataTable::to_bytes, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_text", "text", "format", "schema", "options", "text_format"), &DataTable::create_from_text, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_bytes", "bytes", "format", "schema", "options", "text_format"), &DataTable::create_from_bytes, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("load", "path", "options", "text_format"), &DataTable::load, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("save", "path", "options", "text_format"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options", "text_format"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_format_issue", "format"), &DataTable::get_format_issue);
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema", "options"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);
-	ClassDB::bind_static_method("DataTable", D_METHOD("save_array", "array", "path", "options"), &DataTable::save_array, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options", "validation"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableValidation>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("save_array", "array", "path", "options", "text_format"), &DataTable::save_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options", "validation", "text_format"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableValidation>()), DEFVAL(Ref<Resource>()));
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);
 	ClassDB::bind_method(D_METHOD("_get_data"), &DataTable::_get_data);

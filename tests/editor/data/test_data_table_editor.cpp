@@ -480,7 +480,7 @@ static String large_file_text(const String &p_path) {
 }
 
 // A file the writer produced itself: loading and saving it again gives the same bytes.
-static String make_large_file(const String &p_name, const Ref<SerializerOptions> &p_options) {
+static String make_large_file(const String &p_name, const Ref<Resource> &p_format = Ref<Resource>()) {
 	Array records;
 	for (int i = 0; i < 3000; i++) {
 		Dictionary record;
@@ -490,7 +490,7 @@ static String make_large_file(const String &p_name, const Ref<SerializerOptions>
 	}
 	const String path = TestUtils::get_temp_path(p_name);
 	const Ref<DataTable> table = DataTable::create_from_records(records);
-	REQUIRE(table->save(path, p_options) == OK);
+	REQUIRE(table->save(path, Ref<SerializerOptions>(), p_format) == OK);
 	return path;
 }
 
@@ -529,24 +529,22 @@ static Ref<DataOperation> make_large_edit(const Ref<EditorDataFile> &p_file, con
 TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo and save") {
 	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
 	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
-	Ref<SerializerOptions> compact;
-	compact.instantiate();
-	compact->set_indent(String());
-	Ref<SerializerOptions> tabs;
-	tabs.instantiate();
-	tabs->set_indent("\t");
-	Ref<SerializerOptions> spaces;
-	spaces.instantiate();
-	spaces->set_indent("    ");
-	Ref<SerializerOptions> standard;
-	standard.instantiate();
+	Ref<JSON> compact_json;
+	compact_json.instantiate();
+	compact_json->set_indent(String());
+	Ref<JSON> tabs_json;
+	tabs_json.instantiate();
+	tabs_json->set_indent("\t");
+	Ref<JSON> spaces_json;
+	spaces_json.instantiate();
+	spaces_json->set_indent("    ");
 	struct Source {
 		String name;
-		Ref<SerializerOptions> options;
+		Ref<Resource> format;
 	};
-	const Source sources[] = { { "layout_compact.json", compact }, { "layout_tabs.json", tabs }, { "layout_spaces.json", spaces }, { "layout_standard.json", standard }, { "layout.csv", standard }, { "python_compact.json", standard }, { "python_indent.json", standard } };
+	const Source sources[] = { { "layout_compact.json", compact_json }, { "layout_tabs.json", tabs_json }, { "layout_spaces.json", spaces_json }, { "layout_standard.json", Ref<Resource>() }, { "layout.csv", Ref<Resource>() }, { "python_compact.json", Ref<Resource>() }, { "python_indent.json", Ref<Resource>() } };
 	for (const Source &source : sources) {
-		const String path = source.name.begins_with("python_") ? make_python_style_file(source.name, source.name.contains("indent")) : make_large_file(source.name, source.options);
+		const String path = source.name.begins_with("python_") ? make_python_style_file(source.name, source.name.contains("indent")) : make_large_file(source.name, source.format);
 		const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
 		REQUIRE(original.size() > 0);
 		Ref<EditorDataFile> file = open_large_file(path);
@@ -568,9 +566,7 @@ TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo a
 TEST_CASE("[DataTableEditor] A large file saves a snapshot: edits during the save wait for the next one") {
 	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
 	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
-	Ref<SerializerOptions> standard;
-	standard.instantiate();
-	const String path = make_large_file("snapshot_save.csv", standard);
+	const String path = make_large_file("snapshot_save.csv");
 	const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
 	Ref<EditorDataFile> file = open_large_file(path);
 	large_save_error = ERR_BUG;
@@ -602,9 +598,7 @@ TEST_CASE("[DataTableEditor] A large file saves a snapshot: edits during the sav
 TEST_CASE("[DataTableEditor] A large file reports a failed save and can save again") {
 	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
 	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
-	Ref<SerializerOptions> standard;
-	standard.instantiate();
-	const String path = make_large_file("failed_save.csv", standard);
+	const String path = make_large_file("failed_save.csv");
 	Ref<EditorDataFile> file = open_large_file(path);
 	large_save_error = OK;
 	file->connect("save_finished", callable_mp_static(&record_large_save));
@@ -631,9 +625,7 @@ TEST_CASE("[DataTableEditor] A large file reports a failed save and can save aga
 TEST_CASE("[DataTableEditor] Closing a large file during its save waits for the task and finishes the file") {
 	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
 	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
-	Ref<SerializerOptions> standard;
-	standard.instantiate();
-	const String path = make_large_file("close_save.csv", standard);
+	const String path = make_large_file("close_save.csv");
 	for (int round = 0; round < 5; round++) {
 		Ref<EditorDataFile> file = open_large_file(path);
 		REQUIRE(file->get_table()->apply_operation(make_large_edit(file, vformat("round %d", round))) == OK);

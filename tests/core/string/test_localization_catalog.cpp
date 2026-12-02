@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_localization_catalog)
 
+#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -765,21 +766,25 @@ TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	REQUIRE(catalog->load_from_text("keys\ten\tde\nHELLO\tHello\tHallo\n", ResourceTextSerializer::FORMAT_CSV) == OK);
 	CHECK(catalog->get_text("HELLO", "de") == "Hallo");
 
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter(";");
-	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, options);
+	Ref<CSV> semicolon_format;
+	semicolon_format.instantiate();
+	semicolon_format->set_delimiter(";");
+	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	CHECK(text.begins_with("keys;en;de"));
 	Ref<TextLocalizationCatalog> copy;
 	copy.instantiate();
-	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, options) == OK);
+	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, semicolon_format) == OK);
 	CHECK(copy->get_text("HELLO", "en") == "Hello");
-	CHECK(options->is_csv_headers()); // The caller's options are not changed.
+	CHECK(semicolon_format->has_headers()); // The caller's format is not changed.
+	CHECK(semicolon_format->get_delimiter() == ";");
 
 	CHECK(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON).is_null());
-	const Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, options);
+	const Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	REQUIRE(format.is_valid());
-	CHECK(format->get_options() == options);
+	const CSV *catalog_csv = Object::cast_to<CSV>(format.ptr());
+	REQUIRE(catalog_csv != nullptr);
+	CHECK(catalog_csv->get_delimiter() == ";");
+	CHECK(catalog_csv->has_headers());
 }
 
 TEST_CASE("[LocalizationCatalog] A new catalog saved as CSV is a localization table") {

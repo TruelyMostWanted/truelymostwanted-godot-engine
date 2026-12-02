@@ -172,16 +172,13 @@ TEST_CASE("[INI] to_config_file() and from_config_file()") {
 	CHECK(parsed->get_value("player", "pos") == Variant(Vector2(1, 2)));
 }
 
-TEST_CASE("[SerializerOptions] ini_value_style") {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	CHECK(options->get_ini_value_style() == SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT);
+TEST_CASE("[INI] value_style") {
 	Ref<INI> ini;
 	ini.instantiate();
+	CHECK(ini->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);
 	ini->set_value("s", "name", "Ann");
-	ini->set_options(options);
 	CHECK(ini->encode_to_text().contains("name=\"Ann\""));
-	options->set_ini_value_style(SerializerOptions::INI_VALUE_SYNTAX_PLAIN);
+	ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 	CHECK(ini->encode_to_text().contains("name=Ann\n"));
 }
 
@@ -190,11 +187,11 @@ TEST_CASE("[ResourceTextSerializer] Project setting ini_value_style and the old 
 	REQUIRE(settings != nullptr);
 	const String style_key = "filesystem/resources/text_formats/ini_value_style";
 	const String legacy_key = "filesystem/resources/text_formats/ini_plain_values";
-	const Variant previous = settings->get_setting(style_key, int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT));
+	const Variant previous = settings->get_setting(style_key, int(INI::VALUE_SYNTAX_GODOT_VARIANT));
 
-	settings->set_setting(style_key, int(SerializerOptions::INI_VALUE_SYNTAX_PLAIN));
+	settings->set_setting(style_key, int(INI::VALUE_SYNTAX_PLAIN));
 	CHECK(ResourceTextSerializer::get_default_options().ini_plain_values);
-	settings->set_setting(style_key, int(SerializerOptions::INI_VALUE_SYNTAX_GODOT_VARIANT));
+	settings->set_setting(style_key, int(INI::VALUE_SYNTAX_GODOT_VARIANT));
 	CHECK_FALSE(ResourceTextSerializer::get_default_options().ini_plain_values);
 	// An old project.godot with the bool is still read while ini_value_style is the default.
 	settings->set_setting(legacy_key, true);
@@ -231,11 +228,8 @@ TEST_CASE("[CSV] Rows, cells and columns by index") {
 	CHECK(csv->encode_to_text() == "id,name,team\n1,Ann,red\n2,Bob,blue\n3,Cleo,red\n4,Dan,blue\n");
 
 	// Without headers, every line is a row.
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_headers(false);
-	options->set_csv_delimiter(";");
-	csv->set_options(options);
+	csv->set_headers(false);
+	csv->set_delimiter(";");
 	REQUIRE(csv->parse("a;b\n1;2\n") == OK);
 	CHECK(csv->get_header().is_empty());
 	CHECK(csv->get_row_count() == 2);
@@ -284,10 +278,7 @@ TEST_CASE("[CSV] Insert and remove columns") {
 	CHECK(csv->get_column_count() == 2);
 
 	// Without a header and without a name, only the rows change.
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_headers(false);
-	csv->set_options(options);
+	csv->set_headers(false);
 	REQUIRE(csv->parse("a,b\n") == OK);
 	csv->insert_column(0, String(), "x");
 	CHECK(csv->get_header().is_empty());
@@ -435,11 +426,11 @@ TEST_CASE("[CSV] Blocks of cells for copy, paste and undo") {
 	CHECK(PackedStringArray(block[1]) == PackedStringArray({ "60", "" }));
 
 	// A pasted tab-separated block overwrites cells and appends rows.
-	Ref<SerializerOptions> tsv_options;
-	tsv_options.instantiate();
-	tsv_options->set_csv_delimiter("\t");
-	tsv_options->set_csv_headers(false);
-	const Array tsv = CSV::parse_string("70\t5\r\n50\t3\r\n", tsv_options);
+	Ref<CSV> tsv_format;
+	tsv_format.instantiate();
+	tsv_format->set_delimiter("\t");
+	tsv_format->set_headers(false);
+	const Array tsv = CSV::parse_string("70\t5\r\n50\t3\r\n", Ref<SerializerOptions>(), tsv_format);
 	csv->set_cells(1, 1, tsv);
 	CHECK(csv->get_row_count() == 3);
 	CHECK(csv->get_row(1) == PackedStringArray({ "archer", "70", "5" }));

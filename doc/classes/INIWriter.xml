@@ -4,7 +4,7 @@
 		Writes an INI table file record by record.
 	</brief_description>
 	<description>
-		[INIWriter] writes an INI file with one section per record: [code][Items.0][/code], [code][Items.1][/code], ... (the table name and the record number), or [code][Items.sword][/code] with a key column. Nested [Dictionary] cells become sub-sections. The values are written as plain text or as [Variant] syntax ([member SerializerOptions.ini_value_style]); [member SerializerOptions.ini_list_separator] is the separator between the table name and the record number. With [member SerializerOptions.sort_keys] the keys of a section are sorted; the records stay in the order they are written. [method RecordWriter.write_comment] writes a [code]; text[/code] line.
+		[INIWriter] writes an INI file with one section per record: [code][Items.0][/code], [code][Items.1][/code], ... (the table name and the record number), or [code][Items.sword][/code] with a key column. Nested [Dictionary] cells become sub-sections. The values are written as plain text or as [Variant] syntax ([member INI.value_style]); [member INI.list_separator] is the separator between the table name and the record number. With [member SerializerOptions.sort_keys] the keys of a section are sorted; the records stay in the order they are written. [method RecordWriter.write_comment] writes a [code]; text[/code] line.
 		[codeblocks]
 		[gdscript]
 		var writer = INIWriter.open("user://items.ini")
@@ -30,15 +30,19 @@
 			<return type="INIWriter" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="INI" default="null" />
 			<description>
 				Opens [param path] for writing. The records go to [code]path.tmp[/code]; [method RecordWriter.close] replaces the file at [param path] with it. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened.
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="open_buffer" qualifiers="static">
 			<return type="INIWriter" />
 			<param index="0" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="format" type="INI" default="null" />
 			<description>
 				Opens a writer that keeps the output in memory: read it with [method RecordWriter.get_text] or [method RecordWriter.get_buffer] after [method RecordWriter.close].
+				[param format]: A [INI] whose properties set the text, for example [member INI.value_style]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 	</methods>

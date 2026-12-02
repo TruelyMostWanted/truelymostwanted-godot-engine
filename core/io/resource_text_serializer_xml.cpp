@@ -547,20 +547,20 @@ Error ResourceTextSerializer::parse_format(Format p_format, const String &p_text
 /////////////////////////////////////////////////////////////////////////////
 // Bound API.
 
-String ResourceTextSerializer::serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options) const {
+String ResourceTextSerializer::serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
 	String text;
 	String error;
-	if (write_format(p_format, p_resource, get_options(p_options), text, error) != OK) {
+	if (write_format(p_format, p_resource, get_options(p_options, p_text_format), text, error) != OK) {
 		ERR_PRINT(error);
 		return String();
 	}
 	return text;
 }
 
-Ref<Resource> ResourceTextSerializer::deserialize(const String &p_text, Format p_format, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) const {
+Ref<Resource> ResourceTextSerializer::deserialize(const String &p_text, Format p_format, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
 	Ref<Resource> resource;
 	String error;
-	if (parse_format(p_format, p_text, p_type_hint, get_options(p_options), resource, error) != OK) {
+	if (parse_format(p_format, p_text, p_type_hint, get_options(p_options, p_text_format), resource, error) != OK) {
 		ERR_PRINT(error);
 		return Ref<Resource>();
 	}
