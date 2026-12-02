@@ -224,6 +224,7 @@
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/line_2d.h"
 #include "scene/2d/marker_2d.h"
+#include "scene/2d/mask_2d.h"
 #include "scene/2d/mesh_instance_2d.h"
 #include "scene/2d/multimesh_instance_2d.h"
 #include "scene/2d/parallax_2d.h"
@@ -910,6 +911,7 @@ void register_scene_types() {
 #ifndef _2D_DISABLED
 	GDREGISTER_CLASS(Node2D);
 	GDREGISTER_CLASS(CanvasGroup);
+	GDREGISTER_CLASS(Mask2D);
 	GDREGISTER_CLASS(CPUParticles2D);
 	GDREGISTER_CLASS(GPUParticles2D);
 	GDREGISTER_CLASS(Sprite2D);
@@ -1583,6 +1585,9 @@ void unregister_scene_types() {
 	ColorPickerShape::finish_shaders();
 	BlitMaterial::cleanup_shader();
 	GraphEdit::finish_shaders();
+#ifndef _2D_DISABLED
+	Mask2D::finish_shaders();
+#endif // _2D_DISABLED
 	SceneStringNames::free();
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Unregister Types");
