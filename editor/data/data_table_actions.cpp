@@ -717,6 +717,9 @@ String DataTableActions::get_text(const Resource *p_resource) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
 	}
+	if (const TextFile *file = Object::cast_to<TextFile>(p_resource)) {
+		return file->get_text(); // Markdown (#617).
+	}
 	return String();
 }
 
@@ -734,6 +737,12 @@ String DataTableActions::take_over_text(const Ref<Resource> &p_resource) {
 	if (text_edit && text_edit->get_text() != _data_table_actions_lf(get_text(p_resource.ptr()))) {
 		if (format) {
 			format->parse(text_edit->get_text(), true); // Emits `changed`.
+		}
+	}
+	if (text_edit && !format) {
+		TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+		if (file && text_edit->get_text() != file->get_text()) {
+			file->set_text(text_edit->get_text()); // Markdown (#617): the text typed since the last idle check.
 		}
 	}
 	return format ? format->get_error_message() : String();

@@ -68,6 +68,8 @@ public:
 		Variant data; // The node in the format's data (internal; use get_value() for the value).
 		NodeKind kind = NODE_KIND_VALUE;
 		int child_count = 0;
+		int issue_count = 0; // Problems the format found in this node (Markdown checks); the dock shows a warning icon.
+		String issue; // The first of them.
 	};
 
 	typedef Ref<DataTreeAdapter> (*CreateFunc)(const Ref<Resource> &p_resource);
@@ -206,6 +208,8 @@ public:
 	// Set when an edit could not keep the text of the file (comments and formatting are rewritten on save); empty
 	// otherwise. clear_text_notice() after a save.
 	String get_text_notice() const { return text_notice; }
+	// The problems the format found in the whole file (shown in the dock status); 0 for the formats without checks.
+	virtual int get_issue_count() const { return 0; }
 	void clear_text_notice() { text_notice = String(); }
 
 	// Sets the format resource; create_for() calls it.
