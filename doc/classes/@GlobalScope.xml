@@ -1575,8 +1575,8 @@
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
 		</member>
-		<member name="ConsoleServer" type="ConsoleServer" setter="" getter="">
-			The [ConsoleServer] singleton.
+		<member name="CommandServer" type="CommandServer" setter="" getter="">
+			The [CommandServer] singleton.
 		</member>
 		<member name="DisplayServer" type="DisplayServer" setter="" getter="">
 			The [DisplayServer] singleton.

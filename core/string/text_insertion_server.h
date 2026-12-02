@@ -106,6 +106,8 @@ public:
 
 	// A placeholder value as insert() finds it: `p_args`, then providers (main thread), values and values resources.
 	bool resolve_value(const StringName &p_name, const Dictionary &p_args, Variant &r_value) const { return _resolve(p_name, p_args, r_value); }
+	// Every name a placeholder can use without arguments (providers, values, values resources), sorted; for completion (#646).
+	PackedStringArray get_names() const;
 
 	// Inserting.
 	String insert(const String &p_text, const Dictionary &p_args = Dictionary(), Escape p_escape = ESCAPE_DEFAULT);
