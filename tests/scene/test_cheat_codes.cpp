@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_cheat_codes)
 #include "core/object/command_server.h"
 #include "core/os/os.h"
 #include "scene/gui/command_console.h"
+#include "scene/gui/command_line.h"
 #include "scene/gui/line_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"

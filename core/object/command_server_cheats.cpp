@@ -66,34 +66,85 @@ static uint32_t _modifier_of_key(Key p_keycode) {
 	}
 }
 
-int CommandServer::_cheat_event_keys(const Ref<InputEvent> &p_event, int p_motion_direction, uint64_t *r_keys) {
+CommandServer::CheatStepKeys CommandServer::_cheat_step_keys(const Ref<CheatStep> &p_step) {
+	CheatStepKeys result;
+	if (p_step.is_null()) {
+		return result;
+	}
+	// A recorded key matches like InputEventKey::is_match(): the label alone, else the keycode, else the physical key.
+	const Ref<InputEventKey> key = p_step->get_key();
+	if (key.is_valid()) {
+		if (key->get_keycode() == Key::NONE && key->get_physical_keycode() == Key::NONE && key->get_key_label() != Key::NONE) {
+			result.keys[0] = _cheat_key(CHEAT_KEY_LABEL, (uint64_t)key->get_key_label());
+		} else if (key->get_keycode() != Key::NONE) {
+			result.keys[0] = _cheat_key(CHEAT_KEY_KEYCODE, (uint64_t)key->get_keycode());
+		} else if (key->get_physical_keycode() != Key::NONE) {
+			result.keys[0] = _cheat_key(CHEAT_KEY_PHYSICAL, (uint64_t)key->get_physical_keycode());
+			result.location = key->get_location();
+		}
+		result.modifiers[0] = (uint32_t)(KeyModifierMask)key->get_modifiers_mask();
+	}
+	const Ref<InputEventMouseButton> mouse_button = p_step->get_mouse_button();
+	if (mouse_button.is_valid()) {
+		result.keys[1] = _cheat_key(CHEAT_KEY_MOUSE_BUTTON, (uint64_t)mouse_button->get_button_index());
+		result.modifiers[1] = (uint32_t)(KeyModifierMask)mouse_button->get_modifiers_mask();
+	}
+	const Ref<InputEventJoypadButton> joypad_button = p_step->get_joypad_button();
+	if (joypad_button.is_valid()) {
+		result.keys[2] = _cheat_key(CHEAT_KEY_JOYPAD_BUTTON, (uint64_t)joypad_button->get_button_index());
+	}
+	const Ref<InputEventJoypadMotion> joypad_motion = p_step->get_joypad_motion();
+	if (joypad_motion.is_valid()) {
+		result.keys[3] = _cheat_key(CHEAT_KEY_JOYPAD_MOTION, (uint64_t)joypad_motion->get_axis() * 2 + (joypad_motion->get_axis_value() < 0 ? 1 : 0));
+	}
+	for (int kind = 0; kind < 4; kind++) {
+		result.kind_mask |= result.keys[kind] != 0 ? (1 << kind) : 0;
+	}
+	return result;
+}
+
+bool CommandServer::_cheat_event(const Ref<InputEvent> &p_event, int p_motion_direction, CheatEvent &r_event) {
 	if (const InputEventKey *key = Object::cast_to<InputEventKey>(p_event.ptr())) {
-		int count = 0;
+		r_event.kind = 0;
 		if (key->get_keycode() != Key::NONE) {
-			r_keys[count++] = _cheat_key(CHEAT_KEY_KEYCODE, (uint64_t)key->get_keycode());
+			r_event.keys[r_event.key_count++] = _cheat_key(CHEAT_KEY_KEYCODE, (uint64_t)key->get_keycode());
 		}
 		if (key->get_physical_keycode() != Key::NONE) {
-			r_keys[count++] = _cheat_key(CHEAT_KEY_PHYSICAL, (uint64_t)key->get_physical_keycode());
+			r_event.keys[r_event.key_count++] = _cheat_key(CHEAT_KEY_PHYSICAL, (uint64_t)key->get_physical_keycode());
 		}
 		if (key->get_key_label() != Key::NONE) {
-			r_keys[count++] = _cheat_key(CHEAT_KEY_LABEL, (uint64_t)key->get_key_label());
+			r_event.keys[r_event.key_count++] = _cheat_key(CHEAT_KEY_LABEL, (uint64_t)key->get_key_label());
 		}
-		return count;
+		r_event.modifiers = (uint32_t)(KeyModifierMask)key->get_modifiers_mask();
+		r_event.location = key->get_location();
+	} else if (const InputEventMouseButton *mouse_button = Object::cast_to<InputEventMouseButton>(p_event.ptr())) {
+		r_event.kind = 1;
+		r_event.keys[r_event.key_count++] = _cheat_key(CHEAT_KEY_MOUSE_BUTTON, (uint64_t)mouse_button->get_button_index());
+		r_event.modifiers = (uint32_t)(KeyModifierMask)mouse_button->get_modifiers_mask();
+	} else if (const InputEventJoypadButton *joypad_button = Object::cast_to<InputEventJoypadButton>(p_event.ptr())) {
+		r_event.kind = 2;
+		r_event.keys[r_event.key_count++] = _cheat_key(CHEAT_KEY_JOYPAD_BUTTON, (uint64_t)joypad_button->get_button_index());
+	} else if (const InputEventJoypadMotion *joypad_motion = Object::cast_to<InputEventJoypadMotion>(p_event.ptr())) {
+		r_event.kind = 3;
+		r_event.keys[r_event.key_count++] = _cheat_key(CHEAT_KEY_JOYPAD_MOTION, (uint64_t)joypad_motion->get_axis() * 2 + (p_motion_direction < 0 ? 1 : 0));
 	}
-	if (const InputEventMouseButton *button = Object::cast_to<InputEventMouseButton>(p_event.ptr())) {
-		r_keys[0] = _cheat_key(CHEAT_KEY_MOUSE_BUTTON, (uint64_t)button->get_button_index());
-		return 1;
+	return r_event.key_count > 0;
+}
+
+bool CommandServer::_cheat_step_matches(const CheatStepKeys &p_step, const CheatEvent &p_event, uint32_t p_ignored_modifiers) {
+	const uint64_t key = p_step.keys[p_event.kind];
+	if (key == 0 || ((p_step.modifiers[p_event.kind] ^ p_event.modifiers) & ~p_ignored_modifiers) != 0) {
+		return false;
 	}
-	if (const InputEventJoypadButton *button = Object::cast_to<InputEventJoypadButton>(p_event.ptr())) {
-		r_keys[0] = _cheat_key(CHEAT_KEY_JOYPAD_BUTTON, (uint64_t)button->get_button_index());
-		return 1;
+	if (p_step.location != KeyLocation::UNSPECIFIED && p_step.location != p_event.location) {
+		return false;
 	}
-	if (const InputEventJoypadMotion *motion = Object::cast_to<InputEventJoypadMotion>(p_event.ptr())) {
-		const int direction = p_motion_direction != 0 ? p_motion_direction : (motion->get_axis_value() < 0 ? -1 : 1);
-		r_keys[0] = _cheat_key(CHEAT_KEY_JOYPAD_MOTION, (uint64_t)motion->get_axis() * 2 + (direction < 0 ? 1 : 0));
-		return 1;
+	for (int i = 0; i < p_event.key_count; i++) {
+		if (p_event.keys[i] == key) {
+			return true;
+		}
 	}
-	return 0;
+	return false;
 }
 
 void CommandServer::_mark_cheats_dirty() {
@@ -158,28 +209,30 @@ void CommandServer::_update_cheat_index() {
 		cheat_states.clear();
 		cheat_index.clear();
 		cheats_in_progress = 0;
-		uint64_t keys[3];
 		for (const Ref<CheatCode> &code : cheat_codes) {
 			new_watched.push_back(code);
 			CheatState state;
 			state.code = code;
+			state.once = code->is_once();
 			const TypedArray<CheatStep> steps = code->get_steps();
 			for (const Variant &value : steps) {
 				const Ref<CheatStep> step = value;
-				if (step.is_valid()) {
-					new_watched.push_back(step);
-					if (!step->is_empty()) {
-						state.steps.push_back(step);
-					}
+				if (step.is_null()) {
+					continue;
+				}
+				new_watched.push_back(step);
+				const CheatStepKeys keys = _cheat_step_keys(step);
+				if (keys.kind_mask != 0) {
+					state.steps.push_back(keys);
 				}
 			}
-			state.hold = code->get_hold();
-			if (state.hold.is_valid()) {
-				new_watched.push_back(state.hold);
-				state.hold_required = state.hold->get_kind_mask();
-				const Ref<InputEventKey> hold_key = state.hold->get_key();
+			const Ref<CheatStep> hold = code->get_hold();
+			if (hold.is_valid()) {
+				new_watched.push_back(hold);
+				state.hold = _cheat_step_keys(hold);
+				const Ref<InputEventKey> hold_key = hold->get_key();
 				if (hold_key.is_valid()) {
-					state.hold_modifiers = _modifier_of_key(hold_key->get_keycode()) | _modifier_of_key(hold_key->get_physical_keycode()) | (uint32_t)(KeyModifierMask)hold_key->get_modifiers_mask();
+					state.hold_modifiers = _modifier_of_key(hold_key->get_keycode()) | _modifier_of_key(hold_key->get_physical_keycode()) | state.hold.modifiers[0];
 				}
 			}
 			if (state.steps.is_empty()) {
@@ -187,26 +240,17 @@ void CommandServer::_update_cheat_index() {
 			}
 			state.step_usec = uint64_t(code->get_step_time() * 1000000.0);
 			const uint32_t index = cheat_states.size();
-			LocalVector<Ref<InputEvent>> events;
-			for (const Ref<CheatStep> &step : state.steps) {
-				events.push_back(step->get_key());
-				events.push_back(step->get_mouse_button());
-				events.push_back(step->get_joypad_button());
-				events.push_back(step->get_joypad_motion());
+			LocalVector<const CheatStepKeys *> all_keys;
+			for (const CheatStepKeys &keys : state.steps) {
+				all_keys.push_back(&keys);
 			}
-			if (state.hold.is_valid()) {
-				events.push_back(state.hold->get_key());
-				events.push_back(state.hold->get_mouse_button());
-				events.push_back(state.hold->get_joypad_button());
-				events.push_back(state.hold->get_joypad_motion());
-			}
-			for (const Ref<InputEvent> &event : events) {
-				if (event.is_null()) {
-					continue;
-				}
-				const int count = _cheat_event_keys(event, 0, keys);
-				for (int i = 0; i < count; i++) {
-					LocalVector<uint32_t> &codes = cheat_index[keys[i]];
+			all_keys.push_back(&state.hold);
+			for (const CheatStepKeys *keys : all_keys) {
+				for (int kind = 0; kind < 4; kind++) {
+					if (keys->keys[kind] == 0) {
+						continue;
+					}
+					LocalVector<uint32_t> &codes = cheat_index[keys->keys[kind]];
 					if (codes.is_empty() || codes[codes.size() - 1] != index) {
 						codes.push_back(index);
 					}
@@ -294,9 +338,8 @@ bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t
 		return false;
 	}
 
-	uint64_t keys[3];
-	const int key_count = _cheat_event_keys(p_event, motion_direction, keys);
-	if (key_count == 0) {
+	CheatEvent event;
+	if (!_cheat_event(p_event, motion_direction, event)) {
 		return false; // Mouse motion, touch, actions: never part of a code.
 	}
 	LocalVector<Ref<CheatCode>> matched;
@@ -309,8 +352,8 @@ bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t
 				cheat_visit.push_back(i);
 			}
 		} else {
-			for (int i = 0; i < key_count; i++) {
-				const LocalVector<uint32_t> *codes = cheat_index.getptr(keys[i]);
+			for (int i = 0; i < event.key_count; i++) {
+				const LocalVector<uint32_t> *codes = cheat_index.getptr(event.keys[i]);
 				if (!codes) {
 					continue;
 				}
@@ -325,22 +368,20 @@ bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t
 			return false;
 		}
 		const uint64_t now_usec = p_now_usec != 0 ? p_now_usec : OS::get_singleton()->get_ticks_usec();
-		const InputEventKey *key_event = Object::cast_to<InputEventKey>(p_event.ptr());
-		const bool modifier_only = key_event && _modifier_of_key(key_event->get_keycode()) != 0;
+		const bool modifier_only = event.kind == 0 && _modifier_of_key(Object::cast_to<InputEventKey>(p_event.ptr())->get_keycode()) != 0;
+		const int kind_bit = 1 << event.kind;
 
 		for (uint32_t index : cheat_visit) {
 			CheatState &state = cheat_states[index];
-			if (state.code->is_once() && cheats_fired.has(state.code->get_instance_id())) {
+			if (state.once && cheats_fired.has(state.code->get_instance_id())) {
 				continue;
 			}
 			// The hold step: every kind it has must stay pressed; a release resets the code.
-			if (state.hold_required != 0 && state.hold->matches_event(p_event, ~0u, motion_direction)) {
-				int hold_bit = 0;
-				state.hold->get_event_of_kind(p_event, hold_bit);
+			if (state.hold.kind_mask != 0 && _cheat_step_matches(state.hold, event, ~0u)) {
 				if (pressed) {
-					state.hold_pressed |= hold_bit;
+					state.hold_pressed |= kind_bit;
 				} else {
-					state.hold_pressed &= ~hold_bit;
+					state.hold_pressed &= ~kind_bit;
 					_reset_cheat(state);
 				}
 				continue;
@@ -348,20 +389,20 @@ bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t
 			if (!pressed) {
 				continue;
 			}
-			if (state.hold_pressed != state.hold_required) {
+			if (state.hold_pressed != state.hold.kind_mask) {
 				_reset_cheat(state);
 				continue;
 			}
 			if (state.progress > 0 && state.step_usec > 0 && now_usec - state.last_usec > state.step_usec) {
 				_reset_cheat(state);
 			}
-			if (!state.steps[state.progress]->matches_event(p_event, state.hold_modifiers, motion_direction)) {
+			if (!_cheat_step_matches(state.steps[state.progress], event, state.hold_modifiers)) {
 				if (state.progress == 0 || modifier_only) {
 					continue;
 				}
 				// A wrong press resets; it may be the first step again.
 				_reset_cheat(state);
-				if (!state.steps[0]->matches_event(p_event, state.hold_modifiers, motion_direction)) {
+				if (!_cheat_step_matches(state.steps[0], event, state.hold_modifiers)) {
 					continue;
 				}
 			}
@@ -373,7 +414,7 @@ bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t
 			if (state.progress == state.steps.size()) {
 				_reset_cheat(state);
 				matched.push_back(state.code);
-				if (state.code->is_once()) {
+				if (state.once) {
 					cheats_fired.insert(state.code->get_instance_id());
 				}
 			}

@@ -99,17 +99,35 @@ private:
 		String value;
 	};
 
+	// The match data of one CheatStep: per kind (0 key, 1 mouse button, 2 joypad button, 3 joypad motion) the event
+	// key (0 = not set) and the modifiers.
+	struct CheatStepKeys {
+		uint64_t keys[4] = {};
+		uint32_t modifiers[4] = {};
+		KeyLocation location = KeyLocation::UNSPECIFIED; // Of a physical key.
+		int kind_mask = 0; // CheatStep::KIND_BIT_*.
+	};
+
+	// One input event as the matcher sees it: a key event has up to three keys (keycode, physical, label).
+	struct CheatEvent {
+		uint64_t keys[3] = {};
+		int key_count = 0;
+		int kind = 0;
+		uint32_t modifiers = 0;
+		KeyLocation location = KeyLocation::UNSPECIFIED;
+	};
+
 	// One registered CheatCode as the matcher sees it; rebuilt with the cheat index.
 	struct CheatState {
 		Ref<CheatCode> code;
-		LocalVector<Ref<CheatStep>> steps;
-		Ref<CheatStep> hold;
-		int hold_required = 0; // CheatStep::KIND_BIT_* of the hold step.
+		LocalVector<CheatStepKeys> steps;
+		CheatStepKeys hold;
 		int hold_pressed = 0;
 		uint32_t hold_modifiers = 0; // Modifiers of a hold key (Ctrl), ignored in the steps.
 		uint64_t step_usec = 0; // 0: no limit.
 		uint32_t progress = 0;
 		uint64_t last_usec = 0;
+		bool once = false;
 	};
 
 	struct Resolved {
@@ -136,7 +154,7 @@ private:
 	HashSet<String> warned;
 	BitField<Command::CommandKind> enabled_kinds = {};
 
-	// Cheat codes (#647): `cheat_index` maps an event key (see _cheat_event_keys()) to the codes that use it.
+	// Cheat codes (#647): `cheat_index` maps an event key (see _cheat_event()) to the codes that use it.
 	LocalVector<Ref<CheatCode>> cheat_codes;
 	LocalVector<CheatState> cheat_states;
 	HashMap<uint64_t, LocalVector<uint32_t>> cheat_index;
@@ -173,7 +191,9 @@ private:
 	void _load_project_cheat_codes();
 	void _update_cheat_index();
 	void _reset_cheat(CheatState &r_state);
-	static int _cheat_event_keys(const Ref<InputEvent> &p_event, int p_motion_direction, uint64_t *r_keys);
+	static CheatStepKeys _cheat_step_keys(const Ref<CheatStep> &p_step);
+	static bool _cheat_event(const Ref<InputEvent> &p_event, int p_motion_direction, CheatEvent &r_event);
+	static bool _cheat_step_matches(const CheatStepKeys &p_step, const CheatEvent &p_event, uint32_t p_ignored_modifiers);
 	void _load_history();
 	void _save_history() const;
 
