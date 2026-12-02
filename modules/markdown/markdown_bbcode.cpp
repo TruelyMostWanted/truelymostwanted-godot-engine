@@ -49,25 +49,18 @@ static String _bb_escape_char(char32_t p_char) {
 	return String::chr(p_char);
 }
 
-// A code span or block: brackets are escaped, and the "-" of a run of them are joined so that a line wrap or the font's
-// kerning does not split an option like "--editor" into "- -editor".
-static String _bb_escape_code(const String &p_text) {
-	String out;
-	for (int i = 0; i < p_text.length(); i++) {
-		if (p_text[i] == '-' && i > 0 && p_text[i - 1] == '-') {
-			out += String::chr(0x2060); // WORD JOINER: no width, no break.
-		}
-		out += _bb_escape_char(p_text[i]);
-	}
-	return out;
-}
-
 static String _bb_escape(const String &p_text) {
 	String out;
 	for (int i = 0; i < p_text.length(); i++) {
 		out += _bb_escape_char(p_text[i]); // Not two replace() calls: the second would hit the "]" of "[lb]".
 	}
 	return out;
+}
+
+// A code span or block: brackets are escaped. Ligatures and contextual alternates are turned off so that the font does not
+// merge the "-" of an option like "--editor"; the text itself stays exactly the source text when copied.
+static String _bb_code(const String &p_text) {
+	return "[code][otf=liga=0,calt=0,dlig=0]" + _bb_escape(p_text) + "[/otf][/code]";
 }
 
 // Closing run of exactly p_run characters p_char at or after p_from; -1 if there is none.
@@ -178,7 +171,7 @@ static String _bb_inline(const String &p_text, const String &p_base_dir) {
 				if (code.length() > 2 && code.begins_with(" ") && code.ends_with(" ")) {
 					code = code.substr(1, code.length() - 2);
 				}
-				out += "[code]" + _bb_escape_code(code) + "[/code]";
+				out += _bb_code(code);
 				i = close + run;
 			} else {
 				out += String("`").repeat(run);
@@ -417,7 +410,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 				first = false;
 				next++;
 			}
-			out += "[code]" + _bb_escape_code(code) + "[/code]\n\n";
+			out += _bb_code(code) + "\n\n";
 			line = next;
 			continue;
 		}

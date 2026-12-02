@@ -276,7 +276,7 @@ TEST_CASE("[Markdown] to_bbcode maps the blocks and escapes brackets") {
 	CHECK(bbcode.contains("[b]bold[/b]"));
 	CHECK(bbcode.contains("[i]it[/i]"));
 	CHECK(bbcode.contains("[s]gone[/s]"));
-	CHECK(bbcode.contains("[code]code[lb]1[rb][/code]"));
+	CHECK(bbcode.contains("[code][otf=liga=0,calt=0,dlig=0]code[lb]1[rb][/otf][/code]"));
 	CHECK(bbcode.contains("[url=a.md]link[/url]"));
 	CHECK(bbcode.contains("html."));
 	CHECK_FALSE(bbcode.contains("<b>"));
@@ -286,7 +286,7 @@ TEST_CASE("[Markdown] to_bbcode maps the blocks and escapes brackets") {
 	CHECK(bbcode.contains("[indent][color=#9aa0a6]quote[/color][/indent]"));
 	CHECK(bbcode.contains("[table=2][cell][b]a[/b][/cell][cell][b]b[/b][/cell][cell]1[/cell][cell]2[/cell][/table]"));
 	CHECK(bbcode.contains("[hr]"));
-	CHECK(bbcode.contains("[code][lb]x[rb][/code]"));
+	CHECK(bbcode.contains("[code][otf=liga=0,calt=0,dlig=0][lb]x[rb][/otf][/code]"));
 	CHECK(bbcode.contains("A [lb]bracket[rb] stays."));
 	CHECK(make("")->to_bbcode().is_empty());
 }
@@ -323,10 +323,9 @@ TEST_CASE("[Markdown] to_bbcode resolves images and keeps headings after a table
 
 TEST_CASE("[Markdown] to_bbcode keeps the dashes of an option in code together") {
 	const String bbcode = make("Run `godot --editor` now.\n\n```\ngodot --headless\n```\n")->to_bbcode(10);
-	const String joiner = String::chr(0x2060);
-	CHECK(bbcode.contains("[code]godot -" + joiner + "-editor[/code]"));
-	CHECK(bbcode.contains("[code]godot -" + joiner + "-headless[/code]"));
-	CHECK(make("`a - b`")->to_bbcode().contains("[code]a - b[/code]"));
+	CHECK_FALSE(bbcode.contains(String::chr(0x2060)));
+	CHECK(bbcode.contains("[code][otf=liga=0,calt=0,dlig=0]godot --editor[/otf][/code]"));
+	CHECK(bbcode.contains("[code][otf=liga=0,calt=0,dlig=0]godot --headless[/otf][/code]"));
 }
 
 TEST_CASE("[Markdown] Loader and saver take .md only") {
