@@ -407,6 +407,8 @@ void register_core_types() {
 	GDREGISTER_CLASS(Command);
 	GDREGISTER_CLASS(Commands);
 	GDREGISTER_CLASS(CommandResult);
+	GDREGISTER_CLASS(CheatStep); // Fork: cheat codes of the CommandServer (#647).
+	GDREGISTER_CLASS(CheatCode); // Fork (#647).
 	GDREGISTER_ABSTRACT_CLASS(CommandServer);
 	command_server = memnew(CommandServer);
 	GDREGISTER_CLASS(OptimizedTranslation);

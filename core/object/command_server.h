@@ -30,10 +30,12 @@
 
 #pragma once
 
+#include "core/input/cheat_code.h"
 #include "core/object/command.h"
 #include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
@@ -97,6 +99,19 @@ private:
 		String value;
 	};
 
+	// One registered CheatCode as the matcher sees it; rebuilt with the cheat index.
+	struct CheatState {
+		Ref<CheatCode> code;
+		LocalVector<Ref<CheatStep>> steps;
+		Ref<CheatStep> hold;
+		int hold_required = 0; // CheatStep::KIND_BIT_* of the hold step.
+		int hold_pressed = 0;
+		uint32_t hold_modifiers = 0; // Modifiers of a hold key (Ctrl), ignored in the steps.
+		uint64_t step_usec = 0; // 0: no limit.
+		uint32_t progress = 0;
+		uint64_t last_usec = 0;
+	};
+
 	struct Resolved {
 		Ref<Command> command;
 		// The first parameter token.
@@ -121,6 +136,19 @@ private:
 	HashSet<String> warned;
 	BitField<Command::CommandKind> enabled_kinds = {};
 
+	// Cheat codes (#647): `cheat_index` maps an event key (see _cheat_event_keys()) to the codes that use it.
+	LocalVector<Ref<CheatCode>> cheat_codes;
+	LocalVector<CheatState> cheat_states;
+	HashMap<uint64_t, LocalVector<uint32_t>> cheat_index;
+	LocalVector<Ref<Resource>> cheat_watched;
+	HashSet<ObjectID> cheats_fired; // `once` codes that matched.
+	HashMap<uint32_t, int> joypad_directions; // (device, axis) -> -1, 0, 1: a stick press counts once.
+	LocalVector<uint32_t> cheat_visit; // Scratch list of process_cheat_input().
+	uint32_t cheats_in_progress = 0;
+	// Read without the lock on every event.
+	std::atomic<bool> cheat_index_dirty = false;
+	std::atomic<bool> project_cheats_loaded = false;
+
 	LocalVector<String> history;
 	int history_size = 100;
 	String history_path = "user://command_history.txt";
@@ -141,6 +169,11 @@ private:
 	Error _convert(const Resolved &p_resolved, const LocalVector<Token> &p_tokens, Dictionary &r_arguments, String &r_message) const;
 	Ref<CommandResult> _help(const LocalVector<Token> &p_tokens, bool p_typed);
 	Ref<CommandResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	void _mark_cheats_dirty();
+	void _load_project_cheat_codes();
+	void _update_cheat_index();
+	void _reset_cheat(CheatState &r_state);
+	static int _cheat_event_keys(const Ref<InputEvent> &p_event, int p_motion_direction, uint64_t *r_keys);
 	void _load_history();
 	void _save_history() const;
 
@@ -161,6 +194,16 @@ public:
 	Ref<Command> resolve(const String &p_line);
 	Ref<CommandResult> run(const String &p_line, bool p_typed = false);
 	PackedStringArray complete(const String &p_line);
+
+	// Cheat codes (#647). The codes of the `cheat_codes/<name>` settings are added on first use; a code with the name
+	// of a registered one replaces it.
+	void add_cheat_code(const Ref<CheatCode> &p_code);
+	void remove_cheat_code(const Ref<CheatCode> &p_code);
+	TypedArray<CheatCode> get_cheat_codes();
+	// Feeds one input event to the cheat matcher; `Window` calls it for every event of a native window. Runs the
+	// command lines of the codes it completes and returns true if one matched. p_now_usec 0 reads the clock;
+	// p_skip ignores the event (text focus).
+	bool process_cheat_input(const Ref<InputEvent> &p_event, uint64_t p_now_usec, bool p_skip = false);
 
 	void set_enabled_kinds(BitField<Command::CommandKind> p_kinds);
 	BitField<Command::CommandKind> get_enabled_kinds() const;

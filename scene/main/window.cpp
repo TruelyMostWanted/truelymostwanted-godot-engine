@@ -38,8 +38,12 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/input/input.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/os/os.h"
+#include "scene/gui/command_console.h"
 #include "scene/gui/control.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/theme/theme_db.h"
 #include "scene/theme/theme_owner.h"
@@ -2065,6 +2069,19 @@ bool Window::_can_consume_input_events() const {
 	return exclusive_child == nullptr;
 }
 
+// Truely (#647): cheat codes skip events while a text field (also of a focused embedded window) or a CommandConsole has them.
+static bool _is_text_input_active(const Viewport *p_viewport) {
+	if (CommandConsole::get_open_count() > 0) {
+		return true;
+	}
+	const Viewport *viewport = p_viewport;
+	while (viewport->get_focused_subwindow()) {
+		viewport = viewport->get_focused_subwindow();
+	}
+	const Control *focus = viewport->gui_get_focus_owner();
+	return Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus);
+}
+
 void Window::_window_input(const Ref<InputEvent> &p_ev) {
 	ERR_MAIN_THREAD_GUARD;
 
@@ -2078,6 +2095,11 @@ void Window::_window_input(const Ref<InputEvent> &p_ev) {
 		if (!is_embedding_subwindows()) { // Not embedding, no need for event.
 			return;
 		}
+	}
+
+	// Truely (#647): every event of a native window goes through the cheat matcher once, never in the editor.
+	if (CommandServer::get_singleton() && !Engine::get_singleton()->is_editor_hint()) {
+		CommandServer::get_singleton()->process_cheat_input(p_ev, 0, _is_text_input_active(this));
 	}
 
 	// If the event needs to be handled in a Window-derived class, then it should overwrite
