@@ -617,7 +617,7 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	options.instantiate();
 	CHECK(options->is_enums_as_names());
 	CHECK(options->get_defaults().is_null());
-	CHECK(options->is_include_type_marker());
+	CHECK_FALSE(options->is_include_metadata());
 	CHECK_FALSE(options->is_sort_keys());
 	CHECK_FALSE(options->is_full_precision_floats());
 	// The formats carry the text defaults.
@@ -682,10 +682,17 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		CHECK_FALSE(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options).contains("volume="));
 	}
 
-	SUBCASE("include_type_marker") {
-		options->set_include_type_marker(false);
+	SUBCASE("include_metadata") {
+		// Off by default: plain data; the reader gets the type from the hint.
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
-		CHECK_FALSE(text.contains("\"$type\": \"TextFormatSettings\""));
+		CHECK_FALSE(text.contains("\"$type\""));
+		CHECK_FALSE(text.contains("\"$format_version\""));
+		options->set_include_metadata(true);
+		const String marked = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		CHECK(marked.contains("\"$type\": \"TextFormatSettings\""));
+		CHECK(marked.contains("\"$format_version\": 1"));
+		check_settings(serializer->deserialize(marked, ResourceTextSerializer::FORMAT_JSON));
+		options->set_include_metadata(false);
 		ERR_PRINT_OFF;
 		CHECK(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON).is_null());
 		ERR_PRINT_ON;

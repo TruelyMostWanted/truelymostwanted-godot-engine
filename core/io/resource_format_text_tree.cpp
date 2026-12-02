@@ -267,7 +267,7 @@ bool ResourceFormatLoaderResourceJSON::handles_type(const String &p_type) const 
 }
 
 Error ResourceFormatSaverResourceJSON::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_json(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return ResourceTextSerializer::write_json(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -282,18 +282,18 @@ String ResourceFormatLoaderResourceINI::_get_marker_type(const String &p_text) c
 }
 
 Error ResourceFormatSaverResourceINI::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_ini(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return ResourceTextSerializer::write_ini(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // CSV.
 
 Error ResourceFormatLoaderResourceCSV::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_csv(p_text, p_type_hint, ResourceTextSerializer::get_default_options(), r_resource, r_error);
+	return ResourceTextSerializer::parse_csv(p_text, p_type_hint, ResourceTextSerializer::get_file_options(), r_resource, r_error);
 }
 
 Error ResourceFormatSaverResourceCSV::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_csv(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return ResourceTextSerializer::write_csv(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -308,5 +308,5 @@ String ResourceFormatLoaderResourceXML::_get_marker_type(const String &p_text) c
 }
 
 Error ResourceFormatSaverResourceXML::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_xml(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return ResourceTextSerializer::write_xml(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }

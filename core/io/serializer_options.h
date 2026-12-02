@@ -78,7 +78,7 @@ public:
 private:
 	bool enums_as_names = true;
 	Ref<Resource> defaults;
-	bool include_type_marker = true;
+	bool include_metadata = false;
 	bool sort_keys = false;
 	bool full_precision_floats = false;
 	bool infer_types = true;
@@ -99,8 +99,8 @@ public:
 	void set_defaults(const Ref<Resource> &p_defaults);
 	Ref<Resource> get_defaults() const;
 
-	void set_include_type_marker(bool p_enable);
-	bool is_include_type_marker() const;
+	void set_include_metadata(bool p_enable);
+	bool is_include_metadata() const;
 
 	void set_sort_keys(bool p_enable);
 	bool is_sort_keys() const;

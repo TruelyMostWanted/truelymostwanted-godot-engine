@@ -34,6 +34,7 @@
 #include "core/io/csv_format.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/missing_resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/text_data_file.h"
@@ -110,6 +111,13 @@ void ResourceTextSerializer::register_settings() {
 	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
 }
 
+ResourceTextSerializer::Options ResourceTextSerializer::get_file_options() {
+	Options options = get_default_options();
+	options.include_type_marker = true;
+	options.include_format_version = true;
+	return options;
+}
+
 ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	Options options;
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
@@ -181,7 +189,8 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<Se
 	Options options;
 	options.enums_as_names = p_options->is_enums_as_names();
 	options.defaults = p_options->get_defaults();
-	options.include_type_marker = p_options->is_include_type_marker();
+	options.include_type_marker = p_options->is_include_metadata();
+	options.include_format_version = p_options->is_include_metadata();
 	options.sort_keys = p_options->is_sort_keys();
 	options.full_precision_floats = p_options->is_full_precision_floats();
 	_apply_format_options(options, p_format);
@@ -1111,7 +1120,8 @@ namespace {
 struct TreeEncoder {
 	bool plain = true;
 	bool enums_as_names = true;
-	bool include_type_marker = true; // `$type` of the root.
+	bool include_type_marker = false; // `$type` of the root.
+	bool include_format_version = false; // `$format_version` of the root.
 	Ref<Resource> defaults; // Root values equal to these are skipped.
 	LocalVector<ResourceTextSerializer::Section> *sections = nullptr;
 	HashSet<const Resource *> stack;
@@ -1138,7 +1148,7 @@ Dictionary TreeEncoder::encode_resource(const Ref<Resource> &p_resource, const S
 	if (p_root ? include_type_marker : type != p_declared) {
 		result[KEY_TYPE] = type;
 	}
-	if (p_root) {
+	if (p_root && include_format_version) {
 		result[KEY_FORMAT_VERSION] = int(ResourceTextSerializer::TEXT_LAYOUT_VERSION);
 	}
 	const Ref<Script> script = p_resource->get_script();
@@ -1821,6 +1831,7 @@ Error ResourceTextSerializer::encode_resource(const Ref<Resource> &p_resource, c
 	encoder.plain = p_plain;
 	encoder.enums_as_names = p_options.enums_as_names;
 	encoder.include_type_marker = p_options.include_type_marker;
+	encoder.include_format_version = p_options.include_format_version;
 	encoder.defaults = p_options.defaults;
 	encoder.sections = r_sections;
 	r_tree = encoder.encode_resource(p_resource, String(), true, SECTION_ROOT);
@@ -1945,49 +1956,26 @@ Variant ResourceTextSerializer::ini_text_to_value(const String &p_text) {
 
 Error ResourceTextSerializer::parse_ini_sections(const String &p_text, LocalVector<Section> &r_sections, String &r_error, int *r_error_line) {
 	r_sections.clear();
+	LocalVector<KeyValueScanner::Line> lines;
+	int error_line = 0;
+	const Error err = KeyValueScanner::scan(p_text, true, lines, r_error, error_line);
+	if (r_error_line != nullptr) {
+		*r_error_line = error_line;
+	}
+	RETURN_IF_ERROR(err);
 	int current = -1;
-	const Vector<String> lines = p_text.split("\n");
-	for (int i = 0; i < lines.size(); i++) {
-		String line = lines[i].strip_edges();
-		if (i == 0 && !line.is_empty() && line[0] == 0xFEFF) {
-			line = line.substr(1).strip_edges();
-		}
-		if (line.is_empty() || line[0] == ';' || line[0] == '#') {
-			continue;
-		}
-		if (line[0] == '[') {
-			if (!line.ends_with("]")) {
-				r_error = vformat("Line %d: ']' expected.", i + 1);
-				if (r_error_line != nullptr) {
-					*r_error_line = i + 1;
-				}
-				return ERR_PARSE_ERROR;
-			}
-			r_sections.push_back(Section(line.substr(1, line.length() - 2).strip_edges(), Dictionary()));
+	for (const KeyValueScanner::Line &line : lines) {
+		if (line.is_section) {
+			r_sections.push_back(Section(line.name, Dictionary()));
 			current = int(r_sections.size()) - 1;
 			continue;
-		}
-		const int equal = line.find_char('=');
-		if (equal <= 0) {
-			r_error = vformat("Line %d: 'key=value' expected.", i + 1);
-			if (r_error_line != nullptr) {
-				*r_error_line = i + 1;
-			}
-			return ERR_PARSE_ERROR;
-		}
-		String key = line.substr(0, equal).strip_edges();
-		if (key.begins_with("\"")) {
-			const Variant parsed = _ini_parse_value(key);
-			if (parsed.get_type() == Variant::STRING) {
-				key = parsed;
-			}
 		}
 		if (current < 0) {
 			// Keys before the first section.
 			r_sections.push_back(Section(String(), Dictionary()));
 			current = int(r_sections.size()) - 1;
 		}
-		r_sections[current].second[key] = _ini_parse_value(line.substr(equal + 1));
+		r_sections[current].second[line.name] = _ini_parse_value(line.value);
 	}
 	return OK;
 }

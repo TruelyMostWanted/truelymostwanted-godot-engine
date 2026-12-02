@@ -73,7 +73,8 @@ public:
 		String indent = "  "; // JSON and XML indentation; empty writes one line.
 		bool enums_as_names = true; // Enum properties as names instead of numbers.
 		Ref<Resource> defaults; // Values of the root resource that are equal in this resource are not written.
-		bool include_type_marker = true; // The type of the root resource (`$type`, XML attribute `type`).
+		bool include_type_marker = false; // The type of the root resource (`$type`, XML attribute `type`).
+		bool include_format_version = false; // `$format_version` of the root resource. SerializerOptions.include_metadata sets both.
 		bool sort_keys = false; // Keys of objects, sections and elements in alphabetical order.
 		bool full_precision_floats = false; // 32-bit floats of math types and colors with all digits.
 		String csv_delimiter = ","; // One character.
@@ -93,6 +94,8 @@ public:
 
 	static void register_settings();
 	static Options get_default_options();
+	// The default options of a file the resource savers write: the root carries its type, so the loader knows the class.
+	static Options get_file_options();
 	// The mapping options of `p_options` and the text options of `p_format` (a JSON, CSV, INI, XML or YAML instance); the project settings for what is null.
 	static Options get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 

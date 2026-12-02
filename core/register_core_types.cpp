@@ -47,6 +47,7 @@
 #include "core/input/input_actions.h"
 #include "core/input/input_map.h"
 #include "core/input/shortcut.h"
+#include "core/io/cfg_format.h"
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
@@ -159,6 +160,8 @@ static Ref<ResourceFormatLoaderResourceXML> resource_loader_resource_xml;
 static Ref<ResourceFormatSaverResourceXML> resource_saver_resource_xml;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ini;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_ini;
+static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
+static Ref<ResourceFormatSaverTextData> resource_saver_text_data_cfg;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_csv;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_csv;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_xml;
@@ -358,10 +361,14 @@ void register_core_types() {
 	ResourceSaver::add_resource_format_saver(resource_saver_resource_xml);
 
 	// Plain data files (no type marker) as INI, CSV and XML resources, after the text-tree loaders above.
-	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini", "cfg" });
+	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_ini);
 	resource_saver_text_data_ini.instantiate("INI");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_ini);
+	resource_loader_text_data_cfg.instantiate("CFG", Vector<String>{ "cfg" });
+	ResourceLoader::add_resource_format_loader(resource_loader_text_data_cfg);
+	resource_saver_text_data_cfg.instantiate("CFG");
+	ResourceSaver::add_resource_format_saver(resource_saver_text_data_cfg);
 	resource_loader_text_data_csv.instantiate("CSV", Vector<String>{ "csv", "tsv" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_csv);
 	resource_saver_text_data_csv.instantiate("CSV");
@@ -426,6 +433,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(XMLElement);
 	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(INI);
+	GDREGISTER_CLASS(CFG);
 	GDREGISTER_CLASS(CSV);
 	GDREGISTER_ABSTRACT_CLASS(RecordReader);
 	GDREGISTER_CLASS(CSVReader);
@@ -746,6 +754,10 @@ void unregister_core_types() {
 	resource_loader_text_data_ini.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_ini);
 	resource_saver_text_data_ini.unref();
+	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_cfg);
+	resource_loader_text_data_cfg.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_cfg);
+	resource_saver_text_data_cfg.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_csv);
 	resource_loader_text_data_csv.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_csv);

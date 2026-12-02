@@ -34,6 +34,7 @@
 #include "core/error/error_macros.h"
 #include "core/io/dir_access.h"
 #include "core/io/missing_resource.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "scene/property_utils.h"
@@ -2264,7 +2265,8 @@ Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_u
 }
 
 bool ResourceFormatSaverText::recognize(const Ref<Resource> &p_resource) const {
-	return true; // All resources recognized!
+	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
+	return !Object::cast_to<TextFile>(p_resource.ptr()); // All other resources recognized!
 }
 
 void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {

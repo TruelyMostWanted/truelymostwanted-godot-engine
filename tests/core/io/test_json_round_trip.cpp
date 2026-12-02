@@ -211,7 +211,7 @@ static void register_test_classes() {
 static Ref<SerializerOptions> marker_options() {
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_include_type_marker(true);
+	options->set_include_metadata(true);
 	return options;
 }
 

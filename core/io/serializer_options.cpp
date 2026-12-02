@@ -50,13 +50,13 @@ Ref<Resource> SerializerOptions::get_defaults() const {
 	return defaults;
 }
 
-void SerializerOptions::set_include_type_marker(bool p_enable) {
-	include_type_marker = p_enable;
+void SerializerOptions::set_include_metadata(bool p_enable) {
+	include_metadata = p_enable;
 	emit_changed();
 }
 
-bool SerializerOptions::is_include_type_marker() const {
-	return include_type_marker;
+bool SerializerOptions::is_include_metadata() const {
+	return include_metadata;
 }
 
 void SerializerOptions::set_sort_keys(bool p_enable) {
@@ -149,8 +149,8 @@ void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_enums_as_names"), &SerializerOptions::is_enums_as_names);
 	ClassDB::bind_method(D_METHOD("set_defaults", "defaults"), &SerializerOptions::set_defaults);
 	ClassDB::bind_method(D_METHOD("get_defaults"), &SerializerOptions::get_defaults);
-	ClassDB::bind_method(D_METHOD("set_include_type_marker", "enable"), &SerializerOptions::set_include_type_marker);
-	ClassDB::bind_method(D_METHOD("is_include_type_marker"), &SerializerOptions::is_include_type_marker);
+	ClassDB::bind_method(D_METHOD("set_include_metadata", "enable"), &SerializerOptions::set_include_metadata);
+	ClassDB::bind_method(D_METHOD("is_include_metadata"), &SerializerOptions::is_include_metadata);
 	ClassDB::bind_method(D_METHOD("set_sort_keys", "enable"), &SerializerOptions::set_sort_keys);
 	ClassDB::bind_method(D_METHOD("is_sort_keys"), &SerializerOptions::is_sort_keys);
 	ClassDB::bind_method(D_METHOD("set_full_precision_floats", "enable"), &SerializerOptions::set_full_precision_floats);
@@ -173,7 +173,7 @@ void SerializerOptions::_bind_methods() {
 	ADD_GROUP("Objects", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enums_as_names"), "set_enums_as_names", "is_enums_as_names");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "defaults", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_defaults", "get_defaults");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "include_type_marker"), "set_include_type_marker", "is_include_type_marker");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "include_metadata"), "set_include_metadata", "is_include_metadata");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "sort_keys"), "set_sort_keys", "is_sort_keys");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "full_precision_floats"), "set_full_precision_floats", "is_full_precision_floats");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "infer_types"), "set_infer_types", "is_infer_types");
