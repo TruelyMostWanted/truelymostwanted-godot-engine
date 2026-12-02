@@ -34,6 +34,7 @@
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
@@ -101,6 +102,22 @@ Error StatisticsServer::_change(const StringName &p_id, const Variant &p_value, 
 	return OK;
 }
 
+void StatisticsServer::_statistic_changed(const StringName &p_id) {
+	// A limit or the type of a registered statistic changed: the stored value must follow.
+	Entry *entry = entries.getptr(p_id);
+	if (!entry || entry->statistic.is_null()) {
+		return;
+	}
+	Variant new_value;
+	if (!entry->statistic->convert_value(entry->value, new_value) || new_value == entry->value) {
+		return;
+	}
+	const Variant old_value = entry->value;
+	entry->value = new_value;
+	dirty = true;
+	emit_signal(SNAME("stat_changed"), p_id, old_value, new_value, false);
+}
+
 Error StatisticsServer::register_statistic(const Ref<Statistic> &p_statistic) {
 	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V_MSG(p_statistic.is_null(), ERR_INVALID_PARAMETER, "StatisticsServer.register_statistic(): the statistic is null.");
@@ -124,6 +141,7 @@ Error StatisticsServer::register_statistic(const Ref<Statistic> &p_statistic) {
 	} else {
 		entries.insert(id, Entry{ p_statistic, value });
 	}
+	p_statistic->connect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(id));
 	emit_signal(SNAME("statistics_changed"));
 	return OK;
 }
@@ -135,6 +153,7 @@ Error StatisticsServer::unregister_statistic(const StringName &p_id) {
 		return ERR_DOES_NOT_EXIST;
 	}
 	// The value stays: it is saved again and applied when the statistic comes back.
+	entry->statistic->disconnect_changed(callable_mp(this, &StatisticsServer::_statistic_changed).bind(p_id));
 	entry->statistic.unref();
 	emit_signal(SNAME("statistics_changed"));
 	return OK;
@@ -217,8 +236,11 @@ Error StatisticsServer::save() {
 	Ref<ConfigFile> file;
 	file.instantiate();
 	if (FileAccess::exists(path)) {
-		const Error load_error = file->load(path);
-		ERR_FAIL_COND_V_MSG(load_error != OK, load_error, vformat("StatisticsServer.save(): could not read \"%s\" to keep its other sections.", path));
+		if (file->load(path) != OK) {
+			// A damaged file must not block every later save: it is replaced.
+			WARN_PRINT(vformat("StatisticsServer.save(): could not read \"%s\"; its content is replaced.", path));
+			file.instantiate();
+		}
 		if (file->has_section(SAVE_SECTION)) {
 			file->erase_section(SAVE_SECTION);
 		}

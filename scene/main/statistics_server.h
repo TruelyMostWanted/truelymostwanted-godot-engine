@@ -71,6 +71,7 @@ private:
 
 	Entry *_find_registered(const StringName &p_id, const char *p_method);
 	Error _change(const StringName &p_id, const Variant &p_value, bool p_add, bool p_from_sync);
+	void _statistic_changed(const StringName &p_id);
 
 protected:
 	static void _bind_methods();

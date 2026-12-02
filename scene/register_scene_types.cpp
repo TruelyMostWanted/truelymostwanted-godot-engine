@@ -553,7 +553,6 @@ void register_scene_types() {
 	GDREGISTER_CLASS(HTTPResponse);
 	GDREGISTER_CLASS(Timer);
 	GDREGISTER_CLASS(TimerInfo);
-	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
 	GDREGISTER_CLASS(TimerInstance);
 	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
@@ -1150,6 +1149,7 @@ void register_scene_types() {
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
+	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);

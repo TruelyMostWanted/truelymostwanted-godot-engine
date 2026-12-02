@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_statistics_server)
 
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "scene/gui/statistic_label.h"
 #include "scene/gui/statistics_view.h"
@@ -234,6 +235,53 @@ TEST_CASE("[StatisticsServer] Saves and loads a ConfigFile") {
 	DirAccess::remove_absolute(path);
 	CHECK(server->load() == ERR_FILE_NOT_FOUND);
 	CHECK(int64_t(server->get_stat("kills")) == 0);
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Applies changed limits to the stored value") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	server->connect(SNAME("stat_changed"), callable_mp_static(&record_change));
+	Ref<Statistic> level = make_statistic("level");
+	server->register_statistic(level);
+	server->set_stat("level", 50);
+	changes.clear();
+
+	level->set_max_value(10);
+	CHECK(int64_t(server->get_stat("level")) == 10);
+	CHECK(changes.size() == 1);
+	CHECK(changes[0] == change("level", 50, 10, false));
+	level->set_max_value(100);
+	level->set_min_value(20);
+	CHECK(int64_t(server->get_stat("level")) == 20);
+	level->set_value_type(Statistic::TYPE_FLOAT);
+	CHECK(server->get_stat("level").get_type() == Variant::FLOAT);
+
+	// An unregistered statistic does not touch the kept value.
+	server->unregister_statistic("level");
+	level->set_min_value(30);
+	server->disconnect(SNAME("stat_changed"), callable_mp_static(&record_change));
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Replaces an unreadable save file") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_damaged.cfg");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("[statistics") + String::chr(10) + "kills = = =" + String::chr(10));
+	}
+	server->register_statistic(make_statistic("kills"));
+	server->set_save_path(path);
+	server->add_stat("kills", 4);
+	ERR_PRINT_OFF;
+	CHECK(server->save() == OK);
+	ERR_PRINT_ON;
+	CHECK(server->load() == OK);
+	CHECK(int64_t(server->get_stat("kills")) == 4);
+	DirAccess::remove_absolute(path);
 	clear_server();
 }
 

@@ -164,7 +164,7 @@
 	</signals>
 	<constants>
 		<constant name="AUTO_SAVE_ON_UNLOCK" value="0" enum="AutoSave">
-			Saves when an achievement unlocks, besides quit, focus loss and pause.
+			Saves when an achievement unlocks, besides quit, focus loss and pause. Changed statistic values alone are not saved between those events; use [constant AUTO_SAVE_INTERVAL] or call [method save] to protect them from a crash.
 		</constant>
 		<constant name="AUTO_SAVE_INTERVAL" value="1" enum="AutoSave">
 			Saves every [member ProjectSettings.application/achievements/auto_save_interval] seconds when a value changed, besides quit, focus loss and pause.
