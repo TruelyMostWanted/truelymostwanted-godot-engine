@@ -39,6 +39,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
@@ -964,6 +965,9 @@ void SceneTree::_notification(int p_notification) {
 				// unfocused joypad setting is disabled, but keyboard state still needs
 				// to be released after focus loss.
 				Input::get_singleton()->release_pressed_events();
+			}
+			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && CommandServer::get_singleton()) {
+				CommandServer::get_singleton()->reset_cheat_input(); // Truely (#647).
 			}
 
 			// Pass these to nodes, since they are mirrored.

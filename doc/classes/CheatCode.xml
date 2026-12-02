@@ -4,7 +4,8 @@
 		A sequence of [CheatStep]s that runs a command line through the [CommandServer].
 	</brief_description>
 	<description>
-		Press the [member steps] in order (like [code]IDDQD[/code], or hold Ctrl and type [code]TRIBLADE2002[/code]) and [CommandServer] runs [member command_line] and emits [signal CommandServer.cheat_code_matched]. A wrong press or a pause longer than [member step_time] starts over; releasing the [member hold] step starts over.
+		Press the [member steps] in order (like [code]IDDQD[/code], or hold Ctrl and type [code]TRIBLADE2002[/code]) and [CommandServer] runs [member command_line] and emits [signal CommandServer.cheat_code_matched]. A wrong press or a pause longer than [member step_time] starts over at step 0: a wrong press that is itself the first step counts as it, but there is no fallback to a shorter partial match (typing [code]AAAB[/code] does not match [code]AAB[/code]). Pressing only modifier keys never counts as a wrong press. Releasing the [member hold] step starts over.
+		If the window loses focus, all holds and progress are dropped. A key pressed while a [LineEdit], [TextEdit] or open [CommandConsole] has the input also starts every code over, but is not counted; releases of a hold are still seen.
 		Codes are edited in the Project Settings tab "Cheat Codes" (stored as [code]cheat_codes/&lt;name&gt;[/code]) or registered from code with [method CommandServer.add_cheat_code].
 		The command line follows the kind rules of [method CommandServer.run]: [constant Command.KIND_API] commands always run, so a code can unlock the [constant Command.KIND_CHEAT] commands with a game command like [code]/cheats enable[/code].
 		[codeblocks]

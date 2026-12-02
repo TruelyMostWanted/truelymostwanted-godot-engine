@@ -433,6 +433,195 @@ TEST_CASE("[SceneTree][CommandServer] Cheat codes: window input matches, text fo
 	memdelete(line_edit);
 }
 
+TEST_CASE("[CommandServer] Cheat codes: no codes means no work, a wrong press restarts at step 0") {
+	CommandServer *server = CommandServer::get_singleton();
+	CHECK_FALSE(server->has_cheat_codes());
+	CHECK_FALSE(server->process_cheat_input(_key(Key::A), SECOND));
+	Fixture fixture;
+	fixture.add(_code("abc", { Key::A, Key::B, Key::C }));
+	fixture.add(_code("abe", { Key::A, Key::B, Key::D }));
+	fixture.add(_code("aab", { Key::A, Key::A, Key::B }));
+	CHECK(server->has_cheat_codes());
+
+	// Two codes with a shared prefix: the last key decides.
+	CHECK(_type({ Key::A, Key::B, Key::D }) == 1);
+	CHECK(hit_count == 1);
+	CHECK(_type({ Key::A, Key::B, Key::C }) == 1);
+	CHECK(hit_count == 2);
+	// A wrong press is the first step again, but there is no fallback to a partial match: the third A of "AAAB"
+	// restarts "aab" at step 0 (progress 1), so B is wrong; "AAB" typed after it matches.
+	CHECK(_type({ Key::A, Key::A, Key::A, Key::B }) == 0);
+	CHECK(_type({ Key::A, Key::A, Key::B }) == 1);
+	// ABAB then C: the second A restarts "abc" and ends the match of "abe".
+	CHECK(_type({ Key::A, Key::B, Key::A, Key::B, Key::C }) == 1);
+	for (const Ref<CheatCode> &code : fixture.codes) {
+		server->remove_cheat_code(code);
+	}
+	fixture.codes.clear();
+	CHECK_FALSE(server->has_cheat_codes());
+}
+
+TEST_CASE("[CommandServer] Cheat codes: a skipped press resets, a skipped hold release counts, focus loss resets") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	fixture.add(_code("abc", { Key::A, Key::B, Key::C }));
+	server->process_cheat_input(_key(Key::A), SECOND);
+	server->process_cheat_input(_key(Key::B), SECOND + 1000);
+	// A key typed into a text field breaks the sequence and is not counted.
+	CHECK_FALSE(server->process_cheat_input(_key(Key::X), SECOND + 2000, true));
+	CHECK_FALSE(server->process_cheat_input(_key(Key::C), SECOND + 3000));
+	CHECK(_type({ Key::A, Key::B, Key::C }, 2 * SECOND) == 1);
+	// Skipped presses alone never count.
+	CHECK_FALSE(server->process_cheat_input(_key(Key::A), 3 * SECOND, true));
+	CHECK_FALSE(server->process_cheat_input(_key(Key::B), 3 * SECOND + 1000, true));
+	CHECK_FALSE(server->process_cheat_input(_key(Key::C), 3 * SECOND + 2000, true));
+
+	Ref<CheatCode> held = _code("held", { Key::T, Key::R, Key::I });
+	held->set_hold(_step(_key(Key::CTRL)));
+	fixture.add(held);
+	// The hold is released while the console is open: the release still counts.
+	server->process_cheat_input(_key(Key::CTRL, true, true), 4 * SECOND);
+	server->process_cheat_input(_key(Key::CTRL, false), 4 * SECOND + 1000, true);
+	CHECK(_type({ Key::T, Key::R, Key::I }, 4 * SECOND + 2000) == 0);
+	// Focus loss drops the hold and the progress.
+	server->process_cheat_input(_key(Key::CTRL, true, true), 5 * SECOND);
+	server->process_cheat_input(_key(Key::A), 5 * SECOND + 1000);
+	server->process_cheat_input(_key(Key::B), 5 * SECOND + 2000);
+	server->reset_cheat_input();
+	CHECK_FALSE(server->process_cheat_input(_key(Key::C), 5 * SECOND + 3000));
+	CHECK(_type({ Key::T, Key::R, Key::I }, 6 * SECOND) == 0);
+	CHECK(hit_count == 1);
+}
+
+TEST_CASE("[CommandServer] Cheat codes: a rebuild keeps holds and the progress of an unchanged code") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	Ref<CheatCode> held = _code("held", { Key::T, Key::R, Key::I });
+	held->set_hold(_step(_key(Key::CTRL)));
+	fixture.add(held);
+	Ref<CheatCode> abc = _code("abc", { Key::A, Key::B, Key::C });
+	fixture.add(abc);
+
+	server->process_cheat_input(_key(Key::CTRL, true, true), SECOND);
+	server->process_cheat_input(_key(Key::T, true, true), SECOND + 1000);
+	// Another code changes the index while the hold is pressed and "held" is in progress.
+	fixture.add(_code("other", { Key::Q, Key::W }));
+	CHECK_FALSE(server->process_cheat_input(_key(Key::R, true, true), SECOND + 2000));
+	CHECK(server->process_cheat_input(_key(Key::I, true, true), SECOND + 3000));
+	CHECK(hit_count == 1);
+	server->process_cheat_input(_key(Key::CTRL, false), SECOND + 4000);
+
+	// An unchanged code keeps its progress.
+	server->process_cheat_input(_key(Key::A), 3 * SECOND);
+	server->process_cheat_input(_key(Key::B), 3 * SECOND + 1000);
+	fixture.add(_code("another", { Key::E, Key::R }));
+	CHECK(server->process_cheat_input(_key(Key::C), 3 * SECOND + 2000));
+	CHECK(hit_count == 2);
+
+	// A step changed at runtime: the progress is dropped and the new step counts.
+	server->process_cheat_input(_key(Key::A), 5 * SECOND);
+	server->process_cheat_input(_key(Key::B), 5 * SECOND + 1000);
+	Ref<CheatStep> last = abc->get_steps()[2];
+	last->set_key(_key(Key::D));
+	CHECK_FALSE(server->process_cheat_input(_key(Key::D), 5 * SECOND + 2000));
+	CHECK(_type({ Key::A, Key::B, Key::D }, 6 * SECOND) == 1);
+	CHECK(_type({ Key::A, Key::B, Key::C }, 7 * SECOND) == 0);
+	CHECK(hit_count == 3);
+}
+
+TEST_CASE("[CommandServer] Cheat codes: a stick presses at 0.5, releases below 0.3 and a flip releases first") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+	Ref<CheatCode> twice;
+	twice.instantiate();
+	TypedArray<CheatStep> steps;
+	for (int i = 0; i < 2; i++) {
+		Ref<CheatStep> step;
+		step.instantiate();
+		step->set_joypad_motion(_joy_motion(JoyAxis::LEFT_X, 1.0));
+		steps.push_back(step);
+	}
+	twice->set_steps(steps);
+	twice->set_command_line("/hit");
+	fixture.add(twice);
+
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.4), SECOND)); // Below 0.5: not pressed.
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.6), SECOND + 1000)); // Press.
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.4), SECOND + 2000)); // Still held (hysteresis).
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.7), SECOND + 3000)); // Not a new press.
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.2), SECOND + 4000)); // Release.
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.4), SECOND + 5000)); // Below 0.5.
+	CHECK(server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0.6), SECOND + 6000));
+	server->process_cheat_input(_joy_motion(JoyAxis::LEFT_X, 0), SECOND + 7000);
+	CHECK(hit_count == 1);
+
+	// A flip from right to left releases right and presses left in one event.
+	Ref<CheatCode> flip;
+	flip.instantiate();
+	steps = TypedArray<CheatStep>();
+	for (float value : { 1.0f, -1.0f }) {
+		Ref<CheatStep> step;
+		step.instantiate();
+		step->set_joypad_motion(_joy_motion(JoyAxis::RIGHT_X, value));
+		steps.push_back(step);
+	}
+	flip->set_steps(steps);
+	flip->set_command_line("/hit");
+	fixture.add(flip);
+	CHECK_FALSE(server->process_cheat_input(_joy_motion(JoyAxis::RIGHT_X, 0.9), 2 * SECOND));
+	CHECK(server->process_cheat_input(_joy_motion(JoyAxis::RIGHT_X, -0.9), 2 * SECOND + 1000));
+	CHECK(hit_count == 2);
+	server->process_cheat_input(_joy_motion(JoyAxis::RIGHT_X, 0), 3 * SECOND);
+}
+
+TEST_CASE("[CommandServer] Cheat codes: physical keys, labels, a mouse hold and a clock that went back") {
+	Fixture fixture;
+	CommandServer *server = CommandServer::get_singleton();
+
+	Ref<CheatCode> code;
+	code.instantiate();
+	TypedArray<CheatStep> steps;
+	Ref<InputEventKey> physical;
+	physical.instantiate();
+	physical->set_physical_keycode(Key::W);
+	steps.push_back(_step(physical));
+	Ref<InputEventKey> label;
+	label.instantiate();
+	label->set_key_label(Key::Z);
+	steps.push_back(_step(label));
+	code->set_steps(steps);
+	code->set_command_line("/hit");
+	Ref<CheatStep> hold;
+	hold.instantiate();
+	hold->set_mouse_button(_mouse(MouseButton::RIGHT));
+	code->set_hold(hold);
+	fixture.add(code);
+
+	Ref<InputEventKey> physical_event;
+	physical_event.instantiate();
+	physical_event->set_keycode(Key::COMMA); // Another layout: the keycode differs, the physical key does not.
+	physical_event->set_physical_keycode(Key::W);
+	physical_event->set_pressed(true);
+	Ref<InputEventKey> label_event;
+	label_event.instantiate();
+	label_event->set_keycode(Key::NONE);
+	label_event->set_key_label(Key::Z);
+	label_event->set_pressed(true);
+
+	// Without the mouse hold nothing counts.
+	server->process_cheat_input(physical_event, SECOND);
+	CHECK_FALSE(server->process_cheat_input(label_event, SECOND + 1000));
+	server->process_cheat_input(_mouse(MouseButton::RIGHT), 2 * SECOND);
+	server->process_cheat_input(physical_event, 2 * SECOND + 1000);
+	// The clock went back (the pause check must not wrap around): still counts.
+	CHECK(server->process_cheat_input(label_event, SECOND));
+	CHECK(hit_count == 1);
+	server->process_cheat_input(_mouse(MouseButton::RIGHT, false), 3 * SECOND);
+	server->process_cheat_input(physical_event, 4 * SECOND);
+	CHECK_FALSE(server->process_cheat_input(label_event, 4 * SECOND + 1000));
+	CHECK(hit_count == 1);
+}
+
 TEST_CASE("[CommandServer] Cheat codes: cost per input event") {
 	Fixture fixture;
 	const Ref<InputEventKey> unused = _key(Key::F12);

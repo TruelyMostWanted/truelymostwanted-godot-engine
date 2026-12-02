@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		A step has one field per kind of input: [member key], [member mouse_button], [member joypad_button] and [member joypad_motion]. The fields are alternatives: the step counts when an event equals the field of its kind, so one code can be typed on a keyboard and pressed on a gamepad in the same run. Mouse motion and touch are not steps.
-		Modifiers are part of the event: a [member key] with [member InputEventWithModifiers.ctrl_pressed] needs Ctrl. A joypad motion counts when the stick crosses half of its range in the direction of [member InputEventJoypadMotion.axis_value], once until it goes back.
+		Modifiers are part of the event: a [member key] with [member InputEventWithModifiers.ctrl_pressed] needs Ctrl. A joypad motion counts when the stick reaches [code]0.5[/code] of its range in the direction of [member InputEventJoypadMotion.axis_value], once; it is released when the stick falls below [code]0.3[/code] and can count again after that. Going from one direction straight to the other releases the first and presses the second. Used as a [member CheatCode.hold] step it is held while the stick stays in the direction.
 		[codeblocks]
 		[gdscript]
 		var step = CheatStep.new()

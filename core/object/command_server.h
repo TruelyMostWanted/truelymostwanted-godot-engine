@@ -130,6 +130,12 @@ private:
 		bool once = false;
 	};
 
+	// One edge of a cheat input: a pressed or released event of one kind; a stick can give two (release, press).
+	struct CheatEdge {
+		CheatEvent event;
+		bool pressed = false;
+	};
+
 	struct Resolved {
 		Ref<Command> command;
 		// The first parameter token.
@@ -160,12 +166,14 @@ private:
 	HashMap<uint64_t, LocalVector<uint32_t>> cheat_index;
 	LocalVector<Ref<Resource>> cheat_watched;
 	HashSet<ObjectID> cheats_fired; // `once` codes that matched.
-	HashMap<uint32_t, int> joypad_directions; // (device, axis) -> -1, 0, 1: a stick press counts once.
+	// (device, axis) -> -1, 0, 1: a stick press counts once. Read and written under `mutex`.
+	HashMap<uint32_t, int> joypad_directions;
 	LocalVector<uint32_t> cheat_visit; // Scratch list of process_cheat_input().
 	uint32_t cheats_in_progress = 0;
 	// Read without the lock on every event.
 	std::atomic<bool> cheat_index_dirty = false;
 	std::atomic<bool> project_cheats_loaded = false;
+	std::atomic<uint32_t> cheat_code_count = 0;
 
 	LocalVector<String> history;
 	int history_size = 100;
@@ -191,6 +199,8 @@ private:
 	void _load_project_cheat_codes();
 	void _update_cheat_index();
 	void _reset_cheat(CheatState &r_state);
+	void _process_cheat_edge(const CheatEdge &p_edge, bool p_modifier_only, uint64_t p_now_usec, bool p_skip, LocalVector<Ref<CheatCode>> &r_matched);
+	static bool _same_cheat_keys(const CheatStepKeys &p_a, const CheatStepKeys &p_b);
 	static CheatStepKeys _cheat_step_keys(const Ref<CheatStep> &p_step);
 	static bool _cheat_event(const Ref<InputEvent> &p_event, int p_motion_direction, CheatEvent &r_event);
 	static bool _cheat_step_matches(const CheatStepKeys &p_step, const CheatEvent &p_event, uint32_t p_ignored_modifiers);
@@ -224,6 +234,11 @@ public:
 	// command lines of the codes it completes and returns true if one matched. p_now_usec 0 reads the clock;
 	// p_skip ignores the event (text focus).
 	bool process_cheat_input(const Ref<InputEvent> &p_event, uint64_t p_now_usec, bool p_skip = false);
+	// True if any cheat code is registered (loads the project codes on first use). `Window` skips the matcher and the
+	// text focus check while it is false. Reads two atomics.
+	bool has_cheat_codes();
+	// Releases all holds and forgets all progress; `Window` calls it when the window or the application loses focus.
+	void reset_cheat_input();
 
 	void set_enabled_kinds(BitField<Command::CommandKind> p_kinds);
 	BitField<Command::CommandKind> get_enabled_kinds() const;

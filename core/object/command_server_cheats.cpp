@@ -158,7 +158,6 @@ void CommandServer::_load_project_cheat_codes() {
 		if (project_cheats_loaded.load()) {
 			return;
 		}
-		project_cheats_loaded.store(true);
 	}
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	if (!settings) {
@@ -186,7 +185,18 @@ void CommandServer::_load_project_cheat_codes() {
 			cheat_codes.push_back(code);
 		}
 	}
+	cheat_code_count.store(cheat_codes.size());
 	cheat_index_dirty.store(true);
+	project_cheats_loaded.store(true);
+}
+
+bool CommandServer::_same_cheat_keys(const CheatStepKeys &p_a, const CheatStepKeys &p_b) {
+	for (int kind = 0; kind < 4; kind++) {
+		if (p_a.keys[kind] != p_b.keys[kind] || p_a.modifiers[kind] != p_b.modifiers[kind]) {
+			return false;
+		}
+	}
+	return p_a.location == p_b.location && p_a.kind_mask == p_b.kind_mask;
 }
 
 void CommandServer::_reset_cheat(CheatState &r_state) {
@@ -205,6 +215,8 @@ void CommandServer::_update_cheat_index() {
 			return;
 		}
 		cheat_index_dirty.store(false);
+		// A rebuild keeps the pressed holds, and the progress of a code whose steps did not change.
+		LocalVector<CheatState> old_states(cheat_states);
 		cheat_states.clear();
 		cheat_index.clear();
 		cheats_in_progress = 0;
@@ -238,6 +250,26 @@ void CommandServer::_update_cheat_index() {
 				continue;
 			}
 			state.step_usec = uint64_t(code->get_step_time() * 1000000.0);
+			for (const CheatState &old : old_states) {
+				if (old.code != code) {
+					continue;
+				}
+				if (_same_cheat_keys(old.hold, state.hold)) {
+					state.hold_pressed = old.hold_pressed;
+				}
+				bool same_steps = old.steps.size() == state.steps.size();
+				for (uint32_t i = 0; same_steps && i < state.steps.size(); i++) {
+					same_steps = _same_cheat_keys(old.steps[i], state.steps[i]);
+				}
+				if (same_steps && state.hold_pressed == old.hold_pressed) {
+					state.progress = old.progress;
+					state.last_usec = old.last_usec;
+				}
+				break;
+			}
+			if (state.progress > 0) {
+				cheats_in_progress++;
+			}
 			const uint32_t index = cheat_states.size();
 			LocalVector<const CheatStepKeys *> all_keys;
 			for (const CheatStepKeys &keys : state.steps) {
@@ -287,6 +319,7 @@ void CommandServer::add_cheat_code(const Ref<CheatCode> &p_code) {
 	}
 	cheats_fired.erase(p_code->get_instance_id());
 	cheat_codes.push_back(p_code);
+	cheat_code_count.store(cheat_codes.size());
 	cheat_index_dirty.store(true);
 }
 
@@ -294,6 +327,7 @@ void CommandServer::remove_cheat_code(const Ref<CheatCode> &p_code) {
 	MutexLock lock(mutex);
 	if (cheat_codes.erase(p_code)) {
 		cheats_fired.erase(p_code->get_instance_id());
+		cheat_code_count.store(cheat_codes.size());
 		cheat_index_dirty.store(true);
 	}
 }
@@ -308,115 +342,77 @@ TypedArray<CheatCode> CommandServer::get_cheat_codes() {
 	return result;
 }
 
-bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t p_now_usec, bool p_skip) {
-	if (p_event.is_null()) {
-		return false;
-	}
+bool CommandServer::has_cheat_codes() {
 	if (!project_cheats_loaded.load()) {
 		_load_project_cheat_codes();
+	}
+	return cheat_code_count.load() > 0;
+}
+
+void CommandServer::reset_cheat_input() {
+	MutexLock lock(mutex);
+	for (CheatState &state : cheat_states) {
+		state.hold_pressed = 0;
+		state.progress = 0;
+	}
+	cheats_in_progress = 0;
+	joypad_directions.clear();
+}
+
+bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t p_now_usec, bool p_skip) {
+	if (p_event.is_null() || !has_cheat_codes()) {
+		return false;
 	}
 	if (cheat_index_dirty.load()) {
 		_update_cheat_index();
 	}
 
-	// Pressed or released: a joypad stick counts when it crosses half of its range, once per direction.
-	bool pressed = p_event->is_pressed();
-	int motion_direction = 0;
-	if (const InputEventJoypadMotion *motion = Object::cast_to<InputEventJoypadMotion>(p_event.ptr())) {
-		const float value = motion->get_axis_value();
-		const int direction = value >= 0.5f ? 1 : (value <= -0.5f ? -1 : 0);
-		int &previous = joypad_directions[(uint32_t(motion->get_device() & 0xFFFF) << 8) | uint32_t(motion->get_axis())];
-		if (direction == previous) {
-			return false;
-		}
-		// A release (back to the middle) is reported in the direction that was pressed.
-		motion_direction = direction != 0 ? direction : previous;
-		pressed = direction != 0;
-		previous = direction;
-	} else if (p_event->is_echo()) {
-		return false;
-	}
-
-	CheatEvent event;
-	if (!_cheat_event(p_event, motion_direction, event)) {
-		return false; // Mouse motion, touch, actions: never part of a code.
-	}
+	// A key, mouse button or joypad button is one edge; a joypad stick gives none, one (press or release) or two
+	// (release of one direction, press of the other), see below.
+	CheatEdge edges[2];
+	int edge_count = 0;
+	const InputEventJoypadMotion *motion = Object::cast_to<InputEventJoypadMotion>(p_event.ptr());
 	LocalVector<Ref<CheatCode>> matched;
 	{
 		MutexLock lock(mutex);
-		// Codes to look at: all while one is in progress (a wrong press resets it), else the ones using this event.
-		cheat_visit.clear();
-		if (cheats_in_progress > 0) {
-			for (uint32_t i = 0; i < cheat_states.size(); i++) {
-				cheat_visit.push_back(i);
+		if (motion) {
+			// A stick presses a direction at 0.5 of its range and releases it below 0.3; a flip to the other side
+			// releases the first direction before it presses the second.
+			const float value = motion->get_axis_value();
+			int &previous = joypad_directions[(uint32_t(motion->get_device() & 0xFFFF) << 8) | uint32_t(motion->get_axis())];
+			int direction = previous;
+			if (previous != 0 && value * float(previous) < 0.3f) {
+				direction = 0;
 			}
+			if (direction == 0 && Math::abs(value) >= 0.5f) {
+				direction = value > 0 ? 1 : -1;
+			}
+			if (direction == previous) {
+				return false;
+			}
+			if (previous != 0 && _cheat_event(p_event, previous, edges[edge_count].event)) {
+				edges[edge_count++].pressed = false;
+			}
+			if (direction != 0 && _cheat_event(p_event, direction, edges[edge_count].event)) {
+				edges[edge_count++].pressed = true;
+			}
+			previous = direction;
 		} else {
-			for (int i = 0; i < event.key_count; i++) {
-				const LocalVector<uint32_t> *codes = cheat_index.getptr(event.keys[i]);
-				if (!codes) {
-					continue;
-				}
-				for (uint32_t index : *codes) {
-					if (!cheat_visit.has(index)) {
-						cheat_visit.push_back(index);
-					}
-				}
+			if (p_event->is_echo()) {
+				return false;
+			}
+			if (_cheat_event(p_event, 0, edges[0].event)) {
+				edges[edge_count++].pressed = p_event->is_pressed();
 			}
 		}
-		if (cheat_visit.is_empty() || p_skip) {
-			return false;
+		if (edge_count == 0) {
+			return false; // Mouse motion, touch, actions: never part of a code.
 		}
+		const InputEventKey *key = Object::cast_to<InputEventKey>(p_event.ptr());
+		const bool modifier_only = key && _modifier_of_key(key->get_keycode()) != 0;
 		const uint64_t now_usec = p_now_usec != 0 ? p_now_usec : OS::get_singleton()->get_ticks_usec();
-		const bool modifier_only = event.kind == 0 && _modifier_of_key(Object::cast_to<InputEventKey>(p_event.ptr())->get_keycode()) != 0;
-		const int kind_bit = 1 << event.kind;
-
-		for (uint32_t index : cheat_visit) {
-			CheatState &state = cheat_states[index];
-			if (state.once && cheats_fired.has(state.code->get_instance_id())) {
-				continue;
-			}
-			// The hold step: every kind it has must stay pressed; a release resets the code.
-			if (state.hold.kind_mask != 0 && _cheat_step_matches(state.hold, event, ~0u)) {
-				if (pressed) {
-					state.hold_pressed |= kind_bit;
-				} else {
-					state.hold_pressed &= ~kind_bit;
-					_reset_cheat(state);
-				}
-				continue;
-			}
-			if (!pressed) {
-				continue;
-			}
-			if (state.hold_pressed != state.hold.kind_mask) {
-				_reset_cheat(state);
-				continue;
-			}
-			if (state.progress > 0 && state.step_usec > 0 && now_usec - state.last_usec > state.step_usec) {
-				_reset_cheat(state);
-			}
-			if (!_cheat_step_matches(state.steps[state.progress], event, state.hold_modifiers)) {
-				if (state.progress == 0 || modifier_only) {
-					continue;
-				}
-				// A wrong press resets; it may be the first step again.
-				_reset_cheat(state);
-				if (!_cheat_step_matches(state.steps[0], event, state.hold_modifiers)) {
-					continue;
-				}
-			}
-			if (state.progress == 0) {
-				cheats_in_progress++;
-			}
-			state.progress++;
-			state.last_usec = now_usec;
-			if (state.progress == state.steps.size()) {
-				_reset_cheat(state);
-				matched.push_back(state.code);
-				if (state.once) {
-					cheats_fired.insert(state.code->get_instance_id());
-				}
-			}
+		for (int i = 0; i < edge_count; i++) {
+			_process_cheat_edge(edges[i], modifier_only, now_usec, p_skip, matched);
 		}
 	}
 	// Commands run outside the lock: they may add or remove cheat codes.
@@ -426,4 +422,88 @@ bool CommandServer::process_cheat_input(const Ref<InputEvent> &p_event, uint64_t
 		emit_signal(SNAME("cheat_code_matched"), code, result);
 	}
 	return !matched.is_empty();
+}
+
+// Runs with `mutex` locked.
+void CommandServer::_process_cheat_edge(const CheatEdge &p_edge, bool p_modifier_only, uint64_t p_now_usec, bool p_skip, LocalVector<Ref<CheatCode>> &r_matched) {
+	const CheatEvent &event = p_edge.event;
+	const bool pressed = p_edge.pressed;
+	if (p_skip && pressed) {
+		// A press while a text field or the console has the input breaks every sequence; it is not counted.
+		if (cheats_in_progress > 0) {
+			for (CheatState &state : cheat_states) {
+				_reset_cheat(state);
+			}
+		}
+		return;
+	}
+	// Codes to look at: all while one is in progress (a wrong press resets it), else the ones using this event.
+	cheat_visit.clear();
+	if (cheats_in_progress > 0) {
+		for (uint32_t i = 0; i < cheat_states.size(); i++) {
+			cheat_visit.push_back(i);
+		}
+	} else {
+		for (int i = 0; i < event.key_count; i++) {
+			const LocalVector<uint32_t> *codes = cheat_index.getptr(event.keys[i]);
+			if (!codes) {
+				continue;
+			}
+			for (uint32_t index : *codes) {
+				if (!cheat_visit.has(index)) {
+					cheat_visit.push_back(index);
+				}
+			}
+		}
+	}
+	const int kind_bit = 1 << event.kind;
+	for (uint32_t index : cheat_visit) {
+		CheatState &state = cheat_states[index];
+		if (state.once && cheats_fired.has(state.code->get_instance_id())) {
+			continue;
+		}
+		// The hold step: every kind it has must stay pressed; a release resets the code.
+		if (state.hold.kind_mask != 0 && _cheat_step_matches(state.hold, event, ~0u)) {
+			if (pressed) {
+				state.hold_pressed |= kind_bit;
+			} else {
+				state.hold_pressed &= ~kind_bit;
+				_reset_cheat(state);
+			}
+			continue;
+		}
+		if (!pressed) {
+			continue;
+		}
+		if (state.hold_pressed != state.hold.kind_mask) {
+			_reset_cheat(state);
+			continue;
+		}
+		if (state.progress > 0 && state.step_usec > 0 && p_now_usec >= state.last_usec && p_now_usec - state.last_usec > state.step_usec) {
+			_reset_cheat(state);
+		}
+		if (!_cheat_step_matches(state.steps[state.progress], event, state.hold_modifiers)) {
+			if (state.progress == 0 || p_modifier_only) {
+				continue;
+			}
+			// A wrong press starts again at step 0: it counts as the first step if it is one, with no fallback to a
+			// shorter partial match.
+			_reset_cheat(state);
+			if (!_cheat_step_matches(state.steps[0], event, state.hold_modifiers)) {
+				continue;
+			}
+		}
+		if (state.progress == 0) {
+			cheats_in_progress++;
+		}
+		state.progress++;
+		state.last_usec = p_now_usec;
+		if (state.progress == state.steps.size()) {
+			_reset_cheat(state);
+			r_matched.push_back(state.code);
+			if (state.once) {
+				cheats_fired.insert(state.code->get_instance_id());
+			}
+		}
+	}
 }

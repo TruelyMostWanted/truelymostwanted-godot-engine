@@ -1636,6 +1636,13 @@ Transform2D Window::get_accessibility_transform() const {
 void Window::_notification(int p_what) {
 	ERR_MAIN_THREAD_GUARD;
 	switch (p_what) {
+		case NOTIFICATION_WM_WINDOW_FOCUS_OUT: {
+			// Truely (#647): a key released in another window never arrives, so drop all holds and progress.
+			if (CommandServer::get_singleton()) {
+				CommandServer::get_singleton()->reset_cheat_input();
+			}
+		} break;
+
 		case NOTIFICATION_ACCESSIBILITY_INVALIDATE: {
 			if (accessibility_title_element.is_valid()) {
 				AccessibilityServer::get_singleton()->free_element(accessibility_title_element);
@@ -2097,9 +2104,15 @@ void Window::_window_input(const Ref<InputEvent> &p_ev) {
 		}
 	}
 
-	// Truely (#647): every event of a native window goes through the cheat matcher once, never in the editor.
-	if (CommandServer::get_singleton() && !Engine::get_singleton()->is_editor_hint()) {
-		CommandServer::get_singleton()->process_cheat_input(p_ev, 0, _is_text_input_active(this));
+	// Truely (#647): the cheat matcher sees every event once, never in the editor. An event of a window (key, mouse)
+	// reaches only that window; a window-less one (joypad, Input.parse_input_event) reaches every native window, so
+	// only the main window feeds it.
+	if (CommandServer::get_singleton() && CommandServer::get_singleton()->has_cheat_codes() && !Engine::get_singleton()->is_editor_hint()) {
+		const InputEventFromWindow *from_window = Object::cast_to<InputEventFromWindow>(p_ev.ptr());
+		const bool owned = from_window && from_window->get_window_id() != DisplayServerEnums::INVALID_WINDOW_ID;
+		if (owned || window_id == DisplayServerEnums::MAIN_WINDOW_ID) {
+			CommandServer::get_singleton()->process_cheat_input(p_ev, 0, _is_text_input_active(this));
+		}
 	}
 
 	// If the event needs to be handled in a Window-derived class, then it should overwrite
