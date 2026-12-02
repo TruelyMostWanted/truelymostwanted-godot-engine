@@ -288,6 +288,24 @@
 		<member name="accessibility/general/updates_per_second" type="int" setter="" getter="" default="60">
 			The number of accessibility information updates per second.
 		</member>
+		<member name="achievements/auto_load_packs" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and [member achievements/enabled] is [code]true[/code], [AchievementsServer] loads every [code]achievements.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these [Achievements] when the pack is unmounted. If [code]false[/code], the game calls [method AchievementsServer.load_achievements] for the packs it accepts.
+		</member>
+		<member name="achievements/auto_save" type="int" setter="" getter="" default="0">
+			When [AchievementsServer] saves on its own in a running game with [member achievements/enabled], besides quit: [code]0[/code] ([constant AchievementsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks, [code]1[/code] ([constant AchievementsServer.AUTO_SAVE_INTERVAL]) every [member achievements/auto_save_interval] seconds, [code]2[/code] ([constant AchievementsServer.AUTO_SAVE_NEVER]) only on [method AchievementsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused. [StatisticsServer] has its own [member statistics/auto_save].
+		</member>
+		<member name="achievements/auto_save_interval" type="float" setter="" getter="" default="60.0">
+			The seconds between two saves of [AchievementsServer] with [constant AchievementsServer.AUTO_SAVE_INTERVAL]. A save happens only when something changed.
+		</member>
+		<member name="achievements/definitions" type="String" setter="" getter="" default="&quot;&quot;">
+			The [Achievements] resource of the game ([code].tres[/code], [code].res[/code] or [code]achievements.json[/code]). A game with [member achievements/enabled] loads it at start, before the autoloads.
+		</member>
+		<member name="achievements/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a game loads [member achievements/states] and [member achievements/definitions] at start, saves as set in [member achievements/auto_save] and loads packs as set in [member achievements/auto_load_packs]. If [code]false[/code], [AchievementsServer] does none of this on its own; the calls from code ([method AchievementsServer.load_achievements], [method AchievementsServer.unlock], ...) work either way.
+		</member>
+		<member name="achievements/states" type="String" setter="" getter="" default="&quot;user://achievements.cfg&quot;">
+			The file [AchievementsServer] loads at the start of a game and saves the unlock state to. [member AchievementsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
+		</member>
 		<member name="animation/compatibility/default_parent_skeleton_in_mesh_instance_3d" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [member MeshInstance3D.skeleton] will point to the parent node ([code]..[/code]) by default, which was the behavior before Godot 4.6. It's recommended to keep this setting disabled unless the old behavior is needed for compatibility.
 			[b]Note:[/b] If you disable this option in an existing project, it's strongly recommended to use the [code]Project &gt; Tools &gt; Upgrade Project Files...[/code] option to ensure existing scenes do not break.
@@ -300,21 +318,6 @@
 		</member>
 		<member name="animation/warnings/check_invalid_track_paths" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [AnimationMixer] prints the warning of no matching object of the track path in the scene.
-		</member>
-		<member name="application/achievements/auto_load_packs" type="bool" setter="" getter="" default="false">
-			If [code]true[/code], [AchievementsServer] loads every [code]achievements.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these catalogs when the pack is unmounted. If [code]false[/code], the game calls [method AchievementsServer.load_catalog] for the packs it accepts. The unlocks of these catalogs are saved like all others, as set in [member application/achievements/auto_save] and [member application/achievements/auto_save_interval].
-		</member>
-		<member name="application/achievements/auto_save" type="int" setter="" getter="" default="0">
-			When [StatisticsServer] saves on its own in a running game, besides quit: [code]0[/code] ([constant StatisticsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks (statistic values alone are not saved mid-session: call [method StatisticsServer.save] after important changes, or use [code]1[/code]), [code]1[/code] ([constant StatisticsServer.AUTO_SAVE_INTERVAL]) every [member application/achievements/auto_save_interval] seconds, [code]2[/code] ([constant StatisticsServer.AUTO_SAVE_NEVER]) only on [method StatisticsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused.
-		</member>
-		<member name="application/achievements/auto_save_interval" type="float" setter="" getter="" default="60.0">
-			The seconds between two saves of [StatisticsServer] with [constant StatisticsServer.AUTO_SAVE_INTERVAL]. A save happens only when a value changed.
-		</member>
-		<member name="application/achievements/catalog" type="String" setter="" getter="" default="&quot;&quot;">
-			The [AchievementCatalog] of the game ([code].tres[/code], [code].res[/code] or [code]achievements.json[/code]). A game loads it at start, before the autoloads. Edited in the Project Settings tab "Achievements". The unlocks are saved with the statistics, as set in [member application/achievements/auto_save] and [member application/achievements/auto_save_interval].
-		</member>
-		<member name="application/achievements/save_path" type="String" setter="" getter="" default="&quot;user://achievements.cfg&quot;">
-			The file [StatisticsServer] loads at the start of a game and saves to. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
 		</member>
 		<member name="application/boot_splash/bg_color" type="Color" setter="" getter="" default="Color(0.14, 0.14, 0.14, 1)">
 			Background color for the boot splash.
@@ -4074,6 +4077,24 @@
 		</member>
 		<member name="settings/xr/override_format" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the [code]"xr"[/code] domain ([XRSettingsServer]) stores its file in [member settings/xr/format] instead of [member settings/general/default_format]. Only defined when the engine is built with the OpenXR module.
+		</member>
+		<member name="statistics/auto_load_packs" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and [member statistics/enabled] is [code]true[/code], [StatisticsServer] loads every [code]statistics.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these [Statistics] when the pack is unmounted. If [code]false[/code], the game calls [method StatisticsServer.load_statistics] for the packs it accepts.
+		</member>
+		<member name="statistics/auto_save" type="int" setter="" getter="" default="0">
+			When [StatisticsServer] saves on its own in a running game with [member statistics/enabled], besides quit: [code]0[/code] ([constant StatisticsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks (values alone are not saved mid-session: call [method StatisticsServer.save] after important changes, or use [code]1[/code]), [code]1[/code] ([constant StatisticsServer.AUTO_SAVE_INTERVAL]) every [member statistics/auto_save_interval] seconds, [code]2[/code] ([constant StatisticsServer.AUTO_SAVE_NEVER]) only on [method StatisticsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused.
+		</member>
+		<member name="statistics/auto_save_interval" type="float" setter="" getter="" default="60.0">
+			The seconds between two saves of [StatisticsServer] with [constant StatisticsServer.AUTO_SAVE_INTERVAL]. A save happens only when a value changed.
+		</member>
+		<member name="statistics/definitions" type="String" setter="" getter="" default="&quot;&quot;">
+			The [Statistics] resource of the game ([code].tres[/code], [code].res[/code] or [code]statistics.json[/code]). A game with [member statistics/enabled] loads it at start, before the autoloads.
+		</member>
+		<member name="statistics/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a game loads [member statistics/values] and [member statistics/definitions] at start, saves as set in [member statistics/auto_save] and loads packs as set in [member statistics/auto_load_packs]. If [code]false[/code], [StatisticsServer] does none of this on its own; the calls from code ([method StatisticsServer.load_statistics], [method StatisticsServer.add_value], ...) work either way.
+		</member>
+		<member name="statistics/values" type="String" setter="" getter="" default="&quot;user://statistics.cfg&quot;">
+			The file [StatisticsServer] loads at the start of a game and saves the values to. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
 		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.

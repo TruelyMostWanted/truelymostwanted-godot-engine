@@ -4,21 +4,25 @@
 		Definition of one statistic, such as enemies killed or distance walked.
 	</brief_description>
 	<description>
-		A [Statistic] defines one counted value of a game: its id, the name shown to the player, whether it holds an [int] or a [float], a default value, limits and whether it may only grow. It holds no value itself: register it with [method StatisticsServer.register_statistic], then change the value with [method StatisticsServer.add_value] and friends.
-		Save a [Statistic] as a [code].tres[/code] file to edit it in the Inspector, or create it in code.
+		A [Statistic] defines one counted value of a game: its id, the name shown to the player, whether it holds an [int] or a [float], a default value, limits and whether it may only grow. It holds no value itself: put it into the [member Statistics.entries] of a [Statistics] resource and load that with [method StatisticsServer.add_statistics], then change the value with [method StatisticsServer.add_value] and friends.
+		Save the [Statistics] as a [code].tres[/code] file to edit it in the Inspector, or create it in code.
 		[codeblocks]
 		[gdscript]
 		var kills = Statistic.new()
 		kills.id = &amp;"enemies_killed"
 		kills.display_name = "Enemies killed"
-		StatisticsServer.register_statistic(kills)
+		var statistics = Statistics.new()
+		statistics.entries = [kills]
+		StatisticsServer.add_statistics(statistics)
 		StatisticsServer.add_value(&amp;"enemies_killed")
 		[/gdscript]
 		[csharp]
 		var kills = new Statistic();
 		kills.Id = "enemies_killed";
 		kills.DisplayName = "Enemies killed";
-		StatisticsServer.RegisterStatistic(kills);
+		var statistics = new Statistics();
+		statistics.Entries = new Godot.Collections.Array&lt;Statistic&gt; { kills };
+		StatisticsServer.AddStatistics(statistics);
 		StatisticsServer.AddValue("enemies_killed");
 		[/csharp]
 		[/codeblocks]
@@ -44,7 +48,7 @@
 			The name shown to the player, for example in [StatisticLabel] and [StatisticsView]. Controls translate it; when it is empty they show the [member id].
 		</member>
 		<member name="id" type="StringName" setter="set_id" getter="get_id" default="&amp;&quot;&quot;">
-			The unique id, used by every method of [StatisticsServer] and as the key in the save file. Set it before the statistic is registered.
+			The unique id, used by every method of [StatisticsServer] and as the key in the save file. Set it before the statistic is loaded. A [member Statistics.id] on its resource is added as a prefix: [code]resource_id/id[/code].
 		</member>
 		<member name="increment_only" type="bool" setter="set_increment_only" getter="is_increment_only" default="false">
 			If [code]true[/code], [method StatisticsServer.set_value] and [method StatisticsServer.add_value] refuse a lower value. [method StatisticsServer.reset_value] and [method StatisticsServer.sync_value] still set it.

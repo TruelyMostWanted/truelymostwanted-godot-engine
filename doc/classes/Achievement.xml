@@ -4,7 +4,7 @@
 		Definition of one achievement: text, icons and the conditions that unlock it.
 	</brief_description>
 	<description>
-		An achievement of an [AchievementCatalog]. It unlocks when its [member conditions] hold, or by code with [method AchievementsServer.unlock]. It holds no state: [AchievementsServer] owns the unlock state.
+		An achievement of an [Achievements] resource. It unlocks when its [member conditions] hold, or by code with [method AchievementsServer.unlock]. It holds no state: [AchievementsServer] owns the unlock state.
 		[member display_name], [member description], [member hidden_text] and [member category] are shown through [method Object.tr], so they can be translation keys.
 	</description>
 	<tutorials>
@@ -35,7 +35,7 @@
 			The icon while the achievement is locked. Empty: [member icon] is shown darkened.
 		</member>
 		<member name="id" type="StringName" setter="set_id" getter="get_id" default="&amp;&quot;&quot;">
-			The id, unique in its catalog. A catalog with an id adds it as a prefix: [code]meatpack/meat_master[/code].
+			The id, unique in its [Achievements] resource. A resource with an id adds it as a prefix: [code]meatpack/meat_master[/code].
 		</member>
 		<member name="match_mode" type="int" setter="set_match_mode" getter="get_match_mode" enum="Achievement.Match" default="0">
 			Whether all or any of the [member conditions] must hold.

@@ -4,7 +4,7 @@
 		A read-only table of all statistics of [StatisticsServer].
 	</brief_description>
 	<description>
-		[StatisticsView] lists every registered statistic with its translated name and value, in the order of registration. A change updates one cell; registering, unregistering and [method StatisticsServer.load] rebuild the table. It never polls. Sorting and filtering of [DataTableGrid] work as usual; the table is filled by the view and cannot be edited.
+		[StatisticsView] lists every registered statistic with its translated name and value, in the order of loading. A change updates one cell; [signal StatisticsServer.statistics_loaded], [signal StatisticsServer.statistics_unloaded] and [signal StatisticsServer.loaded] rebuild the table. It never polls. Sorting and filtering of [DataTableGrid] work as usual; the table is filled by the view and cannot be edited.
 	</description>
 	<tutorials>
 	</tutorials>

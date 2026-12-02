@@ -81,7 +81,7 @@ private:
 
 	static StatisticsServer *singleton;
 
-	HashMap<StringName, Loaded> loaded;
+	HashMap<StringName, Loaded> resources;
 	HashMap<String, LocalVector<StringName>> pack_statistics; // Pack path -> ids loaded by auto_load_packs.
 	uint64_t next_sequence = 0;
 	HashMap<StringName, Entry> entries;
