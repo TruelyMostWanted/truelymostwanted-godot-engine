@@ -978,16 +978,6 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("scrollbar_h_separation", "Tree", Math::round(4 * scale));
 	theme->set_constant("scrollbar_v_separation", "Tree", Math::round(4 * scale));
 
-	// CommandConsole (fork, #646).
-	theme->set_stylebox(SceneStringName(panel), "CommandConsole", make_flat_stylebox(Color(0, 0, 0, 0.8), 8, 8, 8, 8, 0));
-	theme->set_font(SceneStringName(font), "CommandConsole", Ref<Font>());
-	theme->set_font_size(SceneStringName(font_size), "CommandConsole", -1);
-	theme->set_color(SceneStringName(font_color), "CommandConsole", control_font_color);
-	theme->set_color("warning_color", "CommandConsole", Color(1, 0.87, 0.4));
-	theme->set_color("error_color", "CommandConsole", Color(1, 0.47, 0.42));
-	theme->set_color("command_color", "CommandConsole", Color(0.55, 0.8, 1));
-	theme->set_constant("separation", "CommandConsole", Math::round(4 * scale));
-
 	// DataTableContainer (fork, #527).
 	theme->set_stylebox(SceneStringName(panel), "DataTableContainer", make_empty_stylebox(0, 0, 0, 0));
 	theme->set_constant("separation", "DataTableContainer", Math::round(4 * scale));
