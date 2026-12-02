@@ -48,6 +48,19 @@
 				Adds [param amount] to the value of the statistic [param id]. Two [int]s stay an [int] and stop at the limits of [int]; otherwise the sum is a [float] converted to the statistic's type. Returns [constant ERR_INVALID_PARAMETER] for a negative amount of an [member Statistic.increment_only] statistic, [constant ERR_DOES_NOT_EXIST] for an unknown id.
 			</description>
 		</method>
+		<method name="get_state" qualifiers="const">
+			<return type="StatisticState" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Returns a read-only copy of the state of the statistic [param id]: value, time of the last change and whether it came from [method sync_value]. Later changes do not change the copy. Returns [code]null[/code] for an unknown id.
+			</description>
+		</method>
+		<method name="get_states" qualifiers="const">
+			<return type="StatisticState[]" />
+			<description>
+				Returns the states of all registered statistics, for example to send them to a store.
+			</description>
+		</method>
 		<method name="get_statistic" qualifiers="const">
 			<return type="Statistic" />
 			<param index="0" name="id" type="StringName" />

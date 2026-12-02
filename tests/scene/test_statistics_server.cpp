@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_statistics_server)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
+#include "core/os/time.h"
 #include "scene/gui/statistic_label.h"
 #include "scene/gui/statistics_view.h"
 #include "scene/main/scene_tree.h"
@@ -116,6 +117,75 @@ TEST_CASE("[Statistic] Converts and clamps values") {
 
 	Ref<Statistic> with_minimum = make_statistic("with_minimum", Statistic::TYPE_INT, 5, 10);
 	CHECK(int64_t(with_minimum->get_typed_default()) == 5);
+}
+
+TEST_CASE("[Statistic] Rounds values to a multiple of step") {
+	Variant value;
+	Ref<Statistic> price = make_statistic("price", Statistic::TYPE_FLOAT);
+	price->set_step(0.25);
+	CHECK(price->convert_value(1.1, value));
+	CHECK(double(value) == doctest::Approx(1.0));
+	CHECK(price->convert_value(1.13, value));
+	CHECK(double(value) == doctest::Approx(1.25));
+	CHECK(price->get_step() == doctest::Approx(0.25));
+
+	Ref<Statistic> stack = make_statistic("stack", Statistic::TYPE_INT);
+	stack->set_step(5);
+	CHECK(stack->convert_value(12, value));
+	CHECK(value.get_type() == Variant::INT);
+	CHECK(int64_t(value) == 10);
+	CHECK(stack->convert_value(13, value));
+	CHECK(int64_t(value) == 15);
+	CHECK(stack->convert_value(-13, value));
+	CHECK(int64_t(value) == -15);
+	CHECK(stack->convert_value(INT64_MAX, value));
+	CHECK(int64_t(value) > INT64_MAX - 5);
+
+	Ref<Statistic> plain = make_statistic("plain", Statistic::TYPE_FLOAT);
+	CHECK(plain->convert_value(1.123456, value));
+	CHECK(double(value) == doctest::Approx(1.123456));
+	plain->set_step(-3);
+	CHECK(plain->get_step() == 0.0);
+
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	server->register_statistic(stack);
+	CHECK(server->set_value("stack", 7) == OK);
+	CHECK(int64_t(server->get_value("stack")) == 5);
+	CHECK(server->add_value("stack", 3) == OK);
+	CHECK(int64_t(server->get_value("stack")) == 10);
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] Returns read-only states") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	server->register_statistic(make_statistic("kills"));
+	server->register_statistic(make_statistic("meters", Statistic::TYPE_FLOAT));
+
+	Ref<StatisticState> state = server->get_state("kills");
+	REQUIRE(state.is_valid());
+	CHECK(state->get_id() == StringName("kills"));
+	CHECK(int64_t(state->get_value()) == 0);
+	CHECK(state->get_changed_time() == 0);
+	CHECK_FALSE(state->is_from_sync());
+
+	const int64_t before = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	server->add_value("kills", 3);
+	Ref<StatisticState> changed = server->get_state("kills");
+	CHECK(int64_t(changed->get_value()) == 3);
+	CHECK(changed->get_changed_time() >= before);
+	CHECK_FALSE(changed->is_from_sync());
+	CHECK(int64_t(state->get_value()) == 0); // A state is a copy.
+
+	server->sync_value("kills", 8);
+	CHECK(server->get_state("kills")->is_from_sync());
+	CHECK(server->get_states().size() == 2);
+
+	ERR_PRINT_OFF;
+	CHECK(server->get_state("unknown").is_null());
+	ERR_PRINT_ON;
+	clear_server();
 }
 
 TEST_CASE("[StatisticsServer] Registers, changes and refuses values") {

@@ -68,15 +68,38 @@ void Statistic::set_max_value(double p_value) {
 	emit_changed();
 }
 
+void Statistic::set_step(double p_step) {
+	step = Math::is_nan(p_step) ? 0.0 : MAX(0.0, p_step);
+	emit_changed();
+}
+
 void Statistic::set_increment_only(bool p_increment_only) {
 	increment_only = p_increment_only;
 	emit_changed();
 }
 
 bool Statistic::convert_value(const Variant &p_value, Variant &r_value) const {
-	if (p_value.get_type() == Variant::INT && value_type == TYPE_INT) {
-		// Stays an int64 so large counters keep every digit.
+	// A whole step stays in integer math, so large counters keep every digit.
+	const bool whole_step = step >= 2.0 && step <= 4503599627370496.0 && step == Math::floor(step);
+	if (p_value.get_type() == Variant::INT && value_type == TYPE_INT && (step <= 1.0 || whole_step)) {
 		int64_t value = p_value;
+		if (whole_step) {
+			const int64_t whole = int64_t(step);
+			const int64_t quotient = value / whole;
+			const int64_t rest = value - quotient * whole;
+			const int64_t half = whole / 2 + (whole & 1);
+			if (rest >= half && value > INT64_MAX - (whole - rest)) {
+				value = INT64_MAX;
+			} else if (rest >= half) {
+				value += whole - rest;
+			} else if (-rest >= half && value < INT64_MIN + (whole + rest)) {
+				value = INT64_MIN;
+			} else if (-rest >= half) {
+				value -= whole + rest;
+			} else {
+				value = quotient * whole;
+			}
+		}
 		if (value < min_value) {
 			value = int64_t(Math::ceil(min_value));
 		}
@@ -92,6 +115,9 @@ bool Statistic::convert_value(const Variant &p_value, Variant &r_value) const {
 	double value = p_value;
 	if (Math::is_nan(value)) {
 		return false;
+	}
+	if (step > 0.0) {
+		value = Math::round(value / step) * step;
 	}
 	value = CLAMP(value, min_value, max_value);
 	if (value_type == TYPE_FLOAT) {
@@ -131,6 +157,8 @@ void Statistic::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_min_value"), &Statistic::get_min_value);
 	ClassDB::bind_method(D_METHOD("set_max_value", "value"), &Statistic::set_max_value);
 	ClassDB::bind_method(D_METHOD("get_max_value"), &Statistic::get_max_value);
+	ClassDB::bind_method(D_METHOD("set_step", "step"), &Statistic::set_step);
+	ClassDB::bind_method(D_METHOD("get_step"), &Statistic::get_step);
 	ClassDB::bind_method(D_METHOD("set_increment_only", "increment_only"), &Statistic::set_increment_only);
 	ClassDB::bind_method(D_METHOD("is_increment_only"), &Statistic::is_increment_only);
 	ClassDB::bind_method(D_METHOD("get_typed_default"), &Statistic::get_typed_default);
@@ -142,6 +170,7 @@ void Statistic::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "default_value"), "set_default_value", "get_default_value");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "min_value"), "set_min_value", "get_min_value");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_value"), "set_max_value", "get_max_value");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "step", PROPERTY_HINT_RANGE, "0,1000000,0.001,or_greater"), "set_step", "get_step");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "increment_only"), "set_increment_only", "is_increment_only");
 
 	BIND_ENUM_CONSTANT(TYPE_INT);

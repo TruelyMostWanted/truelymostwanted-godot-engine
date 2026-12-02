@@ -38,6 +38,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "core/os/time.h"
 
 StatisticsServer *StatisticsServer::singleton = nullptr;
 
@@ -104,6 +105,8 @@ Error StatisticsServer::_change(const StringName &p_id, const Variant &p_value, 
 			vformat("StatisticsServer.%s(): \"%s\" is increment-only; %s is lower than %s.", method, p_id, new_value, old_value));
 
 	entry->value = new_value;
+	entry->changed_time = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	entry->from_sync = from_sync;
 	dirty = true;
 	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, from_sync);
 	return OK;
@@ -121,6 +124,8 @@ void StatisticsServer::_statistic_changed(const StringName &p_id) {
 	}
 	const Variant old_value = entry->value;
 	entry->value = new_value;
+	entry->changed_time = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	entry->from_sync = false;
 	dirty = true;
 	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, false);
 }
@@ -216,6 +221,22 @@ Variant StatisticsServer::get_value(const StringName &p_id) const {
 	return entry->value;
 }
 
+Ref<StatisticState> StatisticsServer::get_state(const StringName &p_id) const {
+	const Entry *entry = entries.getptr(p_id);
+	ERR_FAIL_COND_V_MSG(!entry || entry->statistic.is_null(), Ref<StatisticState>(), vformat("StatisticsServer.get_state(): unknown statistic \"%s\".", p_id));
+	return StatisticState::create(p_id, entry->value, entry->changed_time, entry->from_sync);
+}
+
+TypedArray<StatisticState> StatisticsServer::get_states() const {
+	TypedArray<StatisticState> result;
+	for (const KeyValue<StringName, Entry> &kv : entries) {
+		if (kv.value.statistic.is_valid()) {
+			result.push_back(StatisticState::create(kv.key, kv.value.value, kv.value.changed_time, kv.value.from_sync));
+		}
+	}
+	return result;
+}
+
 Error StatisticsServer::reset_value(const StringName &p_id) {
 	STATISTICS_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	Entry *entry = _find_registered(p_id, "reset_value");
@@ -228,6 +249,8 @@ Error StatisticsServer::reset_value(const StringName &p_id) {
 		return OK;
 	}
 	entry->value = new_value;
+	entry->changed_time = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	entry->from_sync = false;
 	dirty = true;
 	emit_signal(SNAME("statistic_changed"), p_id, old_value, new_value, false);
 	return OK;
@@ -365,6 +388,8 @@ void StatisticsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("raise_value", "id", "value"), &StatisticsServer::raise_value);
 	ClassDB::bind_method(D_METHOD("lower_value", "id", "value"), &StatisticsServer::lower_value);
 	ClassDB::bind_method(D_METHOD("get_value", "id"), &StatisticsServer::get_value);
+	ClassDB::bind_method(D_METHOD("get_state", "id"), &StatisticsServer::get_state);
+	ClassDB::bind_method(D_METHOD("get_states"), &StatisticsServer::get_states);
 	ClassDB::bind_method(D_METHOD("reset_value", "id"), &StatisticsServer::reset_value);
 	ClassDB::bind_method(D_METHOD("sync_value", "id", "value"), &StatisticsServer::sync_value);
 	ClassDB::bind_method(D_METHOD("set_save_path", "path"), &StatisticsServer::set_save_path);

@@ -35,6 +35,7 @@
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
 #include "scene/resources/statistic.h"
+#include "scene/resources/statistic_state.h"
 
 // Holds the values of the registered statistics (#651), clamps and converts them, and saves them per player as a
 // ConfigFile (section `statistics`). A game loads the file in Main::start() before its autoloads, saves on quit, on focus
@@ -59,6 +60,8 @@ private:
 	struct Entry {
 		Ref<Statistic> statistic;
 		Variant value;
+		int64_t changed_time = 0; // Unix time of the last change; 0 for a loaded value.
+		bool from_sync = false;
 	};
 
 	static StatisticsServer *singleton;
@@ -100,6 +103,8 @@ public:
 	Error raise_value(const StringName &p_id, const Variant &p_value);
 	Error lower_value(const StringName &p_id, const Variant &p_value);
 	Variant get_value(const StringName &p_id) const;
+	Ref<StatisticState> get_state(const StringName &p_id) const;
+	TypedArray<StatisticState> get_states() const;
 	Error reset_value(const StringName &p_id);
 	Error sync_value(const StringName &p_id, const Variant &p_value);
 

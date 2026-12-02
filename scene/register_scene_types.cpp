@@ -176,6 +176,7 @@
 #include "scene/resources/multimesh.h"
 #include "scene/resources/sprite_sheet.h"
 #include "scene/resources/statistic.h"
+#include "scene/resources/statistic_state.h"
 #if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
 #include "scene/resources/navigation_mesh.h"
 #endif // !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
@@ -1150,6 +1151,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
 	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
+	GDREGISTER_CLASS(StatisticState); // Fork: read-only copy of the state of one statistic (#651).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);

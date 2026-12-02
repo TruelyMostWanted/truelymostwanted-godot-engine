@@ -55,6 +55,9 @@
 		<member name="min_value" type="float" setter="set_min_value" getter="get_min_value" default="-inf">
 			The lowest value. Lower values are clamped. [code]-INF[/code] means no limit.
 		</member>
+		<member name="step" type="float" setter="set_step" getter="get_step" default="0.0">
+			Every new value is rounded to a multiple of [member step], then clamped. [code]0[/code] means no rounding: a [constant TYPE_FLOAT] statistic keeps every value, a [constant TYPE_INT] statistic uses [code]1[/code]. Use [code]0.01[/code] for prices or [code]5[/code] for stacks. Also the step of the inspector field.
+		</member>
 		<member name="value_type" type="int" setter="set_value_type" getter="get_value_type" enum="Statistic.Type" default="0">
 			Whether the value is an [int] or a [float]. Values of the other type are converted; a [float] is truncated like [code skip-lint]int()[/code].
 		</member>

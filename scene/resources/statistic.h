@@ -52,6 +52,7 @@ private:
 	double default_value = 0.0;
 	double min_value = -Math::INF;
 	double max_value = Math::INF;
+	double step = 0.0;
 	bool increment_only = false;
 
 protected:
@@ -72,10 +73,13 @@ public:
 	double get_min_value() const { return min_value; }
 	void set_max_value(double p_value);
 	double get_max_value() const { return max_value; }
+	void set_step(double p_step);
+	double get_step() const { return step; }
 	void set_increment_only(bool p_increment_only);
 	bool is_increment_only() const { return increment_only; }
 
-	// Converts an INT or FLOAT to the value type (FLOAT to INT truncates like int()) and clamps it into the limits.
+	// Converts an INT or FLOAT to the value type (FLOAT to INT truncates like int()), rounds it to a multiple of `step`
+	// and clamps it into the limits.
 	// False for any other type and for NaN.
 	bool convert_value(const Variant &p_value, Variant &r_value) const;
 	// The default value in the value type, clamped.
