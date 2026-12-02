@@ -180,7 +180,7 @@ void TextDataFile::set_text(const String &p_code) {
 void TextDataFile::reload_from_file() {
 	// Resource::reload_from_file() copies only the properties, which drops the kept text (#456).
 	const String file = get_path();
-	if (!file.is_resource_file()) {
+	if (!file.is_resource_file() && !file.is_absolute_path()) {
 		return;
 	}
 	const Ref<TextDataFile> loaded = ResourceLoader::load(ResourceLoader::path_remap(file), get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);

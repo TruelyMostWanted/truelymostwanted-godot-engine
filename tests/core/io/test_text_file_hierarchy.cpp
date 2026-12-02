@@ -194,4 +194,28 @@ TEST_CASE("[TextFile] Each type saves only with its own extension") {
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
+	for (const String extension : { "json", "csv" }) {
+		const String file = TestUtils::get_temp_path("text_file_reload." + extension);
+		const String old_text = extension == "json" ? "{\"a\": 1}" : "a\n1\n";
+		const String new_text = old_text.replace("1", "2");
+		{
+			Ref<FileAccess> access = FileAccess::open(file, FileAccess::WRITE);
+			REQUIRE(access.is_valid());
+			access->store_string(old_text);
+		}
+		Ref<TextDataFile> data_file = ResourceLoader::load(file, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
+		REQUIRE(data_file.is_valid());
+		CHECK_MESSAGE(data_file->get_text().contains("1"), extension);
+		{
+			Ref<FileAccess> access = FileAccess::open(file, FileAccess::WRITE);
+			access->store_string(new_text);
+		}
+		data_file->reload_from_file();
+		CHECK_MESSAGE(data_file->get_text().contains("2"), extension);
+		CHECK_MESSAGE(!data_file->get_text().contains("1"), extension);
+		DirAccess::remove_absolute(file);
+	}
+}
+
 } // namespace TestTextFileHierarchy
