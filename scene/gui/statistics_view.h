@@ -45,6 +45,7 @@ class StatisticsView : public DataTableGrid {
 	void _stat_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
 
 protected:
+	virtual String _get_column_title(int p_column) const override;
 	void _validate_property(PropertyInfo &p_property) const;
 	void _notification(int p_what);
 	static void _bind_methods() {}

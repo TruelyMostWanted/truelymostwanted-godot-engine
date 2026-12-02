@@ -93,6 +93,10 @@ void StatisticsView::_notification(int p_what) {
 	}
 }
 
+String StatisticsView::_get_column_title(int p_column) const {
+	return p_column == 0 ? atr(TTRC("Name")) : atr(TTRC("Value"));
+}
+
 StatisticsView::StatisticsView() {
 	statistics.instantiate();
 	statistics->set_table_name(SNAME("statistics"));
@@ -100,6 +104,7 @@ StatisticsView::StatisticsView() {
 	statistics->add_column(SNAME("name"), Variant::STRING);
 	statistics->add_column(SNAME("value"));
 	set_table(statistics);
+	set_column_expand(0, true); // The name takes the free width, the value fits its content (numbers align right).
 	set_editable(false);
 	set_column_types_visible(false);
 	set_row_header(ROW_HEADER_NONE);

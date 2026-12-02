@@ -323,6 +323,10 @@ TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 	CHECK(table->get_row_count() == 2);
 	server->add_stat("meters", 1.5);
 	CHECK(double(table->get_cell(1, 1)) == doctest::Approx(1.5));
+	CHECK(view->is_column_expand(0));
+	CHECK_FALSE(view->is_column_expand(1));
+	server->register_statistic(make_statistic("a_much_longer_statistic_name_for_the_width"));
+	CHECK(view->get_column_width(0) > view->get_column_width(1));
 	memdelete(view);
 	clear_server();
 }

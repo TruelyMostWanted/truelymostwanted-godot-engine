@@ -178,6 +178,9 @@ void DataTableGrid::_rows_changed() {
 	extent_first = -1;
 	_clamp_row_range();
 	text_cache.clear();
+	for (ColumnView &view : column_views) {
+		view.auto_width = -1; // Fit the content again: the sampled rows changed.
+	}
 	hovered_view_row = -1;
 	_free_accessibility_rows();
 	_queue_layout();
