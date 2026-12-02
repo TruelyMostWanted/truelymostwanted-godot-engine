@@ -37,7 +37,7 @@
 #include "core/templates/pair.h"
 #include "core/variant/dictionary.h"
 
-class TextDataFormat;
+class TextDataFile;
 
 // Maps any Resource to a tree of plain values (Dictionary, Array, String, numbers, booleans) and back,
 // based on the properties with PROPERTY_USAGE_STORAGE. The text formats JSON, INI and CSV are built on
@@ -172,9 +172,9 @@ public:
 	static String get_format_file_extension(Format p_format);
 	// FORMAT_MAX if the extension belongs to no format. Case-insensitive, a leading dot is ignored, "yml" is YAML.
 	static Format get_format_for_extension(const String &p_extension);
-	// A new TextDataFormat of `p_format` (INI, CSV, XML, TOML, YAML) with the text options of `p_source` (an instance of the same class); null for JSON (the JSON
-	// class is no TextDataFormat) and, with an error, for formats whose module is not in this build.
-	static Ref<TextDataFormat> create_data_format(Format p_format, const Ref<Resource> &p_source = Ref<Resource>());
+	// A new TextDataFile of `p_format` (INI, CSV, XML, TOML, YAML) with the text options of `p_source` (an instance of the same class); null for JSON (the JSON
+	// class is no TextDataFile) and, with an error, for formats whose module is not in this build.
+	static Ref<TextDataFile> create_data_format(Format p_format, const Ref<Resource> &p_source = Ref<Resource>());
 
 	// Bound API.
 	Dictionary resource_to_dictionary(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;

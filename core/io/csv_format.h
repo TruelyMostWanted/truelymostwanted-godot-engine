@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/array.h"
 
@@ -39,8 +39,8 @@
 // names when `headers` is on. Columns are addressed by index; find_column() resolves a
 // header name. The static functions also read and write any list Resource as CSV (format FORMAT_CSV of
 // ResourceTextSerializer); parse_string() returns rows as Dictionary (with headers) or PackedStringArray.
-class CSV : public TextDataFormat {
-	GDCLASS(CSV, TextDataFormat);
+class CSV : public TextDataFile {
+	GDCLASS(CSV, TextDataFile);
 
 	PackedStringArray header;
 	String delimiter = ",";

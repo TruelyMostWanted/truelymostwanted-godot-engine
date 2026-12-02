@@ -36,7 +36,7 @@
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -106,7 +106,7 @@ static bool _rdt_get_file_keys(const Ref<Resource> &p_resource, RTS::Format p_fo
 		}
 		case RTS::FORMAT_TOML:
 		case RTS::FORMAT_YAML: {
-			const Ref<TextDataFormat> data_format = RTS::create_data_format(p_format);
+			const Ref<TextDataFile> data_format = RTS::create_data_format(p_format);
 			if (data_format.is_null() || data_format->parse(p_text) != OK) {
 				return false;
 			}

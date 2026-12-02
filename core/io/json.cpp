@@ -543,29 +543,18 @@ Error JSON::_parse_object(Dictionary &r_object, const char32_t *p_str, int &r_in
 	return ERR_PARSE_ERROR;
 }
 
-void JSON::set_data(const Variant &p_data) {
-	data = p_data;
-	text.clear();
-	// Truely: the error belonged to the replaced text.
-	err_str.clear();
-	err_line = 0;
+Error JSON::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
+	return _parse_string(p_text, r_data, r_error, r_line);
 }
 
-void JSON::reload_from_file() {
-	// Truely: Resource::reload_from_file() copies only `data`, which drops the kept text (#456).
-	const String path = get_path();
-	if (!path.is_resource_file()) {
-		return;
-	}
-	const Ref<JSON> loaded = ResourceLoader::load(ResourceLoader::path_remap(path), get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);
-	if (loaded.is_null()) {
-		return;
-	}
-	data = loaded->data;
-	text = loaded->text;
-	err_str = loaded->err_str;
-	err_line = loaded->err_line;
-	emit_changed();
+Error JSON::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
+	// A new JSON (no data) is an empty object, not "null".
+	r_text = p_data.get_type() == Variant::NIL ? String("{}\n") : stringify_spaced(p_data, indent, false, true, spacing);
+	return OK;
+}
+
+void JSON::_get_extensions(List<String> *r_extensions) const {
+	r_extensions->push_back("json");
 }
 
 Error JSON::_parse_string(const String &p_json, Variant &r_ret, String &r_err_str, int &r_err_line) {
@@ -599,21 +588,6 @@ Error JSON::_parse_string(const String &p_json, Variant &r_ret, String &r_err_st
 	}
 
 	return err;
-}
-
-Error JSON::parse(const String &p_json_string, bool p_keep_text) {
-	Error err = _parse_string(p_json_string, data, err_str, err_line);
-	if (err == Error::OK) {
-		err_line = 0;
-	}
-	if (p_keep_text) {
-		text = p_json_string;
-	}
-	return err;
-}
-
-String JSON::get_parsed_text() const {
-	return text;
 }
 
 String JSON::stringify(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision) {
@@ -677,20 +651,10 @@ void JSON::_bind_methods() {
 
 	ClassDB::bind_static_method("JSON", D_METHOD("stringify", "data", "indent", "sort_keys", "full_precision"), &JSON::stringify, DEFVAL(""), DEFVAL(true), DEFVAL(false));
 	ClassDB::bind_static_method("JSON", D_METHOD("parse_string", "json_string"), &JSON::parse_string);
-	ClassDB::bind_method(D_METHOD("parse", "json_text", "keep_text"), &JSON::parse, DEFVAL(false));
-
-	ClassDB::bind_method(D_METHOD("get_data"), &JSON::get_data);
-	ClassDB::bind_method(D_METHOD("set_data", "data"), &JSON::set_data);
-	ClassDB::bind_method(D_METHOD("get_parsed_text"), &JSON::get_parsed_text);
-	ClassDB::bind_method(D_METHOD("get_error_line"), &JSON::get_error_line);
-	ClassDB::bind_method(D_METHOD("get_error_message"), &JSON::get_error_message);
-
 	ClassDB::bind_static_method("JSON", D_METHOD("from_native", "variant", "full_objects"), &JSON::from_native, DEFVAL(false));
 	ClassDB::bind_static_method("JSON", D_METHOD("to_native", "json", "allow_objects"), &JSON::to_native, DEFVAL(false));
 	ClassDB::bind_static_method("JSON", D_METHOD("serialize", "resource", "options", "format"), &JSON::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
 	ClassDB::bind_static_method("JSON", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &JSON::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
-
-	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data", "get_data"); // Ensures that it can be serialized as binary.
 }
 
 #define TYPE "type"

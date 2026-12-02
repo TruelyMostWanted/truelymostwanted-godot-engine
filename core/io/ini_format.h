@@ -32,15 +32,15 @@
 
 #include "core/io/config_file.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/variant/dictionary.h"
 
 // An INI file as a Resource: `data` is a Dictionary of sections (section name -> Dictionary of key -> value),
 // with the API of ConfigFile. Keys before the first section belong to the section "". Values use Godot Variant
 // syntax (strings quoted), or plain text with `value_style`. The static functions also read
 // and write any Resource as INI (format FORMAT_INI of ResourceTextSerializer).
-class INI : public TextDataFormat {
-	GDCLASS(INI, TextDataFormat);
+class INI : public TextDataFile {
+	GDCLASS(INI, TextDataFile);
 
 public:
 	enum ValueSyntax {

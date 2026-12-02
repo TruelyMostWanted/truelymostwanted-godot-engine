@@ -140,7 +140,7 @@ protected:
 	virtual void _commit() {}
 	// A node as plain data (copies): an INDEXED node as an Array, a NAMED one as a Dictionary, nested the same way.
 	virtual Variant _get_data(const Variant &p_node) const;
-	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFormat.set_data().
+	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFile.set_data().
 	virtual Error _set_root(const Variant &p_data);
 
 	// Text-preserving edits (#477, #577): a subclass locates the entry of an edit in the kept text of the format,

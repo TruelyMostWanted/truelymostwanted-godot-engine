@@ -68,7 +68,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	// A table file (JSON or a TextDataFormat) larger than the document limit.
+	// A table file (JSON or a TextDataFile) larger than the document limit.
 	static bool is_large(const String &p_path);
 	// Starts loading the file; null if it cannot be loaded (check_path() error). Errors of the file arrive in load_finished.
 	static Ref<EditorDataFile> open(const String &p_path);

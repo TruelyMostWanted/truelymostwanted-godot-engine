@@ -32,15 +32,26 @@
 
 #include "core/io/resource.h"
 
+// A text file as a Resource: the text, the file it came from, load and save, and the error of the last read with
+// line and column (0 = unknown). Godot's TextFile API (has_text, get_text, set_text, load_text, reload_from_file) is
+// unchanged. Base of the data files (TextDataFile: JSON, CSV, INI, CFG, XML, YAML, TOML), which keep the text of
+// the last parse here (#612).
 class TextFile : public Resource {
 	GDCLASS(TextFile, Resource);
 
 private:
-	String text;
 	String path;
 
 protected:
+	String text;
+	String error_message;
+	int error_line = 0;
+	int error_column = 0;
+
+	static void _bind_methods();
+
 	virtual bool editor_can_reload_from_file() override { return false; }
+	void _clear_error();
 
 public:
 	virtual bool has_text() const;
@@ -49,5 +60,17 @@ public:
 	virtual void reload_from_file() override;
 
 	void set_file_path(const String &p_path) { path = p_path; }
+	String get_file_path() const { return path; }
 	Error load_text(const String &p_path);
+
+	// Reads the file into the text (like ConfigFile.load(); no resource cache, resource_path unchanged). The data
+	// files parse it.
+	virtual Error load(const String &p_path);
+	// Writes the text to a file. The data files write their kept text or their data.
+	virtual Error save(const String &p_path);
+
+	// The error of the last read or parse: empty message when there was none; the line is 1-based, 0 = unknown.
+	String get_error_message() const { return error_message; }
+	int get_error_line() const { return error_line; }
+	int get_error_column() const { return error_column; }
 };

@@ -36,7 +36,7 @@
 #include "core/io/json.h"
 #include "core/io/missing_resource.h"
 #include "core/io/resource_loader.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/aabb.h"
 #include "core/math/basis.h"
@@ -2554,19 +2554,19 @@ ResourceTextSerializer::~ResourceTextSerializer() {
 	singleton = nullptr;
 }
 
-Ref<TextDataFormat> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
+Ref<TextDataFile> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
 	static const char *format_classes[FORMAT_MAX] = { nullptr, "INI", "CSV", "XML", "TOML", "YAML" };
-	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFormat>());
+	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFile>());
 	if (!format_classes[p_format]) {
-		return Ref<TextDataFormat>();
+		return Ref<TextDataFile>();
 	}
 	const StringName format_class = format_classes[p_format];
-	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFormat>(), vformat("The %s format is not available in this build.", format_class));
-	Ref<TextDataFormat> format = Object::cast_to<TextDataFormat>(ClassDB::instantiate(format_class));
+	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFile>(), vformat("The %s format is not available in this build.", format_class));
+	Ref<TextDataFile> format = Object::cast_to<TextDataFile>(ClassDB::instantiate(format_class));
 	ERR_FAIL_COND_V(format.is_null(), format);
 	// The text options of `p_source`, if it is an instance of the same class.
 	if (p_source.is_valid() && p_source->get_class() == format->get_class()) {
-		Ref<TextDataFormat> copy = p_source->duplicate();
+		Ref<TextDataFile> copy = p_source->duplicate();
 		return copy;
 	}
 	return format;

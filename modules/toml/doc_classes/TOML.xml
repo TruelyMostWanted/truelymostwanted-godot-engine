@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="TOML" inherits="TextDataFormat" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="TOML" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		Reads and writes TOML, and any [Resource] as a TOML file.
 	</brief_description>
@@ -54,8 +54,8 @@
 		[b]Reading:[/b] all of TOML 1.0 is supported: tables, dotted keys, arrays of tables, inline tables, basic, literal and multi-line strings, integers in decimal, hexadecimal ([code]0x[/code]), octal ([code]0o[/code]) and binary ([code]0b[/code]), floats including [code]inf[/code] and [code]nan[/code], booleans and comments. Dates and times have no [Variant] type and are returned as [String]s, as written in the file. Errors stop the parsing and are reported with line and column.
 		[b]Writing:[/b] keys keep their order. In each table the plain keys come first, then its sub-tables and arrays of tables, because TOML does not allow a key of a table after the header of one of its sub-tables. Strings with line breaks are written as multi-line strings. Arrays that contain tables together with other values are written with inline tables.
 		[b]Note:[/b] TOML has no [code]null[/code]. A key whose value is [code]null[/code] is left out, so it reads back as missing (a resource property keeps its default value); inside an array, [code]null[/code] is written as an empty string [code]""[/code]. When a resource is loaded, an empty string sets an object property to [code]null[/code] and keeps the default value of a number or [bool] property.
-		[b]Resource and files:[/b] [TOML] is a [Resource] (see [TextDataFormat]). [code]load("res://x.toml")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextDataFormat.load] and [method TextDataFormat.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
-		[b]Changes:[/b] changing the data ([member TextDataFormat.data] in the inspector, [member TextDataFormat.data], [method set_value], [method erase_table] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. the format properties set to [code]null[/code] uses the project settings.
+		[b]Resource and files:[/b] [TOML] is a [Resource] (see [TextDataFile]). [code]load("res://x.toml")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextDataFile.load] and [method TextDataFile.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
+		[b]Changes:[/b] changing the data ([member TextDataFile.data] in the inspector, [member TextDataFile.data], [method set_value], [method erase_table] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. the format properties set to [code]null[/code] uses the project settings.
 		[b]Paths:[/b] a table path is dotted ([code]"window.size"[/code]); the empty path [code]""[/code] is the root table. A table name that contains [code].[/code] or [code]\[/code] is escaped with [code]\[/code] in the path ([code]"a\.b"[/code] is the one table [code]a.b[/code]).
 		[codeblocks]
 		[gdscript]
@@ -92,7 +92,7 @@
 			<return type="void" />
 			<param index="0" name="table_path" type="String" />
 			<description>
-				Erases the table at [param table_path] with all its keys and sub-tables. Prints an error if it does not exist; the root table can't be erased (use [method TextDataFormat.clear]). Drops the kept parsed text.
+				Erases the table at [param table_path] with all its keys and sub-tables. Prints an error if it does not exist; the root table can't be erased (use [method TextDataFile.clear]). Drops the kept parsed text.
 			</description>
 		</method>
 		<method name="erase_table_key">
@@ -185,6 +185,6 @@
 		</method>
 	</methods>
 	<members>
-		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFormat" default="{}" />
+		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{}" />
 	</members>
 </class>

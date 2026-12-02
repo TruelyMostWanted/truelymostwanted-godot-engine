@@ -33,7 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/data_table_view.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
@@ -718,7 +718,7 @@ String DataTableActions::get_text(const Resource *p_resource) {
 		// Full precision: numbers the edit did not touch keep their value.
 		return text.is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : text;
 	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
 	}
@@ -736,7 +736,7 @@ String DataTableActions::take_over_text(const Ref<Resource> &p_resource) {
 	TextEditorBase *text_editor = get_text_editor(p_resource);
 	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
 	JSON *json = Object::cast_to<JSON>(p_resource.ptr());
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource.ptr());
+	TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (text_edit && text_edit->get_text() != _data_table_actions_lf(get_text(p_resource.ptr()))) {
 		if (json) {
 			json->parse(text_edit->get_text(), true);

@@ -1287,7 +1287,7 @@
 		<member name="editor/version_control/plugin_name" type="String" setter="" getter="" default="&quot;&quot;">
 		</member>
 		<member name="filesystem/data/schema_files" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
-			The [DataTableSchema] files of the project. When a data file (JSON, INI, CSV, XML, TOML, YAML) is open in the script editor, the editor validates it while typing against the first schema in this list whose [member DataTableSchema.file_patterns] match the file's path, and marks the lines of all issues. Used by the editor only; at runtime, pass the schema to [method TextDataFormat.validate] or [method DataTableSchema.validate] directly.
+			The [DataTableSchema] files of the project. When a data file (JSON, INI, CSV, XML, TOML, YAML) is open in the script editor, the editor validates it while typing against the first schema in this list whose [member DataTableSchema.file_patterns] match the file's path, and marks the lines of all issues. Used by the editor only; at runtime, pass the schema to [method TextDataFile.validate] or [method DataTableSchema.validate] directly.
 			See also [member EditorSettings.text_editor/data_files/schema_validation_max_size_mb].
 		</member>
 		<member name="filesystem/import/blender/enabled" type="bool" setter="" getter="" default="true">

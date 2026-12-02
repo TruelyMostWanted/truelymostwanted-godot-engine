@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  text_data_format.h                                                    */
+/*  text_data_file.h                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -31,14 +31,15 @@
 #pragma once
 
 #include "core/io/data_table_validation.h"
-#include "core/io/resource.h"
 #include "core/io/serializer_options.h"
+#include "core/io/text_file.h"
 #include "core/templates/list.h"
 #include "core/variant/variant.h"
 
 class DataTableSchema;
 
-// Base of the data file classes INI, CSV, XML, TOML and YAML (and of formats added by modules or extensions).
+// Base of the data file classes JSON, CSV, INI, CFG, XML, TOML and YAML (and of formats added by modules or extensions). A TextFile
+// (the text, load, save, error with line/column) with parsed `data` on top.
 // One instance holds the parsed `data` of one text file. Like JSON, the classes are Resources: load() of a
 // plain file returns them, and the static parse_string()/stringify() of every format stay available.
 // The text given to parse() can be kept (the editor does), so saving an unchanged file keeps comments and
@@ -48,14 +49,10 @@ class DataTableSchema;
 // load/save, validate, extensions. No data model shared by the formats: each class types `data` and has its own
 // editing API and inspector; docks by use (Data Tree for structure, the shared Data Tables dock). New virtuals
 // here only for this lifecycle (truely/ARCHITECTURE.md 2.7).
-class TextDataFormat : public Resource {
-	GDCLASS(TextDataFormat, Resource);
+class TextDataFile : public TextFile {
+	GDCLASS(TextDataFile, TextFile);
 
 	Variant format_data;
-	String parsed_text;
-	String parse_error_message;
-	int parse_error_line = 0;
-	int parse_error_column = 0;
 
 protected:
 	static void _bind_methods();
@@ -109,14 +106,20 @@ public:
 	Ref<DataTableValidation> validate(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// Reads and parses a file (like ConfigFile.load(); no resource cache, resource_path unchanged).
-	Error load(const String &p_path);
+	virtual Error load(const String &p_path) override;
 	// Writes the text of get_save_text() to a file (like ConfigFile.save()).
-	Error save(const String &p_path);
+	virtual Error save(const String &p_path) override;
 
-	String get_parsed_text() const { return parsed_text; }
-	String get_error_message() const { return parse_error_message; }
-	int get_error_line() const { return parse_error_line; }
-	int get_error_column() const { return parse_error_column; }
+	// TextFile: the text is the kept text of the last parse(); get_text() is the text the file has when saved (the kept
+	// text, or `data` encoded); set_text() parses the text and keeps it.
+	virtual String get_text() const override;
+	virtual void set_text(const String &p_code) override;
+	virtual void reload_from_file() override;
+
+	// The text kept by parse() (empty if it was not kept or `data` changed since).
+	String get_parsed_text() const { return text; }
+	// Keeps `p_text` as the kept text without parsing it; the caller has checked that it reads as `data` (#577). Not bound.
+	void set_parsed_text(const String &p_text) { text = p_text; }
 
 	void get_recognized_extensions_list(List<String> *r_extensions) const { _get_extensions(r_extensions); }
 	PackedStringArray get_recognized_extensions() const;

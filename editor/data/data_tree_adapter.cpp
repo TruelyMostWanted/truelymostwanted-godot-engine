@@ -38,7 +38,7 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -615,7 +615,7 @@ Error DataTreeAdapter::_set_root(const Variant &p_data) {
 		json->emit_changed();
 		return OK;
 	}
-	if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		format->set_data(p_data);
 		return OK;
 	}
@@ -874,7 +874,7 @@ static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStr
 
 // True when the lines of the top-level key of `p_path` were replaced and the result parses to the expected data; false
 // changes nothing. A deeper path changes the container inside the value of its first segment: that key is written again.
-static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const PackedStringArray &p_path, const Variant &p_container) {
+static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedStringArray &p_path, const Variant &p_container) {
 	const String key = p_path[0];
 	const String class_name = p_format->get_class();
 	const bool yaml = class_name == "YAML";
@@ -953,7 +953,7 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	while (last > first && _data_tree_adapter_is_blank_or_comment(lines[last])) {
 		last--;
 	}
-	Ref<TextDataFormat> encoder = p_format->duplicate(); // Keeps the text options of the format.
+	Ref<TextDataFile> encoder = p_format->duplicate(); // Keeps the text options of the format.
 	ERR_FAIL_COND_V(encoder.is_null(), false);
 	Dictionary single;
 	single[key] = value;
@@ -972,7 +972,7 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	}
 	const String new_text = String("\n").join(result);
 	// Only a result that reads back as exactly the edited data is used.
-	Ref<TextDataFormat> checker = p_format->duplicate();
+	Ref<TextDataFile> checker = p_format->duplicate();
 	ERR_FAIL_COND_V(checker.is_null(), false);
 	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
 		return false;
@@ -986,7 +986,7 @@ Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Vari
 	if (p_path.is_empty()) {
 		return _set_root(p_data);
 	}
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
+	TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
 	if (format && _data_tree_adapter_splice_text(format, p_path, p_data)) {
 		return OK;
 	}

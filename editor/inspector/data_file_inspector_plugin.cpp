@@ -35,7 +35,7 @@
 #include "core/io/data_table.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "editor/data/data_tree_adapter.h"
@@ -69,7 +69,7 @@ int DataFileInspectorView::get_row_count(const Ref<Resource> &p_resource) {
 }
 
 String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) {
-	const Ref<TextDataFormat> format = p_resource;
+	const Ref<TextDataFile> format = p_resource;
 	const Ref<JSON> json = p_resource;
 	const String error = format.is_valid() ? format->get_error_message() : (json.is_valid() ? json->get_error_message() : String());
 	if (!error.is_empty()) {
@@ -129,7 +129,7 @@ void EditorInspectorPluginDataFile::parse_begin(Object *p_object) {
 }
 
 void EditorInspectorPluginDataFile::parse_category(Object *p_object, const String &p_category) {
-	// Below the first category (the format class, or TextDataFormat if the format has no own properties).
+	// Below the first category (the format class, or TextDataFile if the format has no own properties).
 	if (!view_added) {
 		_add_view(p_object);
 	}

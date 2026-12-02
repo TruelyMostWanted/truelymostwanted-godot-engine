@@ -98,7 +98,8 @@
 #include "core/io/stream_peer_tls.h"
 #include "core/io/streaming_assets_server.h"
 #include "core/io/tcp_server.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/translation_loader_po.h"
 #include "core/io/udp_server.h"
 #include "core/io/uds_server.h"
@@ -419,8 +420,9 @@ void register_core_types() {
 	GDREGISTER_CLASS(XMLParser);
 	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
 	GDREGISTER_CLASS(XMLWriter);
+	GDREGISTER_CLASS(TextFile);
+	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
 	GDREGISTER_CLASS(JSON);
-	GDREGISTER_ABSTRACT_CLASS(TextDataFormat);
 	GDREGISTER_CLASS(XMLElement);
 	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(INI);

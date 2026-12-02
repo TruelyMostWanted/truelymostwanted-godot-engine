@@ -36,7 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
@@ -1489,9 +1489,9 @@ static String _detect_csv_delimiter(const String &p_text) {
 	return delimiter;
 }
 
-// JSON is not a TextDataFormat (null; handled by the callers). CSV is read and written as rows: no header mode.
-static Ref<TextDataFormat> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format, const String &p_text = String()) {
-	Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(p_format, p_text_format);
+// JSON is not a TextDataFile (null; handled by the callers). CSV is read and written as rows: no header mode.
+static Ref<TextDataFile> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format, const String &p_text = String()) {
+	Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(p_format, p_text_format);
 	const Ref<CSV> csv = format;
 	if (csv.is_valid()) {
 		csv->set_headers(false);
@@ -1515,7 +1515,7 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 		error = json->get_error_message();
 		line = json->get_error_line();
 	} else {
-		const Ref<TextDataFormat> format = _create_text_format(p_format, p_text_format, p_text);
+		const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format, p_text);
 		ERR_FAIL_COND_V(format.is_null(), ERR_UNAVAILABLE);
 		err = format->parse(p_text);
 		data = format->get_data();
@@ -1547,7 +1547,7 @@ String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, con
 	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
 		return JSON::stringify(data, p_text_format.is_valid() ? ResourceTextSerializer::get_options(Ref<SerializerOptions>(), p_text_format).indent : String("\t"), false);
 	}
-	const Ref<TextDataFormat> format = _create_text_format(p_format, p_text_format);
+	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format);
 	ERR_FAIL_COND_V(format.is_null(), String());
 	format->set_data(data);
 	String text, error;

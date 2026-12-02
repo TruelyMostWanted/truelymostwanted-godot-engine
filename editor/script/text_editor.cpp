@@ -31,7 +31,7 @@
 #include "text_editor.h"
 
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/templates/hash_set.h"
 #include "editor/script/data_table_schema_lookup.h"
@@ -44,9 +44,8 @@ void TextEditor::_validate_script() {
 
 	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
 	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
-	Ref<JSON> json_file = edited_res;
-	Ref<TextDataFormat> data_file = edited_res;
-	if (json_file.is_null() && data_file.is_null()) {
+	Ref<TextDataFile> data_file = edited_res;
+	if (data_file.is_null()) {
 		return;
 	}
 
@@ -69,22 +68,7 @@ void TextEditor::_validate_script() {
 	int error_column = 0;
 	Ref<DataTableValidation> validation;
 	const Ref<DataTableSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataTableSchema>() : EditorDataTableSchemaLookup::find_schema(edited_res->get_path());
-	if (json_file.is_valid()) {
-		// Truely (#456): JSON.parse() emits no `changed` (TextDataFormat.parse() does): the data docks and the
-		// Inspector follow the typed text.
-		const bool changed = json_file->get_parsed_text() != text;
-		const Error err = json_file->parse(text, true);
-		if (changed) {
-			json_file->emit_changed();
-		}
-		if (err != OK) {
-			error = json_file->get_error_message();
-			issue_lines.push_back(json_file->get_error_line());
-		} else if (schema.is_valid()) {
-			validation = schema->validate(json_file->get_data(), validation_options);
-			validation->resolve_lines(text);
-		}
-	} else if (data_file->parse(text, true) != OK) {
+	if (data_file->parse(text, true) != OK) {
 		error = data_file->get_error_message();
 		issue_lines.push_back(MAX(data_file->get_error_line() - 1, 0));
 		error_column = MAX(data_file->get_error_column() - 1, 0);
@@ -144,15 +128,6 @@ void TextEditor::apply_code() {
 		text_file->set_text(code_editor->get_text_editor()->get_text());
 	}
 
-	Ref<JSON> json_file = edited_res;
-	if (json_file.is_valid()) {
-		json_file->parse(code_editor->get_text_editor()->get_text(), true);
-	}
-
-	Ref<TextDataFormat> data_file = edited_res;
-	if (data_file.is_valid()) {
-		data_file->parse(code_editor->get_text_editor()->get_text(), true);
-	}
 	code_editor->get_text_editor()->get_syntax_highlighter()->update_cache();
 }
 
@@ -193,7 +168,7 @@ void TextEditor::convert_indent() {
 }
 
 ScriptEditorBase *TextEditor::create_editor(const Ref<Resource> &p_resource) {
-	if (Object::cast_to<TextFile>(*p_resource) || Object::cast_to<JSON>(*p_resource) || Object::cast_to<TextDataFormat>(*p_resource)) {
+	if (Object::cast_to<TextFile>(*p_resource)) {
 		return memnew(TextEditor);
 	}
 	return nullptr;

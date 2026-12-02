@@ -43,7 +43,8 @@ TEST_FORCE_LINK(test_data_table_editor)
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -54,7 +55,6 @@ TEST_FORCE_LINK(test_data_table_editor)
 #include "editor/data/data_table_editor.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/import/resource_importer_csv_dataset.h"
-#include "scene/resources/text_file.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
@@ -248,8 +248,8 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	CHECK(DataTableEditor::can_open_automatically(xml.ptr()));
 }
 
-[[maybe_unused]] static Ref<TextDataFormat> make_format(const StringName &p_class, const String &p_text) {
-	Ref<TextDataFormat> format = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate(p_class)));
+[[maybe_unused]] static Ref<TextDataFile> make_format(const StringName &p_class, const String &p_text) {
+	Ref<TextDataFile> format = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate(p_class)));
 	CHECK(format.is_valid());
 	if (format.is_valid()) {
 		CHECK(format->parse(p_text) == OK);
@@ -259,7 +259,7 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 
 #ifdef MODULE_YAML_ENABLED
 TEST_CASE("[DataTableEditor] YAML tables") {
-	Ref<TextDataFormat> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
+	Ref<TextDataFile> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
 	REQUIRE(yaml.is_valid());
 	CHECK(DataFileTable::find_tables(yaml).size() == 1);
 	// Several documents: not a table (the encoder writes the first document only).
@@ -280,7 +280,7 @@ TEST_CASE("[DataTableEditor] YAML tables") {
 }
 
 TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited table") {
-	Ref<TextDataFormat> yaml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	Ref<TextDataFile> yaml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(yaml.is_valid());
 	const String text = "# The units of the game.\ntitle: units # shown in the menu\n\n# The roster.\nunits:\n  - name: knight\n  - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
 	REQUIRE(yaml->parse(text, true) == OK);
@@ -299,13 +299,13 @@ TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited t
 	CHECK(saved.contains("mage"));
 	CHECK_FALSE(saved.contains("archer"));
 	// The same text, read again, has the edit.
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
 }
 
 TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level key again") {
-	Ref<TextDataFormat> yaml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	Ref<TextDataFile> yaml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(yaml.is_valid());
 	const String text = "# The game.\ntitle: units # shown in the menu\n\nconfig:\n  # Inside the edited key.\n  units:\n    - name: knight\n    - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
 	REQUIRE(yaml->parse(text, true) == OK);
@@ -324,7 +324,7 @@ TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level ke
 	CHECK_FALSE(saved.contains("archer"));
 	// Inside the edited key the encoder writes no comments: this is the documented limit.
 	CHECK_FALSE(saved.contains("# Inside the edited key."));
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
 }
@@ -332,7 +332,7 @@ TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level ke
 
 #ifdef MODULE_TOML_ENABLED
 TEST_CASE("[DataTableEditor] TOML arrays of tables") {
-	Ref<TextDataFormat> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
+	Ref<TextDataFile> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
 	REQUIRE(toml.is_valid());
 	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(toml);
 	REQUIRE(tables.size() == 1);
@@ -347,7 +347,7 @@ TEST_CASE("[DataTableEditor] TOML arrays of tables") {
 }
 
 TEST_CASE("[DataTableEditor] A TOML edit keeps the comments outside the edited table") {
-	Ref<TextDataFormat> toml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> toml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(toml.is_valid());
 	const String text = "# Header comment.\ntitle = \"units\" # the title\n\n# Knight.\n[[unit]]\nname = \"knight\"\nhp = 100\n\n[[unit]]\nname = \"archer\"\nhp = 80\n\n# Audio settings.\n[audio]\nvolume = 3 # loud\n";
 	REQUIRE(toml->parse(text, true) == OK);
@@ -364,13 +364,13 @@ TEST_CASE("[DataTableEditor] A TOML edit keeps the comments outside the edited t
 	CHECK(saved.contains("# Audio settings."));
 	CHECK(saved.contains("volume = 3 # loud"));
 	CHECK(saved.contains("hp = 90"));
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));
 }
 
 TEST_CASE("[DataTableEditor] A TOML edit at depth 2 writes only its top-level key again") {
-	Ref<TextDataFormat> toml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> toml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(toml.is_valid());
 	const String text = "# Header comment.\ntitle = \"game\" # the title\n\n[game]\n# Inside the edited key.\nname = \"g\"\n\n[[game.unit]]\nname = \"knight\"\nhp = 100\n\n[[game.unit]]\nname = \"archer\"\nhp = 80\n\n# Audio settings.\n[audio]\nvolume = 3 # loud\n";
 	REQUIRE(toml->parse(text, true) == OK);
@@ -386,7 +386,7 @@ TEST_CASE("[DataTableEditor] A TOML edit at depth 2 writes only its top-level ke
 	CHECK(saved.contains("# Audio settings.\n[audio]\nvolume = 3 # loud\n"));
 	CHECK(saved.contains("hp = 90"));
 	CHECK_FALSE(saved.contains("# Inside the edited key."));
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));
 }

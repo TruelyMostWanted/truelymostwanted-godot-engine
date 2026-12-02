@@ -32,7 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/resource_text_serializer.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
@@ -364,7 +364,7 @@ void EditorCSVSyntaxHighlighter::_update_cache() {
 	symbol_color = EDITOR_GET("text_editor/theme/highlighting/symbol_color");
 
 	// The delimiter of the edited file (its `delimiter`, or the project default).
-	Ref<TextDataFormat> data_file = _get_edited_resource();
+	Ref<TextDataFile> data_file = _get_edited_resource();
 	delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file));
 }
 

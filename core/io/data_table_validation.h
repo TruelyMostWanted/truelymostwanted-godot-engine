@@ -35,7 +35,7 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
-// Settings of one validation run (DataTableSchema.validate(), TextDataFormat.validate()).
+// Settings of one validation run (DataTableSchema.validate(), TextDataFile.validate()).
 class DataTableValidationOptions : public Resource {
 	GDCLASS(DataTableValidationOptions, Resource);
 

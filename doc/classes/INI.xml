@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="INI" inherits="TextDataFormat" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="INI" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Reads and writes INI text as dictionaries, and any [Resource] as INI.
 	</brief_description>
 	<description>
-		[INI] converts INI text to a [Dictionary] and back, and offers the [ConfigFile] API ([method set_value], [method get_value], [method get_sections], ...) on the same data. Parsing, errors, [method TextDataFormat.load] and [method TextDataFormat.save] come from [TextDataFormat]; [method parse_string] and [method stringify] work on data without an instance, [method serialize] and [method deserialize] on resources.
+		[INI] converts INI text to a [Dictionary] and back, and offers the [ConfigFile] API ([method set_value], [method get_value], [method get_sections], ...) on the same data. Parsing, errors, [method TextDataFile.load] and [method TextDataFile.save] come from [TextDataFile]; [method parse_string] and [method stringify] work on data without an instance, [method serialize] and [method deserialize] on resources.
 		The data is a [Dictionary] of sections: each section name maps to a [Dictionary] of keys and values. Keys before the first [code][section][/code] header belong to the section [code]""[/code] and are written first, without a header. Lines starting with [code];[/code] or [code]#[/code] are comments. A section that appears twice is merged.
 		Values are written in Godot's [Variant] syntax, like [ConfigFile]: strings are quoted, numbers, [code]true[/code]/[code]false[/code] and [code]null[/code] are plain, other types use their constructor ([code]Vector2(1, 2)[/code]). With [member INI.value_style], values are plain text that other tools can read. Reading understands both forms; text that is neither a number, a boolean, [code]null[/code] nor Godot syntax is a [String].
 		[codeblocks]
@@ -39,8 +39,8 @@
 		GD.Print(Ini.Stringify(new Godot.Collections.Dictionary { { "audio", audio } }));
 		[/csharp]
 		[/codeblocks]
-		[b]Resource and files:[/b] [INI] is a [Resource] (see [TextDataFormat]). [code]load("res://x.ini")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextDataFormat.load] and [method TextDataFormat.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
-		[b]Changes:[/b] changing the data ([member TextDataFormat.data] in the inspector, [member TextDataFormat.data], [method set_value], [method erase_section] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. the format properties set to [code]null[/code] uses the project settings.
+		[b]Resource and files:[/b] [INI] is a [Resource] (see [TextDataFile]). [code]load("res://x.ini")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextDataFile.load] and [method TextDataFile.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
+		[b]Changes:[/b] changing the data ([member TextDataFile.data] in the inspector, [member TextDataFile.data], [method set_value], [method erase_section] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. the format properties set to [code]null[/code] uses the project settings.
 		[b]ConfigFile and INI:[/b] files with the extension [code].ini[/code] or [code].cfg[/code] load as [INI]. Godot's own [code]export_presets.cfg[/code] and [code]override.cfg[/code] are not listed as [INI] resources in the editor, but [method @GDScript.load] still reads them; [ConfigFile] reads any [code].cfg[/code] file. [method set_value] with a [code]null[/code] value erases the key, and an emptied section is erased with it, like [ConfigFile]. Use [method to_config_file] and [method from_config_file] to convert between the two classes.
 		[codeblocks]
 		[gdscript]
@@ -161,7 +161,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="text" type="String" />
 			<description>
-				Parses the INI [param text] and returns its sections. Returns an empty [Dictionary] and prints the error if the text can't be read. Use [method TextDataFormat.parse] for the error details.
+				Parses the INI [param text] and returns its sections. Returns an empty [Dictionary] and prints the error if the text can't be read. Use [method TextDataFile.parse] for the error details.
 			</description>
 		</method>
 		<method name="save_encrypted">
@@ -217,7 +217,7 @@
 		</method>
 	</methods>
 	<members>
-		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFormat" default="{}" />
+		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{}" />
 		<member name="list_separator" type="String" setter="set_list_separator" getter="get_list_separator" default="&quot;.&quot;">
 			The separator between the table name and the row in the sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code].
 		</member>

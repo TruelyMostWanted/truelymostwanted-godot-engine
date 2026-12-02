@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/ref_counted.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/typed_array.h"
@@ -86,8 +86,8 @@ public:
 // - "text": the text of the direct children joined (String; read only, stringify() uses it without "children").
 // get_root() returns an XMLElement view of that tree. The static functions also read and write any Resource as
 // XML (format FORMAT_XML of ResourceTextSerializer).
-class XML : public TextDataFormat {
-	GDCLASS(XML, TextDataFormat);
+class XML : public TextDataFile {
+	GDCLASS(XML, TextDataFile);
 
 public:
 	// DataTable rows: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.

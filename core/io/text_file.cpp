@@ -32,6 +32,7 @@
 
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/object/class_db.h"
 
 bool TextFile::has_text() const {
 	return !text.is_empty();
@@ -68,10 +69,44 @@ Error TextFile::load_text(const String &p_path) {
 	ERR_FAIL_COND_V_MSG(s.append_utf8((const char *)w) != OK, ERR_INVALID_DATA, "Script '" + p_path + "' contains invalid unicode (UTF-8), so it was not loaded. Please ensure that scripts are saved in valid UTF-8 unicode.");
 	text = s;
 	path = p_path;
+	_clear_error();
 #ifdef TOOLS_ENABLED
 	if (ResourceLoader::get_timestamp_on_load()) {
 		set_last_modified_time(FileAccess::get_modified_time(path));
 	}
 #endif // TOOLS_ENABLED
 	return OK;
+}
+
+void TextFile::_clear_error() {
+	error_message = String();
+	error_line = 0;
+	error_column = 0;
+}
+
+Error TextFile::load(const String &p_path) {
+	return load_text(p_path);
+}
+
+Error TextFile::save(const String &p_path) {
+	Error err = OK;
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't open '%s' for writing (in exported projects, res:// is read-only: use user://).", p_path));
+	file->store_string(get_text());
+	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
+		return ERR_CANT_CREATE;
+	}
+	return OK;
+}
+
+void TextFile::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("has_text"), &TextFile::has_text);
+	ClassDB::bind_method(D_METHOD("get_text"), &TextFile::get_text);
+	ClassDB::bind_method(D_METHOD("set_text", "text"), &TextFile::set_text);
+	ClassDB::bind_method(D_METHOD("load_text", "path"), &TextFile::load_text);
+	ClassDB::bind_method(D_METHOD("load", "path"), &TextFile::load);
+	ClassDB::bind_method(D_METHOD("save", "path"), &TextFile::save);
+	ClassDB::bind_method(D_METHOD("get_error_message"), &TextFile::get_error_message);
+	ClassDB::bind_method(D_METHOD("get_error_line"), &TextFile::get_error_line);
+	ClassDB::bind_method(D_METHOD("get_error_column"), &TextFile::get_error_column);
 }

@@ -36,7 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
@@ -774,7 +774,7 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		const String path = p_resource->get_path();
 		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
 	}
-	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
+	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFile>(p_resource.ptr()))) {
 		return false;
 	}
 	const String path = p_resource->get_path();
@@ -954,7 +954,7 @@ void DataFileTable::_commit_data(const Variant &p_data) {
 	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
 		json->set_data(p_data);
 		json->emit_changed(); // JSON.set_data() does not emit it.
-	} else if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	} else if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		format->set_data(p_data);
 	}
 }
@@ -965,7 +965,7 @@ String DataFileTable::_get_text() const {
 		// Full precision: numbers the edit did not touch keep their value.
 		return text.is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : text;
 	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
 	}
@@ -976,7 +976,7 @@ String DataFileTable::get_kept_text() const {
 	if (const JSON *json = Object::cast_to<JSON>(resource.ptr())) {
 		return json->get_parsed_text();
 	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		return format->get_parsed_text();
 	}
 	return String();
@@ -988,7 +988,7 @@ bool DataFileTable::_set_text(const String &p_text) {
 	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
 		err = json->parse(p_text, true);
 		json->emit_changed();
-	} else if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	} else if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		err = format->parse(p_text, true); // Emits `changed`.
 	}
 	writing = false;
