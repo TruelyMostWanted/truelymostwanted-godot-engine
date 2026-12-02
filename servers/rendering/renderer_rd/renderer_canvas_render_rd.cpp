@@ -2403,6 +2403,7 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 	}
 
 	// Skip rect commands that are fully off screen, unless the whole item is on screen.
+	// For repeat items global_rect_cache is the merged rect of all repeats, so "enclosed" means no cull (safe).
 	Rect2 cull_rect;
 	bool cull = p_cull_commands && !command_cull_screen_rect.encloses(p_item->global_rect_cache) && get_command_cull_rect(command_cull_screen_rect, command_cull_canvas_transform * base_transform, cull_rect);
 

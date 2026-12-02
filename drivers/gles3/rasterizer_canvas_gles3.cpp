@@ -830,6 +830,7 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
 	}
 
 	// Skip rect commands that are fully off screen, unless the whole item is on screen.
+	// For repeat items global_rect_cache is the merged rect of all repeats, so "enclosed" means no cull (safe).
 	const Transform2D screen_transform = base_transform;
 	Rect2 cull_rect;
 	bool cull = p_cull_commands && !command_cull_screen_rect.encloses(p_item->global_rect_cache) && get_command_cull_rect(command_cull_screen_rect, screen_transform, cull_rect);

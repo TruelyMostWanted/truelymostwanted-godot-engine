@@ -172,6 +172,7 @@ bool RendererCanvasCull::_is_plain_item(const Item *p_item) const {
 
 bool RendererCanvasCull::_is_ysort_cullable(const Item *p_item) const {
 	// No children of its own: Y-sorted ones are in the flattened list.
+	// update_when_visible and interpolated items need no exclusion: redraw_request only runs for on-screen items, and an interpolated xform is already in ysort_xform.
 	return (p_item->sort_y || p_item->child_items.is_empty()) && _is_plain_item(p_item);
 }
 
