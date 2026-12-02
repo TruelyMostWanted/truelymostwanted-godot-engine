@@ -278,8 +278,8 @@ public:
 	// stored properties of the nodes, chosen by the options like create_from_array(); a node without a property leaves
 	// its cell absent.
 	static Ref<DataTable> create_from_nodes(Node *p_root, int p_mode, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_use_relative_paths = true);
-	// Writes the present cells that differ from the node's value back, finding each row's node by `node_path` from
-	// `p_root`. A missing node is skipped with one warning.
+	// Writes the present cells that differ from the node's value back, finding each row's node by `node_path` (or the
+	// key column) from `p_root`. A missing node is skipped with one warning.
 	Error apply_to_nodes(Node *p_root) const;
 
 	// Formats. The text written is canonical: no comments, the order and indent of the options.

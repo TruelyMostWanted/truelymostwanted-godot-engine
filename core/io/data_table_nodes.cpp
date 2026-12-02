@@ -257,8 +257,12 @@ Ref<DataTable> DataTable::create_from_nodes(Node *p_root, int p_mode, const Ref<
 
 Error DataTable::apply_to_nodes(Node *p_root) const {
 	ERR_FAIL_NULL_V(p_root, ERR_INVALID_PARAMETER);
-	const int path_column = find_column(_nodes_path_column());
-	ERR_FAIL_COND_V_MSG(path_column == -1, ERR_INVALID_DATA, "The table has no \"node_path\" column.");
+	// The `node_path` column, else the key column: a CSV file reads the marked key column back as `Key`.
+	int path_column = find_column(_nodes_path_column());
+	if (path_column == -1 && get_key_column() != StringName()) {
+		path_column = find_column(get_key_column());
+	}
+	ERR_FAIL_COND_V_MSG(path_column == -1, ERR_INVALID_DATA, "The table has no \"node_path\" column and no key column.");
 	LocalVector<Vector<String>> parts;
 	LocalVector<bool> warned;
 	for (int column = 0; column < get_column_count(); column++) {

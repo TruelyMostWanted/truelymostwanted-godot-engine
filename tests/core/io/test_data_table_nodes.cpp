@@ -176,6 +176,16 @@ TEST_CASE("[SceneTree][DataTable][Nodes] apply_node_table writes changed cells b
 	CHECK(root->apply_node_table(table) == OK);
 	ERR_PRINT_ON;
 
+	// Without a node_path column the key column holds the paths (a CSV file reads it back as `Key`).
+	Ref<DataTable> keyed;
+	keyed.instantiate();
+	keyed->add_column("Key", Variant::STRING);
+	keyed->add_column("visible", Variant::BOOL);
+	keyed->set_key_column("Key");
+	keyed->set_value("B", "visible", false);
+	CHECK(root->apply_node_table(keyed) == OK);
+	CHECK_FALSE(Object::cast_to<Node2D>(root->get_node(NodePath("B")))->is_visible());
+
 	Ref<DataTable> plain;
 	plain.instantiate();
 	plain->add_column("visible", Variant::BOOL);

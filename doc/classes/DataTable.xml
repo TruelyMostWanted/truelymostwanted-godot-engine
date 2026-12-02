@@ -98,8 +98,8 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="root" type="Node" />
 			<description>
-				Writes the cells of a node table (see [method create_from_nodes]) back to the nodes. Each row's node is found by its [code]node_path[/code] cell from [param root] (a relative path, or an absolute one when [param root] is inside the tree). Only present cells whose value differs from the property are set; an absent cell leaves the property unchanged, and a column the node does not have is ignored. A cell is converted to the type of the property; a resource cell is loaded from its path ([constant SerializerOptions.NESTED_OBJECT]: created from its fields).
-				A row whose node does not exist prints one warning and is skipped. Returns [constant ERR_INVALID_DATA] if the table has no [code]node_path[/code] column.
+				Writes the cells of a node table (see [method create_from_nodes]) back to the nodes. Each row's node is found by its [code]node_path[/code] cell from [param root]: a relative path, or an absolute one when [param root] is inside the tree. A table without a [code]node_path[/code] column uses its [member key_column] (a CSV file reads the key column back as [code]Key[/code]). Only present cells whose value differs from the property are set; an absent cell leaves the property unchanged, and a column the node does not have is ignored. A cell is converted to the type of the property; a resource cell is loaded from its path ([constant SerializerOptions.NESTED_OBJECT]: created from its fields).
+				A row whose node does not exist prints one warning and is skipped. Returns [constant ERR_INVALID_DATA] if the table has neither a [code]node_path[/code] column nor a key column.
 			</description>
 		</method>
 		<method name="clear_rows">
