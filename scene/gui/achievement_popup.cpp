@@ -42,6 +42,11 @@ void AchievementPopup::_place() {
 	set_anchors_and_offsets_preset(presets[corner], PRESET_MODE_MINSIZE, theme_cache.margin);
 }
 
+void AchievementPopup::_fit() {
+	reset_size();
+	_place();
+}
+
 void AchievementPopup::_show_next() {
 	if (queue.is_empty()) {
 		remaining = 0.0;
@@ -56,9 +61,11 @@ void AchievementPopup::_show_next() {
 	queue.remove_at(0);
 	item->set_achievement(id);
 	remaining = duration;
+	show();
 	reset_size();
 	_place();
-	show();
+	// The minimum size may still be stale on the first show; redo it once layout has settled.
+	callable_mp(this, &AchievementPopup::_fit).call_deferred();
 	set_process_internal(true);
 }
 
