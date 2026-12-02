@@ -41,7 +41,7 @@
 		var copy = (AudioBusSettings)ResourceTextSerializer.Deserialize(text, ResourceTextSerializer.Format.Xml);
 
 		// Options are a SerializerOptions resource (null = the project settings).
-		var json = new JSON { Indent = "" };
+		var json = new Json { Indent = "" };
 		var options = new SerializerOptions { EnumsAsNames = false };
 		string compact = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options, json);
 		[/csharp]
@@ -86,7 +86,7 @@
 				var list = ResourceTextSerializer.deserialize(csv_text, ResourceTextSerializer.FORMAT_CSV, &amp;"VoiceList", options, csv)
 				[/gdscript]
 				[csharp]
-				var csv = new CSV { Delimiter = ";" };
+				var csv = new Csv { Delimiter = ";" };
 				var options = new SerializerOptions();
 				var list = ResourceTextSerializer.Deserialize(csvText, ResourceTextSerializer.Format.Csv, "VoiceList", options, csv);
 				[/csharp]
@@ -155,7 +155,7 @@
 				var xml = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_XML)
 				[/gdscript]
 				[csharp]
-				var json = new JSON { Indent = "" };
+				var json = new Json { Indent = "" };
 				var options = new SerializerOptions { EnumsAsNames = false };
 				string compact = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options, json);
 				string xml = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Xml);

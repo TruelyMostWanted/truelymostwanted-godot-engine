@@ -247,7 +247,7 @@
 				csv.set_cells(0, 1, CSV.parse_string(DisplayServer.clipboard_get(), null, csv_format))
 				[/gdscript]
 				[csharp]
-				var csvFormat = new CSV { Delimiter = "\t", Headers = false };
+				var csvFormat = new Csv { Delimiter = "\t", Headers = false };
 				csv.SetCells(0, 1, Csv.ParseString(DisplayServer.ClipboardGet(), null, csvFormat));
 				[/csharp]
 				[/codeblocks]

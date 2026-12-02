@@ -279,7 +279,7 @@
 				var text = sheet.to_text(ResourceTextSerializer.FORMAT_JSON, json)
 				[/gdscript]
 				[csharp]
-				var json = new JSON { Indent = "\t" };
+				var json = new Json { Indent = "\t" };
 				string text = sheet.ToText(ResourceTextSerializer.Format.Json, json);
 				[/csharp]
 				[/codeblocks]

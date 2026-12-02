@@ -31,13 +31,13 @@
 		var xml = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_XML, preset)
 		[/gdscript]
 		[csharp]
-		var json = new JSON { Indent = "\t" };
+		var json = new Json { Indent = "\t" };
 		var options = new SerializerOptions { SortKeys = true };
 		string text = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options, json);
 
 		// Only the Control part of the properties, the color properties and the price of nested items, as CSV columns
-		var csv = new CSV { Delimiter = ";" };
-		var tableOptions = new SerializerOptions { NestedMode = SerializerOptions.NestedMode.Flatten };
+		var csv = new Csv { Delimiter = ";" };
+		var tableOptions = new SerializerOptions { NestedMode = SerializerOptions.NestedModeEnum.Flatten };
 		tableOptions.PropertyFilter = new[] { "c:Control", "t:Color", "p:data.price" };
 		var table = DataTable.CreateFromArray(items, null, tableOptions);
 		table.Save("user://items.csv", null, csv);
