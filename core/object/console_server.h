@@ -120,20 +120,22 @@ private:
 	HashMap<String, Command> commands;
 	LocalVector<String> history;
 	int history_size = 100;
-	bool cheats_enabled = false;
+	std::atomic<bool> cheats_enabled = false;
 
-	Mutex queue_mutex;
+	// Static: the logger outlives the server and reads the singleton under this lock, so destruction waits for a running log call.
+	static Mutex queue_mutex;
 	LocalVector<QueuedLine> queue;
 	int dropped_lines = 0;
-	std::atomic<bool> logging = false;
+	// Set once per frame by flush_output(): the logger only formats lines while it is true.
+	static std::atomic<bool> logging_enabled;
 
-	void _queue_line(const String &p_text, OutputLevel p_level);
 	void _emit(const String &p_text, OutputLevel p_level);
 	bool _find_command(const String &p_name, Command &r_command);
 	static void _parameters_from_method(const Callable &p_callable, Command &r_command);
 	static Error _parameters_from_array(const Array &p_parameters, LocalVector<Parameter> &r_parameters, String &r_error);
 	static String _usage(const String &p_name, const Command &p_command);
 	static String _type_name(Variant::Type p_type);
+	static bool _parse_int(const String &p_token, int64_t p_min, int64_t p_max, int64_t &r_value);
 	Ref<ConsoleResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
 
 protected:
@@ -167,7 +169,9 @@ public:
 	void set_cheats_enabled(bool p_enabled);
 	bool is_cheats_enabled() const;
 
-	// Emits the queued log lines on the calling (main) thread; Main::iteration() calls it once per frame.
+	// Queues a line for output_added from any thread; flush_output() emits it. Drops lines beyond MAX_QUEUED_LINES.
+	static void queue_output(const String &p_text, OutputLevel p_level);
+	// Emits the queued log lines on the main thread; Main::iteration() calls it once per frame.
 	void flush_output();
 	// Releases every callable before the script languages finish.
 	void finish();

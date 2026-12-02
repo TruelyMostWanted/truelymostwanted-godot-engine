@@ -36,9 +36,10 @@
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 
 // Queues engine output for the console; ConsoleServer::flush_output() emits it on the main thread.
-// Owned by the OS loggers, so it outlives the server and checks the singleton on every line.
+// Owned by the OS loggers, so it outlives the server: queue_output() checks the singleton under the static queue lock.
 class ConsoleLogger : public Logger {
 	static String _strip_ansi(const String &p_text) {
 		if (p_text.find_char(0x1b) == -1) {
@@ -59,20 +60,17 @@ class ConsoleLogger : public Logger {
 	}
 
 	static void _push(const String &p_text, ConsoleServer::OutputLevel p_level) {
-		ConsoleServer *server = ConsoleServer::singleton;
-		if (server) {
-			String text = _strip_ansi(p_text);
-			while (text.ends_with("\n")) {
-				text = text.substr(0, text.length() - 1);
-			}
-			server->_queue_line(text, p_level);
+		String text = _strip_ansi(p_text);
+		while (text.ends_with("\n")) {
+			text = text.substr(0, text.length() - 1);
 		}
+		ConsoleServer::queue_output(text, p_level);
 	}
 
 	static bool _active() {
-		const ConsoleServer *server = ConsoleServer::singleton;
 		// A listener that prints while output_added is emitted would feed its own line back every frame.
-		return server && !ConsoleServer::emitting && server->logging.load(std::memory_order_relaxed);
+		// The flag only skips the formatting early; queue_output() checks the singleton under the lock.
+		return !ConsoleServer::emitting && ConsoleServer::logging_enabled.load(std::memory_order_relaxed);
 	}
 
 public:
@@ -134,6 +132,8 @@ void ConsoleResult::_bind_methods() {
 // ConsoleServer
 
 ConsoleServer *ConsoleServer::singleton = nullptr;
+Mutex ConsoleServer::queue_mutex;
+std::atomic<bool> ConsoleServer::logging_enabled = false;
 thread_local bool ConsoleServer::emitting = false;
 
 void ConsoleServer::_emit(const String &p_text, OutputLevel p_level) {
@@ -204,6 +204,24 @@ Error ConsoleServer::tokenize(const String &p_line, Vector<String> &r_tokens, St
 	return OK;
 }
 
+bool ConsoleServer::_parse_int(const String &p_token, int64_t p_min, int64_t p_max, int64_t &r_value) {
+	if (!p_token.is_valid_int()) {
+		return false;
+	}
+	// to_int() saturates silently: a number with 19 or more digits is compared with the text of the limit.
+	const bool negative = p_token.begins_with("-");
+	String digits = p_token.trim_prefix("+").trim_prefix("-");
+	while (digits.length() > 1 && digits[0] == '0') {
+		digits = digits.substr(1);
+	}
+	const String limit = negative ? String("9223372036854775808") : String("9223372036854775807");
+	if (digits.length() > limit.length() || (digits.length() == limit.length() && limit < digits)) {
+		return false;
+	}
+	r_value = p_token.to_int();
+	return r_value >= p_min && r_value <= p_max;
+}
+
 bool ConsoleServer::convert_token(const String &p_token, Variant::Type p_type, Variant &r_value) {
 	switch (p_type) {
 		case Variant::NIL:
@@ -216,12 +234,14 @@ bool ConsoleServer::convert_token(const String &p_token, Variant::Type p_type, V
 		case Variant::NODE_PATH:
 			r_value = NodePath(p_token);
 			return true;
-		case Variant::INT:
-			if (!p_token.is_valid_int()) {
+		case Variant::INT: {
+			int64_t integer = 0;
+			if (!_parse_int(p_token, INT64_MIN, INT64_MAX, integer)) {
 				return false;
 			}
-			r_value = p_token.to_int();
+			r_value = integer;
 			return true;
+		}
 		case Variant::FLOAT:
 			if (!p_token.is_valid_float()) {
 				return false;
@@ -251,21 +271,28 @@ bool ConsoleServer::convert_token(const String &p_token, Variant::Type p_type, V
 				return false;
 			}
 			double values[3] = {};
+			int64_t integers[3] = {};
 			for (int i = 0; i < count; i++) {
 				const String part = parts[i].strip_edges();
-				if (integer ? !part.is_valid_int() : !part.is_valid_float()) {
-					return false;
+				if (integer) {
+					if (!_parse_int(part, INT32_MIN, INT32_MAX, integers[i])) {
+						return false;
+					}
+				} else {
+					if (!part.is_valid_float()) {
+						return false;
+					}
+					values[i] = part.to_float();
 				}
-				values[i] = integer ? double(part.to_int()) : part.to_float();
 			}
 			if (p_type == Variant::VECTOR2) {
 				r_value = Vector2(values[0], values[1]);
 			} else if (p_type == Variant::VECTOR2I) {
-				r_value = Vector2i(values[0], values[1]);
+				r_value = Vector2i(integers[0], integers[1]);
 			} else if (p_type == Variant::VECTOR3) {
 				r_value = Vector3(values[0], values[1], values[2]);
 			} else {
-				r_value = Vector3i(values[0], values[1], values[2]);
+				r_value = Vector3i(integers[0], integers[1], integers[2]);
 			}
 			return true;
 		}
@@ -468,6 +495,7 @@ Ref<ConsoleResult> ConsoleServer::_result(Error p_error, const String &p_message
 }
 
 Ref<ConsoleResult> ConsoleServer::execute(const String &p_line) {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), ConsoleResult::create(ERR_UNAVAILABLE, "execute() runs on the main thread only."), "ConsoleServer: execute() must be called on the main thread.");
 	if (!is_available()) {
 		return ConsoleResult::create(ERR_UNAVAILABLE, vformat("The console is not available in this build (project setting \"%s\").", SETTING_AVAILABILITY));
 	}
@@ -534,16 +562,17 @@ Ref<ConsoleResult> ConsoleServer::execute(const String &p_line) {
 	}
 
 	const int argc = arguments.size();
-	const Variant **argptrs = argc > 0 ? (const Variant **)alloca(sizeof(Variant *) * argc) : nullptr;
+	LocalVector<const Variant *> argptrs;
+	argptrs.resize(argc);
 	for (int i = 0; i < argc; i++) {
 		argptrs[i] = &arguments[i];
 	}
 	Variant return_value;
 	Callable::CallError call_error;
-	command.callable.callp(argptrs, argc, return_value, call_error);
+	command.callable.callp(argptrs.ptr(), argc, return_value, call_error);
 	flush_output();
 	if (call_error.error != Callable::CallError::CALL_OK) {
-		return _result(ERR_SCRIPT_FAILED, Variant::get_callable_error_text(command.callable, argptrs, argc, call_error));
+		return _result(ERR_SCRIPT_FAILED, Variant::get_callable_error_text(command.callable, argptrs.ptr(), argc, call_error));
 	}
 	return _result(OK, String(), return_value);
 }
@@ -590,31 +619,37 @@ void ConsoleServer::set_history_size(int p_size) {
 }
 
 int ConsoleServer::get_history_size() const {
+	MutexLock lock(mutex);
 	return history_size;
 }
 
 void ConsoleServer::set_cheats_enabled(bool p_enabled) {
-	cheats_enabled = p_enabled;
+	cheats_enabled.store(p_enabled);
 }
 
 bool ConsoleServer::is_cheats_enabled() const {
-	return cheats_enabled;
+	return cheats_enabled.load();
 }
 
-void ConsoleServer::_queue_line(const String &p_text, OutputLevel p_level) {
+void ConsoleServer::queue_output(const String &p_text, OutputLevel p_level) {
 	MutexLock lock(queue_mutex);
-	if ((int)queue.size() >= MAX_QUEUED_LINES) {
-		dropped_lines++;
+	ConsoleServer *server = singleton;
+	if (!server) {
+		return;
+	}
+	if ((int)server->queue.size() >= MAX_QUEUED_LINES) {
+		server->dropped_lines++;
 		return;
 	}
 	QueuedLine line;
 	line.text = p_text;
 	line.level = p_level;
-	queue.push_back(line);
+	server->queue.push_back(line);
 }
 
 void ConsoleServer::flush_output() {
-	logging.store(is_available() && !Engine::get_singleton()->is_editor_hint() && has_connections(SNAME("output_added")), std::memory_order_relaxed);
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "ConsoleServer: flush_output() must be called on the main thread.");
+	logging_enabled.store(is_available() && !Engine::get_singleton()->is_editor_hint() && has_connections(SNAME("output_added")), std::memory_order_relaxed);
 	LocalVector<QueuedLine> lines;
 	int dropped = 0;
 	{
@@ -635,7 +670,7 @@ void ConsoleServer::flush_output() {
 }
 
 void ConsoleServer::finish() {
-	logging.store(false);
+	logging_enabled.store(false);
 	{
 		MutexLock lock(mutex);
 		commands.clear();
@@ -680,7 +715,10 @@ void ConsoleServer::_bind_methods() {
 }
 
 ConsoleServer::ConsoleServer() {
-	singleton = this;
+	{
+		MutexLock lock(queue_mutex);
+		singleton = this;
+	}
 	if (OS::get_singleton()) {
 		OS::get_singleton()->add_logger(memnew(ConsoleLogger));
 	}
@@ -688,5 +726,6 @@ ConsoleServer::ConsoleServer() {
 
 ConsoleServer::~ConsoleServer() {
 	finish();
+	MutexLock lock(queue_mutex);
 	singleton = nullptr;
 }

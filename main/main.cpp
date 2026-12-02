@@ -5333,7 +5333,9 @@ bool Main::iteration() {
 	AudioServer::get_singleton()->update();
 
 	// Truely (#645): emits the queued log lines of the console on the main thread.
-	ConsoleServer::get_singleton()->flush_output();
+	if (ConsoleServer::get_singleton()) {
+		ConsoleServer::get_singleton()->flush_output();
+	}
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);

@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_console_server)
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/console_server.h"
@@ -56,6 +57,12 @@ static int _print_hello() {
 
 static void _record_output(const String &p_text, int p_level) {
 	outputs.push_back(Array({ p_text, p_level }));
+}
+
+// A listener that prints: its line must not come back through the logger.
+static void _record_and_print(const String &p_text, int p_level) {
+	outputs.push_back(Array({ p_text, p_level }));
+	print_line("listener echo");
 }
 
 static void _set_availability(ConsoleServer::Availability p_availability) {
@@ -102,6 +109,15 @@ TEST_CASE("[ConsoleServer] Token conversion by parameter type") {
 	CHECK(value == Variant(Vector2i(4, 5)));
 	CHECK_FALSE(ConsoleServer::convert_token("1,2.5", Variant::VECTOR2I, value));
 	CHECK_FALSE(ConsoleServer::convert_token("1,2", Variant::VECTOR3, value));
+	CHECK(ConsoleServer::convert_token("-2147483648,2147483647", Variant::VECTOR2I, value));
+	CHECK(value == Variant(Vector2i(INT32_MIN, INT32_MAX)));
+	CHECK_FALSE(ConsoleServer::convert_token("2147483648,0", Variant::VECTOR2I, value));
+	CHECK(ConsoleServer::convert_token("9223372036854775807", Variant::INT, value));
+	CHECK(value == Variant(INT64_MAX));
+	CHECK(ConsoleServer::convert_token("-0009223372036854775808", Variant::INT, value));
+	CHECK(value == Variant(INT64_MIN));
+	CHECK_FALSE(ConsoleServer::convert_token("9223372036854775808", Variant::INT, value));
+	CHECK_FALSE(ConsoleServer::convert_token("99999999999999999999", Variant::INT, value));
 	CHECK(ConsoleServer::convert_token("hero", Variant::STRING_NAME, value));
 	CHECK(value.get_type() == Variant::STRING_NAME);
 	CHECK_FALSE(ConsoleServer::convert_token("#fff", Variant::COLOR, value));
@@ -228,13 +244,17 @@ TEST_CASE("[ConsoleServer] Name collisions, freed objects, hidden commands and u
 	Ref<ConsoleResult> result = server->execute("nothing here");
 	CHECK(result->get_error() == ERR_DOES_NOT_EXIST);
 	CHECK(result->get_message() == "Unknown command \"nothing\".");
-	CHECK(server->execute("say \"open")->get_error() == ERR_PARSE_ERROR);
+	result = server->execute("say \"open");
+	CHECK(result->get_error() == ERR_PARSE_ERROR);
+	CHECK(result->get_message() == "Missing closing quote.");
 
 	// No method info and no argument count: a call error is reported, not printed.
 	Object *target = memnew(Object);
 	CHECK(server->add_command("missing_method", Callable(target, "no_such_method")) == OK);
 	ERR_PRINT_OFF;
-	CHECK(server->execute("missing_method")->get_error() == ERR_SCRIPT_FAILED);
+	result = server->execute("missing_method");
+	CHECK(result->get_error() == ERR_SCRIPT_FAILED);
+	CHECK(result->get_message().contains("no_such_method"));
 	ERR_PRINT_ON;
 	memdelete(target);
 
@@ -288,6 +308,62 @@ TEST_CASE("[ConsoleServer] output_added reports the line, prints of the command 
 
 	server->remove_command("print");
 	server->clear_history();
+}
+
+TEST_CASE("[ConsoleServer] The logger queues engine output with levels, strips ANSI codes and caps the queue") {
+	ConsoleServer *server = ConsoleServer::get_singleton();
+	outputs.clear();
+	const Callable recorder = callable_mp_static(&_record_output);
+	server->connect("output_added", recorder);
+	server->flush_output(); // A listener is connected: the logger is active from now on.
+
+	print_line("\u001b[1mbold\u001b[0m text");
+	WARN_PRINT("console warning");
+	ERR_PRINT("console error");
+	CHECK(outputs.is_empty()); // Queued until the next flush.
+	server->flush_output();
+	REQUIRE(outputs.size() == 3);
+	CHECK(Array(outputs[0]) == Array({ "bold text", int(ConsoleServer::OUTPUT_INFO) }));
+	CHECK(Array(outputs[1]) == Array({ "console warning", int(ConsoleServer::OUTPUT_WARNING) }));
+	CHECK(Array(outputs[2]) == Array({ "console error", int(ConsoleServer::OUTPUT_ERROR) }));
+
+	outputs.clear();
+	for (int i = 0; i < ConsoleServer::MAX_QUEUED_LINES + 5; i++) {
+		ConsoleServer::queue_output(itos(i), ConsoleServer::OUTPUT_INFO);
+	}
+	server->flush_output();
+	REQUIRE(outputs.size() == ConsoleServer::MAX_QUEUED_LINES + 1);
+	CHECK(Array(outputs[ConsoleServer::MAX_QUEUED_LINES - 1])[0] == Variant(itos(ConsoleServer::MAX_QUEUED_LINES - 1)));
+	CHECK(Array(outputs[ConsoleServer::MAX_QUEUED_LINES]) == Array({ "5 output lines were dropped.", int(ConsoleServer::OUTPUT_WARNING) }));
+
+	// Not queued in the editor.
+	outputs.clear();
+	Engine::get_singleton()->set_editor_hint(true);
+	server->flush_output();
+	print_line("editor line");
+	Engine::get_singleton()->set_editor_hint(false);
+	server->flush_output();
+	server->flush_output();
+	CHECK(outputs.is_empty());
+
+	server->disconnect("output_added", recorder);
+	outputs.clear();
+}
+
+TEST_CASE("[ConsoleServer] Prints of a listener are not fed back") {
+	ConsoleServer *server = ConsoleServer::get_singleton();
+	outputs.clear();
+	const Callable listener = callable_mp_static(&_record_and_print);
+	server->connect("output_added", listener);
+	server->flush_output();
+	print_line("first line");
+	server->flush_output();
+	server->flush_output();
+	server->flush_output();
+	REQUIRE(outputs.size() == 1);
+	CHECK(Array(outputs[0])[0] == Variant("first line"));
+	server->disconnect("output_added", listener);
+	outputs.clear();
 }
 
 } // namespace TestConsoleServer

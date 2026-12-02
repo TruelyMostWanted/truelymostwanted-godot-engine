@@ -5,12 +5,13 @@
 	</brief_description>
 	<description>
 		[ConsoleServer] turns a line like [code]give potion 5[/code] into a call. Register a function with [method add_command], then pass a line to [method execute]. The first word is the command, the other words are its parameters, converted to the parameter types.
-		[b]Parameters:[/b] they come from the method of the callable: names, types and, in GDScript, default values. C# methods give names and types but no default values. A lambda, [code]Callable.From()[/code] in C# or [code]callable_mp[/code] in C++ has no parameter info, so each word is passed as a [String]. The [code]parameters[/code] argument of [method add_command] replaces the parameter list.
+		[b]Parameters:[/b] they come from the method of the callable: names, types and, in GDScript, default values. C# methods give names and types but no default values. A lambda, [code]Callable.From()[/code] in C# or [code]callable_mp[/code] in C++ has no parameter info, so each word is passed as a [String]; pass [code]parameters[/code] to [method add_command] to get typed values. In C#, prefer [code]new Callable(this, MethodName.Give)[/code] for a method. The [code]parameters[/code] argument of [method add_command] replaces the parameter list.
 		[b]Words:[/b] spaces separate the words. Double quotes keep spaces in one word ([code]say "hello world"[/code]); inside quotes, [code]\"[/code] and [code]\\[/code] escape a quote and a backslash. Vectors are one word: [code]1,2,3[/code]. One line runs one command.
 		[b]Conversion:[/b] [int], [float], [bool] ([code]true[/code], [code]false[/code], [code]1[/code], [code]0[/code], [code]on[/code], [code]off[/code]), [String], [StringName], [NodePath], [Vector2], [Vector2i], [Vector3] and [Vector3i]. Untyped parameters receive the word as a [String]. Other types fail with a message.
 		[b]Gate:[/b] [member ProjectSettings.application/console/availability] decides whether the console runs at all; by default only in the editor and in debug exports. Commands with [constant COMMAND_CHEAT] also need [member cheats_enabled].
 		[b]Output:[/b] [signal output_added] reports the executed line, the result and the engine log ([method @GlobalScope.print], errors and warnings), so a console UI only needs this signal.
-		[b]Lifetime:[/b] a command of an object that was freed is removed on the next lookup.
+		[b]Lifetime:[/b] a command of an object that was freed is removed silently on the next lookup ([method has_command], [method get_commands], [method execute]).
+		[b]Threads:[/b] [method execute] runs on the main thread only. Commands may be added and removed from any thread, and the engine log is collected from any thread.
 		[codeblocks]
 		[gdscript]
 		func _ready():
@@ -79,7 +80,7 @@
 			<return type="ConsoleResult" />
 			<param index="0" name="line" type="String" />
 			<description>
-				Splits [param line] into words, converts the parameters and calls the command. The line is added to [member history]. [signal output_added] reports the line, the log printed during the call, then the return value or the error message. An empty line does nothing and returns [constant OK].
+				Splits [param line] into words, converts the parameters and calls the command on the main thread; called on another thread, it fails with [constant ERR_UNAVAILABLE]. The line is added to [member history]. [signal output_added] reports the line, the log printed during the call, then the return value or the error message. An empty line does nothing and returns [constant OK].
 				See [member ConsoleResult.error] for the error codes.
 			</description>
 		</method>
@@ -134,7 +135,7 @@
 			<param index="0" name="text" type="String" />
 			<param index="1" name="level" type="int" enum="ConsoleServer.OutputLevel" />
 			<description>
-				Emitted for every line a console shows: the executed line, the result and the engine log. The log is queued from any thread and emitted on the main thread once per frame, only while the console is available, the project runs (not in the editor) and something is connected. Prints of a connected callable during this signal are not reported again.
+				Emitted for every line a console shows: the executed line, the result and the engine log. The log is queued from any thread and emitted on the main thread once per frame, only while the console is available, the project runs (not in the editor) and something is connected; the engine log starts with the frame after the first connection. Errors and warnings report their message only, without the file, line and function. Prints of a connected callable during this signal are not reported again. At most 1000 lines are queued per frame; more are dropped and reported as one [constant OUTPUT_WARNING] line.
 			</description>
 		</signal>
 	</signals>
