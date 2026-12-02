@@ -394,12 +394,12 @@ TEST_CASE("[SceneTree][DataEdit] a line-state highlighter follows one TextEdit o
 	Ref<SyntaxHighlighter> csv = first->get_syntax_highlighter();
 	csv->get_line_syntax_highlighting(1);
 
-	const int connected = first->get_signal_connection_list("lines_edited_from").size();
+	const int connected = first->call("get_signal_connection_list", "lines_edited_from").operator Array().size();
 
 	DataEdit *second = make_edit();
 	second->set_text("x\n");
 	second->set_syntax_highlighter(csv);
-	CHECK(first->get_signal_connection_list("lines_edited_from").size() == connected - 1);
+	CHECK(first->call("get_signal_connection_list", "lines_edited_from").operator Array().size() == connected - 1);
 	memdelete(second);
 	memdelete(first);
 }
