@@ -2871,7 +2871,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("save", "path", "options"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("get_format_issue", "format"), &DataTable::get_format_issue);
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema", "options"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);
 	ClassDB::bind_static_method("DataTable", D_METHOD("save_array", "array", "path", "options"), &DataTable::save_array, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTable", D_METHOD("load_array", "path", "target", "options", "validation"), &DataTable::load_array, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableValidation>()));
