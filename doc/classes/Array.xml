@@ -162,6 +162,32 @@
 				Constructs an array from a [PackedVector4Array].
 			</description>
 		</constructor>
+		<constructor name="Array">
+			<return type="Array" />
+			<param index="0" name="capacity" type="int" />
+			<description>
+				Constructs an empty array that can hold [param capacity] elements without reallocating. See [member capacity].
+				[codeblock]
+				var enemies = Array(1000)
+				print(enemies.size())     # Prints 0
+				print(enemies.capacity)   # Prints 1000
+				[/codeblock]
+			</description>
+		</constructor>
+		<constructor name="Array">
+			<return type="Array" />
+			<param index="0" name="base" type="Array" />
+			<param index="1" name="type" type="int" />
+			<param index="2" name="class_name" type="StringName" />
+			<param index="3" name="script" type="Variant" />
+			<param index="4" name="capacity" type="int" />
+			<description>
+				Creates a typed array from the [param base] array, like the constructor above with four parameters, and reserves memory for [param capacity] elements. See [member capacity].
+				[codeblock]
+				var scores: Array[int] = Array([], TYPE_INT, &amp;"", null, 1000)
+				[/codeblock]
+			</description>
+		</constructor>
 	</constructors>
 	<methods>
 		<method name="all" qualifiers="const">
@@ -694,6 +720,15 @@
 				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays.
 			</description>
 		</method>
+		<method name="reserve">
+			<return type="int" />
+			<param index="0" name="capacity" type="int" />
+			<description>
+				Makes sure the array can hold at least [param capacity] elements without reallocating. Never shrinks the array and never changes its size. The array may reserve more than requested, as it grows by 1.5 times.
+				Returns [constant OK] on success, or one of the following [enum Error] constants: [constant ERR_LOCKED] if the array is read-only, [constant ERR_INVALID_PARAMETER] if [param capacity] is negative or larger than [code]2147483647[/code], or [constant ERR_OUT_OF_MEMORY] if the allocation fails.
+				[b]Note:[/b] Call this before appending many elements to avoid repeated reallocations.
+			</description>
+		</method>
 		<method name="resize">
 			<return type="int" />
 			<param index="0" name="size" type="int" />
@@ -820,7 +855,20 @@
 				[b]Note:[/b] You should not randomize the return value of [param func], as the heapsort algorithm expects a consistent result. Randomizing the return value will result in unexpected behavior.
 			</description>
 		</method>
+		<method name="trim_excess">
+			<return type="int" />
+			<description>
+				Reduces [member capacity] to [method size], freeing unused memory. If the memory is shared with a copy of this array, this array gets its own copy first.
+				Returns [constant OK] on success, [constant ERR_LOCKED] if the array is read-only, or [constant ERR_OUT_OF_MEMORY] if the allocation fails.
+			</description>
+		</method>
 	</methods>
+	<members>
+		<member name="capacity" type="int" setter="" getter="" default="0">
+			The number of elements the array can hold without reallocating. It is always at least [method size]. Setting it reserves exactly that capacity; it never shrinks the array, use [method trim_excess] for that. Setting a value smaller than [method size] or negative fails with an error.
+			Appending past the capacity grows it by 1.5 times. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(Variant)[/code] (24 bytes per element on 64-bit platforms).
+		</member>
+	</members>
 	<operators>
 		<operator name="operator !=">
 			<return type="bool" />
