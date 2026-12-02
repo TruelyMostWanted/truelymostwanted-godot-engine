@@ -625,6 +625,7 @@ TEST_CASE("[PCKPackageServer] Empty packs and mounts on other threads report to 
 	CHECK(last_unmounted->get_file_count() == 0);
 	CHECK(last_unmounted->get_removed_files().is_empty());
 	CHECK(last_unmounted->get_restored_files().is_empty());
+	last_unmounted = Ref<PCKMountResult>();
 	server->disconnect("pack_unmounted", callable_mp_static(&_on_unmounted));
 
 	// Mounted on another thread, the signal waits for the main thread.
