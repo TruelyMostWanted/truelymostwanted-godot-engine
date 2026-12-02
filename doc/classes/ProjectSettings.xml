@@ -304,7 +304,7 @@
 			If [code]true[/code], a game loads [member achievements/states] and [member achievements/definitions] at start, saves as set in [member achievements/auto_save] and loads packs as set in [member achievements/auto_load_packs]. If [code]false[/code], [AchievementsServer] does none of this on its own; the calls from code ([method AchievementsServer.load_achievements], [method AchievementsServer.unlock], ...) work either way.
 		</member>
 		<member name="achievements/states" type="String" setter="" getter="" default="&quot;user://achievements.cfg&quot;">
-			The file [AchievementsServer] loads at the start of a game and saves the unlock state to. [member AchievementsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
+			The file [AchievementsServer] loads at the start of a game and saves the unlock state to. Use a different file than [member statistics/values]: each save writes the whole file. [member AchievementsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
 		</member>
 		<member name="animation/compatibility/default_parent_skeleton_in_mesh_instance_3d" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [member MeshInstance3D.skeleton] will point to the parent node ([code]..[/code]) by default, which was the behavior before Godot 4.6. It's recommended to keep this setting disabled unless the old behavior is needed for compatibility.
@@ -4094,7 +4094,7 @@
 			If [code]true[/code], a game loads [member statistics/values] and [member statistics/definitions] at start, saves as set in [member statistics/auto_save] and loads packs as set in [member statistics/auto_load_packs]. If [code]false[/code], [StatisticsServer] does none of this on its own; the calls from code ([method StatisticsServer.load_statistics], [method StatisticsServer.add_value], ...) work either way.
 		</member>
 		<member name="statistics/values" type="String" setter="" getter="" default="&quot;user://statistics.cfg&quot;">
-			The file [StatisticsServer] loads at the start of a game and saves the values to. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
+			The file [StatisticsServer] loads at the start of a game and saves the values to. Use a different file than [member achievements/states]: each save writes the whole file. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
 		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.

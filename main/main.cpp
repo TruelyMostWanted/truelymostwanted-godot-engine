@@ -5347,7 +5347,7 @@ bool Main::iteration() {
 		StatisticsServer::get_singleton()->process();
 	}
 	if (AchievementsServer::get_singleton()) {
-		AchievementsServer::get_singleton()->process(); // Truely (#652).
+		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
 	}
 
 	if (EngineDebugger::is_active()) {
@@ -5483,7 +5483,7 @@ void Main::cleanup(bool p_force) {
 		SettingsServerManager::get_singleton()->finish();
 	}
 	if (AchievementsServer::get_singleton()) {
-		AchievementsServer::get_singleton()->finish(); // Truely (#652): saves the unlock state on quit, before the statistics.
+		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.
 	}
 	if (StatisticsServer::get_singleton()) {
 		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.

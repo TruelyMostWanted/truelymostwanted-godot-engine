@@ -475,6 +475,8 @@ Error StatisticsServer::load() {
 				}
 			} else if (_is_number(value)) {
 				entries.insert(key, Entry{ Ref<Statistic>(), value });
+			} else {
+				print_verbose(vformat("StatisticsServer.load(): dropped the saved value of the unknown statistic \"%s\", it is not a number.", key));
 			}
 		}
 	}
@@ -498,6 +500,9 @@ void StatisticsServer::start() {
 		return;
 	}
 	started = true;
+	if (String(GLOBAL_GET(SETTING_VALUES)) == String(GLOBAL_GET("achievements/states"))) {
+		WARN_PRINT("StatisticsServer: statistics/values and achievements/states are the same file; each save writes the whole file, so use two files.");
+	}
 	load();
 	const String definitions_path = GLOBAL_GET(SETTING_DEFINITIONS);
 	if (!definitions_path.is_empty()) {

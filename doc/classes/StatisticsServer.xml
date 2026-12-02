@@ -45,7 +45,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="statistics" type="Statistics" />
 			<description>
-				Loads a [Statistics] resource and defines its statistics. Values already saved for these ids apply. Returns [constant ERR_ALREADY_EXISTS] if a resource with the same [member Statistics.id] is loaded, [constant ERR_INVALID_PARAMETER] for [code]null[/code]. Emits [signal statistics_loaded].
+				Loads a [Statistics] resource and defines its statistics. Values already saved for these ids apply. A resource with a [member Statistics.id] prefix is copied with prefixed ids, so later changes to the original [Statistic] do not reach the server; a resource with an empty prefix is used as it is, without a copy. Returns [constant ERR_ALREADY_EXISTS] if a resource with the same [member Statistics.id] is loaded, [constant ERR_INVALID_PARAMETER] for [code]null[/code]. Emits [signal statistics_loaded].
 			</description>
 		</method>
 		<method name="add_value">

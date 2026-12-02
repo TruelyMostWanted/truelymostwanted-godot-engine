@@ -97,7 +97,8 @@ void AchievementsServer::_rebuild() {
 	for (const KeyValue<StringName, Definition> &kv : achievements) {
 		for (const StringName &statistic : kv.value.statistics) {
 			LocalVector<StringName> &users = index[statistic];
-			if (!users.has(kv.key)) {
+			// Keys are unique, so a duplicate can only be the previous entry (one achievement names a statistic twice).
+			if (users.is_empty() || users[users.size() - 1] != kv.key) {
 				users.push_back(kv.key);
 			}
 		}
@@ -264,10 +265,11 @@ Error AchievementsServer::add_achievements(const Ref<Achievements> &p_achievemen
 		if (achievement.is_null() || achievement->get_id() == StringName()) {
 			continue;
 		}
-		if (seen_ids.has(achievement->get_id())) {
+		const uint32_t count = seen_ids.size();
+		seen_ids.insert(achievement->get_id());
+		if (seen_ids.size() == count) {
 			WARN_PRINT(vformat("AchievementsServer.add_achievements(): \"%s\" has the achievement id \"%s\" more than once; the last one counts.", id, achievement->get_id()));
 		}
-		seen_ids.insert(achievement->get_id());
 	}
 
 	Loaded entry;
@@ -507,6 +509,9 @@ void AchievementsServer::start() {
 		return;
 	}
 	started = true;
+	if (String(GLOBAL_GET(SETTING_STATES)) == String(GLOBAL_GET("statistics/values"))) {
+		WARN_PRINT("AchievementsServer: achievements/states and statistics/values are the same file; each save writes the whole file, so use two files.");
+	}
 	load();
 	const String definitions_path = GLOBAL_GET(SETTING_DEFINITIONS);
 	if (!definitions_path.is_empty()) {
