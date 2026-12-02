@@ -89,6 +89,7 @@ private:
 		StringName name;
 		int width = 0; // 0: automatic.
 		int auto_width = -1; // -1: not measured yet.
+		mutable int auto_width_rows = -1; // Rows sampled for auto_width; 0: measured without rows, measured again when rows arrive.
 		bool expand = false;
 		bool editable = true;
 		Ref<DataTableColumn> field;

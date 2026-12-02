@@ -312,6 +312,7 @@ TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 	server->register_statistic(make_statistic("kills"));
 
 	StatisticsView *view = memnew(StatisticsView);
+	view->get_column_width(0); // Measured without rows.
 	SceneTree::get_singleton()->get_root()->add_child(view);
 	CHECK_FALSE(view->is_editable());
 	Ref<DataTable> table = view->get_table();
