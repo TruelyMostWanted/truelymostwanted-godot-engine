@@ -48,6 +48,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Camera3DSettings** / **Camera3DSettingsServer**: settings domain for 3D camera options. In code: `servers/settings/camera_3d_settings*.*`. Wiki: [`Camera-3D-Settings`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Camera-3D-Settings).
 
+**Canvas culling** (2D render culling, #620): how the 2D renderer skips work for what is off screen. Command culling: for a canvas item larger than the view (a Y-sorted TileMapLayer row), the RD and GLES3 canvas renderers skip its off-screen rect commands while recording (`RendererCanvasRender::get_command_cull_rect()`; only items without a material). Leaf culling: plain leaf items are tested against the view in their parent's space with a cached rect, without the parent's transform. Y-sorted subtrees drop off-screen plain items before sorting. Nothing to turn on; the drawn image stays the same. In code: `servers/rendering/renderer_canvas_cull.*`, `servers/rendering/renderer_canvas_render.*`, `servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp`, `drivers/gles3/rasterizer_canvas_gles3.cpp`, `tests/servers/rendering/test_canvas_command_cull.cpp`.
+
 **Children of a type**: find all descendants of a `Node` of a given type; C# gets typed `GetChildren<T>()` and `FindChildren<T>()`. In code: `scene/main/node.*`, `modules/mono/`. Wiki: [`Children-of-a-Type`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Children-of-a-Type).
 
 **Class reference**: the XML description of a class in `doc/classes/<Class>.xml` (written as `--doctool` writes it; module classes in `modules/<module>/doc_classes/`) and one wiki page `Class-<Class>` per class. Mandatory for every new or changed class.
