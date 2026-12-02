@@ -76,6 +76,7 @@
 #include "core/io/path_prefix_server.h"
 #include "core/io/pck_build_plan.h"
 #include "core/io/pck_extract_result.h"
+#include "core/io/pck_mount_result.h"
 #include "core/io/pck_package.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
@@ -517,6 +518,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(FilesManifestServer);
 	GDREGISTER_CLASS(FilesManifestValidation);
 	GDREGISTER_CLASS(PCKExtractResult);
+	GDREGISTER_CLASS(PCKMountResult);
 	GDREGISTER_CLASS(PCKPackage);
 	GDREGISTER_CLASS(PCKPackageEntry);
 	GDREGISTER_CLASS(PCKBuildPlan);
@@ -553,8 +555,9 @@ void register_core_types() {
 	_path_prefix_server = memnew(PathPrefixServer);
 	_resource_loader = memnew(CoreBind::ResourceLoader);
 	_resource_saver = memnew(CoreBind::ResourceSaver);
-	_files_manifest_server = memnew(FilesManifestServer);
 	_pck_package_server = memnew(PCKPackageServer);
+	// After the PCKPackageServer: it connects to the pack signals.
+	_files_manifest_server = memnew(FilesManifestServer);
 	// Registers the locked `streaming://` prefix; `setup()` points it at the files later.
 	_streaming_assets_server = memnew(StreamingAssetsServer);
 	_resource_database = memnew(ResourceDatabase);
