@@ -36,7 +36,7 @@
 
 namespace TestTileMapLayerQuadrants {
 
-TEST_CASE("[TileMapLayer][Quadrants] Quadrant of a cell and its rect") {
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Quadrant of a cell and its rect") {
 	TileMapLayer *layer = memnew(TileMapLayer);
 	layer->set_rendering_quadrant_size(16);
 	layer->set_physics_quadrant_size(8);
@@ -61,7 +61,7 @@ TEST_CASE("[TileMapLayer][Quadrants] Quadrant of a cell and its rect") {
 	memdelete(layer);
 }
 
-TEST_CASE("[TileMapLayer][Quadrants] Enable and disable") {
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Enable and disable") {
 	TileMapLayer *layer = memnew(TileMapLayer);
 	CHECK(layer->is_rendering_quadrant_enabled(Vector2i(3, 2)));
 	CHECK(layer->is_physics_quadrant_enabled(Vector2i(3, 2)));
@@ -80,7 +80,7 @@ TEST_CASE("[TileMapLayer][Quadrants] Enable and disable") {
 	memdelete(layer);
 }
 
-TEST_CASE("[TileMapLayer][Quadrants] Rect of quadrants") {
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Rect of quadrants") {
 	TileMapLayer *layer = memnew(TileMapLayer);
 	layer->set_rendering_quadrants_enabled(Rect2i(0, 0, 4, 4), false);
 	CHECK(layer->get_disabled_rendering_quadrants().size() == 16);
@@ -99,7 +99,7 @@ TEST_CASE("[TileMapLayer][Quadrants] Rect of quadrants") {
 	memdelete(layer);
 }
 
-TEST_CASE("[TileMapLayer][Quadrants] Storage properties are sorted, bound and round-trip") {
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Storage properties are sorted, bound and round-trip") {
 	TileMapLayer *layer = memnew(TileMapLayer);
 	layer->set_rendering_quadrant_enabled(Vector2i(2, 1), false);
 	layer->set_rendering_quadrant_enabled(Vector2i(-1, 5), false);
@@ -125,7 +125,7 @@ TEST_CASE("[TileMapLayer][Quadrants] Storage properties are sorted, bound and ro
 	memdelete(layer);
 }
 
-TEST_CASE("[TileMapLayer][Quadrants] Changing the quadrant size clears the matching list") {
+TEST_CASE("[SceneTree][TileMapLayer][Quadrants] Changing the quadrant size clears the matching list") {
 	TileMapLayer *layer = memnew(TileMapLayer);
 	layer->set_rendering_quadrant_enabled(Vector2i(1, 1), false);
 	layer->set_physics_quadrant_enabled(Vector2i(2, 2), false);

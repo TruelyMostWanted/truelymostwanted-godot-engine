@@ -503,9 +503,9 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 void TileMapLayer::_rendering_apply_disabled_quadrants() {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (const KeyValue<Vector2i, Ref<RenderingQuadrant>> &kv : rendering_quadrant_map) {
-		const bool visible = !disabled_rendering_quadrants.has(kv.value->public_coords);
+		const bool quadrant_visible = !disabled_rendering_quadrants.has(kv.value->public_coords);
 		for (const RID &ci : kv.value->canvas_items) {
-			rs->canvas_item_set_visible(ci, visible);
+			rs->canvas_item_set_visible(ci, quadrant_visible);
 		}
 	}
 }
