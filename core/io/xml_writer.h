@@ -36,7 +36,7 @@
 #include "core/templates/vector.h"
 
 // Writes XML text element by element (the counterpart of XMLParser), or a table record by record: the root element is the
-// table, each record one element with its cells as child elements or attributes (SerializerOptions.xml_cell_style).
+// table, each record one element with its cells as child elements or attributes (XML.cell_style).
 class XMLWriter : public RecordWriter {
 	GDCLASS(XMLWriter, RecordWriter);
 

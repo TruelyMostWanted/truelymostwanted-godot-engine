@@ -295,7 +295,7 @@ Error XMLWriter::_write_record() {
 	const String row = DataTableXml::escape_name(_get_row_name_or_default());
 	String text = indent_text.is_empty() ? String() : "\n" + indent_text;
 	text += "<" + row;
-	if (options->get_xml_cell_style() == SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES) {
+	if (text_options.xml_cell_attributes) {
 		LocalVector<int> order;
 		for (uint32_t column = 0; column < columns.size(); column++) {
 			if (present[column]) {

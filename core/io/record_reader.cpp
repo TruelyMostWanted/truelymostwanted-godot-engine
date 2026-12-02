@@ -473,6 +473,7 @@ Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, 
 	if (options.is_null()) {
 		options.instantiate();
 	}
+	text_options = ResourceTextSerializer::get_options(options);
 	max_record_size = options->get_max_record_size() > 0 ? options->get_max_record_size() : DEFAULT_MAX_RECORD_SIZE;
 	path = p_path;
 	from_bytes = p_bytes != nullptr;

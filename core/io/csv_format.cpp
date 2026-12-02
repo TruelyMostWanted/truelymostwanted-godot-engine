@@ -222,15 +222,21 @@ void CSV::_get_extensions(List<String> *r_extensions) const {
 	r_extensions->push_back("tsv");
 }
 
-Ref<SerializerOptions> CSV::_get_path_options(const String &p_path) const {
-	if (p_path.get_extension().nocasecmp_to("tsv") != 0) {
-		return Ref<SerializerOptions>();
+void CSV::_apply_path_defaults(const String &p_path) {
+	// Tab-separated values: the other properties keep their values.
+	if (p_path.get_extension().nocasecmp_to("tsv") == 0 && delimiter == ",") {
+		delimiter = "\t";
 	}
-	// Tab-separated values: the other options keep their defaults.
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter("\t");
-	return options;
+}
+
+void CSV::set_delimiter(const String &p_delimiter) {
+	delimiter = p_delimiter;
+	emit_changed();
+}
+
+void CSV::set_headers(bool p_enable) {
+	headers = p_enable;
+	emit_changed();
 }
 
 Array CSV::_get_rows() const {
@@ -471,7 +477,7 @@ Ref<DataTableValidation> CSV::_validate_data(const Ref<DataTableSchema> &p_schem
 void CSV::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const {
 	// The line on which each record starts, with the quote and line break rules of parse_csv_rows():
 	// a quoted cell can span lines, empty lines are no records.
-	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(get_options()));
+	const char32_t delimiter = ResourceTextSerializer::get_csv_delimiter(ResourceTextSerializer::get_options(_make_hook_options()));
 	LocalVector<int> record_lines;
 	bool in_quotes = false;
 	bool in_record = false;
@@ -713,6 +719,10 @@ Ref<DataTableValidation> CSV::validate_translation(const Ref<DataTableValidation
 }
 
 void CSV::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_delimiter", "delimiter"), &CSV::set_delimiter);
+	ClassDB::bind_method(D_METHOD("get_delimiter"), &CSV::get_delimiter);
+	ClassDB::bind_method(D_METHOD("set_headers", "enable"), &CSV::set_headers);
+	ClassDB::bind_method(D_METHOD("has_headers"), &CSV::has_headers);
 	ClassDB::bind_method(D_METHOD("set_header", "header"), &CSV::set_header);
 	ClassDB::bind_method(D_METHOD("get_header"), &CSV::get_header);
 	ClassDB::bind_method(D_METHOD("get_row_count"), &CSV::get_row_count);
@@ -737,6 +747,8 @@ void CSV::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_typed_column", "column", "schema"), &CSV::get_typed_column);
 	ClassDB::bind_method(D_METHOD("validate_translation", "options"), &CSV::validate_translation, DEFVAL(Ref<DataTableValidationOptions>()));
 
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "delimiter"), "set_delimiter", "get_delimiter");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "headers"), "set_headers", "has_headers");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "header"), "set_header", "get_header");
 
 	ClassDB::bind_static_method("CSV", D_METHOD("parse_string", "text", "options"), &CSV::parse_string, DEFVAL(Ref<SerializerOptions>()));

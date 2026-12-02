@@ -357,7 +357,7 @@ Error XML::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_
 Error XML::_write(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Layout *p_layout, String &r_text, String &r_error) {
 	ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
 	String text;
-	if (p_layout && p_layout->known && p_options.is_null()) {
+	if (p_layout && p_layout->known) {
 		// The file as it was read: its declaration (or none), comments and indentation.
 		options.indent = p_layout->indent;
 		text = p_layout->prolog;
@@ -536,7 +536,36 @@ XML::XML() {
 	_get_data_ref() = root;
 }
 
+void XML::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
+}
+
+void XML::set_declaration(bool p_enable) {
+	declaration = p_enable;
+	emit_changed();
+}
+
+void XML::set_cell_style(CellStyle p_style) {
+	ERR_FAIL_INDEX(p_style, CELL_STYLE_MAX);
+	cell_style = p_style;
+	emit_changed();
+}
+
 void XML::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &XML::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &XML::get_indent);
+	ClassDB::bind_method(D_METHOD("set_declaration", "enable"), &XML::set_declaration);
+	ClassDB::bind_method(D_METHOD("has_declaration"), &XML::has_declaration);
+	ClassDB::bind_method(D_METHOD("set_cell_style", "style"), &XML::set_cell_style);
+	ClassDB::bind_method(D_METHOD("get_cell_style"), &XML::get_cell_style);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "declaration"), "set_declaration", "has_declaration");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "cell_style", PROPERTY_HINT_ENUM, "Elements,Attributes"), "set_cell_style", "get_cell_style");
+	BIND_ENUM_CONSTANT(CELL_STYLE_ELEMENTS);
+	BIND_ENUM_CONSTANT(CELL_STYLE_ATTRIBUTES);
+	BIND_ENUM_CONSTANT(CELL_STYLE_MAX);
+
 	ClassDB::bind_method(D_METHOD("get_root"), &XML::get_root);
 	ClassDB::bind_method(D_METHOD("create_root", "name"), &XML::create_root);
 	ClassDB::bind_method(D_METHOD("find_first", "path"), &XML::find_first);

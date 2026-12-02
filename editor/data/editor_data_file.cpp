@@ -37,6 +37,7 @@
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
+#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/data/data_file_table.h"
@@ -57,6 +58,8 @@ bool EditorDataFile::is_large(const String &p_path) {
 Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
 	Ref<SerializerOptions> options;
 	options.instantiate();
+	Ref<JSON> json_format;
+	Ref<XML> xml_format;
 	const String extension = p_path.get_extension().to_lower();
 	if (extension != "json" && extension != "xml") {
 		return options;
@@ -86,10 +89,19 @@ Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
 		}
 	}
 	// No line break in the first 64 KiB (or only a final one): compact.
-	if (indent.is_empty() && newlines <= 1 && size > 0) {
-		options->set_indent(String());
-	} else if (!indent.is_empty()) {
-		options->set_indent(indent);
+	const bool has_indent = (indent.is_empty() && newlines <= 1 && size > 0) || !indent.is_empty();
+	if (extension == "json") {
+		json_format.instantiate();
+		options->set_format(json_format);
+		if (has_indent) {
+			json_format->set_indent(indent);
+		}
+	} else {
+		xml_format.instantiate();
+		options->set_format(xml_format);
+		if (has_indent) {
+			xml_format->set_indent(indent);
+		}
 	}
 	// The separators: a space after the first ":" and the first "," outside a string (Python's json.dumps writes both).
 	if (extension == "json") {
@@ -115,7 +127,7 @@ Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
 				spacing |= head[i + 1] == ' ' ? JSON::SPACE_AFTER_COMMA : 0;
 			}
 		}
-		options->set_json_spacing(spacing);
+		json_format->set_spacing(spacing);
 	}
 	return options;
 }

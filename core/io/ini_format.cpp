@@ -365,7 +365,29 @@ INI::INI() {
 	_get_data_ref() = Dictionary();
 }
 
+void INI::set_value_style(ValueStyle p_style) {
+	ERR_FAIL_INDEX(p_style, VALUE_STYLE_MAX);
+	value_style = p_style;
+	emit_changed();
+}
+
+void INI::set_list_separator(const String &p_separator) {
+	ERR_FAIL_COND_MSG(p_separator.length() != 1, "The INI list separator must be one character.");
+	list_separator = p_separator;
+	emit_changed();
+}
+
 void INI::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_value_style", "style"), &INI::set_value_style);
+	ClassDB::bind_method(D_METHOD("get_value_style"), &INI::get_value_style);
+	ClassDB::bind_method(D_METHOD("set_list_separator", "separator"), &INI::set_list_separator);
+	ClassDB::bind_method(D_METHOD("get_list_separator"), &INI::get_list_separator);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "value_style", PROPERTY_HINT_ENUM, "Plain,Godot Variant"), "set_value_style", "get_value_style");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "list_separator"), "set_list_separator", "get_list_separator");
+	BIND_ENUM_CONSTANT(VALUE_STYLE_PLAIN);
+	BIND_ENUM_CONSTANT(VALUE_STYLE_GODOT_VARIANT);
+	BIND_ENUM_CONSTANT(VALUE_STYLE_MAX);
+
 	ClassDB::bind_method(D_METHOD("set_value", "section", "key", "value"), &INI::set_value);
 	ClassDB::bind_method(D_METHOD("get_value", "section", "key", "default"), &INI::get_value, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("has_section", "section"), &INI::has_section);

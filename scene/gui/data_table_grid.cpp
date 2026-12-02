@@ -2524,8 +2524,11 @@ void DataTableGrid::_copy_selection() const {
 	}
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_csv_delimiter("\t");
-	options->set_csv_headers(false);
+	Ref<CSV> tab_format;
+	tab_format.instantiate();
+	tab_format->set_delimiter("\t");
+	tab_format->set_headers(false);
+	options->set_format(tab_format);
 	String text;
 	String error;
 	if (CSV::write_text(csv_rows, options, text, error) == OK) {
@@ -2560,8 +2563,11 @@ void DataTableGrid::_paste() {
 	}
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_csv_delimiter("\t");
-	options->set_csv_headers(false);
+	Ref<CSV> tab_format;
+	tab_format.instantiate();
+	tab_format->set_delimiter("\t");
+	tab_format->set_headers(false);
+	options->set_format(tab_format);
 	Array csv_rows;
 	String error;
 	int line = 0;

@@ -169,7 +169,7 @@ public:
 	virtual ~RecordWriter() override;
 };
 
-// CSV (RFC 4180): a header row from the columns (SerializerOptions.csv_headers), then one line per record. An absent cell
+// CSV (RFC 4180): a header row from the columns (CSV.headers), then one line per record. An absent cell
 // is an empty field, an empty text is "".
 class CSVWriter : public RecordWriter {
 	GDCLASS(CSVWriter, RecordWriter);
@@ -190,7 +190,7 @@ public:
 	virtual ~CSVWriter() override { close(); }
 };
 
-// INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and SerializerOptions.ini_list_separator).
+// INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and INI.list_separator).
 class INIWriter : public RecordWriter {
 	GDCLASS(INIWriter, RecordWriter);
 
@@ -209,7 +209,7 @@ public:
 };
 
 // JSON: `[ {...}, ... ]`, or `{ "key": {...}, ... }` with a key column; under the table name with
-// SerializerOptions.json_root_key. Each record is written with JSON.stringify().
+// JSON.root_key. Each record is written with JSON.stringify().
 class JSONWriter : public RecordWriter {
 	GDCLASS(JSONWriter, RecordWriter);
 

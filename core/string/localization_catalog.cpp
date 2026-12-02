@@ -1491,15 +1491,15 @@ static String _detect_csv_delimiter(const String &p_text) {
 
 // JSON is not a TextDataFormat (null; handled by the callers). CSV is read and written as rows: no header mode.
 static Ref<TextDataFormat> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options, const String &p_text = String()) {
-	Ref<SerializerOptions> options = p_options;
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		options = p_options.is_valid() ? Ref<SerializerOptions>(p_options->duplicate()) : Ref<SerializerOptions>(memnew(SerializerOptions));
-		options->set_csv_headers(false);
+	Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(p_format, p_options);
+	const Ref<CSV> csv = format;
+	if (csv.is_valid()) {
+		csv->set_headers(false);
 		if (p_options.is_null() && !p_text.is_empty()) {
-			options->set_csv_delimiter(_detect_csv_delimiter(p_text));
+			csv->set_delimiter(_detect_csv_delimiter(p_text));
 		}
 	}
-	return ResourceTextSerializer::create_data_format(p_format, options);
+	return format;
 }
 
 Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) {

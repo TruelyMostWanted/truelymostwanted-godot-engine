@@ -34,6 +34,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/record_scan.h"
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
@@ -174,6 +175,7 @@ protected:
 	RecordWindow window;
 	String path;
 	Ref<SerializerOptions> options;
+	ResourceTextSerializer::Options text_options; // The text options of `options.format`.
 	int64_t max_record_size = DEFAULT_MAX_RECORD_SIZE;
 	// The table the caller asks for (C++, the codecs): a root key, a root element or an INI section prefix.
 	String table_hint;

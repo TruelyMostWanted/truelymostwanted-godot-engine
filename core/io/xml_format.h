@@ -89,6 +89,19 @@ public:
 class XML : public TextDataFormat {
 	GDCLASS(XML, TextDataFormat);
 
+public:
+	// DataTable rows: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.
+	enum CellStyle {
+		CELL_STYLE_ELEMENTS,
+		CELL_STYLE_ATTRIBUTES,
+		CELL_STYLE_MAX,
+	};
+
+private:
+	String indent = "  ";
+	bool declaration = true;
+	CellStyle cell_style = CELL_STYLE_ELEMENTS;
+
 	Ref<XMLElement> root_view;
 	// The frame of the parsed file outside the element tree, used when no options are set (the file is written back like it was read).
 	struct Layout {
@@ -125,6 +138,15 @@ public:
 	// not kept in the tree; an XML resource keeps the declaration, the comments before and after the root element and
 	// the indentation of the file beside it, and writes them back while no options are set. On error, r_line is the
 	// 1-based line of the problem.
+	// Empty writes one line.
+	void set_indent(const String &p_indent);
+	String get_indent() const { return indent; }
+	// `<?xml version="1.0" encoding="UTF-8"?>` first.
+	void set_declaration(bool p_enable);
+	bool has_declaration() const { return declaration; }
+	void set_cell_style(CellStyle p_style);
+	CellStyle get_cell_style() const { return cell_style; }
+
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
 	// Writes an element dictionary as an XML document.
 	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error);
@@ -145,3 +167,5 @@ public:
 
 	XML();
 };
+
+VARIANT_ENUM_CAST(XML::CellStyle);

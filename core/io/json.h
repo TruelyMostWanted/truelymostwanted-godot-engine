@@ -65,6 +65,9 @@ class JSON : public Resource {
 
 	String text;
 	Variant data;
+	String indent = "  ";
+	int spacing = 0;
+	bool root_key = false;
 	String err_str;
 	int err_line = 0;
 
@@ -85,16 +88,25 @@ protected:
 	static void _bind_methods();
 
 public:
+	// Text options of the JSON writers (DataTable, JSONWriter, ResourceTextSerializer) when this instance is the `format` of a SerializerOptions.
+	// Truely: p_spacing keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps).
+	enum Spacing {
+		SPACE_AFTER_COLON = 1,
+		SPACE_AFTER_COMMA = 2,
+	};
+
+	void set_indent(const String &p_indent);
+	String get_indent() const { return indent; }
+	void set_spacing(int p_spacing);
+	int get_spacing() const { return spacing; }
+	void set_root_key(bool p_enable);
+	bool is_root_key() const { return root_key; }
+
 	Error parse(const String &p_json_string, bool p_keep_text = false);
 	String get_parsed_text() const;
 	// Truely: keeps p_text as the parsed text without parsing it; the caller has checked that it reads as `data` (#577). Not bound.
 	void set_parsed_text(const String &p_text) { text = p_text; }
 
-	// Truely: p_spacing (C++ only) keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps). Not bound.
-	enum Spacing {
-		SPACE_AFTER_COLON = 1,
-		SPACE_AFTER_COMMA = 2,
-	};
 	static String stringify(const Variant &p_var, const String &p_indent = "", bool p_sort_keys = true, bool p_full_precision = false);
 	static String stringify_spaced(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision, int p_spacing);
 	static Variant parse_string(const String &p_json_string);
@@ -117,3 +129,5 @@ public:
 	_FORCE_INLINE_ int get_error_line() const { return err_line; }
 	_FORCE_INLINE_ String get_error_message() const { return err_str; }
 };
+
+VARIANT_BITFIELD_CAST(JSON::Spacing);

@@ -313,7 +313,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 	return ERR_INVALID_DATA;
 }
 
-// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`xml_cell_style`). Readers accept both.
+// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`XML.cell_style`). Readers accept both.
 // A name that is no XML name is written with `_xHHHH_` for each character that is not allowed (`Max HP` is `Max_x0020_HP`);
 // readers undo it.
 

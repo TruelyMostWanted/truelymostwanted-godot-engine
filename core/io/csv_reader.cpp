@@ -194,7 +194,7 @@ bool CSVReader::_read_cells() {
 }
 
 Error CSVReader::_start() {
-	String text = options->get_csv_delimiter();
+	String text = text_options.csv_delimiter;
 	if (extension == "tsv" && text == ",") {
 		text = "\t";
 	}
@@ -209,7 +209,7 @@ Error CSVReader::_start() {
 	duplicates = String();
 	column_count = 0;
 	keyed = false;
-	if (!options->is_csv_headers()) {
+	if (!text_options.csv_headers) {
 		return OK;
 	}
 	if (!_has_next()) {
@@ -248,7 +248,7 @@ bool CSVReader::_has_next() {
 			return true;
 		}
 		// A blank line is no row, except in a table of one column: there it is a row without a cell.
-		if (column_count == 1 && (header.size() == 1 || !options->is_csv_headers())) {
+		if (column_count == 1 && (header.size() == 1 || !text_options.csv_headers)) {
 			return true;
 		}
 		window.next();

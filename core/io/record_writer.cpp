@@ -419,7 +419,7 @@ void CSVWriter::_write_delimiter() {
 }
 
 Error CSVWriter::_write_begin() {
-	const String text = options->get_csv_delimiter();
+	const String text = text_options.csv_delimiter;
 	delimiter = text.is_empty() ? ',' : text[0];
 	if (extension == "tsv" && text == ",") {
 		delimiter = '\t';
@@ -428,7 +428,7 @@ Error CSVWriter::_write_begin() {
 		error_message = "CSVWriter needs an ASCII delimiter (the CSVReader reads no other).";
 		return ERR_INVALID_PARAMETER;
 	}
-	if (!options->is_csv_headers()) {
+	if (!text_options.csv_headers) {
 		return OK;
 	}
 	for (uint32_t column = 0; column < columns.size(); column++) {
@@ -495,9 +495,9 @@ Error INIWriter::_write_record() {
 			error_message = vformat("The Key \"%s\" cannot be a section name: it is empty or holds '.' or '/'.", key);
 			return ERR_INVALID_DATA;
 		}
-		section = _get_table_name_or_default() + options->get_ini_list_separator() + key;
+		section = _get_table_name_or_default() + text_options.ini_list_separator + key;
 	} else {
-		section = _get_table_name_or_default() + options->get_ini_list_separator() + itos(record_count);
+		section = _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
 	}
 	if (section.contains_char('\n') || section.contains_char(']')) {
 		error_message = vformat("\"%s\" is not a valid INI section name.", section);
@@ -539,13 +539,13 @@ void INIWriter::_bind_methods() {
 // JSONWriter: the framing of JSON.stringify() around one stringified record at a time.
 
 Error JSONWriter::_write_begin() {
-	indent = options->get_indent();
+	indent = text_options.indent;
 	end_statement = indent.is_empty() ? "" : "\n";
-	spacing = options->get_json_spacing();
+	spacing = text_options.json_spacing;
 	colon = (indent.is_empty() && !(spacing & JSON::SPACE_AFTER_COLON)) ? ":" : ": ";
 	comma = (indent.is_empty() && (spacing & JSON::SPACE_AFTER_COMMA)) ? ", " : ",";
 	depth = 0;
-	if (options->is_json_root_key()) {
+	if (text_options.json_root_key) {
 		_write("{" + end_statement + indent + JSON::stringify(_get_table_name_or_default()) + colon);
 		depth = 1;
 	}

@@ -68,7 +68,7 @@ public:
 		FORMAT_MAX,
 	};
 
-	// The values of a SerializerOptions, copied once per call so the formats do not call Object::get().
+	// The values of a SerializerOptions and of its `format` (JSON, CSV, INI, XML or YAML instance), copied once per call so the formats do not call Object::get().
 	struct Options {
 		String indent = "  "; // JSON and XML indentation; empty writes one line.
 		bool enums_as_names = true; // Enum properties as names instead of numbers.
@@ -80,6 +80,10 @@ public:
 		bool csv_headers = true; // CSV header row; without it, the columns are all stored properties in property order.
 		bool ini_plain_values = false; // INI values without type syntax (other tools can read them).
 		bool xml_declaration = true; // XML: `<?xml version="1.0" encoding="UTF-8"?>` first.
+		bool xml_cell_attributes = false; // XML tables: one attribute per cell instead of one child element.
+		bool json_root_key = false; // JSON records: wrapped in an object with the table name as the key.
+		int json_spacing = 0; // JSON::Spacing flags of one-line JSON.
+		String ini_list_separator = "."; // INI records: `[Items.0]`.
 	};
 
 	// One INI section: the path (`root`, `root/entries/0`) and its keys.

@@ -2013,7 +2013,16 @@ YAML::YAML() {
 	_get_data_ref() = Dictionary();
 }
 
+void YAML::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
+}
+
 void YAML::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAML::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &YAML::get_indent);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+
 	ClassDB::bind_method(D_METHOD("get_value", "path", "default"), &YAML::get_value, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("set_value", "path", "value"), &YAML::set_value);
 	ClassDB::bind_method(D_METHOD("has_value", "path"), &YAML::has_value);

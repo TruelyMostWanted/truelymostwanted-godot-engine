@@ -1448,14 +1448,11 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 			// Translation CSVs open as TextFile: parsed with the delimiter of their import settings.
 			Ref<ConfigFile> import_config;
 			import_config.instantiate();
-			Ref<SerializerOptions> options;
-			options.instantiate();
+			file.text_csv.instantiate();
 			if (import_config->load(path + ".import") == OK) {
 				const int delimiter = (int)import_config->get_value("params", "delimiter", 0);
-				options->set_csv_delimiter(delimiter == 1 ? ";" : (delimiter == 2 ? "\t" : ","));
+				file.text_csv->set_delimiter(delimiter == 1 ? ";" : (delimiter == 2 ? "\t" : ","));
 			}
-			file.text_csv.instantiate();
-			file.text_csv->set_options(options);
 			file.synced_text = text_file->get_text();
 			file.text_csv->parse(file.synced_text, true);
 		}
