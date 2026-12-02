@@ -47,6 +47,7 @@
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/node_table_dialog.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -223,6 +224,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(DataFileTable);
 	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
+	GDREGISTER_INTERNAL_CLASS(NodeTableDialog); // Fork: the node table dialog of the Scene dock (#615).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);
 	GDREGISTER_ABSTRACT_CLASS(EditorUndoRedoManager);

@@ -524,7 +524,9 @@ void NodeTableDialog::_options_changed() {
 void NodeTableDialog::_filter_changed(const String &) {
 	// The checks follow at once, the preview when the typing pauses.
 	_update_checks();
-	filter_timer->start();
+	if (filter_timer->is_inside_tree()) {
+		filter_timer->start();
+	}
 }
 
 void NodeTableDialog::_visibility_changed() {
