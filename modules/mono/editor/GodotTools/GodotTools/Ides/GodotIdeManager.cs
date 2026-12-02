@@ -208,13 +208,13 @@ namespace GodotTools.Ides
             public void LogDebug(string message)
             {
                 if (OS.IsStdOutVerbose())
-                    Console.WriteLine(message);
+                    System.Console.WriteLine(message);
             }
 
             public void LogInfo(string message)
             {
                 if (OS.IsStdOutVerbose())
-                    Console.WriteLine(message);
+                    System.Console.WriteLine(message);
             }
 
             public void LogWarning(string message)

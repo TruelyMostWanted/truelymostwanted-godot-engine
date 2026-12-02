@@ -92,7 +92,7 @@ namespace GodotTools.Build
                 catch (IOException e)
                 {
                     BuildLaunchFailed?.Invoke(buildInfo, $"Cannot remove issues file: {GetIssuesFilePath(buildInfo)}");
-                    Console.Error.WriteLine(e);
+                    System.Console.Error.WriteLine(e);
                 }
 
                 try
@@ -110,7 +110,7 @@ namespace GodotTools.Build
                 {
                     BuildLaunchFailed?.Invoke(buildInfo,
                         $"The build method threw an exception.\n{e.GetType().FullName}: {e.Message}");
-                    Console.Error.WriteLine(e);
+                    System.Console.Error.WriteLine(e);
                     return false;
                 }
             }
@@ -138,7 +138,7 @@ namespace GodotTools.Build
                 catch (IOException e)
                 {
                     BuildLaunchFailed?.Invoke(buildInfo, $"Cannot remove issues file: {GetIssuesFilePath(buildInfo)}");
-                    Console.Error.WriteLine(e);
+                    System.Console.Error.WriteLine(e);
                 }
 
                 try
@@ -156,7 +156,7 @@ namespace GodotTools.Build
                 {
                     BuildLaunchFailed?.Invoke(buildInfo,
                         $"The build method threw an exception.\n{e.GetType().FullName}: {e.Message}");
-                    Console.Error.WriteLine(e);
+                    System.Console.Error.WriteLine(e);
                     return false;
                 }
             }
@@ -187,7 +187,7 @@ namespace GodotTools.Build
                 catch (IOException e)
                 {
                     BuildLaunchFailed?.Invoke(buildInfo, $"Cannot remove issues file: {GetIssuesFilePath(buildInfo)}");
-                    Console.Error.WriteLine(e);
+                    System.Console.Error.WriteLine(e);
                 }
 
                 try
@@ -206,7 +206,7 @@ namespace GodotTools.Build
                 {
                     BuildLaunchFailed?.Invoke(buildInfo,
                         $"The publish method threw an exception.\n{e.GetType().FullName}: {e.Message}");
-                    Console.Error.WriteLine(e);
+                    System.Console.Error.WriteLine(e);
                     return false;
                 }
             }
@@ -367,7 +367,7 @@ namespace GodotTools.Build
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine(e);
+                System.Console.Error.WriteLine(e);
                 return false;
             }
         }
