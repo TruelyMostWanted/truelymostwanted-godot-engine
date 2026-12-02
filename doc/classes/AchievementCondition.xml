@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementCondition" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A condition of an [Achievement] on the value of a statistic.
+	</brief_description>
+	<description>
+		Compares the value of a statistic of [StatisticsServer] with [member value], such as [code]enemies_killed &gt;= 500[/code]. An [Achievement] unlocks when all or any of its conditions hold (see [member Achievement.match_mode]).
+		The statistic is an id of the same [AchievementCatalog] (then it gets the catalog prefix) or of any other registered statistic.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_met" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="current" type="float" />
+			<description>
+				Returns [code]true[/code] if [param current] compared with [member value] by [member compare] holds.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="compare" type="int" setter="set_compare" getter="get_compare" enum="AchievementCondition.Comparison" default="5">
+			How the value of the statistic is compared with [member value].
+		</member>
+		<member name="statistic" type="StringName" setter="set_statistic" getter="get_statistic" default="&amp;&quot;&quot;">
+			The id of the statistic. An id of a statistic in the same [AchievementCatalog] gets the catalog prefix; a statistic that is not registered never meets the condition.
+		</member>
+		<member name="value" type="float" setter="set_value" getter="get_value" default="0.0">
+			The value to compare with, the goal of the condition.
+		</member>
+	</members>
+	<constants>
+		<constant name="EQUAL" value="0" enum="Comparison">
+			The statistic equals [member value].
+		</constant>
+		<constant name="NOT_EQUAL" value="1" enum="Comparison">
+			The statistic differs from [member value].
+		</constant>
+		<constant name="LESS_THAN" value="2" enum="Comparison">
+			The statistic is lower than [member value].
+		</constant>
+		<constant name="LESS_EQUAL" value="3" enum="Comparison">
+			The statistic is lower than or equal to [member value].
+		</constant>
+		<constant name="GREATER_THAN" value="4" enum="Comparison">
+			The statistic is higher than [member value].
+		</constant>
+		<constant name="GREATER_EQUAL" value="5" enum="Comparison">
+			The statistic is higher than or equal to [member value].
+		</constant>
+	</constants>
+</class>

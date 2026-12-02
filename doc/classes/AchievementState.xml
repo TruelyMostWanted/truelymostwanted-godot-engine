@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementState" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Read-only copy of the state of one achievement.
+	</brief_description>
+	<description>
+		Returned by [method AchievementsServer.get_state] and [method AchievementsServer.get_states]. A snapshot: it does not follow later changes, and changing it changes nothing in the server.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_condition_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of conditions of the achievement.
+			</description>
+		</method>
+		<method name="get_condition_progress" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns [code][lb]current, goal[rb][/code] of the condition [param index], as [method AchievementsServer.get_condition_progress].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="from_sync" type="bool" setter="" getter="is_from_sync">
+			[code]true[/code] if the achievement was unlocked by [method AchievementsServer.sync_unlock].
+		</member>
+		<member name="id" type="StringName" setter="" getter="get_id">
+			The full id of the achievement.
+		</member>
+		<member name="progress" type="float" setter="" getter="get_progress">
+			The met conditions divided by all conditions, from [code]0.0[/code] to [code]1.0[/code]; [code]1.0[/code] when unlocked.
+		</member>
+		<member name="unlock_time" type="int" setter="" getter="get_unlock_time">
+			The Unix time in seconds of the unlock, or [code]0[/code] while locked.
+		</member>
+		<member name="unlocked" type="bool" setter="" getter="is_unlocked">
+			[code]true[/code] if the achievement is unlocked.
+		</member>
+	</members>
+</class>
