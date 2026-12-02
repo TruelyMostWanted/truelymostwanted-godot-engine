@@ -928,7 +928,7 @@ Error INIReader::_start() {
 	String parse_error;
 	const Error err = INI::parse_text(_read_all_text(), sections, parse_error, error_at);
 	if (err != OK) {
-		_fail(err, parse_error, error_at);
+		_fail(err, parse_error.begins_with("Line ") || error_at <= 0 ? parse_error : vformat("Line %d: %s", error_at, parse_error), error_at);
 		return err;
 	}
 	LocalVector<String> ids;

@@ -51,8 +51,7 @@ Ref<Resource> ResourceFormatLoaderJSON::load(const String &p_path, const String 
 
 	Error err = json->parse(FileAccess::get_file_as_string(p_path), Engine::get_singleton()->is_editor_hint());
 	if (err != OK) {
-		// Truely: get_error_line() is 0-based; the message counts lines from 1 like the editor.
-		String err_text = "Error parsing JSON file at '" + p_path + "', on line " + itos(json->get_error_line() + 1) + ": " + json->get_error_message();
+		String err_text = "Error parsing JSON file at '" + p_path + "', on line " + itos(json->get_error_line()) + ": " + json->get_error_message();
 
 		if (Engine::get_singleton()->is_editor_hint()) {
 			// If running on editor, still allow opening the JSON so the code editor can edit it.

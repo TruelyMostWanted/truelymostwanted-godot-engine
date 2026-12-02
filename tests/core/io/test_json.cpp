@@ -342,6 +342,24 @@ TEST_CASE("[JSON] Parsing escape sequences") {
 	}
 }
 
+TEST_CASE("[JSON] The error line is 1-based") {
+	Ref<JSON> json;
+	json.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(json->parse("{\"a\": 1,"
+					  "\x0a"
+					  "\"b\": ,"
+					  "\x0a"
+					  "}",
+				  true) == ERR_PARSE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(json->get_error_line() == 2);
+	ERR_PRINT_OFF;
+	CHECK(json->parse("[1, 2,, 3]", true) == ERR_PARSE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(json->get_error_line() == 1);
+}
+
 TEST_CASE("[JSON] New data replaces the parse error of the old text") {
 	Ref<JSON> json;
 	json.instantiate();

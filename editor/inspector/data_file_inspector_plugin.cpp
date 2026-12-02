@@ -73,8 +73,7 @@ String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) 
 	const Ref<TextDataFile> format = p_resource;
 	const String error = format.is_valid() ? format->get_error_message() : String();
 	if (!error.is_empty()) {
-		const int line = format->get_error_line() + (Object::cast_to<JSON>(p_resource.ptr()) ? 1 : 0); // JSON counts lines from 0.
-		return vformat(TTR("%s: parse error at line %d: %s"), p_resource->get_class(), line, error);
+		return vformat(TTR("%s: parse error at line %d: %s"), p_resource->get_class(), format->get_error_line(), error);
 	}
 	const int rows = get_row_count(p_resource);
 	return vformat("%s: %s", p_resource->get_class(), vformat(TTRN("%d row", "%d rows", rows), rows));
