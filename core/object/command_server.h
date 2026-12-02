@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  console_server.h                                                      */
+/*  command_server.h                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,19 +30,21 @@
 
 #pragma once
 
+#include "core/object/command.h"
 #include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
+#include "core/variant/typed_array.h"
 
 #include <atomic>
 
-class ConsoleLogger;
+class CommandLogger;
 
-// The outcome of ConsoleServer.execute(): the error code, a readable message when it failed, and the return value.
-class ConsoleResult : public RefCounted {
-	GDCLASS(ConsoleResult, RefCounted);
+// The outcome of CommandServer.execute(): the error code, a readable message when it failed, and the return value.
+class CommandResult : public RefCounted {
+	GDCLASS(CommandResult, RefCounted);
 
 	Error error = OK;
 	String message;
@@ -52,7 +54,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static Ref<ConsoleResult> create(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	static Ref<CommandResult> create(Error p_error, const String &p_message, const Variant &p_value = Variant());
 
 	bool is_ok() const { return error == OK; }
 	Error get_error() const { return error; }
@@ -61,17 +63,12 @@ public:
 };
 
 // Runs typed command lines: commands are registered callables, their parameters come from the method info or an override.
-class ConsoleServer : public Object {
-	GDCLASS(ConsoleServer, Object);
+class CommandServer : public Object {
+	GDCLASS(CommandServer, Object);
 
-	friend class ConsoleLogger;
+	friend class CommandLogger;
 
 public:
-	enum CommandFlags {
-		COMMAND_CHEAT = 1,
-		COMMAND_HIDDEN = 2,
-	};
-
 	enum OutputLevel {
 		OUTPUT_INFO,
 		OUTPUT_WARNING,
@@ -85,39 +82,21 @@ public:
 		AVAILABILITY_NEVER,
 	};
 
-	struct Parameter {
-		String name;
-		Variant::Type type = Variant::NIL;
-		bool has_default = false;
-		Variant default_value;
-		String hint;
-	};
-
-	static constexpr const char *SETTING_AVAILABILITY = "application/console/availability";
+	static constexpr const char *SETTING_AVAILABILITY = "application/commands/availability";
 	static constexpr int MAX_QUEUED_LINES = 1000;
 
 private:
-	struct Command {
-		Callable callable;
-		String description;
-		BitField<CommandFlags> flags = {};
-		LocalVector<Parameter> parameters;
-		// No parameter info (lambda, callable_mp): every token is passed as a String; -1 accepts any count.
-		bool untyped = false;
-		int untyped_count = -1;
-	};
-
 	struct QueuedLine {
 		String text;
 		OutputLevel level = OUTPUT_INFO;
 	};
 
-	static ConsoleServer *singleton;
+	static CommandServer *singleton;
 	// True while output_added is emitted on this thread: prints of listeners are not queued again.
 	static thread_local bool emitting;
 
 	mutable Mutex mutex;
-	HashMap<String, Command> commands;
+	HashMap<String, Ref<Command>> commands;
 	LocalVector<String> history;
 	int history_size = 100;
 	std::atomic<bool> cheats_enabled = false;
@@ -130,19 +109,17 @@ private:
 	static std::atomic<bool> logging_enabled;
 
 	void _emit(const String &p_text, OutputLevel p_level);
-	bool _find_command(const String &p_name, Command &r_command);
+	bool _find_command(const String &p_name, Ref<Command> &r_command);
 	static void _parameters_from_method(const Callable &p_callable, Command &r_command);
-	static Error _parameters_from_array(const Array &p_parameters, LocalVector<Parameter> &r_parameters, String &r_error);
-	static String _usage(const String &p_name, const Command &p_command);
-	static String _type_name(Variant::Type p_type);
+	static Error _parameters_from_array(const Array &p_parameters, LocalVector<Command::Parameter> &r_parameters, String &r_error);
 	static bool _parse_int(const String &p_token, int64_t p_min, int64_t p_max, int64_t &r_value);
-	Ref<ConsoleResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
+	Ref<CommandResult> _result(Error p_error, const String &p_message, const Variant &p_value = Variant());
 
 protected:
 	static void _bind_methods();
 
 public:
-	static ConsoleServer *get_singleton() { return singleton; }
+	static CommandServer *get_singleton() { return singleton; }
 	static void register_settings();
 
 	// Splits a line on spaces; "..." groups words, \" and \ escape inside quotes.
@@ -152,13 +129,13 @@ public:
 
 	bool is_available() const;
 
-	Error add_command(const String &p_name, const Callable &p_callable, const String &p_description = String(), BitField<CommandFlags> p_flags = 0, const Array &p_parameters = Array());
+	Ref<Command> add_command(const String &p_name, const Callable &p_callable, const String &p_description = String(), BitField<Command::Flags> p_flags = 0, const Array &p_parameters = Array());
 	bool remove_command(const String &p_name);
 	bool has_command(const String &p_name);
-	PackedStringArray get_commands(bool p_include_hidden = false);
-	Dictionary get_command_info(const String &p_name);
+	TypedArray<Command> get_commands(bool p_include_hidden = false);
+	Ref<Command> get_command(const String &p_name);
 
-	Ref<ConsoleResult> execute(const String &p_line);
+	Ref<CommandResult> execute(const String &p_line);
 	PackedStringArray complete(const String &p_prefix);
 
 	PackedStringArray get_history() const;
@@ -176,10 +153,9 @@ public:
 	// Releases every callable before the script languages finish.
 	void finish();
 
-	ConsoleServer();
-	~ConsoleServer();
+	CommandServer();
+	~CommandServer();
 };
 
-VARIANT_BITFIELD_CAST(ConsoleServer::CommandFlags);
-VARIANT_ENUM_CAST(ConsoleServer::OutputLevel);
-VARIANT_ENUM_CAST(ConsoleServer::Availability);
+VARIANT_ENUM_CAST(CommandServer::OutputLevel);
+VARIANT_ENUM_CAST(CommandServer::Availability);

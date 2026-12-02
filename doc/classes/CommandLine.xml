@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CommandLine" inherits="LineEdit" api_type="core" keywords="command, cheat, input line" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A [LineEdit] that runs its text as a command line with [CommandServer].
+	</brief_description>
+	<description>
+		Press [kbd]Enter[/kbd] to run the line with [method CommandServer.execute]: the field is cleared and [signal executed] reports the [CommandResult]. [kbd]Up[/kbd] and [kbd]Down[/kbd] walk through [member CommandServer.history]; [kbd]Down[/kbd] past the newest line restores what you typed. [kbd]Tab[/kbd] completes the command name with [method CommandServer.complete]: one match is completed, with several matches the common start is typed and [signal completions_listed] is emitted, and each further [kbd]Tab[/kbd] cycles through the candidates.
+		[CommandLine] works alone, for example in a debug menu, and inside a [CommandConsole]. It uses the theme items of [LineEdit]; the theme type [code skip-lint]CommandLine[/code] can override them.
+		In the editor nothing runs. If [CommandServer] is not available, [method submit] returns a result with [constant ERR_UNAVAILABLE].
+		[codeblocks]
+		[gdscript]
+		var line = CommandLine.new()
+		line.executed.connect(func(result): print(result.value))
+		add_child(line)
+		line.submit("give potion 5")
+		[/gdscript]
+		[csharp]
+		var line = new CommandLine();
+		line.Executed += result =&gt; GD.Print(result.Value);
+		AddChild(line);
+		line.Submit("give potion 5");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="submit">
+			<return type="CommandResult" />
+			<param index="0" name="line" type="String" />
+			<description>
+				Clears the field, runs [param line] with [method CommandServer.execute], emits [signal executed] and returns the result. In the editor it runs nothing and returns a result with [constant ERR_UNAVAILABLE].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="keep_editing_on_text_submit" type="bool" setter="set_keep_editing_on_text_submit" getter="is_editing_kept_on_text_submit" overrides="LineEdit" default="true" />
+	</members>
+	<signals>
+		<signal name="completions_listed">
+			<param index="0" name="candidates" type="PackedStringArray" />
+			<description>
+				Emitted when [kbd]Tab[/kbd] finds several matching commands. A [CommandConsole] prints them in its log.
+			</description>
+		</signal>
+		<signal name="executed">
+			<param index="0" name="result" type="CommandResult" />
+			<description>
+				Emitted after a line ran, by [kbd]Enter[/kbd] or [method submit]. Check [member CommandResult.ok].
+			</description>
+		</signal>
+	</signals>
+</class>

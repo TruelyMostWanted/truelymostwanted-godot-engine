@@ -50,7 +50,7 @@ public sealed class GodotSerializationInfo : IDisposable
         }
         else if (OS.IsStdOutVerbose())
         {
-            System.Console.WriteLine($"Failed to serialize event signal delegate: {name}");
+            Console.WriteLine($"Failed to serialize event signal delegate: {name}");
         }
     }
 
@@ -65,7 +65,7 @@ public sealed class GodotSerializationInfo : IDisposable
 
                 if (value == null)
                 {
-                    System.Console.WriteLine($"Cannot cast the deserialized event signal delegate: {name}. " +
+                    Console.WriteLine($"Cannot cast the deserialized event signal delegate: {name}. " +
                                       $"Expected '{typeof(T).FullName}'; got '{eventDelegate.GetType().FullName}'.");
                     return false;
                 }
@@ -74,7 +74,7 @@ public sealed class GodotSerializationInfo : IDisposable
             }
             else if (OS.IsStdOutVerbose())
             {
-                System.Console.WriteLine($"Failed to deserialize event signal delegate: {name}");
+                Console.WriteLine($"Failed to deserialize event signal delegate: {name}");
             }
 
             value = null;

@@ -260,7 +260,7 @@ namespace GodotTools.Utils
             foreach (string arg in arguments)
                 startInfo.ArgumentList.Add(arg);
 
-            System.Console.WriteLine(startInfo.GetCommandLineDisplay(new StringBuilder("Executing: ")).ToString());
+            Console.WriteLine(startInfo.GetCommandLineDisplay(new StringBuilder("Executing: ")).ToString());
 
             using var process = new Process { StartInfo = startInfo };
             process.Start();

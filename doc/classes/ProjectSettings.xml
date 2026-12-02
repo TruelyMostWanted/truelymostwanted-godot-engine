@@ -330,6 +330,9 @@
 		<member name="application/callable_server/names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
 			The names a project calls through the [CallableServer], for example [code]shop/buy[/code]. The Inspector suggests them for [member NamedCall.call_name], and a [CallableButton] warns about a call name that is not in this list. When the list is empty, nothing is suggested and no name is reported.
 		</member>
+		<member name="application/commands/availability" type="int" setter="" getter="" default="0">
+			Where [CommandServer] runs command lines and collects the log: [code]0[/code] ([constant CommandServer.AVAILABILITY_DEBUG_ONLY]) in the editor and in debug exports only, [code]1[/code] ([constant CommandServer.AVAILABILITY_ALWAYS]) also in release exports, [code]2[/code] ([constant CommandServer.AVAILABILITY_NEVER]) nowhere. Outside the gate [method CommandServer.execute] returns [constant ERR_UNAVAILABLE].
+		</member>
 		<member name="application/config/auto_accept_quit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application automatically accepts quitting requests.
 		</member>
@@ -380,9 +383,6 @@
 		</member>
 		<member name="application/config/windows_native_icon" type="String" setter="" getter="" default="&quot;&quot;">
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
-		</member>
-		<member name="application/console/availability" type="int" setter="" getter="" default="0">
-			Where [ConsoleServer] runs command lines and collects the log: [code]0[/code] ([constant ConsoleServer.AVAILABILITY_DEBUG_ONLY]) in the editor and in debug exports only, [code]1[/code] ([constant ConsoleServer.AVAILABILITY_ALWAYS]) also in release exports, [code]2[/code] ([constant ConsoleServer.AVAILABILITY_NEVER]) nowhere. Outside the gate [method ConsoleServer.execute] returns [constant ERR_UNAVAILABLE].
 		</member>
 		<member name="application/data_tables/document_limit_mb" type="int" setter="" getter="" default="4">
 			The size limit in MiB for opening a data file in the editor as a text document. Larger files open as a table in the Data Table dock, loaded in the background; they are editable once the load ends and save in the background. [code]0[/code] opens every file as a table.

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Command" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A command of [CommandServer]: a name, the function it runs and its typed parameters.
+	</brief_description>
+	<description>
+		[method CommandServer.add_command] creates a [Command] and returns it. [method CommandServer.get_command] and [method CommandServer.get_commands] hand it out again. A [Command] is read-only: to change one, remove it with [method CommandServer.remove_command] and add it again.
+		Use [member usage] and [member description] to build help texts.
+		[codeblocks]
+		[gdscript]
+		var command = CommandServer.add_command("give", give_item, "Give an item")
+		print(command.usage) # Prints "give &lt;item: String&gt; [count: int = 1]".
+		[/gdscript]
+		[csharp]
+		Command command = CommandServer.AddCommand("give", new Callable(this, MethodName.GiveItem), "Give an item");
+		GD.Print(command.Usage);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="callable" type="Callable" setter="" getter="get_callable" default="Callable()">
+			The function the command calls.
+		</member>
+		<member name="description" type="String" setter="" getter="get_description" default="&quot;&quot;">
+			A short text for help lists. Empty if none was given.
+		</member>
+		<member name="flags" type="int" setter="" getter="get_flags" default="0">
+			A bit mask of [enum Flags].
+		</member>
+		<member name="name" type="String" setter="" getter="get_name" default="&quot;&quot;">
+			The first word of a line that runs the command. It is case-sensitive.
+		</member>
+		<member name="parameters" type="Array" setter="" getter="get_parameters" default="[]">
+			The parameters, one [Dictionary] each: [code skip-lint]name[/code] ([String]), [code]type[/code] ([enum Variant.Type], [constant TYPE_NIL] for a [String] word), [code]default[/code] (only if the parameter has a default value) and [code]hint[/code] ([String]). A command without parameter information (a lambda, [code]Callable.From()[/code] in C#, [code]callable_mp[/code] in C++) has an empty array and takes its words as [String]s.
+		</member>
+		<member name="usage" type="String" setter="" getter="get_usage" default="&quot;&quot;">
+			A usage text like [code]give &lt;item: String&gt; [lb]count: int = 1[rb][/code]. Parameters in angle brackets are required, in square brackets they have a default value.
+		</member>
+	</members>
+	<constants>
+		<constant name="COMMAND_CHEAT" value="1" enum="Flags" is_bitfield="true">
+			The command is a cheat: it only runs while [member CommandServer.cheats_enabled] is [code]true[/code].
+		</constant>
+		<constant name="COMMAND_HIDDEN" value="2" enum="Flags" is_bitfield="true">
+			The command runs but is not listed by [method CommandServer.get_commands] or [method CommandServer.complete].
+		</constant>
+	</constants>
+</class>

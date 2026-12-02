@@ -113,7 +113,7 @@ namespace GodotTools.Export
             platform.AddMessage(EditorExportPlatform.ExportMessageType.Error, "Export .NET Project", exceptionMessage);
 
             // We also print exceptions as we receive them to stderr.
-            System.Console.Error.WriteLine(exception);
+            Console.Error.WriteLine(exception);
         }
 
         // With this method we can override how a file is exported in the PCK

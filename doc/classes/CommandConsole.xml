@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="Console" inherits="Control" api_type="core" keywords="cheat, command line, debug console, terminal" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="CommandConsole" inherits="Control" api_type="core" keywords="cheat, command line, debug console, terminal" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		An in-app console with an input line, a log, history and completion, built on [ConsoleServer].
+		An in-app console with an input line, a log, history and completion, built on [CommandServer].
 	</brief_description>
 	<description>
-		[Console] lets a player or developer type commands in a running project. It has an input line and a log. Press [kbd]Enter[/kbd] to run the line: the log shows the command, then the result or the error. [kbd]Up[/kbd] and [kbd]Down[/kbd] walk through the history, [kbd]Tab[/kbd] completes the command name, and [kbd]Escape[/kbd] closes the console.
-		The control only uses [ConsoleServer]: it calls [method ConsoleServer.execute], [method ConsoleServer.complete] and [member ConsoleServer.history], and shows every line of [signal ConsoleServer.output_added]. Register the commands with [method ConsoleServer.add_command].
-		[b]Open and close:[/b] a [Console] starts closed (hidden) when the project runs. Open it with [method open] or [method toggle], by the input action [member open_action] or, when [member touch_open_enabled] is set, by tapping with three fingers. While it is open, the input line has the focus; when it closes, the focus returns to the control that had it.
-		[b]Availability:[/b] if [ConsoleServer] is not available (see [member ProjectSettings.application/console/availability]), the control stays hidden and [method open] does nothing. In the editor the control is shown as it is, so you can lay it out.
+		[CommandConsole] lets a player or developer type commands in a running project. It has an input line and a log. Press [kbd]Enter[/kbd] to run the line: the log shows the command, then the result or the error. [kbd]Up[/kbd] and [kbd]Down[/kbd] walk through the history, [kbd]Tab[/kbd] completes the command name, and [kbd]Escape[/kbd] closes the console.
+		The control holds a [CommandLine] for the input and a log. It shows every line of [signal CommandServer.output_added]. Register the commands with [method CommandServer.add_command].
+		[b]Open and close:[/b] a [CommandConsole] starts closed (hidden) when the project runs. Open it with [method open] or [method toggle], by the input action [member open_action] or, when [member touch_open_enabled] is set, by tapping with three fingers. While it is open, the [CommandLine] has the focus; when it closes, the focus returns to the control that had it.
+		[b]Availability:[/b] if [CommandServer] is not available (see [member ProjectSettings.application/commands/availability]), the control stays hidden and [method open] does nothing. In the editor the control is shown as it is, so you can lay it out.
 		[b]Completion:[/b] [kbd]Tab[/kbd] on a partial command name completes it. With several matches, the common start is typed and the candidates are listed in the log; each further [kbd]Tab[/kbd] cycles through the candidates.
-		The colors, font and background come from the theme type [code skip-lint]Console[/code].
+		The colors, font and background come from the theme type [code skip-lint]CommandConsole[/code].
 		[codeblocks]
 		[gdscript]
 		func _ready():
-			ConsoleServer.add_command("give", give_item, "Give an item")
-			var console = Console.new()
+			CommandServer.add_command("give", give_item, "Give an item")
+			var console = CommandConsole.new()
 			console.open_action = &amp;"toggle_console"
 			console.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 			console.custom_minimum_size.y = 240
@@ -26,8 +26,8 @@
 		[csharp]
 		public override void _Ready()
 		{
-			ConsoleServer.AddCommand("give", new Callable(this, MethodName.GiveItem), "Give an item");
-			var console = new Console();
+			CommandServer.AddCommand("give", new Callable(this, MethodName.GiveItem), "Give an item");
+			var console = new CommandConsole();
 			console.OpenAction = "toggle_console";
 			console.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
 			console.CustomMinimumSize = new Vector2(0, 240);
@@ -44,7 +44,7 @@
 		<method name="clear">
 			<return type="void" />
 			<description>
-				Removes all lines from the log. The history of [ConsoleServer] is not changed.
+				Removes all lines from the log. The history of [CommandServer] is not changed.
 			</description>
 		</method>
 		<method name="close">
@@ -62,14 +62,14 @@
 		<method name="open">
 			<return type="void" />
 			<description>
-				Shows the console and gives the input line the focus. Emits [signal opened]. Does nothing if [ConsoleServer] is not available.
+				Shows the console and gives the input line the focus. Emits [signal opened]. Does nothing if [CommandServer] is not available.
 			</description>
 		</method>
 		<method name="submit">
-			<return type="ConsoleResult" />
+			<return type="CommandResult" />
 			<param index="0" name="line" type="String" />
 			<description>
-				Runs [param line] as if it was typed and confirmed: the input line is cleared and [method ConsoleServer.execute] runs the line. The log shows the command and its result. Returns the [ConsoleResult]; in the editor or if [ConsoleServer] is not available it returns a result with [constant ERR_UNAVAILABLE] and runs nothing.
+				Runs [param line] as if it was typed and confirmed, with [method CommandLine.submit]: the input line is cleared and [method CommandServer.execute] runs the line. The log shows the command and its result. Returns the [CommandResult]; in the editor or if [CommandServer] is not available it returns a result with [constant ERR_UNAVAILABLE] and runs nothing.
 			</description>
 		</method>
 		<method name="toggle">
@@ -84,7 +84,7 @@
 			The most lines the log keeps. When more are added, the oldest are removed.
 		</member>
 		<member name="open_action" type="StringName" setter="set_open_action" getter="get_open_action" default="&amp;&quot;&quot;">
-			The [InputMap] action that opens and closes the console. When it is empty, there is no shortcut. The action also works while the input line has the focus: the key is not typed into the line.
+			The [InputMap] action that opens and closes the console. When it is empty, there is no shortcut. The action also works while the [CommandLine] has the focus: the key is not typed into the line.
 		</member>
 		<member name="touch_open_enabled" type="bool" setter="set_touch_open_enabled" getter="is_touch_open_enabled" default="true">
 			If [code]true[/code], a short tap with three fingers (at most half a second, with little movement) opens and closes the console. This is the way to open it on devices without a keyboard. A closed console only watches touches on devices with a touchscreen.

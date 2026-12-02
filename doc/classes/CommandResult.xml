@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CommandResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The outcome of [method CommandServer.execute]: the error code, a readable message and the return value.
+	</brief_description>
+	<description>
+		[method CommandServer.execute] returns a [CommandResult] for every line. On success, [member error] is [constant OK] and [member value] holds what the command returned. On failure, [member message] explains what went wrong in words a player can read, for example a missing parameter with the usage of the command.
+		The result is read-only.
+		[codeblocks]
+		[gdscript]
+		var result = CommandServer.execute("give potion 5")
+		if result.ok:
+			print(result.value)
+		else:
+			print(error_string(result.error), ": ", result.message)
+		[/gdscript]
+		[csharp]
+		CommandResult result = CommandServer.Execute("give potion 5");
+		if (result.Ok)
+		{
+			GD.Print(result.Value);
+		}
+		else
+		{
+			GD.Print(result.Error, ": ", result.Message);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="error" type="int" setter="" getter="get_error" enum="Error" default="0">
+			[constant OK] when the command ran. Otherwise [constant ERR_UNAVAILABLE] (outside [member ProjectSettings.application/commands/availability]), [constant ERR_PARSE_ERROR] (a quote is not closed), [constant ERR_DOES_NOT_EXIST] (unknown command), [constant ERR_UNAUTHORIZED] (a cheat while [member CommandServer.cheats_enabled] is [code]false[/code]), [constant ERR_INVALID_PARAMETER] (a missing, extra or wrong parameter) or [constant ERR_SCRIPT_FAILED] (the call itself failed).
+		</member>
+		<member name="message" type="String" setter="" getter="get_message" default="&quot;&quot;">
+			A readable description of the error, empty on success.
+		</member>
+		<member name="ok" type="bool" setter="" getter="is_ok" default="true">
+			[code]true[/code] when [member error] is [constant OK].
+		</member>
+		<member name="value" type="Variant" setter="" getter="get_value" default="null">
+			The return value of the command, [code]null[/code] on failure or for a command that returns nothing.
+		</member>
+	</members>
+</class>

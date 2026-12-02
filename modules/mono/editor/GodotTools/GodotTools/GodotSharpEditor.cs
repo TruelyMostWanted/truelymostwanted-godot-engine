@@ -270,7 +270,7 @@ namespace GodotTools
                     try
                     {
                         if (Godot.OS.IsStdOutVerbose())
-                            System.Console.WriteLine(
+                            Console.WriteLine(
                                 $"Running: \"{command}\" {string.Join(" ", args.Select(a => $"\"{a}\""))}");
 
                         OS.RunProcess(command, args);
@@ -473,7 +473,7 @@ namespace GodotTools
             if (DotNetFinder.TryFindDotNetSdk(dotNetSdkSearchVersion, out var sdkVersion, out string? sdkPath))
             {
                 if (Godot.OS.IsStdOutVerbose())
-                    System.Console.WriteLine($"Found .NET Sdk version '{sdkVersion}': {sdkPath}");
+                    Console.WriteLine($"Found .NET Sdk version '{sdkVersion}': {sdkPath}");
 
                 ProjectUtils.MSBuildLocatorRegisterMSBuildPath(sdkPath);
             }
@@ -483,7 +483,7 @@ namespace GodotTools
                 {
                     ProjectUtils.MSBuildLocatorRegisterLatest(out sdkVersion, out sdkPath);
                     if (Godot.OS.IsStdOutVerbose())
-                        System.Console.WriteLine($"Found .NET Sdk version '{sdkVersion}': {sdkPath}");
+                        Console.WriteLine($"Found .NET Sdk version '{sdkVersion}': {sdkPath}");
                 }
                 catch (InvalidOperationException e)
                 {

@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="ConsoleServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="CommandServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Runs typed command lines in a running project: commands are registered [Callable]s with typed parameters.
 	</brief_description>
 	<description>
-		[ConsoleServer] turns a line like [code]give potion 5[/code] into a call. Register a function with [method add_command], then pass a line to [method execute]. The first word is the command, the other words are its parameters, converted to the parameter types.
+		[CommandServer] turns a line like [code]give potion 5[/code] into a call. Register a function with [method add_command], then pass a line to [method execute]. The first word is the command, the other words are its parameters, converted to the parameter types.
 		[b]Parameters:[/b] they come from the method of the callable: names, types and, in GDScript, default values. C# methods give names and types but no default values. A lambda, [code]Callable.From()[/code] in C# or [code]callable_mp[/code] in C++ has no parameter info, so each word is passed as a [String]; pass [code]parameters[/code] to [method add_command] to get typed values. In C#, prefer [code]new Callable(this, MethodName.Give)[/code] for a method. The [code]parameters[/code] argument of [method add_command] replaces the parameter list.
 		[b]Words:[/b] spaces separate the words. Double quotes keep spaces in one word ([code]say "hello world"[/code]); inside quotes, [code]\"[/code] and [code]\\[/code] escape a quote and a backslash. Vectors are one word: [code]1,2,3[/code]. One line runs one command.
 		[b]Conversion:[/b] [int], [float], [bool] ([code]true[/code], [code]false[/code], [code]1[/code], [code]0[/code], [code]on[/code], [code]off[/code]), [String], [StringName], [NodePath], [Vector2], [Vector2i], [Vector3] and [Vector3i]. Untyped parameters receive the word as a [String]. Other types fail with a message.
-		[b]Gate:[/b] [member ProjectSettings.application/console/availability] decides whether the console runs at all; by default only in the editor and in debug exports. Commands with [constant COMMAND_CHEAT] also need [member cheats_enabled].
+		[b]Gate:[/b] [member ProjectSettings.application/commands/availability] decides whether the console runs at all; by default only in the editor and in debug exports. Commands with [constant Command.COMMAND_CHEAT] also need [member cheats_enabled].
 		[b]Output:[/b] [signal output_added] reports the executed line, the result and the engine log ([method @GlobalScope.print], errors and warnings), so a console UI only needs this signal.
 		[b]Lifetime:[/b] a command of an object that was freed is removed silently on the next lookup ([method has_command], [method get_commands], [method execute]).
 		[b]Threads:[/b] [method execute] runs on the main thread only. Commands may be added and removed from any thread, and the engine log is collected from any thread.
 		[codeblocks]
 		[gdscript]
 		func _ready():
-			ConsoleServer.add_command("give", give_item, "Give an item")
-			var result = ConsoleServer.execute("give potion 5")
+			CommandServer.add_command("give", give_item, "Give an item")
+			var result = CommandServer.execute("give potion 5")
 			print(result.value) # Prints "5 x potion".
 
 		func give_item(item: String, count: int = 1) -&gt; String:
@@ -25,8 +25,8 @@
 		[csharp]
 		public override void _Ready()
 		{
-			ConsoleServer.AddCommand("give", new Callable(this, MethodName.GiveItem), "Give an item");
-			ConsoleResult result = ConsoleServer.Execute("give potion 5");
+			CommandServer.AddCommand("give", new Callable(this, MethodName.GiveItem), "Give an item");
+			CommandResult result = CommandServer.Execute("give potion 5");
 			GD.Print(result.Value); // Prints "5 x potion".
 		}
 
@@ -38,19 +38,19 @@
 	</tutorials>
 	<methods>
 		<method name="add_command">
-			<return type="int" enum="Error" />
+			<return type="Command" />
 			<param index="0" name="name" type="String" />
 			<param index="1" name="callable" type="Callable" />
 			<param index="2" name="description" type="String" default="&quot;&quot;" />
-			<param index="3" name="flags" type="int" enum="ConsoleServer.CommandFlags" is_bitfield="true" default="0" />
+			<param index="3" name="flags" type="int" enum="Command.Flags" is_bitfield="true" default="0" />
 			<param index="4" name="parameters" type="Array" default="[]" />
 			<description>
-				Adds a command that calls [param callable]. [param name] is the first word of a line: case-sensitive, without spaces or quotes. [param description] is shown in help texts, [param flags] are [enum CommandFlags].
+				Adds a command that calls [param callable]. [param name] is the first word of a line: case-sensitive, without spaces or quotes. [param description] is shown in help texts, [param flags] are [enum Command.Flags].
 				[param parameters] replaces the parameters of the method: an [Array] of [Dictionary]s with [code skip-lint]name[/code] ([String], required), [code]type[/code] ([enum Variant.Type], default [constant TYPE_NIL] for a [String] word), [code]default[/code] (optional; a parameter with a default may be left out) and [code]hint[/code] (a short text for help).
-				Returns [constant ERR_ALREADY_EXISTS] if a command with this name exists, and [constant ERR_INVALID_PARAMETER] for an invalid name, a null callable or a malformed [param parameters] entry.
+				Returns the new [Command]. Returns [code]null[/code] and prints an error if a command with this name exists, for an invalid name, a null callable or a malformed [param parameters] entry.
 				[codeblocks]
 				[gdscript]
-				ConsoleServer.add_command("teleport", func(to): player.position = to, "Teleport the player", 0,
+				CommandServer.add_command("teleport", func(to): player.position = to, "Teleport the player", 0,
 						[{ "name": "to", "type": TYPE_VECTOR3, "hint": "x,y,z" }])
 				[/gdscript]
 				[csharp]
@@ -58,7 +58,7 @@
 				{
 					new Godot.Collections.Dictionary { { "name", "to" }, { "type", (int)Variant.Type.Vector3 }, { "hint", "x,y,z" } },
 				};
-				ConsoleServer.AddCommand("teleport", Callable.From((Vector3 to) =&gt; Player.Position = to), "Teleport the player", 0, parameters);
+				CommandServer.AddCommand("teleport", Callable.From((Vector3 to) =&gt; Player.Position = to), "Teleport the player", 0, parameters);
 				[/csharp]
 				[/codeblocks]
 			</description>
@@ -77,25 +77,25 @@
 			</description>
 		</method>
 		<method name="execute">
-			<return type="ConsoleResult" />
+			<return type="CommandResult" />
 			<param index="0" name="line" type="String" />
 			<description>
 				Splits [param line] into words, converts the parameters and calls the command on the main thread; called on another thread, it fails with [constant ERR_UNAVAILABLE]. The line is added to [member history]. [signal output_added] reports the line, the log printed during the call, then the return value or the error message. An empty line does nothing and returns [constant OK].
-				See [member ConsoleResult.error] for the error codes.
+				See [member CommandResult.error] for the error codes.
 			</description>
 		</method>
-		<method name="get_command_info">
-			<return type="Dictionary" />
+		<method name="get_command">
+			<return type="Command" />
 			<param index="0" name="name" type="String" />
 			<description>
-				Returns a [Dictionary] with [code skip-lint]name[/code], [code]description[/code], [code]flags[/code], [code]parameters[/code] (an [Array] of [Dictionary]s like the [code]parameters[/code] argument of [method add_command]) and [code]usage[/code], a text like [code]give &lt;item: String&gt; [lb]count: int = 1[rb][/code]. Returns an empty [Dictionary] for an unknown command.
+				Returns the [Command] named [param name], or [code]null[/code] for an unknown command.
 			</description>
 		</method>
 		<method name="get_commands">
-			<return type="PackedStringArray" />
+			<return type="Command[]" />
 			<param index="0" name="include_hidden" type="bool" default="false" />
 			<description>
-				Returns the sorted names of all commands. Commands with [constant COMMAND_HIDDEN] are only listed if [param include_hidden] is [code]true[/code].
+				Returns all [Command]s, sorted by name. Commands with [constant Command.COMMAND_HIDDEN] are only listed if [param include_hidden] is [code]true[/code].
 			</description>
 		</method>
 		<method name="has_command">
@@ -108,7 +108,7 @@
 		<method name="is_available" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if [member ProjectSettings.application/console/availability] allows the console in this build.
+				Returns [code]true[/code] if [member ProjectSettings.application/commands/availability] allows the console in this build.
 			</description>
 		</method>
 		<method name="remove_command">
@@ -121,7 +121,7 @@
 	</methods>
 	<members>
 		<member name="cheats_enabled" type="bool" setter="set_cheats_enabled" getter="is_cheats_enabled">
-			If [code]true[/code], commands with [constant COMMAND_CHEAT] run and appear in [method complete]. The game decides when, for example after an unlock. Not saved.
+			If [code]true[/code], commands with [constant Command.COMMAND_CHEAT] run and appear in [method complete]. The game decides when, for example after an unlock. Not saved.
 		</member>
 		<member name="history" type="PackedStringArray" setter="" getter="get_history">
 			The executed lines, oldest first. A line equal to the previous one is not added again. Not saved.
@@ -133,19 +133,13 @@
 	<signals>
 		<signal name="output_added">
 			<param index="0" name="text" type="String" />
-			<param index="1" name="level" type="int" enum="ConsoleServer.OutputLevel" />
+			<param index="1" name="level" type="int" enum="CommandServer.OutputLevel" />
 			<description>
 				Emitted for every line a console shows: the executed line, the result and the engine log. The log is queued from any thread and emitted on the main thread once per frame, only while the console is available, the project runs (not in the editor) and something is connected; the engine log starts with the frame after the first connection. Errors and warnings report their message only, without the file, line and function. Prints of a connected callable during this signal are not reported again. At most 1000 lines are queued per frame; more are dropped and reported as one [constant OUTPUT_WARNING] line.
 			</description>
 		</signal>
 	</signals>
 	<constants>
-		<constant name="COMMAND_CHEAT" value="1" enum="CommandFlags" is_bitfield="true">
-			The command is a cheat: it only runs while [member cheats_enabled] is [code]true[/code].
-		</constant>
-		<constant name="COMMAND_HIDDEN" value="2" enum="CommandFlags" is_bitfield="true">
-			The command runs but is not listed by [method get_commands] or [method complete].
-		</constant>
 		<constant name="OUTPUT_INFO" value="0" enum="OutputLevel">
 			A printed line or the return value of a command.
 		</constant>
@@ -159,7 +153,7 @@
 			The line passed to [method execute].
 		</constant>
 		<constant name="AVAILABILITY_DEBUG_ONLY" value="0" enum="Availability">
-			The console runs in the editor and in debug exports. The default of [member ProjectSettings.application/console/availability].
+			The console runs in the editor and in debug exports. The default of [member ProjectSettings.application/commands/availability].
 		</constant>
 		<constant name="AVAILABILITY_ALWAYS" value="1" enum="Availability">
 			The console also runs in release exports.
