@@ -23,7 +23,7 @@
 		var mod = new Yaml();
 		var edit = new DataEdit { Target = mod, Schema = GD.Load&lt;DataTableSchema&gt;("res://mods/mod_schema.tres") };
 		edit.Text = FileAccess.GetFileAsString("user://mods/castle/mod.yaml");
-		edit.Checked += state => saveButton.Disabled = state != DataEdit.CheckState.Valid;
+		edit.Checked += state =&gt; saveButton.Disabled = state != DataEdit.CheckState.Valid;
 		AddChild(edit);
 		[/csharp]
 		[/codeblocks]
@@ -90,6 +90,8 @@
 		<member name="format" type="int" setter="set_format" getter="get_format" enum="DataTable.Format" default="0">
 			The format of the text. Only [constant DataTable.FORMAT_JSON], [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_INI], [constant DataTable.FORMAT_XML], [constant DataTable.FORMAT_YAML] and [constant DataTable.FORMAT_TOML] are allowed; the other values print an error. Setting [member target] sets the format. If the module of a format (YAML, TOML) is turned off, the text stays plain and one warning is printed.
 		</member>
+		<member name="gutters_draw_line_numbers" type="bool" setter="set_draw_line_numbers" getter="is_draw_line_numbers_enabled" overrides="CodeEdit" default="true" />
+		<member name="indent_automatic" type="bool" setter="set_auto_indent_enabled" getter="is_auto_indent_enabled" overrides="CodeEdit" default="true" />
 		<member name="max_check_size" type="int" setter="set_max_check_size" getter="get_max_check_size" default="-1">
 			The largest text in bytes that [method check] parses. [code]-1[/code] uses the project setting [member ProjectSettings.application/data_tables/document_limit_mb]. Above the limit the state is [constant CHECK_STATE_SKIPPED].
 		</member>
