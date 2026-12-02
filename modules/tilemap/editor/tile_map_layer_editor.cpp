@@ -4341,6 +4341,52 @@ void TileMapLayerEditor::forward_canvas_draw_over_viewport(Control *p_overlay) {
 	custom_overlay->queue_redraw();
 }
 
+void TileMapLayerEditor::_draw_quadrants(const TileMapLayer *p_layer, const Ref<TileSet> &p_tile_set, const Transform2D &p_xform, const Transform2D &p_xform_inv) {
+	// Cell-aligned outline of a quadrant. Square tiles use the cell corners, other shapes the cell centers.
+	const Vector2 half_tile = p_tile_set->get_tile_shape() == TileSet::TILE_SHAPE_SQUARE ? Vector2(p_tile_set->get_tile_size()) / 2.0 : Vector2();
+	auto quadrant_polygon = [&](const Rect2i &p_rect) {
+		Vector<Vector2> points;
+		const Vector2i a = p_rect.position;
+		const Vector2i b = p_rect.position + p_rect.size;
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(a) - half_tile));
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(Vector2i(b.x, a.y)) - half_tile));
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(b) - half_tile));
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(Vector2i(a.x, b.y)) - half_tile));
+		return points;
+	};
+
+	const Color rendering_tint = Color(1, 0.3, 0.3, 0.25);
+	const Color physics_tint = Color(0.3, 0.5, 1, 0.25);
+	const Color grid_color = Color(1, 1, 1, 0.15);
+
+	// Grid of the quadrants on screen (rendering quadrants), only while it stays readable.
+	const Rect2 view_local = p_xform_inv.xform(Rect2(Vector2(), custom_overlay->get_size()));
+	const Vector2i first = p_layer->get_rendering_quadrant_at(p_tile_set->local_to_map(view_local.position));
+	const Vector2i last = p_layer->get_rendering_quadrant_at(p_tile_set->local_to_map(view_local.position + view_local.size));
+	const Vector2i lo = Vector2i(MIN(first.x, last.x) - 1, MIN(first.y, last.y) - 1);
+	const Vector2i hi = Vector2i(MAX(first.x, last.x) + 1, MAX(first.y, last.y) + 1);
+	if ((hi.x - lo.x) * (hi.y - lo.y) <= 400) {
+		for (int y = lo.y; y <= hi.y; y++) {
+			for (int x = lo.x; x <= hi.x; x++) {
+				Vector<Vector2> points = quadrant_polygon(p_layer->get_rendering_quadrant_rect(Vector2i(x, y)));
+				points.push_back(points[0]);
+				custom_overlay->draw_polyline(points, grid_color);
+			}
+		}
+	}
+
+	// Disabled quadrants are tinted, independent of the zoom.
+	const Vector<Vector2> disabled_rendering = p_layer->get_disabled_rendering_quadrants();
+	for (const Vector2 &q : disabled_rendering) {
+		custom_overlay->draw_colored_polygon(quadrant_polygon(p_layer->get_rendering_quadrant_rect(Vector2i(q))), rendering_tint);
+	}
+	const Vector<Vector2> disabled_physics = p_layer->get_disabled_physics_quadrants();
+	for (const Vector2 &q : disabled_physics) {
+		Vector<Vector2> points = quadrant_polygon(p_layer->get_physics_quadrant_rect(Vector2i(q)));
+		custom_overlay->draw_colored_polygon(points, physics_tint);
+	}
+}
+
 void TileMapLayerEditor::_draw_overlay() {
 	const TileMapLayer *edited_layer = _get_edited_layer();
 	if (!edited_layer || !edited_layer->is_visible_in_tree()) {
@@ -4357,6 +4403,8 @@ void TileMapLayerEditor::_draw_overlay() {
 	Vector2i tile_shape_size = tile_set->get_tile_size();
 
 	path_graph_editor->draw(custom_overlay, _get_edited_layer(), xform);
+
+	_draw_quadrants(edited_layer, tile_set, xform, xform_inv);
 
 	// Fade the overlay out when size too small.
 	Vector2 hint_distance = xform.get_scale() * tile_shape_size;

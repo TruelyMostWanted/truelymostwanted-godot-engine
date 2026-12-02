@@ -221,6 +221,8 @@ public:
 	};
 
 	Vector2i quadrant_coords;
+	// Public quadrant coordinates (cells / rendering_quadrant_size). On a Y-sorted layer the quadrant is a row piece, so these are the coordinates of its first cell.
+	Vector2i public_coords;
 	SelfList<CellData>::List cells;
 	List<RID> canvas_items;
 	Vector2 canvas_items_position;
@@ -401,6 +403,8 @@ private:
 	bool collision_enabled = true;
 	bool use_kinematic_bodies = false;
 	int physics_quadrant_size = 16;
+	HashSet<Vector2i> disabled_rendering_quadrants;
+	HashSet<Vector2i> disabled_physics_quadrants;
 	DebugVisibilityMode collision_visibility_mode = DEBUG_VISIBILITY_MODE_DEFAULT;
 
 	bool occlusion_enabled = true;
@@ -452,6 +456,7 @@ private:
 	bool _rendering_was_cleaned_up = true;
 	bool _occlusion_was_cleaned_up = true;
 	void _rendering_update(bool p_force_cleanup);
+	void _rendering_apply_disabled_quadrants();
 	void _rendering_notification(int p_what);
 	Color _highlight_color(const Color &p_modulate) const;
 	void _rendering_quadrants_update_cell(CellData &r_cell_data, SelfList<RenderingQuadrant>::List &r_dirty_rendering_quadrant_list);
@@ -466,6 +471,7 @@ private:
 	HashMap<RID, Vector2i> bodies_coords; // Mapping for RID to coords.
 	bool _physics_was_cleaned_up = true;
 	void _physics_update(bool p_force_cleanup);
+	void _physics_apply_disabled_quadrants();
 	void _physics_notification(int p_what);
 	void _physics_quadrants_update_cell(CellData &r_cell_data, SelfList<PhysicsQuadrant>::List &r_dirty_physics_quadrant_list);
 	void _physics_clear_cell(CellData &r_cell_data);
@@ -634,6 +640,22 @@ public:
 	DebugVisibilityMode get_collision_visibility_mode() const;
 	void set_physics_quadrant_size(int p_size);
 	int get_physics_quadrant_size() const;
+
+	// Quadrants: turn the rendering or physics of a region on and off without touching its cells.
+	Vector2i get_rendering_quadrant_at(const Vector2i &p_cell) const;
+	Vector2i get_physics_quadrant_at(const Vector2i &p_cell) const;
+	Rect2i get_rendering_quadrant_rect(const Vector2i &p_quadrant) const;
+	Rect2i get_physics_quadrant_rect(const Vector2i &p_quadrant) const;
+	void set_rendering_quadrant_enabled(const Vector2i &p_quadrant, bool p_enabled);
+	bool is_rendering_quadrant_enabled(const Vector2i &p_quadrant) const;
+	void set_physics_quadrant_enabled(const Vector2i &p_quadrant, bool p_enabled);
+	bool is_physics_quadrant_enabled(const Vector2i &p_quadrant) const;
+	void set_rendering_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
+	void set_physics_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
+	void set_disabled_rendering_quadrants(const Vector<Vector2> &p_quadrants);
+	Vector<Vector2> get_disabled_rendering_quadrants() const;
+	void set_disabled_physics_quadrants(const Vector<Vector2> &p_quadrants);
+	Vector<Vector2> get_disabled_physics_quadrants() const;
 
 	void set_occlusion_enabled(bool p_enabled);
 	bool is_occlusion_enabled() const;
