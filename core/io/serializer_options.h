@@ -59,20 +59,20 @@ public:
 	};
 
 	// What `property_filter` does with the properties it names.
-	enum FilterMode {
+	enum FilterRule {
 		FILTER_INCLUDE_ONLY,
 		FILTER_EXCLUDE,
-		FILTER_MODE_MAX,
+		FILTER_RULE_MAX,
 	};
 
 	// How a nested resource (`data: ItemData`) is written. DEFAULT: an object for JSON, YAML, TOML and XML; one column per
 	// field for CSV and INI.
-	enum NestedMode {
+	enum NestedLayout {
 		NESTED_DEFAULT,
 		NESTED_OBJECT,
 		NESTED_FLATTEN,
 		NESTED_PATH,
-		NESTED_MODE_MAX,
+		NESTED_LAYOUT_MAX,
 	};
 
 private:
@@ -86,8 +86,8 @@ private:
 	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
 	int64_t max_record_size = 16 * 1024 * 1024;
 	PackedStringArray property_filter;
-	FilterMode filter_mode = FILTER_INCLUDE_ONLY;
-	NestedMode nested_mode = NESTED_DEFAULT;
+	FilterRule filter_mode = FILTER_INCLUDE_ONLY;
+	NestedLayout nested_mode = NESTED_DEFAULT;
 
 protected:
 	static void _bind_methods();
@@ -123,14 +123,14 @@ public:
 	void set_property_filter(const PackedStringArray &p_filter);
 	PackedStringArray get_property_filter() const;
 
-	void set_filter_mode(FilterMode p_mode);
-	FilterMode get_filter_mode() const;
+	void set_filter_mode(FilterRule p_mode);
+	FilterRule get_filter_mode() const;
 
-	void set_nested_mode(NestedMode p_mode);
-	NestedMode get_nested_mode() const;
+	void set_nested_mode(NestedLayout p_mode);
+	NestedLayout get_nested_mode() const;
 };
 
 VARIANT_ENUM_CAST(SerializerOptions::SqliteWriteMode);
 VARIANT_ENUM_CAST(SerializerOptions::TableLayout);
-VARIANT_ENUM_CAST(SerializerOptions::FilterMode);
-VARIANT_ENUM_CAST(SerializerOptions::NestedMode);
+VARIANT_ENUM_CAST(SerializerOptions::FilterRule);
+VARIANT_ENUM_CAST(SerializerOptions::NestedLayout);

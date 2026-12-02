@@ -546,8 +546,8 @@ void XML::set_declaration(bool p_enable) {
 	emit_changed();
 }
 
-void XML::set_cell_style(CellStyle p_style) {
-	ERR_FAIL_INDEX(p_style, CELL_STYLE_MAX);
+void XML::set_cell_style(CellMarkup p_style) {
+	ERR_FAIL_INDEX(p_style, CELL_MARKUP_MAX);
 	cell_style = p_style;
 	emit_changed();
 }
@@ -562,9 +562,9 @@ void XML::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "declaration"), "set_declaration", "has_declaration");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "cell_style", PROPERTY_HINT_ENUM, "Elements,Attributes"), "set_cell_style", "get_cell_style");
-	BIND_ENUM_CONSTANT(CELL_STYLE_ELEMENTS);
-	BIND_ENUM_CONSTANT(CELL_STYLE_ATTRIBUTES);
-	BIND_ENUM_CONSTANT(CELL_STYLE_MAX);
+	BIND_ENUM_CONSTANT(CELL_MARKUP_ELEMENTS);
+	BIND_ENUM_CONSTANT(CELL_MARKUP_ATTRIBUTES);
+	BIND_ENUM_CONSTANT(CELL_MARKUP_MAX);
 
 	ClassDB::bind_method(D_METHOD("get_root"), &XML::get_root);
 	ClassDB::bind_method(D_METHOD("create_root", "name"), &XML::create_root);

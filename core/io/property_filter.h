@@ -52,7 +52,7 @@ public:
 	// paths stay). With FILTER_EXCLUDE, `r_columns` are the properties of `p_available` without the matches, in their order,
 	// and `r_excluded` holds the matches including dotted paths (to leave out fields of nested resources). Returns false if the
 	// filter is empty: all properties, nothing done.
-	static bool select(const LocalVector<Property> &p_available, const PackedStringArray &p_filter, SerializerOptions::FilterMode p_mode, LocalVector<String> &r_columns, HashSet<String> &r_excluded);
+	static bool select(const LocalVector<Property> &p_available, const PackedStringArray &p_filter, SerializerOptions::FilterRule p_mode, LocalVector<String> &r_columns, HashSet<String> &r_excluded);
 
 	// The properties a class declares itself (`c:`), in declaration order. False if there is no such class.
 	static bool get_declared_properties(const String &p_class, LocalVector<String> &r_names);

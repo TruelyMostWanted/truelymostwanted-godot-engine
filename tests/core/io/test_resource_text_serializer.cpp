@@ -410,7 +410,7 @@ TEST_CASE("[ResourceTextSerializer] INI round trip") {
 	SUBCASE("Plain values") {
 		Ref<INI> plain_ini;
 		plain_ini.instantiate();
-		plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
+		plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
 		CHECK(text.contains("$type=TextFormatSettings\n"));
 		CHECK(text.contains("quality=High\n"));
@@ -560,7 +560,7 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
-	plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
+	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), ResourceTextSerializer::FORMAT_INI);
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_speed() == entry->get_speed());
@@ -581,7 +581,7 @@ TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is wr
 
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
-	plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
+	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 	const String ini = serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
 	CHECK(ini.contains("0.2\n"));
 	CHECK_FALSE(ini.contains("0.200000"));
@@ -630,7 +630,7 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	CHECK(csv_format->has_headers());
 	Ref<INI> ini_format;
 	ini_format.instantiate();
-	CHECK(ini_format->get_value_style() == INI::VALUE_STYLE_GODOT_VARIANT);
+	CHECK(ini_format->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);
 	Ref<XML> xml_format;
 	xml_format.instantiate();
 	CHECK(xml_format->has_declaration());
@@ -746,7 +746,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 	SUBCASE("INI value_style") {
 		Ref<INI> ini_format;
 		ini_format.instantiate();
-		ini_format->set_value_style(INI::VALUE_STYLE_PLAIN);
+		ini_format->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options, ini_format);
 		CHECK(text.contains("cell=1, -2, 3"));
 		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI));

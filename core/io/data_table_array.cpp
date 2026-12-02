@@ -113,7 +113,7 @@ class ArrayRowSource : public DataTableRowSource {
 	LocalVector<Variant::Type> types;
 	// Per column, the path into nested resources (`data.price`); empty for a property of the element itself.
 	LocalVector<LocalVector<StringName>> parts;
-	SerializerOptions::NestedMode nested = SerializerOptions::NESTED_DEFAULT;
+	SerializerOptions::NestedLayout nested = SerializerOptions::NESTED_DEFAULT;
 	ResourceTextSerializer::Options text_options;
 	bool customized = false; // The columns come from a filter or a nested mode, not from the class.
 	// Per column, the class a nested resource is declared as, to write `$type` only when the real type differs.

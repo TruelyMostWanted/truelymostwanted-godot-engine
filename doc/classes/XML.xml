@@ -142,8 +142,8 @@
 		</method>
 	</methods>
 	<members>
-		<member name="cell_style" type="int" setter="set_cell_style" getter="get_cell_style" enum="XML.CellStyle" default="0">
-			How [method DataTable.to_text] writes the cells of a row: [constant CELL_STYLE_ELEMENTS] one child element per cell ([code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code]), [constant CELL_STYLE_ATTRIBUTES] one attribute per cell ([code]&lt;Item Id="1"/&gt;[/code]). Readers accept both.
+		<member name="cell_style" type="int" setter="set_cell_style" getter="get_cell_style" enum="XML.CellMarkup" default="0">
+			How [method DataTable.to_text] writes the cells of a row: [constant CELL_MARKUP_ELEMENTS] one child element per cell ([code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code]), [constant CELL_MARKUP_ATTRIBUTES] one attribute per cell ([code]&lt;Item Id="1"/&gt;[/code]). Readers accept both.
 		</member>
 		<member name="declaration" type="bool" setter="set_declaration" getter="has_declaration" default="true">
 			If [code]true[/code], the text starts with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Both are read.
@@ -153,14 +153,14 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="CELL_STYLE_ELEMENTS" value="0" enum="CellStyle">
+		<constant name="CELL_MARKUP_ELEMENTS" value="0" enum="CellMarkup">
 			One child element per cell.
 		</constant>
-		<constant name="CELL_STYLE_ATTRIBUTES" value="1" enum="CellStyle">
+		<constant name="CELL_MARKUP_ATTRIBUTES" value="1" enum="CellMarkup">
 			One attribute per cell.
 		</constant>
-		<constant name="CELL_STYLE_MAX" value="2" enum="CellStyle">
-			Represents the size of the [enum CellStyle] enum.
+		<constant name="CELL_MARKUP_MAX" value="2" enum="CellMarkup">
+			Represents the size of the [enum CellMarkup] enum.
 		</constant>
 	</constants>
 </class>

@@ -74,7 +74,7 @@ bool PropertyFilter::get_declared_properties(const String &p_class, LocalVector<
 	return true;
 }
 
-bool PropertyFilter::select(const LocalVector<Property> &p_available, const PackedStringArray &p_filter, SerializerOptions::FilterMode p_mode, LocalVector<String> &r_columns, HashSet<String> &r_excluded) {
+bool PropertyFilter::select(const LocalVector<Property> &p_available, const PackedStringArray &p_filter, SerializerOptions::FilterRule p_mode, LocalVector<String> &r_columns, HashSet<String> &r_excluded) {
 	r_columns.clear();
 	r_excluded.clear();
 	if (p_filter.is_empty()) {

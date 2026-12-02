@@ -311,7 +311,7 @@ TEST_CASE("[INI] Stringify and parse again, typed and plain") {
 	Ref<SerializerOptions> plain = make_options();
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
-	plain_ini->set_value_style(INI::VALUE_STYLE_PLAIN);
+	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 	const String plain_text = INI::stringify(data, plain, plain_ini);
 	CHECK(plain_text.contains("mute=false"));
 	const Dictionary plain_data = INI::parse_string(plain_text);

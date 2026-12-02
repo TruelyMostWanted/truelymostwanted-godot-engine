@@ -90,7 +90,7 @@ protected:
 public:
 	// Text options of the JSON writers (DataTable, JSONWriter, ResourceTextSerializer) when this instance is the `format` of a SerializerOptions.
 	// Truely: p_spacing keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps).
-	enum Spacing {
+	enum Whitespace {
 		SPACE_AFTER_COLON = 1,
 		SPACE_AFTER_COMMA = 2,
 	};
@@ -130,4 +130,4 @@ public:
 	_FORCE_INLINE_ String get_error_message() const { return err_str; }
 };
 
-VARIANT_BITFIELD_CAST(JSON::Spacing);
+VARIANT_BITFIELD_CAST(JSON::Whitespace);

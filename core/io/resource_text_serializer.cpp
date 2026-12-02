@@ -106,7 +106,7 @@ void ResourceTextSerializer::register_settings() {
 	GLOBAL_DEF(SETTING_FULL_PRECISION_FLOATS, false);
 	GLOBAL_DEF(SETTING_CSV_DELIMITER, ",");
 	GLOBAL_DEF(SETTING_CSV_HEADERS, true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(INI::VALUE_STYLE_GODOT_VARIANT));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(INI::VALUE_SYNTAX_GODOT_VARIANT));
 	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
 }
 
@@ -134,9 +134,9 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	if (settings->has_setting(SETTING_CSV_HEADERS)) {
 		options.csv_headers = settings->get_setting_with_override(SETTING_CSV_HEADERS);
 	}
-	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(INI::VALUE_STYLE_GODOT_VARIANT);
-	if (ini_style != INI::VALUE_STYLE_GODOT_VARIANT) {
-		options.ini_plain_values = ini_style == INI::VALUE_STYLE_PLAIN;
+	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(INI::VALUE_SYNTAX_GODOT_VARIANT);
+	if (ini_style != INI::VALUE_SYNTAX_GODOT_VARIANT) {
+		options.ini_plain_values = ini_style == INI::VALUE_SYNTAX_PLAIN;
 	} else if (settings->has_setting(SETTING_INI_PLAIN_VALUES_LEGACY)) {
 		options.ini_plain_values = settings->get_setting_with_override(SETTING_INI_PLAIN_VALUES_LEGACY);
 	}
@@ -160,12 +160,12 @@ static void _apply_format_options(ResourceTextSerializer::Options &r_options, co
 		r_options.csv_delimiter = csv->get_delimiter();
 		r_options.csv_headers = csv->has_headers();
 	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {
-		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_STYLE_PLAIN;
+		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
 		r_options.ini_list_separator = ini->get_list_separator();
 	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
 		r_options.indent = xml->get_indent();
 		r_options.xml_declaration = xml->has_declaration();
-		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_STYLE_ATTRIBUTES;
+		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
 	} else if (p_format->is_class("YAML")) {
 		r_options.indent = p_format->get("indent");
 	}

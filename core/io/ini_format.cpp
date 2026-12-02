@@ -365,8 +365,8 @@ INI::INI() {
 	_get_data_ref() = Dictionary();
 }
 
-void INI::set_value_style(ValueStyle p_style) {
-	ERR_FAIL_INDEX(p_style, VALUE_STYLE_MAX);
+void INI::set_value_style(ValueSyntax p_style) {
+	ERR_FAIL_INDEX(p_style, VALUE_SYNTAX_MAX);
 	value_style = p_style;
 	emit_changed();
 }
@@ -384,9 +384,9 @@ void INI::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_list_separator"), &INI::get_list_separator);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "value_style", PROPERTY_HINT_ENUM, "Plain,Godot Variant"), "set_value_style", "get_value_style");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "list_separator"), "set_list_separator", "get_list_separator");
-	BIND_ENUM_CONSTANT(VALUE_STYLE_PLAIN);
-	BIND_ENUM_CONSTANT(VALUE_STYLE_GODOT_VARIANT);
-	BIND_ENUM_CONSTANT(VALUE_STYLE_MAX);
+	BIND_ENUM_CONSTANT(VALUE_SYNTAX_PLAIN);
+	BIND_ENUM_CONSTANT(VALUE_SYNTAX_GODOT_VARIANT);
+	BIND_ENUM_CONSTANT(VALUE_SYNTAX_MAX);
 
 	ClassDB::bind_method(D_METHOD("set_value", "section", "key", "value"), &INI::set_value);
 	ClassDB::bind_method(D_METHOD("get_value", "section", "key", "default"), &INI::get_value, DEFVAL(Variant()));

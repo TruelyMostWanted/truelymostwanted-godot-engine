@@ -221,19 +221,19 @@
 		<member name="list_separator" type="String" setter="set_list_separator" getter="get_list_separator" default="&quot;.&quot;">
 			The separator between the table name and the row in the sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code].
 		</member>
-		<member name="value_style" type="int" setter="set_value_style" getter="get_value_style" enum="INI.ValueStyle" default="1">
-			The syntax of written values: [constant VALUE_STYLE_GODOT_VARIANT] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]); [constant VALUE_STYLE_PLAIN] writes values without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so players and other tools can edit them. Both styles are read.
+		<member name="value_style" type="int" setter="set_value_style" getter="get_value_style" enum="INI.ValueSyntax" default="1">
+			The syntax of written values: [constant VALUE_SYNTAX_GODOT_VARIANT] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]); [constant VALUE_SYNTAX_PLAIN] writes values without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so players and other tools can edit them. Both styles are read.
 		</member>
 	</members>
 	<constants>
-		<constant name="VALUE_STYLE_PLAIN" value="0" enum="ValueStyle">
+		<constant name="VALUE_SYNTAX_PLAIN" value="0" enum="ValueSyntax">
 			Values are plain text without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code], [code]color=#ff0000ff[/code]), readable by other tools.
 		</constant>
-		<constant name="VALUE_STYLE_GODOT_VARIANT" value="1" enum="ValueStyle">
+		<constant name="VALUE_SYNTAX_GODOT_VARIANT" value="1" enum="ValueSyntax">
 			Values use the Variant syntax of the Godot [ConfigFile] format: strings are quoted, other types use their constructor ([code]Vector2(1, 2)[/code]).
 		</constant>
-		<constant name="VALUE_STYLE_MAX" value="2" enum="ValueStyle">
-			Represents the size of the [enum ValueStyle] enum.
+		<constant name="VALUE_SYNTAX_MAX" value="2" enum="ValueSyntax">
+			Represents the size of the [enum ValueSyntax] enum.
 		</constant>
 	</constants>
 </class>

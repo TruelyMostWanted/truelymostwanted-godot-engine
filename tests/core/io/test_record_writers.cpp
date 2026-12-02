@@ -122,13 +122,13 @@ static Ref<Resource> format_instance(DataTable::Format p_format, int p_variant) 
 			xml.instantiate();
 			xml->set_indent(indent);
 			xml->set_declaration(p_variant != 3);
-			xml->set_cell_style(p_variant == 2 ? XML::CELL_STYLE_ATTRIBUTES : XML::CELL_STYLE_ELEMENTS);
+			xml->set_cell_style(p_variant == 2 ? XML::CELL_MARKUP_ATTRIBUTES : XML::CELL_MARKUP_ELEMENTS);
 			return xml;
 		}
 		case DataTable::FORMAT_INI: {
 			Ref<INI> ini;
 			ini.instantiate();
-			ini->set_value_style(p_variant == 3 ? INI::VALUE_STYLE_PLAIN : INI::VALUE_STYLE_GODOT_VARIANT);
+			ini->set_value_style(p_variant == 3 ? INI::VALUE_SYNTAX_PLAIN : INI::VALUE_SYNTAX_GODOT_VARIANT);
 			return ini;
 		}
 #ifdef MODULE_YAML_ENABLED
@@ -184,7 +184,7 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 		}
 		case DataTable::FORMAT_XML: {
 			const Ref<XML> xml_format = p_text_format;
-			const bool attributes = xml_format->get_cell_style() == XML::CELL_STYLE_ATTRIBUTES;
+			const bool attributes = xml_format->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
 			Array rows;
 			Variant value;
 			for (int row = 0; row < source.get_row_count(); row++) {

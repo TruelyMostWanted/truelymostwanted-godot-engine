@@ -82,7 +82,7 @@ public:
 		bool xml_declaration = true; // XML: `<?xml version="1.0" encoding="UTF-8"?>` first.
 		bool xml_cell_attributes = false; // XML tables: one attribute per cell instead of one child element.
 		bool json_root_key = false; // JSON records: wrapped in an object with the table name as the key.
-		int json_spacing = 0; // JSON::Spacing flags of one-line JSON.
+		int json_spacing = 0; // JSON::Whitespace flags of one-line JSON.
 		String ini_list_separator = "."; // INI records: `[Items.0]`.
 	};
 

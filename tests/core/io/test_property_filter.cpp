@@ -154,7 +154,7 @@ static TypedArray<FilterHolder> make_holders() {
 	return holders;
 }
 
-static Ref<SerializerOptions> make_options(const PackedStringArray &p_filter, SerializerOptions::FilterMode p_mode = SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NestedMode p_nested = SerializerOptions::NESTED_DEFAULT) {
+static Ref<SerializerOptions> make_options(const PackedStringArray &p_filter, SerializerOptions::FilterRule p_mode = SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NestedLayout p_nested = SerializerOptions::NESTED_DEFAULT) {
 	Ref<SerializerOptions> options;
 	options.instantiate();
 	options->set_property_filter(p_filter);
@@ -352,7 +352,7 @@ TEST_CASE("[SerializerOptions][Format] The text options of a format instance rea
 	CHECK_FALSE(json->is_root_key());
 	Ref<INI> ini;
 	ini.instantiate();
-	CHECK(ini->get_value_style() == INI::VALUE_STYLE_GODOT_VARIANT);
+	CHECK(ini->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);
 	CHECK(ini->get_list_separator() == ".");
 }
 

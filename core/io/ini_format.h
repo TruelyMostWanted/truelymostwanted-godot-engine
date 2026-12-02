@@ -43,14 +43,14 @@ class INI : public TextDataFormat {
 	GDCLASS(INI, TextDataFormat);
 
 public:
-	enum ValueStyle {
-		VALUE_STYLE_PLAIN, // Plain text that other tools can read (`name=Ann`, `size=1, 2`).
-		VALUE_STYLE_GODOT_VARIANT, // Godot Variant syntax like ConfigFile (`name="Ann"`, `size=Vector2(1, 2)`).
-		VALUE_STYLE_MAX,
+	enum ValueSyntax {
+		VALUE_SYNTAX_PLAIN, // Plain text that other tools can read (`name=Ann`, `size=1, 2`).
+		VALUE_SYNTAX_GODOT_VARIANT, // Godot Variant syntax like ConfigFile (`name="Ann"`, `size=Vector2(1, 2)`).
+		VALUE_SYNTAX_MAX,
 	};
 
 private:
-	ValueStyle value_style = VALUE_STYLE_GODOT_VARIANT;
+	ValueSyntax value_style = VALUE_SYNTAX_GODOT_VARIANT;
 	String list_separator = ".";
 
 	Dictionary _get_sections_dictionary() const;
@@ -71,8 +71,8 @@ public:
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
 	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format, String &r_text, String &r_error);
 
-	void set_value_style(ValueStyle p_style);
-	ValueStyle get_value_style() const { return value_style; }
+	void set_value_style(ValueSyntax p_style);
+	ValueSyntax get_value_style() const { return value_style; }
 	// One character between the table name and the record in sections of tables (`[Items.0]`).
 	void set_list_separator(const String &p_separator);
 	String get_list_separator() const { return list_separator; }
@@ -103,4 +103,4 @@ public:
 	INI();
 };
 
-VARIANT_ENUM_CAST(INI::ValueStyle);
+VARIANT_ENUM_CAST(INI::ValueSyntax);

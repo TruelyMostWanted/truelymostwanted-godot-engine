@@ -91,16 +91,16 @@ class XML : public TextDataFormat {
 
 public:
 	// DataTable rows: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.
-	enum CellStyle {
-		CELL_STYLE_ELEMENTS,
-		CELL_STYLE_ATTRIBUTES,
-		CELL_STYLE_MAX,
+	enum CellMarkup {
+		CELL_MARKUP_ELEMENTS,
+		CELL_MARKUP_ATTRIBUTES,
+		CELL_MARKUP_MAX,
 	};
 
 private:
 	String indent = "  ";
 	bool declaration = true;
-	CellStyle cell_style = CELL_STYLE_ELEMENTS;
+	CellMarkup cell_style = CELL_MARKUP_ELEMENTS;
 
 	Ref<XMLElement> root_view;
 	// The frame of the parsed file outside the element tree, used when no options are set (the file is written back like it was read).
@@ -144,8 +144,8 @@ public:
 	// `<?xml version="1.0" encoding="UTF-8"?>` first.
 	void set_declaration(bool p_enable);
 	bool has_declaration() const { return declaration; }
-	void set_cell_style(CellStyle p_style);
-	CellStyle get_cell_style() const { return cell_style; }
+	void set_cell_style(CellMarkup p_style);
+	CellMarkup get_cell_style() const { return cell_style; }
 
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
 	// Writes an element dictionary as an XML document.
@@ -168,4 +168,4 @@ public:
 	XML();
 };
 
-VARIANT_ENUM_CAST(XML::CellStyle);
+VARIANT_ENUM_CAST(XML::CellMarkup);

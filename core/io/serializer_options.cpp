@@ -124,23 +124,23 @@ PackedStringArray SerializerOptions::get_property_filter() const {
 	return property_filter;
 }
 
-void SerializerOptions::set_filter_mode(FilterMode p_mode) {
-	ERR_FAIL_INDEX(p_mode, FILTER_MODE_MAX);
+void SerializerOptions::set_filter_mode(FilterRule p_mode) {
+	ERR_FAIL_INDEX(p_mode, FILTER_RULE_MAX);
 	filter_mode = p_mode;
 	emit_changed();
 }
 
-SerializerOptions::FilterMode SerializerOptions::get_filter_mode() const {
+SerializerOptions::FilterRule SerializerOptions::get_filter_mode() const {
 	return filter_mode;
 }
 
-void SerializerOptions::set_nested_mode(NestedMode p_mode) {
-	ERR_FAIL_INDEX(p_mode, NESTED_MODE_MAX);
+void SerializerOptions::set_nested_mode(NestedLayout p_mode) {
+	ERR_FAIL_INDEX(p_mode, NESTED_LAYOUT_MAX);
 	nested_mode = p_mode;
 	emit_changed();
 }
 
-SerializerOptions::NestedMode SerializerOptions::get_nested_mode() const {
+SerializerOptions::NestedLayout SerializerOptions::get_nested_mode() const {
 	return nested_mode;
 }
 

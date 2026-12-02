@@ -1935,7 +1935,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 	Vector<String> lines = old_text.split("\n");
 	const LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
 	const String cr = old_text.contains("\r\n") ? "\r" : "";
-	const bool plain = ini->get_value_style() == INI::VALUE_STYLE_PLAIN;
+	const bool plain = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
 	// Where appended lines go: before the empty element of a final line break.
 	const int end = lines.size() > 0 && lines[lines.size() - 1].is_empty() ? lines.size() - 1 : lines.size();
 

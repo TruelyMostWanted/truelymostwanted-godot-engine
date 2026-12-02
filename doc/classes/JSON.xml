@@ -201,10 +201,10 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="SPACE_AFTER_COLON" value="1" enum="Spacing" is_bitfield="true">
+		<constant name="SPACE_AFTER_COLON" value="1" enum="Whitespace" is_bitfield="true">
 			A space after the colon of each key, as [code]json.dumps[/code] of the Python standard library writes it.
 		</constant>
-		<constant name="SPACE_AFTER_COMMA" value="2" enum="Spacing" is_bitfield="true">
+		<constant name="SPACE_AFTER_COMMA" value="2" enum="Whitespace" is_bitfield="true">
 			A space after each comma.
 		</constant>
 	</constants>

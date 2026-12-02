@@ -7,8 +7,8 @@
 		[SerializerOptions] holds the options of [method ResourceTextSerializer.serialize], [method ResourceTextSerializer.deserialize], [method ResourceTextSerializer.resource_to_dictionary], [method TOML.serialize] and [method DataTable.create_from_array] (and the save and load methods of [DataTable]). It is a [Resource], so a set of options can be edited in the Inspector and saved as a preset ([code].tres[/code]) that gives the same output when loaded again.
 		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The binary table format ([constant DataTable.FORMAT_BINARY], [code].gdtable[/code]) reads [member binary_layout].
 		The text options (indentation, delimiter, declaration, ...) are not here: they are properties of the format classes [JSON], [CSV], [INI], [XML] and [YAML]. Pass an instance of one of them as the last argument of a method (for example [code]format[/code] of [method ResourceTextSerializer.serialize]) to use its text options. The argument is called [code]format[/code] in the readers, writers and format classes (typed to the one class they use, for example [CSV] in [method CSVReader.open]) and [code]text_format[/code] in [DataTable], [ResourceTextSerializer] and the other classes whose [code]format[/code] is an enum. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
-		[member property_filter] chooses the properties that are written. Each entry is [code]p:name[/code] for one property ([code]p:visible[/code], or a nested field such as [code]p:data.price[/code]), [code]c:Class[/code] for every property that the class itself declares (also a script class by its [code]class_name[/code]), or [code]t:Type[/code] for every property of a Variant type ([code]t:Color[/code]). An entry without a prefix is a property. Entries can be mixed. Only stored properties count; an unknown entry prints one warning and is ignored. An empty filter writes all properties. [member filter_mode] decides whether the listed properties are the only ones written or are left out. In include mode, the columns of a table follow the order of the filter. See [enum FilterMode].
-		[member nested_mode] decides how a nested resource is written. See [enum NestedMode]: CSV and INI flatten nested resources into one column per field by default, [constant NESTED_FLATTEN] does that for the other formats too (columns [code]data.name[/code], [code]data.price[/code]).
+		[member property_filter] chooses the properties that are written. Each entry is [code]p:name[/code] for one property ([code]p:visible[/code], or a nested field such as [code]p:data.price[/code]), [code]c:Class[/code] for every property that the class itself declares (also a script class by its [code]class_name[/code]), or [code]t:Type[/code] for every property of a Variant type ([code]t:Color[/code]). An entry without a prefix is a property. Entries can be mixed. Only stored properties count; an unknown entry prints one warning and is ignored. An empty filter writes all properties. [member filter_mode] decides whether the listed properties are the only ones written or are left out. In include mode, the columns of a table follow the order of the filter. See [enum FilterRule].
+		[member nested_mode] decides how a nested resource is written. See [enum NestedLayout]: CSV and INI flatten nested resources into one column per field by default, [constant NESTED_FLATTEN] does that for the other formats too (columns [code]data.name[/code], [code]data.price[/code]).
 		[codeblocks]
 		[gdscript]
 		var json = JSON.new()
@@ -37,7 +37,7 @@
 
 		// Only the Control part of the properties, the color properties and the price of nested items, as CSV columns
 		var csv = new Csv { Delimiter = ";" };
-		var tableOptions = new SerializerOptions { NestedMode = SerializerOptions.NestedModeEnum.Flatten };
+		var tableOptions = new SerializerOptions { NestedLayout = SerializerOptions.NestedModeEnum.Flatten };
 		tableOptions.PropertyFilter = new[] { "c:Control", "t:Color", "p:data.price" };
 		var table = DataTable.CreateFromArray(items, null, tableOptions);
 		table.Save("user://items.csv", null, csv);
@@ -61,7 +61,7 @@
 		<member name="enums_as_names" type="bool" setter="set_enums_as_names" getter="is_enums_as_names" default="true">
 			All formats: if [code]true[/code], enum properties are written as their names ([code]"High"[/code]); if [code]false[/code], as numbers ([code]2[/code]). Both are read.
 		</member>
-		<member name="filter_mode" type="int" setter="set_filter_mode" getter="get_filter_mode" enum="SerializerOptions.FilterMode" default="0">
+		<member name="filter_mode" type="int" setter="set_filter_mode" getter="get_filter_mode" enum="SerializerOptions.FilterRule" default="0">
 			What [member property_filter] does: [constant FILTER_INCLUDE_ONLY] writes only the listed properties, [constant FILTER_EXCLUDE] writes all properties except the listed ones.
 		</member>
 		<member name="full_precision_floats" type="bool" setter="set_full_precision_floats" getter="is_full_precision_floats" default="false">
@@ -76,7 +76,7 @@
 		<member name="max_record_size" type="int" setter="set_max_record_size" getter="get_max_record_size" default="16777216">
 			The largest record, in bytes, that a [RecordReader] reads (and the codecs of [method DataTable.load] for the text formats): the length of a CSV row, an INI section, a JSON, YAML or TOML record or an XML record element. A larger record stops the reader with [constant ERR_OUT_OF_MEMORY], so a file without line breaks or with a missing closing bracket cannot fill the memory. Raise it for tables with very large cells. The limit does not apply to a file that the reader has to read whole once (see [method RecordReader.get_warning]): that file is held in memory completely.
 		</member>
-		<member name="nested_mode" type="int" setter="set_nested_mode" getter="get_nested_mode" enum="SerializerOptions.NestedMode" default="0">
+		<member name="nested_mode" type="int" setter="set_nested_mode" getter="get_nested_mode" enum="SerializerOptions.NestedLayout" default="0">
 			How a nested resource is written: [constant NESTED_DEFAULT] (an object for JSON, YAML, TOML and XML, one column per field for CSV and INI), [constant NESTED_OBJECT] (an object everywhere), [constant NESTED_FLATTEN] (one column per field, [code]data.name[/code]) or [constant NESTED_PATH] (the resource path).
 		</member>
 		<member name="property_filter" type="PackedStringArray" setter="set_property_filter" getter="get_property_filter" default="PackedStringArray()">
@@ -111,22 +111,22 @@
 		<constant name="TABLE_LAYOUT_MAX" value="3" enum="TableLayout">
 			The number of binary layouts.
 		</constant>
-		<constant name="FILTER_INCLUDE_ONLY" value="0" enum="FilterMode">
+		<constant name="FILTER_INCLUDE_ONLY" value="0" enum="FilterRule">
 			[member property_filter] lists the only properties that are written.
 		</constant>
-		<constant name="FILTER_EXCLUDE" value="1" enum="FilterMode">
+		<constant name="FILTER_EXCLUDE" value="1" enum="FilterRule">
 			[member property_filter] lists the properties that are left out; all others are written.
 		</constant>
-		<constant name="NESTED_DEFAULT" value="0" enum="NestedMode">
+		<constant name="NESTED_DEFAULT" value="0" enum="NestedLayout">
 			The default of the format: an object for JSON, YAML, TOML and XML, one column per field for CSV and INI.
 		</constant>
-		<constant name="NESTED_OBJECT" value="1" enum="NestedMode">
+		<constant name="NESTED_OBJECT" value="1" enum="NestedLayout">
 			A nested resource is an object (or a [Dictionary]) in every format.
 		</constant>
-		<constant name="NESTED_FLATTEN" value="2" enum="NestedMode">
+		<constant name="NESTED_FLATTEN" value="2" enum="NestedLayout">
 			One column per field of the nested resource, named [code]data.name[/code], [code]data.price[/code] and so on.
 		</constant>
-		<constant name="NESTED_PATH" value="3" enum="NestedMode">
+		<constant name="NESTED_PATH" value="3" enum="NestedLayout">
 			A nested resource is written as its resource path.
 		</constant>
 	</constants>
