@@ -330,7 +330,7 @@ struct YAMLView {
 };
 
 // A scalar or a key as one line of YAML; false if it needs more than one line.
-static bool _yaml_one_line(const Variant &p_value, String &r_text) {
+bool _yaml_one_line(const Variant &p_value, String &r_text) {
 	if (p_value.get_type() == Variant::DICTIONARY || p_value.is_array()) {
 		return false;
 	}

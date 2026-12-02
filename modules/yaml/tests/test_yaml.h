@@ -844,8 +844,8 @@ TEST_CASE("[YAML][DataTreeAdapter] Set value and rename keep comments, order and
 	CHECK(adapter->set_value(PackedStringArray({ "items", "1", "cost" }), 4) == OK);
 	expected = expected.replace("cost: 3", "cost: 4");
 	CHECK(yaml->get_parsed_text() == expected);
-	CHECK(adapter->set_value(PackedStringArray({ "list", "1" }), "c") == OK);
-	expected = expected.replace("- b\n", "- c\n");
+	// A list of plain values is one value of the tree: its items are not edited alone.
+	CHECK(adapter->set_value(PackedStringArray({ "list", "1" }), "c") == ERR_DOES_NOT_EXIST);
 	CHECK(yaml->get_parsed_text() == expected);
 	CHECK(adapter->set_value(PackedStringArray({ "name" }), "a: b") == OK);
 	CHECK(yaml->get_parsed_text().contains("name: \"a: b\" # the hero"));
@@ -899,6 +899,87 @@ TEST_CASE("[YAML][DataTreeAdapter] A file with several documents is written from
 	CHECK(yaml->get_parsed_text().is_empty());
 	CHECK_FALSE(adapter->get_text_notice().is_empty());
 	CHECK(int(yaml->get_value("a")) == 3);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] CRLF and BOM files, unsupported shapes and big files") {
+	// CRLF: the line breaks stay.
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse("a: 1 # one\r\nb: 2\r\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "a" }), 5) == OK);
+		CHECK(adapter->rename(PackedStringArray({ "b" }), "c") == OK);
+		CHECK(yaml->get_parsed_text() == "a: 5 # one\r\nc: 2\r\n");
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+	// BOM: either patched with the BOM kept, or written from the data with the notice; the value is set either way.
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(String::chr(0xFEFF) + "a: 1 # one\nb: 2\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "a" }), 5) == OK);
+		CHECK(int(yaml->get_value("a")) == 5);
+		if (yaml->get_parsed_text().is_empty()) {
+			CHECK_FALSE(adapter->get_text_notice().is_empty());
+		} else {
+			CHECK(yaml->get_parsed_text() == String::chr(0xFEFF) + "a: 5 # one\nb: 2\n");
+		}
+	}
+	// What the scanner does not understand is written from the data, with the notice.
+	struct Shape {
+		const char *text;
+		const char *path;
+		bool rename;
+	};
+	const Shape shapes[] = {
+		{ "a: {x: 1} # c\nb: 2\n", "a", false },
+		{ "k: [1] # c\nb: 2\n", "k", false },
+		{ "a: |\n  x # c\nb: 2\n", "a", false },
+		{ "- a: 1\n- b: 2 # c\n", "0", true },
+	};
+	for (const Shape &shape : shapes) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(shape.text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		const PackedStringArray path = String(shape.path).split("/");
+		if (shape.rename) {
+			CHECK(adapter->rename(path, "z") != OK);
+			CHECK(yaml->get_data().get_type() == Variant::ARRAY);
+		} else {
+			CHECK(adapter->set_value(path, 7) == OK);
+			CHECK(yaml->get_parsed_text().is_empty());
+			CHECK_FALSE(adapter->get_text_notice().is_empty());
+		}
+	}
+	// A quoted key is renamed in place.
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse("\"a b\": 1 # c\nd: 2\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->rename(PackedStringArray({ "a b" }), "e f") == OK);
+		CHECK(yaml->get_parsed_text().contains(": 1 # c\nd: 2\n"));
+		CHECK(int(yaml->get_value("e f")) == 1);
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+	// Above 256 KiB the patch is checked on a fragment: it still patches.
+	{
+		String big;
+		for (int i = 0; i < 20000; i++) {
+			big += vformat("key%d: %d # comment\n", i, i);
+		}
+		REQUIRE(big.length() > 256 * 1024);
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(big, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "key10000" }), 7) == OK);
+		CHECK(yaml->get_parsed_text().contains("key10000: 7 # comment\nkey10001: 10001 # comment\n"));
+		CHECK(adapter->get_text_notice().is_empty());
+	}
 }
 
 #endif // TOOLS_ENABLED
