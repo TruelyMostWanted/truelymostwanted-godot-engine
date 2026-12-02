@@ -679,6 +679,22 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		CHECK_MESSAGE(saved.contains("Keyboard"), extension);
 	}
 	{
+		// A file of the current layout that names its type: the name of the version 2 type is the start of this one.
+		const String path = temp_file("input_map_v3_typed.json");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(vformat("{\"$type\": \"InputMapSettingsActions\", \"metadata/settings_version\": 3, \"actions\": [{\"action\": \"%s\", \"deadzone\": 0.4}]}", JUMP));
+		file.unref();
+
+		load_project_actions();
+		InputMapSettingsServer *server = memnew(InputMapSettingsServer);
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		server->apply();
+		CHECK(server->get_action_deadzone(JUMP) == doctest::Approx(0.4));
+		memdelete(server);
+	}
+	{
 		// A file of the first layout (InputActions with InputAction.bindings, version 1).
 		for (const String &extension : { String("json"), String("csv") }) {
 			const String path = temp_file("input_map_v1." + extension);
