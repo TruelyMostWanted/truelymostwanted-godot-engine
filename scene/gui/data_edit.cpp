@@ -412,6 +412,5 @@ DataEdit::DataEdit() {
 	check_timer->connect("timeout", callable_mp(this, &DataEdit::_check_timeout));
 	connect(SceneStringName(text_changed), callable_mp(this, &DataEdit::_text_changed_cb));
 	connect("text_set", callable_mp(this, &DataEdit::_text_changed_cb));
-
-	_update_highlighter();
+	// The highlighter is set when the theme arrives (a highlighter made in the constructor would be a default value).
 }
