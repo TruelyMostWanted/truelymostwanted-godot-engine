@@ -86,7 +86,7 @@
 #include "editor/import/resource_importer_texture.h"
 #include "editor/import/resource_importer_texture_atlas.h"
 #include "editor/import/resource_importer_wav.h"
-#include "editor/inspector/audio_bus_list_settings_editor_plugin.h"
+#include "editor/inspector/audio_bus_settings_editor_plugin.h"
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
@@ -267,7 +267,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<DataTableEditorPlugin>();
 	EditorPlugins::add_by_type<DataTreeEditorPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
-	EditorPlugins::add_by_type<AudioBusListSettingsEditorPlugin>();
+	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  audio_bus_list_settings_editor_plugin.cpp                             */
+/*  audio_bus_settings_editor_plugin.cpp                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "audio_bus_list_settings_editor_plugin.h"
+#include "audio_bus_settings_editor_plugin.h"
 
 #include "core/config/project_settings.h"
 #include "core/core_string_names.h"
@@ -45,7 +45,7 @@
 #include "scene/scene_string_names.h"
 #include "servers/audio/audio_bus_layout.h"
 
-void AudioBusListSettingsMixer::_read_layout(LocalVector<LayoutBus> &r_buses, String &r_source) {
+void AudioBusSettingsMixer::_read_layout(LocalVector<LayoutBus> &r_buses, String &r_source) {
 	r_buses.clear();
 	r_source = String();
 	const String path = GLOBAL_GET("audio/buses/default_bus_layout");
@@ -91,9 +91,9 @@ void AudioBusListSettingsMixer::_read_layout(LocalVector<LayoutBus> &r_buses, St
 	r_buses = filtered;
 }
 
-int AudioBusListSettingsMixer::_find_entry(const Array &p_buses, const String &p_bus) const {
+int AudioBusSettingsMixer::_find_entry(const Array &p_buses, const String &p_bus) const {
 	for (int i = 0; i < p_buses.size(); i++) {
-		const Ref<AudioBusSettings> entry = p_buses[i];
+		const Ref<AudioBusSetting> entry = p_buses[i];
 		if (entry.is_valid() && entry->get_bus_name() == p_bus) {
 			return i;
 		}
@@ -101,10 +101,10 @@ int AudioBusListSettingsMixer::_find_entry(const Array &p_buses, const String &p
 	return -1;
 }
 
-static TypedArray<AudioBusSettings> _copy_buses(const TypedArray<AudioBusSettings> &p_buses) {
-	TypedArray<AudioBusSettings> copy;
+static TypedArray<AudioBusSetting> _copy_buses(const TypedArray<AudioBusSetting> &p_buses) {
+	TypedArray<AudioBusSetting> copy;
 	for (int i = 0; i < p_buses.size(); i++) {
-		const Ref<AudioBusSettings> entry = p_buses[i];
+		const Ref<AudioBusSetting> entry = p_buses[i];
 		if (entry.is_valid()) {
 			copy.push_back(entry->duplicate());
 		}
@@ -112,15 +112,15 @@ static TypedArray<AudioBusSettings> _copy_buses(const TypedArray<AudioBusSetting
 	return copy;
 }
 
-void AudioBusListSettingsMixer::_update_rows() {
+void AudioBusSettingsMixer::_update_rows() {
 	if (settings.is_null() || other_buses == nullptr) {
 		return;
 	}
 	updating = true;
-	const TypedArray<AudioBusSettings> buses = settings->get_buses();
+	const TypedArray<AudioBusSetting> buses = settings->get_buses();
 	for (Row &row : rows) {
 		const int index = _find_entry(buses, row.bus.name);
-		const Ref<AudioBusSettings> entry = index >= 0 ? Ref<AudioBusSettings>(buses[index]) : Ref<AudioBusSettings>();
+		const Ref<AudioBusSetting> entry = index >= 0 ? Ref<AudioBusSetting>(buses[index]) : Ref<AudioBusSetting>();
 		const bool listed = entry.is_valid();
 		row.listed->set_pressed_no_signal(listed);
 		if (row.volume != nullptr) {
@@ -147,7 +147,7 @@ void AudioBusListSettingsMixer::_update_rows() {
 		child->queue_free();
 	}
 	for (int i = 0; i < buses.size(); i++) {
-		const Ref<AudioBusSettings> entry = buses[i];
+		const Ref<AudioBusSetting> entry = buses[i];
 		if (entry.is_null()) {
 			continue;
 		}
@@ -174,7 +174,7 @@ void AudioBusListSettingsMixer::_update_rows() {
 		remove->set_text(TTR("Remove"));
 		remove->set_tooltip_text(TTR("Removes the bus from this resource."));
 		// Deferred: the button is freed by the update that the removal causes.
-		remove->connect(SceneStringName(pressed), callable_mp(this, &AudioBusListSettingsMixer::_remove_other_bus).bind(entry->get_bus_name()), CONNECT_DEFERRED);
+		remove->connect(SceneStringName(pressed), callable_mp(this, &AudioBusSettingsMixer::_remove_other_bus).bind(entry->get_bus_name()), CONNECT_DEFERRED);
 		other_row->add_child(remove);
 		other_buses->add_child(other_row);
 	}
@@ -182,7 +182,7 @@ void AudioBusListSettingsMixer::_update_rows() {
 	updating = false;
 }
 
-void AudioBusListSettingsMixer::_commit(const Array &p_buses, const String &p_action, bool p_merge) {
+void AudioBusSettingsMixer::_commit(const Array &p_buses, const String &p_action, bool p_merge) {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action(p_action, p_merge ? UndoRedo::MERGE_ENDS : UndoRedo::MERGE_DISABLE, settings.ptr());
 	undo_redo->add_do_property(settings.ptr(), "buses", p_buses);
@@ -190,30 +190,30 @@ void AudioBusListSettingsMixer::_commit(const Array &p_buses, const String &p_ac
 	undo_redo->commit_action();
 }
 
-void AudioBusListSettingsMixer::_set_value(int p_row, const StringName &p_name, const Variant &p_value, const String &p_action, bool p_merge) {
+void AudioBusSettingsMixer::_set_value(int p_row, const StringName &p_name, const Variant &p_value, const String &p_action, bool p_merge) {
 	if (updating || settings.is_null() || p_row < 0 || p_row >= int(rows.size())) {
 		return;
 	}
-	const TypedArray<AudioBusSettings> buses = _copy_buses(settings->get_buses());
+	const TypedArray<AudioBusSetting> buses = _copy_buses(settings->get_buses());
 	const int index = _find_entry(buses, rows[p_row].bus.name);
 	if (index < 0) {
 		return;
 	}
-	const Ref<AudioBusSettings> entry = buses[index];
+	const Ref<AudioBusSetting> entry = buses[index];
 	entry->set(p_name, p_value);
 	_commit(buses, p_action, p_merge);
 }
 
-void AudioBusListSettingsMixer::_listed_toggled(bool p_listed, int p_row) {
+void AudioBusSettingsMixer::_listed_toggled(bool p_listed, int p_row) {
 	if (updating || settings.is_null() || p_row < 0 || p_row >= int(rows.size())) {
 		return;
 	}
 	const LayoutBus &bus = rows[p_row].bus;
-	TypedArray<AudioBusSettings> buses = _copy_buses(settings->get_buses());
+	TypedArray<AudioBusSetting> buses = _copy_buses(settings->get_buses());
 	const int index = _find_entry(buses, bus.name);
 	if (p_listed && index < 0) {
 		// Starts with the values of the layout.
-		Ref<AudioBusSettings> entry;
+		Ref<AudioBusSetting> entry;
 		entry.instantiate();
 		entry->set_bus_name(bus.name);
 		entry->set_volume_db(bus.volume_db);
@@ -227,11 +227,11 @@ void AudioBusListSettingsMixer::_listed_toggled(bool p_listed, int p_row) {
 	}
 }
 
-void AudioBusListSettingsMixer::_remove_other_bus(const String &p_bus) {
+void AudioBusSettingsMixer::_remove_other_bus(const String &p_bus) {
 	if (settings.is_null()) {
 		return;
 	}
-	TypedArray<AudioBusSettings> buses = _copy_buses(settings->get_buses());
+	TypedArray<AudioBusSetting> buses = _copy_buses(settings->get_buses());
 	const int index = _find_entry(buses, p_bus);
 	if (index >= 0) {
 		buses.remove_at(index);
@@ -239,7 +239,7 @@ void AudioBusListSettingsMixer::_remove_other_bus(const String &p_bus) {
 	}
 }
 
-void AudioBusListSettingsMixer::_volume_changed(double p_value, int p_row) {
+void AudioBusSettingsMixer::_volume_changed(double p_value, int p_row) {
 	if (p_row >= 0 && p_row < int(rows.size()) && rows[p_row].volume_value != nullptr) {
 		rows[p_row].volume_value->set_text(vformat("%.1f dB", p_value));
 	}
@@ -247,41 +247,41 @@ void AudioBusListSettingsMixer::_volume_changed(double p_value, int p_row) {
 	_set_value(p_row, SNAME("volume_db"), p_value, vformat(TTR("Set Volume of Bus \"%s\""), p_row >= 0 && p_row < int(rows.size()) ? rows[p_row].bus.name : String()), true);
 }
 
-void AudioBusListSettingsMixer::_mute_toggled(bool p_mute, int p_row) {
+void AudioBusSettingsMixer::_mute_toggled(bool p_mute, int p_row) {
 	_set_value(p_row, SNAME("mute"), p_mute, TTR("Toggle Bus Mute"), false);
 }
 
-void AudioBusListSettingsMixer::_solo_toggled(bool p_solo, int p_row) {
+void AudioBusSettingsMixer::_solo_toggled(bool p_solo, int p_row) {
 	_set_value(p_row, SNAME("solo"), p_solo, TTR("Toggle Bus Solo"), false);
 }
 
-void AudioBusListSettingsMixer::_notification(int p_what) {
+void AudioBusSettingsMixer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			const Callable callback = callable_mp(this, &AudioBusListSettingsMixer::_update_rows);
+			const Callable callback = callable_mp(this, &AudioBusSettingsMixer::_update_rows);
 			if (settings.is_valid() && !settings->is_connected(CoreStringName(changed), callback)) {
 				settings->connect(CoreStringName(changed), callback);
 			}
 			// The project settings (layout path, player buses, store_*) and the layout file can change while it is shown.
-			const Callable rebuild = callable_mp(this, &AudioBusListSettingsMixer::_build);
+			const Callable rebuild = callable_mp(this, &AudioBusSettingsMixer::_build);
 			ProjectSettings::get_singleton()->connect(SNAME("settings_changed"), rebuild, CONNECT_DEFERRED);
 			EditorFileSystem::get_singleton()->connect(SNAME("filesystem_changed"), rebuild, CONNECT_DEFERRED);
 			_build();
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
-			const Callable callback = callable_mp(this, &AudioBusListSettingsMixer::_update_rows);
+			const Callable callback = callable_mp(this, &AudioBusSettingsMixer::_update_rows);
 			if (settings.is_valid() && settings->is_connected(CoreStringName(changed), callback)) {
 				settings->disconnect(CoreStringName(changed), callback);
 			}
-			const Callable rebuild = callable_mp(this, &AudioBusListSettingsMixer::_build);
+			const Callable rebuild = callable_mp(this, &AudioBusSettingsMixer::_build);
 			ProjectSettings::get_singleton()->disconnect(SNAME("settings_changed"), rebuild);
 			EditorFileSystem::get_singleton()->disconnect(SNAME("filesystem_changed"), rebuild);
 		} break;
 	}
 }
 
-void AudioBusListSettingsMixer::_build() {
+void AudioBusSettingsMixer::_build() {
 	LocalVector<LayoutBus> layout;
 	String source;
 	_read_layout(layout, source);
@@ -330,18 +330,18 @@ void AudioBusListSettingsMixer::_build() {
 		row.listed = memnew(CheckBox);
 		row.listed->set_text(row.bus.name);
 		row.listed->set_tooltip_text(TTR("Listed in this resource."));
-		row.listed->connect(SNAME("toggled"), callable_mp(this, &AudioBusListSettingsMixer::_listed_toggled).bind(int(i)));
+		row.listed->connect(SNAME("toggled"), callable_mp(this, &AudioBusSettingsMixer::_listed_toggled).bind(int(i)));
 		grid->add_child(row.listed);
 
 		if (store_volume) {
 			row.volume = memnew(HSlider);
-			row.volume->set_min(AudioBusSettings::MIN_VOLUME_DB);
-			row.volume->set_max(AudioBusSettings::MAX_VOLUME_DB);
+			row.volume->set_min(AudioBusSetting::MIN_VOLUME_DB);
+			row.volume->set_max(AudioBusSetting::MAX_VOLUME_DB);
 			row.volume->set_step(0.1);
 			row.volume->set_h_size_flags(SIZE_EXPAND_FILL);
 			row.volume->set_v_size_flags(SIZE_SHRINK_CENTER);
 			row.volume->set_custom_minimum_size(Size2(100 * EDSCALE, 0));
-			row.volume->connect(SNAME("value_changed"), callable_mp(this, &AudioBusListSettingsMixer::_volume_changed).bind(int(i)));
+			row.volume->connect(SNAME("value_changed"), callable_mp(this, &AudioBusSettingsMixer::_volume_changed).bind(int(i)));
 			grid->add_child(row.volume);
 
 			row.volume_value = memnew(Label);
@@ -352,13 +352,13 @@ void AudioBusListSettingsMixer::_build() {
 		if (store_mute) {
 			row.mute = memnew(CheckBox);
 			row.mute->set_text(TTR("Mute"));
-			row.mute->connect(SNAME("toggled"), callable_mp(this, &AudioBusListSettingsMixer::_mute_toggled).bind(int(i)));
+			row.mute->connect(SNAME("toggled"), callable_mp(this, &AudioBusSettingsMixer::_mute_toggled).bind(int(i)));
 			grid->add_child(row.mute);
 		}
 		if (store_solo) {
 			row.solo = memnew(CheckBox);
 			row.solo->set_text(TTR("Solo"));
-			row.solo->connect(SNAME("toggled"), callable_mp(this, &AudioBusListSettingsMixer::_solo_toggled).bind(int(i)));
+			row.solo->connect(SNAME("toggled"), callable_mp(this, &AudioBusSettingsMixer::_solo_toggled).bind(int(i)));
 			grid->add_child(row.solo);
 		}
 		rows.push_back(row);
@@ -377,33 +377,33 @@ void AudioBusListSettingsMixer::_build() {
 	_update_rows();
 }
 
-AudioBusListSettingsMixer::AudioBusListSettingsMixer(const Ref<AudioBusListSettings> &p_settings) {
+AudioBusSettingsMixer::AudioBusSettingsMixer(const Ref<AudioBusSettings> &p_settings) {
 	settings = p_settings;
 }
 
-bool EditorInspectorPluginAudioBusListSettings::can_handle(Object *p_object) {
-	return Object::cast_to<AudioBusListSettings>(p_object) != nullptr;
+bool EditorInspectorPluginAudioBusSettings::can_handle(Object *p_object) {
+	return Object::cast_to<AudioBusSettings>(p_object) != nullptr;
 }
 
-void EditorInspectorPluginAudioBusListSettings::parse_category(Object *p_object, const String &p_category) {
-	// Below the class header of AudioBusListSettings, like the class's own properties.
-	if (p_category != "AudioBusListSettings") {
+void EditorInspectorPluginAudioBusSettings::parse_category(Object *p_object, const String &p_category) {
+	// Below the class header of AudioBusSettings, like the class's own properties.
+	if (p_category != "AudioBusSettings") {
 		return;
 	}
-	Ref<AudioBusListSettings> settings(Object::cast_to<AudioBusListSettings>(p_object));
+	Ref<AudioBusSettings> settings(Object::cast_to<AudioBusSettings>(p_object));
 	if (settings.is_null()) {
 		return;
 	}
-	add_custom_control(memnew(AudioBusListSettingsMixer(settings)));
+	add_custom_control(memnew(AudioBusSettingsMixer(settings)));
 }
 
-bool EditorInspectorPluginAudioBusListSettings::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+bool EditorInspectorPluginAudioBusSettings::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
 	// The mixer replaces the array: no free-text bus names.
-	return p_path == "buses" && Object::cast_to<AudioBusListSettings>(p_object) != nullptr;
+	return p_path == "buses" && Object::cast_to<AudioBusSettings>(p_object) != nullptr;
 }
 
-AudioBusListSettingsEditorPlugin::AudioBusListSettingsEditorPlugin() {
-	Ref<EditorInspectorPluginAudioBusListSettings> plugin;
+AudioBusSettingsEditorPlugin::AudioBusSettingsEditorPlugin() {
+	Ref<EditorInspectorPluginAudioBusSettings> plugin;
 	plugin.instantiate();
 	add_inspector_plugin(plugin);
 }

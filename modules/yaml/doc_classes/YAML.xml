@@ -8,10 +8,10 @@
 		The module also registers a loader and a saver for the file extensions [code].yaml[/code] and [code].yml[/code], so any [Resource] can be saved and loaded as YAML with [method ResourceSaver.save] and [method ResourceLoader.load]. It uses the same property mapping as the JSON and TOML formats of [ResourceTextSerializer]: the root mapping has the keys [code]$type[/code] and [code]$format_version[/code], followed by one key per stored property; nested resources are nested mappings, arrays of resources are sequences of mappings. YAML files without a [code]$type[/code] key are left to other loaders unless a type hint is given. The module also implements [constant ResourceTextSerializer.FORMAT_YAML], so [code]ResourceTextSerializer.serialize(resource, ResourceTextSerializer.FORMAT_YAML)[/code] and [method ResourceTextSerializer.deserialize] work with YAML like with the built-in formats.
 		[codeblocks]
 		[gdscript]
-		var settings = AudioBusSettings.new() # A Resource with class_name AudioBusSettings.
+		var settings = AudioBusSetting.new() # A Resource with class_name AudioBusSetting.
 		settings.master_volume = 0.8
 		ResourceSaver.save(settings, "user://audio.yaml")
-		var loaded = ResourceLoader.load("user://audio.yaml") as AudioBusSettings
+		var loaded = ResourceLoader.load("user://audio.yaml") as AudioBusSetting
 		print(loaded.master_volume) # Prints 0.8
 
 		# Any YAML document:
@@ -22,10 +22,10 @@
 			print("Line %d: %s" % [yaml.get_error_line(), yaml.get_error_message()])
 		[/gdscript]
 		[csharp]
-		var settings = new AudioBusSettings(); // A [GlobalClass] Resource.
+		var settings = new AudioBusSetting(); // A [GlobalClass] Resource.
 		settings.MasterVolume = 0.8f;
 		ResourceSaver.Save(settings, "user://audio.yaml");
-		var loaded = ResourceLoader.Load&lt;AudioBusSettings&gt;("user://audio.yaml");
+		var loaded = ResourceLoader.Load&lt;AudioBusSetting&gt;("user://audio.yaml");
 		GD.Print(loaded.MasterVolume); // Prints 0.8
 
 		// Any YAML document:
@@ -42,7 +42,7 @@
 		[/codeblocks]
 		A resource file looks like this:
 		[codeblock lang=text]
-		$type: AudioBusSettings
+		$type: AudioBusSetting
 		$format_version: 1
 		master_volume: 0.8
 		mode: Stereo

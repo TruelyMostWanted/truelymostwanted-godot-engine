@@ -953,7 +953,7 @@ partial class ExportedProperties
             static godot_variant trampoline_get_PropertyGodotGenericDictionary(object godotObject)
             {
                 var ret = ((global::ExportedProperties)godotObject).@PropertyGodotGenericDictionary;
-                return global::Godot.NativeInterop.VariantUtils.CreateFromDictionary(ret);
+                return global::Godot.NativeInterop.VariantUtils.CreateFromData(ret);
             }
             static void trampoline_set_PropertyGodotGenericDictionary(object godotObject, in godot_variant value)
             {

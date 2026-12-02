@@ -174,7 +174,7 @@ protected:
 	virtual Variant _validate_setting(const StringName &p_name, const Variant &p_value) const;
 	virtual Dictionary _migrate_settings(int p_from_version, const Dictionary &p_data);
 	// Text format of the file when no file path is set: _get_configured_format(), or INI if the domain can't use it
-	// (CSV is only for ListSettingsServer, a format whose module is missing).
+	// (CSV is only for RecordSettingsServer, a format whose module is missing).
 	virtual ResourceTextSerializer::Format _get_file_format();
 	// `settings/<domain>/format` with `settings/<domain>/override_format`, otherwise `settings/general/default_format`.
 	ResourceTextSerializer::Format _get_configured_format() const;
@@ -192,6 +192,12 @@ protected:
 	// The file name (without extension) the domain used before it was renamed (#243). If the settings file does not
 	// exist yet, load() reads this file from the same folder once; startup() then writes the new file. Empty: none.
 	virtual String _get_legacy_file_name() const { return String(); }
+	// The type names that older files of the domain use, old name -> current name (#499). load() renames these
+	// names as whole words in a file of a text format with a type tag before it reads it, so an old file loads
+	// without the "unknown type" warning. The text is given for a domain whose old names mean something else in the
+	// current layout. Empty: none. CSV has no type tag and is not renamed.
+	virtual Dictionary _get_legacy_type_names(const String &p_text) const { return Dictionary(); }
+	static String _rename_type_names(const String &p_text, const Dictionary &p_names);
 
 	GDVIRTUAL0RC(StringName, _get_domain)
 	GDVIRTUAL0RC(int, _get_format_version)
@@ -210,14 +216,14 @@ protected:
 	// changes in APPLY_MODE_MANUAL. Domains emit their typed signals here. The default calls the script virtual _value_applied().
 	virtual void _notify_value_applied(const StringName &p_name, const Variant &p_value);
 
-	// For ListSettingsServer: the pending value was changed in place; emits `value_changed` and applies it in APPLY_MODE_IMMEDIATE.
+	// For RecordSettingsServer: the pending value was changed in place; emits `value_changed` and applies it in APPLY_MODE_IMMEDIATE.
 	void notify_value_changed(const StringName &p_name);
 	// Pending settings without starting the lazy initialization again.
 	Ref<Resource> get_pending_settings() const;
 	// Checks a value against the range or enum hint of the property `p_name` of `p_object`. Returns the clamped
 	// value, or the current value of the property if the value is not one of the enum values.
 	Variant validate_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value) const;
-	// Called by load() after the values of the file are set on `p_settings` and validated (ListSettingsServer validates its entries).
+	// Called by load() after the values of the file are set on `p_settings` and validated (RecordSettingsServer validates its records).
 	virtual void _validate_loaded_settings(const Ref<Resource> &p_settings) {}
 
 	// For the graphics settings servers with per-viewport values: the root viewport, the viewports in `r_extra`
@@ -242,7 +248,7 @@ public:
 	static void get_float_step(const PropertyInfo &p_info, double &r_step, double &r_offset);
 	// `p_value` of the property `p_name` of `p_object`, a [float] property snapped to its step (other values unchanged).
 	static Variant snap_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value);
-	// Snaps every [float] value of a settings resource and of the resources in its Array values (list entries).
+	// Snaps every [float] value of a settings resource and of the resources in its Array values (list records).
 	static void snap_resource_floats(const Ref<Resource> &p_resource);
 
 	static void register_settings();

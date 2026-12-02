@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_input_icon_set.cpp                                               */
+/*  test_input_icon_theme.cpp                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,7 +30,7 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_input_icon_set)
+TEST_FORCE_LINK(test_input_icon_theme)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -38,12 +38,12 @@ TEST_FORCE_LINK(test_input_icon_set)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "scene/main/input_icon_server.h"
-#include "scene/resources/input_icon_set.h"
+#include "scene/resources/input_icon_theme.h"
 #include "scene/resources/placeholder_textures.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
-namespace TestInputIconSet {
+namespace TestInputIconTheme {
 
 // A texture without RenderingServer; the size tells the icons apart.
 static Ref<Texture2D> make_icon(int p_size) {
@@ -73,15 +73,15 @@ struct ServerReset {
 		InputIconServer *server = InputIconServer::get_singleton();
 		if (server) {
 			for (int i = 0; i < InputIconServer::INPUT_ICON_FAMILY_MAX; i++) {
-				server->reset_icon_set(InputIconServer::InputIconFamily(i));
+				server->reset_icon_theme(InputIconServer::InputIconFamily(i));
 			}
 			server->set_gamepad_family(InputIconServer::INPUT_ICON_FAMILY_AUTO);
 		}
 	}
 };
 
-TEST_CASE("[InputIconSet] Lookup per key, mouse button and gamepad button") {
-	Ref<InputIconSet> set;
+TEST_CASE("[InputIconTheme] Lookup per key, mouse button and gamepad button") {
+	Ref<InputIconTheme> set;
 	set.instantiate();
 	const Ref<Texture2D> space = make_icon(1);
 	const Ref<Texture2D> left = make_icon(2);
@@ -122,8 +122,8 @@ TEST_CASE("[InputIconSet] Lookup per key, mouse button and gamepad button") {
 	CHECK(set->get_icon(Ref<InputEvent>()).is_null());
 }
 
-TEST_CASE("[InputIconSet] Axis directions") {
-	Ref<InputIconSet> set;
+TEST_CASE("[InputIconTheme] Axis directions") {
+	Ref<InputIconTheme> set;
 	set.instantiate();
 	const Ref<Texture2D> stick_left = make_icon(1);
 	const Ref<Texture2D> stick_right = make_icon(2);
@@ -146,8 +146,8 @@ TEST_CASE("[InputIconSet] Axis directions") {
 	CHECK(Ref<Texture2D>(axes["RightTrigger"]) == trigger);
 }
 
-TEST_CASE("[InputIconSet] Fallback icons per event type") {
-	Ref<InputIconSet> set;
+TEST_CASE("[InputIconTheme] Fallback icons per event type") {
+	Ref<InputIconTheme> set;
 	set.instantiate();
 	const Ref<Texture2D> specific = make_icon(1);
 	const Ref<Texture2D> key_fallback = make_icon(2);
@@ -173,8 +173,8 @@ TEST_CASE("[InputIconSet] Fallback icons per event type") {
 	CHECK(set->get_fallback_key_icon().is_null());
 }
 
-TEST_CASE("[InputIconSet] Text form, dictionaries and Inspector properties") {
-	Ref<InputIconSet> set;
+TEST_CASE("[InputIconTheme] Text form, dictionaries and Inspector properties") {
+	Ref<InputIconTheme> set;
 	set.instantiate();
 	const Ref<Texture2D> a = make_icon(1);
 	const Ref<Texture2D> press = make_icon(2);
@@ -234,16 +234,16 @@ TEST_CASE("[InputIconSet] Text form, dictionaries and Inspector properties") {
 	CHECK(set->property_can_revert("keyboard/Space"));
 }
 
-TEST_CASE("[InputIconSet] Saves and loads as .tres") {
-	Ref<InputIconSet> set;
+TEST_CASE("[InputIconTheme] Saves and loads as .tres") {
+	Ref<InputIconTheme> set;
 	set.instantiate();
 	set->set_key_icon(Key::ESCAPE, make_icon(7));
 	set->set_joy_axis_icon(JoyAxis::RIGHT_X, 1.0f, make_icon(8));
 	set->set_fallback_joy_button_icon(make_icon(9));
 
-	const String path = TestUtils::get_temp_path("input_icon_set.tres");
+	const String path = TestUtils::get_temp_path("input_icon_theme.tres");
 	REQUIRE(ResourceSaver::save(set, path) == OK);
-	Ref<InputIconSet> loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
+	Ref<InputIconTheme> loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
 	REQUIRE(loaded.is_valid());
 	REQUIRE(loaded->get_key_icon(Key::ESCAPE).is_valid());
 	CHECK(loaded->get_key_icon(Key::ESCAPE)->get_size() == Size2(7, 7));
@@ -276,11 +276,11 @@ TEST_CASE("[InputIconServer] Family selection and fallback order") {
 	InputIconServer *server = InputIconServer::get_singleton();
 	REQUIRE(server != nullptr);
 
-	Ref<InputIconSet> keyboard_mouse;
+	Ref<InputIconTheme> keyboard_mouse;
 	keyboard_mouse.instantiate();
-	Ref<InputIconSet> generic;
+	Ref<InputIconTheme> generic;
 	generic.instantiate();
-	Ref<InputIconSet> xbox;
+	Ref<InputIconTheme> xbox;
 	xbox.instantiate();
 	const Ref<Texture2D> key_w = make_icon(1);
 	const Ref<Texture2D> generic_a = make_icon(2);
@@ -295,11 +295,11 @@ TEST_CASE("[InputIconServer] Family selection and fallback order") {
 	xbox->set_joy_button_icon(JoyButton::A, xbox_a);
 	xbox->set_fallback_joy_button_icon(xbox_fallback);
 
-	server->set_icon_set(InputIconServer::INPUT_ICON_FAMILY_KEYBOARD_MOUSE, keyboard_mouse);
-	server->set_icon_set(InputIconServer::INPUT_ICON_FAMILY_GENERIC_GAMEPAD, generic);
-	server->set_icon_set(InputIconServer::INPUT_ICON_FAMILY_XBOX, xbox);
-	CHECK(server->get_icon_set(InputIconServer::INPUT_ICON_FAMILY_XBOX) == xbox);
-	CHECK(server->has_icon_set_override(InputIconServer::INPUT_ICON_FAMILY_XBOX));
+	server->set_icon_theme(InputIconServer::INPUT_ICON_FAMILY_KEYBOARD_MOUSE, keyboard_mouse);
+	server->set_icon_theme(InputIconServer::INPUT_ICON_FAMILY_GENERIC_GAMEPAD, generic);
+	server->set_icon_theme(InputIconServer::INPUT_ICON_FAMILY_XBOX, xbox);
+	CHECK(server->get_icon_theme(InputIconServer::INPUT_ICON_FAMILY_XBOX) == xbox);
+	CHECK(server->has_icon_theme_override(InputIconServer::INPUT_ICON_FAMILY_XBOX));
 
 	// Keys use KEYBOARD_MOUSE.
 	CHECK(server->get_event_family(make_key(Key::W)) == InputIconServer::INPUT_ICON_FAMILY_KEYBOARD_MOUSE);
@@ -327,7 +327,7 @@ TEST_CASE("[InputIconServer] Family selection and fallback order") {
 	server->set_gamepad_family(InputIconServer::INPUT_ICON_FAMILY_AUTO);
 
 	// Without any set: null.
-	server->set_icon_set(InputIconServer::INPUT_ICON_FAMILY_GENERIC_GAMEPAD, Ref<InputIconSet>());
+	server->set_icon_theme(InputIconServer::INPUT_ICON_FAMILY_GENERIC_GAMEPAD, Ref<InputIconTheme>());
 	CHECK(server->get_icon(button_b, InputIconServer::INPUT_ICON_FAMILY_GENERIC_GAMEPAD).is_null());
 	CHECK(server->get_icon(Ref<InputEvent>()).is_null());
 }
@@ -337,42 +337,42 @@ TEST_CASE("[InputIconServer] Signal and project setting") {
 	InputIconServer *server = InputIconServer::get_singleton();
 	REQUIRE(server != nullptr);
 
-	Ref<InputIconSet> set;
+	Ref<InputIconTheme> set;
 	set.instantiate();
-	SIGNAL_WATCH(server, "icon_set_changed");
-	server->set_icon_set(InputIconServer::INPUT_ICON_FAMILY_NINTENDO, set);
+	SIGNAL_WATCH(server, "icon_theme_changed");
+	server->set_icon_theme(InputIconServer::INPUT_ICON_FAMILY_NINTENDO, set);
 	Array args;
 	args.push_back(InputIconServer::INPUT_ICON_FAMILY_NINTENDO);
 	Array calls;
 	calls.push_back(args);
-	SIGNAL_CHECK("icon_set_changed", calls);
+	SIGNAL_CHECK("icon_theme_changed", calls);
 
 	// Editing the set (the Inspector) emits the signal too.
 	set->set_joy_button_icon(JoyButton::Y, make_icon(1));
-	SIGNAL_CHECK("icon_set_changed", calls);
+	SIGNAL_CHECK("icon_theme_changed", calls);
 
-	server->reset_icon_set(InputIconServer::INPUT_ICON_FAMILY_NINTENDO);
-	SIGNAL_CHECK("icon_set_changed", calls);
-	CHECK_FALSE(server->has_icon_set_override(InputIconServer::INPUT_ICON_FAMILY_NINTENDO));
+	server->reset_icon_theme(InputIconServer::INPUT_ICON_FAMILY_NINTENDO);
+	SIGNAL_CHECK("icon_theme_changed", calls);
+	CHECK_FALSE(server->has_icon_theme_override(InputIconServer::INPUT_ICON_FAMILY_NINTENDO));
 	set->set_joy_button_icon(JoyButton::Y, make_icon(2));
-	SIGNAL_CHECK_FALSE("icon_set_changed");
-	SIGNAL_UNWATCH(server, "icon_set_changed");
+	SIGNAL_CHECK_FALSE("icon_theme_changed");
+	SIGNAL_UNWATCH(server, "icon_theme_changed");
 
 	// The project setting gives the set when there is no runtime set.
 	CHECK(ProjectSettings::get_singleton()->has_setting("input_devices/icons/nintendo"));
-	const String path = TestUtils::get_temp_path("input_icon_set_nintendo.tres");
-	Ref<InputIconSet> saved;
+	const String path = TestUtils::get_temp_path("input_icon_theme_nintendo.tres");
+	Ref<InputIconTheme> saved;
 	saved.instantiate();
 	saved->set_joy_button_icon(JoyButton::B, make_icon(5));
 	REQUIRE(ResourceSaver::save(saved, path) == OK);
 	ProjectSettings::get_singleton()->set_setting("input_devices/icons/nintendo", path);
-	const Ref<InputIconSet> loaded = server->get_icon_set(InputIconServer::INPUT_ICON_FAMILY_NINTENDO);
+	const Ref<InputIconTheme> loaded = server->get_icon_theme(InputIconServer::INPUT_ICON_FAMILY_NINTENDO);
 	REQUIRE(loaded.is_valid());
 	const Ref<Texture2D> icon = server->get_icon_for_text("Gamepad:B", InputIconServer::INPUT_ICON_FAMILY_NINTENDO);
 	REQUIRE(icon.is_valid());
 	CHECK(icon->get_size() == Size2(5, 5));
 	ProjectSettings::get_singleton()->set_setting("input_devices/icons/nintendo", "");
-	CHECK(server->get_icon_set(InputIconServer::INPUT_ICON_FAMILY_NINTENDO).is_null());
+	CHECK(server->get_icon_theme(InputIconServer::INPUT_ICON_FAMILY_NINTENDO).is_null());
 }
 
-} // namespace TestInputIconSet
+} // namespace TestInputIconTheme

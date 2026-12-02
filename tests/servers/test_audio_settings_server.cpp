@@ -36,6 +36,8 @@ TEST_FORCE_LINK(test_audio_settings_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "core/math/math_funcs.h"
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_server.h"
@@ -44,6 +46,7 @@ TEST_FORCE_LINK(test_audio_settings_server)
 #include "servers/settings/audio_settings.h"
 #include "servers/settings/settings_server_manager.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 #include <cmath>
@@ -86,8 +89,8 @@ static void write_file(const String &p_path, const String &p_text) {
 	file->store_string(p_text);
 }
 
-static Ref<AudioBusSettings> make_bus(const String &p_name, float p_volume_db, bool p_mute = false, bool p_solo = false) {
-	Ref<AudioBusSettings> bus;
+static Ref<AudioBusSetting> make_bus(const String &p_name, float p_volume_db, bool p_mute = false, bool p_solo = false) {
+	Ref<AudioBusSetting> bus;
 	bus.instantiate();
 	bus->set_bus_name(p_name);
 	bus->set_volume_db(p_volume_db);
@@ -141,7 +144,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Defaults come from the bus layout; on
 	TestSetup setup;
 	AudioServer *audio_server = AudioServer::get_singleton();
 	AudioBusSettingsServer *server = memnew(AudioBusSettingsServer);
-	CHECK(server->get_entry_count() == 2);
+	CHECK(server->get_record_count() == 2);
 	CHECK(server->get_bus_names() == PackedStringArray({ "Master", "Music" }));
 	CHECK(server->has_bus("Music"));
 	CHECK_FALSE(server->has_bus("Voice"));
@@ -153,9 +156,9 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Defaults come from the bus layout; on
 	server->set_bus_volume_linear("Master", 0.5);
 	// -6.0206 dB, snapped to the 0.1 dB step of the volume (#189).
 	CHECK(audio_server->get_bus_volume_db(0) == doctest::Approx(-6.0));
-	CHECK(double(server->get_entry_value(server->find_entry(String("Master")), "volume_db")) == -6.0);
+	CHECK(double(server->get_record_value(server->find_record(String("Master")), "volume_db")) == -6.0);
 	server->set_bus_volume_linear("Master", 1.0);
-	const double master_db = server->get_entry_value(server->find_entry(String("Master")), "volume_db");
+	const double master_db = server->get_record_value(server->find_record(String("Master")), "volume_db");
 	CHECK(master_db == 0.0);
 	CHECK_FALSE(std::signbit(master_db));
 	server->set_bus_mute("Music", true);
@@ -181,7 +184,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Defaults come from the bus layout; on
 	ERR_PRINT_OFF;
 	server->set_bus_volume_db("Voice", -3.0);
 	ERR_PRINT_ON;
-	CHECK(server->get_entry_count() == 2);
+	CHECK(server->get_record_count() == 2);
 
 	// The default stays the layout value.
 	const Array default_buses = server->get_default_value("buses");
@@ -214,7 +217,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Saved values are applied on startup; 
 		CHECK(text.contains("mute"));
 		// Solo is not stored.
 		CHECK_FALSE(text.contains("solo"));
-		CHECK(AudioBusSettingsRow::get_written_values() == uint32_t(AudioBusSettingsRow::STORED_ALL));
+		CHECK(AudioBusSetting::get_written_values() == uint32_t(AudioBusSetting::STORED_ALL));
 		if (extension == "csv") {
 			// One row per bus.
 			const Vector<String> lines = text.strip_edges().split("\n");
@@ -256,7 +259,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Values in a file that are not stored 
 	// A second server that does not store the volume; its defaults are captured before the first one applies.
 	AudioBusSettingsServer *without_volume = memnew(AudioBusSettingsServer);
 	without_volume->set_store_volume(false);
-	CHECK(without_volume->get_entry_count() == 2);
+	CHECK(without_volume->get_record_count() == 2);
 
 	AudioBusSettingsServer *server = memnew(AudioBusSettingsServer);
 	server->set_file_path(path);
@@ -321,7 +324,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Player buses: other buses keep the la
 	audio_server->set_bus_layout(master_only);
 	ERR_PRINT_ON;
 	CHECK(audio_server->get_bus_count() == 1);
-	CHECK(server->find_entry("Music") >= 0);
+	CHECK(server->find_record("Music") >= 0);
 	memdelete(server);
 
 	// The freed server is no longer connected to the signal.
@@ -338,7 +341,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Buses missing in the layout stay in t
 		server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
 		server->set_file_path(path);
 		server->set_bus_volume_db("Music", -15.0);
-		server->add_entry(make_bus("Voice", -9.0));
+		server->add_record(make_bus("Voice", -9.0));
 		ERR_PRINT_OFF;
 		CHECK(server->apply() == OK);
 		ERR_PRINT_ON;
@@ -378,9 +381,9 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Presets: buses not listed stay unchan
 	CHECK(server->get_current_preset().is_null());
 
 	// The preset lists Music only, with a solo value that the project does not store.
-	Ref<AudioBusListSettings> preset;
+	Ref<AudioBusSettings> preset;
 	preset.instantiate();
-	TypedArray<AudioBusSettings> preset_buses;
+	TypedArray<AudioBusSetting> preset_buses;
 	preset_buses.push_back(make_bus("Music", -18.0, true, true));
 	preset_buses.push_back(make_bus("Voice", -1.0));
 	preset->set_buses(preset_buses);
@@ -391,7 +394,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Presets: buses not listed stay unchan
 	CHECK(audio_server->is_bus_mute(1));
 	CHECK_FALSE(audio_server->is_bus_solo(1));
 	CHECK(audio_server->get_bus_volume_db(0) == doctest::Approx(-2.0));
-	CHECK(server->get_entry_count() == 2);
+	CHECK(server->get_record_count() == 2);
 	CHECK(server->matches_preset(preset));
 	CHECK(server->get_current_preset() == preset);
 	CHECK_FALSE(server->is_custom());
@@ -407,7 +410,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Presets: buses not listed stay unchan
 	CHECK(server->get_current_preset() == preset);
 
 	ERR_PRINT_OFF;
-	CHECK(server->apply_preset(Ref<AudioBusListSettings>()) == ERR_INVALID_PARAMETER);
+	CHECK(server->apply_preset(Ref<AudioBusSettings>()) == ERR_INVALID_PARAMETER);
 	ERR_PRINT_ON;
 	memdelete(server);
 }
@@ -466,7 +469,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Typed bus signals fire once per appli
 	SIGNAL_CHECK_FALSE("bus_layout_changed");
 
 	// A solo value set through the generic API is not stored: never emitted.
-	server->set_entry_value(server->find_entry("Music"), "solo", true);
+	server->set_record_value(server->find_record("Music"), "solo", true);
 	CHECK(server->apply() == OK);
 	SIGNAL_CHECK_FALSE("bus_solo_changed");
 	CHECK_FALSE(audio_server->is_bus_solo(1));
@@ -483,6 +486,78 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Typed bus signals fire once per appli
 	SIGNAL_UNWATCH(server, "bus_solo_changed");
 	SIGNAL_UNWATCH(server, "bus_layout_changed");
 	memdelete(server);
+}
+
+static String write_typed(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_resource) {
+	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+	options.include_type_marker = true; // Files of the older version carry the type.
+	String text;
+	String error;
+	Error err = OK;
+	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
+		err = JSON::write_resource(p_resource, options, text, error);
+	} else if (p_format == ResourceTextSerializer::FORMAT_INI) {
+		options.ini_plain_values = true;
+		err = INI::write_resource(p_resource, options, text, error);
+	} else {
+		err = ResourceTextSerializer::write_format(p_format, p_resource, options, text, error);
+	}
+	REQUIRE_MESSAGE(err == OK, error);
+	return text;
+}
+
+TEST_CASE("[Audio][AudioBusSettingsServer] Files with the type names before the rename load without a warning") {
+	TestSetup setup;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	for (int format_index = 0; format_index < ResourceTextSerializer::FORMAT_MAX; format_index++) {
+		const ResourceTextSerializer::Format format = ResourceTextSerializer::Format(format_index);
+		if (format == ResourceTextSerializer::FORMAT_CSV || !ResourceTextSerializer::has_format_implementation(format)) {
+			continue; // CSV has no type tag.
+		}
+		const String extension = ResourceTextSerializer::get_format_file_extension(format);
+		const String path = temp_file("old_names." + extension);
+		TypedArray<AudioBusSetting> buses;
+		buses.push_back(make_bus("Master", 0.0));
+		buses.push_back(make_bus("Music", -20.0));
+		Ref<AudioBusSettings> file;
+		file.instantiate();
+		file->set_buses(buses);
+		// The file as an older version wrote it: AudioBusSettingsRows holding AudioBusSettingsRow.
+		String text = write_typed(format, file);
+		text = text.replace("AudioBusSettings", "@@FILE@@").replace("AudioBusSetting", "AudioBusSettingsRow").replace("@@FILE@@", "AudioBusSettingsRows");
+		CHECK_MESSAGE(text.contains("AudioBusSettingsRows"), extension);
+		write_file(path, text);
+
+		audio_server->set_bus_volume_db(1, -6.0);
+		ErrorDetector errors;
+		AudioBusSettingsServer *server = memnew(AudioBusSettingsServer);
+		server->set_file_path(path);
+		server->startup();
+		CHECK_MESSAGE(!errors.has_error, extension);
+		CHECK_MESSAGE(audio_server->get_bus_volume_db(1) == doctest::Approx(-20.0), extension);
+		memdelete(server);
+	}
+}
+
+TEST_CASE("[Audio][AudioBusSettingsServer] A bus read from a file knows which values the file has; a default bus has none") {
+	Ref<AudioBusSetting> default_bus;
+	default_bus.instantiate();
+	CHECK_FALSE(default_bus->has_value(AudioBusSetting::STORED_VOLUME));
+	CHECK_FALSE(default_bus->has_value(AudioBusSetting::STORED_MUTE));
+	CHECK_FALSE(default_bus->has_value(AudioBusSetting::STORED_SOLO));
+
+	Dictionary tree;
+	tree["$type"] = "AudioBusSetting";
+	tree["bus_name"] = "Music";
+	tree["volume_db"] = -12.0;
+	Ref<Resource> loaded;
+	String error;
+	REQUIRE(ResourceTextSerializer::decode_resource(tree, "AudioBusSetting", loaded, error) == OK);
+	const Ref<AudioBusSetting> bus = loaded;
+	REQUIRE(bus.is_valid());
+	CHECK(bus->has_value(AudioBusSetting::STORED_VOLUME));
+	CHECK_FALSE(bus->has_value(AudioBusSetting::STORED_MUTE));
+	CHECK_FALSE(bus->has_value(AudioBusSetting::STORED_SOLO));
 }
 
 } // namespace TestAudioSettingsServer

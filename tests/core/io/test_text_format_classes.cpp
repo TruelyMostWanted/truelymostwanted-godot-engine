@@ -350,8 +350,8 @@ TEST_CASE("[CSV] Parse with and without headers") {
 	REQUIRE(csv->get_row_count() == 3);
 	CHECK(csv->get_cell(0, 1) == "a, b");
 	CHECK(csv->get_cell(1, 1) == "line\nbreak \"quoted\"");
-	CHECK(csv->get_row_as_dictionary(2)["name"] == "Cleo");
-	CHECK(csv->get_row_as_dictionary(2)["note"] == ""); // Missing cells are empty.
+	CHECK(csv->get_row_values(2)["name"] == "Cleo");
+	CHECK(csv->get_row_values(2)["note"] == ""); // Missing cells are empty.
 
 	const Array records = CSV::parse_string(text, headers, headers_format);
 	REQUIRE(records.size() == 3);

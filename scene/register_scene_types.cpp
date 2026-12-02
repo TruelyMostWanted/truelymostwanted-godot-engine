@@ -165,7 +165,7 @@
 #include "scene/resources/image_texture.h"
 #include "scene/resources/image_texture_resource_format.h"
 #include "scene/resources/immediate_mesh.h"
-#include "scene/resources/input_icon_set.h"
+#include "scene/resources/input_icon_theme.h"
 #include "scene/resources/label_settings.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh_data_tool.h"
@@ -1136,7 +1136,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StyleBoxFlat);
 	GDREGISTER_CLASS(StyleBoxLine);
 	GDREGISTER_CLASS(Theme);
-	GDREGISTER_CLASS(InputIconSet);
+	GDREGISTER_CLASS(InputIconTheme);
 	GDREGISTER_CLASS(ProgressBarStyle);
 	GDREGISTER_CLASS(LocalizedText);
 

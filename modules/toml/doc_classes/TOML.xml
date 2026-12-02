@@ -8,10 +8,10 @@
 		The module also registers a loader and a saver for the file extension [code].toml[/code], so any [Resource] can be saved and loaded as TOML with [method ResourceSaver.save] and [method ResourceLoader.load]. It uses the same property mapping as the JSON format of [ResourceTextSerializer]: the root table has the keys [code]"$type"[/code] and [code]"$format_version"[/code], followed by one key per stored property. Nested resources are sub-tables ([code][main][/code]), arrays of resources are arrays of tables ([code][[entries]][/code]). The module also implements [constant ResourceTextSerializer.FORMAT_TOML], so [code]ResourceTextSerializer.serialize(resource, ResourceTextSerializer.FORMAT_TOML)[/code] and [method ResourceTextSerializer.deserialize] work with TOML like with the built-in formats.
 		[codeblocks]
 		[gdscript]
-		var settings = AudioBusSettings.new() # A Resource with class_name AudioBusSettings.
+		var settings = AudioBusSetting.new() # A Resource with class_name AudioBusSetting.
 		settings.master_volume = 0.8
 		ResourceSaver.save(settings, "user://audio.toml")
-		var loaded = ResourceLoader.load("user://audio.toml") as AudioBusSettings
+		var loaded = ResourceLoader.load("user://audio.toml") as AudioBusSetting
 		print(loaded.master_volume) # Prints 0.8
 
 		# Any TOML document as a Dictionary:
@@ -22,10 +22,10 @@
 			print("Line %d: %s" % [toml.get_error_line(), toml.get_error_message()])
 		[/gdscript]
 		[csharp]
-		var settings = new AudioBusSettings(); // A [GlobalClass] Resource.
+		var settings = new AudioBusSetting(); // A [GlobalClass] Resource.
 		settings.MasterVolume = 0.8f;
 		ResourceSaver.Save(settings, "user://audio.toml");
-		var loaded = ResourceLoader.Load&lt;AudioBusSettings&gt;("user://audio.toml");
+		var loaded = ResourceLoader.Load&lt;AudioBusSetting&gt;("user://audio.toml");
 		GD.Print(loaded.MasterVolume); // Prints 0.8
 
 		// Any TOML document as a Dictionary:
@@ -42,7 +42,7 @@
 		[/codeblocks]
 		A resource file looks like this:
 		[codeblock lang=text]
-		"$type" = "AudioBusSettings"
+		"$type" = "AudioBusSetting"
 		"$format_version" = 1
 		master_volume = 0.8
 		mode = "Stereo"

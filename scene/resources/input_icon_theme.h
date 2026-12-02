@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  input_icon_set.h                                                      */
+/*  input_icon_theme.h                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -38,8 +38,8 @@
 // Icons per input value (#198): one Texture2D per key, mouse button, gamepad button and gamepad axis direction,
 // plus one fallback icon per event type. The values are saved with the text names of InputAction.event_to_text()
 // (`Space`, `Left`, `LeftStickPress`, `LeftStickLeft`); the Inspector shows one property per value.
-class InputIconSet : public Resource {
-	GDCLASS(InputIconSet, Resource);
+class InputIconTheme : public Resource {
+	GDCLASS(InputIconTheme, Resource);
 
 	HashMap<int, Ref<Texture2D>> key_icons;
 	HashMap<int, Ref<Texture2D>> mouse_button_icons;
