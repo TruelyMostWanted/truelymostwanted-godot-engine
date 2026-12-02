@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_node_table_dialog)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/property_filter.h"
+#include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/os/os.h"
 #include "editor/docks/node_table_dialog.h"
