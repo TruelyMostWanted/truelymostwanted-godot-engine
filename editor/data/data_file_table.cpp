@@ -358,7 +358,10 @@ public:
 
 protected:
 	virtual void _load() override {
-		adapter = DataTreeAdapter::create_for(resource);
+		// The adapter stays over a reload (a keyed table reloads after each write): it holds the notice of its edits (#581).
+		if (adapter.is_null() || adapter->get_resource() != resource) {
+			adapter = DataTreeAdapter::create_for(resource);
+		}
 		path = DataTreeAdapter::split_path(String(location.key));
 		const Variant container = adapter.is_valid() ? adapter->get_container(path) : Variant();
 		plain.clear();

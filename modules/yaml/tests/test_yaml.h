@@ -45,6 +45,11 @@
 #ifdef TOOLS_ENABLED
 #include "../editor/yaml_inspector_plugin.h"
 #include "../editor/yaml_tree_adapter.h"
+
+#include "core/object/callable_mp.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_actions.h"
 #endif
 
 namespace TestYAML {
@@ -992,9 +997,16 @@ TEST_CASE("[YAML][DataTreeAdapter] A flow file and a file of two documents give 
 		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
 		Dictionary data;
 		data["a"] = 5;
-		CHECK(adapter->set_container(PackedStringArray(), data) == OK);
+		// The root of several documents is the list of the documents.
+		const bool documents = yaml->get_document_count() > 1;
+		CHECK(adapter->set_container(PackedStringArray(), documents ? Variant(Array{ data, 2 }) : Variant(data)) == OK);
 		CHECK(yaml->get_parsed_text().is_empty());
 		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		CHECK(int(yaml->get_value("a")) == 5);
+		if (documents) {
+			CHECK(adapter->set_container(PackedStringArray(), data) == ERR_INVALID_PARAMETER);
+			CHECK(yaml->get_document_count() == 2);
+		}
 		adapter->clear_text_notice();
 		CHECK(adapter->get_text_notice().is_empty());
 	}
@@ -1008,6 +1020,119 @@ TEST_CASE("[YAML][DataTreeAdapter] A flow file and a file of two documents give 
 		CHECK_FALSE(adapter->get_text_notice().is_empty());
 		CHECK(int(yaml->get_value("a")) == 7);
 	}
+}
+
+// The table of the dock at the top level of p_yaml, edited through DataTableActions like the dock does.
+static Ref<DataFileTable> _make_root_table(const Ref<YAML> &p_yaml) {
+	DataFileTable::Location location;
+	location.kind = SNAME("document");
+	location.key = String();
+	return DataFileTable::create_for(p_yaml, location);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] Table edits of a flow file keep the notice over the reload of the table") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "# a comment line\n{a: 1, b: [2, 3]}\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	const int value_column = table->find_column("value");
+	REQUIRE(value_column >= 0);
+
+	// A scalar edit rewrites the file: the notice shows.
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ value_column }), Array{ 5 }));
+	CHECK(int(yaml->get_value("a")) == 5);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(table->get_text_notice().is_empty());
+
+	// An added row (a new key) of the file as it was rewrites it too: the notice shows.
+	REQUIRE(table->set_kept_text(text));
+	table->clear_text_notice();
+	CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+	CHECK(Dictionary(yaml->get_data()).size() == 3);
+	CHECK_FALSE(table->get_text_notice().is_empty());
+
+	// A table edit that dropped the text is undone on the data: the text stays lost, so does the notice.
+	CHECK(undo_redo->undo());
+	CHECK(Dictionary(yaml->get_data()).size() == 2);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(table->get_text_notice().is_empty());
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+static void _add_container(const Ref<DataTreeAdapter> &p_adapter, const String &p_key) {
+	p_adapter->add_container(PackedStringArray(), p_key, DataTreeAdapter::NODE_KIND_NAMED);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] The notice of a tree edit shows again after an undo") {
+	// The tree edits of the dock: one action with the text of the file as the undo snapshot.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "# a comment line\nname: knight # the hero\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	for (int i = 0; i < 2; i++) {
+		CHECK(DataTableActions::run(0, "Add Container", table, callable_mp_static(&_add_container).bind(adapter, "stats"), Callable()));
+		CHECK(Dictionary(yaml->get_data()).has("stats"));
+		CHECK(yaml->get_parsed_text().is_empty());
+		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		// The undo gives the text back; the dock clears the notice then.
+		CHECK(undo_redo->undo());
+		CHECK(yaml->get_parsed_text() == text);
+		adapter->clear_text_notice();
+		table->clear_text_notice();
+	}
+	CHECK(DataTableActions::run(0, "Add Container", table, callable_mp_static(&_add_container).bind(adapter, "bag"), Callable()));
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A row added to the documents of a file is a new document") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a: 1 # one\nb: 2\n---\nc: 3\n", true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+	REQUIRE(yaml->get_document_count() == 3);
+	CHECK(yaml->get_data().get_type() == Variant::DICTIONARY);
+	CHECK(int(yaml->get_value("a")) == 1);
+	CHECK(Dictionary(yaml->get_document(1)).size() == 1);
+	CHECK_FALSE(table->get_text_notice().is_empty());
+	// The save text is the three documents, written from the data.
+	String saved;
+	String error;
+	REQUIRE(yaml->get_save_text(saved, error) == OK);
+	CHECK_FALSE(saved.begins_with("-"));
+	CHECK(saved.count("---") == 2);
+	CHECK_FALSE(saved.contains("# one"));
+	Ref<YAML> check;
+	check.instantiate();
+	REQUIRE(check->parse(saved) == OK);
+	CHECK(check->get_document_count() == 3);
+	CHECK(Dictionary(check->get_document(0)) == Dictionary(yaml->get_document(0)));
+	CHECK(Dictionary(check->get_document(1)) == Dictionary(yaml->get_document(1)));
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
 }
 
 #endif // TOOLS_ENABLED

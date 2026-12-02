@@ -70,4 +70,6 @@ public:
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
 	virtual Error move(const PackedStringArray &p_path, int p_index) override;
+	// With several documents, the container is written from the data: the line splice of one key knows one document.
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override;
 };

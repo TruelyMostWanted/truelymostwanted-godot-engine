@@ -405,9 +405,25 @@ Error YAMLTreeAdapter::_set_root(const Variant &p_data) {
 	// A new root is written from the data: the comments are lost, with the notice (flow style, several documents).
 	Ref<YAML> yaml = resource;
 	ERR_FAIL_COND_V(yaml.is_null(), ERR_UNAVAILABLE);
+	const int count = _get_document_count();
+	if (count > 1 && !p_data.is_array()) {
+		return ERR_INVALID_PARAMETER; // The root of several documents is the list of the documents.
+	}
 	_stage_lost();
 	yaml->set_block_signals(true); // _commit() emits changed once.
-	yaml->set_data(p_data);
+	if (count > 1) {
+		// One document per element, never the whole list as the first document.
+		const Array documents = p_data;
+		yaml->set_data(documents.is_empty() ? Variant() : documents[0]);
+		for (int i = yaml->get_document_count() - 1; i > 0; i--) {
+			yaml->remove_document(i);
+		}
+		for (int i = 1; i < documents.size(); i++) {
+			yaml->add_document(documents[i]);
+		}
+	} else {
+		yaml->set_data(p_data);
+	}
 	yaml->set_block_signals(false);
 	_commit();
 	_clear_patch();
@@ -587,4 +603,11 @@ Error YAMLTreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 	const Error err = DataTreeAdapter::move(p_path, p_index);
 	_clear_patch();
 	return err;
+}
+
+Error YAMLTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
+	if (_get_document_count() > 1 && !p_path.is_empty()) {
+		return set_value(p_path, p_data);
+	}
+	return DataTreeAdapter::set_container(p_path, p_data, p_origin);
 }
