@@ -33,6 +33,7 @@
 #include "core/io/json.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
 #include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_plugin.h"
@@ -45,7 +46,9 @@ void TextEditor::_validate_script() {
 	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
 	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
 	Ref<TextDataFile> data_file = edited_res;
-	if (data_file.is_null()) {
+	// A Markdown file (module markdown, #617) is checked by its own validate(): found by name, so the editor builds without it.
+	const bool markdown_file = edited_res.is_valid() && edited_res->is_class("Markdown");
+	if (data_file.is_null() && !markdown_file) {
 		return;
 	}
 
@@ -68,7 +71,15 @@ void TextEditor::_validate_script() {
 	int error_column = 0;
 	Ref<DataTableValidation> validation;
 	const Ref<DataTableSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataTableSchema>() : EditorDataTableSchemaLookup::find_schema(edited_res->get_path());
-	if (data_file->parse(text, true) != OK) {
+	if (markdown_file) {
+		// Checks a copy of the text, so typing does not change the open resource.
+		Ref<Resource> checker = Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("Markdown")));
+		if (checker.is_valid()) {
+			checker->call("set_file_path", edited_res->get_path());
+			checker->call("set_text", text);
+			validation = checker->call("validate", validation_options);
+		}
+	} else if (data_file->parse(text, true) != OK) {
 		error = data_file->get_error_message();
 		issue_lines.push_back(MAX(data_file->get_error_line() - 1, 0));
 		error_column = MAX(data_file->get_error_column() - 1, 0);

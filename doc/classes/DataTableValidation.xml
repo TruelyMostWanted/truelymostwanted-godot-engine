@@ -156,7 +156,28 @@
 		<constant name="ISSUE_KIND_INVALID_LOCALE" value="9" enum="IssueKind">
 			A header cell of a translation table is no locale or has an unknown language code, or the table has no column with a known language code (see [method CSV.validate_translation]).
 		</constant>
-		<constant name="ISSUE_KIND_MAX" value="10" enum="IssueKind">
+		<constant name="ISSUE_KIND_HEADING_LEVEL_SKIPPED" value="10" enum="IssueKind">
+			A Markdown heading is more than one level deeper than the heading before it (for example [code]#[/code] followed by [code]###[/code]). See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_HEADING_DUPLICATE" value="11" enum="IssueKind">
+			Two Markdown headings with the same title have the same parent heading. See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_CODE_FENCE_UNCLOSED" value="12" enum="IssueKind">
+			A Markdown code fence is opened and never closed. See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_TABLE_COLUMN_COUNT" value="13" enum="IssueKind">
+			A row of a Markdown table has a different number of cells than the header row. See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_LINK_BROKEN" value="14" enum="IssueKind">
+			A relative Markdown link points to a file that does not exist, or to a [code]#anchor[/code] that no heading of the file has. See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_IMAGE_BROKEN" value="15" enum="IssueKind">
+			A relative Markdown image points to a file that does not exist. See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_TRAILING_SPACES" value="16" enum="IssueKind">
+			A Markdown line ends with spaces or tabs (exactly two spaces, a hard line break, are allowed). See [method Markdown.validate].
+		</constant>
+		<constant name="ISSUE_KIND_MAX" value="17" enum="IssueKind">
 			Represents the size of the [enum IssueKind] enum.
 		</constant>
 		<constant name="POSITION_NONE" value="-1">
