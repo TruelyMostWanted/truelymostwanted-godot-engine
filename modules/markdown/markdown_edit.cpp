@@ -213,6 +213,14 @@ String MarkdownEdit::get_tooltip(const Point2 &p_pos) const {
 	return CodeEdit::get_tooltip(p_pos);
 }
 
+void MarkdownEdit::_notification(int p_what) {
+	// The default highlighter comes with the tree, not the constructor: a default value of the property must not be
+	// an instance (docs and the C# glue read the defaults).
+	if (p_what == NOTIFICATION_ENTER_TREE && get_syntax_highlighter().is_null()) {
+		_setup_highlighter();
+	}
+}
+
 void MarkdownEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_markdown", "markdown"), &MarkdownEdit::set_markdown);
 	ClassDB::bind_method(D_METHOD("get_markdown"), &MarkdownEdit::get_markdown);
@@ -248,8 +256,6 @@ MarkdownEdit::MarkdownEdit() {
 	set_gutter_draw(issue_gutter, true);
 	set_gutter_overwritable(issue_gutter, false);
 
-	set_line_wrapping_mode(LINE_WRAPPING_BOUNDARY);
-	_setup_highlighter();
 	// `text_changed` comes from typing, `text_set` from set_text() (which does not emit `text_changed`).
 	connect("text_changed", callable_mp(this, &MarkdownEdit::_text_changed));
 	connect("text_set", callable_mp(this, &MarkdownEdit::_text_changed));

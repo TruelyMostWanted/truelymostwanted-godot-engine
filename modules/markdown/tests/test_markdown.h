@@ -333,7 +333,7 @@ TEST_CASE("[Markdown] Subclasses of Markdown keep working") {
 	CHECK(ClassDB::is_parent_class("MarkdownEdit", "CodeEdit"));
 }
 
-TEST_CASE("[Markdown] MarkdownEdit marks the lines of the checks") {
+TEST_CASE("[SceneTree][Markdown] MarkdownEdit marks the lines of the checks") {
 	MarkdownEdit *edit = memnew(MarkdownEdit);
 	Array once;
 	once.push_back(Array());

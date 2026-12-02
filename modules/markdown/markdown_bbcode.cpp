@@ -48,7 +48,11 @@ static String _bb_escape_char(char32_t p_char) {
 }
 
 static String _bb_escape(const String &p_text) {
-	return p_text.replace("[", "[lb]").replace("]", "[rb]");
+	String out;
+	for (int i = 0; i < p_text.length(); i++) {
+		out += _bb_escape_char(p_text[i]); // Not two replace() calls: the second would hit the "]" of "[lb]".
+	}
+	return out;
 }
 
 // Closing run of exactly p_run characters p_char at or after p_from; -1 if there is none.

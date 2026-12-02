@@ -144,11 +144,11 @@ ResourceFormatSaverTextData::ResourceFormatSaverTextData(const StringName &p_cla
 }
 
 Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
-	const Ref<TextFile> file = p_resource;
-	ERR_FAIL_COND_V(file.is_null(), ERR_INVALID_PARAMETER);
+	const Ref<TextFile> text_file = p_resource;
+	ERR_FAIL_COND_V(text_file.is_null(), ERR_INVALID_PARAMETER);
 	const Ref<TextDataFile> format = p_resource;
 	if (format.is_null()) {
-		return file->save(p_path);
+		return text_file->save(p_path);
 	}
 	format->apply_path_defaults(p_path);
 	String text;

@@ -4,7 +4,7 @@
 		A text edit for Markdown with live checks.
 	</brief_description>
 	<description>
-		[MarkdownEdit] edits Markdown in a game (notes, documentation of a mod). It is a [CodeEdit] with a built-in highlighter and a gutter that marks the lines reported by [method Markdown.validate]; the tooltip of a mark shows the messages. Checks run [member check_delay] seconds after the last change, so typing stays fast in long files.
+		[MarkdownEdit] edits Markdown in a game (notes, documentation of a mod). It is a [CodeEdit] with a built-in highlighter (set when it enters the tree and [member TextEdit.syntax_highlighter] is empty) and a gutter that marks the lines reported by [method Markdown.validate]; the tooltip of a mark shows the messages. Checks run [member check_delay] seconds after the last change, so typing stays fast in long files.
 		The [member markdown] property is two-way: what is typed goes into the [Markdown] (after the delay, or at once with [method check_now]), and a change of the [Markdown] from code shows in the edit. Without a [Markdown], the control checks its own text.
 		Auto-continuing lists and toggle actions are not part of this control.
 		[codeblocks]
@@ -54,7 +54,6 @@
 		<member name="markdown" type="Markdown" setter="set_markdown" getter="get_markdown">
 			The bound [Markdown]. Reading it first writes the text typed since the last check into it.
 		</member>
-		<member name="wrap_mode" type="int" setter="set_line_wrapping_mode" getter="get_line_wrapping_mode" overrides="TextEdit" enum="TextEdit.LineWrappingMode" default="1" />
 	</members>
 	<signals>
 		<signal name="outline_changed">

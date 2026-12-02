@@ -63,6 +63,7 @@ class MarkdownEdit : public CodeEdit {
 	Ref<Markdown> _get_source();
 
 protected:
+	void _notification(int p_what);
 	static void _bind_methods();
 
 public:
