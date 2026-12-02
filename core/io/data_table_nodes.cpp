@@ -346,13 +346,13 @@ Ref<DataTable> DataTable::_get_flat_node_table(Format p_format, const Ref<Serial
 		rows.push_back(Dictionary());
 	}
 	for (int column = 0; column < get_column_count(); column++) {
-		const String name = get_column_name(column);
+		const String column_name = get_column_name(column);
 		if (get_column_type(column) != Variant::DICTIONARY) {
-			flat->add_column(name, get_column_type(column));
+			flat->add_column(column_name, get_column_type(column));
 			for (int row = 0; row < get_row_count(); row++) {
 				if (has_cell(row, column)) {
 					Dictionary record = rows[row];
-					record[name] = get_cell(row, column);
+					record[column_name] = get_cell(row, column);
 				}
 			}
 			continue;
@@ -360,7 +360,7 @@ Ref<DataTable> DataTable::_get_flat_node_table(Format p_format, const Ref<Serial
 		LocalVector<String> names;
 		for (int row = 0; row < get_row_count(); row++) {
 			if (has_cell(row, column) && get_cell(row, column).get_type() == Variant::DICTIONARY) {
-				_nodes_flat_names(name, get_cell(row, column), names);
+				_nodes_flat_names(column_name, get_cell(row, column), names);
 			}
 		}
 		for (const String &leaf : names) {
