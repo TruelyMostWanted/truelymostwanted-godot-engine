@@ -36,9 +36,11 @@
 #include "core/io/file_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/pck_packer.h"
+#include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include "core/templates/hash_set.h"
@@ -58,11 +60,42 @@ static bool _same_pack_path(const String &p_a, const String &p_b) {
 	return project_settings && project_settings->globalize_path(p_a).simplify_path() == project_settings->globalize_path(p_b).simplify_path();
 }
 
-void PCKPackageServer::_emit_deferred(const StringName &p_signal, const String &p_path) {
-	if (Thread::is_main_thread()) {
-		emit_signal(p_signal, p_path);
-	} else {
-		call_deferred(SNAME("emit_signal"), p_signal, p_path);
+static PackedStringArray _to_packed(const Vector<String> &p_paths) {
+	PackedStringArray result;
+	result.resize(p_paths.size());
+	for (int i = 0; i < p_paths.size(); i++) {
+		result.write[i] = p_paths[i];
+	}
+	return result;
+}
+
+void PCKPackageServer::_finish(const StringName &p_signal, const Ref<PCKMountResult> &p_result, const PackedStringArray &p_files) {
+	if (!Thread::is_main_thread()) {
+		callable_mp(this, &PCKPackageServer::_finish).call_deferred(p_signal, p_result, p_files);
+		return;
+	}
+	// Cached resources whose file changed: reload them in place (so holders see the new content) or drop them from the cache.
+	const ProjectSettings *project_settings = ProjectSettings::get_singleton();
+	const int mode = project_settings ? int(project_settings->get_setting("application/packs/replaced_resources", REPLACED_RELOAD)) : int(REPLACED_RELOAD);
+	PackedStringArray reloaded;
+	if (mode != REPLACED_KEEP) {
+		for (const String &file : p_files) {
+			Ref<Resource> resource = ResourceCache::get_ref(file);
+			if (resource.is_null()) {
+				continue;
+			}
+			if (mode == REPLACED_EVICT) {
+				// Dropped from the cache, not reloaded: no `resources_reloaded` entry.
+				resource->set_path(String());
+			} else {
+				resource->reload_from_file();
+				reloaded.push_back(file);
+			}
+		}
+	}
+	emit_signal(p_signal, p_result->path, p_result);
+	if (!reloaded.is_empty()) {
+		emit_signal(SNAME("resources_reloaded"), reloaded);
 	}
 }
 
@@ -547,15 +580,25 @@ Error PCKPackageServer::mount(const String &p_path, bool p_replace_files, uint64
 		}
 	}
 	bool ok = false;
+	PackChanges changes;
 	if (project_settings) {
-		ok = project_settings->_load_resource_pack(p_path, p_replace_files, int(p_offset), false);
+		ok = project_settings->_load_resource_pack(p_path, p_replace_files, int(p_offset), false, &changes);
 	} else {
-		ok = packed_data->add_pack(p_path, p_replace_files, p_offset) == OK;
+		ok = packed_data->add_pack(p_path, p_replace_files, p_offset, Vector<uint8_t>(), &changes) == OK;
 	}
 	if (!ok) {
 		return FileAccess::exists(p_path) ? ERR_FILE_UNRECOGNIZED : ERR_FILE_NOT_FOUND;
 	}
-	_emit_deferred(SNAME("pack_mounted"), p_path);
+	Ref<PCKMountResult> result;
+	result.instantiate();
+	result->path = p_path;
+	result->file_count = changes.file_count;
+	result->added_files = _to_packed(changes.added);
+	result->replaced_files = _to_packed(changes.replaced);
+	result->removed_files = _to_packed(changes.removed);
+	result->replace_files = p_replace_files;
+	result->offset = p_offset;
+	_finish(SNAME("pack_mounted"), result, result->replaced_files);
 	return OK;
 }
 
@@ -578,8 +621,9 @@ Error PCKPackageServer::unmount(const String &p_path) {
 	ERR_FAIL_COND_V_MSG(main_pack, ERR_UNAVAILABLE, vformat("Pack \"%s\" is the main pack of the project and can't be unmounted.", p_path));
 
 	Error replay_err = OK;
+	PackChanges changes;
 	for (const String &path : recorded) {
-		const Error err = packed_data->remove_pack(path);
+		const Error err = packed_data->remove_pack(path, &changes);
 		if (err != OK) {
 			replay_err = err;
 		}
@@ -593,7 +637,14 @@ Error PCKPackageServer::unmount(const String &p_path) {
 		// The pack may have declared global classes.
 		project_settings->refresh_global_class_list();
 	}
-	_emit_deferred(SNAME("pack_unmounted"), recorded[0]);
+	Ref<PCKMountResult> result;
+	result.instantiate();
+	result->path = recorded[0];
+	result->file_count = changes.file_count;
+	result->removed_files = _to_packed(changes.removed);
+	result->restored_files = _to_packed(changes.restored);
+	// Files an earlier pack serves again have their old content back.
+	_finish(SNAME("pack_unmounted"), result, result->restored_files);
 	return OK;
 }
 
@@ -661,14 +712,19 @@ void PCKPackageServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_mounted_packs"), &PCKPackageServer::get_mounted_packs);
 	ClassDB::bind_method(D_METHOD("get_providing_pack", "res_path"), &PCKPackageServer::get_providing_pack);
 
-	ADD_SIGNAL(MethodInfo("pack_mounted", PropertyInfo(Variant::STRING, "path")));
-	ADD_SIGNAL(MethodInfo("pack_unmounted", PropertyInfo(Variant::STRING, "path")));
+	ADD_SIGNAL(MethodInfo("pack_mounted", PropertyInfo(Variant::STRING, "path"), PropertyInfo(Variant::OBJECT, "result", PROPERTY_HINT_RESOURCE_TYPE, "PCKMountResult")));
+	ADD_SIGNAL(MethodInfo("pack_unmounted", PropertyInfo(Variant::STRING, "path"), PropertyInfo(Variant::OBJECT, "result", PROPERTY_HINT_RESOURCE_TYPE, "PCKMountResult")));
+	ADD_SIGNAL(MethodInfo("resources_reloaded", PropertyInfo(Variant::PACKED_STRING_ARRAY, "paths")));
 	ADD_SIGNAL(MethodInfo("build_progress", PropertyInfo(Variant::STRING, "path"), PropertyInfo(Variant::INT, "done"), PropertyInfo(Variant::INT, "total")));
 	ADD_SIGNAL(MethodInfo("extract_progress", PropertyInfo(Variant::STRING, "path"), PropertyInfo(Variant::INT, "done"), PropertyInfo(Variant::INT, "total")));
 
 	BIND_ENUM_CONSTANT(EXTRACT_SKIP);
 	BIND_ENUM_CONSTANT(EXTRACT_OVERWRITE);
 	BIND_ENUM_CONSTANT(EXTRACT_RENAME);
+
+	BIND_ENUM_CONSTANT(REPLACED_KEEP);
+	BIND_ENUM_CONSTANT(REPLACED_RELOAD);
+	BIND_ENUM_CONSTANT(REPLACED_EVICT);
 }
 
 PCKPackageServer::PCKPackageServer() {

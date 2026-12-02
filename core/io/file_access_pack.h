@@ -61,6 +61,16 @@ enum PackFileFlags {
 
 class PackSource;
 
+// The files one `PackedData::add_pack()` or `remove_pack()` changed, in `res://` form. Filled while the pack
+// is read, so no second scan of the pack is needed.
+struct PackChanges {
+	int file_count = 0; // Files the pack lists (mount) or provided (unmount).
+	Vector<String> added; // Paths that did not exist before.
+	Vector<String> replaced; // Paths whose file was replaced by this pack.
+	Vector<String> removed; // Paths that were removed (removal entries on mount, lost files on unmount).
+	Vector<String> restored; // Unmount only: paths served by an earlier pack again.
+};
+
 class PackedData {
 	friend class FileAccessPack;
 	friend class DirAccessPack;
@@ -130,6 +140,7 @@ private:
 
 	static inline PackedData *singleton = nullptr;
 	bool disabled = false;
+	PackChanges *recording = nullptr; // Set while `add_pack()` reads a pack.
 
 	void _free_packed_dirs(PackedDir *p_dir);
 	void _get_file_paths(PackedDir *p_dir, const String &p_parent_dir, HashSet<String> &r_paths) const;
@@ -156,10 +167,10 @@ public:
 	_FORCE_INLINE_ bool is_disabled() const { return disabled; }
 
 	static PackedData *get_singleton() { return singleton; }
-	Error add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
+	Error add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>(), PackChanges *r_changes = nullptr);
 	// Removes every pack added with `p_path` and rebuilds the file tree from the remaining packs in mount order.
 	// Not thread-safe, like `add_pack()`: call it while no other thread looks up pack files.
-	Error remove_pack(const String &p_path);
+	Error remove_pack(const String &p_path, PackChanges *r_changes = nullptr);
 	void mark_main_pack(const String &p_path);
 	const Vector<PackInfo> &get_packs() const { return packs; }
 	// The pack that provides `p_path` (as given to `add_pack()`), or an empty string.
