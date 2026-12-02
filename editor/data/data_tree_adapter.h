@@ -140,7 +140,7 @@ protected:
 	virtual void _commit() {}
 	// A node as plain data (copies): an INDEXED node as an Array, a NAMED one as a Dictionary, nested the same way.
 	virtual Variant _get_data(const Variant &p_node) const;
-	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFormat.set_data().
+	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFile.set_data().
 	virtual Error _set_root(const Variant &p_data);
 
 	// Text-preserving edits (#477, #577): a subclass locates the entry of an edit in the kept text of the format,
@@ -381,6 +381,16 @@ public:
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
 	virtual Error move(const PackedStringArray &p_path, int p_index) override;
+};
+
+// CFG: one flat Dictionary of keys to Variant values, no sections. Edits write the whole file (it has no comments
+// to keep).
+class CFGTreeAdapter : public DataTreeAdapter {
+	GDCLASS(CFGTreeAdapter, DataTreeAdapter);
+
+protected:
+	virtual Variant _get_root() const override;
+	virtual void _commit() override;
 };
 
 // CSV in path form (header Path,Key,Value): one row per value, Path is the container ("This/Is/A", empty at the

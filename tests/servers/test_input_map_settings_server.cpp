@@ -28,6 +28,9 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "core/io/csv_format.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_input_map_settings_server)
@@ -505,7 +508,7 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Every format writes the fields of
 		CHECK_MESSAGE(text.contains("Label"), extension);
 		CHECK_MESSAGE(text.contains("Ctrl"), extension);
 		if (extension == "json") {
-			CHECK(text.contains("InputMapSettingsActions"));
+			CHECK_FALSE(text.contains("$type")); // Plain data: the reader knows the type.
 			CHECK(text.contains("\"input_events\""));
 			CHECK(text.contains("\"key_mode\""));
 			CHECK(text.contains("\"device_id\""));
@@ -628,19 +631,21 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		old_file->set_actions(rows);
 
 		ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+		options.include_type_marker = true; // Files of the older version carry the type.
+		options.include_format_version = true;
 		String text;
 		String error;
 		Error err = OK;
 		const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
 		if (format == ResourceTextSerializer::FORMAT_CSV) {
-			err = ResourceTextSerializer::write_csv(old_file, options, text, error);
+			err = CSV::write_resource(old_file, options, text, error);
 		} else {
 			old_file->set_meta("settings_version", 2);
 			if (format == ResourceTextSerializer::FORMAT_JSON) {
-				err = ResourceTextSerializer::write_json(old_file, options, text, error);
+				err = JSON::write_resource(old_file, options, text, error);
 			} else if (format == ResourceTextSerializer::FORMAT_INI) {
 				options.ini_plain_values = true;
-				err = ResourceTextSerializer::write_ini(old_file, options, text, error);
+				err = INI::write_resource(old_file, options, text, error);
 			} else {
 				err = ResourceTextSerializer::write_format(format, old_file, options, text, error);
 			}

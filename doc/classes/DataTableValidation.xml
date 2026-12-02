@@ -4,7 +4,7 @@
 		The issues found by a data validation, with their positions.
 	</brief_description>
 	<description>
-		Returned by [method DataTableSchema.validate] and [method TextDataFormat.validate]. Each issue has a kind ([enum IssueKind]), a message and its position:
+		Returned by [method DataTableSchema.validate] and [method TextDataFile.validate]. Each issue has a kind ([enum IssueKind]), a message and its position:
 		- the column name ([method get_issue_column_name]),
 		- the path of keys and indices joined with [code]/[/code] ([method get_issue_path], such as [code]"enemies/3/hp"[/code]; [code]~[/code] and [code]/[/code] in keys are written [code]~0[/code] and [code]~1[/code]),
 		- the 0-based row (the entry of the root list, or the CSV data row without the header) and the 0-based CSV column,
@@ -151,7 +151,7 @@
 			A value of a [member DataTableColumn.unique] column repeats. [method CSV.validate_translation] reports repeated keys and repeated [code]?context[/code]/[code]?plural[/code] columns with this kind.
 		</constant>
 		<constant name="ISSUE_KIND_PARSE_ERROR" value="8" enum="IssueKind">
-			The text could not be parsed (see [method TextDataFormat.get_error_message]).
+			The text could not be parsed (see [method TextFile.get_error_message]).
 		</constant>
 		<constant name="ISSUE_KIND_INVALID_LOCALE" value="9" enum="IssueKind">
 			A header cell of a translation table is no locale or has an unknown language code, or the table has no column with a known language code (see [method CSV.validate_translation]).

@@ -34,6 +34,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_compressed.h"
 #include "core/io/missing_resource.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/version.h"
@@ -728,6 +729,11 @@ Error ResourceLoaderBinary::load() {
 
 				res = Ref<Resource>(r);
 			}
+		}
+
+		if (!main && !warned_text_file && Object::cast_to<TextFile>(r)) {
+			warned_text_file = true;
+			TextFile::warn_embedded(local_path, t, false);
 		}
 
 		if (r) {
@@ -1991,6 +1997,9 @@ void ResourceFormatSaverBinaryInstance::_find_resources(const Variant &p_variant
 			}
 
 			resource_set.insert(res);
+			if (!p_main && Object::cast_to<TextFile>(res.ptr())) {
+				TextFile::warn_embedded(local_path, res->get_class(), true);
+			}
 
 			List<PropertyInfo> property_list;
 
@@ -2474,7 +2483,8 @@ Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p
 }
 
 bool ResourceFormatSaverBinary::recognize(const Ref<Resource> &p_resource) const {
-	return true; //all recognized
+	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
+	return !Object::cast_to<TextFile>(p_resource.ptr()); //all others recognized
 }
 
 void ResourceFormatSaverBinary::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {

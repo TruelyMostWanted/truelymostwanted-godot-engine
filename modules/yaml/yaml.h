@@ -33,18 +33,18 @@
 #include "core/io/resource.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/variant/variant.h"
 
 // Reads and writes the YAML 1.2 subset that maps to Variant (https://yaml.org/spec/1.2.2/), and any Resource
 // as YAML on top of the property mapping of ResourceTextSerializer (format FORMAT_YAML).
 // Not supported (rejected with an error): anchors and aliases, merge keys, tags other than !!str, !!int,
 // !!float, !!bool and !!null and complex keys.
-// As a Resource (TextDataFormat), `data` is the tree of the first document; further documents ("---") are
+// As a Resource (TextDataFile), `data` is the tree of the first document; further documents ("---") are
 // kept beside it (get_document()). Values are addressed by paths of keys and array indices separated by "/"
 // ("enemies/0/name"); in a key, "~" is written as "~0" and "/" as "~1" (JSON Pointer, RFC 6901).
-class YAML : public TextDataFormat {
-	GDCLASS(YAML, TextDataFormat);
+class YAML : public TextDataFile {
+	GDCLASS(YAML, TextDataFile);
 
 	Array extra_documents; // Documents after the first one (`data`).
 	String indent = "  ";

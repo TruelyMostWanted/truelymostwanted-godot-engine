@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  text_file.cpp                                                         */
+/*  cfg_format.h                                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,50 +28,33 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "text_file.h"
+#pragma once
 
-#include "core/io/file_access.h"
-#include "core/io/resource_loader.h"
+#include "core/io/text_data_file.h"
+#include "core/variant/dictionary.h"
 
-bool TextFile::has_text() const {
-	return !text.is_empty();
-}
+// A CFG file as a Resource: one flat `Dictionary` of String keys to Variant values, one `key=value` line per entry,
+// values in Godot Variant syntax like ConfigFile. No sections: a `[section]` line is a parse error (use INI or
+// ConfigFile). Saves only as `.cfg`. Shares the line scanner with INI (KeyValueScanner).
+class CFG : public TextDataFile {
+	GDCLASS(CFG, TextDataFile);
 
-String TextFile::get_text() const {
-	return text;
-}
+protected:
+	static void _bind_methods();
 
-void TextFile::set_text(const String &p_code) {
-	text = p_code;
-}
+	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) override;
+	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const override;
+	virtual Variant _get_empty_data() const override { return Dictionary(); }
+	virtual Variant::Type _get_data_type() const override { return Variant::DICTIONARY; }
+	virtual void _get_extensions(List<String> *r_extensions) const override;
 
-void TextFile::reload_from_file() {
-	load_text(path);
-}
+public:
+	// ConfigFile API without the section argument.
+	void set_value(const String &p_key, const Variant &p_value);
+	Variant get_value(const String &p_key, const Variant &p_default = Variant()) const;
+	bool has_key(const String &p_key) const;
+	PackedStringArray get_keys() const;
+	void erase_key(const String &p_key);
 
-Error TextFile::load_text(const String &p_path) {
-	Vector<uint8_t> sourcef;
-	Error err;
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ, &err);
-
-	ERR_FAIL_COND_V_MSG(err, err, "Cannot open TextFile '" + p_path + "'.");
-
-	uint64_t len = f->get_length();
-	sourcef.resize(len + 1);
-	uint8_t *w = sourcef.ptrw();
-	uint64_t r = f->get_buffer(w, len);
-
-	ERR_FAIL_COND_V(r != len, ERR_CANT_OPEN);
-	w[len] = 0;
-
-	String s;
-	ERR_FAIL_COND_V_MSG(s.append_utf8((const char *)w) != OK, ERR_INVALID_DATA, "Script '" + p_path + "' contains invalid unicode (UTF-8), so it was not loaded. Please ensure that scripts are saved in valid UTF-8 unicode.");
-	text = s;
-	path = p_path;
-#ifdef TOOLS_ENABLED
-	if (ResourceLoader::get_timestamp_on_load()) {
-		set_last_modified_time(FileAccess::get_modified_time(path));
-	}
-#endif // TOOLS_ENABLED
-	return OK;
-}
+	CFG();
+};

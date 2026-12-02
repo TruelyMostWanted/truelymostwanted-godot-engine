@@ -124,6 +124,24 @@
 				Returns [code]true[/code] if the file is read record by record, and [code]false[/code] if the layout of the file made the reader parse it whole once (see the description).
 			</description>
 		</method>
+		<method name="parse_document">
+			<return type="Variant" />
+			<description>
+				Reads the whole file or buffer as one tree ([Dictionary] or [Array]) with the document parser of the format: the parser that also reads the files that do not stream. The tree is the [member TextDataFile.data] the format class gets from the same text. The text properties of the [code]format[/code] given to [code]open()[/code] apply (for example [member CSV.delimiter]); that instance is not changed. The record position does not change. Returns [code]null[/code] on an error; [method get_error_message] and [method get_error_line] tell why.
+				[codeblocks]
+				[gdscript]
+				var reader := JSONReader.open("user://items.json")
+				var first := reader.read_record()
+				var tree = reader.parse_document()
+				[/gdscript]
+				[csharp]
+				var reader = JsonReader.Open("user://items.json");
+				var first = reader.ReadRecord();
+				var tree = reader.ParseDocument();
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="read_record">
 			<return type="Dictionary" />
 			<description>

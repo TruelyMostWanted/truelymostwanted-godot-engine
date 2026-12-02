@@ -36,7 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -74,10 +74,7 @@
 // DataTreeEditor
 
 String DataTreeEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
 	return String();
@@ -671,7 +668,7 @@ void DataTreeEditor::_update() {
 	}
 	tree->set_visible(file != nullptr);
 	if (!file) {
-		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI, CFG or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
 		container->set_empty_text(vformat(TTR("The text can't be parsed: %s"), error));
 	} else {

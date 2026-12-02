@@ -30,6 +30,7 @@
 
 #include "list_settings_server.h"
 
+#include "core/io/csv_format.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 
@@ -62,7 +63,7 @@ ResourceTextSerializer::Format ListSettingsServer::_get_file_format() {
 	String error;
 	const Ref<Resource> default_settings = get_default_settings();
 	const Ref<Resource> storage = default_settings.is_valid() ? _settings_to_storage_for_format(default_settings, ResourceTextSerializer::FORMAT_CSV) : Ref<Resource>();
-	if (storage.is_valid() && ResourceTextSerializer::check_csv(storage, error) == OK) {
+	if (storage.is_valid() && CSV::check_resource(storage, error) == OK) {
 		return ResourceTextSerializer::FORMAT_CSV;
 	}
 	if (!format_warned_csv) {

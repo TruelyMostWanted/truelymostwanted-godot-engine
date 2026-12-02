@@ -65,6 +65,7 @@ class ResourceLoaderBinary {
 
 	bool using_named_scene_ids = false;
 	bool using_uids = false;
+	bool warned_text_file = false;
 	String script_class;
 	bool use_sub_threads = false;
 	float *progress = nullptr;

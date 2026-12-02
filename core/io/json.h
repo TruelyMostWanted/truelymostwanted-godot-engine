@@ -30,12 +30,14 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
+#include "core/io/text_data_file.h"
 #include "core/variant/variant.h"
 
-class JSON : public Resource {
-	GDCLASS(JSON, Resource);
+// JSON text and, as a TextDataFile, a JSON file: `data` is the parsed value. The static functions are Godot's API.
+class JSON : public TextDataFile {
+	GDCLASS(JSON, TextDataFile);
 
 	enum TokenType {
 		TK_CURLY_BRACKET_OPEN,
@@ -63,13 +65,9 @@ class JSON : public Resource {
 		Variant value;
 	};
 
-	String text;
-	Variant data;
 	String indent = "  ";
 	int spacing = 0;
 	bool root_key = false;
-	String err_str;
-	int err_line = 0;
 
 	static const char *tk_name[];
 
@@ -87,6 +85,10 @@ class JSON : public Resource {
 protected:
 	static void _bind_methods();
 
+	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) override;
+	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const override;
+	virtual void _get_extensions(List<String> *r_extensions) const override;
+
 public:
 	// Text options of the JSON writers (DataTable, JSONWriter, ResourceTextSerializer) when this instance is the `format` of a SerializerOptions.
 	// Truely: p_spacing keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps).
@@ -102,11 +104,6 @@ public:
 	void set_root_key(bool p_enable);
 	bool is_root_key() const { return root_key; }
 
-	Error parse(const String &p_json_string, bool p_keep_text = false);
-	String get_parsed_text() const;
-	// Truely: keeps p_text as the parsed text without parsing it; the caller has checked that it reads as `data` (#577). Not bound.
-	void set_parsed_text(const String &p_text) { text = p_text; }
-
 	static String stringify(const Variant &p_var, const String &p_indent = "", bool p_sort_keys = true, bool p_full_precision = false);
 	static String stringify_spaced(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision, int p_spacing);
 	static Variant parse_string(const String &p_json_string);
@@ -118,16 +115,15 @@ public:
 		return _to_native(p_json, p_allow_objects, 0);
 	}
 
+	// The text of a Resource as JSON (the layout of ResourceTextSerializer), and back. `get_marker_type()` is the `$type` of a parsed JSON value if it names a Resource class.
+	static String get_marker_type(const Variant &p_data);
+	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
+	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
+
 	// A Resource as JSON text and back: the same as ResourceTextSerializer with FORMAT_JSON.
 	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
-
-	void set_data(const Variant &p_data);
-	virtual void reload_from_file() override; // Truely: keeps the file text and its parse error.
-	_FORCE_INLINE_ Variant get_data() const { return data; }
-
-	_FORCE_INLINE_ int get_error_line() const { return err_line; }
-	_FORCE_INLINE_ String get_error_message() const { return err_str; }
 };
 
 VARIANT_BITFIELD_CAST(JSON::Whitespace);

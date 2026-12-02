@@ -140,7 +140,7 @@ public:
 	static void rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
 	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type);
 
-	// The text of a JSON or TextDataFormat resource (CSV included): the kept text, or the encoded data.
+	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
 	static String get_text(const Resource *p_resource);
 	static TextEditorBase *get_text_editor(const Ref<Resource> &p_resource);
 	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works

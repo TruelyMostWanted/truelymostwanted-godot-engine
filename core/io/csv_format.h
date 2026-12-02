@@ -30,8 +30,9 @@
 
 #pragma once
 
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/array.h"
 
@@ -39,8 +40,8 @@
 // names when `headers` is on. Columns are addressed by index; find_column() resolves a
 // header name. The static functions also read and write any list Resource as CSV (format FORMAT_CSV of
 // ResourceTextSerializer); parse_string() returns rows as Dictionary (with headers) or PackedStringArray.
-class CSV : public TextDataFormat {
-	GDCLASS(CSV, TextDataFormat);
+class CSV : public TextDataFile {
+	GDCLASS(CSV, TextDataFile);
 
 	PackedStringArray header;
 	String delimiter = ",";
@@ -126,6 +127,17 @@ public:
 	Dictionary get_typed_row(int p_row, const Ref<DataTableSchema> &p_schema) const;
 	Error append_typed_row(const Dictionary &p_values, const Ref<DataTableSchema> &p_schema);
 	Variant get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const;
+
+	// A list Resource as CSV, and back (the layout of ResourceTextSerializer).
+	static Error check_resource(const Ref<Resource> &p_resource, String &r_error);
+	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+	static Error parse_resource(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error);
+	static Vector<Vector<String>> parse_rows(const String &p_text, char32_t p_delimiter);
+	// Like parse_rows(), but fails with ERR_PARSE_ERROR on a quote that is not closed (r_error_line is 1-based).
+	static Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line);
+	// The delimiter of the options: one character, ',' if the option is empty, longer or a quote or line break.
+	static char32_t get_delimiter_char(const ResourceTextSerializer::Options &p_options);
+	static String write_row(const Vector<String> &p_cells, char32_t p_delimiter);
 
 	// `p_format`: a CSV whose delimiter and headers set the text; null = a new CSV (the project settings).
 	static Array parse_string(const String &p_text, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());

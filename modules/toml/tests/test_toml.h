@@ -566,7 +566,10 @@ TEST_CASE("[TOML] Stringify keeps key order and reads back") {
 
 TEST_CASE("[TOML] Resource round trip as text") {
 	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	const String text = TOML::serialize(settings);
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true);
+	const String text = TOML::serialize(settings, marked);
 	CHECK(text.begins_with("\"$type\" = \"TOMLTestSettings\"\n\"$format_version\" = 1\n"));
 	// Plain keys in property order, then sub-tables and arrays of tables in property order.
 	CHECK(text.find("volume = ") < text.find("title = "));
@@ -596,7 +599,7 @@ TEST_CASE("[TOML] Resource round trip as text") {
 	numbers_options->set_enums_as_names(false);
 	const String numbers = TOML::serialize(settings, numbers_options);
 	CHECK(numbers.contains("mode = 5"));
-	check_toml_settings(TOML::deserialize(numbers));
+	check_toml_settings(TOML::deserialize(numbers, "TOMLTestSettings"));
 }
 
 TEST_CASE("[TOML] Hand-written resource file") {
@@ -647,8 +650,11 @@ TEST_CASE("[TOML] Registered as text format FORMAT_TOML") {
 	CHECK(serializer->can_serialize(make_toml_settings(), ResourceTextSerializer::FORMAT_TOML));
 
 	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML);
-	CHECK(text == TOML::serialize(settings));
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true); // The type of the root, so deserialize() needs no type hint.
+	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML, marked);
+	CHECK(text == TOML::serialize(settings, marked));
 	check_toml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_TOML));
 }
 

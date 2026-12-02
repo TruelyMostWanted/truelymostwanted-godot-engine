@@ -32,19 +32,19 @@
 
 #include "core/config/engine.h"
 #include "core/io/file_access.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/class_db.h"
 
-static Ref<TextDataFormat> _instantiate_format(const StringName &p_class) {
+static Ref<TextDataFile> _instantiate_format(const StringName &p_class) {
 	Object *object = ClassDB::instantiate(p_class);
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(object);
+	TextDataFile *format = Object::cast_to<TextDataFile>(object);
 	if (format == nullptr) {
 		if (object) {
 			memdelete(object);
 		}
-		ERR_FAIL_V_MSG(Ref<TextDataFormat>(), vformat("\"%s\" is not a TextDataFormat class.", p_class));
+		ERR_FAIL_V_MSG(Ref<TextDataFile>(), vformat("\"%s\" is not a TextDataFile class.", p_class));
 	}
-	return Ref<TextDataFormat>(format);
+	return Ref<TextDataFile>(format);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -78,7 +78,7 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 		return Ref<Resource>();
 	}
 
-	Ref<TextDataFormat> format = _instantiate_format(format_class);
+	Ref<TextDataFile> format = _instantiate_format(format_class);
 	ERR_FAIL_COND_V(format.is_null(), Ref<Resource>());
 	const bool editor = Engine::get_singleton()->is_editor_hint();
 	format->apply_path_defaults(p_path);
@@ -133,7 +133,7 @@ ResourceFormatSaverTextData::ResourceFormatSaverTextData(const StringName &p_cla
 }
 
 Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
-	const Ref<TextDataFormat> format = p_resource;
+	const Ref<TextDataFile> format = p_resource;
 	ERR_FAIL_COND_V(format.is_null(), ERR_INVALID_PARAMETER);
 	format->apply_path_defaults(p_path);
 	String text;
@@ -150,7 +150,7 @@ Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const S
 }
 
 void ResourceFormatSaverTextData::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
-	const Ref<TextDataFormat> format = p_resource;
+	const Ref<TextDataFile> format = p_resource;
 	if (recognize(p_resource) && format.is_valid()) {
 		format->get_recognized_extensions_list(p_extensions);
 	}

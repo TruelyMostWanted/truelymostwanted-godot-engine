@@ -28,6 +28,8 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_resource_text_serializer_xml)
@@ -293,12 +295,19 @@ static void check_xml_settings(const Ref<Resource> &p_resource) {
 	CHECK(anything[5].get_type() == Variant::ARRAY);
 }
 
+static Ref<SerializerOptions> metadata_options() {
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_include_metadata(true);
+	return options;
+}
+
 TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	REQUIRE(serializer != nullptr);
 	const Ref<XMLTestEntry> entry = make_xml_entry("Ann", 3);
 
-	const String text = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML);
+	const String text = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, metadata_options());
 	CHECK(text ==
 			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 			"<resource type=\"XMLTestEntry\" format_version=\"1\">\n"
@@ -323,14 +332,14 @@ TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	const String line = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, line_options, line_xml);
 	CHECK_FALSE(line.contains("\n"));
 	CHECK(line.contains("<mode>5</mode>"));
-	check_xml_entry(serializer->deserialize(line, ResourceTextSerializer::FORMAT_XML), "Ann", 3);
+	check_xml_entry(serializer->deserialize(line, ResourceTextSerializer::FORMAT_XML, "XMLTestEntry"), "Ann", 3);
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	const Ref<XMLTestSettings> settings = make_xml_settings();
 
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML);
+	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options());
 	CHECK(text.contains("<resource type=\"XMLTestSettings\" format_version=\"1\">"));
 	CHECK(text.contains("<title>Fish &amp; &lt;Chips&gt; \"quoted\"\nsecond line&#13;\n</title>"));
 	CHECK(text.contains("<entries kind=\"array\">"));
@@ -348,9 +357,9 @@ TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property"
 	Ref<XML> indent_xml;
 	indent_xml.instantiate();
 	indent_xml->set_indent("");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), indent_xml), ResourceTextSerializer::FORMAT_XML));
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options(), indent_xml), ResourceTextSerializer::FORMAT_XML));
 	indent_xml->set_indent("\t");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), indent_xml), ResourceTextSerializer::FORMAT_XML));
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options(), indent_xml), ResourceTextSerializer::FORMAT_XML));
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Through ResourceSaver and ResourceLoader") {
@@ -374,16 +383,16 @@ TEST_CASE("[ResourceTextSerializer][XML] Other XML files are left to other loade
 	}
 	// Without a marker the file is a plain data file and loads as XML (#268).
 	CHECK(ResourceLoader::get_resource_type(path) == "XML");
-	CHECK(ResourceTextSerializer::get_xml_marker_type(FileAccess::get_file_as_string(path)).is_empty());
+	CHECK(XML::get_marker_type(FileAccess::get_file_as_string(path)).is_empty());
 
 	Ref<Resource> resource;
 	String error;
-	CHECK(ResourceTextSerializer::parse_xml(FileAccess::get_file_as_string(path), String(), resource, error) == ERR_FILE_UNRECOGNIZED);
+	CHECK(XML::parse_resource(FileAccess::get_file_as_string(path), String(), resource, error) == ERR_FILE_UNRECOGNIZED);
 	CHECK(resource.is_null());
 
 	// <resource> with a type that is not a Resource class is not a marker either.
-	CHECK(ResourceTextSerializer::get_xml_marker_type("<resource type=\"Node\"/>").is_empty());
-	CHECK(ResourceTextSerializer::get_xml_marker_type("<resource type=\"XMLTestEntry\"/>") == "XMLTestEntry");
+	CHECK(XML::get_marker_type("<resource type=\"Node\"/>").is_empty());
+	CHECK(XML::get_marker_type("<resource type=\"XMLTestEntry\"/>") == "XMLTestEntry");
 
 	// With a type hint any root element is read as that type.
 	ERR_PRINT_OFF;
@@ -462,16 +471,16 @@ TEST_CASE("[ResourceTextSerializer] serialize() and deserialize() for all format
 	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(Ref<SerializerOptions>());
 	String expected;
 	String error;
-	REQUIRE(ResourceTextSerializer::write_json(settings, options, expected, error) == OK);
+	REQUIRE(JSON::write_resource(settings, options, expected, error) == OK);
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON) == expected);
-	REQUIRE(ResourceTextSerializer::write_ini(settings, options, expected, error) == OK);
+	REQUIRE(INI::write_resource(settings, options, expected, error) == OK);
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI) == expected);
-	REQUIRE(ResourceTextSerializer::write_xml(settings, options, expected, error) == OK);
+	REQUIRE(XML::write_resource(settings, options, expected, error) == OK);
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML) == expected);
 
 	// JSON has one number type, so only the XML round trip is checked in full here.
-	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON).is_valid());
-	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI), ResourceTextSerializer::FORMAT_INI).is_valid());
+	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON, "XMLTestSettings").is_valid());
+	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI), ResourceTextSerializer::FORMAT_INI, "XMLTestSettings").is_valid());
 
 #ifndef MODULE_YAML_ENABLED
 	ERR_PRINT_OFF;

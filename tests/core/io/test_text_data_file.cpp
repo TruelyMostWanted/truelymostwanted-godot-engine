@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_text_data_format.cpp                                             */
+/*  test_text_data_file.cpp                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,7 +30,7 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_text_data_format)
+TEST_FORCE_LINK(test_text_data_file)
 
 #include "core/config/project_settings.h"
 #include "core/core_string_names.h"
@@ -43,13 +43,13 @@ TEST_FORCE_LINK(test_text_data_format)
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
-namespace TestTextDataFormat {
+namespace TestTextDataFile {
 
 class TextDataEntry : public Resource {
 	GDCLASS(TextDataEntry, Resource);
@@ -88,11 +88,11 @@ static void write_file(const String &p_path, const String &p_text) {
 	file->store_string(p_text);
 }
 
-TEST_CASE("[TextDataFormat] Base API through INI") {
+TEST_CASE("[TextDataFile] Base API through INI") {
 	Ref<INI> ini;
 	ini.instantiate();
 	CHECK(ini->get_data().get_type() == Variant::DICTIONARY);
-	CHECK(ini->get_recognized_extensions() == PackedStringArray({ "ini", "cfg" }));
+	CHECK(ini->get_recognized_extensions() == PackedStringArray({ "ini" }));
 
 	const String text = "; comment\n[player]\nname=\"Ann\"\nlevel=3\n";
 	REQUIRE(ini->parse(text, true) == OK);
@@ -332,7 +332,7 @@ TEST_CASE("[XML] XMLElement view over the stored tree") {
 	CHECK(created->encode_to_text().contains("<config name=\"test\""));
 }
 
-TEST_CASE("[TextDataFormat] Plain files load as format resources, marked files as their type") {
+TEST_CASE("[TextDataFile] Plain files load as format resources, marked files as their type") {
 	register_text_data_test_types();
 
 	const String ini_path = TestUtils::get_temp_path("text_data_plain.ini");
@@ -389,7 +389,7 @@ TEST_CASE("[TextDataFormat] Plain files load as format resources, marked files a
 	REQUIRE(json.is_valid());
 }
 
-TEST_CASE("[TextDataFormat] Type check reads only the head of big files") {
+TEST_CASE("[TextDataFile] Type check reads only the head of big files") {
 	register_text_data_test_types();
 
 	// A big plain file: the type comes from the extension, the marker search stops after 4 KB.
@@ -465,7 +465,7 @@ TEST_CASE("[CSV] Cells wider than the header survive a text round trip") {
 	CHECK(csv->get_row(0) == PackedStringArray({ "knight", "90", "4", "fast" }));
 }
 
-TEST_CASE("[TextDataFormat] Instance load() and save()") {
+TEST_CASE("[TextDataFile] Instance load() and save()") {
 	const String path = TestUtils::get_temp_path("text_data_instance.ini");
 	Ref<INI> ini;
 	ini.instantiate();
@@ -481,4 +481,4 @@ TEST_CASE("[TextDataFormat] Instance load() and save()") {
 	ERR_PRINT_ON;
 }
 
-} // namespace TestTextDataFormat
+} // namespace TestTextDataFile

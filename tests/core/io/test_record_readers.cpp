@@ -411,4 +411,91 @@ TEST_CASE("[RecordReader] TOML: quotes in comments and strings, and sub-tables a
 }
 #endif
 
+// parse_document(): the whole document as a tree through the format's document parser; the record position stays.
+static void check_parse_document(const Ref<RecordReader> &p_reader, const String &p_text, const String &p_extension, Variant::Type p_type) {
+	p_reader->set_extension(p_extension);
+	REQUIRE(p_reader->open_bytes(utf8_bytes(p_text), Ref<SerializerOptions>()) == OK);
+	const Dictionary first = p_reader->read_record();
+	CHECK_FALSE(first.is_empty());
+	const Variant document = p_reader->parse_document();
+	CHECK(document.get_type() == p_type);
+	CHECK(p_reader->get_error() == OK);
+	CHECK(p_reader->get_record_index() == 1);
+	CHECK_FALSE(p_reader->read_record().is_empty());
+}
+
+TEST_CASE("[RecordReader] parse_document() reads the whole document of every format as a tree") {
+	{
+		Ref<CSVReader> csv;
+		csv.instantiate();
+		check_parse_document(csv, "Id,Name\n1,a\n2,b\n", "csv", Variant::ARRAY);
+		const Array rows = csv->parse_document();
+		REQUIRE(rows.size() == 2);
+		CHECK(PackedStringArray(rows[1])[1] == "b");
+	}
+	{
+		Ref<INIReader> ini;
+		ini.instantiate();
+		check_parse_document(ini, "[Items.0]\nId=1\n[Items.0.Stats]\nHp=3\n[Items.1]\nId=2\n", "ini", Variant::DICTIONARY);
+		const Dictionary sections = ini->parse_document();
+		CHECK(sections.has("Items.0.Stats"));
+	}
+	{
+		Ref<XMLReader> xml;
+		xml.instantiate();
+		check_parse_document(xml, "<Items><Item Id=\"1\"><Tags><Tag>a</Tag></Tags></Item><Item Id=\"2\"/></Items>", "xml", Variant::DICTIONARY);
+		const Dictionary root = xml->parse_document();
+		CHECK(String(root[XML::KEY_NAME]) == "Items");
+		CHECK(Array(root[XML::KEY_CHILDREN]).size() == 2);
+	}
+	{
+		Ref<JSONReader> json;
+		json.instantiate();
+		check_parse_document(json, "[{\"Id\": 1, \"Tags\": {\"a\": [1, 2]}}, {\"Id\": 2}]", "json", Variant::ARRAY);
+		const Array records = json->parse_document();
+		REQUIRE(records.size() == 2);
+		CHECK(Array(Dictionary(Dictionary(records[0])["Tags"])["a"]).size() == 2);
+	}
+#ifdef MODULE_YAML_ENABLED
+	{
+		Ref<YAMLReader> yaml;
+		yaml.instantiate();
+		check_parse_document(yaml, "Items:\n  - Id: 1\n    Tags: [a, b]\n  - Id: 2\n", "yaml", Variant::DICTIONARY);
+		const Dictionary document = yaml->parse_document();
+		CHECK(Array(document["Items"]).size() == 2);
+	}
+#endif
+#ifdef MODULE_TOML_ENABLED
+	{
+		Ref<TOMLReader> toml;
+		toml.instantiate();
+		check_parse_document(toml, "[[Items]]\nId = 1\nTags = [\"a\"]\n\n[[Items]]\nId = 2\n", "toml", Variant::DICTIONARY);
+		const Dictionary document = toml->parse_document();
+		CHECK(Array(document["Items"]).size() == 2);
+	}
+#endif
+}
+
+TEST_CASE("[RecordReader] parse_document() keeps the text properties of the format and fails with the error of the parser") {
+	Ref<CSV> format;
+	format.instantiate();
+	format->set_delimiter(";");
+	const Variant data_before = format->get_data();
+	const Ref<CSVReader> csv = CSVReader::open_buffer(utf8_bytes("Id;Name\n1;a\n"), Ref<SerializerOptions>(), format);
+	REQUIRE(csv.is_valid());
+	const Array rows = csv->parse_document();
+	REQUIRE(rows.size() == 1);
+	CHECK(PackedStringArray(rows[0]).size() == 2);
+	CHECK(format->get_data() == data_before); // The caller's instance is not changed.
+
+	const Ref<JSONReader> json = JSONReader::open_buffer(utf8_bytes("[{\"Id\": 1},\n{\"Id\": 2,]"));
+	REQUIRE(json.is_valid());
+	ERR_PRINT_OFF;
+	const Variant document = json->parse_document();
+	ERR_PRINT_ON;
+	CHECK(document.get_type() == Variant::NIL);
+	CHECK(json->get_error() != OK);
+	CHECK(json->get_error_message().begins_with("Line "));
+}
+
 } // namespace TestRecordReaders

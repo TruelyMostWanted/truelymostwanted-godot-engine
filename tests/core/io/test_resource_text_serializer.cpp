@@ -265,12 +265,19 @@ static void check_settings(const Ref<Resource> &p_resource) {
 	CHECK(settings->get_cell() == Vector3i(1, -2, 3));
 }
 
+static Ref<SerializerOptions> metadata_options() {
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_include_metadata(true);
+	return options;
+}
+
 TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	REQUIRE(serializer != nullptr);
 	const Ref<TextFormatSettings> settings = make_settings();
 
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON);
+	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, metadata_options());
 	CHECK(text.contains("\"$type\": \"TextFormatSettings\""));
 	CHECK(text.contains("\"$format_version\": 1"));
 	// Enums as names, colors as #rrggbbaa, keys in property order.
@@ -293,13 +300,13 @@ TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 	const String numbers = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, numbers_options, numbers_json);
 	CHECK(numbers.contains("\"quality\":2"));
 	CHECK_FALSE(numbers.contains("\n"));
-	check_settings(serializer->deserialize(numbers, ResourceTextSerializer::FORMAT_JSON));
+	check_settings(serializer->deserialize(numbers, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
 }
 
 TEST_CASE("[ResourceTextSerializer] Dictionary tree") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	const Ref<TextFormatSettings> settings = make_settings();
-	const Dictionary tree = serializer->resource_to_dictionary(settings);
+	const Dictionary tree = serializer->resource_to_dictionary(settings, metadata_options());
 	CHECK(String(tree["$type"]) == "TextFormatSettings");
 	CHECK(String(tree["quality"]) == "High");
 	const Array cell = tree["cell"];
@@ -397,27 +404,27 @@ TEST_CASE("[ResourceTextSerializer] INI round trip") {
 	const Ref<TextFormatSettings> settings = make_settings();
 
 	SUBCASE("Variant syntax") {
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI);
+		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, metadata_options());
 		CHECK(text.begins_with("[root]\n$type=\"TextFormatSettings\"\n"));
 		CHECK(text.contains("[root/main]"));
 		CHECK(text.contains("[root/entries/0]"));
 		CHECK(text.contains("[root/entries/1]"));
 		CHECK(text.contains("quality=\"High\""));
 		CHECK(text.contains("cell=Vector3i(1, -2, 3)"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI));
+		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
 	}
 
 	SUBCASE("Plain values") {
 		Ref<INI> plain_ini;
 		plain_ini.instantiate();
 		plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
+		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, metadata_options(), plain_ini);
 		CHECK(text.contains("$type=TextFormatSettings\n"));
 		CHECK(text.contains("quality=High\n"));
 		CHECK(text.contains("cell=1, -2, 3\n"));
 		CHECK(text.contains("name=Ann\n"));
 		CHECK(text.contains("tint=#ff0000ff\n"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI));
+		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
 	}
 
 	SUBCASE("Through ResourceSaver and ResourceLoader") {
@@ -552,7 +559,7 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 	entry->set_tint(Color(0.123f, 0.5f, 1.5f, 1.0f)); // Not exact as #rrggbbaa.
 	entry->set_offset(Vector2(0.1, 1e-7));
 
-	const Ref<TextFormatEntry> json = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON);
+	const Ref<TextFormatEntry> json = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON, "TextFormatEntry");
 	REQUIRE(json.is_valid());
 	CHECK(json->get_speed() == entry->get_speed());
 	CHECK(json->get_tint() == entry->get_tint());
@@ -561,7 +568,7 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
 	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), ResourceTextSerializer::FORMAT_INI);
+	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), ResourceTextSerializer::FORMAT_INI, "TextFormatEntry");
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_speed() == entry->get_speed());
 	CHECK(ini->get_tint() == entry->get_tint());
@@ -596,7 +603,7 @@ TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is wr
 	CHECK_FALSE(csv.contains("0.200000"));
 
 	// Read back into a 32-bit property, 0.2 is the same value again.
-	const Ref<TextFormatEntry> back = serializer->deserialize(json, ResourceTextSerializer::FORMAT_JSON);
+	const Ref<TextFormatEntry> back = serializer->deserialize(json, ResourceTextSerializer::FORMAT_JSON, "TextFormatEntry");
 	REQUIRE(back.is_valid());
 	CHECK(float(back->get_speed()) == 0.2f);
 
@@ -617,7 +624,7 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	options.instantiate();
 	CHECK(options->is_enums_as_names());
 	CHECK(options->get_defaults().is_null());
-	CHECK(options->is_include_type_marker());
+	CHECK_FALSE(options->is_include_metadata());
 	CHECK_FALSE(options->is_sort_keys());
 	CHECK_FALSE(options->is_full_precision_floats());
 	// The formats carry the text defaults.
@@ -658,7 +665,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<JSON> json_format;
 		json_format.instantiate();
 		json_format->set_indent("\t");
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, Ref<SerializerOptions>(), json_format).contains("\n\t\"$type\""));
+		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, metadata_options(), json_format).contains("\n\t\"$type\""));
 		Ref<XML> xml_format;
 		xml_format.instantiate();
 		xml_format->set_indent("\t");
@@ -669,7 +676,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		options->set_enums_as_names(false);
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
 		CHECK(text.contains("\"quality\": 2"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON));
+		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
 	}
 
 	SUBCASE("defaults") {
@@ -682,10 +689,17 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		CHECK_FALSE(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options).contains("volume="));
 	}
 
-	SUBCASE("include_type_marker") {
-		options->set_include_type_marker(false);
+	SUBCASE("include_metadata") {
+		// Off by default: plain data; the reader gets the type from the hint.
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
-		CHECK_FALSE(text.contains("\"$type\": \"TextFormatSettings\""));
+		CHECK_FALSE(text.contains("\"$type\""));
+		CHECK_FALSE(text.contains("\"$format_version\""));
+		options->set_include_metadata(true);
+		const String marked = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		CHECK(marked.contains("\"$type\": \"TextFormatSettings\""));
+		CHECK(marked.contains("\"$format_version\": 1"));
+		check_settings(serializer->deserialize(marked, ResourceTextSerializer::FORMAT_JSON));
+		options->set_include_metadata(false);
 		ERR_PRINT_OFF;
 		CHECK(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON).is_null());
 		ERR_PRINT_ON;
@@ -700,13 +714,13 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		options->set_sort_keys(true);
 		const String json = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
 		CHECK(json.find("\"title\"") < json.find("\"volume\""));
-		check_settings(serializer->deserialize(json, ResourceTextSerializer::FORMAT_JSON));
+		check_settings(serializer->deserialize(json, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
 		const String ini = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options);
 		CHECK(ini.find("title=") < ini.find("volume="));
-		check_settings(serializer->deserialize(ini, ResourceTextSerializer::FORMAT_INI));
+		check_settings(serializer->deserialize(ini, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
 		const String xml = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options);
 		CHECK(xml.find("<title>") < xml.find("<volume>"));
-		check_settings(serializer->deserialize(xml, ResourceTextSerializer::FORMAT_XML));
+		check_settings(serializer->deserialize(xml, ResourceTextSerializer::FORMAT_XML, "TextFormatSettings"));
 	}
 
 	SUBCASE("full_precision_floats") {
@@ -719,7 +733,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 #ifndef REAL_T_IS_DOUBLE
 		CHECK(text.contains("0.10000000149011612"));
 #endif
-		const Ref<TextFormatEntry> back = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON);
+		const Ref<TextFormatEntry> back = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON, "TextFormatEntry");
 		REQUIRE(back.is_valid());
 		CHECK(back->get_offset() == entry->get_offset());
 	}
@@ -749,7 +763,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		ini_format->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options, ini_format);
 		CHECK(text.contains("cell=1, -2, 3"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI));
+		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
 	}
 
 	SUBCASE("XML declaration") {
@@ -759,7 +773,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		xml_format->set_declaration(false);
 		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options, xml_format);
 		CHECK(text.begins_with("<resource"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML));
+		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML, "TextFormatSettings"));
 	}
 }
 

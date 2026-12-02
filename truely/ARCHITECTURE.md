@@ -269,7 +269,7 @@ class Script : public Resource {
 	GDCLASS(Script, Resource);
 ```
 
-**Truely** · `core/io/text_data_format.h` (#421, #434): `TextDataFormat` is the text document of the data formats `CSV`, `INI`, `XML`, `TOML` and `YAML`.
+**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `JSON`, `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
 
 - What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
 - `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
@@ -278,8 +278,8 @@ class Script : public Resource {
 - Both docks share one undo history per file.
 
 ```cpp
-class TextDataFormat : public Resource {
-	GDCLASS(TextDataFormat, Resource);
+class TextDataFile : public TextFile {
+	GDCLASS(TextDataFile, TextFile);
 	...
 	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column);
 	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const;

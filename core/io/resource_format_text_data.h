@@ -34,7 +34,7 @@
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
 
-// Plain loader and saver of one TextDataFormat class (INI, CSV, XML, TOML, YAML). They come after the
+// Plain loader and saver of one TextDataFile class (INI, CSV, XML, TOML, YAML). They come after the
 // text-tree loaders, which take files with a type marker (`$type`) and leave plain files to these.
 // In the editor, the loader keeps the text (so saving keeps comments) and returns files with parse errors
 // with a warning, so they stay editable, like ResourceFormatLoaderJSON.
@@ -55,7 +55,7 @@ public:
 	virtual ResourceUID::ID get_resource_uid(const String &p_path) const override { return ResourceUID::INVALID_ID; }
 	virtual bool has_custom_uid_support() const override { return true; }
 
-	// `p_class` must be a subclass of TextDataFormat (registered before the first load), `p_extensions` its file extensions.
+	// `p_class` must be a subclass of TextDataFile (registered before the first load), `p_extensions` its file extensions.
 	ResourceFormatLoaderTextData(const StringName &p_class, const Vector<String> &p_extensions);
 };
 

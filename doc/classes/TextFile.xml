@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TextFile" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A resource that holds the text of a file.
+	</brief_description>
+	<description>
+		Holds the text of a plain text file ([code].txt[/code], [code].log[/code]) as it is. [method load] reads a file, [method save] writes one. A text that is parsed into values is held by [TextDataFile] and its classes ([JSON], [CSV], [INI], [CFG], [XML], [TOML], [YAML]). Text files are never stored inside a [code].tres[/code] or [code].res[/code] file: a scene saves only the path.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_error_column" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based column of the error of the last call to [method load] (or [method TextDataFile.parse] in a data file), or [code]0[/code] if there was no error or the column is unknown.
+			</description>
+		</method>
+		<method name="get_error_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based line of the error of the last call to [method load] (or [method TextDataFile.parse] in a data file), or [code]0[/code] if there was no error.
+				[b]Note:[/b] [JSON] keeps the 0-based value of Godot for compatibility.
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error message of the last call to [method load] (or [method TextDataFile.parse] in a data file), or an empty [String] if there was no error.
+			</description>
+		</method>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the text of the file. For a data file this is the text that [method save] writes: the kept text if [member TextDataFile.data] has not changed since, otherwise [member TextDataFile.data] encoded in the format.
+			</description>
+		</method>
+		<method name="has_text" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file holds text.
+			</description>
+		</method>
+		<method name="load">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Reads the file at [param path] into the resource without using the resource cache and without changing [member Resource.resource_path]. A data file also parses the text. Returns [constant OK], or an error code if the file can't be read or parsed; see [method get_error_message].
+			</description>
+		</method>
+		<method name="load_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Reads the file at [param path] as text. Same as [method load], kept for compatibility with Godot.
+			</description>
+		</method>
+		<method name="save">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Writes the file at [param path]. The extension must be one of the file type ([code].txt[/code] and [code].log[/code] for [TextFile], the own extensions for a data file), else [constant ERR_FILE_UNRECOGNIZED] is returned.
+			</description>
+		</method>
+		<method name="set_text">
+			<return type="void" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Sets the text of the file. A data file parses [param text] and keeps it, see [method TextDataFile.parse].
+			</description>
+		</method>
+	</methods>
+</class>

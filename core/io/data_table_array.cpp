@@ -238,6 +238,7 @@ class ArrayRowSource : public DataTableRowSource {
 		}
 		text_options = ResourceTextSerializer::get_options(p_options);
 		text_options.include_type_marker = false;
+		text_options.include_format_version = false;
 		LocalVector<PropertyFilter::Property> available;
 		HashMap<String, Variant::Type> base;
 		for (uint32_t i = 0; i < names.size(); i++) {

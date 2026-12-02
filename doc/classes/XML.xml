@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="XML" inherits="TextDataFormat" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="XML" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Reads and writes XML as dictionaries, and any [Resource] as XML.
 	</brief_description>
 	<description>
-		[XML] converts XML documents to [Dictionary] trees and back, with [XMLElement] views to read and change the tree. Parsing, errors, [method TextDataFormat.load] and [method TextDataFormat.save] come from [TextDataFormat]; [method parse_string] and [method stringify] work on data without an instance, [method serialize] and [method deserialize] on resources.
+		[XML] converts XML documents to [Dictionary] trees and back, with [XMLElement] views to read and change the tree. Parsing, errors, [method TextFile.load] and [method TextFile.save] come from [TextDataFile]; [method parse_string] and [method stringify] work on data without an instance, [method serialize] and [method deserialize] on resources.
 		A document is read into the [Dictionary] of its root element. Every element is a [Dictionary] with these keys:
 		- [code]"name"[/code]: the tag name ([String]).
 		- [code]"attributes"[/code]: a [Dictionary] of attribute name to value (both [String]).
@@ -46,9 +46,9 @@
 		[/csharp]
 		[/codeblocks]
 		[b]Round trip:[/b] reading drops whitespace-only text between elements (indentation), but keeps CDATA sections as text. Writing puts whitespace-only text into CDATA and writes an element that contains text on one line, so no indentation becomes part of the text. Therefore [code]XML.parse_string(XML.stringify(data)) == data[/code] for all data returned by [method parse_string]. Adjacent text nodes are joined into one [String]. Comments, processing instructions and the XML declaration are not kept.
-		[b]Resource and files:[/b] [XML] is a [Resource] (see [TextDataFormat]). [code]load("res://x.xml")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextDataFormat.load] and [method TextDataFormat.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
-		[b]Changes:[/b] changing the data ([member TextDataFormat.data] in the inspector, [member TextDataFormat.data], [XMLElement] writes) drops the kept parsed text, so comments inside the root element are lost on the next save. The declaration (or its absence), the comments before and after the root element and the indentation of the parsed file are kept and written back while the format properties is [code]null[/code]; options that are set decide instead.
-		[b]Tree and elements:[/b] [member TextDataFormat.data] is the element [Dictionary] tree, stored once. [method get_root] returns an [XMLElement], a lazy view of the root element that is created on first use; writes through an [XMLElement] change the tree. Paths of [method find_first] and [method find_all] are element names separated by [code]/[/code], relative to the root element ([code]"items/item"[/code]; the root's own name is not part of the path).
+		[b]Resource and files:[/b] [XML] is a [Resource] (see [TextDataFile]). [code]load("res://x.xml")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextFile.load] and [method TextFile.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
+		[b]Changes:[/b] changing the data ([member TextDataFile.data] in the inspector, [member TextDataFile.data], [XMLElement] writes) drops the kept parsed text, so comments inside the root element are lost on the next save. The declaration (or its absence), the comments before and after the root element and the indentation of the parsed file are kept and written back while the format properties is [code]null[/code]; options that are set decide instead.
+		[b]Tree and elements:[/b] [member TextDataFile.data] is the element [Dictionary] tree, stored once. [method get_root] returns an [XMLElement], a lazy view of the root element that is created on first use; writes through an [XMLElement] change the tree. Paths of [method find_first] and [method find_all] are element names separated by [code]/[/code], relative to the root element ([code]"items/item"[/code]; the root's own name is not part of the path).
 		[codeblocks]
 		[gdscript]
 		var xml = XML.new()
@@ -109,14 +109,14 @@
 		<method name="get_root">
 			<return type="XMLElement" />
 			<description>
-				Returns the root element as an [XMLElement] view, or [code]null[/code] if the document has no root (after a failed parse or [method TextDataFormat.clear]; a new [XML] has an empty root element named [code]root[/code]). The view is created on first use and shares the tree: writes through it change [member TextDataFormat.data].
+				Returns the root element as an [XMLElement] view, or [code]null[/code] if the document has no root (after a failed parse or [method TextDataFile.clear]; a new [XML] has an empty root element named [code]root[/code]). The view is created on first use and shares the tree: writes through it change [member TextDataFile.data].
 			</description>
 		</method>
 		<method name="parse_string" qualifiers="static">
 			<return type="Dictionary" />
 			<param index="0" name="text" type="String" />
 			<description>
-				Parses the XML document [param text] and returns its root element. Returns an empty [Dictionary] and prints the error if the text can't be read. Use [method TextDataFormat.parse] for the error details.
+				Parses the XML document [param text] and returns its root element. Returns an empty [Dictionary] and prints the error if the text can't be read. Use [method TextDataFile.parse] for the error details.
 			</description>
 		</method>
 		<method name="serialize" qualifiers="static">
@@ -145,6 +145,7 @@
 		<member name="cell_style" type="int" setter="set_cell_style" getter="get_cell_style" enum="XML.CellMarkup" default="0">
 			How [method DataTable.to_text] writes the cells of a row: [constant CELL_MARKUP_ELEMENTS] one child element per cell ([code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code]), [constant CELL_MARKUP_ATTRIBUTES] one attribute per cell ([code]&lt;Item Id="1"/&gt;[/code]). Readers accept both.
 		</member>
+		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{ &quot;name&quot;: &quot;root&quot; }" />
 		<member name="declaration" type="bool" setter="set_declaration" getter="has_declaration" default="true">
 			If [code]true[/code], the text starts with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Both are read.
 		</member>

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  text_file.h                                                           */
+/*  resource_text_serializer_internal.h                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -31,23 +31,21 @@
 #pragma once
 
 #include "core/io/resource.h"
+#include "core/object/script_language.h"
 
-class TextFile : public Resource {
-	GDCLASS(TextFile, Resource);
+// Helpers of resource_text_serializer.cpp that the CSV parser (csv_format.cpp) needs. Not API.
+namespace ResourceTextSerializerInternal {
 
-private:
-	String text;
-	String path;
+bool is_packed_type(Variant::Type p_type);
+// Values of the base class Resource that are only written when they are set.
+bool is_skipped_default(const String &p_name, const Variant &p_value);
+Ref<Resource> instantiate_script(const Ref<Script> &p_script, String &r_error);
+// An instance of the same type, for comparing with defaults.
+Ref<Resource> instantiate_like(const Ref<Resource> &p_resource, String &r_error);
+// Element type of an Array property: from the typed array value, and enum names from the hint.
+PropertyInfo get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script);
+String get_declared_type(const PropertyInfo &p_info, const Variant &p_script);
+// One value as a plain cell value (JSON types, enums as names or numbers), with the 32-bit float rules of the options.
+Variant encode_plain_value(const Variant &p_value, const PropertyInfo &p_info, bool p_enums_as_names, bool p_full_precision, const String &p_path, bool &r_omit);
 
-protected:
-	virtual bool editor_can_reload_from_file() override { return false; }
-
-public:
-	virtual bool has_text() const;
-	virtual String get_text() const;
-	virtual void set_text(const String &p_code);
-	virtual void reload_from_file() override;
-
-	void set_file_path(const String &p_path) { path = p_path; }
-	Error load_text(const String &p_path);
-};
+} // namespace ResourceTextSerializerInternal

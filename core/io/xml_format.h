@@ -30,8 +30,9 @@
 
 #pragma once
 
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/ref_counted.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/typed_array.h"
@@ -86,8 +87,8 @@ public:
 // - "text": the text of the direct children joined (String; read only, stringify() uses it without "children").
 // get_root() returns an XMLElement view of that tree. The static functions also read and write any Resource as
 // XML (format FORMAT_XML of ResourceTextSerializer).
-class XML : public TextDataFormat {
-	GDCLASS(XML, TextDataFormat);
+class XML : public TextDataFile {
+	GDCLASS(XML, TextDataFile);
 
 public:
 	// DataTable rows: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.
@@ -159,6 +160,12 @@ public:
 	// Paths are element names separated by "/", relative to the root element.
 	Ref<XMLElement> find_first(const String &p_path);
 	TypedArray<XMLElement> find_all(const String &p_path);
+
+	// A Resource as XML (`<resource type="..." format_version="1">`, one child element per property), and back.
+	static String get_marker_type(const String &p_text);
+	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
+	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
 
 	static Dictionary parse_string(const String &p_text);
 	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());

@@ -32,8 +32,10 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
@@ -1182,7 +1184,7 @@ Error SettingsServer::load() {
 	if (err != OK) {
 		error = vformat("can't read the file (%s)", error_names[err]);
 	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = ResourceTextSerializer::parse_csv(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
+		err = CSV::parse_resource(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
 		if (err == OK) {
 			// CSV holds only the list; the other values keep their defaults.
 			LocalVector<PropertyInfo> infos;
@@ -1208,7 +1210,7 @@ Error SettingsServer::load() {
 				tree = json->get_data();
 			}
 		} else if (format == ResourceTextSerializer::FORMAT_INI || format == ResourceTextSerializer::FORMAT_MAX) {
-			err = ResourceTextSerializer::parse_ini_tree(text, tree, error);
+			err = INI::parse_tree(text, tree, error);
 		} else {
 			// XML, TOML, YAML: the format reads the resource, the tree is taken from it. These files hold all values
 			// (see save()), so every value of the tree is present in the file.
@@ -1317,7 +1319,7 @@ Error SettingsServer::save() {
 		err = ERR_INVALID_DATA;
 		error = "the settings can't be converted to their storage form";
 	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = ResourceTextSerializer::write_csv(storage, options, text, error);
+		err = CSV::write_resource(storage, options, text, error);
 	} else {
 		Ref<Resource> copy = storage == data ? data->duplicate(false) : storage;
 		copy->set_meta(META_SETTINGS_VERSION, get_format_version());
@@ -1339,11 +1341,11 @@ Error SettingsServer::save() {
 			options.defaults = compared_defaults;
 		}
 		if (format == ResourceTextSerializer::FORMAT_JSON) {
-			err = ResourceTextSerializer::write_json(copy, options, text, error);
+			err = JSON::write_resource(copy, options, text, error);
 		} else if (tree_format) {
 			// Plain INI: players and other tools can edit it.
 			options.ini_plain_values = true;
-			err = ResourceTextSerializer::write_ini(copy, options, text, error);
+			err = INI::write_resource(copy, options, text, error);
 		} else {
 			err = ResourceTextSerializer::write_format(format, copy, options, text, error);
 		}

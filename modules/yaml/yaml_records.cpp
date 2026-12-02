@@ -78,12 +78,8 @@ bool YAMLReader::_read_line(String &r_line, int &r_indent, bool &r_content) {
 
 Error YAMLReader::_read_whole(const String &p_reason) {
 	Variant document;
-	String message;
-	int line = 0;
-	int column = 0;
-	const Error err = YAML::parse_text(_read_all_text(), document, message, line, column);
+	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
-		_fail(err, vformat("Line %d: %s", line, message), line);
 		return err;
 	}
 	return _fall_back(document, p_reason);

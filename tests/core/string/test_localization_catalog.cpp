@@ -35,9 +35,10 @@ TEST_FORCE_LINK(test_localization_catalog)
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/string/localization_catalog.h"
@@ -778,8 +779,8 @@ TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	CHECK(semicolon_format->has_headers()); // The caller's format is not changed.
 	CHECK(semicolon_format->get_delimiter() == ";");
 
-	CHECK(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON).is_null());
-	const Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
+	CHECK(Ref<JSON>(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON)).is_valid());
+	const Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	REQUIRE(format.is_valid());
 	const CSV *catalog_csv = Object::cast_to<CSV>(format.ptr());
 	REQUIRE(catalog_csv != nullptr);

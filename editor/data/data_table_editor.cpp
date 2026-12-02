@@ -39,7 +39,8 @@
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -83,8 +84,12 @@
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
-#include "scene/resources/text_file.h"
 #include "servers/display/display_server.h"
+
+// A TextFile that is no data file: a CSV opened as text in the script editor. Data files are TextFiles too (#612).
+static bool _is_plain_text_file(const Object *p_object) {
+	return Object::cast_to<TextFile>(p_object) && !Object::cast_to<TextDataFile>(p_object);
+}
 
 // A catalog validates by key; its table has more rows (the plural forms of a key) and the columns of the keys first.
 static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalog> &p_catalog, const Ref<DataFileTable> &p_table) {
@@ -113,10 +118,7 @@ static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalo
 }
 
 String DataTableEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
 	return String();
@@ -143,15 +145,15 @@ bool DataTableEditor::is_translation_csv(const CSV *p_csv) {
 
 bool DataTableEditor::can_edit(const Object *p_object) {
 	// A CSV opened as TextFile (a translation CSV in the script editor) is parsed by the dock.
-	if (const TextFile *text_file = Object::cast_to<TextFile>(p_object)) {
-		return text_file->get_path().get_extension().to_lower() == "csv";
+	if (_is_plain_text_file(p_object)) {
+		return Object::cast_to<TextFile>(p_object)->get_path().get_extension().to_lower() == "csv";
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
 	return resource && !DataFileTable::find_tables(Ref<Resource>(const_cast<Resource *>(resource))).is_empty();
 }
 
 bool DataTableEditor::can_open_automatically(const Object *p_object) {
-	if (Object::cast_to<TextFile>(p_object)) {
+	if (_is_plain_text_file(p_object)) {
 		return can_edit(p_object);
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
@@ -213,7 +215,7 @@ void DataTableEditor::_set_message(const String &p_message) {
 void DataTableEditor::_sync_from_text_file() {
 	// A CSV opened as TextFile: the text editor saved a new text.
 	OpenFile *file = _get_current_file();
-	const Ref<TextFile> text_file = file ? Ref<TextFile>(file->resource) : Ref<TextFile>();
+	const Ref<TextFile> text_file = file && _is_plain_text_file(file->resource.ptr()) ? Ref<TextFile>(file->resource) : Ref<TextFile>();
 	if (text_file.is_valid() && file->text_csv.is_valid() && text_file->get_text() != file->synced_text) {
 		file->synced_text = text_file->get_text();
 		file->text_csv->parse(file->synced_text, true);
@@ -1443,7 +1445,7 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
 		file.history_id = DataTableActions::acquire_history(p_resource);
-		const Ref<TextFile> text_file = p_resource;
+		const Ref<TextFile> text_file = _is_plain_text_file(p_resource.ptr()) ? Ref<TextFile>(p_resource) : Ref<TextFile>();
 		if (text_file.is_valid()) {
 			// Translation CSVs open as TextFile: parsed with the delimiter of their import settings.
 			Ref<ConfigFile> import_config;
@@ -1825,9 +1827,8 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 		return;
 	}
 	String message = vformat(TTR("\"%s\" has no table-shaped data."), selected[0].get_file());
-	const JSON *json = Object::cast_to<JSON>(resource.ptr());
-	const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
-	const String error = json ? json->get_error_message() : (format ? format->get_error_message() : String());
+	const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
+	const String error = format ? format->get_error_message() : String();
 	if (resource.is_null() || !error.is_empty()) {
 		message = vformat(TTR("\"%s\" can't be parsed: %s"), selected[0].get_file(), error);
 	}
@@ -1863,7 +1864,7 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 		add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 		return;
 	}
-	if (type != "JSON" && !ClassDB::is_parent_class(type, "TextDataFormat")) {
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return;
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));

@@ -76,7 +76,7 @@
 			<param index="3" name="options" type="SerializerOptions" default="null" />
 			<param index="4" name="text_format" type="Resource" default="null" />
 			<description>
-				Creates a resource from [param text] in the text format [param format]. The class comes from the type stored in the text ([code]"$type"[/code] in JSON and TOML, [code]$type[/code] in the INI section [code][root][/code], the [code]type[/code] attribute of the XML root element), or from [param type_hint]. CSV text and text written with [member SerializerOptions.include_type_marker] set to [code]false[/code] have no type, so [param type_hint] is required there. Of [param options], CSV reads [member CSV.delimiter] and [member CSV.headers]; [code]null[/code] uses the project settings. Returns [code]null[/code] and prints an error if the text can't be read or the format is not available.
+				Creates a resource from [param text] in the text format [param format]. The class comes from the type stored in the text ([code]"$type"[/code] in JSON and TOML, [code]$type[/code] in the INI section [code][root][/code], the [code]type[/code] attribute of the XML root element), or from [param type_hint]. CSV text and text written with [member SerializerOptions.include_metadata] set to [code]false[/code] have no type, so [param type_hint] is required there. Of [param options], CSV reads [member CSV.delimiter] and [member CSV.headers]; [code]null[/code] uses the project settings. Returns [code]null[/code] and prints an error if the text can't be read or the format is not available.
 				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 				[codeblocks]
 				[gdscript]
@@ -133,7 +133,7 @@
 			<param index="0" name="resource" type="Resource" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
-				Returns [param resource] as a [Dictionary] that contains only JSON types ([Dictionary], [Array], [String], numbers, booleans and [code]null[/code]): the same layout as the JSON format. Of [param options], [member SerializerOptions.enums_as_names], [member SerializerOptions.defaults], [member SerializerOptions.include_type_marker], [member SerializerOptions.sort_keys] and [member SerializerOptions.full_precision_floats] apply; [code]null[/code] uses the project settings. This is the tree that custom text formats build on.
+				Returns [param resource] as a [Dictionary] that contains only JSON types ([Dictionary], [Array], [String], numbers, booleans and [code]null[/code]): the same layout as the JSON format. Of [param options], [member SerializerOptions.enums_as_names], [member SerializerOptions.defaults], [member SerializerOptions.include_metadata], [member SerializerOptions.sort_keys] and [member SerializerOptions.full_precision_floats] apply; [code]null[/code] uses the project settings. This is the tree that custom text formats build on.
 			</description>
 		</method>
 		<method name="serialize" qualifiers="const">

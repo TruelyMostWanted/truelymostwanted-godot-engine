@@ -34,6 +34,7 @@
 #include "core/error/error_macros.h"
 #include "core/io/dir_access.h"
 #include "core/io/missing_resource.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "scene/property_utils.h"
@@ -595,6 +596,11 @@ Error ResourceLoaderText::load() {
 					return error;
 				}
 
+				if (!warned_text_file && Object::cast_to<TextFile>(r)) {
+					warned_text_file = true;
+					TextFile::warn_embedded(local_path, type, false);
+				}
+
 				res = Ref<Resource>(r);
 				do_assign = true;
 			}
@@ -744,6 +750,11 @@ Error ResourceLoaderText::load() {
 						ERR_PRINT(_get_error_string());
 						error = ERR_FILE_CORRUPT;
 						return error;
+					}
+
+					if (!warned_text_file && Object::cast_to<TextFile>(r)) {
+						warned_text_file = true;
+						TextFile::warn_embedded(local_path, res_type, false);
 					}
 
 					resource = Ref<Resource>(r);
@@ -1699,6 +1710,9 @@ void ResourceFormatSaverTextInstance::_find_resources(const Variant &p_variant, 
 			}
 
 			resource_set.insert(res);
+			if (!p_main && Object::cast_to<TextFile>(res.ptr())) {
+				TextFile::warn_embedded(local_path, res->get_class(), true);
+			}
 
 			List<PropertyInfo> property_list;
 
@@ -2264,7 +2278,8 @@ Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_u
 }
 
 bool ResourceFormatSaverText::recognize(const Ref<Resource> &p_resource) const {
-	return true; // All resources recognized!
+	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
+	return !Object::cast_to<TextFile>(p_resource.ptr()); // All other resources recognized!
 }
 
 void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {

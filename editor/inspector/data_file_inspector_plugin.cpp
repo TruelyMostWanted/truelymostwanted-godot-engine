@@ -35,13 +35,14 @@
 #include "core/io/data_table.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "editor/data/data_tree_adapter.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/gui/create_dialog.h"
+#include "editor/inspector/cfg_inspector_plugin.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
@@ -69,11 +70,10 @@ int DataFileInspectorView::get_row_count(const Ref<Resource> &p_resource) {
 }
 
 String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) {
-	const Ref<TextDataFormat> format = p_resource;
-	const Ref<JSON> json = p_resource;
-	const String error = format.is_valid() ? format->get_error_message() : (json.is_valid() ? json->get_error_message() : String());
+	const Ref<TextDataFile> format = p_resource;
+	const String error = format.is_valid() ? format->get_error_message() : String();
 	if (!error.is_empty()) {
-		const int line = format.is_valid() ? format->get_error_line() : json->get_error_line() + 1; // JSON counts lines from 0.
+		const int line = format->get_error_line() + (Object::cast_to<JSON>(p_resource.ptr()) ? 1 : 0); // JSON counts lines from 0.
 		return vformat(TTR("%s: parse error at line %d: %s"), p_resource->get_class(), line, error);
 	}
 	const int rows = get_row_count(p_resource);
@@ -129,7 +129,7 @@ void EditorInspectorPluginDataFile::parse_begin(Object *p_object) {
 }
 
 void EditorInspectorPluginDataFile::parse_category(Object *p_object, const String &p_category) {
-	// Below the first category (the format class, or TextDataFormat if the format has no own properties).
+	// Below the first category (the format class, or TextDataFile if the format has no own properties).
 	if (!view_added) {
 		_add_view(p_object);
 	}
@@ -255,6 +255,9 @@ DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
 	Ref<EditorInspectorPluginINI> ini_plugin;
 	ini_plugin.instantiate();
 	add_inspector_plugin(ini_plugin);
+	Ref<EditorInspectorPluginCFG> cfg_plugin;
+	cfg_plugin.instantiate();
+	add_inspector_plugin(cfg_plugin);
 	Ref<EditorInspectorPluginXML> xml_plugin;
 	xml_plugin.instantiate();
 	add_inspector_plugin(xml_plugin);

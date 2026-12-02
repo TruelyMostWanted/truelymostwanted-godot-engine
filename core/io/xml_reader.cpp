@@ -119,14 +119,12 @@ XMLReader::Markup XMLReader::_scan_markup(LocalVector<uint8_t> *r_bytes, String 
 
 // The table below another element (the codec's table name is a child of the root): the whole file once.
 Error XMLReader::_read_whole() {
-	Dictionary root;
-	int line = 0;
-	String message;
-	const Error err = XML::parse_text(_read_all_text(), root, message, line);
+	Variant document;
+	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
-		_fail(err, vformat("Line %d: %s", line, message), line);
 		return err;
 	}
+	const Dictionary root = document;
 	Dictionary container = root;
 	const Array children = root.get(XML::KEY_CHILDREN, Array());
 	for (const Variant &child : children) {
