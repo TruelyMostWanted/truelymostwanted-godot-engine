@@ -94,6 +94,15 @@ void Mask2D::_update_material_parameters() {
 	mask_material->set_shader_parameter("inverse_origin", inv.columns[2]);
 }
 
+void Mask2D::set_material(const Ref<Material> &p_material) {
+	// The node owns its material; keep the internal one.
+	WARN_PRINT_ONCE("Mask2D uses its own material, set the material on the children instead. The material is ignored.");
+}
+
+Ref<ShaderMaterial> Mask2D::get_mask_material() const {
+	return mask_material;
+}
+
 void Mask2D::_mask_changed() {
 	queue_redraw();
 }
@@ -118,18 +127,19 @@ Ref<Texture2D> Mask2D::get_mask() const {
 	return mask;
 }
 
-void Mask2D::set_mask_mode(MaskMode p_mode) {
+void Mask2D::set_mode(MaskMode p_mode) {
 	ERR_FAIL_INDEX((int)p_mode, 4);
 	mask_mode = p_mode;
 	_update_material_parameters();
 	queue_redraw();
 }
 
-Mask2D::MaskMode Mask2D::get_mask_mode() const {
+Mask2D::MaskMode Mask2D::get_mode() const {
 	return mask_mode;
 }
 
 void Mask2D::set_mask_transform(const Transform2D &p_transform) {
+	ERR_FAIL_COND_MSG(!p_transform.is_finite() || p_transform.determinant() == 0.0f, "Mask2D mask_transform must be invertible (no zero scale).");
 	mask_transform = p_transform;
 	_update_material_parameters();
 	queue_redraw();
@@ -148,13 +158,13 @@ void Mask2D::_validate_property(PropertyInfo &p_property) const {
 void Mask2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_mask", "mask"), &Mask2D::set_mask);
 	ClassDB::bind_method(D_METHOD("get_mask"), &Mask2D::get_mask);
-	ClassDB::bind_method(D_METHOD("set_mask_mode", "mask_mode"), &Mask2D::set_mask_mode);
-	ClassDB::bind_method(D_METHOD("get_mask_mode"), &Mask2D::get_mask_mode);
+	ClassDB::bind_method(D_METHOD("set_mode", "mode"), &Mask2D::set_mode);
+	ClassDB::bind_method(D_METHOD("get_mode"), &Mask2D::get_mode);
 	ClassDB::bind_method(D_METHOD("set_mask_transform", "mask_transform"), &Mask2D::set_mask_transform);
 	ClassDB::bind_method(D_METHOD("get_mask_transform"), &Mask2D::get_mask_transform);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "mask", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D"), "set_mask", "get_mask");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "mask_mode", PROPERTY_HINT_ENUM, "Alpha,Inverted Alpha,Luminance,Inverted Luminance"), "set_mask_mode", "get_mask_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_ENUM, "Alpha,Inverted Alpha,Luminance,Inverted Luminance"), "set_mode", "get_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::TRANSFORM2D, "mask_transform", PROPERTY_HINT_NONE, "suffix:px"), "set_mask_transform", "get_mask_transform");
 
 	BIND_ENUM_CONSTANT(MASK_MODE_ALPHA);

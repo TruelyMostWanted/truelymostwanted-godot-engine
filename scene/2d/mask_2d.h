@@ -63,11 +63,14 @@ protected:
 public:
 	static void finish_shaders();
 
+	virtual void set_material(const Ref<Material> &p_material) override;
+	Ref<ShaderMaterial> get_mask_material() const; // Not bound, for tests.
+
 	void set_mask(const Ref<Texture2D> &p_mask);
 	Ref<Texture2D> get_mask() const;
 
-	void set_mask_mode(MaskMode p_mode);
-	MaskMode get_mask_mode() const;
+	void set_mode(MaskMode p_mode);
+	MaskMode get_mode() const;
 
 	void set_mask_transform(const Transform2D &p_transform);
 	Transform2D get_mask_transform() const;

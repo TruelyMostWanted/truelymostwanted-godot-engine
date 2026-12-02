@@ -189,6 +189,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### M
 
+**Mask2D** (#627, concept #405): `CanvasGroup` subclass that masks its children with `mask` (`Texture2D`), `mode` (`MaskMode`: alpha, inverted alpha, luminance, inverted luminance) and `mask_transform` (`Transform2D`, local space). One shared built-in mask `Shader`, one hidden `ShaderMaterial` per node, mask coordinates from the local `VERTEX`; no renderer-core change, same path in Forward+, Mobile and Compatibility/Web. No nesting in one tree (use a `SubViewport`), not on `render_direct_to_screen` viewports. In code: `scene/2d/mask_2d.*`. Wiki: [`Mask2D`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Mask2D), [`Class-Mask2D`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-Mask2D).
+
 **Mono build**: engine build with `module_mono_enabled=yes` (`./truely/build.ps1 module_mono_enabled=yes`), followed by glue generation and `build_assemblies.py`, so C# checks can run. Required for every feature check.
 
 ### N
@@ -263,7 +265,6 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **SettingsServer** / **SettingsServerManager**: `SettingsServer` is the virtual base (extensible from GDScript, C# and GDExtension) of one domain; `SettingsServerManager` is the registry that loads, applies and saves all of them. Default storage: `user://settings`. In code: `servers/settings/settings_server.*`, `servers/settings/settings_server_manager.*`. Issues: #14. Wiki: [`Settings-Servers`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Settings-Servers).
 
-**Mask2D** (#627, concept #405): `CanvasGroup` subclass that masks its children with `mask` (`Texture2D`), `mask_mode` (`MaskMode`: alpha, inverted alpha, luminance, inverted luminance) and `mask_transform` (`Transform2D`, local space). One shared built-in mask `Shader`, one hidden `ShaderMaterial` per node, mask coordinates from the local `VERTEX`; no renderer-core change, same path in Forward+, Mobile and Compatibility/Web. No nesting in one tree (use a `SubViewport`), not on `render_direct_to_screen` viewports. In code: `scene/2d/mask_2d.*`. Wiki: [`Mask2D`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Mask2D), [`Class-Mask2D`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-Mask2D).
 
 **SpriteSheet**: resource that cuts a texture into frames, with an editor plugin. In code: `scene/resources/sprite_sheet.*`, `editor/scene/texture/sprite_sheet_editor_plugin.*`. Wiki: [`Sprite-Sheet`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Sprite-Sheet).
 
@@ -372,7 +373,7 @@ Feature area to main files. Each class has `doc/classes/<Class>.xml` (module cla
 | Audio track information | `AudioStream` track fields, format getters, `load_info()`, `AudioStreamTags` (C++ only) | `scene/resources/audio/audio_stream.*`, `scene/resources/audio/audio_stream_tags.*` | `tests/scene/test_audio_stream_tags.cpp` |
 | Subtitles, TTS | `SubtitleServer`, `Subtitle`, `SubtitlePlayback`, `SubtitlePlayer`, `TTSServer`, `TTSPersona` | `servers/subtitle/`, `scene/main/subtitle_player.*`, `servers/tts/` | `tests/servers/test_subtitle*.cpp`, `tests/scene/test_subtitle_player.cpp`, `test_tts_server.cpp` |
 | Input icons, screenshots, HTTP | `InputIconServer`, `InputIconSet`, `ScreenshotServer`, `HTTPRequestTarget`, `HTTPResponse` | `scene/main/`, `scene/resources/` | `tests/scene/` |
-| 2D | `Mask2D`, `SpriteSheet`, `TileSet`, `TileMapLayer`, `TileMapPathGraph` | `scene/resources/sprite_sheet.*`, `scene/resources/2d/tile_set.*`, `modules/tilemap/`, `modules/tilemap/tile_map_path_graph.*` | `modules/tilemap/tests/` |
+| 2D | `Mask2D`, `SpriteSheet`, `TileSet`, `TileMapLayer`, `TileMapPathGraph` | `scene/resources/sprite_sheet.*`, `scene/resources/2d/tile_set.*`, `modules/tilemap/`, `modules/tilemap/tile_map_path_graph.*` | `modules/tilemap/tests/`, `tests/scene/test_mask_2d.cpp` |
 | Load requests | `LoadRequest`, `LoadRequestObserver` | `scene/main/load_request.*`, `scene/main/load_request_observer.*`, `scene/resources/scene_instantiation.*` (loop state of `SceneState::_instantiate()`), hooks in `core/io/resource_loader.*`, `resource_format_binary.cpp`, `scene/resources/resource_format_text.cpp` | `tests/scene/test_load_request.cpp`, `tests/scene/test_load_request_observer.cpp` |
 | Scene transitions | `TransitionScreen`, `LoadingScreen`, `SplashScreen` | `scene/main/transition_screen.*` | `tests/scene/test_transition_screen.cpp` |
 | World-space bars | `ProgressBarServer`, `ProgressBarStyle` | `scene/main/progress_bar_server.*`, `scene/resources/progress_bar_style.*` | `tests/scene/test_progress_bar_server.cpp` |

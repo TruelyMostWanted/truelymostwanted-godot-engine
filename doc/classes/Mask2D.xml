@@ -8,7 +8,7 @@
 		The mask is placed in the local space of the [Mask2D] and follows the node transform, the camera and animation. Use [member mask_transform] to move, rotate or scale the mask inside the node. The texture is placed with its top-left corner at the origin of [member mask_transform] and keeps its size in pixels.
 		To mask a whole subtree, use the [ViewportTexture] of a [SubViewport] as [member mask].
 		[b]Note:[/b] [Mask2D] uses the backbuffer like [CanvasGroup] does. It works the same in Forward+, Mobile and Compatibility (including the web export). Masks can not be nested in the same tree, and a [Mask2D] does not work in a viewport that renders directly to the screen ([method RenderingServer.viewport_set_render_direct_to_screen]). Nest masks by placing one in a [SubViewport].
-		[b]Note:[/b] The built-in material of a [Mask2D] is owned by the node. To apply effects, set a material on the children or on a [CanvasGroup] outside of the mask.
+		[b]Note:[/b] The built-in material of a [Mask2D] is owned by the node; [member CanvasItem.material] is ignored with a warning. To apply effects, set a material on the children or on a [CanvasGroup] outside of the mask.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -16,7 +16,7 @@
 		<member name="mask" type="Texture2D" setter="set_mask" getter="get_mask">
 			The texture used as mask. If [code]null[/code], the children are drawn unmasked.
 		</member>
-		<member name="mask_mode" type="int" setter="set_mask_mode" getter="get_mask_mode" enum="Mask2D.MaskMode" default="0">
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="Mask2D.MaskMode" default="0">
 			How the [member mask] is read. Outside of the texture, non-inverted modes hide the children and inverted modes show them.
 		</member>
 		<member name="mask_transform" type="Transform2D" setter="set_mask_transform" getter="get_mask_transform" default="Transform2D(1, 0, 0, 1, 0, 0)">
