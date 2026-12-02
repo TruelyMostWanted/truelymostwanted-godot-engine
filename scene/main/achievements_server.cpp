@@ -131,7 +131,7 @@ bool AchievementsServer::_is_met(const Definition &p_definition) const {
 	for (int i = 0; i < conditions.size(); i++) {
 		const Ref<AchievementCondition> condition = conditions[i];
 		double value;
-		const bool met = condition.is_valid() && i < p_definition.statistics.size() && _get_statistic_value(p_definition.statistics[i], value) && condition->is_met(value);
+		const bool met = condition.is_valid() && i < (int)p_definition.statistics.size() && _get_statistic_value(p_definition.statistics[i], value) && condition->is_met(value);
 		if (met && match_any) {
 			return true;
 		}
