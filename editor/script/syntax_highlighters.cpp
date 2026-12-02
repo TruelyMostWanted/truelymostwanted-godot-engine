@@ -210,7 +210,7 @@ Ref<EditorSyntaxHighlighter> EditorPlainTextSyntaxHighlighter::_create() const {
 
 ////
 
-EditorDataSyntaxHighlighter::EditorDataSyntaxHighlighter(int p_format) {
+EditorDataSyntaxHighlighter::EditorDataSyntaxHighlighter(DataTable::Format p_format) {
 	highlighter = DataSyntaxHighlighter::create(p_format);
 }
 

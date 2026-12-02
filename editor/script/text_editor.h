@@ -45,9 +45,9 @@ class TextEditor : public TextEditorBase {
 	// Data files (JSON, INI, CSV, XML, TOML, YAML) are edited in a DataEdit, which marks the lines of the parse error or of
 	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
 	DataEdit *data_edit = nullptr;
-	LocalVector<int> issue_lines; // Marked lines (0-based), sorted.
 
 	void _caret_changed();
+	void _update_mark_color();
 	bool _requires_space_indent() const;
 	void _apply_space_indent();
 

@@ -48,15 +48,13 @@ void TextEditor::_validate_script() {
 		return;
 	}
 
-	issue_lines.clear();
 	code_editor->set_error("");
 
 	const String text = data_edit->get_text();
 	const int64_t mib = 1024 * 1024;
 	data_edit->set_max_check_size(MIN(int64_t(EDITOR_GET("text_editor/data_files/live_parse_max_size_mb")) * mib, int64_t(INT32_MAX)));
-	const bool use_schema = text.length() <= int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib;
+	const bool use_schema = text.utf8().length() <= int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib;
 	data_edit->set_schema(use_schema ? EditorDataTableSchemaLookup::find_schema(edited_res->get_path()) : Ref<DataTableSchema>());
-	data_edit->add_theme_color_override("mark_color", EDITOR_GET("text_editor/theme/highlighting/mark_color"));
 	data_edit->check();
 	if (data_edit->get_check_state() != DataEdit::CHECK_STATE_INVALID) {
 		return;
@@ -70,22 +68,25 @@ void TextEditor::_validate_script() {
 			error = vformat(TTR("%s issues. %s"), count >= DataEdit::MAX_ISSUES ? itos(count) + "+" : itos(count), error);
 		}
 	}
-	for (int line : data_edit->get_issue_lines()) {
-		issue_lines.push_back(line - 1);
-	}
+	const PackedInt32Array issue_lines = data_edit->get_issue_lines();
 	code_editor->set_error(error.replace("[", "[lb]"));
-	code_editor->set_error_pos(issue_lines.is_empty() ? 0 : issue_lines[0], MAX(data_edit->get_error_column() - 1, 0));
+	code_editor->set_error_pos(issue_lines.is_empty() ? 0 : issue_lines[0] - 1, MAX(data_edit->get_error_column() - 1, 0));
 }
 
 void TextEditor::_caret_changed() {
 	// A click on the status goes to the error position; moving it to the next issue below the caret lets
 	// repeated clicks cycle through all marked lines.
+	if (data_edit == nullptr) {
+		return;
+	}
+	const PackedInt32Array issue_lines = data_edit->get_issue_lines(); // 1-based.
 	if (issue_lines.size() < 2) {
 		return;
 	}
 	const int caret_line = code_editor->get_text_editor()->get_caret_line();
-	int next = issue_lines[0];
-	for (int line : issue_lines) {
+	int next = issue_lines[0] - 1;
+	for (int issue_line : issue_lines) {
+		const int line = issue_line - 1;
 		if (line > caret_line) {
 			next = line;
 			break;
@@ -133,8 +134,15 @@ void TextEditor::set_edited_resource(const Ref<Resource> &p_res) {
 	}
 }
 
+void TextEditor::_update_mark_color() {
+	if (data_edit) {
+		data_edit->add_theme_color_override("mark_color", EDITOR_GET("text_editor/theme/highlighting/mark_color"));
+	}
+}
+
 void TextEditor::update_settings() {
 	TextEditorBase::update_settings();
+	_update_mark_color();
 	_apply_space_indent();
 }
 
@@ -163,5 +171,6 @@ TextEditor::TextEditor(bool p_data_file) :
 	if (data_edit) {
 		// The check runs in _validate_script() after the idle time of the code editor, not on a timer of its own.
 		data_edit->set_check_delay(0);
+		_update_mark_color();
 	}
 }

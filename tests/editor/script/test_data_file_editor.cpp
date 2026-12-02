@@ -35,10 +35,15 @@ TEST_FORCE_LINK(test_data_file_editor)
 #ifdef TOOLS_ENABLED
 
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_saver.h"
+#include "editor/gui/code_editor.h"
 #include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/syntax_highlighters.h"
+#include "editor/script/text_editor.h"
+#include "editor/settings/editor_settings.h"
+#include "scene/gui/data_edit.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -162,6 +167,50 @@ TEST_CASE("[Editor][DataFileEditor] Schema lookup by file_patterns of the schema
 	CHECK(EditorDataTableSchemaLookup::find_schema("").is_null());
 
 	settings->set_setting("filesystem/data/schema_files", previous);
+}
+
+// The validation of TextEditor is protected; the test calls it directly.
+class TestTextEditor : public TextEditor {
+public:
+	void validate() { _validate_script(); }
+	TestTextEditor() :
+			TextEditor(true) {}
+};
+
+TEST_CASE("[Editor][DataFileEditor] the TextEditor of a data file checks its DataEdit and keeps the issue lines there") {
+	TestTextEditor *editor = memnew(TestTextEditor);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	DataEdit *data_edit = Object::cast_to<DataEdit>(editor->get_code_editor()->get_text_editor());
+	REQUIRE(data_edit != nullptr);
+
+	Ref<CSV> csv;
+	csv.instantiate();
+	editor->set_edited_resource(csv);
+	CHECK(data_edit->get_target() == csv);
+	CHECK(data_edit->get_format() == DataTable::FORMAT_CSV);
+
+	// The editor runs the check itself in the validation, not on the timer of the DataEdit.
+	CHECK(data_edit->get_check_delay() == 0);
+
+	data_edit->set_text("a,b\n1,2\n\"x\n");
+	editor->validate();
+	CHECK(data_edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
+	CHECK(data_edit->get_issue_lines().size() == 1);
+	CHECK(editor->get_code_editor()->get_error_pos().x >= 0);
+
+	data_edit->set_text("a,b\n1,2\n");
+	editor->validate();
+	CHECK(data_edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
+	CHECK(data_edit->get_issue_lines().is_empty());
+
+	// Above the live parse limit the check is skipped.
+	const Variant previous = EDITOR_GET("text_editor/data_files/live_parse_max_size_mb");
+	EditorSettings::get_singleton()->set("text_editor/data_files/live_parse_max_size_mb", 0);
+	editor->validate();
+	CHECK(data_edit->get_check_state() == DataEdit::CHECK_STATE_SKIPPED);
+	EditorSettings::get_singleton()->set("text_editor/data_files/live_parse_max_size_mb", previous);
+
+	memdelete(editor);
 }
 
 } // namespace TestDataFileEditor

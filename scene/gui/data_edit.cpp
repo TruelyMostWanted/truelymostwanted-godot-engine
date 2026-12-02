@@ -34,6 +34,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "scene/main/timer.h"
 #include "scene/resources/data_syntax_highlighter.h"
 #include "scene/scene_string_names.h"
@@ -85,7 +86,6 @@ void DataEdit::set_format(DataTable::Format p_format) {
 		return;
 	}
 	format = p_format;
-	temporary.unref();
 	_update_highlighter();
 	if (target.is_valid()) {
 		DataTable::Format target_format;
@@ -93,6 +93,10 @@ void DataEdit::set_format(DataTable::Format p_format) {
 			target.unref();
 		}
 	}
+	_reset_check();
+}
+
+void DataEdit::_reset_check() {
 	_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
 	_clear_marks();
 	if (is_inside_tree() && check_delay > 0) {
@@ -106,10 +110,11 @@ void DataEdit::set_target(const Ref<Resource> &p_target) {
 		ERR_FAIL_COND_MSG(!get_format_of_target(p_target, target_format), "The target of a DataEdit has to be a JSON, CSV, INI, XML, YAML or TOML resource.");
 		target = p_target;
 		set_format(target_format);
-		_update_highlighter(); // The delimiter of a CSV target.
 	} else {
 		target.unref();
 	}
+	_update_highlighter(); // The delimiter of a CSV target.
+	_reset_check();
 }
 
 void DataEdit::set_schema(const Ref<DataTableSchema> &p_schema) {
@@ -218,34 +223,32 @@ void DataEdit::_set_result(CheckState p_state, const String &p_message, int p_li
 
 void DataEdit::_run_check(bool p_forced) {
 	_clear_marks();
-	const String text = get_text();
-	const int64_t size = text.length();
+	const String source = get_text();
+	const int64_t size = source.utf8().length();
 	if (size > _get_check_limit() || (!p_forced && size > AUTO_CHECK_MAX_SIZE)) {
 		_set_result(CHECK_STATE_SKIPPED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
 		return;
 	}
 
+	// The temporary instance lives for this check only, so the parsed data of a large text is not kept.
 	Ref<TextDataFile> file = target;
 	if (file.is_null()) {
-		if (temporary.is_null()) {
-			if (!ClassDB::class_exists(FORMAT_CLASSES[format])) {
-				if (!unavailable_reported) {
-					unavailable_reported = true;
-					WARN_PRINT(vformat("DataEdit: the %s format is not available in this build, the text is not checked.", FORMAT_CLASSES[format]));
-				}
-				_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
-				return;
+		if (!ClassDB::class_exists(FORMAT_CLASSES[format])) {
+			if (!unavailable_reported) {
+				unavailable_reported = true;
+				WARN_PRINT(vformat("DataEdit: the %s format is not available in this build, the text is not checked.", FORMAT_CLASSES[format]));
 			}
-			temporary = ResourceTextSerializer::create_data_format(SERIALIZER_FORMATS[format]);
+			_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
+			return;
 		}
-		file = temporary;
+		file = ResourceTextSerializer::create_data_format(SERIALIZER_FORMATS[format]);
 	}
 	ERR_FAIL_COND(file.is_null());
 
 	// A target that already holds this text (a dock patch that came back, or an earlier check) is not parsed again,
 	// so `changed` is not emitted a second time.
-	const bool parsed = file->get_parsed_text() == text && !text.is_empty();
-	const bool parse_failed = parsed ? !file->get_error_message().is_empty() : file->parse(text, true) != OK;
+	const bool parsed = file->get_parsed_text() == source && !source.is_empty();
+	const bool parse_failed = parsed ? !file->get_error_message().is_empty() : file->parse(source, true) != OK;
 	if (parse_failed) {
 		const int line = MAX(file->get_error_line(), 0);
 		PackedInt32Array lines;
@@ -365,7 +368,7 @@ void DataEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("splice", "from", "to", "text"), &DataEdit::splice);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "format", PROPERTY_HINT_ENUM, "JSON,CSV,INI,XML,YAML,TOML"), "set_format", "get_format");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, "Resource", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_target", "get_target");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_target", "get_target");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "check_delay", PROPERTY_HINT_RANGE, "0,10,0.05,or_greater,suffix:s"), "set_check_delay", "get_check_delay");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_check_size", PROPERTY_HINT_RANGE, "-1,1073741824,1,suffix:B"), "set_max_check_size", "get_max_check_size");

@@ -104,7 +104,7 @@ public:
 	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override;
 
 	// `p_format`: a DataTable.Format value (JSON, CSV, INI, XML, YAML, TOML).
-	EditorDataSyntaxHighlighter(int p_format);
+	EditorDataSyntaxHighlighter(DataTable::Format p_format);
 };
 
 class EditorJSONSyntaxHighlighter : public EditorDataSyntaxHighlighter {

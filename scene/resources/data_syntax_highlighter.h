@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
+#include "core/object/object_id.h"
 #include "core/templates/local_vector.h"
 #include "scene/resources/syntax_highlighter.h"
 
@@ -56,8 +58,7 @@ public:
 
 private:
 	// Factories of the highlighters that modules provide (YAML, TOML), by DataTable.Format.
-	static constexpr int FACTORY_COUNT = 8; // DataTable.Format values.
-	static inline Factory factories[FACTORY_COUNT] = {};
+	static inline Factory factories[DataTable::FORMAT_MAX] = {};
 
 protected:
 	Colors colors;
@@ -70,9 +71,9 @@ public:
 
 	// The highlighter of a `DataTable.Format` value (JSON, CSV, INI, XML, YAML, TOML), or null (BINARY, SQLITE, or the
 	// module of the format is turned off).
-	static Ref<DataSyntaxHighlighter> create(int p_format);
-	static void register_factory(int p_format, Factory p_factory);
-	static void unregister_factory(int p_format);
+	static Ref<DataSyntaxHighlighter> create(DataTable::Format p_format);
+	static void register_factory(DataTable::Format p_format, Factory p_factory);
+	static void unregister_factory(DataTable::Format p_format);
 };
 
 // Highlighters over a CodeHighlighter (regions, keywords) with an optional colored key or section at the start of a line.
@@ -94,6 +95,7 @@ protected:
 
 public:
 	virtual void _update_cache() override;
+	virtual void _clear_highlighting_cache() override;
 	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override;
 
 	DataCodeSyntaxHighlighter();
@@ -121,6 +123,7 @@ class DataLineStateSyntaxHighlighter : public DataSyntaxHighlighter {
 	GDCLASS(DataLineStateSyntaxHighlighter, DataSyntaxHighlighter)
 
 	LocalVector<int> line_end_states;
+	ObjectID connected_text_edit;
 
 	void _lines_edited_from(int p_from_line, int p_to_line);
 
@@ -128,6 +131,8 @@ protected:
 	// Adds the colors of `p_line`, which starts in `p_state`, and returns the state at its end (0 = none).
 	virtual int _highlight_line(const String &p_line, int p_state, Dictionary &r_colors) const { return 0; }
 	static void _set_color(Dictionary &r_colors, int p_column, const Color &p_color);
+	// True if `p_line` holds the ASCII `p_text` at `p_column`.
+	static bool _has_at(const String &p_line, int p_column, const char *p_text);
 
 public:
 	virtual void _update_cache() override;

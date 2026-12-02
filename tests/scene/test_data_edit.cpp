@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_data_edit)
 #include "core/io/json.h"
 #include "scene/gui/data_edit.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/resources/data_syntax_highlighter.h"
 #include "tests/signal_watcher.h"
@@ -259,6 +260,148 @@ TEST_CASE("[SceneTree][DataEdit] the format gets a runtime highlighter") {
 	// Line 2 continues the quoted cell: the comma inside quotes is no delimiter.
 	CHECK(csv->get_line_syntax_highlighting(1).keys() == Array{ 0, 2, 3 });
 	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][DataEdit] the size limit counts bytes, not characters") {
+	DataEdit *edit = make_edit();
+	// Five characters, ten bytes in UTF-8.
+	edit->set_text("[\"\u00e9\u00e9\u00e9\"]");
+	const int bytes = edit->get_text().utf8().length();
+	REQUIRE(bytes > edit->get_text().length());
+
+	edit->set_max_check_size(edit->get_text().length());
+	edit->check();
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_SKIPPED);
+
+	edit->set_max_check_size(bytes);
+	edit->check();
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][DataEdit] the check after a pause skips a large text, check() runs it") {
+	DataEdit *edit = make_edit();
+	edit->set_check_delay(1.0);
+	String big = "[";
+	while (big.length() <= DataEdit::AUTO_CHECK_MAX_SIZE) {
+		big += "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ";
+	}
+	big += "0]";
+	edit->set_text(big);
+
+	// The timer of the pause is the internal child; its timeout is the path of the delayed check.
+	Timer *timer = Object::cast_to<Timer>(edit->get_child(0, true));
+	REQUIRE(timer != nullptr);
+	CHECK_FALSE(timer->is_stopped());
+	timer->emit_signal("timeout");
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_SKIPPED);
+
+	edit->check();
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
+
+	// A small text is checked by the timer as well.
+	edit->set_text("[1]");
+	timer->emit_signal("timeout");
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][DataEdit] a changed format drops a target of another format") {
+	DataEdit *edit = make_edit();
+	Ref<CSV> csv;
+	csv.instantiate();
+	edit->set_target(csv);
+	edit->set_text("a,b\n1,2\n");
+	edit->check();
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
+
+	edit->set_format(DataTable::FORMAT_JSON);
+	CHECK(edit->get_target().is_null());
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_UNCHECKED);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][DataEdit] a new target of the same format resets the check") {
+	DataEdit *edit = make_edit();
+	Ref<CSV> first;
+	first.instantiate();
+	edit->set_target(first);
+	edit->set_text("a,b\n1,2\n\"x\n");
+	edit->check();
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
+	CHECK(has_mark(edit, edit->get_error_line() - 1));
+
+	Ref<CSV> second;
+	second.instantiate();
+	edit->set_target(second);
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_UNCHECKED);
+	CHECK(edit->get_issue_lines().is_empty());
+	CHECK_FALSE(has_mark(edit, 2));
+
+	edit->set_target(Ref<Resource>());
+	CHECK(edit->get_target().is_null());
+	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_UNCHECKED);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][DataEdit] each format has a highlighter, formats without a text form none") {
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_JSON).is_valid());
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_CSV).is_valid());
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_INI).is_valid());
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_XML).is_valid());
+#ifdef MODULE_YAML_ENABLED
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_YAML).is_valid());
+#endif // MODULE_YAML_ENABLED
+#ifdef MODULE_TOML_ENABLED
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_TOML).is_valid());
+#endif // MODULE_TOML_ENABLED
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_BINARY).is_null());
+	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_SQLITE).is_null());
+}
+
+TEST_CASE("[SceneTree][DataEdit] JSON, INI and XML highlighters color keys, values and comments") {
+	DataEdit *edit = make_edit();
+
+	edit->set_format(DataTable::FORMAT_JSON);
+	edit->set_text("{\"a\": \"x\", \"b\": 12}");
+	Dictionary json = edit->get_syntax_highlighter()->get_line_syntax_highlighting(0);
+	CHECK(json.has(1)); // The key "a".
+	CHECK(json.has(6)); // The string value.
+
+	edit->set_format(DataTable::FORMAT_INI);
+	edit->set_text("[section]\nkey = 1 ; note\n");
+	CHECK(edit->get_syntax_highlighter()->get_line_syntax_highlighting(0).has(0));
+	Dictionary ini = edit->get_syntax_highlighter()->get_line_syntax_highlighting(1);
+	CHECK(ini.has(0)); // The key.
+	CHECK(ini.has(8)); // The comment.
+
+	edit->set_format(DataTable::FORMAT_XML);
+	edit->set_text("<a x=\"1\"><!-- c\nd --></a>");
+	Ref<SyntaxHighlighter> xml = edit->get_syntax_highlighter();
+	Dictionary first = xml->get_line_syntax_highlighting(0);
+	Dictionary second = xml->get_line_syntax_highlighting(1);
+	CHECK(first.has(1)); // The tag name.
+	CHECK(first.has(9)); // The comment start.
+	CHECK(second.has(0)); // The second line continues the comment.
+	CHECK(second.has(7)); // The tag after the comment end.
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][DataEdit] a line-state highlighter follows one TextEdit only") {
+	DataEdit *first = make_edit();
+	first->set_format(DataTable::FORMAT_CSV);
+	first->set_text("a,b\n1,2\n");
+	Ref<SyntaxHighlighter> csv = first->get_syntax_highlighter();
+	csv->get_line_syntax_highlighting(1);
+
+	const int connected = first->get_signal_connection_list("lines_edited_from").size();
+
+	DataEdit *second = make_edit();
+	second->set_text("x\n");
+	second->set_syntax_highlighter(csv);
+	CHECK(first->get_signal_connection_list("lines_edited_from").size() == connected - 1);
+	memdelete(second);
+	memdelete(first);
 }
 
 } // namespace TestDataEdit

@@ -31,46 +31,46 @@
 #include "data_syntax_highlighter.h"
 
 #include "core/object/callable_mp.h"
+#include "core/object/object.h"
 #include "core/string/char_utils.h"
 #include "scene/gui/text_edit.h"
 
-Ref<DataSyntaxHighlighter> DataSyntaxHighlighter::create(int p_format) {
-	// DataTable.Format: JSON, CSV, INI, XML, YAML, TOML.
+Ref<DataSyntaxHighlighter> DataSyntaxHighlighter::create(DataTable::Format p_format) {
 	switch (p_format) {
-		case 0: {
+		case DataTable::FORMAT_JSON: {
 			Ref<JSONSyntaxHighlighter> highlighter;
 			highlighter.instantiate();
 			return highlighter;
 		}
-		case 1: {
+		case DataTable::FORMAT_CSV: {
 			Ref<CSVSyntaxHighlighter> highlighter;
 			highlighter.instantiate();
 			return highlighter;
 		}
-		case 2: {
+		case DataTable::FORMAT_INI: {
 			Ref<INISyntaxHighlighter> highlighter;
 			highlighter.instantiate();
 			return highlighter;
 		}
-		case 3: {
+		case DataTable::FORMAT_XML: {
 			Ref<XMLSyntaxHighlighter> highlighter;
 			highlighter.instantiate();
 			return highlighter;
 		}
 		default: {
-			ERR_FAIL_INDEX_V(p_format, FACTORY_COUNT, Ref<DataSyntaxHighlighter>());
+			ERR_FAIL_INDEX_V(p_format, DataTable::FORMAT_MAX, Ref<DataSyntaxHighlighter>());
 			return factories[p_format] ? factories[p_format]() : Ref<DataSyntaxHighlighter>();
 		}
 	}
 }
 
-void DataSyntaxHighlighter::register_factory(int p_format, Factory p_factory) {
-	ERR_FAIL_INDEX(p_format, FACTORY_COUNT);
+void DataSyntaxHighlighter::register_factory(DataTable::Format p_format, Factory p_factory) {
+	ERR_FAIL_INDEX(p_format, DataTable::FORMAT_MAX);
 	factories[p_format] = p_factory;
 }
 
-void DataSyntaxHighlighter::unregister_factory(int p_format) {
-	ERR_FAIL_INDEX(p_format, FACTORY_COUNT);
+void DataSyntaxHighlighter::unregister_factory(DataTable::Format p_format) {
+	ERR_FAIL_INDEX(p_format, DataTable::FORMAT_MAX);
 	factories[p_format] = nullptr;
 }
 
@@ -91,6 +91,10 @@ void DataCodeSyntaxHighlighter::_update_cache() {
 	highlighter->set_function_color(_get_function_color());
 	highlighter->set_member_variable_color(_get_member_color());
 	_setup(highlighter.ptr());
+}
+
+void DataCodeSyntaxHighlighter::_clear_highlighting_cache() {
+	highlighter->clear_highlighting_cache();
 }
 
 Dictionary DataCodeSyntaxHighlighter::_get_line_syntax_highlighting_impl(int p_line) {
@@ -165,10 +169,26 @@ void DataLineStateSyntaxHighlighter::_set_color(Dictionary &r_colors, int p_colu
 	r_colors[p_column] = entry;
 }
 
+bool DataLineStateSyntaxHighlighter::_has_at(const String &p_line, int p_column, const char *p_text) {
+	int i = 0;
+	for (; p_text[i]; i++) {
+		if (p_column + i >= p_line.length() || p_line[p_column + i] != char32_t(p_text[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
 void DataLineStateSyntaxHighlighter::_update_cache() {
 	line_end_states.clear();
 	const Callable edited = callable_mp(this, &DataLineStateSyntaxHighlighter::_lines_edited_from);
-	if (!text_edit->is_connected("lines_edited_from", edited)) {
+	// The highlighter follows one TextEdit: leave the previous one.
+	TextEdit *previous = ObjectDB::get_instance<TextEdit>(connected_text_edit);
+	if (previous && previous != text_edit && previous->is_connected("lines_edited_from", edited)) {
+		previous->disconnect("lines_edited_from", edited);
+	}
+	connected_text_edit = text_edit ? text_edit->get_instance_id() : ObjectID();
+	if (text_edit && !text_edit->is_connected("lines_edited_from", edited)) {
 		text_edit->connect("lines_edited_from", edited);
 	}
 }
@@ -235,11 +255,11 @@ int XMLSyntaxHighlighter::_highlight_line(const String &p_line, int p_state, Dic
 				if (c != '<') {
 					break;
 				}
-				if (p_line.substr(i, 4) == "<!--") {
+				if (_has_at(p_line, i, "<!--")) {
 					state = STATE_COMMENT;
 					_set_color(r_colors, i, comment_color);
 					i += 3;
-				} else if (p_line.substr(i, 9) == "<![CDATA[") {
+				} else if (_has_at(p_line, i, "<![CDATA[")) {
 					state = STATE_CDATA;
 					_set_color(r_colors, i, string_color);
 					i += 8;
@@ -284,7 +304,7 @@ int XMLSyntaxHighlighter::_highlight_line(const String &p_line, int p_state, Dic
 			} break;
 			case STATE_COMMENT:
 			case STATE_CDATA: {
-				if (p_line.substr(i, 3) == (state == STATE_COMMENT ? "-->" : "]]>")) {
+				if (_has_at(p_line, i, state == STATE_COMMENT ? "-->" : "]]>")) {
 					state = STATE_TEXT;
 					i += 2;
 					_set_color(r_colors, i + 1, text_color);

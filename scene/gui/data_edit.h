@@ -71,7 +71,6 @@ private:
 	Timer *check_timer = nullptr;
 	int issue_gutter = -1;
 	Ref<DataTableValidationOptions> validation_options;
-	Ref<TextDataFile> temporary; // The parse target while `target` is not set.
 
 	CheckState check_state = CHECK_STATE_UNCHECKED;
 	String error_message;
@@ -102,6 +101,8 @@ private:
 	void _text_changed_cb();
 	void _check_timeout();
 	void _run_check(bool p_forced);
+	void _reset_check();
+	// Clears the line background of the marked lines: a DataEdit owns the line backgrounds of its text.
 	void _clear_marks();
 	void _mark_line(int p_line, const String &p_message);
 	void _set_result(CheckState p_state, const String &p_message, int p_line, int p_column, const Ref<DataTableValidation> &p_validation, const PackedInt32Array &p_issue_lines);
