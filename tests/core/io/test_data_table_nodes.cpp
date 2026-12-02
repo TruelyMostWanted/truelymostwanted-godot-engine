@@ -314,7 +314,7 @@ TEST_CASE("[SceneTree][DataTable][Nodes] Enum properties read back from a CSV te
 	loaded->set_value("A", "material.blend_mode", "Mix");
 	CHECK(root->apply_node_table(loaded) == OK);
 	CHECK(material->get_blend_mode() == CanvasItemMaterial::BLEND_MODE_MIX);
-	loaded->set_value("A", "material.blend_mode", "3");
+	loaded->set_value("A", "material.blend_mode", "4");
 	CHECK(root->apply_node_table(loaded) == OK);
 	CHECK(material->get_blend_mode() == CanvasItemMaterial::BLEND_MODE_PREMULT_ALPHA);
 	memdelete(root);
