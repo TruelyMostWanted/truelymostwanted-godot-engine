@@ -143,9 +143,11 @@ class ArrayRowSource : public DataTableRowSource {
 
 	// The declared resource class of the property at `p_parts`, from the property list of its parent.
 	StringName _declared_class(const LocalVector<StringName> &p_parts) const {
-		LocalVector<StringName> parent_parts = p_parts;
-		const StringName property = parent_parts[parent_parts.size() - 1];
-		parent_parts.resize(parent_parts.size() - 1);
+		LocalVector<StringName> parent_parts;
+		for (uint32_t i = 0; i + 1 < p_parts.size(); i++) {
+			parent_parts.push_back(p_parts[i]);
+		}
+		const StringName property = p_parts[p_parts.size() - 1];
 		Object *parent = nullptr;
 		if (parent_parts.is_empty()) {
 			for (const Variant &element : array) {
@@ -178,8 +180,10 @@ class ArrayRowSource : public DataTableRowSource {
 		}
 		const Variant sample = _sample(path_parts);
 		if (path_parts.size() > 1 && !field_warned) {
-			LocalVector<StringName> parent_parts = path_parts;
-			parent_parts.resize(parent_parts.size() - 1);
+			LocalVector<StringName> parent_parts;
+			for (uint32_t i = 0; i + 1 < path_parts.size(); i++) {
+				parent_parts.push_back(path_parts[i]);
+			}
 			const Variant parent = _sample(parent_parts);
 			if (parent.get_type() == Variant::OBJECT && parent.operator Object *() != nullptr) {
 				bool valid = false;
