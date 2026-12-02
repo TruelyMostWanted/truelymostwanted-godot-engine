@@ -550,6 +550,22 @@ public:
 	virtual void set_debug_redraw(bool p_enabled, double p_time, const Color &p_color) = 0;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) = 0;
 
+	// Margin in pixels around the render target for the command culling below. It covers vertex snapping and multisampling.
+	static constexpr real_t COMMAND_CULL_MARGIN = 2.0;
+
+	// Command culling: an item that reaches past the render target (for example a TileMapLayer row) skips the rect
+	// commands that are fully off screen. This returns the render target rect `p_screen_rect` in the local space of the
+	// commands, as an axis-aligned rect that contains every local point that can land on the render target.
+	// Returns false when the commands of the item must not be culled.
+	static bool get_command_cull_rect(const Rect2 &p_screen_rect, const Transform2D &p_local_to_screen, Rect2 &r_local_rect) {
+		const real_t det = p_local_to_screen.determinant();
+		if (!Math::is_finite(det) || det == 0) {
+			return false;
+		}
+		r_local_rect = p_local_to_screen.affine_inverse().xform(p_screen_rect);
+		return r_local_rect.is_finite();
+	}
+
 	RendererCanvasRender() {
 		ERR_FAIL_COND_MSG(singleton != nullptr, "A RendererCanvasRender singleton already exists.");
 		singleton = this;
