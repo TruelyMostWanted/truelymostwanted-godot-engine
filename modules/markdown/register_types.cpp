@@ -32,8 +32,8 @@
 
 #include "markdown.h"
 #include "markdown_edit.h"
-#include "resource_format_markdown.h"
 
+#include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
@@ -42,8 +42,8 @@
 #include "editor/markdown_tree_adapter.h"
 #endif // TOOLS_ENABLED
 
-static Ref<ResourceFormatLoaderMarkdown> resource_loader_markdown;
-static Ref<ResourceFormatSaverMarkdown> resource_saver_markdown;
+static Ref<ResourceFormatLoaderTextData> resource_loader_markdown;
+static Ref<ResourceFormatSaverTextData> resource_saver_markdown;
 
 void initialize_markdown_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -57,9 +57,10 @@ void initialize_markdown_module(ModuleInitializationLevel p_level) {
 	DataTreeAdapter::register_adapter("Markdown", &MarkdownTreeAdapter::create);
 #endif // TOOLS_ENABLED
 
-	resource_loader_markdown.instantiate();
+	const Vector<String> extensions = { "md" };
+	resource_loader_markdown.instantiate("Markdown", extensions);
 	ResourceLoader::add_resource_format_loader(resource_loader_markdown);
-	resource_saver_markdown.instantiate();
+	resource_saver_markdown.instantiate("Markdown", extensions);
 	ResourceSaver::add_resource_format_saver(resource_saver_markdown);
 }
 

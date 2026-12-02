@@ -291,6 +291,18 @@ TEST_CASE("[Markdown] to_bbcode maps the blocks and escapes brackets") {
 	CHECK(make("")->to_bbcode().is_empty());
 }
 
+TEST_CASE("[Markdown] to_bbcode resolves images and keeps headings after a table") {
+	Ref<Markdown> markdown = make("# A\n| a | b |\n|---|---|\n# B | x\n![logo](img/logo.png) ![web](https://example.com/a.png)\n## C\n");
+	String bbcode = markdown->to_bbcode(10);
+	CHECK(bbcode.contains("[font_size=16][b]C[/b][/font_size]"));
+	CHECK(bbcode.contains("logo"));
+	CHECK_FALSE(bbcode.contains("[img]"));
+	CHECK(bbcode.contains("[url=https://example.com/a.png]web[/url]"));
+	markdown->set_path_cache("res://docs/guide.md");
+	bbcode = markdown->to_bbcode(10);
+	CHECK(bbcode.contains("[img]res://docs/img/logo.png[/img]"));
+}
+
 TEST_CASE("[Markdown] Loader and saver take .md only") {
 	const String path = TestUtils::get_temp_path("markdown_file.md");
 	const String text = "# Guide\r\n\r\ntext  \r\n## Part\r\n";
@@ -352,8 +364,10 @@ TEST_CASE("[Markdown] MarkdownEdit marks the lines of the checks") {
 }
 
 TEST_CASE("[Markdown] Measurements of a 1 MB file") {
+	// About 117 bytes per section: 9000 sections are about 1 MB.
+	const int sections = 9000;
 	String text;
-	for (int i = 0; i < 4000; i++) {
+	for (int i = 0; i < sections; i++) {
 		text += vformat("## Section %d\n\nSome text with **bold**, *italic* and `code` in a line of the paragraph %d.\n- item one\n- item two\n\n", i, i);
 	}
 	const int64_t bytes = text.utf8().length();
@@ -365,12 +379,13 @@ TEST_CASE("[Markdown] Measurements of a 1 MB file") {
 	const uint64_t t2 = OS::get_singleton()->get_ticks_usec();
 	const String bbcode = markdown->to_bbcode();
 	const uint64_t t3 = OS::get_singleton()->get_ticks_usec();
-	CHECK(count == 3300);
+	CHECK(count == sections);
+	CHECK(bytes >= 1000000);
 	CHECK(result->get_issue_count() == 0);
 	CHECK(!bbcode.is_empty());
-	MESSAGE(vformat("Markdown %d bytes, %d lines: sections %.1f ms, validate %.1f ms, to_bbcode %.1f ms", bytes, 19800, (t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (t3 - t2) / 1000.0));
+	MESSAGE(vformat("Markdown %d bytes, %d lines: sections %.1f ms, validate %.1f ms, to_bbcode %.1f ms", bytes, text.count("\n") + 1, (t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (t3 - t2) / 1000.0));
 	const uint64_t moved_from = OS::get_singleton()->get_ticks_usec();
-	CHECK(markdown->move_section(3299, -1, 0) == OK);
+	CHECK(markdown->move_section(sections - 1, -1, 0) == OK);
 	MESSAGE(vformat("move_section %.1f ms", (OS::get_singleton()->get_ticks_usec() - moved_from) / 1000.0));
 }
 

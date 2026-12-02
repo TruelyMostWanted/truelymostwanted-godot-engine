@@ -42,21 +42,76 @@ Ref<DataTreeAdapter> MarkdownTreeAdapter::create(const Ref<Resource> &p_resource
 	return Ref<DataTreeAdapter>(memnew(MarkdownTreeAdapter));
 }
 
-void MarkdownTreeAdapter::_list_children(int p_parent, LocalVector<int> &r_indexes, Vector<String> &r_segments) const {
+void MarkdownTreeAdapter::_update_cache() const {
 	const Markdown *markdown = _get_markdown();
 	if (!markdown) {
+		children.clear();
+		names.clear();
+		issue_counts.clear();
+		issue_messages.clear();
+		cached = false;
 		return;
 	}
-	HashMap<String, int> seen;
+	const String text = markdown->get_text();
+	if (cached && text.ptr() == cached_text.ptr()) {
+		return;
+	}
+	cached_text = text;
+	cached = true;
 	const int count = markdown->get_section_count();
+	children.clear();
+	children.resize(count + 1);
+	names.resize(count);
+	LocalVector<HashMap<String, int>> seen;
+	seen.resize(count + 1);
 	for (int i = 0; i < count; i++) {
-		if (markdown->get_section_parent(i) != p_parent) {
-			continue;
-		}
+		const int parent = markdown->get_section_parent(i) + 1;
 		const String title = markdown->get_section_title(i);
-		const int times = ++seen[title];
-		r_indexes.push_back(i);
-		r_segments.push_back(times == 1 ? title : vformat("%s (%d)", title, times));
+		const int times = ++seen[parent][title];
+		children[parent].push_back(i);
+		names[i] = times == 1 ? title : vformat("%s (%d)", title, times);
+	}
+
+	// The checks show in the dock as well as in the text editor.
+	issue_counts.clear();
+	issue_counts.resize(count);
+	issue_messages.clear();
+	issue_messages.resize(count);
+	for (int i = 0; i < count; i++) {
+		issue_counts[i] = 0;
+	}
+	const Ref<DataTableValidation> validation = markdown->validate();
+	for (int i = 0; validation.is_valid() && i < validation->get_issue_count(); i++) {
+		// The section of a line is the last one whose heading comes before it (binary search, the headings are in order).
+		const int line = validation->get_issue_line(i);
+		int low = 0;
+		int high = count;
+		while (low < high) {
+			const int middle = (low + high) / 2;
+			if (markdown->get_section_line_start(middle) <= line) {
+				low = middle + 1;
+			} else {
+				high = middle;
+			}
+		}
+		const int section = low - 1;
+		if (section < 0) {
+			continue; // Before the first heading.
+		}
+		if (issue_counts[section]++ == 0) {
+			issue_messages[section] = validation->get_issue_message(i);
+		}
+	}
+}
+
+void MarkdownTreeAdapter::_list_children(int p_parent, LocalVector<int> &r_indexes, Vector<String> &r_segments) const {
+	_update_cache();
+	if (p_parent + 1 < 0 || p_parent + 1 >= (int)children.size()) {
+		return;
+	}
+	for (int index : children[p_parent + 1]) {
+		r_indexes.push_back(index);
+		r_segments.push_back(names[index]);
 	}
 }
 
@@ -120,6 +175,10 @@ void MarkdownTreeAdapter::_decorate(Entry &r_entry, int p_depth) const {
 	r_entry.key = markdown->get_section_title(index);
 	r_entry.type = vformat(TTR("Heading %d"), markdown->get_section_level(index));
 	r_entry.value = vformat(TTR("Lines %d-%d"), markdown->get_section_line_start(index), markdown->get_section_line_end(index));
+	_update_cache();
+	if (index < (int)issue_counts.size() && issue_counts[index] > 0) {
+		r_entry.value += "  |  " + vformat(TTRN("%d issue: %s", "%d issues, first: %s", issue_counts[index]), issue_counts[index], issue_messages[index]);
+	}
 }
 
 String MarkdownTreeAdapter::format_path(const PackedStringArray &p_path) const {

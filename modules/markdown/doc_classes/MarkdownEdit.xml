@@ -54,6 +54,7 @@
 		<member name="markdown" type="Markdown" setter="set_markdown" getter="get_markdown">
 			The bound [Markdown]. Reading it first writes the text typed since the last check into it.
 		</member>
+		<member name="wrap_mode" type="int" setter="set_line_wrapping_mode" getter="get_line_wrapping_mode" overrides="TextEdit" enum="TextEdit.LineWrappingMode" default="1" />
 	</members>
 	<signals>
 		<signal name="outline_changed">

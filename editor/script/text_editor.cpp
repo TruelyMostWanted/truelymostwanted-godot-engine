@@ -70,21 +70,23 @@ void TextEditor::_validate_script() {
 	String error;
 	int error_column = 0;
 	Ref<DataTableValidation> validation;
-	const Ref<DataTableSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataTableSchema>() : EditorDataTableSchemaLookup::find_schema(edited_res->get_path());
 	if (markdown_file) {
-		// Checks a copy of the text, so typing does not change the open resource.
-		Ref<Resource> checker = Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("Markdown")));
+		// Checks a copy of the text, so typing does not change the open resource. The file path resolves relative links.
+		const Ref<TextFile> checker = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("Markdown")));
 		if (checker.is_valid()) {
-			checker->call("set_file_path", edited_res->get_path());
-			checker->call("set_text", text);
+			checker->set_file_path(edited_res->get_path());
+			checker->set_text(text);
 			validation = checker->call("validate", validation_options);
 		}
 	} else if (data_file->parse(text, true) != OK) {
 		error = data_file->get_error_message();
 		issue_lines.push_back(MAX(data_file->get_error_line() - 1, 0));
 		error_column = MAX(data_file->get_error_column() - 1, 0);
-	} else if (schema.is_valid()) {
-		validation = data_file->validate(schema, validation_options);
+	} else {
+		const Ref<DataTableSchema> schema = text.length() > int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib ? Ref<DataTableSchema>() : EditorDataTableSchemaLookup::find_schema(edited_res->get_path());
+		if (schema.is_valid()) {
+			validation = data_file->validate(schema, validation_options);
+		}
 	}
 
 	if (validation.is_valid() && !validation->is_valid()) {

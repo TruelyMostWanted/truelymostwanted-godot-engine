@@ -41,7 +41,18 @@ class Markdown;
 class MarkdownTreeAdapter : public DataTreeAdapter {
 	GDCLASS(MarkdownTreeAdapter, DataTreeAdapter);
 
+	// The subsections of each section (index + 1, 0 = the root) and the name of each section in a path, built once
+	// per text: the cache is valid while the Markdown holds the same text buffer.
+	mutable String cached_text;
+	mutable bool cached = false;
+	mutable LocalVector<LocalVector<int>> children;
+	mutable LocalVector<String> names;
+	// The issues of Markdown.validate() in each section's own lines (not its subsections), and the first message.
+	mutable LocalVector<int> issue_counts;
+	mutable LocalVector<String> issue_messages;
+
 	Markdown *_get_markdown() const;
+	void _update_cache() const;
 	// The indexes of the subsections of p_parent in document order, with the name each has in a path.
 	void _list_children(int p_parent, LocalVector<int> &r_indexes, Vector<String> &r_segments) const;
 	// The section at p_path (-1 for the root); false if there is none.

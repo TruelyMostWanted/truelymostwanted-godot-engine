@@ -32,6 +32,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/string/ustring.h"
 
@@ -328,26 +329,27 @@ Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions
 				}
 				continue;
 			}
-			String path = target;
-			const int cut = path.find_char('#');
+			String link_path = target;
+			const int cut = link_path.find_char('#');
 			if (cut >= 0) {
-				path = path.substr(0, cut);
+				link_path = link_path.substr(0, cut);
 			}
-			const int query = path.find_char('?');
+			const int query = link_path.find_char('?');
 			if (query >= 0) {
-				path = path.substr(0, query);
+				link_path = link_path.substr(0, query);
 			}
-			path = path.uri_decode();
-			if (path.is_empty() || path.begins_with("/") || (base_dir.is_empty() && !path.is_absolute_path())) {
+			link_path = link_path.uri_decode();
+			if (link_path.is_empty() || link_path.begins_with("/") || (base_dir.is_empty() && !link_path.is_absolute_path())) {
 				continue; // Nothing to check against.
 			}
-			const String full = path.is_absolute_path() ? path : base_dir.path_join(path).simplify_path();
+			const String full = link_path.is_absolute_path() ? link_path : base_dir.path_join(link_path).simplify_path();
 			bool *known = exists.getptr(full);
 			bool found = false;
 			if (known) {
 				found = *known;
 			} else {
-				found = FileAccess::exists(full) || DirAccess::exists(full);
+				// Exports keep imported files (images) only as `.import` remaps: the resource loader still finds them.
+				found = FileAccess::exists(full) || DirAccess::exists(full) || ResourceLoader::exists(full);
 				exists[full] = found;
 			}
 			if (!found) {

@@ -129,7 +129,7 @@ void MarkdownEdit::_text_changed() {
 	if (markdown.is_null() && !live_checks) {
 		return;
 	}
-	if (is_inside_tree()) {
+	if (is_inside_tree() && check_delay > 0.0) {
 		timer->start(check_delay);
 	} else {
 		_flush();

@@ -125,7 +125,7 @@ static String _bb_target(const String &p_raw) {
 }
 
 // Inline Markdown to BBCode: emphasis, code spans, links, images, strike-through; raw HTML and footnote marks are dropped.
-static String _bb_inline(const String &p_text) {
+static String _bb_inline(const String &p_text, const String &p_base_dir) {
 	String out;
 	const int length = p_text.length();
 	int i = 0;
@@ -171,7 +171,15 @@ static String _bb_inline(const String &p_text) {
 			int close = 0;
 			int target_end = 0;
 			if (_bb_parse_link(p_text, i + 1, close, target_end)) {
-				out += "[img]" + _bb_target(p_text.substr(close + 2, target_end - close - 2)) + "[/img]";
+				// RichTextLabel loads only project paths: relative ones resolve against the file, web images become links.
+				const String target = _bb_target(p_text.substr(close + 2, target_end - close - 2));
+				if (target.contains("://") && !target.begins_with("res://") && !target.begins_with("user://")) {
+					out += "[url=" + target + "]" + _bb_escape(p_text.substr(i + 2, close - i - 2)) + "[/url]";
+				} else if (target.is_absolute_path() || !p_base_dir.is_empty()) {
+					out += "[img]" + (target.is_absolute_path() ? target : p_base_dir.path_join(target).simplify_path()) + "[/img]";
+				} else {
+					out += _bb_escape(p_text.substr(i + 2, close - i - 2)); // No file to resolve against: the alt text.
+				}
 				i = target_end + 1;
 				continue;
 			}
@@ -187,7 +195,7 @@ static String _bb_inline(const String &p_text) {
 			int close = 0;
 			int target_end = 0;
 			if (_bb_parse_link(p_text, i, close, target_end)) {
-				out += "[url=" + _bb_target(p_text.substr(close + 2, target_end - close - 2)) + "]" + _bb_inline(p_text.substr(i + 1, close - i - 1)) + "[/url]";
+				out += "[url=" + _bb_target(p_text.substr(close + 2, target_end - close - 2)) + "]" + _bb_inline(p_text.substr(i + 1, close - i - 1), p_base_dir) + "[/url]";
 				i = target_end + 1;
 				continue;
 			}
@@ -210,7 +218,7 @@ static String _bb_inline(const String &p_text) {
 		if (c == '~' && i + 1 < length && p_text[i + 1] == '~') {
 			const int close = _bb_find_closing(p_text, i + 2, '~', 2);
 			if (close > 0) {
-				out += "[s]" + _bb_inline(p_text.substr(i + 2, close - i - 2)) + "[/s]";
+				out += "[s]" + _bb_inline(p_text.substr(i + 2, close - i - 2), p_base_dir) + "[/s]";
 				i = close + 2;
 				continue;
 			}
@@ -223,7 +231,7 @@ static String _bb_inline(const String &p_text) {
 			if (run <= 3 && i + run < length && !_bb_is_ws(p_text[i + run])) {
 				const int close = _bb_find_closing(p_text, i + run, c, run);
 				if (close > 0) {
-					const String inner = _bb_inline(p_text.substr(i + run, close - i - run));
+					const String inner = _bb_inline(p_text.substr(i + run, close - i - run), p_base_dir);
 					if (run == 1) {
 						out += "[i]" + inner + "[/i]";
 					} else if (run == 2) {
@@ -357,6 +365,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 		return text.substr(start, _line_content_end(p_line) - start);
 	};
 
+	const String base_dir = (get_file_path().is_empty() ? get_path() : get_file_path()).get_base_dir();
 	String out;
 	size_t next_section = 0;
 	int line = front_matter_lines;
@@ -389,9 +398,13 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 			line = next;
 			continue;
 		}
+		// A heading line taken by a block above (a table without a blank line) must not stall the later headings.
+		while (next_section < sections.size() && sections[next_section].line_start < line) {
+			next_section++;
+		}
 		if (next_section < sections.size() && sections[next_section].line_start == line) {
 			const Section &section = sections[next_section++];
-			out += vformat("[font_size=%d][b]%s[/b][/font_size]\n", int(base_size * scales[section.level - 1] + 0.5f), _bb_inline(section.title));
+			out += vformat("[font_size=%d][b]%s[/b][/font_size]\n", int(base_size * scales[section.level - 1] + 0.5f), _bb_inline(section.title, base_dir));
 			line++;
 			continue;
 		}
@@ -410,7 +423,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 				quote += (quote.is_empty() ? "" : " ") + content.strip_edges();
 				line++;
 			}
-			out += "[indent][color=#9aa0a6]" + _bb_inline(quote) + "[/color][/indent]\n\n";
+			out += "[indent][color=#9aa0a6]" + _bb_inline(quote, base_dir) + "[/color][/indent]\n\n";
 			continue;
 		}
 		if (trimmed.contains_char('|') && line + 1 < count && _bb_is_delimiter(line_at(line + 1))) {
@@ -418,13 +431,13 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 			const int columns = header.size();
 			String table = vformat("[table=%d]", columns);
 			for (const String &cell : header) {
-				table += "[cell][b]" + _bb_inline(cell) + "[/b][/cell]";
+				table += "[cell][b]" + _bb_inline(cell, base_dir) + "[/b][/cell]";
 			}
 			line += 2;
 			while (line < count && !line_at(line).strip_edges().is_empty() && line_at(line).contains_char('|') && !(line_flags[line] & LINE_CODE)) {
 				const Vector<String> cells = _bb_split_cells(line_at(line));
 				for (int i = 0; i < columns; i++) {
-					table += "[cell]" + (i < cells.size() ? _bb_inline(cells[i]) : String()) + "[/cell]";
+					table += "[cell]" + (i < cells.size() ? _bb_inline(cells[i], base_dir) : String()) + "[/cell]";
 				}
 				line++;
 			}
@@ -458,7 +471,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 				}
 				if (!_bb_list_item(current, indent, ordered, item_text)) {
 					if (!stack.is_empty() && _bb_is_ws(current[0]) && !(next_section < sections.size() && sections[next_section].line_start == line)) {
-						list += " " + _bb_inline(current.strip_edges()); // A continuation of the item.
+						list += " " + _bb_inline(current.strip_edges(), base_dir); // A continuation of the item.
 						line++;
 						continue;
 					}
@@ -479,7 +492,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 					list += "\n";
 				}
 				stack[stack.size() - 1].has_item = true;
-				list += _bb_inline(item_text);
+				list += _bb_inline(item_text, base_dir);
 				line++;
 			}
 			while (!stack.is_empty()) {
@@ -511,7 +524,7 @@ String Markdown::to_bbcode(int p_base_font_size) const {
 			}
 			line++;
 		}
-		out += _bb_inline(paragraph.strip_edges(false, true)) + "\n\n";
+		out += _bb_inline(paragraph.strip_edges(false, true), base_dir) + "\n\n";
 	}
 	return out.strip_edges(false, true);
 }
