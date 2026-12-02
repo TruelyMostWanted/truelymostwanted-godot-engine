@@ -46,6 +46,10 @@ class TextEditor : public TextEditorBase {
 	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
 	DataEdit *data_edit = nullptr;
 
+	// Lines (0-based) of the issues of a Markdown file, which has no DataEdit (module markdown, #617).
+	Vector<int> markdown_issue_lines;
+
+	void _validate_markdown();
 	void _caret_changed();
 	void _update_mark_color();
 	bool _requires_space_indent() const;

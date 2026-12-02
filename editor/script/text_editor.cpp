@@ -33,20 +33,73 @@
 #include "core/io/data_table_schema.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/templates/hash_set.h"
 #include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/data_edit.h"
 #include "scene/scene_string_names.h"
 
+void TextEditor::_validate_markdown() {
+	// A Markdown file (module markdown, #617) is no data file, so it has no DataEdit: its own validate() is called by class
+	// name, so the editor builds without the module. It checks a copy of the text, so typing does not change the open resource.
+	CodeEdit *te = code_editor->get_text_editor();
+	for (int line : markdown_issue_lines) {
+		if (line >= 0 && line < te->get_line_count()) {
+			te->set_line_background_color(line, Color(0, 0, 0, 0));
+		}
+	}
+	markdown_issue_lines.clear();
+	if (edited_res.is_null() || !edited_res->is_class("Markdown")) {
+		return;
+	}
+	code_editor->set_error("");
+
+	const String text = te->get_text();
+	const int64_t mib = 1024 * 1024;
+	if (text.length() > int64_t(EDITOR_GET("text_editor/data_files/live_parse_max_size_mb")) * mib) {
+		return;
+	}
+	const Ref<TextFile> checker = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("Markdown")));
+	if (checker.is_null()) {
+		return;
+	}
+	checker->set_file_path(edited_res->get_path()); // Resolves relative links.
+	checker->set_text(text);
+	const Ref<DataTableValidation> validation = checker->call("validate");
+	if (validation.is_null() || validation->is_valid()) {
+		return;
+	}
+	const int count = validation->get_issue_count();
+	HashSet<int> marked;
+	const Color mark_color = EDITOR_GET("text_editor/theme/highlighting/mark_color");
+	for (int i = 0; i < count; i++) {
+		const int line = validation->get_issue_line(i) - 1;
+		if (line >= 0 && line < te->get_line_count() && !marked.has(line)) {
+			marked.insert(line);
+			markdown_issue_lines.push_back(line);
+			te->set_line_background_color(line, mark_color);
+		}
+	}
+	markdown_issue_lines.sort();
+	const int first_line = validation->get_issue_line(0);
+	const String first = first_line > 0 ? vformat(TTR("Line %d: %s"), first_line, validation->get_issue_message(0)) : validation->get_issue_message(0);
+	const String error = count == 1 ? first : vformat(TTR("%s issues. %s"), count >= DataEdit::MAX_ISSUES ? itos(count) + "+" : itos(count), first);
+	code_editor->set_error(error.replace("[", "[lb]"));
+	code_editor->set_error_pos(markdown_issue_lines.is_empty() ? 0 : markdown_issue_lines[0], 0);
+}
+
 void TextEditor::_validate_script() {
 	TextEditorBase::_validate_script();
 
-	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
-	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
 	if (data_edit == nullptr) {
+		_validate_markdown();
 		return;
 	}
+
+	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
+	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
 
 	code_editor->set_error("");
 

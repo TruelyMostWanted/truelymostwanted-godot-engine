@@ -973,6 +973,9 @@ String DataFileTable::_get_text() const {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
 	}
+	if (const TextFile *file = Object::cast_to<TextFile>(resource.ptr())) {
+		return file->get_text(); // A text file that is no data file (Markdown, #617): the text is the data.
+	}
 	return String();
 }
 
@@ -988,6 +991,9 @@ bool DataFileTable::_set_text(const String &p_text) {
 	writing = true;
 	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		err = format->parse(p_text, true); // Emits `changed`.
+	} else if (TextFile *file = Object::cast_to<TextFile>(resource.ptr())) {
+		file->set_text(p_text);
+		err = OK;
 	}
 	writing = false;
 	reload();
