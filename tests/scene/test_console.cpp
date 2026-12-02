@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_console)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/input/input.h"
 #include "core/input/input_map.h"
 #include "core/object/callable_mp.h"
 #include "core/object/console_server.h"
@@ -42,6 +43,7 @@ TEST_FORCE_LINK(test_console)
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "servers/display/display_server.h"
 
 namespace TestConsole {
 
@@ -137,7 +139,7 @@ TEST_CASE("[SceneTree][Console] Runs a line and shows the command and the result
 	CHECK(console->get_input_edit()->get_text().is_empty());
 	CHECK(console->get_input_edit()->has_focus());
 
-	console->submit("nope");
+	CHECK(console->submit("nope")->get_error() == ERR_DOES_NOT_EXIST);
 	const String after = console->get_log()->get_parsed_text();
 	CHECK(after.contains("> nope"));
 	CHECK(after.length() > text.length() + 6);
@@ -236,7 +238,7 @@ TEST_CASE("[SceneTree][Console] Stays hidden when the console server is unavaila
 	CHECK_FALSE(console->is_visible());
 	console->show();
 	CHECK_FALSE(console->is_visible());
-	console->submit("anything");
+	CHECK(console->submit("anything")->get_error() == ERR_UNAVAILABLE);
 	CHECK(console->get_log()->get_parsed_text().is_empty());
 	_free_console(console);
 }
@@ -262,6 +264,17 @@ TEST_CASE("[SceneTree][Console] The open action and the three-finger tap toggle 
 	root->push_input(key);
 	CHECK_FALSE(console->is_open());
 
+	// Without a touchscreen a closed console ignores touches.
+	CHECK_FALSE(DisplayServer::get_singleton()->is_touchscreen_available());
+	for (int i = 0; i < 3; i++) {
+		_touch(root, i, true);
+	}
+	for (int i = 0; i < 3; i++) {
+		_touch(root, i, false);
+	}
+	CHECK_FALSE(console->is_open());
+
+	Input::get_singleton()->set_emulate_touch_from_mouse(true);
 	for (int i = 0; i < 3; i++) {
 		_touch(root, i, true);
 	}
@@ -285,10 +298,10 @@ TEST_CASE("[SceneTree][Console] The open action and the three-finger tap toggle 
 	console->set_open_action(StringName());
 	CHECK_FALSE(console->is_processing_input());
 	console->open();
-	CHECK(console->is_processing_input());
-	console->close();
 	CHECK_FALSE(console->is_processing_input());
+	console->close();
 
+	Input::get_singleton()->set_emulate_touch_from_mouse(false);
 	_free_console(console);
 	map->erase_action("test_console_toggle");
 }

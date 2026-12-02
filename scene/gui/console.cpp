@@ -40,6 +40,7 @@
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/viewport.h"
 #include "scene/theme/theme_db.h"
+#include "servers/display/display_server.h"
 
 bool Console::_is_runtime() const {
 	return !Engine::get_singleton()->is_editor_hint();
@@ -79,12 +80,11 @@ void Console::_update_state() {
 			emit_signal(SNAME("closed"));
 		}
 	}
-	// Input events are only needed while open or while a shortcut can open the console.
-	set_process_input(_is_available() && (open_state || !open_action.is_empty() || touch_open_enabled));
+	// Input events are only needed while a shortcut or the tap can toggle the console.
+	set_process_input(_is_available() && (!open_action.is_empty() || touch_open_enabled));
 }
 
 void Console::_set_input_text(const String &p_text) {
-	own_text = p_text;
 	input_edit->set_text(p_text);
 	input_edit->set_caret_column(p_text.length());
 }
@@ -249,9 +249,8 @@ void Console::_text_submitted(const String &p_text) {
 }
 
 void Console::_text_changed(const String &p_text) {
-	if (p_text != own_text) {
-		history_index = -1;
-	}
+	// Typing leaves the history; our own set_text() calls do not emit text_changed.
+	history_index = -1;
 }
 
 void Console::_output_added(const String &p_text, int p_level) {
@@ -293,7 +292,8 @@ void Console::input(const Ref<InputEvent> &p_event) {
 		get_viewport()->set_input_as_handled();
 		return;
 	}
-	if (touch_open_enabled) {
+	// Touch is only watched on devices with a touchscreen, or while open (to close again).
+	if (touch_open_enabled && (open_state || DisplayServer::get_singleton()->is_touchscreen_available())) {
 		_handle_touch(p_event);
 	}
 }
@@ -326,6 +326,12 @@ void Console::_notification(int p_what) {
 			}
 			_update_state();
 			_layout();
+		} break;
+		case NOTIFICATION_APPLICATION_FOCUS_OUT:
+		case NOTIFICATION_WM_WINDOW_FOCUS_OUT: {
+			// A release can be missed while the window is not focused: forget the touches.
+			touches_down.clear();
+			tap_candidate = false;
 		} break;
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			_update_state();
@@ -394,15 +400,17 @@ bool Console::is_open() const {
 	return _is_runtime() ? open_state : is_visible_in_tree();
 }
 
-void Console::submit(const String &p_line) {
-	if (!_is_runtime() || !_is_available()) {
-		return;
+Ref<ConsoleResult> Console::submit(const String &p_line) {
+	if (!_is_runtime()) {
+		return ConsoleResult::create(ERR_UNAVAILABLE, "The console does not run commands in the editor.");
+	}
+	if (!_is_available()) {
+		return ConsoleResult::create(ERR_UNAVAILABLE, "The console is not available in this build.");
 	}
 	input_edit->clear();
-	own_text = String();
 	_reset_navigation();
 	// The server reports the command, its result and errors through output_added, so the log shows them.
-	ConsoleServer::get_singleton()->execute(p_line);
+	return ConsoleServer::get_singleton()->execute(p_line);
 }
 
 void Console::clear() {

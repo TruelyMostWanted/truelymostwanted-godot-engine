@@ -35,12 +35,13 @@
 
 class LineEdit;
 class RichTextLabel;
+class ConsoleResult;
 
 // An in-app console: an input line and a log on top of ConsoleServer. It only calls execute(), complete() and get_history() and listens to output_added.
 class Console : public Control {
 	GDCLASS(Console, Control);
 
-	static constexpr int64_t TAP_MAX_MSEC = 500;
+	static constexpr uint64_t TAP_MAX_MSEC = 500;
 	static constexpr real_t TAP_MAX_MOVE = 40;
 
 	LineEdit *input_edit = nullptr;
@@ -56,14 +57,12 @@ class Console : public Control {
 	// History: -1 = not browsing; draft is the line typed before the first Up.
 	int history_index = -1;
 	String draft;
-	// The text we set ourselves (history or completion), to tell it from typing.
-	String own_text;
 
 	PackedStringArray completion_list;
 	int completion_index = -1;
 	String completion_text;
 
-	// Three-finger tap: touches that are down, and the time the third one went down.
+	// Three-finger tap: touches that are down, and the time the first one went down (the whole tap counts from there).
 	HashSet<int> touches_down;
 	bool tap_candidate = false;
 	bool log_empty = true;
@@ -110,7 +109,7 @@ public:
 	void toggle();
 	bool is_open() const;
 
-	void submit(const String &p_line);
+	Ref<ConsoleResult> submit(const String &p_line);
 	void clear();
 
 	void set_open_action(const StringName &p_action);
@@ -125,6 +124,7 @@ public:
 	RichTextLabel *get_log() const { return log_label; }
 
 	Size2 get_minimum_size() const override;
+	void _on_focus_lost();
 
 	Console();
 };

@@ -66,10 +66,10 @@
 			</description>
 		</method>
 		<method name="submit">
-			<return type="void" />
+			<return type="ConsoleResult" />
 			<param index="0" name="line" type="String" />
 			<description>
-				Runs [param line] as if it was typed and confirmed: the input line is cleared and [method ConsoleServer.execute] runs the line. The log shows the command and its result. Does nothing in the editor or if [ConsoleServer] is not available.
+				Runs [param line] as if it was typed and confirmed: the input line is cleared and [method ConsoleServer.execute] runs the line. The log shows the command and its result. Returns the [ConsoleResult]; in the editor or if [ConsoleServer] is not available it returns a result with [constant ERR_UNAVAILABLE] and runs nothing.
 			</description>
 		</method>
 		<method name="toggle">
@@ -87,7 +87,7 @@
 			The [InputMap] action that opens and closes the console. When it is empty, there is no shortcut. The action also works while the input line has the focus: the key is not typed into the line.
 		</member>
 		<member name="touch_open_enabled" type="bool" setter="set_touch_open_enabled" getter="is_touch_open_enabled" default="true">
-			If [code]true[/code], a short tap with three fingers (at most half a second, with little movement) opens and closes the console. This is the way to open it on devices without a keyboard.
+			If [code]true[/code], a short tap with three fingers (at most half a second, with little movement) opens and closes the console. This is the way to open it on devices without a keyboard. A closed console only watches touches on devices with a touchscreen.
 		</member>
 	</members>
 	<signals>
