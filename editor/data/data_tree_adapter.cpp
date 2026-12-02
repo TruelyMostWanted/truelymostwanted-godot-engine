@@ -38,6 +38,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
@@ -1757,7 +1758,7 @@ String INITreeAdapter::format_path(const PackedStringArray &p_path) const {
 	return section.is_empty() ? key : "[" + section + "] " + key;
 }
 
-// What one line of INI text is, by the rules of INI::parse_sections(): one item per line,
+// What one line of INI text is, by KeyValueScanner (the scanner of INI::parse_sections()): one item per line,
 // `;` and `#` start a comment line, keys before the first header belong to the section "".
 struct INITreeTextLine {
 	enum Kind {
@@ -1775,23 +1776,17 @@ static LocalVector<INITreeTextLine> _ini_tree_scan(const Vector<String> &p_lines
 	result.resize(p_lines.size());
 	String current;
 	for (int i = 0; i < p_lines.size(); i++) {
-		String line = p_lines[i].strip_edges();
-		if (i == 0 && !line.is_empty() && line[0] == 0xFEFF) {
-			line = line.substr(1).strip_edges();
-		}
 		INITreeTextLine &info = result[i];
-		if (!line.is_empty() && line[0] == '[') {
-			current = line.substr(1, line.length() - 2).strip_edges();
+		String name;
+		String value;
+		String error;
+		const KeyValueScanner::Kind kind = KeyValueScanner::classify(p_lines[i], i == 0, name, value, error);
+		if (kind == KeyValueScanner::KIND_SECTION) {
+			current = name;
 			info.kind = INITreeTextLine::KIND_HEADER;
-		} else if (!line.is_empty() && line[0] != ';' && line[0] != '#') {
+		} else if (kind == KeyValueScanner::KIND_ENTRY) {
 			info.kind = INITreeTextLine::KIND_KEY;
-			info.key = line.substr(0, MAX(line.find_char('='), 0)).strip_edges();
-			if (info.key.begins_with("\"")) {
-				const Variant parsed = INI::text_to_value(info.key);
-				if (parsed.get_type() == Variant::STRING) {
-					info.key = parsed;
-				}
-			}
+			info.key = name;
 		}
 		info.section = current;
 	}

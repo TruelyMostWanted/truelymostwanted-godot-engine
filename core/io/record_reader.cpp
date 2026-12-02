@@ -32,6 +32,7 @@
 
 #include "core/io/file_access_memory.h"
 #include "core/io/ini_format.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/record_scan.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
@@ -683,46 +684,16 @@ void RecordReader::_bind_methods() {
 // INIReader: lines straight from the window; values like ConfigFile (INI::text_to_value()).
 
 INIReader::LineKind INIReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
-	const char *begin = p_begin;
-	const char *end = p_end;
-	while (begin < end && uint8_t(*begin) <= ' ') {
-		begin++;
-	}
-	if (begin == end || *begin == ';' || *begin == '#') {
-		return LINE_SKIP;
-	}
-	if (*begin == '[') {
-		const char *stop = end;
-		while (stop > begin && uint8_t(stop[-1]) <= ' ') {
-			stop--;
-		}
-		if (stop - begin < 2 || stop[-1] != ']') {
-			return LINE_SLOW;
-		}
-		const char *inner = begin + 1;
-		const char *inner_end = stop - 1;
-		while (inner < inner_end && uint8_t(*inner) <= ' ') {
-			inner++;
-		}
-		while (inner_end > inner && uint8_t(inner_end[-1]) <= ' ') {
-			inner_end--;
-		}
-		for (const char *c = inner; c < inner_end; c++) {
-			if (uint8_t(*c) >= 0x80) {
-				return LINE_SLOW;
-			}
-		}
-		r_name = inner;
-		r_name_end = inner_end;
-		return LINE_SECTION;
-	}
-	if (uint8_t(*begin) < 0x80) {
-		const char *equal = (const char *)memchr(begin, '=', end - begin);
-		if (equal != nullptr && equal != begin) {
+	switch (KeyValueScanner::classify_bytes(p_begin, p_end, r_name, r_name_end)) {
+		case KeyValueScanner::KIND_SKIP:
+			return LINE_SKIP;
+		case KeyValueScanner::KIND_SECTION:
+			return LINE_SECTION;
+		case KeyValueScanner::KIND_ENTRY:
 			return LINE_KEY;
-		}
+		default:
+			return LINE_SLOW;
 	}
-	return LINE_SLOW;
 }
 
 INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end) {
@@ -734,29 +705,28 @@ INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p
 			return kind;
 		}
 	}
-	const String text = String::utf8(p_begin, int(p_end - p_begin)).strip_edges();
-	if (text.is_empty() || text[0] == ';' || text[0] == '#') {
-		return LINE_SKIP;
-	}
-	if (text[0] == '[') {
-		if (!text.ends_with("]")) {
-			_fail(ERR_PARSE_ERROR, vformat("Line %d: ']' expected.", p_line), p_line);
+	String name;
+	String value;
+	String error;
+	switch (KeyValueScanner::classify(String::utf8(p_begin, int(p_end - p_begin)), p_line == 1, name, value, error)) {
+		case KeyValueScanner::KIND_SKIP:
+			return LINE_SKIP;
+		case KeyValueScanner::KIND_SECTION: {
+			const CharString name_utf8 = name.utf8();
+			name_scratch.clear();
+			if (name_utf8.length() > 0) {
+				RecordScan::append(name_scratch, name_utf8.get_data(), name_utf8.get_data() + name_utf8.length());
+			}
+			r_name = name_scratch.ptr();
+			r_name_end = r_name + name_scratch.size();
+			return LINE_SECTION;
+		}
+		case KeyValueScanner::KIND_ENTRY:
+			return LINE_KEY;
+		default:
+			_fail(ERR_PARSE_ERROR, vformat("Line %d: %s", p_line, error), p_line);
 			return LINE_ERROR;
-		}
-		const CharString name = text.substr(1, text.length() - 2).strip_edges().utf8();
-		name_scratch.clear();
-		if (name.length() > 0) {
-			RecordScan::append(name_scratch, name.get_data(), name.get_data() + name.length());
-		}
-		r_name = name_scratch.ptr();
-		r_name_end = r_name + name_scratch.size();
-		return LINE_SECTION;
 	}
-	if (text.find_char('=') <= 0) {
-		_fail(ERR_PARSE_ERROR, vformat("Line %d: 'key=value' expected.", p_line), p_line);
-		return LINE_ERROR;
-	}
-	return LINE_KEY;
 }
 
 bool INIReader::_read_line_bytes(int &r_line) {
@@ -1216,16 +1186,11 @@ bool INIReader::_read_next() {
 		if (!in_record) {
 			continue;
 		}
-		const String line_text = String::utf8((const char *)record_bytes.ptr(), record_bytes.size()).strip_edges();
-		const int equal = line_text.find_char('=');
-		String key = line_text.substr(0, equal).strip_edges();
-		if (key.begins_with("\"")) {
-			const Variant parsed = INI::text_to_value(key);
-			if (parsed.get_type() == Variant::STRING) {
-				key = parsed;
-			}
-		}
-		const Variant value = INI::text_to_value(line_text.substr(equal + 1));
+		String key;
+		String value_text;
+		String error;
+		KeyValueScanner::classify(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()), false, key, value_text, error);
+		const Variant value = INI::text_to_value(value_text);
 		if (current_sub.is_empty()) {
 			_field_value(key, value);
 		} else {
