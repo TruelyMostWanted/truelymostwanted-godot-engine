@@ -596,6 +596,11 @@ Error ResourceLoaderText::load() {
 					return error;
 				}
 
+				if (!warned_text_file && Object::cast_to<TextFile>(r)) {
+					warned_text_file = true;
+					WARN_PRINT(vformat("'%s' stores a '%s' inside the resource file. Text files live in their own file now; save it as its own file (for example .json or .csv) and reference it by path (#612).", local_path, type));
+				}
+
 				res = Ref<Resource>(r);
 				do_assign = true;
 			}
@@ -745,6 +750,11 @@ Error ResourceLoaderText::load() {
 						ERR_PRINT(_get_error_string());
 						error = ERR_FILE_CORRUPT;
 						return error;
+					}
+
+					if (!warned_text_file && Object::cast_to<TextFile>(r)) {
+						warned_text_file = true;
+						WARN_PRINT(vformat("'%s' stores a '%s' inside the resource file. Text files live in their own file now; save it as its own file (for example .json or .csv) and reference it by path (#612).", local_path, res_type));
 					}
 
 					resource = Ref<Resource>(r);

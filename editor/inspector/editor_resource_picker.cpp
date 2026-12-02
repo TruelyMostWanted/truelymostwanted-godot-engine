@@ -32,6 +32,8 @@
 
 #include "core/input/input.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -433,6 +435,17 @@ void EditorResourcePicker::_update_menu_items() {
 	}
 }
 
+void EditorResourcePicker::_new_file_selected(const String &p_path) {
+	Ref<Resource> new_file = pending_new_file;
+	pending_new_file = Ref<Resource>();
+	ERR_FAIL_COND(new_file.is_null());
+	new_file->set_path(p_path, true);
+	const Error err = ResourceSaver::save(new_file, p_path);
+	ERR_FAIL_COND_MSG(err != OK, vformat("Can't save the new file '%s'.", p_path));
+	edited_resource = new_file;
+	_resource_changed();
+}
+
 void EditorResourcePicker::_edit_menu_cbk(int p_which) {
 	switch (p_which) {
 		case OBJ_MENU_LOAD: {
@@ -634,6 +647,24 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
 
 			Ref<Resource> resp(obj);
 			ERR_BREAK(resp.is_null());
+			// Truely: a text file (CSV, JSON, ...) is never built in, "New" asks for the file path first (#612).
+			if (Object::cast_to<TextFile>(resp.ptr())) {
+				if (!new_file_dialog) {
+					new_file_dialog = memnew(EditorFileDialog);
+					new_file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+					add_child(new_file_dialog);
+					new_file_dialog->connect("file_selected", callable_mp(this, &EditorResourcePicker::_new_file_selected));
+				}
+				pending_new_file = resp;
+				new_file_dialog->clear_filters();
+				if (const TextDataFile *data_file = Object::cast_to<TextDataFile>(resp.ptr())) {
+					for (const String &E : data_file->get_recognized_extensions()) {
+						new_file_dialog->add_filter("*." + E, E.to_upper());
+					}
+				}
+				new_file_dialog->popup_file_dialog();
+				break;
+			}
 			EditorNode::setup_built_in_resource(resp, _get_owner_path()); // Assign a base path for built-in Resources.
 
 			EditorNode::get_editor_data().instantiate_object_properties(obj);

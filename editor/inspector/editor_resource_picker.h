@@ -61,6 +61,8 @@ class EditorResourcePicker : public HBoxContainer {
 	Button *edit_button = nullptr;
 	Button *quick_load_button = nullptr;
 	EditorFileDialog *file_dialog = nullptr;
+	EditorFileDialog *new_file_dialog = nullptr; // Path of a new text file (#612).
+	Ref<Resource> pending_new_file;
 
 	ConfirmationDialog *duplicate_resources_dialog = nullptr;
 	Tree *duplicate_resources_tree = nullptr;
@@ -95,6 +97,7 @@ class EditorResourcePicker : public HBoxContainer {
 	void _resource_selected();
 	void _resource_changed();
 	void _file_selected(const String &p_path);
+	void _new_file_selected(const String &p_path);
 
 	void _resource_saved(Object *p_resource);
 
