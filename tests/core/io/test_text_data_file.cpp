@@ -214,7 +214,7 @@ TEST_CASE("[CSV] Rows, cells and columns by index") {
 	CHECK(csv->find_rows(team, "red") == PackedInt32Array({ 0, 2 }));
 	CHECK(csv->get_column(1) == PackedStringArray({ "Ann", "Bob", "Cleo" }));
 	CHECK(csv->get_row(1) == PackedStringArray({ "2", "Bob", "blue" }));
-	CHECK(csv->get_row_as_dictionary(0)["name"] == "Ann");
+	CHECK(csv->get_row_values(0)["name"] == "Ann");
 
 	csv->set_cell(0, 4, "x"); // Extends the row.
 	CHECK(csv->get_row(0).size() == 5);

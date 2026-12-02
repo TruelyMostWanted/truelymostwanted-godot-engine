@@ -40,7 +40,7 @@ TEST_FORCE_LINK(test_settings_float_precision)
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/settings_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -163,8 +163,8 @@ public:
 	TypedArray<FloatPrecisionEntry> get_entries() const { return entries; }
 };
 
-class FloatPrecisionListServer : public ListSettingsServer {
-	GDCLASS(FloatPrecisionListServer, ListSettingsServer);
+class FloatPrecisionListServer : public RecordSettingsServer {
+	GDCLASS(FloatPrecisionListServer, RecordSettingsServer);
 
 protected:
 	static void _bind_methods() {}

@@ -86,8 +86,8 @@ static void write_file(const String &p_path, const String &p_text) {
 	file->store_string(p_text);
 }
 
-static Ref<AudioBusSettings> make_bus(const String &p_name, float p_volume_db, bool p_mute = false, bool p_solo = false) {
-	Ref<AudioBusSettings> bus;
+static Ref<AudioBusSetting> make_bus(const String &p_name, float p_volume_db, bool p_mute = false, bool p_solo = false) {
+	Ref<AudioBusSetting> bus;
 	bus.instantiate();
 	bus->set_bus_name(p_name);
 	bus->set_volume_db(p_volume_db);
@@ -214,7 +214,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Saved values are applied on startup; 
 		CHECK(text.contains("mute"));
 		// Solo is not stored.
 		CHECK_FALSE(text.contains("solo"));
-		CHECK(AudioBusSettingsRow::get_written_values() == uint32_t(AudioBusSettingsRow::STORED_ALL));
+		CHECK(AudioBusSetting::get_written_values() == uint32_t(AudioBusSetting::STORED_ALL));
 		if (extension == "csv") {
 			// One row per bus.
 			const Vector<String> lines = text.strip_edges().split("\n");
@@ -378,9 +378,9 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Presets: buses not listed stay unchan
 	CHECK(server->get_current_preset().is_null());
 
 	// The preset lists Music only, with a solo value that the project does not store.
-	Ref<AudioBusListSettings> preset;
+	Ref<AudioBusSettings> preset;
 	preset.instantiate();
-	TypedArray<AudioBusSettings> preset_buses;
+	TypedArray<AudioBusSetting> preset_buses;
 	preset_buses.push_back(make_bus("Music", -18.0, true, true));
 	preset_buses.push_back(make_bus("Voice", -1.0));
 	preset->set_buses(preset_buses);
@@ -407,7 +407,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Presets: buses not listed stay unchan
 	CHECK(server->get_current_preset() == preset);
 
 	ERR_PRINT_OFF;
-	CHECK(server->apply_preset(Ref<AudioBusListSettings>()) == ERR_INVALID_PARAMETER);
+	CHECK(server->apply_preset(Ref<AudioBusSettings>()) == ERR_INVALID_PARAMETER);
 	ERR_PRINT_ON;
 	memdelete(server);
 }

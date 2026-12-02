@@ -1316,9 +1316,6 @@
 		<member name="filesystem/path_prefixes/defaults" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [PathPrefixServer] registers [code]appdata://[/code], [code]config://[/code], [code]cache://[/code] and [code]temp://[/code] at startup (on the Web only [code]temp://[/code]). They can still be replaced or removed with [method PathPrefixServer.register_prefix] and [method PathPrefixServer.unregister_prefix].
 		</member>
-		<member name="filesystem/resources/preload_lists" type="PackedStringArray" setter="" getter="" default="PackedStringArray()" deprecated="Use [member filesystem/resources/preloads] instead.">
-			Deprecated name of [member filesystem/resources/preloads]; both are read.
-		</member>
 		<member name="filesystem/resources/preloads" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
 			Paths of [Preloads] resources that [ResourceDatabase] preloads synchronously when the game starts, before the autoloads are created. Not used in the editor.
 		</member>
@@ -1850,19 +1847,19 @@
 			[b]Note:[/b] This property is implemented only on Windows.
 		</member>
 		<member name="input_devices/icons/generic_gamepad" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for gamepads of unknown make ([constant InputIconServer.INPUT_ICON_FAMILY_GENERIC_GAMEPAD]); also the second choice for the Xbox, PlayStation and Nintendo families. Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for gamepads of unknown make ([constant InputIconServer.INPUT_ICON_FAMILY_GENERIC_GAMEPAD]); also the second choice for the Xbox, PlayStation and Nintendo families. Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/keyboard_mouse" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for keys and mouse buttons ([constant InputIconServer.INPUT_ICON_FAMILY_KEYBOARD_MOUSE]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for keys and mouse buttons ([constant InputIconServer.INPUT_ICON_FAMILY_KEYBOARD_MOUSE]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/nintendo" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for Nintendo gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_NINTENDO]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for Nintendo gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_NINTENDO]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/playstation" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for PlayStation gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_PLAYSTATION]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for PlayStation gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_PLAYSTATION]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/xbox" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for Xbox and XInput gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_XBOX]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for Xbox and XInput gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_XBOX]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/joypads/ignore_joypad_on_unfocused_application" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], joypad input (including motion sensors) and LED light changes will be ignored and joypad vibration will be stopped when the application is not focused.
@@ -3926,7 +3923,7 @@
 			The time in seconds that [method SettingsServer.apply_with_confirmation] waits for [method SettingsServer.confirm_changes] by default. When the time is over, the previous values are restored. Used when [method SettingsServer.apply_with_confirmation] is called without a timeout, and for values with [constant SettingsServer.SETTING_FLAG_CONFIRM] in [constant SettingsServer.APPLY_MODE_IMMEDIATE].
 		</member>
 		<member name="settings/general/default_format" type="int" setter="" getter="" default="1">
-			The text format of the settings files, a value of [enum ResourceTextSerializer.Format]: [constant ResourceTextSerializer.FORMAT_INI] (plain INI that players can edit, the default), [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV], [constant ResourceTextSerializer.FORMAT_XML], [constant ResourceTextSerializer.FORMAT_TOML] or [constant ResourceTextSerializer.FORMAT_YAML]. The file extension always follows the format. A domain can use another format with its own [code]settings/&lt;domain&gt;/override_format[/code] and [code]settings/&lt;domain&gt;/format[/code]. CSV is only used by [ListSettingsServer] domains whose list fits the CSV format (see [method ResourceTextSerializer.can_serialize]); a format that is not available (TOML or YAML with its module disabled) can't be used either. These domains use INI instead and print a warning once. See [method SettingsServerManager.get_storage_format].
+			The text format of the settings files, a value of [enum ResourceTextSerializer.Format]: [constant ResourceTextSerializer.FORMAT_INI] (plain INI that players can edit, the default), [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV], [constant ResourceTextSerializer.FORMAT_XML], [constant ResourceTextSerializer.FORMAT_TOML] or [constant ResourceTextSerializer.FORMAT_YAML]. The file extension always follows the format. A domain can use another format with its own [code]settings/&lt;domain&gt;/override_format[/code] and [code]settings/&lt;domain&gt;/format[/code]. CSV is only used by [RecordSettingsServer] domains whose list fits the CSV format (see [method ResourceTextSerializer.can_serialize]); a format that is not available (TOML or YAML with its module disabled) can't be used either. These domains use INI instead and print a warning once. See [method SettingsServerManager.get_storage_format].
 		</member>
 		<member name="settings/general/folder" type="String" setter="" getter="" default="&quot;user://settings&quot;">
 			The folder with the settings files. A settings server stores its file as [code]&lt;folder&gt;/&lt;file_name&gt;.&lt;extension of the format&gt;[/code], with the file name and format of its domain group [code]settings/&lt;domain&gt;/[/code], unless [member SettingsServer.file_path] is set at runtime. Keep it in [code]user://[/code]: [code]res://[/code] is read-only in exported games.

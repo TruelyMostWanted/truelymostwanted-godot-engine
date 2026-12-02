@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="InputMapSettingsRow" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="InputMapSetting" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		One action as stored in a version 2 file of [InputMapSettingsServer].
 	</brief_description>
 	<description>
-		The file form of an [InputAction] in the settings files of [InputMapSettingsServer] before format version 3: the events are one text cell ([member bindings]). The server only reads it, to load old files; it writes [InputMapSettingsAction] and [InputMapSettingsEventRow]. Games do not need this class.
+		The file form of an [InputAction] in the settings files of [InputMapSettingsServer] before format version 3: the events are one text cell ([member bindings]). The server only reads it, to load old files; it writes [InputMapSettingsAction] and [InputMapSettingEvent]. Games do not need this class.
 	</description>
 	<tutorials>
 	</tutorials>

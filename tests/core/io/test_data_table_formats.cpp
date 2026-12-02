@@ -846,7 +846,7 @@ TEST_CASE("[DataTable][Formats] A .gdtable 1.0 file loads and the key flag is ve
 }
 
 TEST_CASE("[DataTable][Formats] The hint schema sets the column order on read") {
-	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	const Ref<DataTableSchema> hint = DataTableSchema::create_from_data(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
 	const Ref<DataTable> table = DataTable::create_from_text("id,name,hp\n1,Archer,40\n", DataTable::FORMAT_CSV, hint);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_column_name(0) == StringName("hp")); // The hint columns swap places, `name` stays between them.
@@ -903,7 +903,7 @@ TEST_CASE("[DataTable][Formats] The key cache follows set_key_column() and renam
 }
 
 TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema alone") {
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
 	shared->set_key_column("id");
 	shared->set_path_cache("res://shared_test_schema.tres");
 	Ref<DataTable> table;
@@ -963,7 +963,7 @@ TEST_CASE("[DataTable][Formats] A CSV int key is read with a schema") {
 	Dictionary columns;
 	columns["id"] = (int)Variant::INT;
 	columns["hp"] = (int)Variant::INT;
-	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(columns);
+	const Ref<DataTableSchema> hint = DataTableSchema::create_from_data(columns);
 	hint->set_key_column("id");
 	const Ref<DataTable> table = DataTable::create_from_text("id,hp\n7,10\n12,20\n", DataTable::FORMAT_CSV, hint);
 	REQUIRE(table.is_valid());

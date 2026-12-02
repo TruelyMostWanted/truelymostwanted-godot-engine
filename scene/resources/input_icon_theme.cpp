@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  input_icon_set.cpp                                                    */
+/*  input_icon_theme.cpp                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "input_icon_set.h"
+#include "input_icon_theme.h"
 
 #include "core/input/input_action.h"
 #include "core/object/class_db.h"
@@ -40,7 +40,7 @@ static const char *_text_types[] = { "Keyboard", "Mouse", "Gamepad", "GamepadAxi
 static const char *_property_prefixes[] = { "keyboard/", "mouse/", "gamepad_buttons/", "gamepad_axes/" };
 static constexpr int MOUSE_BUTTON_COUNT = 9; // MouseButton::LEFT (1) to MouseButton::MB_XBUTTON2 (9).
 
-bool InputIconSet::_event_to_index(const Ref<InputEvent> &p_event, Category &r_category, int &r_index) {
+bool InputIconTheme::_event_to_index(const Ref<InputEvent> &p_event, Category &r_category, int &r_index) {
 	const Ref<InputEventKey> key_event = p_event;
 	if (key_event.is_valid()) {
 		// The code of the text form: physical keycode, else keycode, else key label.
@@ -89,7 +89,7 @@ bool InputIconSet::_event_to_index(const Ref<InputEvent> &p_event, Category &r_c
 	return false;
 }
 
-String InputIconSet::_index_to_name(Category p_category, int p_index) {
+String InputIconTheme::_index_to_name(Category p_category, int p_index) {
 	Ref<InputEvent> event;
 	switch (p_category) {
 		case CATEGORY_KEY: {
@@ -120,7 +120,7 @@ String InputIconSet::_index_to_name(Category p_category, int p_index) {
 	return colon >= 0 ? text.substr(colon + 1) : String();
 }
 
-int InputIconSet::_name_to_index(Category p_category, const String &p_name) {
+int InputIconTheme::_name_to_index(Category p_category, const String &p_name) {
 	if (p_category < 0 || p_category >= CATEGORY_MAX || p_name.strip_edges().is_empty()) {
 		return -1;
 	}
@@ -133,7 +133,7 @@ int InputIconSet::_name_to_index(Category p_category, const String &p_name) {
 	return index;
 }
 
-HashMap<int, Ref<Texture2D>> &InputIconSet::_get_map(Category p_category) {
+HashMap<int, Ref<Texture2D>> &InputIconTheme::_get_map(Category p_category) {
 	switch (p_category) {
 		case CATEGORY_MOUSE_BUTTON:
 			return mouse_button_icons;
@@ -146,11 +146,11 @@ HashMap<int, Ref<Texture2D>> &InputIconSet::_get_map(Category p_category) {
 	}
 }
 
-const HashMap<int, Ref<Texture2D>> &InputIconSet::_get_map(Category p_category) const {
-	return const_cast<InputIconSet *>(this)->_get_map(p_category);
+const HashMap<int, Ref<Texture2D>> &InputIconTheme::_get_map(Category p_category) const {
+	return const_cast<InputIconTheme *>(this)->_get_map(p_category);
 }
 
-void InputIconSet::_set_icon(Category p_category, int p_index, const Ref<Texture2D> &p_icon) {
+void InputIconTheme::_set_icon(Category p_category, int p_index, const Ref<Texture2D> &p_icon) {
 	HashMap<int, Ref<Texture2D>> &map = _get_map(p_category);
 	if (p_icon.is_null()) {
 		if (!map.erase(p_index)) {
@@ -166,13 +166,13 @@ void InputIconSet::_set_icon(Category p_category, int p_index, const Ref<Texture
 	emit_changed();
 }
 
-Ref<Texture2D> InputIconSet::_get_icon(Category p_category, int p_index) const {
+Ref<Texture2D> InputIconTheme::_get_icon(Category p_category, int p_index) const {
 	const HashMap<int, Ref<Texture2D>> &map = _get_map(p_category);
 	const HashMap<int, Ref<Texture2D>>::ConstIterator found = map.find(p_index);
 	return found ? found->value : Ref<Texture2D>();
 }
 
-Dictionary InputIconSet::_get_icon_dictionary(Category p_category) const {
+Dictionary InputIconTheme::_get_icon_dictionary(Category p_category) const {
 	// Sorted by index, so saved files do not change with the hash order.
 	const HashMap<int, Ref<Texture2D>> &map = _get_map(p_category);
 	LocalVector<int> indices;
@@ -191,7 +191,7 @@ Dictionary InputIconSet::_get_icon_dictionary(Category p_category) const {
 	return icons;
 }
 
-void InputIconSet::_set_icon_dictionary(Category p_category, const Dictionary &p_icons) {
+void InputIconTheme::_set_icon_dictionary(Category p_category, const Dictionary &p_icons) {
 	HashMap<int, Ref<Texture2D>> &map = _get_map(p_category);
 	map.clear();
 	PackedStringArray unknown;
@@ -213,10 +213,10 @@ void InputIconSet::_set_icon_dictionary(Category p_category, const Dictionary &p
 		map[index] = icon;
 	}
 	emit_changed();
-	ERR_FAIL_COND_MSG(!unknown.is_empty(), vformat("InputIconSet: unknown input names ignored: %s.", String(", ").join(unknown)));
+	ERR_FAIL_COND_MSG(!unknown.is_empty(), vformat("InputIconTheme: unknown input names ignored: %s.", String(", ").join(unknown)));
 }
 
-bool InputIconSet::_property_to_index(const StringName &p_property, Category &r_category, int &r_index) {
+bool InputIconTheme::_property_to_index(const StringName &p_property, Category &r_category, int &r_index) {
 	const String property = p_property;
 	for (int i = 0; i < CATEGORY_MAX; i++) {
 		if (property.begins_with(_property_prefixes[i])) {
@@ -232,7 +232,7 @@ bool InputIconSet::_property_to_index(const StringName &p_property, Category &r_
 	return false;
 }
 
-bool InputIconSet::_set(const StringName &p_name, const Variant &p_value) {
+bool InputIconTheme::_set(const StringName &p_name, const Variant &p_value) {
 	Category category = CATEGORY_MAX;
 	int index = -1;
 	if (!_property_to_index(p_name, category, index)) {
@@ -242,7 +242,7 @@ bool InputIconSet::_set(const StringName &p_name, const Variant &p_value) {
 	return true;
 }
 
-bool InputIconSet::_get(const StringName &p_name, Variant &r_ret) const {
+bool InputIconTheme::_get(const StringName &p_name, Variant &r_ret) const {
 	Category category = CATEGORY_MAX;
 	int index = -1;
 	if (!_property_to_index(p_name, category, index)) {
@@ -252,7 +252,7 @@ bool InputIconSet::_get(const StringName &p_name, Variant &r_ret) const {
 	return true;
 }
 
-void InputIconSet::_get_property_list(List<PropertyInfo> *p_list) const {
+void InputIconTheme::_get_property_list(List<PropertyInfo> *p_list) const {
 	// Editor only: the values are saved in the dictionaries.
 	const uint32_t usage = PROPERTY_USAGE_EDITOR;
 	HashSet<int> keys_found;
@@ -279,13 +279,13 @@ void InputIconSet::_get_property_list(List<PropertyInfo> *p_list) const {
 	}
 }
 
-bool InputIconSet::_property_can_revert(const StringName &p_name) const {
+bool InputIconTheme::_property_can_revert(const StringName &p_name) const {
 	Category category = CATEGORY_MAX;
 	int index = -1;
 	return _property_to_index(p_name, category, index);
 }
 
-bool InputIconSet::_property_get_revert(const StringName &p_name, Variant &r_property) const {
+bool InputIconTheme::_property_get_revert(const StringName &p_name, Variant &r_property) const {
 	Category category = CATEGORY_MAX;
 	int index = -1;
 	if (!_property_to_index(p_name, category, index)) {
@@ -295,123 +295,123 @@ bool InputIconSet::_property_get_revert(const StringName &p_name, Variant &r_pro
 	return true;
 }
 
-void InputIconSet::set_key_icon(Key p_key, const Ref<Texture2D> &p_icon) {
+void InputIconTheme::set_key_icon(Key p_key, const Ref<Texture2D> &p_icon) {
 	const Key code = p_key & KeyModifierMask::CODE_MASK;
-	ERR_FAIL_COND_MSG(code == Key::NONE, "InputIconSet: the key must not be KEY_NONE.");
+	ERR_FAIL_COND_MSG(code == Key::NONE, "InputIconTheme: the key must not be KEY_NONE.");
 	_set_icon(CATEGORY_KEY, int(code), p_icon);
 }
 
-Ref<Texture2D> InputIconSet::get_key_icon(Key p_key) const {
+Ref<Texture2D> InputIconTheme::get_key_icon(Key p_key) const {
 	return _get_icon(CATEGORY_KEY, int(p_key & KeyModifierMask::CODE_MASK));
 }
 
-void InputIconSet::set_mouse_button_icon(MouseButton p_button, const Ref<Texture2D> &p_icon) {
-	ERR_FAIL_COND_MSG(p_button == MouseButton::NONE, "InputIconSet: the mouse button must not be MOUSE_BUTTON_NONE.");
+void InputIconTheme::set_mouse_button_icon(MouseButton p_button, const Ref<Texture2D> &p_icon) {
+	ERR_FAIL_COND_MSG(p_button == MouseButton::NONE, "InputIconTheme: the mouse button must not be MOUSE_BUTTON_NONE.");
 	_set_icon(CATEGORY_MOUSE_BUTTON, int(p_button), p_icon);
 }
 
-Ref<Texture2D> InputIconSet::get_mouse_button_icon(MouseButton p_button) const {
+Ref<Texture2D> InputIconTheme::get_mouse_button_icon(MouseButton p_button) const {
 	return _get_icon(CATEGORY_MOUSE_BUTTON, int(p_button));
 }
 
-void InputIconSet::set_joy_button_icon(JoyButton p_button, const Ref<Texture2D> &p_icon) {
-	ERR_FAIL_COND_MSG(int(p_button) < 0 || p_button >= JoyButton::MAX, "InputIconSet: invalid joypad button.");
+void InputIconTheme::set_joy_button_icon(JoyButton p_button, const Ref<Texture2D> &p_icon) {
+	ERR_FAIL_COND_MSG(int(p_button) < 0 || p_button >= JoyButton::MAX, "InputIconTheme: invalid joypad button.");
 	_set_icon(CATEGORY_JOY_BUTTON, int(p_button), p_icon);
 }
 
-Ref<Texture2D> InputIconSet::get_joy_button_icon(JoyButton p_button) const {
+Ref<Texture2D> InputIconTheme::get_joy_button_icon(JoyButton p_button) const {
 	return _get_icon(CATEGORY_JOY_BUTTON, int(p_button));
 }
 
-void InputIconSet::set_joy_axis_icon(JoyAxis p_axis, float p_direction, const Ref<Texture2D> &p_icon) {
-	ERR_FAIL_COND_MSG(int(p_axis) < 0 || p_axis >= JoyAxis::MAX, "InputIconSet: invalid joypad axis.");
+void InputIconTheme::set_joy_axis_icon(JoyAxis p_axis, float p_direction, const Ref<Texture2D> &p_icon) {
+	ERR_FAIL_COND_MSG(int(p_axis) < 0 || p_axis >= JoyAxis::MAX, "InputIconTheme: invalid joypad axis.");
 	_set_icon(CATEGORY_JOY_AXIS, _axis_index(p_axis, p_direction), p_icon);
 }
 
-Ref<Texture2D> InputIconSet::get_joy_axis_icon(JoyAxis p_axis, float p_direction) const {
+Ref<Texture2D> InputIconTheme::get_joy_axis_icon(JoyAxis p_axis, float p_direction) const {
 	if (int(p_axis) < 0) {
 		return Ref<Texture2D>();
 	}
 	return _get_icon(CATEGORY_JOY_AXIS, _axis_index(p_axis, p_direction));
 }
 
-void InputIconSet::set_key_icons(const Dictionary &p_icons) {
+void InputIconTheme::set_key_icons(const Dictionary &p_icons) {
 	_set_icon_dictionary(CATEGORY_KEY, p_icons);
 }
 
-Dictionary InputIconSet::get_key_icons() const {
+Dictionary InputIconTheme::get_key_icons() const {
 	return _get_icon_dictionary(CATEGORY_KEY);
 }
 
-void InputIconSet::set_mouse_button_icons(const Dictionary &p_icons) {
+void InputIconTheme::set_mouse_button_icons(const Dictionary &p_icons) {
 	_set_icon_dictionary(CATEGORY_MOUSE_BUTTON, p_icons);
 }
 
-Dictionary InputIconSet::get_mouse_button_icons() const {
+Dictionary InputIconTheme::get_mouse_button_icons() const {
 	return _get_icon_dictionary(CATEGORY_MOUSE_BUTTON);
 }
 
-void InputIconSet::set_joy_button_icons(const Dictionary &p_icons) {
+void InputIconTheme::set_joy_button_icons(const Dictionary &p_icons) {
 	_set_icon_dictionary(CATEGORY_JOY_BUTTON, p_icons);
 }
 
-Dictionary InputIconSet::get_joy_button_icons() const {
+Dictionary InputIconTheme::get_joy_button_icons() const {
 	return _get_icon_dictionary(CATEGORY_JOY_BUTTON);
 }
 
-void InputIconSet::set_joy_axis_icons(const Dictionary &p_icons) {
+void InputIconTheme::set_joy_axis_icons(const Dictionary &p_icons) {
 	_set_icon_dictionary(CATEGORY_JOY_AXIS, p_icons);
 }
 
-Dictionary InputIconSet::get_joy_axis_icons() const {
+Dictionary InputIconTheme::get_joy_axis_icons() const {
 	return _get_icon_dictionary(CATEGORY_JOY_AXIS);
 }
 
-void InputIconSet::set_fallback_key_icon(const Ref<Texture2D> &p_icon) {
+void InputIconTheme::set_fallback_key_icon(const Ref<Texture2D> &p_icon) {
 	if (fallback_key_icon != p_icon) {
 		fallback_key_icon = p_icon;
 		emit_changed();
 	}
 }
 
-Ref<Texture2D> InputIconSet::get_fallback_key_icon() const {
+Ref<Texture2D> InputIconTheme::get_fallback_key_icon() const {
 	return fallback_key_icon;
 }
 
-void InputIconSet::set_fallback_mouse_button_icon(const Ref<Texture2D> &p_icon) {
+void InputIconTheme::set_fallback_mouse_button_icon(const Ref<Texture2D> &p_icon) {
 	if (fallback_mouse_button_icon != p_icon) {
 		fallback_mouse_button_icon = p_icon;
 		emit_changed();
 	}
 }
 
-Ref<Texture2D> InputIconSet::get_fallback_mouse_button_icon() const {
+Ref<Texture2D> InputIconTheme::get_fallback_mouse_button_icon() const {
 	return fallback_mouse_button_icon;
 }
 
-void InputIconSet::set_fallback_joy_button_icon(const Ref<Texture2D> &p_icon) {
+void InputIconTheme::set_fallback_joy_button_icon(const Ref<Texture2D> &p_icon) {
 	if (fallback_joy_button_icon != p_icon) {
 		fallback_joy_button_icon = p_icon;
 		emit_changed();
 	}
 }
 
-Ref<Texture2D> InputIconSet::get_fallback_joy_button_icon() const {
+Ref<Texture2D> InputIconTheme::get_fallback_joy_button_icon() const {
 	return fallback_joy_button_icon;
 }
 
-void InputIconSet::set_fallback_joy_axis_icon(const Ref<Texture2D> &p_icon) {
+void InputIconTheme::set_fallback_joy_axis_icon(const Ref<Texture2D> &p_icon) {
 	if (fallback_joy_axis_icon != p_icon) {
 		fallback_joy_axis_icon = p_icon;
 		emit_changed();
 	}
 }
 
-Ref<Texture2D> InputIconSet::get_fallback_joy_axis_icon() const {
+Ref<Texture2D> InputIconTheme::get_fallback_joy_axis_icon() const {
 	return fallback_joy_axis_icon;
 }
 
-Ref<Texture2D> InputIconSet::get_icon(const Ref<InputEvent> &p_event, bool p_use_fallback) const {
+Ref<Texture2D> InputIconTheme::get_icon(const Ref<InputEvent> &p_event, bool p_use_fallback) const {
 	Category category = CATEGORY_MAX;
 	int index = -1;
 	if (!_event_to_index(p_event, category, index)) {
@@ -424,11 +424,11 @@ Ref<Texture2D> InputIconSet::get_icon(const Ref<InputEvent> &p_event, bool p_use
 	return get_fallback_icon(p_event);
 }
 
-Ref<Texture2D> InputIconSet::get_icon_for_text(const String &p_text, bool p_use_fallback) const {
+Ref<Texture2D> InputIconTheme::get_icon_for_text(const String &p_text, bool p_use_fallback) const {
 	return get_icon(InputAction::text_to_event(p_text), p_use_fallback);
 }
 
-Ref<Texture2D> InputIconSet::get_fallback_icon(const Ref<InputEvent> &p_event) const {
+Ref<Texture2D> InputIconTheme::get_fallback_icon(const Ref<InputEvent> &p_event) const {
 	Category category = CATEGORY_MAX;
 	int index = -1;
 	if (!_event_to_index(p_event, category, index)) {
@@ -448,11 +448,11 @@ Ref<Texture2D> InputIconSet::get_fallback_icon(const Ref<InputEvent> &p_event) c
 	}
 }
 
-bool InputIconSet::has_icon(const Ref<InputEvent> &p_event) const {
+bool InputIconTheme::has_icon(const Ref<InputEvent> &p_event) const {
 	return get_icon(p_event, false).is_valid();
 }
 
-void InputIconSet::clear() {
+void InputIconTheme::clear() {
 	key_icons.clear();
 	mouse_button_icons.clear();
 	joy_button_icons.clear();
@@ -464,39 +464,39 @@ void InputIconSet::clear() {
 	emit_changed();
 }
 
-void InputIconSet::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_key_icon", "key", "icon"), &InputIconSet::set_key_icon);
-	ClassDB::bind_method(D_METHOD("get_key_icon", "key"), &InputIconSet::get_key_icon);
-	ClassDB::bind_method(D_METHOD("set_mouse_button_icon", "button", "icon"), &InputIconSet::set_mouse_button_icon);
-	ClassDB::bind_method(D_METHOD("get_mouse_button_icon", "button"), &InputIconSet::get_mouse_button_icon);
-	ClassDB::bind_method(D_METHOD("set_joy_button_icon", "button", "icon"), &InputIconSet::set_joy_button_icon);
-	ClassDB::bind_method(D_METHOD("get_joy_button_icon", "button"), &InputIconSet::get_joy_button_icon);
-	ClassDB::bind_method(D_METHOD("set_joy_axis_icon", "axis", "direction", "icon"), &InputIconSet::set_joy_axis_icon);
-	ClassDB::bind_method(D_METHOD("get_joy_axis_icon", "axis", "direction"), &InputIconSet::get_joy_axis_icon);
+void InputIconTheme::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_key_icon", "key", "icon"), &InputIconTheme::set_key_icon);
+	ClassDB::bind_method(D_METHOD("get_key_icon", "key"), &InputIconTheme::get_key_icon);
+	ClassDB::bind_method(D_METHOD("set_mouse_button_icon", "button", "icon"), &InputIconTheme::set_mouse_button_icon);
+	ClassDB::bind_method(D_METHOD("get_mouse_button_icon", "button"), &InputIconTheme::get_mouse_button_icon);
+	ClassDB::bind_method(D_METHOD("set_joy_button_icon", "button", "icon"), &InputIconTheme::set_joy_button_icon);
+	ClassDB::bind_method(D_METHOD("get_joy_button_icon", "button"), &InputIconTheme::get_joy_button_icon);
+	ClassDB::bind_method(D_METHOD("set_joy_axis_icon", "axis", "direction", "icon"), &InputIconTheme::set_joy_axis_icon);
+	ClassDB::bind_method(D_METHOD("get_joy_axis_icon", "axis", "direction"), &InputIconTheme::get_joy_axis_icon);
 
-	ClassDB::bind_method(D_METHOD("set_key_icons", "icons"), &InputIconSet::set_key_icons);
-	ClassDB::bind_method(D_METHOD("get_key_icons"), &InputIconSet::get_key_icons);
-	ClassDB::bind_method(D_METHOD("set_mouse_button_icons", "icons"), &InputIconSet::set_mouse_button_icons);
-	ClassDB::bind_method(D_METHOD("get_mouse_button_icons"), &InputIconSet::get_mouse_button_icons);
-	ClassDB::bind_method(D_METHOD("set_joy_button_icons", "icons"), &InputIconSet::set_joy_button_icons);
-	ClassDB::bind_method(D_METHOD("get_joy_button_icons"), &InputIconSet::get_joy_button_icons);
-	ClassDB::bind_method(D_METHOD("set_joy_axis_icons", "icons"), &InputIconSet::set_joy_axis_icons);
-	ClassDB::bind_method(D_METHOD("get_joy_axis_icons"), &InputIconSet::get_joy_axis_icons);
+	ClassDB::bind_method(D_METHOD("set_key_icons", "icons"), &InputIconTheme::set_key_icons);
+	ClassDB::bind_method(D_METHOD("get_key_icons"), &InputIconTheme::get_key_icons);
+	ClassDB::bind_method(D_METHOD("set_mouse_button_icons", "icons"), &InputIconTheme::set_mouse_button_icons);
+	ClassDB::bind_method(D_METHOD("get_mouse_button_icons"), &InputIconTheme::get_mouse_button_icons);
+	ClassDB::bind_method(D_METHOD("set_joy_button_icons", "icons"), &InputIconTheme::set_joy_button_icons);
+	ClassDB::bind_method(D_METHOD("get_joy_button_icons"), &InputIconTheme::get_joy_button_icons);
+	ClassDB::bind_method(D_METHOD("set_joy_axis_icons", "icons"), &InputIconTheme::set_joy_axis_icons);
+	ClassDB::bind_method(D_METHOD("get_joy_axis_icons"), &InputIconTheme::get_joy_axis_icons);
 
-	ClassDB::bind_method(D_METHOD("set_fallback_key_icon", "icon"), &InputIconSet::set_fallback_key_icon);
-	ClassDB::bind_method(D_METHOD("get_fallback_key_icon"), &InputIconSet::get_fallback_key_icon);
-	ClassDB::bind_method(D_METHOD("set_fallback_mouse_button_icon", "icon"), &InputIconSet::set_fallback_mouse_button_icon);
-	ClassDB::bind_method(D_METHOD("get_fallback_mouse_button_icon"), &InputIconSet::get_fallback_mouse_button_icon);
-	ClassDB::bind_method(D_METHOD("set_fallback_joy_button_icon", "icon"), &InputIconSet::set_fallback_joy_button_icon);
-	ClassDB::bind_method(D_METHOD("get_fallback_joy_button_icon"), &InputIconSet::get_fallback_joy_button_icon);
-	ClassDB::bind_method(D_METHOD("set_fallback_joy_axis_icon", "icon"), &InputIconSet::set_fallback_joy_axis_icon);
-	ClassDB::bind_method(D_METHOD("get_fallback_joy_axis_icon"), &InputIconSet::get_fallback_joy_axis_icon);
+	ClassDB::bind_method(D_METHOD("set_fallback_key_icon", "icon"), &InputIconTheme::set_fallback_key_icon);
+	ClassDB::bind_method(D_METHOD("get_fallback_key_icon"), &InputIconTheme::get_fallback_key_icon);
+	ClassDB::bind_method(D_METHOD("set_fallback_mouse_button_icon", "icon"), &InputIconTheme::set_fallback_mouse_button_icon);
+	ClassDB::bind_method(D_METHOD("get_fallback_mouse_button_icon"), &InputIconTheme::get_fallback_mouse_button_icon);
+	ClassDB::bind_method(D_METHOD("set_fallback_joy_button_icon", "icon"), &InputIconTheme::set_fallback_joy_button_icon);
+	ClassDB::bind_method(D_METHOD("get_fallback_joy_button_icon"), &InputIconTheme::get_fallback_joy_button_icon);
+	ClassDB::bind_method(D_METHOD("set_fallback_joy_axis_icon", "icon"), &InputIconTheme::set_fallback_joy_axis_icon);
+	ClassDB::bind_method(D_METHOD("get_fallback_joy_axis_icon"), &InputIconTheme::get_fallback_joy_axis_icon);
 
-	ClassDB::bind_method(D_METHOD("get_icon", "event", "use_fallback"), &InputIconSet::get_icon, DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("get_icon_for_text", "text", "use_fallback"), &InputIconSet::get_icon_for_text, DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("get_fallback_icon", "event"), &InputIconSet::get_fallback_icon);
-	ClassDB::bind_method(D_METHOD("has_icon", "event"), &InputIconSet::has_icon);
-	ClassDB::bind_method(D_METHOD("clear"), &InputIconSet::clear);
+	ClassDB::bind_method(D_METHOD("get_icon", "event", "use_fallback"), &InputIconTheme::get_icon, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_icon_for_text", "text", "use_fallback"), &InputIconTheme::get_icon_for_text, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_fallback_icon", "event"), &InputIconTheme::get_fallback_icon);
+	ClassDB::bind_method(D_METHOD("has_icon", "event"), &InputIconTheme::has_icon);
+	ClassDB::bind_method(D_METHOD("clear"), &InputIconTheme::clear);
 
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "key_icons", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_key_icons", "get_key_icons");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "mouse_button_icons", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_mouse_button_icons", "get_mouse_button_icons");

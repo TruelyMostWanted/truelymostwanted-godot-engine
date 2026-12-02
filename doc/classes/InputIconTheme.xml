@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="InputIconSet" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="InputIconTheme" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Custom icons per key, mouse button, gamepad button and gamepad axis direction.
 	</brief_description>
 	<description>
-		An [InputIconSet] assigns a [Texture2D] to each [enum Key], [enum MouseButton], [enum JoyButton] and gamepad axis direction, plus one fallback icon per event type. Use it for in-game button prompts, and register it in [InputIconServer] (or in the project settings [code]input_devices/icons/*[/code]) so the editor's Input Map shows the icons too.
+		An [InputIconTheme] assigns a [Texture2D] to each [enum Key], [enum MouseButton], [enum JoyButton] and gamepad axis direction, plus one fallback icon per event type. Use it for in-game button prompts, and register it in [InputIconServer] (or in the project settings [code]input_devices/icons/*[/code]) so the editor's Input Map shows the icons too.
 		In the Inspector, every value has its own property, grouped as [b]Keyboard[/b], [b]Mouse[/b], [b]Gamepad Buttons[/b] and [b]Gamepad Axes[/b]. The icons are saved in [member key_icons], [member mouse_button_icons], [member joy_button_icons] and [member joy_axis_icons], keyed by the text names of [method InputAction.event_to_text] ([code]"Space"[/code], [code]"Left"[/code], [code]"LeftStickPress"[/code], [code]"LeftStickLeft"[/code]).
 		[codeblocks]
 		[gdscript]
-		var icons = InputIconSet.new()
+		var icons = InputIconTheme.new()
 		icons.set_key_icon(KEY_SPACE, preload("res://prompts/space.png"))
 		icons.set_joy_button_icon(JOY_BUTTON_A, preload("res://prompts/a.png"))
 		icons.set_joy_axis_icon(JOY_AXIS_LEFT_X, -1.0, preload("res://prompts/left_stick_left.png"))
 		var icon = icons.get_icon_for_text("Gamepad:A")
 		[/gdscript]
 		[csharp]
-		var icons = new InputIconSet();
+		var icons = new InputIconTheme();
 		icons.SetKeyIcon(Key.Space, GD.Load&lt;Texture2D&gt;("res://prompts/space.png"));
 		icons.SetJoyButtonIcon(JoyButton.A, GD.Load&lt;Texture2D&gt;("res://prompts/a.png"));
 		icons.SetJoyAxisIcon(JoyAxis.LeftX, -1.0f, GD.Load&lt;Texture2D&gt;("res://prompts/left_stick_left.png"));

@@ -102,7 +102,7 @@ public:
 	int get_row_count() const;
 	int get_column_count() const;
 	PackedStringArray get_row(int p_row) const;
-	Dictionary get_row_as_dictionary(int p_row) const;
+	Dictionary get_row_values(int p_row) const;
 	void append_row(const PackedStringArray &p_values);
 	void insert_row(int p_row, const PackedStringArray &p_values);
 	void remove_row(int p_row);

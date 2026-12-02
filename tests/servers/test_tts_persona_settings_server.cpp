@@ -88,7 +88,7 @@ TEST_CASE("[TTSPersonaSettingsServer] The domain is an engine singleton register
 	CHECK(SettingsServerManager::get_singleton()->get_server("tts_personas") == server);
 	CHECK(server->get_domain() == StringName("tts_personas"));
 	CHECK(server->get_apply_phase() == SettingsServer::APPLY_PHASE_SERVERS);
-	CHECK(server->get_list_property() == StringName("personas"));
+	CHECK(server->get_records_property() == StringName("personas"));
 	CHECK(server->get_entry_key() == StringName("persona_name"));
 
 	CHECK(server->get_file_path() == "user://settings/tts_personas.ini");

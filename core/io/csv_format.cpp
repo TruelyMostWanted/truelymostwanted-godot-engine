@@ -270,7 +270,7 @@ PackedStringArray CSV::get_row(int p_row) const {
 	return rows[p_row];
 }
 
-Dictionary CSV::get_row_as_dictionary(int p_row) const {
+Dictionary CSV::get_row_values(int p_row) const {
 	const Array rows = _get_rows();
 	ERR_FAIL_INDEX_V(p_row, rows.size(), Dictionary());
 	ERR_FAIL_COND_V_MSG(header.is_empty(), Dictionary(), "The CSV has no header: use get_row() instead.");
@@ -731,7 +731,7 @@ void CSV::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_row_count"), &CSV::get_row_count);
 	ClassDB::bind_method(D_METHOD("get_column_count"), &CSV::get_column_count);
 	ClassDB::bind_method(D_METHOD("get_row", "row"), &CSV::get_row);
-	ClassDB::bind_method(D_METHOD("get_row_as_dictionary", "row"), &CSV::get_row_as_dictionary);
+	ClassDB::bind_method(D_METHOD("get_row_values", "row"), &CSV::get_row_values);
 	ClassDB::bind_method(D_METHOD("append_row", "values"), &CSV::append_row);
 	ClassDB::bind_method(D_METHOD("insert_row", "row", "values"), &CSV::insert_row);
 	ClassDB::bind_method(D_METHOD("remove_row", "row"), &CSV::remove_row);

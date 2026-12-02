@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  list_settings_server.h                                                */
+/*  record_settings_server.h                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -36,8 +36,8 @@
 // windows, TTS personas, ...). The list is one typed Array property of the settings resource.
 // Entries are found by their index or by the value of a key property (for example `bus_name`).
 // A list domain may be stored as CSV when its settings resource has no other changed values.
-class ListSettingsServer : public SettingsServer {
-	GDCLASS(ListSettingsServer, SettingsServer);
+class RecordSettingsServer : public SettingsServer {
+	GDCLASS(RecordSettingsServer, SettingsServer);
 
 	bool format_warned_csv = false;
 
@@ -51,24 +51,24 @@ protected:
 	virtual ResourceTextSerializer::Format _get_file_format() override;
 	virtual void _validate_loaded_settings(const Ref<Resource> &p_settings) override;
 
-	GDVIRTUAL0RC(StringName, _get_list_property)
+	GDVIRTUAL0RC(StringName, _get_records_property)
 	GDVIRTUAL0RC(StringName, _get_entry_key)
 	GDVIRTUAL3RC(Variant, _validate_entry_value, int, StringName, Variant)
 
 public:
 	// The Array property with the entries; by default the first Array property of the settings resource.
-	virtual StringName get_list_property() const;
+	virtual StringName get_records_property() const;
 	// The property of an entry that identifies it in find_entry(); empty by default.
 	virtual StringName get_entry_key() const;
 
 	int get_entry_count() const;
 	Ref<Resource> get_entry(int p_index) const;
-	TypedArray<Resource> get_entries() const;
+	TypedArray<Resource> get_records() const;
 	int find_entry(const Variant &p_key) const;
 	void add_entry(const Ref<Resource> &p_entry, int p_at_index = -1);
 	void remove_entry(int p_index);
 	void move_entry(int p_from, int p_to);
-	void clear_entries();
+	void clear_records();
 	void set_entry_value(int p_index, const StringName &p_name, const Variant &p_value);
 	Variant get_entry_value(int p_index, const StringName &p_name) const;
 };

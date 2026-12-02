@@ -300,7 +300,7 @@ Variant DataTableSchema::convert_value(const StringName &p_column_name, const St
 	return value;
 }
 
-Ref<DataTableSchema> DataTableSchema::create_from_dictionary(const Dictionary &p_dictionary) {
+Ref<DataTableSchema> DataTableSchema::create_from_data(const Dictionary &p_dictionary) {
 	Ref<DataTableSchema> schema;
 	schema.instantiate();
 	for (const KeyValue<Variant, Variant> &entry : p_dictionary) {
@@ -315,11 +315,11 @@ Ref<DataTableSchema> DataTableSchema::create_from_dictionary(const Dictionary &p
 			field->set_value_type(Variant::Type((int)shape));
 		} else if (shape.get_type() == Variant::DICTIONARY) {
 			field->set_value_type(Variant::DICTIONARY);
-			field->set_schema(create_from_dictionary(shape));
+			field->set_schema(create_from_data(shape));
 		} else if (elements.size() == 1) {
 			field->set_value_type(Variant::ARRAY);
 			if (elements[0].get_type() == Variant::DICTIONARY) {
-				field->set_element_schema(create_from_dictionary(elements[0]));
+				field->set_element_schema(create_from_data(elements[0]));
 			} else {
 				field->set_element_type(Variant::Type((int)elements[0]));
 			}
@@ -561,7 +561,7 @@ void DataTableSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_column", "index"), &DataTableSchema::remove_column);
 	ClassDB::bind_method(D_METHOD("validate", "data", "options"), &DataTableSchema::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 	ClassDB::bind_method(D_METHOD("convert_value", "column_name", "text"), &DataTableSchema::convert_value);
-	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_dictionary", "dictionary"), &DataTableSchema::create_from_dictionary);
+	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_data", "dictionary"), &DataTableSchema::create_from_data);
 	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_resource", "resource", "options"), &DataTableSchema::create_from_resource, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_class", "type"), &DataTableSchema::create_from_class);
 

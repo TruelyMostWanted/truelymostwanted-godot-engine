@@ -42,7 +42,7 @@ TEST_FORCE_LINK(test_settings_server)
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "tests/signal_watcher.h"
@@ -184,8 +184,8 @@ public:
 	TypedArray<TestListEntry> get_entries() const { return entries; }
 };
 
-class TestListServer : public ListSettingsServer {
-	GDCLASS(TestListServer, ListSettingsServer);
+class TestListServer : public RecordSettingsServer {
+	GDCLASS(TestListServer, RecordSettingsServer);
 
 public:
 	int apply_calls = 0;
@@ -608,7 +608,7 @@ TEST_CASE("[SettingsServer] List domain: entries and the same values in CSV, JSO
 	TestListServer *server = memnew(TestListServer);
 	CHECK(server->get_file_path() == "user://settings/test_list.csv");
 	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
-	CHECK(server->get_list_property() == StringName("entries"));
+	CHECK(server->get_records_property() == StringName("entries"));
 	server->add_entry(make_entry("a", 1));
 	server->add_entry(make_entry("b", 2));
 	server->add_entry(make_entry("c", 3));

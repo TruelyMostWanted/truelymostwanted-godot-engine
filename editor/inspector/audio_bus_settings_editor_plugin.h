@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  audio_bus_list_settings_editor_plugin.h                               */
+/*  audio_bus_settings_editor_plugin.h                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -40,13 +40,13 @@ class GridContainer;
 class HSlider;
 class Label;
 
-// A small mixer for an AudioBusListSettings (#185): one row per player bus of the project's bus layout
+// A small mixer for an AudioBusSettings (#185): one row per player bus of the project's bus layout
 // (`audio/buses/default_bus_layout`, filtered by `settings/audio_bus/player_buses`) with the values the project
 // stores (`settings/audio_bus/store_*`). Shown instead of the `buses` array, so bus names can't be typed freely.
 // Listed buses that are not player buses can only be removed. The rows follow changes of the project settings and of
 // the bus layout file (#404).
-class AudioBusListSettingsMixer : public VBoxContainer {
-	GDCLASS(AudioBusListSettingsMixer, VBoxContainer);
+class AudioBusSettingsMixer : public VBoxContainer {
+	GDCLASS(AudioBusSettingsMixer, VBoxContainer);
 
 	struct LayoutBus {
 		String name;
@@ -64,7 +64,7 @@ class AudioBusListSettingsMixer : public VBoxContainer {
 		CheckBox *solo = nullptr;
 	};
 
-	Ref<AudioBusListSettings> settings;
+	Ref<AudioBusSettings> settings;
 	LocalVector<Row> rows;
 	VBoxContainer *other_buses = nullptr;
 	String layout_key; // What the rows were built from; _build() rebuilds them only if it changes.
@@ -87,11 +87,11 @@ protected:
 	void _notification(int p_what);
 
 public:
-	AudioBusListSettingsMixer(const Ref<AudioBusListSettings> &p_settings);
+	AudioBusSettingsMixer(const Ref<AudioBusSettings> &p_settings);
 };
 
-class EditorInspectorPluginAudioBusListSettings : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginAudioBusListSettings, EditorInspectorPlugin);
+class EditorInspectorPluginAudioBusSettings : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginAudioBusSettings, EditorInspectorPlugin);
 
 public:
 	virtual bool can_handle(Object *p_object) override;
@@ -99,11 +99,11 @@ public:
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };
 
-class AudioBusListSettingsEditorPlugin : public EditorPlugin {
-	GDCLASS(AudioBusListSettingsEditorPlugin, EditorPlugin);
+class AudioBusSettingsEditorPlugin : public EditorPlugin {
+	GDCLASS(AudioBusSettingsEditorPlugin, EditorPlugin);
 
 public:
-	virtual String get_plugin_name() const override { return "AudioBusListSettings"; }
+	virtual String get_plugin_name() const override { return "AudioBusSettings"; }
 
-	AudioBusListSettingsEditorPlugin();
+	AudioBusSettingsEditorPlugin();
 };

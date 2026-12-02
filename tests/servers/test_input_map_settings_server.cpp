@@ -174,7 +174,7 @@ TEST_CASE("[InputMapSettingsServer] The domain is an engine singleton registered
 	CHECK(SettingsServerManager::get_singleton()->get_server("input_map") == server);
 	CHECK(server->get_domain() == StringName("input_map"));
 	CHECK(server->get_apply_phase() == SettingsServer::APPLY_PHASE_SERVERS);
-	CHECK(server->get_list_property() == StringName("actions"));
+	CHECK(server->get_records_property() == StringName("actions"));
 	CHECK(server->get_entry_key() == StringName("action"));
 	CHECK(ProjectSettings::get_singleton()->has_setting(SETTING_SAVE_MODE));
 	CHECK_FALSE(ProjectSettings::get_singleton()->has_setting("settings/input_map/include_builtin_actions"));
@@ -613,20 +613,20 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		if (!ResourceTextSerializer::has_format_implementation(ResourceTextSerializer::get_format_for_extension(extension))) {
 			continue;
 		}
-		// A version 2 file: InputMapSettingsRows with one `bindings` text per action, written by the same engine one version earlier.
-		Ref<InputMapSettingsRow> jump_row;
+		// A version 2 file: InputMapSettings with one `bindings` text per action, written by the same engine one version earlier.
+		Ref<InputMapSetting> jump_row;
 		jump_row.instantiate();
 		jump_row->set_action(JUMP);
 		jump_row->set_deadzone(0.4f);
 		jump_row->set_bindings("Key:K; PhysicalKey:Ctrl+J; JoypadButton:B@2; JoypadMotion:LeftY-");
-		Ref<InputMapSettingsRow> fire_row;
+		Ref<InputMapSetting> fire_row;
 		fire_row.instantiate();
 		fire_row->set_action(FIRE);
 		fire_row->set_bindings("MouseButton:Right");
-		TypedArray<InputMapSettingsRow> rows;
+		TypedArray<InputMapSetting> rows;
 		rows.push_back(jump_row);
 		rows.push_back(fire_row);
-		Ref<InputMapSettingsRows> old_file;
+		Ref<InputMapSettings> old_file;
 		old_file.instantiate();
 		old_file->set_actions(rows);
 

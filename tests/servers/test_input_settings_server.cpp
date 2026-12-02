@@ -126,7 +126,7 @@ TEST_CASE("[InputSettingsServer] Defaults and validation") {
 	// An invalid device is an error, not a crash.
 	ERR_PRINT_OFF;
 	CHECK(server->get_sensitivity(InputSettingsServer::DEVICE_MAX) == doctest::Approx(1.0));
-	CHECK(server->apply_to_vector(InputSettingsServer::DEVICE_MAX, Vector2(1, 2)) == Vector2(1, 2));
+	CHECK(server->apply_to_direction(InputSettingsServer::DEVICE_MAX, Vector2(1, 2)) == Vector2(1, 2));
 	ERR_PRINT_ON;
 	memdelete(server);
 }
@@ -159,7 +159,7 @@ TEST_CASE("[InputSettingsServer] Y inversion and mouse sensitivity survive a res
 	Ref<InputEventMouseMotion> motion;
 	motion.instantiate();
 	motion->set_relative_screen_position(Vector2(2, 4));
-	CHECK(server->get_look_vector(motion) == Vector2(5, -10));
+	CHECK(server->get_look_direction(motion) == Vector2(5, -10));
 	memdelete(server);
 }
 
@@ -169,7 +169,7 @@ TEST_CASE("[InputSettingsServer] Helpers apply sensitivity, inversion, deadzone 
 
 	server->set_sensitivity(InputSettingsServer::DEVICE_KEYBOARD, 2.0);
 	server->set_x_inverted(InputSettingsServer::DEVICE_KEYBOARD, true);
-	CHECK(server->apply_to_vector(InputSettingsServer::DEVICE_KEYBOARD, Vector2(1, 1)) == Vector2(-2, 2));
+	CHECK(server->apply_to_direction(InputSettingsServer::DEVICE_KEYBOARD, Vector2(1, 1)) == Vector2(-2, 2));
 
 	// Inside the deadzone: nothing. At full tilt: full length; in between: rescaled.
 	CHECK(server->apply_to_stick(Vector2(0.1, 0.1)) == Vector2());
@@ -184,12 +184,12 @@ TEST_CASE("[InputSettingsServer] Helpers apply sensitivity, inversion, deadzone 
 	right.instantiate();
 	right->set_axis(JoyAxis::RIGHT_X);
 	right->set_axis_value(1.0);
-	CHECK(server->get_look_vector(right).is_equal_approx(Vector2(3, 0)));
+	CHECK(server->get_look_direction(right).is_equal_approx(Vector2(3, 0)));
 	Ref<InputEventJoypadMotion> left;
 	left.instantiate();
 	left->set_axis(JoyAxis::LEFT_X);
 	left->set_axis_value(1.0);
-	CHECK(server->get_look_vector(left) == Vector2());
+	CHECK(server->get_look_direction(left) == Vector2());
 
 	// Smoothing blends with the previous output.
 	server->set_mouse_smoothing(0.5);

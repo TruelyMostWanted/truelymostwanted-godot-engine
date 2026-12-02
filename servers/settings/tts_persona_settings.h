@@ -36,8 +36,8 @@
 
 // One persona of the `tts_personas` settings domain (TTSPersonaSettingsServer): the values of a TTSPersona
 // and whether it is the player's default persona. One row of the CSV file.
-class TTSPersonaSettings : public Resource {
-	GDCLASS(TTSPersonaSettings, Resource);
+class TTSPersonaSetting : public Resource {
+	GDCLASS(TTSPersonaSetting, Resource);
 
 	StringName persona_name;
 	String voice;
@@ -76,15 +76,15 @@ public:
 };
 
 // Settings of the `tts_personas` domain: the player's personas. It holds nothing but the list, so it can be stored as CSV.
-class TTSPersonaListSettings : public Resource {
-	GDCLASS(TTSPersonaListSettings, Resource);
+class TTSPersonaSettings : public Resource {
+	GDCLASS(TTSPersonaSettings, Resource);
 
-	TypedArray<TTSPersonaSettings> personas;
+	TypedArray<TTSPersonaSetting> personas;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_personas(const TypedArray<TTSPersonaSettings> &p_personas);
-	TypedArray<TTSPersonaSettings> get_personas() const;
+	void set_personas(const TypedArray<TTSPersonaSetting> &p_personas);
+	TypedArray<TTSPersonaSetting> get_personas() const;
 };

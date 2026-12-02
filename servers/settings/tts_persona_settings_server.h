@@ -31,20 +31,20 @@
 #pragma once
 
 #include "core/templates/hash_set.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/tts_persona_settings.h"
 
 // Settings domain `tts_personas`: the personas the player created or changed, and the player's default persona
-// (TTSPersonaListSettings, one row per persona). Applied to TTSServer as persona overrides, so the personas of
+// (TTSPersonaSettings, one row per persona). Applied to TTSServer as persona overrides, so the personas of
 // the game stay unchanged and come back when the player's version is removed.
-class TTSPersonaSettingsServer : public ListSettingsServer {
-	GDCLASS(TTSPersonaSettingsServer, ListSettingsServer);
+class TTSPersonaSettingsServer : public RecordSettingsServer {
+	GDCLASS(TTSPersonaSettingsServer, RecordSettingsServer);
 
 	static TTSPersonaSettingsServer *singleton;
 
 	HashSet<String> warned_voices; // "<persona>/<voice>" pairs reported once as missing.
 
-	Ref<TTSPersonaSettings> _get_entry_by_name(const StringName &p_name) const;
+	Ref<TTSPersonaSetting> _get_entry_by_name(const StringName &p_name) const;
 	static PackedInt32Array _find_missing_voices(const Array &p_entries);
 
 protected:
@@ -58,7 +58,7 @@ public:
 
 	virtual StringName get_domain() const override;
 	virtual ApplyPhase get_apply_phase() const override;
-	virtual StringName get_list_property() const override;
+	virtual StringName get_records_property() const override;
 	virtual StringName get_entry_key() const override;
 
 	PackedStringArray get_persona_names() const;

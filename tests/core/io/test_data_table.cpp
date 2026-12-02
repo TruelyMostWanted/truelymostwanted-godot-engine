@@ -273,7 +273,7 @@ TEST_CASE("[DataTable] Column type changes and schema changes") {
 	CHECK(table->get_cell(0, 1) == Variant("40"));
 
 	// A new schema keeps the cells of fields with the same name.
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
 	table->set_schema(shared);
 	CHECK(table->get_schema() == shared);
 	CHECK(table->get_column_count() == 2);
@@ -354,7 +354,7 @@ TEST_CASE("[DataTable] Records round trip") {
 
 TEST_CASE("[DataTable] CSV conversion") {
 	const String text = "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",lots\n";
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
 	ERR_PRINT_OFF;
 	Ref<DataTable> table = DataTable::create_from_text(text, DataTable::FORMAT_CSV, schema);
 	ERR_PRINT_ON;
@@ -442,7 +442,7 @@ TEST_CASE("[DataTable] A shallow copy does not share the table's own schema") {
 	CHECK(table->get_column_name(0) == StringName("id"));
 
 	// A schema saved in a file is shared on purpose.
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::INT } });
 	shared->set_path_cache("res://shared_units_schema.tres");
 	table->set_schema(shared);
 	Ref<DataTable> shared_copy = table->duplicate(false);

@@ -66,7 +66,7 @@ SettingsServer::ApplyPhase AudioBusSettingsServer::get_apply_phase() const {
 	return APPLY_PHASE_SERVERS;
 }
 
-StringName AudioBusSettingsServer::get_list_property() const {
+StringName AudioBusSettingsServer::get_records_property() const {
 	return SNAME("buses");
 }
 
@@ -75,7 +75,7 @@ StringName AudioBusSettingsServer::get_entry_key() const {
 }
 
 Ref<Resource> AudioBusSettingsServer::_create_default_settings() const {
-	Ref<AudioBusListSettings> default_settings;
+	Ref<AudioBusSettings> default_settings;
 	default_settings.instantiate();
 	return default_settings;
 }
@@ -83,20 +83,20 @@ Ref<Resource> AudioBusSettingsServer::_create_default_settings() const {
 uint32_t AudioBusSettingsServer::_get_stored_values() const {
 	uint32_t values = 0;
 	if (store_volume) {
-		values |= AudioBusSettingsRow::STORED_VOLUME;
+		values |= AudioBusSetting::STORED_VOLUME;
 	}
 	if (store_mute) {
-		values |= AudioBusSettingsRow::STORED_MUTE;
+		values |= AudioBusSetting::STORED_MUTE;
 	}
 	if (store_solo) {
-		values |= AudioBusSettingsRow::STORED_SOLO;
+		values |= AudioBusSetting::STORED_SOLO;
 	}
 	return values;
 }
 
-static Ref<AudioBusSettings> _make_entry_from_engine(int p_bus) {
+static Ref<AudioBusSetting> _make_entry_from_engine(int p_bus) {
 	const AudioServer *audio_server = AudioServer::get_singleton();
-	Ref<AudioBusSettings> entry;
+	Ref<AudioBusSetting> entry;
 	entry.instantiate();
 	entry->set_bus_name(audio_server->get_bus_name(p_bus));
 	entry->set_volume_db(audio_server->get_bus_volume_db(p_bus));
@@ -107,7 +107,7 @@ static Ref<AudioBusSettings> _make_entry_from_engine(int p_bus) {
 
 static int _find_bus_entry(const Array &p_list, const String &p_bus) {
 	for (int i = 0; i < p_list.size(); i++) {
-		const Ref<AudioBusSettings> entry = p_list[i];
+		const Ref<AudioBusSetting> entry = p_list[i];
 		if (entry.is_valid() && entry->get_bus_name() == p_bus) {
 			return i;
 		}
@@ -115,7 +115,7 @@ static int _find_bus_entry(const Array &p_list, const String &p_bus) {
 	return -1;
 }
 
-Ref<AudioBusSettings> AudioBusSettingsServer::_get_layout_entry(const String &p_bus) const {
+Ref<AudioBusSetting> AudioBusSettingsServer::_get_layout_entry(const String &p_bus) const {
 	// The values of the layout as AudioServer had them when the defaults were captured; a bus added since: its current values.
 	const int index = _find_bus_entry(layout_buses, p_bus);
 	if (index >= 0) {
@@ -123,11 +123,11 @@ Ref<AudioBusSettings> AudioBusSettingsServer::_get_layout_entry(const String &p_
 	}
 	const AudioServer *audio_server = AudioServer::get_singleton();
 	const int bus = audio_server != nullptr ? audio_server->get_bus_index(p_bus) : -1;
-	return bus >= 0 ? _make_entry_from_engine(bus) : Ref<AudioBusSettings>();
+	return bus >= 0 ? _make_entry_from_engine(bus) : Ref<AudioBusSetting>();
 }
 
 Array AudioBusSettingsServer::_make_layout_entries() const {
-	TypedArray<AudioBusSettings> entries;
+	TypedArray<AudioBusSetting> entries;
 	const AudioServer *audio_server = AudioServer::get_singleton();
 	if (audio_server == nullptr) {
 		return entries;
@@ -142,27 +142,27 @@ Array AudioBusSettingsServer::_make_layout_entries() const {
 }
 
 // Sets the values that the project does not store to the values of the layout.
-static void _set_unstored_values(const Ref<AudioBusSettings> &p_entry, const Ref<AudioBusSettings> &p_layout, uint32_t p_stored) {
+static void _set_unstored_values(const Ref<AudioBusSetting> &p_entry, const Ref<AudioBusSetting> &p_layout, uint32_t p_stored) {
 	if (p_entry.is_null()) {
 		return;
 	}
-	Ref<AudioBusSettings> layout = p_layout;
+	Ref<AudioBusSetting> layout = p_layout;
 	if (layout.is_null()) {
 		layout.instantiate();
 	}
-	if (!(p_stored & AudioBusSettingsRow::STORED_VOLUME) && p_entry->get_volume_db() != layout->get_volume_db()) {
+	if (!(p_stored & AudioBusSetting::STORED_VOLUME) && p_entry->get_volume_db() != layout->get_volume_db()) {
 		p_entry->set_volume_db(layout->get_volume_db());
 	}
-	if (!(p_stored & AudioBusSettingsRow::STORED_MUTE) && p_entry->is_mute() != layout->is_mute()) {
+	if (!(p_stored & AudioBusSetting::STORED_MUTE) && p_entry->is_mute() != layout->is_mute()) {
 		p_entry->set_mute(layout->is_mute());
 	}
-	if (!(p_stored & AudioBusSettingsRow::STORED_SOLO) && p_entry->is_solo() != layout->is_solo()) {
+	if (!(p_stored & AudioBusSetting::STORED_SOLO) && p_entry->is_solo() != layout->is_solo()) {
 		p_entry->set_solo(layout->is_solo());
 	}
 }
 
 void AudioBusSettingsServer::_apply_settings(const Ref<Resource> &p_settings, const PackedStringArray &p_names) {
-	const StringName property = get_list_property();
+	const StringName property = get_records_property();
 	AudioServer *audio_server = AudioServer::get_singleton();
 	if (audio_server == nullptr || !p_names.has(String(property))) {
 		return;
@@ -172,7 +172,7 @@ void AudioBusSettingsServer::_apply_settings(const Ref<Resource> &p_settings, co
 	const Array buses = p_settings->get(property);
 	PackedStringArray missing;
 	for (int i = 0; i < buses.size(); i++) {
-		const Ref<AudioBusSettings> entry = buses[i];
+		const Ref<AudioBusSetting> entry = buses[i];
 		if (entry.is_null()) {
 			continue;
 		}
@@ -190,13 +190,13 @@ void AudioBusSettingsServer::_apply_settings(const Ref<Resource> &p_settings, co
 			}
 			continue;
 		}
-		if (stored & AudioBusSettingsRow::STORED_VOLUME) {
+		if (stored & AudioBusSetting::STORED_VOLUME) {
 			audio_server->set_bus_volume_db(bus, entry->get_volume_db());
 		}
-		if (stored & AudioBusSettingsRow::STORED_MUTE) {
+		if (stored & AudioBusSetting::STORED_MUTE) {
 			audio_server->set_bus_mute(bus, entry->is_mute());
 		}
-		if (stored & AudioBusSettingsRow::STORED_SOLO) {
+		if (stored & AudioBusSetting::STORED_SOLO) {
 			audio_server->set_bus_solo(bus, entry->is_solo());
 		}
 	}
@@ -218,21 +218,21 @@ void AudioBusSettingsServer::_read_settings_from_engine(const Ref<Resource> &p_s
 		}
 	}
 	const uint32_t stored = _get_stored_values();
-	const StringName property = get_list_property();
+	const StringName property = get_records_property();
 	const Array previous = p_settings->get(property);
-	TypedArray<AudioBusSettings> buses;
+	TypedArray<AudioBusSetting> buses;
 	for (int i = 0; i < audio_server->get_bus_count(); i++) {
 		const String bus_name = audio_server->get_bus_name(i);
 		if (!is_player_bus(bus_name)) {
 			continue;
 		}
-		const Ref<AudioBusSettings> entry = _make_entry_from_engine(i);
+		const Ref<AudioBusSetting> entry = _make_entry_from_engine(i);
 		_set_unstored_values(entry, _get_layout_entry(bus_name), stored);
 		buses.push_back(entry);
 	}
 	// Entries of player buses that the current layout does not have stay.
 	for (int j = 0; j < previous.size(); j++) {
-		const Ref<AudioBusSettings> entry = previous[j];
+		const Ref<AudioBusSetting> entry = previous[j];
 		if (entry.is_valid() && is_player_bus(entry->get_bus_name()) && audio_server->get_bus_index(entry->get_bus_name()) < 0) {
 			buses.push_back(copy_value(entry));
 		}
@@ -242,78 +242,59 @@ void AudioBusSettingsServer::_read_settings_from_engine(const Ref<Resource> &p_s
 }
 
 Ref<Resource> AudioBusSettingsServer::_settings_to_storage(const Ref<Resource> &p_settings) const {
-	const Ref<AudioBusListSettings> source = p_settings;
-	ERR_FAIL_COND_V(source.is_null(), Ref<Resource>());
+	ERR_FAIL_COND_V(p_settings.is_null(), Ref<Resource>());
 	if (p_settings != get_default_settings()) {
 		// save() converts the data to write first (load() and the format check convert the defaults): from here
-		// until `saved` or `save_failed`, the rows write only the stored values.
-		AudioBusSettingsRow::set_written_values(_get_stored_values());
+		// until `saved` or `save_failed`, the buses write only the stored values.
+		AudioBusSetting::set_written_values(_get_stored_values());
 	}
-	TypedArray<AudioBusSettingsRow> rows;
-	const TypedArray<AudioBusSettings> buses = source->get_buses();
-	for (int i = 0; i < buses.size(); i++) {
-		const Ref<AudioBusSettings> entry = buses[i];
-		if (entry.is_null()) {
-			continue;
-		}
-		Ref<AudioBusSettingsRow> row;
-		row.instantiate();
-		row->set_bus_name(entry->get_bus_name());
-		row->set_volume_db(entry->get_volume_db());
-		row->set_mute(entry->is_mute());
-		row->set_solo(entry->is_solo());
-		rows.push_back(row);
-	}
-	Ref<AudioBusSettingsRows> storage;
-	storage.instantiate();
-	storage->set_buses(rows);
-	return storage;
+	return p_settings;
 }
 
 Ref<Resource> AudioBusSettingsServer::_settings_from_storage(const Ref<Resource> &p_storage) const {
-	const Ref<AudioBusSettingsRows> storage = p_storage;
+	const Ref<AudioBusSettings> storage = p_storage;
 	ERR_FAIL_COND_V(storage.is_null(), Ref<Resource>());
 	// Values the project does not store (any more) are ignored; stored values missing in the file come from the layout.
 	const uint32_t stored = _get_stored_values();
-	TypedArray<AudioBusSettings> buses;
-	const TypedArray<AudioBusSettingsRow> rows = storage->get_buses();
-	for (int i = 0; i < rows.size(); i++) {
-		const Ref<AudioBusSettingsRow> row = rows[i];
-		if (row.is_null() || row->get_bus_name().is_empty()) {
+	TypedArray<AudioBusSetting> buses;
+	const TypedArray<AudioBusSetting> read_buses = storage->get_buses();
+	for (int i = 0; i < read_buses.size(); i++) {
+		const Ref<AudioBusSetting> file_bus = read_buses[i];
+		if (file_bus.is_null() || file_bus->get_bus_name().is_empty()) {
 			continue;
 		}
-		Ref<AudioBusSettings> entry = _get_layout_entry(row->get_bus_name());
+		Ref<AudioBusSetting> entry = _get_layout_entry(file_bus->get_bus_name());
 		if (entry.is_null()) {
 			entry.instantiate();
-			entry->set_bus_name(row->get_bus_name());
+			entry->set_bus_name(file_bus->get_bus_name());
 		}
-		if ((stored & AudioBusSettingsRow::STORED_VOLUME) && row->has_value(AudioBusSettingsRow::STORED_VOLUME)) {
-			entry->set_volume_db(row->get_volume_db());
+		if ((stored & AudioBusSetting::STORED_VOLUME) && file_bus->has_value(AudioBusSetting::STORED_VOLUME)) {
+			entry->set_volume_db(file_bus->get_volume_db());
 		}
-		if ((stored & AudioBusSettingsRow::STORED_MUTE) && row->has_value(AudioBusSettingsRow::STORED_MUTE)) {
-			entry->set_mute(row->is_mute());
+		if ((stored & AudioBusSetting::STORED_MUTE) && file_bus->has_value(AudioBusSetting::STORED_MUTE)) {
+			entry->set_mute(file_bus->is_mute());
 		}
-		if ((stored & AudioBusSettingsRow::STORED_SOLO) && row->has_value(AudioBusSettingsRow::STORED_SOLO)) {
-			entry->set_solo(row->is_solo());
+		if ((stored & AudioBusSetting::STORED_SOLO) && file_bus->has_value(AudioBusSetting::STORED_SOLO)) {
+			entry->set_solo(file_bus->is_solo());
 		}
 		buses.push_back(entry);
 	}
-	Ref<AudioBusListSettings> result;
+	Ref<AudioBusSettings> result;
 	result.instantiate();
 	result->set_buses(buses);
 	return result;
 }
 
 void AudioBusSettingsServer::_on_save_finished() {
-	// Rows read from files accept every value again.
-	AudioBusSettingsRow::set_written_values(AudioBusSettingsRow::STORED_ALL);
+	// Buses read from files accept every value again.
+	AudioBusSetting::set_written_values(AudioBusSetting::STORED_ALL);
 }
 
 void AudioBusSettingsServer::_on_loaded() {
 	if (AudioServer::get_singleton() == nullptr) {
 		return;
 	}
-	const StringName property = get_list_property();
+	const StringName property = get_records_property();
 	const Array layout = _make_layout_entries();
 	// The layout is the default of this domain, also if the project names a defaults resource for it.
 	const Ref<Resource> default_settings = get_default_settings();
@@ -326,10 +307,10 @@ void AudioBusSettingsServer::_on_loaded() {
 	const uint32_t stored = _get_stored_values();
 	const Ref<Resource> pending = get_pending_settings();
 	const Array current = pending->get(property);
-	TypedArray<AudioBusSettings> merged;
+	TypedArray<AudioBusSetting> merged;
 	HashSet<String> used;
 	for (int i = 0; i < layout.size(); i++) {
-		const Ref<AudioBusSettings> layout_entry = layout[i];
+		const Ref<AudioBusSetting> layout_entry = layout[i];
 		const String bus_name = layout_entry->get_bus_name();
 		used.insert(bus_name);
 		const int index = _find_bus_entry(current, bus_name);
@@ -337,13 +318,13 @@ void AudioBusSettingsServer::_on_loaded() {
 			merged.push_back(copy_value(layout_entry));
 			continue;
 		}
-		const Ref<AudioBusSettings> entry = copy_value(current[index]);
+		const Ref<AudioBusSetting> entry = copy_value(current[index]);
 		_set_unstored_values(entry, layout_entry, stored);
 		merged.push_back(entry);
 	}
 	const AudioServer *audio_server = AudioServer::get_singleton();
 	for (int j = 0; j < current.size(); j++) {
-		const Ref<AudioBusSettings> entry = current[j];
+		const Ref<AudioBusSetting> entry = current[j];
 		if (entry.is_null() || used.has(entry->get_bus_name())) {
 			continue;
 		}
@@ -381,7 +362,7 @@ void AudioBusSettingsServer::_on_bus_layout_changed() {
 		return;
 	}
 	PackedStringArray names;
-	names.push_back(get_list_property());
+	names.push_back(get_records_property());
 	_apply_settings(applied_settings, names);
 	emit_signal(SNAME("bus_layout_changed"));
 }
@@ -433,7 +414,7 @@ bool AudioBusSettingsServer::is_storing_solo() const {
 
 PackedStringArray AudioBusSettingsServer::get_bus_names() const {
 	PackedStringArray names;
-	const TypedArray<Resource> entries = get_entries();
+	const TypedArray<Resource> entries = get_records();
 	for (int i = 0; i < entries.size(); i++) {
 		const Ref<Resource> entry = entries[i];
 		if (entry.is_valid()) {
@@ -470,7 +451,7 @@ void AudioBusSettingsServer::_set_bus_value(const StringName &p_bus, const Strin
 		return;
 	}
 	// A player bus of the layout without an entry yet (a layout set by the game): the entry starts from the layout values.
-	const Ref<AudioBusSettings> entry = _get_layout_entry(p_bus);
+	const Ref<AudioBusSetting> entry = _get_layout_entry(p_bus);
 	ERR_FAIL_COND_MSG(entry.is_null(), vformat("Audio bus settings: there is no bus \"%s\".", p_bus));
 	entry->set(p_name, p_value);
 	add_entry(entry);
@@ -491,7 +472,7 @@ void AudioBusSettingsServer::set_bus_volume_db(const StringName &p_bus, float p_
 	if (!_check_settable(p_bus, store_volume, "volume")) {
 		return;
 	}
-	const float volume_db = Math::is_nan(p_volume_db) ? 0.0f : CLAMP(p_volume_db, AudioBusSettings::MIN_VOLUME_DB, AudioBusSettings::MAX_VOLUME_DB);
+	const float volume_db = Math::is_nan(p_volume_db) ? 0.0f : CLAMP(p_volume_db, AudioBusSetting::MIN_VOLUME_DB, AudioBusSetting::MAX_VOLUME_DB);
 	_set_bus_value(p_bus, SNAME("volume_db"), volume_db);
 }
 
@@ -501,7 +482,7 @@ float AudioBusSettingsServer::get_bus_volume_db(const StringName &p_bus) const {
 }
 
 void AudioBusSettingsServer::set_bus_volume_linear(const StringName &p_bus, float p_volume_linear) {
-	set_bus_volume_db(p_bus, p_volume_linear > 0.0f ? Math::linear_to_db(p_volume_linear) : AudioBusSettings::MIN_VOLUME_DB);
+	set_bus_volume_db(p_bus, p_volume_linear > 0.0f ? Math::linear_to_db(p_volume_linear) : AudioBusSetting::MIN_VOLUME_DB);
 }
 
 float AudioBusSettingsServer::get_bus_volume_linear(const StringName &p_bus) const {
@@ -510,7 +491,7 @@ float AudioBusSettingsServer::get_bus_volume_linear(const StringName &p_bus) con
 		return 0.0f;
 	}
 	const float volume_db = value;
-	return volume_db <= AudioBusSettings::MIN_VOLUME_DB ? 0.0f : Math::db_to_linear(volume_db);
+	return volume_db <= AudioBusSetting::MIN_VOLUME_DB ? 0.0f : Math::db_to_linear(volume_db);
 }
 
 void AudioBusSettingsServer::set_bus_mute(const StringName &p_bus, bool p_mute) {
@@ -540,34 +521,34 @@ bool AudioBusSettingsServer::is_bus_solo(const StringName &p_bus) const {
 /////////////////////////////////////////////////////////////////////////////
 // Presets.
 
-Error AudioBusSettingsServer::apply_preset(const Ref<AudioBusListSettings> &p_preset) {
+Error AudioBusSettingsServer::apply_preset(const Ref<AudioBusSettings> &p_preset) {
 	ERR_FAIL_COND_V_MSG(p_preset.is_null(), ERR_INVALID_PARAMETER, "Audio bus settings: the preset is null.");
-	const StringName property = get_list_property();
+	const StringName property = get_records_property();
 	const uint32_t stored = _get_stored_values();
 	Array list = copy_value(Array(get_settings()->get(property)));
-	const TypedArray<AudioBusSettings> preset_buses = p_preset->get_buses();
+	const TypedArray<AudioBusSetting> preset_buses = p_preset->get_buses();
 	for (int i = 0; i < preset_buses.size(); i++) {
-		const Ref<AudioBusSettings> preset_entry = preset_buses[i];
+		const Ref<AudioBusSetting> preset_entry = preset_buses[i];
 		if (preset_entry.is_null() || !is_player_bus(preset_entry->get_bus_name())) {
 			continue;
 		}
 		int index = _find_bus_entry(list, preset_entry->get_bus_name());
 		if (index < 0) {
-			const Ref<AudioBusSettings> layout_entry = _get_layout_entry(preset_entry->get_bus_name());
+			const Ref<AudioBusSetting> layout_entry = _get_layout_entry(preset_entry->get_bus_name());
 			if (layout_entry.is_null()) {
 				continue; // Neither stored nor in the layout.
 			}
 			list.push_back(layout_entry);
 			index = list.size() - 1;
 		}
-		const Ref<AudioBusSettings> entry = list[index];
-		if (stored & AudioBusSettingsRow::STORED_VOLUME) {
+		const Ref<AudioBusSetting> entry = list[index];
+		if (stored & AudioBusSetting::STORED_VOLUME) {
 			entry->set_volume_db(preset_entry->get_volume_db());
 		}
-		if (stored & AudioBusSettingsRow::STORED_MUTE) {
+		if (stored & AudioBusSetting::STORED_MUTE) {
 			entry->set_mute(preset_entry->is_mute());
 		}
-		if (stored & AudioBusSettingsRow::STORED_SOLO) {
+		if (stored & AudioBusSetting::STORED_SOLO) {
 			entry->set_solo(preset_entry->is_solo());
 		}
 	}
@@ -577,15 +558,15 @@ Error AudioBusSettingsServer::apply_preset(const Ref<AudioBusListSettings> &p_pr
 	return OK;
 }
 
-bool AudioBusSettingsServer::matches_preset(const Ref<AudioBusListSettings> &p_preset) const {
+bool AudioBusSettingsServer::matches_preset(const Ref<AudioBusSettings> &p_preset) const {
 	if (p_preset.is_null()) {
 		return false;
 	}
 	const uint32_t stored = _get_stored_values();
-	const Array list = get_settings()->get(get_list_property());
-	const TypedArray<AudioBusSettings> preset_buses = p_preset->get_buses();
+	const Array list = get_settings()->get(get_records_property());
+	const TypedArray<AudioBusSetting> preset_buses = p_preset->get_buses();
 	for (int i = 0; i < preset_buses.size(); i++) {
-		const Ref<AudioBusSettings> preset_entry = preset_buses[i];
+		const Ref<AudioBusSetting> preset_entry = preset_buses[i];
 		if (preset_entry.is_null() || !is_player_bus(preset_entry->get_bus_name())) {
 			continue;
 		}
@@ -593,26 +574,26 @@ bool AudioBusSettingsServer::matches_preset(const Ref<AudioBusListSettings> &p_p
 		if (index < 0) {
 			continue;
 		}
-		const Ref<AudioBusSettings> entry = list[index];
-		if ((stored & AudioBusSettingsRow::STORED_VOLUME) && !Math::is_equal_approx(entry->get_volume_db(), preset_entry->get_volume_db())) {
+		const Ref<AudioBusSetting> entry = list[index];
+		if ((stored & AudioBusSetting::STORED_VOLUME) && !Math::is_equal_approx(entry->get_volume_db(), preset_entry->get_volume_db())) {
 			return false;
 		}
-		if ((stored & AudioBusSettingsRow::STORED_MUTE) && entry->is_mute() != preset_entry->is_mute()) {
+		if ((stored & AudioBusSetting::STORED_MUTE) && entry->is_mute() != preset_entry->is_mute()) {
 			return false;
 		}
-		if ((stored & AudioBusSettingsRow::STORED_SOLO) && entry->is_solo() != preset_entry->is_solo()) {
+		if ((stored & AudioBusSetting::STORED_SOLO) && entry->is_solo() != preset_entry->is_solo()) {
 			return false;
 		}
 	}
 	return true;
 }
 
-Ref<AudioBusListSettings> AudioBusSettingsServer::get_current_preset() const {
+Ref<AudioBusSettings> AudioBusSettingsServer::get_current_preset() const {
 	// A change of a single value makes the current preset "Custom" until the values match the preset again.
 	if (current_preset.is_valid() && matches_preset(current_preset)) {
 		return current_preset;
 	}
-	return Ref<AudioBusListSettings>();
+	return Ref<AudioBusSettings>();
 }
 
 bool AudioBusSettingsServer::is_custom() const {
@@ -623,8 +604,8 @@ bool AudioBusSettingsServer::is_custom() const {
 // Signals.
 
 void AudioBusSettingsServer::_notify_value_applied(const StringName &p_name, const Variant &p_value) {
-	ListSettingsServer::_notify_value_applied(p_name, p_value);
-	if (p_name != get_list_property()) {
+	RecordSettingsServer::_notify_value_applied(p_name, p_value);
+	if (p_name != get_records_property()) {
 		return;
 	}
 	const AudioServer *audio_server = AudioServer::get_singleton();
@@ -661,14 +642,14 @@ void AudioBusSettingsServer::_notify_value_applied(const StringName &p_name, con
 		const float volume_db = entry->get(SNAME("volume_db"));
 		const bool mute = entry->get(SNAME("mute"));
 		const bool solo = entry->get(SNAME("solo"));
-		if ((stored & AudioBusSettingsRow::STORED_VOLUME) && (old_entry.is_null() || !Math::is_equal_approx(float(old_entry->get(SNAME("volume_db"))), volume_db))) {
+		if ((stored & AudioBusSetting::STORED_VOLUME) && (old_entry.is_null() || !Math::is_equal_approx(float(old_entry->get(SNAME("volume_db"))), volume_db))) {
 			// The 32-bit member reads back as -12.300000190734863; the signal carries -12.3 (#189).
 			emit_signal(SNAME("bus_volume_changed"), StringName(bus_name), snap_property_value(entry.ptr(), SNAME("volume_db"), double(volume_db)));
 		}
-		if ((stored & AudioBusSettingsRow::STORED_MUTE) && (old_entry.is_null() || bool(old_entry->get(SNAME("mute"))) != mute)) {
+		if ((stored & AudioBusSetting::STORED_MUTE) && (old_entry.is_null() || bool(old_entry->get(SNAME("mute"))) != mute)) {
 			emit_signal(SNAME("bus_mute_changed"), StringName(bus_name), mute);
 		}
-		if ((stored & AudioBusSettingsRow::STORED_SOLO) && (old_entry.is_null() || bool(old_entry->get(SNAME("solo"))) != solo)) {
+		if ((stored & AudioBusSetting::STORED_SOLO) && (old_entry.is_null() || bool(old_entry->get(SNAME("solo"))) != solo)) {
 			emit_signal(SNAME("bus_solo_changed"), StringName(bus_name), solo);
 		}
 	}
