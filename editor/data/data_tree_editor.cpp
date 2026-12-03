@@ -36,7 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -74,10 +74,7 @@
 // DataTreeEditor
 
 String DataTreeEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
 	return String();
@@ -217,6 +214,12 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		child->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), child_path)));
 		child->set_icon(0, get_editor_theme_icon(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("Array") : SNAME("Dictionary")));
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
+		if (entry.issue_count > 0) {
+			// The problems of the format's checks (Markdown): a warning icon, the count and the first message.
+			child->set_icon(0, get_editor_theme_icon(SNAME("NodeWarning")));
+			child->set_suffix(0, child->get_suffix(0) + "  " + vformat(TTRN("(%d issue)", "(%d issues)", entry.issue_count), entry.issue_count));
+			child->set_tooltip_text(0, child->get_tooltip_text(0) + "\n" + entry.issue);
+		}
 		child->set_metadata(0, child_path);
 		child->set_editable(0, named); // List items have no name to change.
 		if (file->table.is_valid() && String(file->table->get_location().key) == DataTreeAdapter::join_path(child_path)) {
@@ -500,6 +503,16 @@ void DataTreeEditor::_undo_redo(bool p_redo) {
 	const String action = file ? DataTableActions::step_history(file->history_id, p_redo) : String();
 	if (!action.is_empty()) {
 		message = vformat(p_redo ? TTR("Redo: %s") : TTR("Undo: %s"), action);
+		// An undo gives the file its exact text back: while the file keeps its text, nothing is lost any more.
+		const TextDataFile *format = Object::cast_to<TextDataFile>(file->resource.ptr());
+		if (format && !format->get_parsed_text().is_empty()) {
+			if (file->adapter.is_valid()) {
+				file->adapter->clear_text_notice();
+			}
+			if (file->table.is_valid()) {
+				file->table->clear_text_notice();
+			}
+		}
 	}
 	tree_dirty = true;
 	_queue_update();
@@ -515,10 +528,17 @@ void DataTreeEditor::_save() {
 		return;
 	}
 	EditorNode::get_singleton()->save_resource(file->resource);
+	if (file->adapter.is_valid()) {
+		file->adapter->clear_text_notice();
+	}
+	if (file->table.is_valid()) {
+		file->table->clear_text_notice();
+	}
 	TextEditorBase *text_editor = DataTableActions::get_text_editor(file->resource);
 	if (text_editor && !_is_unsaved(*file)) {
 		text_editor->tag_saved_version();
 	}
+	_update_status();
 }
 
 void DataTreeEditor::_close_file(int p_index) {
@@ -618,6 +638,14 @@ void DataTreeEditor::_update_status() {
 		const String key = file->table->get_location().key;
 		parts.push_back(key.is_empty() ? TTR("Top level") : file->adapter->format_path(DataTreeAdapter::split_path(key)));
 	}
+	if (file && file->adapter.is_valid() && file->adapter->get_issue_count() > 0) {
+		parts.push_back(vformat(TTRN("%d issue", "%d issues", file->adapter->get_issue_count()), file->adapter->get_issue_count()));
+	}
+	// The edits of the table are made through an adapter of the table, those of the tree through the one of the file.
+	const String notice = file && file->adapter.is_valid() && !file->adapter->get_text_notice().is_empty() ? file->adapter->get_text_notice() : (file && file->table.is_valid() ? file->table->get_text_notice() : String());
+	if (!notice.is_empty()) {
+		parts.push_back(notice);
+	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();
 }
@@ -654,8 +682,8 @@ void DataTreeEditor::_update() {
 	const Ref<DataFileTable> shown = editable ? table : Ref<DataFileTable>();
 	if (grid->get_table() != (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
 		container->reset_page_size(); // A page size chosen for the last source does not carry over.
-		container->set_table(shown.is_valid() ? shown->get_table() : Ref<DataTable>());
 		grid->set_source(shown);
+		container->set_table(shown.is_valid() ? shown->get_table() : Ref<DataTable>());
 	}
 	container->set_editable(editable);
 	for (int column = 0; shown.is_valid() && column < shown->get_column_count(); column++) {
@@ -664,7 +692,7 @@ void DataTreeEditor::_update() {
 	}
 	tree->set_visible(file != nullptr);
 	if (!file) {
-		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI, CFG or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
 		container->set_empty_text(vformat(TTR("The text can't be parsed: %s"), error));
 	} else {
@@ -983,7 +1011,7 @@ DataTreeEditor::DataTreeEditor() {
 
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
-	grid->set_row_numbers_visible(true);
+	grid->set_row_header(DataTableGrid::ROW_HEADER_AUTO);
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell; a nested container is read-only, double-click selects it in the tree. Insert adds a row, Delete removes the selected rows."));
 	grid->connect("cell_edited", callable_mp(this, &DataTreeEditor::_cell_edited));

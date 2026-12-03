@@ -34,9 +34,14 @@ TEST_FORCE_LINK(test_data_table_container)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
+#include "core/io/data_table_view.h"
+#include "core/io/file_access.h"
+#include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
+#include "core/os/os.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -50,6 +55,8 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
+#include "tests/test_utils.h"
 
 namespace TestDataTableContainer {
 
@@ -535,6 +542,237 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 
 	memdelete(box);
 	translation_server->set_locale(old_locale);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table off the main thread") {
+	const String path = TestUtils::get_temp_path("container_load.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 10000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	SIGNAL_WATCH(box, "load_finished");
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_loading());
+	CHECK_FALSE(box->get_grid()->is_editable());
+	// set_editable() during the load is applied at its end.
+	CHECK(box->is_editable());
+	box->set_editable(false);
+	CHECK_FALSE(box->is_editable());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK_FALSE(box->is_loading());
+	// The grid shows the loaded rows (#554 playtest: the dock showed "No table").
+	CHECK(box->get_grid()->get_table() == box->get_table());
+	CHECK(box->get_grid()->get_shown_row_count() > 0);
+	CHECK_FALSE(box->is_editable());
+	box->set_editable(true);
+	CHECK(box->get_grid()->is_editable());
+	CHECK(box->get_table()->get_row_count() == 10000);
+	Array finished;
+	finished.push_back(Array({ OK }));
+	SIGNAL_CHECK("load_finished", finished);
+
+	SUBCASE("Cancel ends the load with ERR_SKIP") {
+		REQUIRE(box->load_table(path) == OK);
+		box->cancel_load();
+		CHECK_FALSE(box->is_loading());
+		Array skipped;
+		skipped.push_back(Array({ ERR_SKIP }));
+		SIGNAL_CHECK("load_finished", skipped);
+		// The cancelled chunk task ends on its own; its rows are dropped.
+		const int rows = box->get_table()->get_row_count();
+		for (int i = 0; i < 1000; i++) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(100);
+		}
+		CHECK(box->get_table()->get_row_count() == rows);
+	}
+
+	SUBCASE("A missing file is an error and keeps the running load") {
+		REQUIRE(box->load_table(path) == OK);
+		CHECK(box->load_table(path + ".missing") == ERR_FILE_NOT_FOUND);
+		CHECK(box->is_loading());
+		box->cancel_load();
+	}
+
+	SIGNAL_UNWATCH(box, "load_finished");
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is connected once") {
+	// The editor grid's set_source() sets the grid's table itself; the container then sets the same table.
+	Ref<DataTable> table = make_table();
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	ErrorDetector errors;
+	box->set_table(table);
+	box->get_grid()->set_table(Ref<DataTable>());
+	box->set_table(table);
+	CHECK_FALSE(errors.has_error);
+	box->get_grid()->set_table(table);
+	box->set_table(table);
+	CHECK_FALSE(errors.has_error);
+	CHECK(box->get_grid()->get_table() == table);
+	// Closing the source: the pager follows the empty grid.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(errors.has_error);
+	CHECK(box->get_grid()->get_table().is_null());
+	CHECK(box->get_page_count() <= 1);
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the memory budget") {
+	const String path = TestUtils::get_temp_path("container_paged.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 30000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, (row * 7919) % 10007) + String::chr('\n'));
+		}
+	}
+	// 1 MiB budget: the file (about 400 KB) costs eight times its size as a DataTable.
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	SIGNAL_WATCH(box, "load_finished");
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_paged());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK_FALSE(box->is_loading());
+	Array finished;
+	finished.push_back(Array({ OK }));
+	SIGNAL_CHECK("load_finished", finished);
+	const Ref<DataTableView> view = box->get_view();
+	REQUIRE(view.is_valid());
+	CHECK(box->get_grid()->get_table() == view->get_table());
+	CHECK(view->get_row_count() == 30000);
+	CHECK(box->get_table()->get_row_count() == DataTableView::DEFAULT_PAGE_SIZE);
+	CHECK(box->get_page_count() == 30);
+	box->set_page(2);
+	CHECK(box->get_page() == 2);
+	CHECK(box->get_grid()->get_row_number_offset() == 2 * DataTableView::DEFAULT_PAGE_SIZE);
+	CHECK(String(box->get_table()->get_cell(0, 0)) == "Unit 2000");
+	CHECK(box->get_grid()->get_row_limit() == 0);
+	// The default page size is one of the list (no extra item); All would read the whole file.
+	OptionButton *sizes = Object::cast_to<OptionButton>(Object::cast_to<Control>(box->get_status_bar()->get_child(3))->get_child(5));
+	REQUIRE(sizes);
+	CHECK(sizes->get_item_count() == 4);
+	CHECK(sizes->get_selected_id() == 1000);
+	CHECK(sizes->is_item_disabled(sizes->get_item_index(0)));
+	// An edit of the grid goes to the view.
+	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
+	CHECK(view->is_modified());
+	// Back to a small file: a full load.
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+	REQUIRE(box->load_table(path) == OK);
+	CHECK_FALSE(box->is_paged());
+	box->cancel_load();
+	SIGNAL_UNWATCH(box, "load_finished");
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the owner of the view") {
+	const String path = TestUtils::get_temp_path("container_attached.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 300; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	view->set_page_size(100);
+	REQUIRE(view->open(path) == OK);
+	for (int i = 0; i < 100000 && view->is_loading(); i++) {
+		view->step();
+	}
+	REQUIRE(view->get_state() == DataTableView::STATE_READY);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	box->get_grid()->set_commit_edits(false); // A dock answers the grid's signals itself.
+	box->attach_view(view);
+	CHECK(box->is_paged());
+	CHECK(box->get_view() == view);
+	CHECK(box->get_page_count() == 3);
+	box->set_page(1);
+	CHECK(view->get_page() == 1);
+	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
+	CHECK_FALSE(view->is_modified());
+	// Another table lets go of the view without closing it.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(box->is_paged());
+	CHECK(view->get_state() == DataTableView::STATE_READY);
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] set_table(null) lets go of a view whose file closed") {
+	const String path = TestUtils::get_temp_path("container_closed_view.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 300; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	view->set_page_size(250);
+	REQUIRE(view->open(path) == OK);
+	for (int i = 0; i < 100000 && view->is_loading(); i++) {
+		view->step();
+	}
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	box->attach_view(view);
+	CHECK(box->is_paged());
+	CHECK(box->get_page_size() == 250);
+	view->close(); // The view's table is null now.
+	box->set_table(Ref<DataTable>());
+	CHECK_FALSE(box->is_paged());
+	CHECK(box->get_page_size() == DataTableContainer::DEFAULT_PAGE_SIZE);
+	Label *status = Object::cast_to<Label>(box->get_status_bar()->get_child(0));
+	CHECK_FALSE(status->get_text().contains("paged"));
+	memdelete(box);
+}
+
+TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes it before its children are freed") {
+	const String path = TestUtils::get_temp_path("container_deleted.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
+		for (int row = 0; row < 30000; row++) {
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
+		}
+	}
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	REQUIRE(box->load_table(path) == OK);
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	const Ref<DataTableView> view = box->get_view();
+	REQUIRE(view.is_valid());
+	const Ref<DataTable> table = view->get_table();
+	REQUIRE(table->get_row_count() > 0);
+	// The view clears its table when it closes: the container must not answer rows_removed any more.
+	memdelete(box);
+	CHECK(view->get_state() == DataTableView::STATE_CLOSED);
+	CHECK(table->get_row_count() == 0);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
 }
 
 } // namespace TestDataTableContainer

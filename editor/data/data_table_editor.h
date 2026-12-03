@@ -34,6 +34,7 @@
 #include "core/io/data_table_schema.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/plugins/editor_plugin.h"
@@ -43,6 +44,7 @@ class Button;
 class ConfirmationDialog;
 class DataTableContainer;
 class DataTableEditor;
+class DataTableView;
 class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
@@ -50,7 +52,9 @@ class HSplitContainer;
 class EditorDataSchemaPicker;
 class LineEdit;
 class MenuButton;
+class OptionButton;
 class PopupMenu;
+class SpinBox;
 class TabContainer;
 class TextFile;
 class Timer;
@@ -95,6 +99,9 @@ private:
 	enum TableMenu {
 		TABLE_NEW,
 		TABLE_SAVE_AS,
+		TABLE_NEW_MATRIX,
+		TABLE_USE_ROW_HEADER,
+		TABLE_NO_ROW_HEADER,
 	};
 
 	// Also the context menu of the side bar.
@@ -125,6 +132,7 @@ private:
 		HashMap<String, Ref<DataFileTable>> tables; // The tables opened so far (pending edits of a database stay).
 		Vector<DataFileTable::Location> locations; // The tables of the file, as the side bar shows them.
 		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
+		Ref<EditorDataFile> data_file; // A file above the document limit (#554): its DataFileTable without a resource (#555).
 	};
 
 	static inline DataTableEditor *singleton = nullptr;
@@ -157,6 +165,14 @@ private:
 	Timer *validate_timer = nullptr;
 	ConfirmationDialog *column_dialog = nullptr;
 	LineEdit *column_name_edit = nullptr;
+	ConfirmationDialog *matrix_dialog = nullptr;
+	LineEdit *matrix_key_edit = nullptr;
+	OptionButton *matrix_key_type = nullptr;
+	OptionButton *matrix_value_type = nullptr;
+	LineEdit *matrix_row_keys = nullptr;
+	LineEdit *matrix_column_keys = nullptr;
+	SpinBox *matrix_rows = nullptr;
+	SpinBox *matrix_columns = nullptr;
 	ConfirmationDialog *close_dialog = nullptr;
 	EditorFileDialog *export_dialog = nullptr;
 
@@ -166,6 +182,8 @@ private:
 
 	OpenFile *_get_current_file();
 	Ref<DataFileTable> _get_table() const;
+	// The view of the current file when it is above the memory budget (#557): its edits are DataTableActions.view_*().
+	Ref<DataTableView> _get_view() const;
 	Ref<LocalizationCatalog> _get_catalog() const;
 	DataTableEditorExtension *_get_extension(const Ref<Resource> &p_resource) const;
 	void _set_message(const String &p_message);
@@ -174,6 +192,8 @@ private:
 	bool _is_unsaved(const OpenFile &p_file) const;
 	bool _has_pending(const OpenFile &p_file) const;
 	bool _can_edit();
+	// The column of the cursor becomes the key column (row header), or none: one undo action.
+	void _set_row_header(bool p_use, int p_column = -1);
 	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
@@ -185,6 +205,8 @@ private:
 	void _column_menu_id_pressed(int p_id);
 	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
 	void _column_dialog_confirmed();
+	void _matrix_dialog_confirmed();
+	void _popup_export_dialog(int p_id);
 	void _add_catalog_locale(const String &p_locale);
 	void _add_catalog_note(const String &p_name);
 	void _filesystem_changed();
@@ -203,6 +225,9 @@ private:
 	void _update_side_bar();
 	void _update_status();
 	void _resource_changed();
+	bool _open_large_file(const String &p_path);
+	void _load_finished(Error p_error, const String &p_path);
+	void _large_file_saved(Error p_error, int p_history_id, const String &p_path);
 	void _queue_update();
 	void _restore_focus(ObjectID p_focus_owner);
 	void _update();
@@ -244,6 +269,10 @@ public:
 	// data tree, see DataTreeAdapter::join_path(); empty for the top level) it shows that container as a table, also
 	// when the file has no table-shaped data (the Data Tree's "Open as Table").
 	void edit(const Ref<Resource> &p_resource, const Variant &p_document_key = Variant());
+	// The one entry of the editor for data files above application/data_tables/document_limit_mb (#554): opens a large
+	// table file in the dock, loading in the background, and returns true; false for any other file or on an error (the
+	// caller opens it as before).
+	static bool open_large(const String &p_path, bool p_toast = false);
 
 	// For the extensions of modules.
 	HBoxContainer *get_toolbar() const;

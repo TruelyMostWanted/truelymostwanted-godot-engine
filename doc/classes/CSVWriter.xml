@@ -4,7 +4,7 @@
 		Writes a CSV table file record by record.
 	</brief_description>
 	<description>
-		[CSVWriter] writes a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8): a header row with the column names (see [member SerializerOptions.csv_headers]), then one line per record. The delimiter comes from [member SerializerOptions.csv_delimiter]. An absent cell is an empty field; an empty text is [code]""[/code], so the reader can tell them apart. The header is written with the first record: after it, a record with a field that is no column is an error. CSV has no comments: [method RecordWriter.write_comment] returns [constant ERR_UNAVAILABLE].
+		[CSVWriter] writes a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8): a header row with the column names (see [member CSV.headers]), then one line per record. The delimiter comes from [member CSV.delimiter]. An absent cell is an empty field; an empty text is [code]""[/code], so the reader can tell them apart. The header is written with the first record: after it, a record with a field that is no column is an error. CSV has no comments: [method RecordWriter.write_comment] returns [constant ERR_UNAVAILABLE].
 		[codeblocks]
 		[gdscript]
 		var writer = CSVWriter.open("user://items.csv")
@@ -28,15 +28,19 @@
 			<return type="CSVWriter" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
 				Opens [param path] for writing. The records go to [code]path.tmp[/code]; [method RecordWriter.close] replaces the file at [param path] with it. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened.
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="open_buffer" qualifiers="static">
 			<return type="CSVWriter" />
 			<param index="0" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="format" type="CSV" default="null" />
 			<description>
 				Opens a writer that keeps the output in memory: read it with [method RecordWriter.get_text] or [method RecordWriter.get_buffer] after [method RecordWriter.close].
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 	</methods>

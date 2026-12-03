@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For sqlite.
@@ -134,7 +135,7 @@ TEST_CASE("[DataTable][Binary] Header, version and 32-bit columns") {
 	CHECK(bytes[2] == 'T');
 	CHECK(bytes[3] == 'B');
 	CHECK(decode_uint16(bytes.ptr() + 4) == 1);
-	CHECK(decode_uint16(bytes.ptr() + 6) == 0);
+	CHECK(decode_uint16(bytes.ptr() + 6) == 1); // 1.1 adds the key column flag.
 	CHECK(decode_uint32(bytes.ptr() + 8) == (2u | 4u)); // HAS_ABSENT, HAS_NAMES.
 	CHECK(decode_uint32(bytes.ptr() + 12) == 7);
 	CHECK(decode_uint32(bytes.ptr() + 16) == 3);
@@ -242,7 +243,7 @@ TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
 		CHECK(Ref<DataTableColumn>(columns[0])->get_value_type() == Variant::INT);
 		CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
 		CHECK(reader->read_row() == Dictionary{ { "n", 1 }, { "text", "1" } });
-		CHECK(reader->read_rows(3).size() == 3);
+		CHECK(reader->read_rows(Ref<DataTable>(memnew(DataTable)), 3) == OK);
 		CHECK(reader->get_row_index() == 5);
 		CHECK(reader->seek_row(2500) == OK);
 		CHECK(reader->read_row() == Dictionary{ { "n", 2500 }, { "text", "2500" } });
@@ -298,9 +299,12 @@ TEST_CASE("[DataTableReader] A read error closes the reader") {
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(path) == OK);
+	Ref<DataTable> rows;
+	rows.instantiate();
 	ERR_PRINT_OFF;
-	CHECK(reader->read_rows(20).size() == 9);
+	CHECK(reader->read_rows(rows, 20) != OK);
 	ERR_PRINT_ON;
+	CHECK(rows->get_row_count() == 9);
 	CHECK_FALSE(reader->is_open());
 	CHECK(live_cursors() == 0);
 
@@ -352,7 +356,7 @@ TEST_CASE("[DataTableReader] CSV streams through CSVReader, typed by a schema") 
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
-TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets properties") {
+TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets properties") {
 	const TempFile temp("reader.json");
 	const String path = temp.path;
 	Ref<DataTable> table;
@@ -367,9 +371,9 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_into() sets prope
 	CHECK(reader->get_row_count() == -1); // JSON streams (#537): the count is known at the end.
 	Ref<DataTableColumn> target;
 	target.instantiate();
-	CHECK(reader->read_into(target.ptr()) == OK);
+	CHECK(reader->read_object(target.ptr()) == OK);
 	CHECK(target->get_column_name() == StringName("Hp"));
-	CHECK(reader->read_into(target.ptr()) == ERR_FILE_EOF);
+	CHECK(reader->read_object(target.ptr()) == ERR_FILE_EOF);
 	CHECK(live_cursors() == 1);
 	reader->close();
 	CHECK(live_cursors() == 0);
@@ -441,7 +445,7 @@ TEST_CASE("[DataTableReader] The reader owns its cursor; a cursor that cannot se
 	reader.instantiate();
 	REQUIRE(reader->open("user://rows.counting") == OK);
 	CHECK(live_cursors() == 1);
-	CHECK(reader->read_rows(3).size() == 3);
+	CHECK(reader->read_rows(Ref<DataTable>(memnew(DataTable)), 3) == OK);
 	CHECK(reader->seek_row(1) == OK);
 	CHECK(live_cursors() == 1);
 	CHECK(reader->get_row_index() == 1);
@@ -696,6 +700,222 @@ TEST_CASE("[DataTableReader] read_row_cells() reuses its buffers") {
 	CHECK((*cells)[0] == Variant(1));
 	CHECK((*cells)[1] == Variant("1"));
 	CHECK((*present)[1] == 1);
+}
+
+static Vector<String> flyweight_names;
+static Vector<bool> flyweight_required;
+static Vector<String> flyweight_texts;
+static Object *flyweight_object = nullptr;
+static int flyweight_stop_after = -1;
+static bool flyweight_same = true;
+
+static bool record_flyweight(Object *p_target) {
+	flyweight_same = flyweight_same && (flyweight_object == nullptr || flyweight_object == p_target);
+	flyweight_object = p_target;
+	flyweight_names.push_back(String(p_target->get("name")));
+	flyweight_required.push_back(bool(p_target->get("required")));
+	flyweight_texts.push_back(String(p_target->get("description")));
+	return flyweight_stop_after >= 0 && flyweight_names.size() >= flyweight_stop_after;
+}
+
+TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_column("required", Variant::BOOL);
+	table->add_column("description", Variant::STRING);
+	table->add_row(Dictionary{ { "name", "Hp" }, { "required", true }, { "description", "Health" } });
+	table->add_row(Dictionary{ { "name", "Mp" }, { "required", false } });
+	table->add_row(Dictionary{ { "name", "Xp" }, { "required", true }, { "description", "Experience" } });
+	int formats_tested = 0;
+	for (int format = 0; format < DataTable::FORMAT_MAX; format++) {
+		const DataTableCodec *codec = DataTable::get_codec(DataTable::Format(format));
+		if (codec == nullptr || !table->get_format_issue(DataTable::Format(format)).is_empty() || DataTable::Format(format) == DataTable::FORMAT_INI) {
+			continue;
+		}
+		const TempFile temp("flyweight." + String(codec->extensions).get_slicec(',', 0));
+		REQUIRE(table->save(temp.path) == OK);
+		Ref<DataTableReader> reader;
+		reader.instantiate();
+		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		Ref<DataTableColumn> target;
+		target.instantiate();
+		flyweight_names.clear();
+		flyweight_required.clear();
+		flyweight_texts.clear();
+		flyweight_object = nullptr;
+		flyweight_same = true;
+		flyweight_stop_after = -1;
+		CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&record_flyweight)) == 3);
+		CHECK(flyweight_same);
+		CHECK(flyweight_object == target.ptr());
+		REQUIRE(flyweight_names.size() == 3);
+		CHECK(flyweight_names[0] == "Hp");
+		CHECK(flyweight_names[2] == "Xp");
+		CHECK(flyweight_required[0]);
+		CHECK_FALSE(flyweight_required[1]);
+		CHECK(flyweight_texts[0] == "Health");
+		CHECK(flyweight_texts[2] == "Experience");
+		// The absent description of row 1 is the value before the first row, not the one of row 0.
+		CHECK(flyweight_texts[1] == "");
+		CHECK(reader->is_eof());
+		formats_tested++;
+
+		// A count, and the callback stopping.
+		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		flyweight_names.clear();
+		CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&record_flyweight), 2) == 2);
+		CHECK(flyweight_names.size() == 2);
+		CHECK_FALSE(reader->is_eof());
+		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		flyweight_names.clear();
+		flyweight_stop_after = 1;
+		CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&record_flyweight)) == 1);
+		CHECK(reader->get_row_index() == 1);
+	}
+	flyweight_stop_after = -1;
+	CHECK(formats_tested >= 5);
+}
+
+static bool callback_without_argument() {
+	return false;
+}
+
+TEST_CASE("[DataTableReader] read_each_into() reports a callback that cannot be called") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_row(Dictionary{ { "name", "Hp" } });
+	table->add_row(Dictionary{ { "name", "Mp" } });
+	const TempFile temp("flyweight_error.gdtable");
+	REQUIRE(table->save(temp.path) == OK);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+	Ref<DataTableColumn> target;
+	target.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&callback_without_argument)) == 1);
+	ERR_PRINT_ON;
+	CHECK_FALSE(reader->is_eof());
+}
+
+TEST_CASE("[DataTableReader] read_columns() reads typed pages with absent bitmaps") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("n", Variant::INT);
+	table->add_column("f", Variant::FLOAT);
+	table->add_column("b", Variant::BOOL);
+	table->add_column("text", Variant::STRING);
+	table->add_column("tag", Variant::STRING_NAME);
+	for (int i = 0; i < 100; i++) {
+		Dictionary row = { { "n", i }, { "f", i * 0.5 }, { "b", i % 2 == 0 }, { "tag", StringName("t" + itos(i)) } };
+		if (i % 7 != 0) {
+			row["text"] = itos(i);
+		}
+		table->add_row(row);
+	}
+	for (const char *extension : { "gdtable", "json" }) {
+		const TempFile temp(String("columns.") + extension);
+		REQUIRE(table->save(temp.path) == OK);
+		Ref<DataTableReader> reader;
+		reader.instantiate();
+		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		const Array first = reader->read_columns(64);
+		REQUIRE(first.size() == 5);
+		// A streamed file (JSON) lists a column when its first row has it: look the columns up by name.
+		const TypedArray<DataTableColumn> columns = reader->get_columns();
+		int text_column = -1;
+		int tag_column = -1;
+		for (int i = 0; i < columns.size(); i++) {
+			const StringName name = Ref<DataTableColumn>(columns[i])->get_column_name();
+			text_column = name == StringName("text") ? i : text_column;
+			tag_column = name == StringName("tag") ? i : tag_column;
+		}
+		REQUIRE(text_column >= 0);
+		REQUIRE(tag_column >= 0);
+		CHECK(first[0].get_type() == Variant::PACKED_INT64_ARRAY);
+		CHECK(first[1].get_type() == Variant::PACKED_FLOAT64_ARRAY);
+		CHECK(first[2].get_type() == Variant::PACKED_BYTE_ARRAY);
+		CHECK(first[text_column].get_type() == Variant::PACKED_STRING_ARRAY);
+		CHECK(first[tag_column].get_type() == Variant::ARRAY);
+		const PackedInt64Array numbers = first[0];
+		const PackedFloat64Array floats = first[1];
+		const PackedByteArray flags = first[2];
+		const PackedStringArray texts = first[text_column];
+		const Array tags = first[tag_column];
+		REQUIRE(numbers.size() == 64);
+		CHECK(numbers[63] == 63);
+		CHECK(floats[3] == 1.5);
+		CHECK(flags[1] == 0);
+		CHECK(flags[2] == 1);
+		CHECK(texts[1] == "1");
+		CHECK(tags[5] == Variant(StringName("t5")));
+		CHECK(reader->get_absent_cells(0).is_empty());
+		const PackedInt64Array absent = reader->get_absent_cells(text_column);
+		REQUIRE(absent.size() == 1);
+		CHECK((absent[0] & 1) == 1); // Row 0.
+		CHECK(((absent[0] >> 7) & 1) == 1);
+		CHECK(((absent[0] >> 1) & 1) == 0);
+		CHECK(texts[0] == "");
+		// The next page has the rest, then nothing.
+		const Array second = reader->read_columns(64);
+		const PackedInt64Array rest = second[0];
+		CHECK(rest.size() == 36);
+		CHECK(rest[0] == 64);
+		CHECK(reader->is_eof());
+		const Array none = reader->read_columns(10);
+		CHECK(none.is_empty());
+	}
+}
+
+TEST_CASE("[DataTable] set_column_values() and get_absent_cells() round-trip typed columns") {
+	Ref<DataTable> source;
+	source.instantiate();
+	source->add_column("n", Variant::INT);
+	source->add_column("f", Variant::FLOAT);
+	source->add_column("b", Variant::BOOL);
+	source->add_column("text", Variant::STRING);
+	source->add_column("tag", Variant::STRING_NAME);
+	source->add_column("any", Variant::NIL);
+	for (int i = 0; i < 70; i++) {
+		Dictionary row = { { "n", i }, { "f", i * 0.25 }, { "b", i % 3 == 0 }, { "tag", StringName("t" + itos(i)) }, { "any", i } };
+		if (i != 5 && i != 66) {
+			row["text"] = itos(i);
+		}
+		source->add_row(row);
+	}
+	CHECK(source->get_absent_cells(0).is_empty());
+	const PackedInt64Array absent = source->get_absent_cells(3);
+	REQUIRE(absent.size() == 2);
+	CHECK(absent[0] == (int64_t(1) << 5));
+	CHECK(absent[1] == (int64_t(1) << 2));
+
+	Ref<DataTable> copy;
+	copy.instantiate();
+	for (int column = 0; column < source->get_column_count(); column++) {
+		copy->add_column(source->get_column_name(column), source->get_column_type(column));
+	}
+	for (int column = 0; column < source->get_column_count(); column++) {
+		CHECK(copy->set_column_values(column, source->get_column_values(column), source->get_absent_cells(column)) == OK);
+	}
+	REQUIRE(copy->get_row_count() == 70);
+	for (int row = 0; row < 70; row++) {
+		CHECK(copy->get_row(row) == source->get_row(row));
+	}
+	CHECK_FALSE(copy->has_cell(5, 3));
+	CHECK(copy->has_cell(6, 3));
+	CHECK(copy->get_absent_cells(3) == absent);
+
+	// Replacing clears the old absent cells; wrong types and sizes are errors.
+	CHECK(copy->set_column_values(3, source->get_column_values(3)) == OK);
+	CHECK(copy->has_cell(5, 3));
+	ERR_PRINT_OFF;
+	CHECK(copy->set_column_values(0, PackedFloat64Array()) == ERR_INVALID_PARAMETER);
+	CHECK(copy->set_column_values(0, PackedInt64Array({ 1, 2 })) == ERR_PARAMETER_RANGE_ERROR);
+	CHECK(copy->set_column_values(1, source->get_column_values(1), PackedInt64Array({ 0 })) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(copy->get_row_count() == 70);
 }
 
 } // namespace TestDataTableBinary

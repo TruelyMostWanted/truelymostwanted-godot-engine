@@ -48,6 +48,41 @@ bool TOMLTreeAdapter::is_array_of_tables(const Variant &p_value) {
 	return true;
 }
 
+bool TOMLTreeAdapter::_text_has_comment() const {
+	const Ref<TOML> toml = resource;
+	if (toml.is_null()) {
+		return false;
+	}
+	const String text = toml->get_parsed_text();
+	char32_t quote = 0; // The open string delimiter, 0 outside strings.
+	bool multiline = false;
+	for (int i = 0; i < text.length(); i++) {
+		const char32_t c = text[i];
+		if (quote == 0) {
+			if (c == U'#') {
+				return true;
+			}
+			if (c == U'"' || c == U'\'') {
+				quote = c;
+				multiline = text.substr(i, 3) == String::chr(c).repeat(3);
+				i += multiline ? 2 : 0;
+			}
+		} else if (c == U'\\' && quote == U'"') {
+			i++;
+		} else if (c == quote) {
+			if (!multiline) {
+				quote = 0;
+			} else if (text.substr(i, 3) == String::chr(c).repeat(3)) {
+				quote = 0;
+				i += 2;
+			}
+		} else if (c == U'\n' && !multiline) {
+			quote = 0; // An unclosed string ends at the line.
+		}
+	}
+	return false;
+}
+
 Ref<DataTreeAdapter> TOMLTreeAdapter::create(const Ref<Resource> &p_resource) {
 	return Ref<DataTreeAdapter>(memnew(TOMLTreeAdapter));
 }
@@ -117,6 +152,15 @@ PackedInt32Array TOMLTreeAdapter::get_value_types(const PackedStringArray &p_pat
 }
 
 Error TOMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
+	const bool had_comment = _text_has_comment();
+	const Error err = _set_value(p_path, p_value);
+	if (err == OK && had_comment) {
+		_set_lost_notice(); // The edit writes the data again: the comments are lost.
+	}
+	return err;
+}
+
+Error TOMLTreeAdapter::_set_value(const PackedStringArray &p_path, const Variant &p_value) {
 	Variant node;
 	if (p_path.is_empty() || !_resolve(p_path, node)) {
 		return ERR_DOES_NOT_EXIST;
@@ -134,6 +178,15 @@ Error TOMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant 
 }
 
 Error TOMLTreeAdapter::add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) {
+	const bool had_comment = _text_has_comment();
+	const Error err = _add_value(p_path, p_key, p_value);
+	if (err == OK && had_comment) {
+		_set_lost_notice();
+	}
+	return err;
+}
+
+Error TOMLTreeAdapter::_add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) {
 	if (p_value.get_type() == Variant::NIL) {
 		return ERR_INVALID_PARAMETER;
 	}
@@ -150,6 +203,15 @@ Error TOMLTreeAdapter::add_value(const PackedStringArray &p_path, const String &
 }
 
 Error TOMLTreeAdapter::remove(const PackedStringArray &p_path) {
+	const bool had_comment = _text_has_comment();
+	const Error err = _remove(p_path);
+	if (err == OK && had_comment) {
+		_set_lost_notice();
+	}
+	return err;
+}
+
+Error TOMLTreeAdapter::_remove(const PackedStringArray &p_path) {
 	Variant node;
 	if (p_path.is_empty() || !_resolve(p_path, node)) {
 		return ERR_DOES_NOT_EXIST;

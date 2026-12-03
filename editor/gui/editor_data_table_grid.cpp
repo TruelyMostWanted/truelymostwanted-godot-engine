@@ -38,8 +38,9 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 
+// The edited cell is set before its editor exists: the property editor reads the value while it is created.
 bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
-	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
+	if (p_name != StringName(CELL_PROPERTY) || get_edit_column() < 0) {
 		return false;
 	}
 	r_ret = get_cell_edit_value();
@@ -47,7 +48,7 @@ bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 bool EditorDataTableGrid::_set(const StringName &p_name, const Variant &p_value) {
-	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
+	if (p_name != StringName(CELL_PROPERTY) || get_edit_column() < 0) {
 		return false;
 	}
 	set_cell_edit_value(p_value);

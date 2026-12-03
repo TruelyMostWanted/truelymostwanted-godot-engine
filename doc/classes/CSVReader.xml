@@ -4,7 +4,7 @@
 		Reads a large CSV file row by row.
 	</brief_description>
 	<description>
-		[CSVReader] reads a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8) from a file buffer, one row at a time. Memory use is one row and a 64 KiB buffer, not the size of the file, so it suits files that are too large for [CSV], which holds every cell in memory. The syntax is the same as in [CSV]: quoted cells may contain the delimiter, double quotes ([code]""[/code]) and line breaks, blank lines are skipped and a byte order mark is ignored. The delimiter and the header row come from [SerializerOptions] ([member SerializerOptions.csv_delimiter], [member SerializerOptions.csv_headers]); the delimiter must be an ASCII character. A record is a row; there is no type guessing.
+		[CSVReader] reads a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8) from a file buffer, one row at a time. Memory use is one row and a 64 KiB buffer, not the size of the file, so it suits files that are too large for [CSV], which holds every cell in memory. The syntax is the same as in [CSV]: quoted cells may contain the delimiter, double quotes ([code]""[/code]) and line breaks, blank lines are skipped and a byte order mark is ignored. The delimiter and the header row come from [SerializerOptions] ([member CSV.delimiter], [member CSV.headers]); the delimiter must be an ASCII character. A record is a row; there is no type guessing.
 		The reader follows the rules of the CSV codec of [method DataTable.load]: an empty cell that is not quoted is [b]absent[/b] (the key is missing from the record), [code]""[/code] is an empty text. Empty header names become [code]column_N[/code] and repeated ones [code]name_2[/code], [code]name_3[/code] (the reader prints a warning). A row with more cells than the header adds columns to the record ([code]column_N[/code]) instead of being an error. In a file of one column, a blank line is a record without a cell.
 		Rows are read in order with [method read_row] (the cells as a [PackedStringArray]; empty cells are empty strings), [method read_rows] or, from [RecordReader], [method RecordReader.read_record] (a [Dictionary] keyed by the header). [method RecordReader.seek_record] jumps to a row number, for example to show one page of a table; see [RecordReader] for seeking, counting, errors and closing. A quoted cell that is not closed is an error and stops the reader. [method RecordReader.is_eof] is [code]true[/code] right after the last row has been read.
 		[codeblocks]
@@ -42,23 +42,27 @@
 		<method name="get_header" qualifiers="const">
 			<return type="PackedStringArray" />
 			<description>
-				Returns the column names of the header row (empty and repeated names already made unique), or an empty array if [member SerializerOptions.csv_headers] is off or the file is empty.
+				Returns the column names of the header row (empty and repeated names already made unique), or an empty array if [member CSV.headers] is off or the file is empty.
 			</description>
 		</method>
 		<method name="open" qualifiers="static">
 			<return type="CSVReader" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
-				Opens the file at [param path] and reads the header row (with [member SerializerOptions.csv_headers]). [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened, the header row is invalid (a quoted cell that is not closed) or the delimiter is not an ASCII character.
+				Opens the file at [param path] and reads the header row (with [member CSV.headers]). [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened, the header row is invalid (a quoted cell that is not closed) or the delimiter is not an ASCII character.
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="open_buffer" qualifiers="static">
 			<return type="CSVReader" />
 			<param index="0" name="bytes" type="PackedByteArray" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="CSV" default="null" />
 			<description>
 				Like [method open], for a document that is already in memory. The bytes are kept until the reader is closed.
+				[param format]: A [CSV] whose properties set the text, for example [member CSV.delimiter]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="read_row">

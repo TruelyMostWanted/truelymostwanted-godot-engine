@@ -106,6 +106,12 @@
 				Returns [code]true[/code] if there are no more records: right after the last one has been read, or when the file has none, or on an error, or when the reader is closed.
 			</description>
 		</method>
+		<method name="is_keyed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the records carry their key in the field [code]Key[/code]: a dictionary of records, INI sections by name, or a CSV whose first header cell is empty. [DataTable] makes that field its [member DataTable.key_column].
+			</description>
+		</method>
 		<method name="is_open" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -118,10 +124,28 @@
 				Returns [code]true[/code] if the file is read record by record, and [code]false[/code] if the layout of the file made the reader parse it whole once (see the description).
 			</description>
 		</method>
+		<method name="parse_document">
+			<return type="Variant" />
+			<description>
+				Reads the whole file or buffer as one tree ([Dictionary] or [Array]) with the document parser of the format: the parser that also reads the files that do not stream. The tree is the [member TextDataFile.data] the format class gets from the same text. The text properties of the [code]format[/code] given to [code]open()[/code] apply (for example [member CSV.delimiter]); that instance is not changed. The record position does not change. Returns [code]null[/code] on an error; [method get_error_message] and [method get_error_line] tell why.
+				[codeblocks]
+				[gdscript]
+				var reader := JSONReader.open("user://items.json")
+				var first := reader.read_record()
+				var tree = reader.parse_document()
+				[/gdscript]
+				[csharp]
+				var reader = JsonReader.Open("user://items.json");
+				var first = reader.ReadRecord();
+				var tree = reader.ParseDocument();
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="read_record">
 			<return type="Dictionary" />
 			<description>
-				Reads the next record: the present cells keyed by column name. Returns an empty [Dictionary] at the end of the file or on an error, and also for a record whose cells are all absent: use [method is_eof] and [method get_error] to tell them apart. CSV and XML cells are text; INI cells follow [member SerializerOptions.ini_value_style]; JSON, YAML and TOML cells have the types of the file.
+				Reads the next record: the present cells keyed by column name. Returns an empty [Dictionary] at the end of the file or on an error, and also for a record whose cells are all absent: use [method is_eof] and [method get_error] to tell them apart. CSV and XML cells are text; INI cells follow [member INI.value_style]; JSON, YAML and TOML cells have the types of the file.
 			</description>
 		</method>
 		<method name="read_records">

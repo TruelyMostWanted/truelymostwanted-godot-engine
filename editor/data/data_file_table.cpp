@@ -31,12 +31,13 @@
 #include "data_file_table.h"
 
 #include "core/core_string_names.h"
+#include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
@@ -77,6 +78,15 @@ DataFileTable::DataFileTable() {
 	table->connect(SNAME("rows_removed"), callable_mp(this, &DataFileTable::_rows_removed));
 }
 
+void DataFileTable::use_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND(p_table.is_null());
+	table->disconnect_changed(callable_mp(this, &DataFileTable::_table_changed));
+	table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataFileTable::_rows_inserted));
+	table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataFileTable::_rows_removed));
+	table = p_table;
+	origin.clear(); // A page of a view has no rows of a resource: nothing follows its rows.
+}
+
 void DataFileTable::_table_changed() {
 	dirty = dirty || !loading;
 }
@@ -100,12 +110,31 @@ static Ref<DataFileTable> _data_file_table_create() {
 
 // The sources.
 
+// An int literal without a leading zero (`7`, `-3`, not `007`): the text of such a key is an int.
+static bool _data_file_table_is_int_key(const String &p_text) {
+	const String digits = p_text.begins_with("-") ? p_text.substr(1) : p_text;
+	return p_text.is_valid_int() && !(digits.length() > 1 && digits.begins_with("0"));
+}
+
+// True if every record has the text of an int key in the field.
+static bool _data_file_table_all_int_keys(const Array &p_rows, const String &p_field) {
+	for (int row = 0; row < p_rows.size(); row++) {
+		const Dictionary record = p_rows[row];
+		const Variant *value = record.getptr(p_field);
+		if (!value || value->get_type() != Variant::STRING || !_data_file_table_is_int_key(*value)) {
+			return false;
+		}
+	}
+	return p_rows.size() > 0;
+}
+
 // The rows of a CSV (kind "csv"): the header is the columns, typed by the hint schema, else String. Cells past
 // the end of a short row, and empty cells of other types than String, are absent.
 class CSVFile : public DataFileTable {
 	GDCLASS(CSVFile, DataFileTable);
 
 	Ref<CSV> csv;
+	bool keyed = false;
 
 protected:
 	virtual void _load() override {
@@ -116,9 +145,11 @@ protected:
 		if (csv.is_valid()) {
 			const PackedStringArray header = csv->get_header();
 			const int count = csv->get_column_count();
+			// An empty corner cell marks the first column as the row keys (a matrix): the key column `Key`.
+			keyed = count > 1 && !header.is_empty() && header[0].is_empty();
 			for (int column = 0; column < count; column++) {
 				const String title = column < header.size() ? header[column] : String();
-				names.push_back(title.is_empty() ? itos(column + 1) : title);
+				names.push_back(keyed && column == 0 ? String(DataTableCodecContext::KEY_COLUMN) : (title.is_empty() ? itos(column + 1) : title));
 				types.push_back(Variant::STRING);
 			}
 			for (int row = 0; row < csv->get_row_count(); row++) {
@@ -130,7 +161,31 @@ protected:
 				rows.push_back(record);
 			}
 		}
+		if (keyed) {
+			// A matrix is typed: int keys, and a column of numbers is int or float.
+			if (_data_file_table_all_int_keys(rows, names[0])) {
+				types[0] = Variant::INT;
+			}
+			for (uint32_t column = 1; column < names.size(); column++) {
+				bool ints = true;
+				bool floats = true;
+				bool any = false;
+				for (int row = 0; row < rows.size(); row++) {
+					const Variant *value = Dictionary(rows[row]).getptr(String(names[column]));
+					if (!value || String(*value).is_empty()) {
+						continue;
+					}
+					any = true;
+					ints = ints && String(*value).is_valid_int();
+					floats = floats && String(*value).is_valid_float();
+				}
+				types[column] = any && ints ? Variant::INT : (any && floats ? Variant::FLOAT : Variant::STRING);
+			}
+		}
 		_fill(names, types, rows, true);
+		if (keyed && table->get_column_count() > 0) {
+			table->set_key_column(table->get_column_name(0));
+		}
 	}
 
 	virtual void _commit() override {
@@ -154,7 +209,8 @@ protected:
 		if (!csv->get_header().is_empty()) { // A CSV without a header stays without one.
 			PackedStringArray header;
 			for (int column = 0; column < columns; column++) {
-				header.push_back(table->get_column_name(column));
+				// The key column, first, is the row keys: its header cell stays empty.
+				header.push_back(column == 0 && table->get_key_column() == table->get_column_name(0) ? String() : String(table->get_column_name(column)));
 			}
 			csv->set_header(header);
 		}
@@ -292,9 +348,20 @@ class DocumentFile : public DataFileTable {
 		return child;
 	}
 
+public:
+	virtual String get_text_notice() const override { return adapter.is_valid() ? adapter->get_text_notice() : String(); }
+	virtual void clear_text_notice() override {
+		if (adapter.is_valid()) {
+			adapter->clear_text_notice();
+		}
+	}
+
 protected:
 	virtual void _load() override {
-		adapter = DataTreeAdapter::create_for(resource);
+		// The adapter stays over a reload (a keyed table reloads after each write): it holds the notice of its edits (#581).
+		if (adapter.is_null() || adapter->get_resource() != resource) {
+			adapter = DataTreeAdapter::create_for(resource);
+		}
 		path = DataTreeAdapter::split_path(String(location.key));
 		const Variant container = adapter.is_valid() ? adapter->get_container(path) : Variant();
 		plain.clear();
@@ -314,10 +381,19 @@ protected:
 			DataTableRecords::read_records(records, context, sink);
 		}
 		keyed = context.key_column == StringName(DataTableCodecContext::KEY_COLUMN);
+		if (keyed) {
+			const int key_field = sink.names.find(StringName(DataTableCodecContext::KEY_COLUMN));
+			if (key_field != -1 && sink.types[key_field] == Variant::STRING && _data_file_table_all_int_keys(sink.rows, DataTableCodecContext::KEY_COLUMN)) {
+				sink.types[key_field] = Variant::INT; // Keys that are int literals are int, like DataTable.load().
+			}
+		}
 		if (Object::cast_to<JSON>(resource.ptr())) {
 			_data_file_table_whole_numbers(sink.names, sink.types, sink.rows);
 		}
 		_fill(sink.names, sink.types, sink.rows);
+		if (keyed && table->find_column(DataTableCodecContext::KEY_COLUMN) != -1) {
+			table->set_key_column(DataTableCodecContext::KEY_COLUMN); // The keys become the row header.
+		}
 	}
 
 	virtual void _commit() override {
@@ -367,13 +443,77 @@ protected:
 		for (int row = 0; row < table->get_row_count(); row++) {
 			rows_origin.push_back(origin[row]);
 		}
-		const Error err = adapter->set_container(path, keyed ? Variant(map) : Variant(list), rows_origin);
+		const Error err = _patch_cells(keyed ? Variant(map) : Variant(list), rows_origin) ? OK : adapter->set_container(path, keyed ? Variant(map) : Variant(list), rows_origin);
 		if (err != OK) {
 			last_error = err;
 		}
 		plain = next_plain;
 		// A Dictionary keeps its order in the file by key: the rows are read again.
 		reload_after_commit = reload_after_commit || keyed || err != OK;
+	}
+
+	// JSON and YAML patch their text per value: when the rows are the rows of the file (same count, same keys, same
+	// order), only the cells that differ are written through set_value() like a tree edit, so the spelling of the other
+	// cells (1.50, escapes), comments and blank lines stay (#581). TOML::set_value() writes the data again, so TOML keeps
+	// the key splice of set_container(). False: not applicable.
+	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
+		const String class_name = resource.is_valid() ? resource->get_class() : String();
+		if (class_name != "JSON" && class_name != "YAML") {
+			return false;
+		}
+		const Variant old_data = adapter->get_container(path);
+		if (old_data.get_type() != p_data.get_type()) {
+			return false;
+		}
+		const bool is_map = p_data.get_type() == Variant::DICTIONARY;
+		const int count = is_map ? Dictionary(p_data).size() : Array(p_data).size();
+		if (count != (is_map ? Dictionary(old_data).size() : Array(old_data).size()) || (int)p_origin.size() != count) {
+			return false;
+		}
+		const Array old_keys = is_map ? Dictionary(old_data).keys() : Array();
+		const Array new_keys = is_map ? Dictionary(p_data).keys() : Array();
+		for (int row = 0; row < count; row++) {
+			if (p_origin[row] != row || (is_map && String(old_keys[row]) != String(new_keys[row]))) {
+				return false;
+			}
+		}
+		adapter->begin_batch();
+		Error result = OK;
+		for (int row = 0; row < count && result == OK; row++) {
+			PackedStringArray row_path = path;
+			row_path.push_back(is_map ? String(new_keys[row]) : itos(row));
+			const Variant before = is_map ? Dictionary(old_data)[old_keys[row]] : Array(old_data)[row];
+			const Variant after = is_map ? Dictionary(p_data)[new_keys[row]] : Array(p_data)[row];
+			if (before.get_type() != Variant::DICTIONARY || after.get_type() != Variant::DICTIONARY) {
+				if (before != after) {
+					result = adapter->set_value(row_path, after);
+				}
+				continue;
+			}
+			const Dictionary before_record = before;
+			const Dictionary after_record = after;
+			for (const KeyValue<Variant, Variant> &kv : after_record) {
+				PackedStringArray cell_path = row_path;
+				cell_path.push_back(String(kv.key));
+				if (!before_record.has(kv.key)) {
+					result = adapter->add_value(row_path, String(kv.key), kv.value);
+				} else if (before_record[kv.key] != kv.value) {
+					result = adapter->set_value(cell_path, kv.value);
+				}
+				if (result != OK) {
+					break;
+				}
+			}
+			for (const Variant &key : before_record.keys()) {
+				if (result == OK && !after_record.has(key)) {
+					PackedStringArray cell_path = row_path;
+					cell_path.push_back(String(key));
+					result = adapter->remove(cell_path);
+				}
+			}
+		}
+		adapter->end_batch();
+		return result == OK;
 	}
 
 	// New rows without a Key get one, so a row can be added before its Key is typed.
@@ -536,6 +676,9 @@ protected:
 		table->set_columns(source.is_valid() ? _copy_columns(source) : TypedArray<DataTableColumn>());
 		if (source.is_valid()) {
 			table->set_rows(source->get_rows());
+			if (source->get_key_column() != StringName() && table->find_column(source->get_key_column()) != -1) {
+				table->set_key_column(source->get_key_column());
+			}
 		}
 	}
 
@@ -544,6 +687,7 @@ protected:
 		target->clear_rows();
 		target->set_columns(_copy_columns(table));
 		target->set_rows(table->get_rows());
+		target->set_key_column(table->get_key_column());
 	}
 
 public:
@@ -640,11 +784,12 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
 	}
 	if (Object::cast_to<DataTable>(p_resource.ptr())) {
-		// Table files (`.gdtable`) open with the file, a table made in the inspector or a script does not.
+		// A saved table file (`.gdtable`, `.tres`, ...) opens with the file; a table made in the inspector or a script,
+		// or a sub-resource of a scene, does not.
 		const String path = p_resource->get_path();
-		return path.is_resource_file() && path.get_extension().to_lower() == "gdtable" && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
+		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
 	}
-	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || (!Object::cast_to<JSON>(p_resource.ptr()) && !Object::cast_to<TextDataFormat>(p_resource.ptr()))) {
+	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || Object::cast_to<CFG>(p_resource.ptr()) || !Object::cast_to<TextDataFile>(p_resource.ptr())) {
 		return false;
 	}
 	const String path = p_resource->get_path();
@@ -821,23 +966,25 @@ void DataFileTable::_fill(const LocalVector<StringName> &p_names, const LocalVec
 }
 
 void DataFileTable::_commit_data(const Variant &p_data) {
-	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
-		json->set_data(p_data);
-		json->emit_changed(); // JSON.set_data() does not emit it.
-	} else if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		format->set_data(p_data);
 	}
 }
 
 String DataFileTable::_get_text() const {
-	if (const JSON *json = Object::cast_to<JSON>(resource.ptr())) {
-		const String text = json->get_parsed_text();
-		// Full precision: numbers the edit did not touch keep their value.
-		return text.is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : text;
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
+	}
+	if (const TextFile *file = Object::cast_to<TextFile>(resource.ptr())) {
+		return file->get_text(); // A text file that is no data file (Markdown, #617): the text is the data.
+	}
+	return String();
+}
+
+String DataFileTable::get_kept_text() const {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
+		return format->get_parsed_text();
 	}
 	return String();
 }
@@ -845,11 +992,11 @@ String DataFileTable::_get_text() const {
 bool DataFileTable::_set_text(const String &p_text) {
 	Error err = ERR_UNAVAILABLE;
 	writing = true;
-	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
-		err = json->parse(p_text, true);
-		json->emit_changed();
-	} else if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
+	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		err = format->parse(p_text, true); // Emits `changed`.
+	} else if (TextFile *file = Object::cast_to<TextFile>(resource.ptr())) {
+		file->set_text(p_text);
+		err = OK;
 	}
 	writing = false;
 	reload();

@@ -32,6 +32,7 @@
 
 #include "core/io/data_table_column.h"
 #include "core/io/dir_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/record_reader.h"
 #include "core/object/class_db.h"
@@ -112,7 +113,7 @@ Error RecordWriter::abort(const String &p_message) {
 	return _fail(ERR_INVALID_DATA, p_message);
 }
 
-Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options) {
+Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	close();
 	error = OK;
 	error_message = String();
@@ -120,7 +121,8 @@ Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<Seriali
 	if (options.is_null()) {
 		options.instantiate();
 	}
-	text_options = ResourceTextSerializer::get_options(options);
+	format = p_format;
+	text_options = ResourceTextSerializer::get_options(options, p_format);
 	path = p_path;
 	buffer_mode = p_buffer;
 	record_mode = true;
@@ -143,13 +145,13 @@ Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<Seriali
 	return OK;
 }
 
-Error RecordWriter::open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension) {
+Error RecordWriter::open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension, const Ref<Resource> &p_format) {
 	extension = p_extension;
-	return _open(p_path, false, p_options);
+	return _open(p_path, false, p_options, p_format);
 }
 
-Error RecordWriter::open_bytes(const Ref<SerializerOptions> &p_options) {
-	return _open(String(), true, p_options);
+Error RecordWriter::open_bytes(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open(String(), true, p_options, p_format);
 }
 
 void RecordWriter::set_table_name(const String &p_name) {
@@ -419,7 +421,7 @@ void CSVWriter::_write_delimiter() {
 }
 
 Error CSVWriter::_write_begin() {
-	const String text = options->get_csv_delimiter();
+	const String text = text_options.csv_delimiter;
 	delimiter = text.is_empty() ? ',' : text[0];
 	if (extension == "tsv" && text == ",") {
 		delimiter = '\t';
@@ -428,12 +430,15 @@ Error CSVWriter::_write_begin() {
 		error_message = "CSVWriter needs an ASCII delimiter (the CSVReader reads no other).";
 		return ERR_INVALID_PARAMETER;
 	}
-	if (!options->is_csv_headers()) {
+	if (!text_options.csv_headers) {
 		return OK;
 	}
 	for (uint32_t column = 0; column < columns.size(); column++) {
 		if (column > 0) {
 			_write_delimiter();
+		}
+		if (column == 0 && !marked_key.is_empty() && columns[0] == marked_key) {
+			continue; // The empty corner cell marks the first column as the row keys.
 		}
 		_write_field(columns[column]);
 	}
@@ -454,17 +459,17 @@ Error CSVWriter::_write_record() {
 	return OK;
 }
 
-Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<CSVWriter>(p_path, false, p_options);
+Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<CSVWriter> CSVWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<CSVWriter>(String(), true, p_options);
+Ref<CSVWriter> CSVWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVWriter>(String(), true, p_options, p_format);
 }
 
 void CSVWriter::_bind_methods() {
-	ClassDB::bind_static_method("CSVWriter", D_METHOD("open", "path", "options"), &CSVWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("CSVWriter", D_METHOD("open_buffer", "options"), &CSVWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("CSVWriter", D_METHOD("open", "path", "options", "format"), &CSVWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSVWriter", D_METHOD("open_buffer", "options", "format"), &CSVWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 }
 
 // INIWriter.
@@ -492,9 +497,9 @@ Error INIWriter::_write_record() {
 			error_message = vformat("The Key \"%s\" cannot be a section name: it is empty or holds '.' or '/'.", key);
 			return ERR_INVALID_DATA;
 		}
-		section = _get_table_name_or_default() + options->get_ini_list_separator() + key;
+		section = _get_table_name_or_default() + text_options.ini_list_separator + key;
 	} else {
-		section = _get_table_name_or_default() + options->get_ini_list_separator() + itos(record_count);
+		section = _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
 	}
 	if (section.contains_char('\n') || section.contains_char(']')) {
 		error_message = vformat("\"%s\" is not a valid INI section name.", section);
@@ -509,7 +514,7 @@ Error INIWriter::_write_record() {
 			error_message = vformat("The section \"%s\" has an empty key.", section);
 			return ERR_INVALID_DATA;
 		}
-		_write(columns[column].property_name_encode() + "=" + ResourceTextSerializer::ini_value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n");
+		_write(columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n");
 	}
 	return OK;
 }
@@ -520,27 +525,29 @@ Error INIWriter::_write_comment(const String &p_text) {
 	return OK;
 }
 
-Ref<INIWriter> INIWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIWriter>(p_path, false, p_options);
+Ref<INIWriter> INIWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<INIWriter> INIWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIWriter>(String(), true, p_options);
+Ref<INIWriter> INIWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIWriter>(String(), true, p_options, p_format);
 }
 
 void INIWriter::_bind_methods() {
-	ClassDB::bind_static_method("INIWriter", D_METHOD("open", "path", "options"), &INIWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("INIWriter", D_METHOD("open_buffer", "options"), &INIWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("INIWriter", D_METHOD("open", "path", "options", "format"), &INIWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+	ClassDB::bind_static_method("INIWriter", D_METHOD("open_buffer", "options", "format"), &INIWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
 }
 
 // JSONWriter: the framing of JSON.stringify() around one stringified record at a time.
 
 Error JSONWriter::_write_begin() {
-	indent = options->get_indent();
+	indent = text_options.indent;
 	end_statement = indent.is_empty() ? "" : "\n";
-	colon = indent.is_empty() ? ":" : ": ";
+	spacing = text_options.json_spacing;
+	colon = (indent.is_empty() && !(spacing & JSON::SPACE_AFTER_COLON)) ? ":" : ": ";
+	comma = (indent.is_empty() && (spacing & JSON::SPACE_AFTER_COMMA)) ? ", " : ",";
 	depth = 0;
-	if (options->is_json_root_key()) {
+	if (text_options.json_root_key) {
 		_write("{" + end_statement + indent + JSON::stringify(_get_table_name_or_default()) + colon);
 		depth = 1;
 	}
@@ -548,12 +555,12 @@ Error JSONWriter::_write_begin() {
 }
 
 Error JSONWriter::_write_record() {
-	String text = JSON::stringify(_record_tree(false), indent, text_options.sort_keys, true);
+	String text = JSON::stringify_spaced(_record_tree(false), indent, text_options.sort_keys, true, spacing);
 	if (!indent.is_empty()) {
 		text = text.replace("\n", "\n" + indent.repeat(depth + 1));
 	}
 	const bool keyed = key_index >= 0;
-	String head = record_count == 0 ? String(keyed ? "{" : "[") + end_statement : "," + end_statement;
+	String head = record_count == 0 ? String(keyed ? "{" : "[") + end_statement : comma + end_statement;
 	head += indent.repeat(depth + 1);
 	if (keyed) {
 		head += JSON::stringify(_key_text()) + colon;
@@ -575,15 +582,15 @@ Error JSONWriter::_write_end() {
 	return OK;
 }
 
-Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONWriter>(p_path, false, p_options);
+Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<JSONWriter> JSONWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONWriter>(String(), true, p_options);
+Ref<JSONWriter> JSONWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONWriter>(String(), true, p_options, p_format);
 }
 
 void JSONWriter::_bind_methods() {
-	ClassDB::bind_static_method("JSONWriter", D_METHOD("open", "path", "options"), &JSONWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("JSONWriter", D_METHOD("open_buffer", "options"), &JSONWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("JSONWriter", D_METHOD("open", "path", "options", "format"), &JSONWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+	ClassDB::bind_static_method("JSONWriter", D_METHOD("open_buffer", "options", "format"), &JSONWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
 }

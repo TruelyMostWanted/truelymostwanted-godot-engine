@@ -33,6 +33,9 @@
 #include "core/input/input_event.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
+#include "core/io/data_table_load_task.h"
+#include "core/io/data_table_reader.h"
+#include "core/io/data_table_view.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -43,6 +46,7 @@
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/text_edit.h"
+#include "scene/main/timer.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
@@ -93,6 +97,27 @@ String DataTableContainer::_get_status_text() const {
 		return text;
 	}
 	const Ref<DataTable> table = grid->get_table();
+	if (view.is_valid()) {
+		const String file = view->get_path().get_file();
+		const int percent = int(view->get_progress() * 100);
+		switch (view->get_state()) {
+			case DataTableView::STATE_INDEXING:
+				return vformat(RTR("Indexing %s  %d%%"), file, percent);
+			case DataTableView::STATE_SCANNING:
+				return vformat(RTR("Scanning %s  %d%%"), file, percent);
+			case DataTableView::STATE_ERROR:
+				return vformat(RTR("Cannot read %s"), file);
+			default:
+				break;
+		}
+		return vformat(RTR("%s rows, %s selected, paged: %s over the %s budget"), _format_count(view->get_row_count()), _format_count(grid->get_selected_row_count()), String::humanize_size(view_estimate), String::humanize_size(DataTableView::get_memory_budget()));
+	}
+	if (is_loading() && load_task->is_reading_file()) {
+		return vformat(RTR("Reading %s"), load_file);
+	}
+	if (is_loading()) {
+		return vformat(RTR("Loading %s  %s rows  %d%%"), load_file, _format_count(table.is_valid() ? table->get_row_count() : 0), int(load_task->get_progress() * 100));
+	}
 	const int selected = grid->get_selected_row_count();
 	const int on_page = grid->get_selected_row_count_on_page();
 	const String shown = _format_count(grid->get_shown_row_count());
@@ -142,15 +167,28 @@ int DataTableContainer::calculate_page_count(int p_rows, int p_page_size) {
 }
 
 int DataTableContainer::get_page_count() const {
+	if (view.is_valid()) {
+		return view->get_page_count();
+	}
 	return calculate_page_count(grid->get_shown_row_count(), page_size);
 }
 
 int DataTableContainer::get_page() const {
+	if (view.is_valid()) {
+		return view->get_page();
+	}
 	return page_size > 0 ? grid->get_row_offset() / page_size : 0;
 }
 
 // Applies page_size to the grid and keeps the page inside the shown rows; after rows or the filter changed.
 void DataTableContainer::_update_paging() {
+	if (view.is_valid()) {
+		// The grid shows the whole page table; the view reads the page.
+		grid->set_row_range(0, 0);
+		grid->set_row_number_offset(view->get_page() * view->get_page_size());
+		_update_page_bar();
+		return;
+	}
 	const int rows = grid->get_shown_row_count();
 	const int offset = page_size > 0 ? MIN(grid->get_row_offset() / page_size, calculate_page_count(rows, page_size) - 1) * page_size : 0;
 	grid->set_row_range(offset, page_size);
@@ -215,10 +253,12 @@ void DataTableContainer::_update_page_size_items() {
 }
 
 void DataTableContainer::_update_page_bar() {
-	const int rows = grid->get_shown_row_count();
-	const int first = page_size > 0 ? grid->get_row_offset() : 0;
-	const int last = page_size > 0 ? MIN(first + page_size, rows) : rows;
-	const int pages = calculate_page_count(rows, page_size);
+	const bool paged = view.is_valid();
+	const int rows = paged ? view->get_row_count() : grid->get_shown_row_count();
+	const int shown_size = paged ? view->get_page_size() : page_size;
+	const int first = paged ? view->get_page() * shown_size : (page_size > 0 ? grid->get_row_offset() : 0);
+	const int last = shown_size > 0 ? MIN(first + shown_size, rows) : rows;
+	const int pages = paged ? view->get_page_count() : calculate_page_count(rows, page_size);
 	const int page = get_page();
 	const String range = rows == 0 ? String("0 / 0") : vformat(String(U"%s\u2013%s / %s"), _format_count(first + 1), _format_count(last), _format_count(rows));
 	if (page_label->get_text() != range) {
@@ -228,19 +268,27 @@ void DataTableContainer::_update_page_bar() {
 	page_prev_button->set_disabled(page == 0);
 	page_next_button->set_disabled(page >= pages - 1);
 	page_last_button->set_disabled(page >= pages - 1);
-	int index = page_size_button->get_item_index(page_size);
+	int index = page_size_button->get_item_index(paged ? shown_size : page_size);
 	if (index < 0) {
-		page_size_button->add_item(_format_count(page_size), page_size); // A size set by a script.
+		page_size_button->add_item(_format_count(paged ? shown_size : page_size), paged ? shown_size : page_size); // A size set by a script.
 		index = page_size_button->get_item_count() - 1;
 	}
 	page_size_button->select(index);
+	const int all_index = page_size_button->get_item_index(0);
+	if (all_index >= 0) {
+		// A paged file is over the memory budget: all rows in one page would read the whole file.
+		page_size_button->set_item_disabled(all_index, paged);
+	}
 	// Worth showing when a page can be shorter than the table, or already is.
-	page_bar->set_visible(rows > 100);
+	page_bar->set_visible(rows > 100 || paged);
 }
 
 void DataTableContainer::set_page_size(int p_size) {
 	ERR_FAIL_COND(p_size < 0);
 	page_size = p_size;
+	if (view.is_valid()) {
+		view->set_page_size(p_size > 0 ? p_size : DataTableView::DEFAULT_PAGE_SIZE);
+	}
 	_update_paging();
 }
 
@@ -250,6 +298,12 @@ void DataTableContainer::reset_page_size() {
 
 void DataTableContainer::set_page(int p_page) {
 	ERR_FAIL_COND(p_page < 0);
+	if (view.is_valid()) {
+		view->set_page(p_page);
+		_update_paging();
+		_update_status();
+		return;
+	}
 	if (page_size <= 0) {
 		return;
 	}
@@ -292,6 +346,10 @@ void DataTableContainer::update_status() {
 }
 
 void DataTableContainer::_search_changed(const String &p_text) {
+	if (view.is_valid()) {
+		filter_timer->start(); // The filter scans the file: wait until the typing stops.
+		return;
+	}
 	grid->set_filter_text(p_text);
 }
 
@@ -347,6 +405,12 @@ void DataTableContainer::_remove_pressed() {
 }
 
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
+	if (view.is_valid()) {
+		if (_applies_edits()) {
+			view->set_cell(p_row, p_column, p_value); // Else the owner of the view answers the signal (the dock: undo steps).
+		}
+		return;
+	}
 	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
 	const Ref<DataTable> table = grid->get_table();
@@ -368,6 +432,12 @@ void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_
 }
 
 void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	if (view.is_valid()) {
+		for (int i = 0; _applies_edits() && i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
+			view->set_cell(p_rows[i], p_columns[i], p_values[i]);
+		}
+		return;
+	}
 	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
 	const Ref<DataTable> table = grid->get_table();
@@ -395,6 +465,12 @@ void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 }
 
 void DataTableContainer::_row_add_requested(int p_row) {
+	if (view.is_valid()) {
+		if (_applies_edits()) {
+			view->insert_row(p_row);
+		}
+		return;
+	}
 	_sync_commit();
 	const Ref<DataTable> table = grid->get_table();
 	if (table.is_null() || !_applies_edits()) {
@@ -412,6 +488,12 @@ void DataTableContainer::_row_add_requested(int p_row) {
 }
 
 void DataTableContainer::_rows_removal_requested(const PackedInt32Array &p_rows) {
+	if (view.is_valid()) {
+		if (_applies_edits()) {
+			view->remove_rows(p_rows);
+		}
+		return;
+	}
 	_sync_commit();
 	const Ref<DataTable> table = grid->get_table();
 	if (table.is_null() || !_applies_edits()) {
@@ -471,6 +553,9 @@ static void restore_column(const Ref<DataTable> &p_table, int p_column, const St
 }
 
 void DataTableContainer::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
+	if (view.is_valid()) {
+		return; // The columns of a paged table are the columns of the file.
+	}
 	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
 	const Ref<DataTable> table = grid->get_table();
@@ -491,6 +576,9 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 			} break;
 			case DataTableGrid::COLUMN_ACTION_REMOVE: {
 				table->remove_column(p_column);
+			} break;
+			case DataTableGrid::COLUMN_ACTION_ROW_HEADER: {
+				table->set_key_column(p_value.booleanize() ? table->get_column_name(p_column) : StringName());
 			} break;
 		}
 		return;
@@ -527,6 +615,11 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::remove_column).bind(p_column));
 			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, settings));
 		} break;
+		case DataTableGrid::COLUMN_ACTION_ROW_HEADER: {
+			undo_redo->create_action(p_value.booleanize() ? RTR("Use Column as Row Header") : RTR("No Row Header"));
+			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::set_key_column).bind(p_value.booleanize() ? table->get_column_name(p_column) : StringName()));
+			undo_redo->add_undo_method(callable_mp(table.ptr(), &DataTable::set_key_column).bind(table->get_key_column()));
+		} break;
 		default: {
 			return;
 		}
@@ -541,6 +634,11 @@ void DataTableContainer::shortcut_input(const Ref<InputEvent> &p_event) {
 	}
 	const Control *focus = get_viewport()->gui_get_focus_owner();
 	if (!focus || !is_ancestor_of(focus)) {
+		return;
+	}
+	if (is_loading() && p_event->is_action("ui_cancel", true)) {
+		cancel_load();
+		accept_event();
 		return;
 	}
 	const bool in_text = Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus);
@@ -566,6 +664,19 @@ void DataTableContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			set_process_shortcut_input(true);
+		} break;
+
+		case NOTIFICATION_PREDELETE: {
+			// A running chunk task outlives the container: it must not call back into it.
+			cancel_load();
+			// The members go after the children: a view that is cleared while the Ref is released would
+			// signal rows_removed into a status bar built on the freed grid.
+			if (connected_table.is_valid()) {
+				connected_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+				connected_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+				connected_table.unref();
+			}
+			_close_view();
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
@@ -648,18 +759,27 @@ void DataTableContainer::_validate_property(PropertyInfo &p_property) const {
 }
 
 void DataTableContainer::set_table(const Ref<DataTable> &p_table) {
-	const Ref<DataTable> old_table = grid->get_table();
-	if (old_table == p_table) {
+	// A null table lets go of the view too: a closed view has no table, so it would equal null.
+	if (view.is_valid() && !setting_view && (p_table != view->get_table() || p_table.is_null())) {
+		_close_view();
+		_update_paging();
+	}
+	if (load_task.is_valid() && is_loading() && p_table != load_task->get_table()) {
+		cancel_load();
+	}
+	// The connected table, not the grid's: a subclass (the editor grid's set_source()) may set the grid's table itself.
+	if (connected_table == p_table && grid->get_table() == p_table) {
 		return;
 	}
-	if (old_table.is_valid()) {
-		old_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
-		old_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+	if (connected_table.is_valid()) {
+		connected_table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableContainer::_table_rows_changed));
+		connected_table->disconnect(SNAME("rows_removed"), callable_mp(this, &DataTableContainer::_table_rows_changed));
 	}
 	if (UndoRedo *undo_redo = _get_undo_redo()) {
 		undo_redo->clear_history();
 	}
 	grid->set_table(p_table);
+	connected_table = p_table;
 	_update_paging();
 	if (p_table.is_valid()) {
 		// After the grid's own connections, so the grid has updated its view when the status is built.
@@ -673,12 +793,208 @@ Ref<DataTable> DataTableContainer::get_table() const {
 	return grid->get_table();
 }
 
+Error DataTableContainer::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	// A missing file or an unknown extension fails before the running load is touched.
+	const Error err = DataTableLoadTask::check_path(p_path);
+	if (err != OK) {
+		return err;
+	}
+	cancel_load();
+	_close_view();
+	if (DataTableView::needs_view(p_path, p_options)) {
+		return _open_view(p_path, p_schema, p_options);
+	}
+	Ref<DataTable> table;
+	table.instantiate();
+	if (p_schema.is_valid()) {
+		table->set_schema(p_schema);
+	}
+	Ref<DataTableLoadTask> task;
+	task.instantiate();
+	const Error start_err = task->start(p_path, p_options, p_schema, table, callable_mp(this, &DataTableContainer::_load_chunk), callable_mp(this, &DataTableContainer::_load_end));
+	ERR_FAIL_COND_V(start_err != OK, start_err);
+	set_table(table);
+	load_task = task;
+	load_file = p_path.get_file();
+	editable_before_load = grid->is_editable();
+	sortable_before_load = grid->is_sortable();
+	grid->set_editable(false);
+	grid->set_sortable(false);
+	search->set_editable(false);
+	_update_status();
+	return OK;
+}
+
+bool DataTableContainer::is_loading() const {
+	if (view.is_valid()) {
+		return view->get_state() == DataTableView::STATE_INDEXING;
+	}
+	return load_task.is_valid() && load_task->is_loading();
+}
+
+void DataTableContainer::cancel_load() {
+	if (view.is_valid()) {
+		if (view->get_state() == DataTableView::STATE_INDEXING) {
+			_close_view();
+			emit_signal(SNAME("load_finished"), int(ERR_SKIP));
+		}
+		return;
+	}
+	if (is_loading()) {
+		load_task->cancel(); // Ends with _load_end(ERR_SKIP).
+	}
+}
+
+float DataTableContainer::get_load_progress() const {
+	if (view.is_valid()) {
+		return view->get_state() == DataTableView::STATE_INDEXING ? view->get_progress() : 1.0f;
+	}
+	return is_loading() ? load_task->get_progress() : 1.0f;
+}
+
+// A file above application/data_tables/memory_budget_mb: the grid shows the page table of a DataTableView. The columns are
+// the columns of the file, so their edits are off; sorting and searching scan the file.
+Error DataTableContainer::_open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+	Ref<DataTableView> opened;
+	opened.instantiate();
+	const Error err = opened->open(p_path, p_options, p_schema);
+	if (err != OK) {
+		return err;
+	}
+	view_owned = true;
+	_setup_view(opened);
+	return OK;
+}
+
+void DataTableContainer::attach_view(const Ref<DataTableView> &p_view) {
+	ERR_FAIL_COND(p_view.is_null());
+	if (view == p_view) {
+		return;
+	}
+	_close_view();
+	view_owned = false;
+	_setup_view(p_view);
+}
+
+void DataTableContainer::_setup_view(const Ref<DataTableView> &p_view) {
+	view = p_view;
+	view_estimate = DataTableView::estimate_table_bytes(view->get_path());
+	view_load_signaled = view->get_state() == DataTableView::STATE_READY && !view_owned;
+	view->connect(SNAME("state_changed"), callable_mp(this, &DataTableContainer::_view_state_changed));
+	view->connect(SNAME("progressed"), callable_mp(this, &DataTableContainer::_view_progressed));
+	setting_view = true;
+	set_table(view->get_table());
+	setting_view = false;
+	load_file = view->get_path().get_file();
+	editable_before_view = grid->is_editable();
+	column_edit_before_view = int(grid->get_column_edit());
+	grid->set_column_edit(BitField<DataTableGrid::ColumnPermission>(column_edit_before_view & int(DataTableGrid::COLUMN_PERMISSION_RESIZE)));
+	if (filter_timer == nullptr) {
+		filter_timer = memnew(Timer);
+		filter_timer->set_one_shot(true);
+		filter_timer->set_wait_time(0.3);
+		filter_timer->connect("timeout", callable_mp(this, &DataTableContainer::_filter_timeout));
+		add_child(filter_timer, false, INTERNAL_MODE_BACK);
+	}
+	_view_state_changed(view->get_state());
+}
+
+void DataTableContainer::_close_view() {
+	if (view.is_null()) {
+		return;
+	}
+	view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableContainer::_view_state_changed));
+	view->disconnect(SNAME("progressed"), callable_mp(this, &DataTableContainer::_view_progressed));
+	if (filter_timer) {
+		filter_timer->stop();
+	}
+	if (view_owned) {
+		view->close();
+	}
+	view.unref();
+	view_owned = true;
+	grid->set_editable(editable_before_view);
+	grid->set_row_number_offset(0);
+	grid->set_column_edit(BitField<DataTableGrid::ColumnPermission>(column_edit_before_view));
+	search->set_editable(true);
+}
+
+void DataTableContainer::_view_state_changed(int p_state) {
+	const bool ready = p_state == DataTableView::STATE_READY;
+	grid->set_editable(ready && editable_before_view);
+	if (ready) {
+		// A cancelled or failed scan leaves the view as it was: the sort arrow and the search text show what the view applies.
+		if (grid->get_sort_column() != view->get_sort_column()) {
+			grid->set_sort_order(view->get_sort_order());
+			grid->set_sort_column(view->get_sort_column());
+		} else if (grid->get_sort_order() != view->get_sort_order() && view->get_sort_column() >= 0) {
+			grid->set_sort_order(view->get_sort_order());
+		}
+		if ((filter_timer == nullptr || filter_timer->is_stopped()) && search->get_text() != view->get_filter_text()) {
+			search->set_text(view->get_filter_text());
+		}
+	}
+	_update_paging();
+	_update_status();
+	if (ready && !view_load_signaled) {
+		view_load_signaled = true;
+		emit_signal(SNAME("load_finished"), int(OK));
+	} else if (p_state == DataTableView::STATE_ERROR && !view_load_signaled) {
+		view_load_signaled = true;
+		emit_signal(SNAME("load_finished"), int(ERR_FILE_CORRUPT));
+	}
+}
+
+void DataTableContainer::_view_progressed(float p_progress) {
+	_update_status();
+	emit_signal(SNAME("load_progressed"), p_progress);
+}
+
+void DataTableContainer::_filter_timeout() {
+	if (view.is_valid() && view->get_state() != DataTableView::STATE_INDEXING) {
+		view->filter(search->get_text());
+	}
+}
+
+void DataTableContainer::_title_clicked(int p_column, const Vector2 &p_position, int p_button) {
+	if (view.is_valid() && p_button == int(MouseButton::LEFT) && view->get_state() != DataTableView::STATE_INDEXING) {
+		// The grid cycled its own sort of the page; the view sorts the whole file the same way.
+		view->sort(grid->get_sort_column(), grid->get_sort_order());
+	}
+}
+
+void DataTableContainer::_load_chunk(int p_rows) {
+	_update_status();
+	emit_signal(SNAME("load_progressed"), load_task->get_progress());
+}
+
+void DataTableContainer::_load_end(Error p_error) {
+	const Ref<DataTableLoadTask> task = load_task; // Kept until the signal is out.
+	grid->set_editable(editable_before_load);
+	grid->set_sortable(sortable_before_load);
+	search->set_editable(true);
+	_update_status();
+	emit_signal(SNAME("load_finished"), p_error);
+}
+
 void DataTableContainer::set_editable(bool p_editable) {
+	if (view.is_valid()) {
+		editable_before_view = p_editable; // Applied while the view is ready.
+		grid->set_editable(p_editable && view->get_state() == DataTableView::STATE_READY);
+		return;
+	}
+	if (is_loading()) {
+		editable_before_load = p_editable; // Applied when the load ends.
+		return;
+	}
 	grid->set_editable(p_editable);
 }
 
 bool DataTableContainer::is_editable() const {
-	return grid->is_editable();
+	if (view.is_valid()) {
+		return editable_before_view;
+	}
+	return is_loading() ? editable_before_load : grid->is_editable();
 }
 
 void DataTableContainer::set_toolbar_visible(bool p_visible) {
@@ -744,6 +1060,12 @@ void DataTableContainer::set_redo_enabled(bool p_enabled) {
 
 void DataTableContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_table", "table"), &DataTableContainer::set_table);
+	ClassDB::bind_method(D_METHOD("load_table", "path", "schema", "options"), &DataTableContainer::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("is_loading"), &DataTableContainer::is_loading);
+	ClassDB::bind_method(D_METHOD("cancel_load"), &DataTableContainer::cancel_load);
+	ClassDB::bind_method(D_METHOD("is_paged"), &DataTableContainer::is_paged);
+	ClassDB::bind_method(D_METHOD("get_view"), &DataTableContainer::get_view);
+	ClassDB::bind_method(D_METHOD("get_load_progress"), &DataTableContainer::get_load_progress);
 	ClassDB::bind_method(D_METHOD("get_table"), &DataTableContainer::get_table);
 	ClassDB::bind_method(D_METHOD("set_editable", "editable"), &DataTableContainer::set_editable);
 	ClassDB::bind_method(D_METHOD("is_editable"), &DataTableContainer::is_editable);
@@ -785,6 +1107,8 @@ void DataTableContainer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "undo_redo", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE, "UndoRedo"), "set_undo_redo", "get_undo_redo");
 
 	ADD_SIGNAL(MethodInfo("undo_requested"));
+	ADD_SIGNAL(MethodInfo("load_progressed", PropertyInfo(Variant::FLOAT, "progress")));
+	ADD_SIGNAL(MethodInfo("load_finished", PropertyInfo(Variant::INT, "error")));
 	ADD_SIGNAL(MethodInfo("redo_requested"));
 
 	BIND_BITFIELD_FLAG(TOOLBAR_ADD_ROW);
@@ -832,6 +1156,7 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	grid->connect(SNAME("row_add_requested"), callable_mp(this, &DataTableContainer::_row_add_requested));
 	grid->connect(SNAME("rows_removal_requested"), callable_mp(this, &DataTableContainer::_rows_removal_requested));
 	grid->connect(SNAME("column_edit_requested"), callable_mp(this, &DataTableContainer::_column_edit_requested));
+	grid->connect(SNAME("column_title_clicked"), callable_mp(this, &DataTableContainer::_title_clicked));
 
 	status_bar = memnew(HBoxContainer);
 	add_child(status_bar, false, INTERNAL_MODE_BACK);

@@ -236,7 +236,7 @@ void XMLWriter::clear() {
 	if (is_open()) {
 		_clear_output();
 	} else {
-		open_bytes(options);
+		open_bytes(options, format);
 		record_mode = false;
 	}
 	stack.clear();
@@ -276,6 +276,9 @@ Error XMLWriter::_write_begin() {
 		}
 	}
 	_write("<" + DataTableXml::escape_name(_get_table_name_or_default()));
+	if (!marked_key.is_empty()) {
+		_write(" key=\"" + escape_attribute(DataTableXml::escape_name(marked_key)) + "\""); // The column of the row keys.
+	}
 	root_tag_open = true;
 	return OK;
 }
@@ -292,7 +295,7 @@ Error XMLWriter::_write_record() {
 	const String row = DataTableXml::escape_name(_get_row_name_or_default());
 	String text = indent_text.is_empty() ? String() : "\n" + indent_text;
 	text += "<" + row;
-	if (options->get_xml_cell_style() == SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES) {
+	if (text_options.xml_cell_attributes) {
 		LocalVector<int> order;
 		for (uint32_t column = 0; column < columns.size(); column++) {
 			if (present[column]) {
@@ -360,12 +363,12 @@ Error XMLWriter::_write_end() {
 	return OK;
 }
 
-Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLWriter>(p_path, false, p_options);
+Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<XMLWriter> XMLWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLWriter>(String(), true, p_options);
+Ref<XMLWriter> XMLWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLWriter>(String(), true, p_options, p_format);
 }
 
 XMLWriter::XMLWriter() {
@@ -374,8 +377,8 @@ XMLWriter::XMLWriter() {
 }
 
 void XMLWriter::_bind_methods() {
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("open", "path", "options"), &XMLWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("open_buffer", "options"), &XMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("XMLWriter", D_METHOD("open", "path", "options", "format"), &XMLWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLWriter", D_METHOD("open_buffer", "options", "format"), &XMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("is_valid_name", "name"), &XMLWriter::is_valid_name);
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_text", "text"), &XMLWriter::escape_text);
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_attribute", "value"), &XMLWriter::escape_attribute);

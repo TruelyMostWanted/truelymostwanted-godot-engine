@@ -30,16 +30,21 @@
 
 #pragma once
 
+#include "core/io/data_table_view.h"
 #include "core/object/object_id.h"
 #include "scene/gui/container.h"
 
 class Button;
 class DataTable;
 class DataTableGrid;
+class DataTableLoadTask;
+class DataTableSchema;
+class SerializerOptions;
 class HBoxContainer;
 class Label;
 class LineEdit;
 class OptionButton;
+class Timer;
 class UndoRedo;
 
 // A DataTableGrid with a toolbar, a search field, a status bar and an empty-state text around it. The parts are
@@ -89,6 +94,31 @@ private:
 	ObjectID undo_redo_id;
 	bool took_commit = false; // The grid's commit_edits was turned off because undo_redo is set.
 	String empty_text;
+
+	// load_table(): the running load, the file it reads and the editable state to give back at the end.
+	Ref<DataTable> connected_table; // The table whose rows_inserted/rows_removed this container listens to.
+	Ref<DataTableLoadTask> load_task;
+	String load_file;
+	bool editable_before_load = true;
+	bool sortable_before_load = true;
+	// load_table() of a file above the memory budget (#557): the grid shows one page of the view.
+	Ref<DataTableView> view;
+	Timer *filter_timer = nullptr;
+	bool editable_before_view = true;
+	int column_edit_before_view = 0;
+	bool view_load_signaled = false;
+	int64_t view_estimate = 0; // What the file costs as a DataTable, read once when the view is attached.
+	bool setting_view = false; // _setup_view() sets the view's table, which may still be null while indexing.
+	bool view_owned = true; // False: the Data Table dock owns the view (attach_view()); closing the container only lets go.
+	void _setup_view(const Ref<DataTableView> &p_view);
+	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
+	void _close_view();
+	void _view_state_changed(int p_state);
+	void _view_progressed(float p_progress);
+	void _filter_timeout();
+	void _title_clicked(int p_column, const Vector2 &p_position, int p_button);
+	void _load_chunk(int p_rows);
+	void _load_end(Error p_error);
 
 	struct ThemeCache {
 		Ref<StyleBox> panel_style;
@@ -141,6 +171,18 @@ protected:
 public:
 	void set_table(const Ref<DataTable> &p_table);
 	Ref<DataTable> get_table() const;
+	// Shows a new table and fills it from the file off the main thread (on the Web, a few milliseconds per frame).
+	// The table is read-only until load_finished.
+	Error load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	bool is_loading() const;
+	// True when load_table() opened the file as a DataTableView (it is above the memory budget).
+	bool is_paged() const { return view.is_valid(); }
+	Ref<DataTableView> get_view() const { return view; }
+	// Shows the page table of a view that another owner opened (the Data Table dock, #557): the paging bar, the search and the
+	// column titles scan the file; the edits are the owner's (commit_edits off: the grid's signals only report them).
+	void attach_view(const Ref<DataTableView> &p_view);
+	void cancel_load();
+	float get_load_progress() const;
 	void set_editable(bool p_editable);
 	bool is_editable() const;
 	void set_toolbar_visible(bool p_visible);
@@ -153,7 +195,7 @@ public:
 	BitField<ToolbarButton> get_toolbar_buttons() const { return toolbar_buttons; }
 	void set_page_size(int p_size);
 	void reset_page_size(); // Back to 100 rows; a host calls it when it shows another source. C++ only.
-	int get_page_size() const { return page_size; }
+	int get_page_size() const { return view.is_valid() ? view->get_page_size() : page_size; }
 	void set_page(int p_page);
 	int get_page() const;
 	int get_page_count() const;

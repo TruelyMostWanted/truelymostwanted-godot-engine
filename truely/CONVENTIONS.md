@@ -140,11 +140,22 @@ The model is [godot-proposals](https://github.com/godotengine/godot-proposals/is
 
 | Kind | Template | Title | Label | Headings |
 |---|---|---|---|---|
-| New feature | `feature_request.yml` | `[Feature] ...` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
-| Refactoring | `refactoring.yml` | `[Refactoring] ...` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
-| Concept | `concept.yml` | `[Concept] ...` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
-| Bug | `bug_report.yml` | `[Bug] ...` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
-| Organization, tracker | `task.yml` | `[Task] ...` | `type: task` | Goal · Checklist · References |
+| New feature | `feature_request.yml` | `FEATURE 📦 Add ...` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
+| Refactoring | `refactoring.yml` | `CODE 💻 Rework ...` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
+| Concept | `concept.yml` | `CONCEPT 💡 Design ...` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
+| Bug | `bug_report.yml` | `BUGFIX 🔨 Fix ...` / `ERROR ❌ Fix ...` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
+| Organization, tracker | `task.yml` | `TRACKER ⏱️ Track ...` / `CODE 💻 ...` | `type: task` | Goal · Checklist · References |
+
+### 3.0 Issue title prefixes
+
+Legend: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
+
+- **Prefix:** every title starts with a role word and its symbol, then the title: `TRACKER ⏱️` · `MILESTONE 🎯` · `FEATURE 📦` (parent) · `CONCEPT 💡` · `CODE 💻` (implementation) · `PERF ⚡` (measurement, optimization) · `TESTS ✅` (unit tests, test-project checks) · `REVIEW 📝` · `PLAYTEST 🎮` · `BUGFIX 🔨` (wrong behaviour) · `ERROR ❌` (error message, exception, crash). All but tracker, milestone and feature are children of a feature and/or concept.
+- **Children are real sub-issues** of their parent and are done in the parent's order.
+- **Title:** prefix, a verb, the user-visible thing: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`, `ERROR ❌ Fix "UndoRedo history mismatch" when setting a row header`.
+- **Tag line:** the first line of the body repeats the prefix and links the parent and the legend: `> CODE 💻 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaking`.
+- **Headings** in issues and comments: `Open Questions`, `Follow-up Questions`, `Thinking`; measurements as `Expected | Measured`.
 
 ### 3.1 Writing
 

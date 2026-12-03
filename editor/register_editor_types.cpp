@@ -42,10 +42,12 @@
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/node_table_dialog.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -56,6 +58,7 @@
 #include "editor/export/editor_export_platform_pc.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/export/pck_export_plugin.h"
+#include "editor/export/pck_package_dock.h"
 #include "editor/export/pck_package_exporter.h"
 #include "editor/export/register_exporters.h"
 #include "editor/export/streaming_assets_export_plugin.h"
@@ -83,7 +86,7 @@
 #include "editor/import/resource_importer_texture.h"
 #include "editor/import/resource_importer_texture_atlas.h"
 #include "editor/import/resource_importer_wav.h"
-#include "editor/inspector/audio_bus_list_settings_editor_plugin.h"
+#include "editor/inspector/audio_bus_settings_editor_plugin.h"
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
@@ -152,6 +155,7 @@
 #include "editor/script/editor_script_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/script/syntax_highlighters.h"
+#include "editor/settings/cheat_codes_settings_editor.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
@@ -216,9 +220,13 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorSpinSlider);
 	GDREGISTER_INTERNAL_CLASS(SubtitlesTableGrid); // Fork: the segment table of the Subtitles dock (#533).
 	GDREGISTER_INTERNAL_CLASS(EditorDataTableGrid); // Fork: DataTableGrid with Inspector cell editors (#479).
+	GDREGISTER_INTERNAL_CLASS(PCKPackageTableGrid); // Fork: the file table of the PCK Package dock (#465).
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(DataFileTable);
+	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
+	GDREGISTER_INTERNAL_CLASS(NodeTableDialog); // Fork: the node table dialog of the Scene dock (#615).
+	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);
 	GDREGISTER_ABSTRACT_CLASS(EditorUndoRedoManager);
@@ -261,7 +269,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<DataTableEditorPlugin>();
 	EditorPlugins::add_by_type<DataTreeEditorPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
-	EditorPlugins::add_by_type<AudioBusListSettingsEditorPlugin>();
+	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();

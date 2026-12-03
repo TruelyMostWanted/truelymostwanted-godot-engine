@@ -267,20 +267,20 @@
 		<method name="to_text" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="text_format" type="Resource" default="null" />
 			<description>
 				Returns the sheet as text in the layout of [param format] described in the class description, with the regions in their order: [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV] (the margin columns are written only if at least one region has a margin) or [constant ResourceTextSerializer.FORMAT_INI]. Other formats print an error and return an empty string.
-				Of [param options], only [member SerializerOptions.indent] is used (JSON indentation per level; an empty string writes one line). The layouts are fixed, so the other options do not apply. If [param options] is [code]null[/code], the project settings [code]filesystem/resources/text_formats/*[/code] are used.
+				[param text_format] is a [JSON] whose [member JSON.indent] sets the indentation per level (an empty string writes one line). The layouts are fixed, so other options do not apply. If [param text_format] is [code]null[/code], the project settings [code]filesystem/resources/text_formats/*[/code] are used.
 				[code]TexturePath[/code] is [member texture_path] if it is set; otherwise the [code]uid://[/code] path of [member texture] if the texture has a UID, otherwise its resource path.
 				[codeblocks]
 				[gdscript]
-				var options = SerializerOptions.new()
-				options.indent = "\t"
-				var json = sheet.to_text(ResourceTextSerializer.FORMAT_JSON, options)
+				var json = JSON.new()
+				json.indent = "\t"
+				var text = sheet.to_text(ResourceTextSerializer.FORMAT_JSON, json)
 				[/gdscript]
 				[csharp]
-				var options = new SerializerOptions { Indent = "\t" };
-				string json = sheet.ToText(ResourceTextSerializer.Format.Json, options);
+				var json = new Json { Indent = "\t" };
+				string text = sheet.ToText(ResourceTextSerializer.Format.Json, json);
 				[/csharp]
 				[/codeblocks]
 			</description>

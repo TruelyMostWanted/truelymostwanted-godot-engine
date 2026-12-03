@@ -50,6 +50,14 @@ class DataTableGrid : public Control {
 	GDCLASS(DataTableGrid, Control);
 
 public:
+	// What the pinned gutter left of the columns shows.
+	enum RowHeaderMode {
+		ROW_HEADER_AUTO, // The keys if the table has a key column, else the row numbers.
+		ROW_HEADER_NUMBERS,
+		ROW_HEADER_KEY, // The cells of DataTable.key_column; the column is not drawn again among the columns.
+		ROW_HEADER_NONE,
+	};
+
 	enum SelectionKind {
 		SELECTION_KIND_ROW,
 		SELECTION_KIND_ROWS,
@@ -62,6 +70,7 @@ public:
 		COLUMN_ACTION_RETYPE,
 		COLUMN_ACTION_INSERT,
 		COLUMN_ACTION_REMOVE,
+		COLUMN_ACTION_ROW_HEADER,
 	};
 
 	enum ColumnPermission {
@@ -80,6 +89,7 @@ private:
 		StringName name;
 		int width = 0; // 0: automatic.
 		int auto_width = -1; // -1: not measured yet.
+		mutable int auto_width_rows = -1; // Rows sampled for auto_width; 0: measured without rows, measured again when rows arrive.
 		bool expand = false;
 		bool editable = true;
 		Ref<DataTableColumn> field;
@@ -108,7 +118,7 @@ private:
 	SelectionKind select_mode = SELECTION_KIND_ROWS;
 	bool commit_edits = true;
 	bool sortable = true;
-	bool row_numbers_visible = true;
+	RowHeaderMode row_header = ROW_HEADER_AUTO;
 	bool column_titles_visible = true;
 	bool column_types_visible = true;
 	int sort_column = SORT_COLUMN_NONE;
@@ -139,6 +149,7 @@ private:
 	// all rows from the offset.
 	int row_offset = 0;
 	int row_limit = 0;
+	int row_number_offset = 0; // Added to the numbers of the rows (a page of a DataTableView, #557).
 
 	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECTION_KIND_CELLS
 	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
@@ -224,6 +235,7 @@ private:
 		Color font_disabled_color;
 		Color title_button_color;
 		Color guide_color;
+		Color row_header_duplicate_color;
 
 		Ref<Texture2D> checked;
 		Ref<Texture2D> unchecked;
@@ -232,6 +244,7 @@ private:
 
 		int h_separation = 0;
 		int v_separation = 0;
+		int row_header_max_width = 0;
 	} theme_cache;
 
 	void _table_cells_changed(int p_row, int p_column, int p_row_count, int p_column_count);
@@ -252,6 +265,14 @@ private:
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
+	// The table column the gutter shows (ROW_HEADER_KEY, or AUTO with a key column), or -1 for numbers or nothing.
+	int _get_row_header_column() const;
+	String _get_row_header_text(int p_row, int p_header_column) const;
+	int _skip_header_column(int p_column, int p_direction) const;
+	Rect2 _get_key_cell_rect(int p_view_row) const;
+	Rect2 _get_corner_rect() const;
+	bool _is_duplicate_key(int p_row, int p_header_column) const;
+	bool _is_key_cut(int p_row, int p_header_column) const;
 	void _queue_layout();
 	void _update_layout() const;
 	int _get_column_x(int p_column) const;
@@ -325,6 +346,9 @@ protected:
 	int _get_view_row_count() const;
 	// After rows were inserted, removed or hidden.
 	virtual void _rows_changed();
+	// True when a subclass hides rows of its own (a folder): _filter_row() is then asked also without filter text.
+	// Call refilter() when what it hides changes. C++ only, not exposed to scripts.
+	virtual bool _has_row_filter() const { return false; }
 	// Called once before _filter_row() is asked for every row of a new filter (sources that search as a whole).
 	// C++ only, not exposed to scripts.
 	virtual void _begin_filter();
@@ -358,6 +382,9 @@ protected:
 	// The value for the text typed in a cell, read in the format of _get_cell_text(); null parses the text by the
 	// type of the column.
 	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const;
+	// True when the float cells of the column show in the own format of _get_cell_text() (subtitle times): they are
+	// edited as text, not in a SpinBox. The default: a script that overrides _get_cell_text().
+	virtual bool _has_own_float_text(int p_column) const;
 
 	GDVIRTUAL2RC(String, _get_cell_text, int, int)
 	GDVIRTUAL3RC(Variant, _parse_cell_text, int, int, String)
@@ -386,8 +413,8 @@ public:
 	bool is_commit_edits() const { return commit_edits; }
 	void set_sortable(bool p_sortable);
 	bool is_sortable() const { return sortable; }
-	void set_row_numbers_visible(bool p_visible);
-	bool is_row_numbers_visible() const { return row_numbers_visible; }
+	void set_row_header(RowHeaderMode p_row_header);
+	RowHeaderMode get_row_header() const { return row_header; }
 	void set_column_titles_visible(bool p_visible);
 	bool is_column_titles_visible() const { return column_titles_visible; }
 	void set_column_types_visible(bool p_visible);
@@ -404,12 +431,15 @@ public:
 	void set_filter_column(int p_column);
 	int get_filter_column() const { return filter_column; }
 	void set_filter_case_sensitive(bool p_sensitive);
+	void refilter(); // Asks _filter_row() for every row again. C++ only.
 	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
 	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
 	int get_shown_row_count() const { return _get_view_row_count(); }
 	void set_row_offset(int p_offset);
 	int get_row_offset() const { return row_offset; }
 	void set_row_limit(int p_limit);
+	void set_row_number_offset(int p_offset);
+	int get_row_number_offset() const { return row_number_offset; }
 	int get_row_limit() const { return row_limit; }
 	void set_row_range(int p_offset, int p_limit);
 
@@ -462,6 +492,7 @@ public:
 	DataTableGrid();
 };
 
+VARIANT_ENUM_CAST(DataTableGrid::RowHeaderMode);
 VARIANT_ENUM_CAST(DataTableGrid::SelectionKind);
 VARIANT_ENUM_CAST(DataTableGrid::ColumnAction);
 VARIANT_BITFIELD_CAST(DataTableGrid::ColumnPermission);

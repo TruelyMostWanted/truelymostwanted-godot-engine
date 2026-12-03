@@ -584,7 +584,7 @@ void InspectorDock::update(Object *p_object) {
 
 	const bool is_object = p_object != nullptr;
 	const bool is_resource = is_object && p_object->is_class("Resource");
-	const bool is_text_file = is_object && p_object->is_class("TextFile");
+	const bool is_text_file = is_object && p_object->is_class("TextFile") && !p_object->is_class("TextDataFile"); // Data files stay in the Inspector.
 	const bool is_node = is_object && p_object->is_class("Node");
 
 	object_menu->set_disabled(!is_object || is_text_file);

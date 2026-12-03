@@ -68,6 +68,8 @@ public:
 		Variant data; // The node in the format's data (internal; use get_value() for the value).
 		NodeKind kind = NODE_KIND_VALUE;
 		int child_count = 0;
+		int issue_count = 0; // Problems the format found in this node (Markdown checks); the dock shows a warning icon.
+		String issue; // The first of them.
 	};
 
 	typedef Ref<DataTreeAdapter> (*CreateFunc)(const Ref<Resource> &p_resource);
@@ -83,6 +85,25 @@ private:
 	static inline Factory factories[MAX_FACTORIES];
 	static inline int factory_count = 0;
 
+	struct Patch {
+		String text;
+		int from = -1;
+		int to = -1;
+		Variant fragment;
+		bool had_text = false; // The format had kept text to patch.
+		bool staged = false; // text is the result of the edit being made.
+		bool failed = false; // The edit could not be patched.
+	};
+	Patch patch;
+	int batch_depth = 0;
+	bool batch_dirty = false;
+	bool batch_failed = false;
+	bool batch_had_text = false;
+	String batch_text; // The text after the edits of the batch so far (empty: the kept text).
+	String text_notice;
+
+	bool _verify_patch(const String &p_text, int p_from, int p_to, const Variant &p_fragment) const;
+	void _flush_edit(bool p_ok, const String &p_text, bool p_had_text);
 	// The kind of p_node; the root (p_root) is a container whenever it is a Dictionary or an Array.
 	NodeKind _get_kind_at(const Variant &p_node, bool p_root) const;
 	void _find_in(const Variant &p_node, const String &p_query, int p_max, PackedStringArray &r_path, Vector<PackedStringArray> &r_paths) const;
@@ -121,8 +142,47 @@ protected:
 	virtual void _commit() {}
 	// A node as plain data (copies): an INDEXED node as an Array, a NAMED one as a Dictionary, nested the same way.
 	virtual Variant _get_data(const Variant &p_node) const;
-	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFormat.set_data().
+	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFile.set_data().
 	virtual Error _set_root(const Variant &p_data);
+
+	// Text-preserving edits (#477, #577): a subclass locates the entry of an edit in the kept text of the format,
+	// splices it, stages the result with _stage_patch() (or _fail_patch() when it cannot) and then makes the edit
+	// in the data; _commit() calls _finish_edit(), which verifies the staged text and keeps it, or drops the kept
+	// text (the next save encodes the data) and sets the notice.
+	static constexpr int64_t WHOLE_VERIFY_SIZE = 256 * 1024; // Up to this size the staged text is parsed as a whole.
+	static constexpr int64_t MAX_PATCH_SIZE = 4 * 1024 * 1024; // Above this size the kept text is dropped.
+
+	// The text the file was read from, empty if the format keeps none (or it has a parse error).
+	virtual String _get_kept_text() const { return String(); }
+	// Keeps p_text, which was verified to read as the data, as the text of the format.
+	virtual void _set_kept_text(const String &p_text) {}
+	// Forgets the kept text, so a save writes the data.
+	virtual void _drop_kept_text() {}
+	// Parses p_text as a whole / a part of a text of the format into r_data; false if the format cannot.
+	virtual bool _parse_text(const String &p_text, Variant &r_data) const { ERR_FAIL_V_MSG(false, "The format keeps no text to patch."); }
+	virtual bool _parse_fragment(const String &p_text, Variant &r_data) const { ERR_FAIL_V_MSG(false, "The format keeps no text to patch."); }
+	// True if both are the same data (numbers by value, as a text file cannot tell an int from a float).
+	virtual bool _is_same_data(const Variant &p_a, const Variant &p_b) const;
+	// Emits `changed` of the resource.
+	void _emit_changed();
+	// An edit could not keep the text of the file: sets the notice (comments and formatting are rewritten on save).
+	void _set_lost_notice();
+
+	// The text to patch in: the kept text, or the text of the running batch. False: nothing to patch (no kept text,
+	// or an earlier edit of the batch failed).
+	bool _begin_patch(String &r_text);
+	// Replaces [p_from, p_to) of r_text with p_text, whose line breaks become the line ending of r_text. Returns the
+	// length that was inserted.
+	static int _splice(String &r_text, int p_from, int p_to, const String &p_text);
+	// Stages p_text as the result of the edit about to be made. The changed part is [p_from, p_to) of p_text; it must
+	// read as p_fragment (p_from < 0: the whole text must read as the data).
+	void _stage_patch(const String &p_text, int p_from, int p_to, const Variant &p_fragment);
+	// The edit cannot be patched: the kept text is dropped when the edit is made.
+	void _fail_patch();
+	// Forgets a staged patch of an edit that did not change the data.
+	void _clear_patch();
+	// Verifies the staged text and keeps it (a batch: at its end); else drops the kept text. Emits `changed`.
+	void _finish_edit();
 
 public:
 	// True if the keys of p_dictionary are exactly "0" .. "n-1" (n > 0): a list in INI and path CSV.
@@ -140,6 +200,17 @@ public:
 	// "a/b~1c/0" for ["a", "b/c", "0"]; the empty path is "".
 	static String join_path(const PackedStringArray &p_path);
 	static PackedStringArray split_path(const String &p_text);
+
+	// One verify and one `changed` for the edits between begin_batch() and end_batch() (set_container, paste, undo of
+	// a bulk action). They may be nested.
+	void begin_batch();
+	void end_batch();
+	// Set when an edit could not keep the text of the file (comments and formatting are rewritten on save); empty
+	// otherwise. clear_text_notice() after a save.
+	String get_text_notice() const { return text_notice; }
+	// The problems the format found in the whole file (shown in the dock status); 0 for the formats without checks.
+	virtual int get_issue_count() const { return 0; }
+	void clear_text_notice() { text_notice = String(); }
 
 	// Sets the format resource; create_for() calls it.
 	virtual void setup(const Ref<Resource> &p_resource) { resource = p_resource; }
@@ -182,16 +253,41 @@ public:
 	virtual Error move(const PackedStringArray &p_path, int p_index);
 };
 
-// JSON: the Variant tree of `data`. Edits change `data` and clear the kept text (JSON.set_data()).
+// JSON: the Variant tree of `data`. While the JSON keeps its parsed text, set value, rename, add, remove and move
+// patch that text (#577): the rest of the file stays byte-identical (key order, spacing, number spelling, line
+// endings). If an edit cannot be patched or does not verify, the kept text is dropped and the notice is set.
 class JSONTreeAdapter : public DataTreeAdapter {
 	GDCLASS(JSONTreeAdapter, DataTreeAdapter);
+
+	enum PatchKind {
+		PATCH_SET_VALUE,
+		PATCH_RENAME,
+		PATCH_ADD,
+		PATCH_REMOVE,
+		PATCH_MOVE,
+	};
+
+	// Stages the patch of an edit of the entry at p_path in the kept text, or fails it (_fail_patch()); nothing
+	// when the JSON keeps no text. p_value is the new value (SET_VALUE, ADD), p_key the new key (RENAME, ADD).
+	void _stage(PatchKind p_kind, const PackedStringArray &p_path, const String &p_key, const Variant &p_value, int p_index);
 
 protected:
 	virtual Variant _get_root() const override;
 	virtual void _commit() override;
+	virtual Error _set_root(const Variant &p_data) override;
+	virtual String _get_kept_text() const override;
+	virtual void _set_kept_text(const String &p_text) override;
+	virtual void _drop_kept_text() override;
+	virtual bool _parse_text(const String &p_text, Variant &r_data) const override;
+	virtual bool _parse_fragment(const String &p_text, Variant &r_data) const override;
 
 public:
 	virtual PackedInt32Array get_value_types(const PackedStringArray &p_path) const override;
+	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
+	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
+	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
+	virtual Error remove(const PackedStringArray &p_path) override;
+	virtual Error move(const PackedStringArray &p_path, int p_index) override;
 };
 
 // The base of formats whose data is a flat list of (container name, key, value): INI sections and path CSV
@@ -243,9 +339,11 @@ public:
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
 // the first section are top-level values. Values keep their Variant type.
 // While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
-// (the edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (moves) and an
-// INI without kept text write the whole file. Keys with `=`, a leading `#` or a line break and section names with a
-// line break are refused (ERR_INVALID_DATA): they would not read back as written.
+// (the edits of the former INI dock, #424): comments, blank lines and formatting stay; so they do when a key, a
+// section or a list item is moved (#578): the comment lines directly above a key or a header move with it. An edit
+// that cannot be done in the text, and an INI without kept text, write the whole file (and set the notice). Keys with
+// `=`, a leading `#` or a line break and section names with a line break are refused (ERR_INVALID_DATA): they would
+// not read back as written.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
 
@@ -265,6 +363,13 @@ class INITreeAdapter : public FlatDataTreeAdapter {
 	bool _edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value);
 	// True if p_path is a container under a named container (not a list item): its section can be edited as text.
 	bool _is_named_section(const PackedStringArray &p_path) const;
+	// True if the INI keeps text that parsed without an error.
+	bool _has_kept_text() const;
+	// Sets the notice when an edit that succeeded (p_error) could not keep the text that p_had_text says was kept.
+	void _note_lost_text(bool p_had_text, Error p_error = OK);
+	// Moves the node at p_path to p_index among its siblings in the kept text, after checking that the new text reads as
+	// the moved tree. False (nothing done) when it cannot; true also when the node already is at p_index.
+	bool _move_text(const PackedStringArray &p_path, int p_index);
 
 protected:
 	virtual void _build_flat() const override;
@@ -279,6 +384,17 @@ public:
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
+	virtual Error move(const PackedStringArray &p_path, int p_index) override;
+};
+
+// CFG: one flat Dictionary of keys to Variant values, no sections. Edits write the whole file (it has no comments
+// to keep).
+class CFGTreeAdapter : public DataTreeAdapter {
+	GDCLASS(CFGTreeAdapter, DataTreeAdapter);
+
+protected:
+	virtual Variant _get_root() const override;
+	virtual void _commit() override;
 };
 
 // CSV in path form (header Path,Key,Value): one row per value, Path is the container ("This/Is/A", empty at the

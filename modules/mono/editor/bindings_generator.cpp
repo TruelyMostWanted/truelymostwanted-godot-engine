@@ -5043,7 +5043,7 @@ void BindingsGenerator::_populate_builtin_type_interfaces() {
 	itype.cs_out = "%5%4 new %2(%0(%1));";
 	// For generic Godot collections, Variant.From<T>/As<T> is slower, so we need this special case
 	itype.cs_variant_to_managed = "VariantUtils.ConvertToDictionary(%0)";
-	itype.cs_managed_to_variant = "VariantUtils.CreateFromDictionary(%0)";
+	itype.cs_managed_to_variant = "VariantUtils.CreateFromData(%0)";
 	builtin_types.insert(itype.cname, itype);
 
 	// void (fictitious type to represent the return type of methods that do not return anything)

@@ -142,6 +142,7 @@
 				- [constant COLUMN_ACTION_RETYPE]: the new [enum Variant.Type] (the cells that do not convert become absent; the header UI asks before that).
 				- [constant COLUMN_ACTION_INSERT]: [param column] is the position of the new column; [param value] may be a [Dictionary] with [code]"name"[/code] and [code]"type"[/code] (default: a free name such as [code]column_1[/code], type [constant @GlobalScope.TYPE_NIL]). The signal reports the chosen name and type in a dictionary.
 				- [constant COLUMN_ACTION_REMOVE]: not used.
+				- [constant COLUMN_ACTION_ROW_HEADER]: [code]true[/code] makes the column [param column] the row header ([member DataTable.key_column]; only a String or int column), [code]false[/code] clears the key column ([param column] is not used). The column menu entry "Use as Row Header" does this.
 			</description>
 		</method>
 		<method name="begin_rename_column">
@@ -209,7 +210,7 @@
 			<return type="int" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Returns the width of [param column] in pixels: the width set with [method set_column_width], or else a width measured from the title and the first rows. Expanding columns (see [method set_column_expand]) are wider on screen by their share of the free width.
+				Returns the width of [param column] in pixels: the width set with [method set_column_width], or else a width measured from the title and the first rows. Expanding columns (see [method set_column_expand]) are wider on screen by their share of the free width. Returns [code]0[/code] for the key column of the table when it is shown as the row header.
 			</description>
 		</method>
 		<method name="get_selected_cell" qualifiers="const">
@@ -367,11 +368,14 @@
 			Shows only the rows that match this text (see [method _filter_row]); an empty text shows every row. The filter hides rows in the view only: selection, sorting, copy, paste and the keys use the shown rows, and the table and the table rows in the signals stay the same. Rows added later stay shown until the filter changes. When no row matches, the grid says so.
 		</member>
 		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="row_header" type="int" setter="set_row_header" getter="get_row_header" enum="DataTableGrid.RowHeaderMode" default="0">
+			What the pinned gutter left of the rows shows; it stays while the columns scroll. A click on it selects the row. With the keys, the corner shows the name of the key column and the key column is not drawn again among the columns.
+		</member>
 		<member name="row_limit" type="int" setter="set_row_limit" getter="get_row_limit" default="0">
 			The number of view rows shown from [member row_offset] on. [code]0[/code] shows all rows from the offset. See [b]Paging[/b] in the description.
 		</member>
-		<member name="row_numbers_visible" type="bool" setter="set_row_numbers_visible" getter="is_row_numbers_visible" default="true">
-			If [code]true[/code], the table row numbers (from 1) are shown left of the rows. A click on a row number selects the row.
+		<member name="row_number_offset" type="int" setter="set_row_number_offset" getter="get_row_number_offset" default="0">
+			The number added to the row numbers in the row header. A [DataTableContainer] that pages a file with a [DataTableView] sets it to the first row of the page, so the rows show as [code]3073[/code] to [code]4096[/code].
 		</member>
 		<member name="row_offset" type="int" setter="set_row_offset" getter="get_row_offset" default="0">
 			The first view row shown (a position in the sorted and filtered order, not a table row). Setting it scrolls the grid to the top and emits [signal row_range_changed]. An offset after the last row shows no rows. With a [DataTableContainer], set [member DataTableContainer.page_size] and [member DataTableContainer.page] instead.
@@ -477,6 +481,18 @@
 		</signal>
 	</signals>
 	<constants>
+		<constant name="ROW_HEADER_AUTO" value="0" enum="RowHeaderMode">
+			The keys of [member DataTable.key_column] if the table has a key column, else the row numbers.
+		</constant>
+		<constant name="ROW_HEADER_NUMBERS" value="1" enum="RowHeaderMode">
+			The table row numbers, from 1.
+		</constant>
+		<constant name="ROW_HEADER_KEY" value="2" enum="RowHeaderMode">
+			The keys of [member DataTable.key_column] in title style, as wide as the widest key of the page up to [theme_item row_header_max_width]. Without a key column: the row numbers.
+		</constant>
+		<constant name="ROW_HEADER_NONE" value="3" enum="RowHeaderMode">
+			No gutter.
+		</constant>
 		<constant name="SELECTION_KIND_ROW" value="0" enum="SelectionKind">
 			One row is selected at a time.
 		</constant>
@@ -500,6 +516,9 @@
 		</constant>
 		<constant name="COLUMN_ACTION_REMOVE" value="3" enum="ColumnAction">
 			Removes the column.
+		</constant>
+		<constant name="COLUMN_ACTION_ROW_HEADER" value="4" enum="ColumnAction">
+			Uses a column as the row header (the key column of the table), or clears it.
 		</constant>
 		<constant name="COLUMN_PERMISSION_NONE" value="0" enum="ColumnPermission" is_bitfield="true">
 			No header edits.
@@ -536,11 +555,17 @@
 		<theme_item name="guide_color" data_type="color" type="Color" default="Color(0.7, 0.7, 0.7, 0.25)">
 			Color of the lines between rows and columns.
 		</theme_item>
+		<theme_item name="row_header_duplicate_color" data_type="color" type="Color" default="Color(1, 0.45, 0.4, 1)">
+			Text color of a key in the row header that an earlier row uses already.
+		</theme_item>
 		<theme_item name="title_button_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
 			Text color of the column titles.
 		</theme_item>
 		<theme_item name="h_separation" data_type="constant" type="int" default="4">
 			Horizontal space between the text and the edges of a cell.
+		</theme_item>
+		<theme_item name="row_header_max_width" data_type="constant" type="int" default="200">
+			The largest width of the row header with keys ([constant ROW_HEADER_KEY]); longer keys are cut.
 		</theme_item>
 		<theme_item name="v_separation" data_type="constant" type="int" default="4">
 			Vertical space added to the text height of a row.

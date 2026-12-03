@@ -41,7 +41,6 @@ TEST_FORCE_LINK(test_data_tree_adapter)
 #include "core/io/xml_format.h"
 #include "core/os/os.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/inspector/csv_inspector_plugin.h"
 
 namespace TestDataTreeAdapter {
 
@@ -153,7 +152,7 @@ TEST_CASE("[DataTreeAdapter][JSON] Paging, long values and search") {
 	CHECK(adapter->find(String(), 10).is_empty());
 }
 
-TEST_CASE("[DataTreeAdapter][JSON] Edits change `data` and drop the kept text") {
+TEST_CASE("[DataTreeAdapter][JSON] Edits change `data` and patch the kept text") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("{\"a\": 1, \"b\": {\"c\": 2}, \"list\": [{\"x\": 1}, {\"x\": 2}]}", true) == OK);
@@ -161,7 +160,7 @@ TEST_CASE("[DataTreeAdapter][JSON] Edits change `data` and drop the kept text") 
 	const Ref<Adapter> adapter = Adapter::create_for(json);
 
 	CHECK(adapter->set_value(path_of({ "a" }), "one") == OK);
-	CHECK(json->get_parsed_text().is_empty());
+	CHECK(json->get_parsed_text().contains("\"a\": \"one\""));
 	CHECK(Dictionary(json->get_data())["a"] == Variant("one"));
 	CHECK(adapter->set_value(path_of({ "missing" }), 1) == ERR_DOES_NOT_EXIST);
 	CHECK(adapter->add_value(path_of({ "b" }), "d", 3) == OK);
@@ -594,15 +593,7 @@ TEST_CASE("[DataTreeAdapter] Big data: the first page stays cheap") {
 	const uint64_t ini_usec = OS::get_singleton()->get_ticks_usec() - start;
 	CHECK(ini_adapter->get_kind(path_of({ "units" })) == Adapter::NODE_KIND_INDEXED);
 
-	// 20 000 CSV rows: the preview reads the first 100.
-	Array rows;
-	for (int i = 0; i < 20000; i++) {
-		rows.push_back(PackedStringArray({ vformat("unit_%d", i), "warrior", itos(i % 200), i % 2 ? "true" : "false" }));
-	}
-	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(CSVInspectorView::get_column_chars(PackedStringArray({ "name", "class", "hp", "ranged" }), rows, 100, 32, 24).size() == 4u);
-	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
-	MESSAGE(vformat("First page of 20 000 deep JSON objects: %d us; first page of 10 000 INI list sections (with the build): %d us; CSV preview widths of 20 000 rows: %d us.", json_usec, ini_usec, csv_usec));
+	MESSAGE(vformat("First page of 20 000 deep JSON objects: %d us; first page of 10 000 INI list sections (with the build): %d us.", json_usec, ini_usec));
 }
 
 } // namespace TestDataTreeAdapter

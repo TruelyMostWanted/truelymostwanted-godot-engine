@@ -93,6 +93,7 @@ static Variant::Type _sqlite_type_of_declared(const String &p_declared) {
 static String _sqlite_create_statement(const DataTableRowSource &p_source, const DataTableCodecContext &p_context, bool p_if_not_exists) {
 	String sql = p_if_not_exists ? "CREATE TABLE IF NOT EXISTS " : "CREATE TABLE ";
 	sql += _sqlite_name(p_context.get_table_name_or_default()) + " (";
+	bool keyed = false;
 	for (int column = 0; column < p_source.get_column_count(); column++) {
 		if (column > 0) {
 			sql += ", ";
@@ -104,9 +105,11 @@ static String _sqlite_create_statement(const DataTableRowSource &p_source, const
 		}
 		if (p_context.key_column != StringName() && p_source.get_column_name(column) == p_context.key_column) {
 			sql += " PRIMARY KEY";
+			keyed = true;
 		}
 	}
-	return sql + ")";
+	// A keyed table has no rowid: reading it back tells its key column from a rowid id (`INTEGER PRIMARY KEY`).
+	return sql + (keyed ? ") WITHOUT ROWID" : ")");
 }
 
 static Error _sqlite_fail(sqlite3 *p_db, DataTableCodecContext &r_context) {
@@ -185,8 +188,8 @@ static Error _sqlite_write_rows(sqlite3 *p_db, const DataTableRowSource &p_sourc
 	return OK;
 }
 
-// The table `table_name`, else the first table of the database, into `r_context.table_name`; its primary key into
-// `r_context.key_column`.
+// The table `table_name`, else the first table of the database, into `r_context.table_name`; its single primary key into
+// `r_context.key_column` when the table has no rowid or the key is TEXT (a rowid `INTEGER PRIMARY KEY` id stays a column).
 static Error _sqlite_find_table(sqlite3 *p_db, DataTableCodecContext &r_context) {
 	String table = r_context.table_name;
 	sqlite3_stmt *statement = nullptr;
@@ -206,13 +209,33 @@ static Error _sqlite_find_table(sqlite3 *p_db, DataTableCodecContext &r_context)
 	r_context.table_name = table;
 
 	const CharString table_utf8 = table.utf8();
-	sqlite3_prepare_v2(p_db, "SELECT name FROM pragma_table_info(?) WHERE pk = 1", -1, &statement, nullptr);
+	sqlite3_prepare_v2(p_db, "SELECT p.name, upper(p.type) = 'TEXT' OR (SELECT rtrim(upper(sql), ' ;' || char(9) || char(10) || char(13)) FROM sqlite_master WHERE type = 'table' AND name = ?1) LIKE '%) WITHOUT ROWID' "
+							 "FROM pragma_table_info(?1) AS p WHERE p.pk = 1 AND (SELECT count(*) FROM pragma_table_info(?1) WHERE pk > 0) = 1",
+			-1, &statement, nullptr);
 	sqlite3_bind_text(statement, 1, table_utf8.get_data(), table_utf8.length(), SQLITE_TRANSIENT);
-	if (sqlite3_step(statement) == SQLITE_ROW) {
+	if (sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 1) != 0) {
 		r_context.key_column = String::utf8((const char *)sqlite3_column_text(statement, 0));
 	}
 	sqlite3_finalize(statement);
 	return OK;
+}
+
+// A WITHOUT ROWID table finds its rows by the key: a row without a usable key (NULL, or text in an INTEGER key) cannot be kept.
+static bool _sqlite_without_rowid(sqlite3 *p_db, const String &p_table) {
+	sqlite3_stmt *statement = nullptr;
+	bool without = false;
+	if (sqlite3_prepare_v2(p_db, "SELECT rtrim(upper(sql), ' ;' || char(9) || char(10) || char(13)) LIKE '%) WITHOUT ROWID' FROM sqlite_master WHERE type = 'table' AND name = ?1", -1, &statement, nullptr) == SQLITE_OK) {
+		const CharString name = p_table.utf8();
+		sqlite3_bind_text(statement, 1, name.get_data(), name.length(), SQLITE_TRANSIENT);
+		without = sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) != 0;
+	}
+	sqlite3_finalize(statement);
+	return without;
+}
+
+static bool _sqlite_key_missing(sqlite3_stmt *p_statement, int p_column, Variant::Type p_type) {
+	const int type = sqlite3_column_type(p_statement, p_column);
+	return type == SQLITE_NULL || (p_type == Variant::INT && type != SQLITE_INTEGER);
 }
 
 static Error _sqlite_read_rows(sqlite3 *p_db, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
@@ -235,8 +258,23 @@ static Error _sqlite_read_rows(sqlite3 *p_db, DataTableCodecContext &r_context, 
 		types.push_back(type);
 		columns.push_back(r_sink.add_column(String::utf8(sqlite3_column_name(statement, column)), type));
 	}
+	int key_index = -1;
+	if (r_context.key_column != StringName() && _sqlite_without_rowid(p_db, r_context.table_name)) {
+		for (int column = 0; column < column_count; column++) {
+			if (StringName(String::utf8(sqlite3_column_name(statement, column))) == r_context.key_column) {
+				key_index = column;
+			}
+		}
+	}
+	int64_t row = 0;
 	int result = sqlite3_step(statement);
 	while (result == SQLITE_ROW) {
+		if (key_index != -1 && _sqlite_key_missing(statement, key_index, types[key_index])) {
+			r_context.error = vformat("Table \"%s\", row %d: the key column \"%s\" of a WITHOUT ROWID table has no key.", r_context.table_name, row, r_context.key_column);
+			sqlite3_finalize(statement);
+			return ERR_INVALID_DATA;
+		}
+		row++;
 		r_sink.add_row();
 		for (int column = 0; column < column_count; column++) {
 			if (sqlite3_column_type(statement, column) == SQLITE_NULL) {
@@ -273,6 +311,9 @@ class SQLiteRowCursor : public DataTableRowCursor {
 	LocalVector<StringName> names;
 	LocalVector<Variant::Type> types;
 	int64_t row_count = 0;
+	int64_t row = 0;
+	int key_index = -1;
+	String table_name;
 	int result = SQLITE_DONE;
 
 	Error _fail(DataTableCodecContext &r_context) {
@@ -287,6 +328,7 @@ class SQLiteRowCursor : public DataTableRowCursor {
 			return _fail(r_context);
 		}
 		sqlite3_bind_int64(statement, 1, p_offset);
+		row = p_offset;
 		result = sqlite3_step(statement);
 		return result == SQLITE_ROW || result == SQLITE_DONE ? OK : _fail(r_context);
 	}
@@ -317,6 +359,10 @@ public:
 			names.push_back(String::utf8(sqlite3_column_name(statement, column)));
 			types.push_back(_sqlite_type_of_declared(declared ? String::utf8(declared) : String()));
 		}
+		table_name = r_context.table_name;
+		if (r_context.key_column != StringName() && _sqlite_without_rowid(database->get_handle(), table_name)) {
+			key_index = names.find(r_context.key_column);
+		}
 		return OK;
 	}
 
@@ -330,6 +376,11 @@ public:
 		if (result != SQLITE_ROW) {
 			return ERR_FILE_EOF;
 		}
+		if (key_index != -1 && _sqlite_key_missing(statement, key_index, types[key_index])) {
+			r_context.error = vformat("Table \"%s\", row %d: the key column \"%s\" of a WITHOUT ROWID table has no key.", table_name, row, names[key_index]);
+			return ERR_INVALID_DATA;
+		}
+		row++;
 		r_sink.add_row();
 		for (uint32_t column = 0; column < names.size(); column++) {
 			if (sqlite3_column_type(statement, column) != SQLITE_NULL) {

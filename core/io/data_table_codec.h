@@ -76,10 +76,12 @@ struct DataTableCodecContext {
 	StringName table_name;
 	// The element of one row (XML).
 	StringName row_name;
-	// The column whose values are the keys of a dictionary of records. Writers use it when it is the first column and
-	// named `Key` (KEY_COLUMN); readers set it when they read such a dictionary.
+	// The key column (DataTable.key_column): keyed formats write its values as the keys of a dictionary of records, at any
+	// position; readers set it to `Key` (KEY_COLUMN) when they read such a dictionary, binary and SQLite to the stored name.
 	StringName key_column;
 	Ref<SerializerOptions> options;
+	// The JSON, CSV, INI, XML or YAML instance that sets the text (indent, delimiter, ...); null = the project settings.
+	Ref<Resource> format;
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
 	String extension;
 	// The columns the caller expects, in order (a schema, or the class of load_array()): column name to Variant.Type.
@@ -95,8 +97,9 @@ struct DataTableCodecContext {
 
 	StringName get_table_name_or_default() const { return table_name == StringName() ? StringName(DEFAULT_TABLE_NAME) : table_name; }
 	StringName get_row_name_or_default() const { return row_name == StringName() ? StringName(DEFAULT_ROW_NAME) : row_name; }
-	// True when the table is written as a dictionary of records (keyed by its first column `Key`).
-	bool is_keyed(const DataTableRowSource &p_source) const;
+	// The column of `key_column` in the source, or -1: the table is written as a dictionary of records when it is not -1.
+	int get_key_index(const DataTableRowSource &p_source) const;
+	bool is_keyed(const DataTableRowSource &p_source) const { return get_key_index(p_source) != -1; }
 };
 
 // Reads the rows of a file one at a time (DataTableReader): bounded memory for large files. A codec that can stream sets
@@ -109,6 +112,8 @@ public:
 	virtual Variant::Type get_column_type(int p_column) const = 0;
 	// -1 if unknown until the end (a streamed file).
 	virtual int64_t get_row_count() const = 0;
+	// The bytes of the file read so far, -1 if the cursor does not tell (progress by rows then).
+	virtual int64_t get_byte_position() const { return -1; }
 	virtual bool is_eof() const = 0;
 	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
@@ -131,7 +136,7 @@ struct DataTableCodec {
 	bool float_numbers = false;
 	// Flat formats store nested cells (Array, Dictionary) as text; get_format_issue() names such columns.
 	bool flat = false;
-	// Writes a first column `Key` as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
+	// Writes the key column as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
 	bool keyed = false;
 
 	Error (*read_text)(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;

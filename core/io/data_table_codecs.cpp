@@ -46,8 +46,16 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
-bool DataTableCodecContext::is_keyed(const DataTableRowSource &p_source) const {
-	return key_column == StringName(KEY_COLUMN) && p_source.get_column_count() > 0 && p_source.get_column_name(0) == key_column;
+int DataTableCodecContext::get_key_index(const DataTableRowSource &p_source) const {
+	if (key_column == StringName()) {
+		return -1;
+	}
+	for (int column = 0; column < p_source.get_column_count(); column++) {
+		if (p_source.get_column_name(column) == key_column) {
+			return column;
+		}
+	}
+	return -1;
 }
 
 // Records.
@@ -70,13 +78,14 @@ Variant DataTableRecords::to_tree_value(const Variant &p_value) {
 }
 
 String DataTableRecords::get_key_issue(const DataTableRowSource &p_source, const DataTableCodecContext &p_context) {
-	if (!p_context.is_keyed(p_source)) {
+	const int key_index = p_context.get_key_index(p_source);
+	if (key_index == -1) {
 		return String();
 	}
 	HashSet<String> keys;
 	Variant value;
 	for (int row = 0; row < p_source.get_row_count(); row++) {
-		if (!p_source.get_cell(row, 0, value)) {
+		if (!p_source.get_cell(row, key_index, value)) {
 			return vformat("row %d has no Key, a dictionary of records needs one", row);
 		}
 		const String key = DataTableColumn::value_to_text(value);
@@ -96,7 +105,8 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 	}
 	const int column_count = p_source.get_column_count();
 	const int row_count = p_source.get_row_count();
-	const bool keyed = r_context.is_keyed(p_source);
+	const int key_index = r_context.get_key_index(p_source);
+	const bool keyed = key_index != -1;
 	LocalVector<Variant> names;
 	names.resize(column_count);
 	for (int column = 0; column < column_count; column++) {
@@ -110,8 +120,8 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 	Variant value;
 	for (int row = 0; row < row_count; row++) {
 		Dictionary record;
-		for (int column = keyed ? 1 : 0; column < column_count; column++) {
-			if (!p_source.get_cell(row, column, value)) {
+		for (int column = 0; column < column_count; column++) {
+			if (column == key_index || !p_source.get_cell(row, column, value)) {
 				continue;
 			}
 			const Variant tree_value = to_tree_value(value);
@@ -123,7 +133,7 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 		if (!keyed) {
 			list[row] = record;
 		} else {
-			p_source.get_cell(row, 0, value);
+			p_source.get_cell(row, key_index, value);
 			map[DataTableColumn::value_to_text(value)] = record;
 		}
 	}
@@ -303,7 +313,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 	return ERR_INVALID_DATA;
 }
 
-// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`xml_cell_style`). Readers accept both.
+// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`XML.cell_style`). Readers accept both.
 // A name that is no XML name is written with `_xHHHH_` for each character that is not allowed (`Max HP` is `Max_x0020_HP`);
 // readers undo it.
 
@@ -365,7 +375,7 @@ Error DataTableRecordIO::read(RecordReader &r_reader, DataTableCodecContext &r_c
 		r_context.row_name = r_reader.get_row_name();
 	}
 	if (r_reader.is_keyed()) {
-		r_context.key_column = DataTableCodecContext::KEY_COLUMN;
+		r_context.key_column = r_reader.get_key_name();
 	}
 	return OK;
 }
@@ -374,7 +384,7 @@ Error DataTableRecordIO::read_with(const DataTableCodec &p_codec, const String &
 	Ref<RecordReader> reader = p_codec.create_reader();
 	reader->set_table_hint(r_context.table_name);
 	reader->set_extension(r_context.extension);
-	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options) : reader->open_file(p_path, r_context.options);
+	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options, r_context.format) : reader->open_file(p_path, r_context.options, r_context.format);
 	if (err != OK) {
 		r_context.error = reader->get_error_message();
 		return err;
@@ -399,8 +409,10 @@ Error DataTableRecordIO::write(RecordWriter &r_writer, const DataTableRowSource 
 	}
 	r_writer.set_columns(names);
 	if (p_keyed && r_context.is_keyed(p_source)) {
-		r_writer.set_key_column(DataTableCodecContext::KEY_COLUMN);
+		r_writer.set_key_column(r_context.key_column);
 		r_writer.set_keys_checked(true);
+	} else if (r_context.is_keyed(p_source)) {
+		r_writer.set_marked_key(r_context.key_column);
 	}
 	const int row_count = p_source.get_row_count();
 	for (int row = 0; row < row_count; row++) {

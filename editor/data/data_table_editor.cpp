@@ -33,11 +33,14 @@
 #include "core/input/input_event.h"
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table_load_task.h"
+#include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -67,19 +70,26 @@
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
+#include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
-#include "scene/resources/text_file.h"
 #include "servers/display/display_server.h"
+
+// A TextFile that is no data file: a CSV opened as text in the script editor. Data files are TextFiles too (#612).
+static bool _is_plain_text_file(const Object *p_object) {
+	return Object::cast_to<TextFile>(p_object) && !Object::cast_to<TextDataFile>(p_object);
+}
 
 // A catalog validates by key; its table has more rows (the plural forms of a key) and the columns of the keys first.
 static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalog> &p_catalog, const Ref<DataFileTable> &p_table) {
@@ -108,10 +118,7 @@ static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalo
 }
 
 String DataTableEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
 	return String();
@@ -138,15 +145,15 @@ bool DataTableEditor::is_translation_csv(const CSV *p_csv) {
 
 bool DataTableEditor::can_edit(const Object *p_object) {
 	// A CSV opened as TextFile (a translation CSV in the script editor) is parsed by the dock.
-	if (const TextFile *text_file = Object::cast_to<TextFile>(p_object)) {
-		return text_file->get_path().get_extension().to_lower() == "csv";
+	if (_is_plain_text_file(p_object)) {
+		return Object::cast_to<TextFile>(p_object)->get_path().get_extension().to_lower() == "csv";
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
 	return resource && !DataFileTable::find_tables(Ref<Resource>(const_cast<Resource *>(resource))).is_empty();
 }
 
 bool DataTableEditor::can_open_automatically(const Object *p_object) {
-	if (Object::cast_to<TextFile>(p_object)) {
+	if (_is_plain_text_file(p_object)) {
 		return can_edit(p_object);
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
@@ -159,6 +166,10 @@ DataTableEditor::OpenFile *DataTableEditor::_get_current_file() {
 
 Ref<DataFileTable> DataTableEditor::_get_table() const {
 	return current >= 0 && current < (int)open_files.size() ? open_files[current].table : Ref<DataFileTable>();
+}
+
+Ref<DataTableView> DataTableEditor::_get_view() const {
+	return current >= 0 && current < (int)open_files.size() && open_files[current].data_file.is_valid() ? open_files[current].data_file->get_view() : Ref<DataTableView>();
 }
 
 Ref<LocalizationCatalog> DataTableEditor::_get_catalog() const {
@@ -204,7 +215,7 @@ void DataTableEditor::_set_message(const String &p_message) {
 void DataTableEditor::_sync_from_text_file() {
 	// A CSV opened as TextFile: the text editor saved a new text.
 	OpenFile *file = _get_current_file();
-	const Ref<TextFile> text_file = file ? Ref<TextFile>(file->resource) : Ref<TextFile>();
+	const Ref<TextFile> text_file = file && _is_plain_text_file(file->resource.ptr()) ? Ref<TextFile>(file->resource) : Ref<TextFile>();
 	if (text_file.is_valid() && file->text_csv.is_valid() && text_file->get_text() != file->synced_text) {
 		file->synced_text = text_file->get_text();
 		file->text_csv->parse(file->synced_text, true);
@@ -250,6 +261,9 @@ bool DataTableEditor::_can_edit() {
 }
 
 void DataTableEditor::_open_table(OpenFile &p_file, const DataFileTable::Location &p_location) {
+	if (p_file.data_file.is_valid()) {
+		return; // Shown read-only from the model's table: a DataFileTable would copy every row.
+	}
 	if (p_file.table.is_valid()) {
 		p_file.table->get_table()->disconnect_changed(callable_mp(this, &DataTableEditor::_queue_update));
 	}
@@ -278,6 +292,12 @@ void DataTableEditor::_cell_edited(int p_row, int p_column, const Variant &p_val
 	const Ref<DataFileTable> table = file->table;
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return; // The text taken over has fewer rows or columns.
+	}
+	if (const Ref<DataTableView> view = _get_view(); view.is_valid()) {
+		if (!DataTableActions::view_set_cells(file->history_id, view, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
+			_set_message(TTR("Nothing changed: the cell has this value already."));
+		}
+		return;
 	}
 	if (table->is_cell_read_only(p_row, p_column)) {
 		_set_message(TTR("This cell is read-only."));
@@ -311,6 +331,7 @@ void DataTableEditor::_cells_pasted(const PackedInt32Array &p_rows, const Packed
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	const Ref<DataTableView> view = _get_view();
 	for (int i = 0; i < p_rows.size(); i++) {
 		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i])) {
 			rows.push_back(p_rows[i]);
@@ -318,7 +339,7 @@ void DataTableEditor::_cells_pasted(const PackedInt32Array &p_rows, const Packed
 			values.push_back(p_values[i]);
 		}
 	}
-	if (rows.is_empty() || !DataTableActions::set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells"))) {
+	if (rows.is_empty() || !(view.is_valid() ? DataTableActions::view_set_cells(file->history_id, view, rows, columns, values, TTR("Paste Cells")) : DataTableActions::set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells")))) {
 		_set_message(TTR("Nothing changed: the cells have these values already, or are read-only."));
 	}
 }
@@ -328,7 +349,8 @@ void DataTableEditor::_row_add_requested(int p_row) {
 		return;
 	}
 	OpenFile *file = _get_current_file();
-	const int row = DataTableActions::insert_row(file->history_id, file->table, p_row);
+	const Ref<DataTableView> view = _get_view();
+	const int row = view.is_valid() ? DataTableActions::view_insert_row(file->history_id, view, p_row) : DataTableActions::insert_row(file->history_id, file->table, p_row);
 	if (row >= 0 && row < file->table->get_row_count()) {
 		grid->select_cell(row, 0);
 		grid->ensure_cell_visible(row, 0);
@@ -338,7 +360,11 @@ void DataTableEditor::_row_add_requested(int p_row) {
 void DataTableEditor::_rows_removal_requested(const PackedInt32Array &p_rows) {
 	if (_can_edit()) {
 		OpenFile *file = _get_current_file();
-		DataTableActions::remove_rows(file->history_id, file->table, p_rows);
+		if (const Ref<DataTableView> view = _get_view(); view.is_valid()) {
+			DataTableActions::view_remove_rows(file->history_id, view, p_rows);
+		} else {
+			DataTableActions::remove_rows(file->history_id, file->table, p_rows);
+		}
 	}
 }
 
@@ -413,8 +439,8 @@ void DataTableEditor::_column_dialog_confirmed() {
 // The edits of the column titles (the grid's header editing): each one is an undo action of the file.
 void DataTableEditor::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
 	OpenFile *file = _get_current_file();
-	if (!file || file->table.is_null() || !_can_edit()) {
-		return;
+	if (!file || file->table.is_null() || _get_view().is_valid() || !_can_edit()) {
+		return; // The columns of a paged file are the columns of the file.
 	}
 	const Ref<DataFileTable> table = file->table;
 	switch (DataTableGrid::ColumnAction(p_action)) {
@@ -433,6 +459,9 @@ void DataTableEditor::_column_edit_requested(int p_column, int p_action, const V
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
 			DataTableActions::remove_column(file->history_id, table, p_column);
+			break;
+		case DataTableGrid::COLUMN_ACTION_ROW_HEADER:
+			_set_row_header(p_value.booleanize(), p_column);
 			break;
 	}
 }
@@ -514,6 +543,12 @@ void DataTableEditor::_undo_redo(bool p_redo) {
 	if (!file) {
 		return;
 	}
+	// A scan of a paged file is running: the rows do not take an edit now, the step would be lost.
+	if (const Ref<DataTableView> view = _get_view(); view.is_valid() && view->get_state() != DataTableView::STATE_READY) {
+		message = TTR("Wait until the file is indexed or scanned: it takes no edit before.");
+		_queue_update();
+		return;
+	}
 	const String action = DataTableActions::step_history(file->history_id, p_redo);
 	if (!action.is_empty()) {
 		message = vformat(p_redo ? TTR("Redo: %s") : TTR("Undo: %s"), action);
@@ -536,6 +571,15 @@ void DataTableEditor::_save() {
 
 Error DataTableEditor::_save_file(OpenFile &p_file) {
 	OpenFile *file = &p_file;
+	if (file->data_file.is_valid()) {
+		// Streamed in the background; the history is saved now and unsaved again if the write fails.
+		const Error err = file->data_file->save();
+		if (err == OK) {
+			EditorUndoRedoManager::get_singleton()->set_history_as_saved(file->history_id);
+			_queue_update();
+		}
+		return err;
+	}
 	// A module writes its own files (a database: the pending edits of all tables in one transaction).
 	if (DataTableEditorExtension *extension = _get_extension(file->resource)) {
 		Vector<Ref<DataFileTable>> pending;
@@ -641,6 +685,41 @@ void DataTableEditor::_export(const String &p_path) {
 		table.instantiate();
 		table->add_column("Id", Variant::INT);
 		table->add_row(Dictionary{ { "Id", 1 } });
+	} else if (export_format == TABLE_NEW_MATRIX) {
+		// Row keys down, column keys across, one value type; rename the keys and add rows and columns in the grid.
+		const bool int_keys = matrix_key_type->get_selected_id() == Variant::INT;
+		// The lists name the keys; the counts only number them when a list is empty.
+		Array row_keys;
+		for (const String &item : matrix_row_keys->get_text().split(",", false)) {
+			const String key = item.strip_edges();
+			if (key.is_empty()) {
+				continue;
+			}
+			if (int_keys && !key.is_valid_int()) {
+				EditorNode::get_singleton()->show_warning(vformat(TTR("The row key \"%s\" is not an integer."), key));
+				return;
+			}
+			row_keys.push_back(int_keys ? Variant(key.to_int()) : Variant(key));
+		}
+		for (int row = 1; row_keys.is_empty() && row <= int(matrix_rows->get_value()); row++) {
+			row_keys.push_back(int_keys ? Variant(row) : Variant(vformat("row_%d", row)));
+		}
+		PackedStringArray column_keys;
+		for (const String &item : matrix_column_keys->get_text().split(",", false)) {
+			const String key = item.strip_edges();
+			if (!key.is_empty() && !column_keys.has(key)) {
+				column_keys.push_back(key);
+			}
+		}
+		for (int column = 1; column_keys.is_empty() && column <= int(matrix_columns->get_value()); column++) {
+			column_keys.push_back(vformat("column_%d", column));
+		}
+		const Variant::Type value_type = Variant::Type(matrix_value_type->get_selected_id());
+		const String key_name = matrix_key_edit->get_text().strip_edges();
+		Variant default_value;
+		Callable::CallError error;
+		Variant::construct(value_type, default_value, nullptr, 0, error);
+		table = DataTable::create_matrix(row_keys, column_keys, value_type, default_value, key_name.is_empty() ? StringName() : StringName(key_name), Variant::Type(matrix_key_type->get_selected_id()));
 	} else {
 		const Ref<DataFileTable> file_table = _get_table();
 		if (file_table.is_valid()) {
@@ -694,6 +773,14 @@ void DataTableEditor::_close_file(int p_index) {
 	_get_data(file)->disconnect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
 	if (file.table.is_valid()) {
 		file.table->get_table()->disconnect_changed(callable_mp(this, &DataTableEditor::_queue_update));
+	}
+	if (file.data_file.is_valid()) {
+		file.data_file->disconnect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(file.data_file->get_path()));
+		if (const Ref<DataTableView> view = file.data_file->get_view(); view.is_valid()) {
+			view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+			view->disconnect(SNAME("progressed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+		}
+		file.data_file->close(); // The last view cancels a running load.
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	if (DataTableActions::release_history(file.history_id) && undo_redo->has_history(file.history_id)) {
@@ -772,7 +859,9 @@ void DataTableEditor::_update_side_bar() {
 		file_item->set_icon(0, EditorNode::get_singleton()->get_object_icon(file.resource.ptr(), "File"));
 		file_item->set_tooltip_text(0, path);
 		file_item->set_metadata(0, Vector2i(idx, -1));
-		file_item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		if (close_icon.is_valid()) { // No theme icons while the editor quits.
+			file_item->add_button(0, close_icon, 0, false, TTR("Close the file."));
+		}
 		const String shown_id = file.table.is_valid() ? _get_table_id(file.table->get_location()) : String();
 		if ((int)idx == current && shown_id.is_empty()) {
 			file_item->select(0);
@@ -805,6 +894,37 @@ void DataTableEditor::_update_status() {
 	}
 	if (file) {
 		parts.push_back(file->resource->get_path().get_file() + (_is_unsaved(*file) ? "(*)" : ""));
+	}
+	if (file && file->data_file.is_valid()) {
+		const Ref<EditorDataFile> data_file = file->data_file;
+		const int64_t rows = data_file->get_table()->get_row_count();
+		if (const Ref<DataTableView> view = data_file->get_view(); view.is_valid()) {
+			// Paged (#557): the rows of the page are the table, the file has its own count.
+			switch (view->get_state()) {
+				case DataTableView::STATE_INDEXING:
+					parts.push_back(vformat(TTR("Indexing: %d%%"), int(view->get_progress() * 100.0f)));
+					break;
+				case DataTableView::STATE_SCANNING:
+					parts.push_back(vformat(TTR("Scanning: %d%%"), int(view->get_progress() * 100.0f)));
+					break;
+				case DataTableView::STATE_ERROR:
+					parts.push_back(TTR("The file cannot be read"));
+					break;
+				default:
+					// The container's status shows the row count and the paged budget once.
+					break;
+			}
+		} else if (data_file->is_reading_file()) {
+			parts.push_back(TTR("Reading the file..."));
+		} else if (data_file->is_loading()) {
+			parts.push_back(vformat(TTR("Loading: %d rows, %d%%"), rows, int(data_file->get_progress() * 100.0f)));
+		} else if (data_file->is_saving()) {
+			parts.push_back(vformat(TTR("Saving: %d rows"), rows));
+		} else if (data_file->get_load_error() != OK) {
+			parts.push_back(vformat(TTR("Loading stopped after %d rows: %s"), rows, error_names[data_file->get_load_error()]));
+		} else {
+			parts.push_back(vformat(TTR("%d rows (larger than %s)"), rows, String::humanize_size(DataTableLoadTask::get_document_limit())));
+		}
 	}
 	if (file && file->table.is_valid()) {
 		const Ref<LocalizationCatalog> catalog = _get_catalog();
@@ -855,6 +975,9 @@ void DataTableEditor::_update() {
 	OpenFile *file = _get_current_file();
 	for (OpenFile &open_file : open_files) {
 		// Databases keep their list (counting the rows of every table is not for every edit).
+		if (open_file.data_file.is_valid()) {
+			continue; // A file above the document limit is one table: no list below it (its table is no location of a resource).
+		}
 		if (open_file.locations.is_empty() || !_get_extension(open_file.resource)) {
 			open_file.locations = DataFileTable::find_tables(_get_data(open_file));
 		}
@@ -873,7 +996,7 @@ void DataTableEditor::_update() {
 		} else if (file->text_csv.is_null()) {
 			DataTableActions::push_text(file->resource);
 		}
-		if (file->table.is_valid()) {
+		if (file->table.is_valid() && file->data_file.is_null()) {
 			// A table whose last row was removed stays open: rows can be added again and undo stays reachable.
 			bool listed = false;
 			for (const DataFileTable::Location &location : file->locations) {
@@ -886,22 +1009,36 @@ void DataTableEditor::_update() {
 	}
 	_update_side_bar();
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
+	// A file above the document limit shows the table of its model, growing while it loads.
+	const Ref<EditorDataFile> data_file = file ? file->data_file : Ref<EditorDataFile>();
+	const Ref<DataTable> shown = table.is_valid() ? table->get_table() : (data_file.is_valid() ? data_file->get_table() : Ref<DataTable>());
 
-	if (grid->get_table() != (table.is_valid() ? table->get_table() : Ref<DataTable>())) {
+	if (grid->get_table() != shown || (!file && container->is_paged())) { // The last paged file closed: let go of its view.
 		container->reset_page_size(); // A page size chosen for the last source does not carry over.
-		container->set_table(table.is_valid() ? table->get_table() : Ref<DataTable>());
+		// The source first: set_source() also sets the grid's table (none for a file above the document limit).
 		grid->set_source(table);
+		container->set_table(shown);
 	}
-	const bool editable = table.is_valid();
+	// A file above the memory budget shows one page of its view (#557): the container pages, sorts and filters it; the
+	// edits stay with the dock (DataTableActions.view_*()), so every one is an undo step.
+	const Ref<DataTableView> view = data_file.is_valid() ? data_file->get_view() : Ref<DataTableView>();
+	if (view.is_valid() && container->get_view() != view) {
+		container->attach_view(view);
+	}
+	// A file above the document limit is edited once it is loaded (#555).
+	// A load that stopped with an error holds part of the file: it stays read-only and can't be saved.
+	const bool data_file_partial = data_file.is_valid() && data_file->get_load_error() != OK;
+	const bool editable = table.is_valid() && !(data_file.is_valid() && data_file->is_loading()) && !data_file_partial;
 	container->set_editable(editable);
+	grid->set_sortable(!(data_file.is_valid() && data_file->is_loading()));
 	// Catalogs edit their locale and note columns through the column menu of the dock.
-	grid->set_column_edit(_get_catalog().is_valid() ? DataTableGrid::COLUMN_PERMISSION_RESIZE : DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE);
+	grid->set_column_edit(view.is_valid() || _get_catalog().is_valid() ? DataTableGrid::COLUMN_PERMISSION_RESIZE : DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
 	}
 	if (!file) {
 		container->set_empty_text(TTR("Open a data file in the FileSystem dock: a CSV file (data or translations), a localization catalog, a database, a .gdtable file, or a JSON, YAML, TOML, INI or XML file with table-shaped data. Double-click it, or use \"Open in Data Table Dock\" in its context menu."));
-	} else if (table.is_null()) {
+	} else if (table.is_null() && data_file.is_null()) {
 		// A parse error leaves no data; the Script tab shows where.
 		const String error = _get_error(_get_data(*file).ptr());
 		container->set_empty_text(error.is_empty() ? TTR("This file has no table-shaped data: an array of dictionaries (JSON, YAML, TOML), INI sections, or XML elements of one tag with attributes or text-only child elements.") : vformat(TTR("The text can't be parsed: %s"), error));
@@ -917,10 +1054,16 @@ void DataTableEditor::_update() {
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
 	add_locale_button->set_visible(_get_catalog().is_valid());
-	save_button->set_disabled(!file);
+	const bool data_file_busy = data_file.is_valid() && (data_file->is_loading() || data_file->is_saving() || data_file_partial || (view.is_valid() && view->get_state() != DataTableView::STATE_READY));
+	save_button->set_disabled(!file || data_file_busy);
 	file_menu->set_disabled(!file);
-	table_menu->set_disabled(table.is_null());
-	schema_picker->set_visible(table.is_valid() && editable && !file->translation);
+	// A file above the document limit has no text (#554); it saves when it is not loading or saving (#555).
+	for (PopupMenu *popup : { file_menu->get_popup(), side_bar_menu }) {
+		popup->set_item_disabled(popup->get_item_index(FILE_SAVE), data_file_busy);
+		popup->set_item_disabled(popup->get_item_index(FILE_OPEN_TEXT), data_file.is_valid());
+	}
+	table_menu->set_disabled(table.is_null() || view.is_valid());
+	schema_picker->set_visible(table.is_valid() && editable && !file->translation && view.is_null());
 	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
 	schema_picker->set_source(table, file ? file->resource->get_path() : String());
 	// The modules show their tabs and menus for the files they handle.
@@ -983,7 +1126,8 @@ void DataTableEditor::_validate() {
 	const OpenFile *file = _get_current_file();
 	const Ref<DataFileTable> table = file ? file->table : Ref<DataFileTable>();
 	counts = String();
-	if (table.is_null()) {
+	// A file above the document limit is not validated: it would copy every row into a Dictionary on the main thread.
+	if (table.is_null() || file->data_file.is_valid()) {
 		_update_status();
 		return;
 	}
@@ -1021,7 +1165,57 @@ void DataTableEditor::_validate() {
 	_update_status();
 }
 
+void DataTableEditor::_set_row_header(bool p_use, int p_column) {
+	OpenFile *file = _get_current_file();
+	const Ref<DataFileTable> file_table = _get_table();
+	if (!file || file_table.is_null() || file_table->get_table().is_null() || !_can_edit()) {
+		return;
+	}
+	const Ref<DataTable> table = file_table->get_table();
+	const int column = p_column >= 0 ? p_column : grid->get_selected_cell().x;
+	const StringName old_key = table->get_key_column();
+	const StringName new_key = p_use && column >= 0 && column < table->get_column_count() ? table->get_column_name(column) : StringName();
+	if (p_use && new_key == StringName()) {
+		EditorToaster::get_singleton()->popup_str(TTR("Select a cell of the column that holds the row keys first."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (p_use && !DataTable::is_key_type(table->get_column_type(column))) {
+		EditorToaster::get_singleton()->popup_str(TTR("A row header column holds String or int keys."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (new_key == old_key) {
+		return;
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action_for_history(p_use ? TTR("Use Column as Row Header") : TTR("No Row Header"), file->history_id);
+	undo_redo->force_fixed_history();
+	undo_redo->add_do_method(table.ptr(), "set_key_column", new_key);
+	undo_redo->add_undo_method(table.ptr(), "set_key_column", old_key);
+	undo_redo->commit_action();
+}
+
 void DataTableEditor::_table_menu_id_pressed(int p_id) {
+	if (_get_view().is_valid()) {
+		return; // The Table menu is off for a paged file: Save As would write only the page.
+	}
+	if (p_id == TABLE_USE_ROW_HEADER || p_id == TABLE_NO_ROW_HEADER) {
+		_set_row_header(p_id == TABLE_USE_ROW_HEADER);
+		return;
+	}
+	if (p_id == TABLE_NEW_MATRIX) {
+		matrix_dialog->popup_centered(Size2(460, 0) * EDSCALE);
+		matrix_key_edit->grab_focus();
+		matrix_key_edit->select_all();
+		return;
+	}
+	_popup_export_dialog(p_id);
+}
+
+void DataTableEditor::_matrix_dialog_confirmed() {
+	_popup_export_dialog(TABLE_NEW_MATRIX);
+}
+
+void DataTableEditor::_popup_export_dialog(int p_id) {
 	const OpenFile *file = _get_current_file();
 	if (!file && p_id == TABLE_SAVE_AS) {
 		return;
@@ -1038,7 +1232,7 @@ void DataTableEditor::_table_menu_id_pressed(int p_id) {
 	if (file && file->resource->get_path().is_resource_file()) {
 		export_dialog->set_current_path(file->resource->get_path().get_basename() + "_copy.json");
 	}
-	export_dialog->set_title(p_id == TABLE_NEW ? TTR("New Table") : TTR("Save Table As"));
+	export_dialog->set_title(p_id == TABLE_NEW ? TTR("New Table") : (p_id == TABLE_NEW_MATRIX ? TTR("New Matrix Table") : TTR("Save Table As")));
 	export_dialog->popup_file_dialog();
 }
 
@@ -1251,19 +1445,16 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
 		file.history_id = DataTableActions::acquire_history(p_resource);
-		const Ref<TextFile> text_file = p_resource;
+		const Ref<TextFile> text_file = _is_plain_text_file(p_resource.ptr()) ? Ref<TextFile>(p_resource) : Ref<TextFile>();
 		if (text_file.is_valid()) {
 			// Translation CSVs open as TextFile: parsed with the delimiter of their import settings.
 			Ref<ConfigFile> import_config;
 			import_config.instantiate();
-			Ref<SerializerOptions> options;
-			options.instantiate();
+			file.text_csv.instantiate();
 			if (import_config->load(path + ".import") == OK) {
 				const int delimiter = (int)import_config->get_value("params", "delimiter", 0);
-				options->set_csv_delimiter(delimiter == 1 ? ";" : (delimiter == 2 ? "\t" : ","));
+				file.text_csv->set_delimiter(delimiter == 1 ? ";" : (delimiter == 2 ? "\t" : ","));
 			}
-			file.text_csv.instantiate();
-			file.text_csv->set_options(options);
 			file.synced_text = text_file->get_text();
 			file.text_csv->parse(file.synced_text, true);
 		}
@@ -1312,6 +1503,58 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 	message = String();
 	if (large && !_get_extension(p_resource)) {
 		message = vformat(TTR("Large file (%s): each edit keeps a copy of the text for undo."), String::humanize_size(FileAccess::get_size(path)));
+	}
+	_queue_update();
+}
+
+bool DataTableEditor::_open_large_file(const String &p_path) {
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (open_files[idx].data_file.is_valid() && open_files[idx].data_file->get_path() == p_path) {
+			current = idx;
+			message = String();
+			_queue_update();
+			return true;
+		}
+	}
+	const Ref<EditorDataFile> data_file = EditorDataFile::open(p_path);
+	if (data_file.is_null()) {
+		return false;
+	}
+	open_files.push_back(OpenFile());
+	OpenFile &file = open_files[open_files.size() - 1];
+	file.resource = data_file->get_table();
+	file.data_file = data_file;
+	file.table = data_file->get_file_table();
+	file.history_id = DataTableActions::acquire_history(file.resource);
+	// Every appended chunk emits `changed`: the dock redraws at most once per frame.
+	file.resource->connect_changed(callable_mp(this, &DataTableEditor::_resource_changed));
+	data_file->connect(SNAME("load_finished"), callable_mp(this, &DataTableEditor::_load_finished).bind(p_path));
+	if (const Ref<DataTableView> view = data_file->get_view(); view.is_valid()) {
+		// The page changes with every sort, filter and page turn: redraw once per frame.
+		view->connect(SNAME("state_changed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+		view->connect(SNAME("progressed"), callable_mp(this, &DataTableEditor::_queue_update).unbind(1));
+	}
+	data_file->connect(SNAME("save_finished"), callable_mp(this, &DataTableEditor::_large_file_saved).bind(file.history_id, p_path));
+	current = open_files.size() - 1;
+	message = String();
+	_queue_update();
+	return true;
+}
+
+void DataTableEditor::_load_finished(Error p_error, const String &p_path) {
+	if (p_error != OK && p_error != ERR_SKIP) {
+		// Not silent: a large file that is no table (or broken) says why.
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" can't be shown as a table: %s."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_WARNING);
+	}
+	_queue_update();
+}
+
+void DataTableEditor::_large_file_saved(Error p_error, int p_history_id, const String &p_path) {
+	if (p_error != OK) {
+		EditorUndoRedoManager::get_singleton()->set_history_as_unsaved(p_history_id);
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" could not be saved: %s. The file on disk is unchanged."), p_path.get_file(), error_names[p_error]), EditorToaster::SEVERITY_ERROR);
+	} else if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(p_path);
 	}
 	_queue_update();
 }
@@ -1380,7 +1623,11 @@ DataTableEditor::DataTableEditor() {
 	table_menu->set_flat(false);
 	table_menu->set_theme_type_variation("FlatMenuButton");
 	table_menu->get_popup()->add_item(TTR("New Table..."), TABLE_NEW);
+	table_menu->get_popup()->add_item(TTR("New Matrix Table..."), TABLE_NEW_MATRIX);
 	table_menu->get_popup()->add_item(TTR("Save Table As..."), TABLE_SAVE_AS);
+	table_menu->get_popup()->add_separator();
+	table_menu->get_popup()->add_item(TTR("Use Column as Row Header"), TABLE_USE_ROW_HEADER);
+	table_menu->get_popup()->add_item(TTR("No Row Header"), TABLE_NO_ROW_HEADER);
 	table_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &DataTableEditor::_table_menu_id_pressed));
 	toolbar->add_child(table_menu);
 	toolbar->move_child(table_menu, 1);
@@ -1406,7 +1653,7 @@ DataTableEditor::DataTableEditor() {
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->set_sortable(true);
-	grid->set_row_numbers_visible(true);
+	grid->set_row_header(DataTableGrid::ROW_HEADER_AUTO);
 	grid->set_column_types_visible(true);
 	grid->set_tooltip_text(TTR("Double-click or Enter edits a cell (a list of texts: one per line, Ctrl+Enter applies), Insert adds a row, Delete removes the selected rows. Double-click a column title to rename it, click its type to change it, right-click it for the column actions."));
 	grid->connect("cell_edited", callable_mp(this, &DataTableEditor::_cell_edited));
@@ -1440,6 +1687,56 @@ DataTableEditor::DataTableEditor() {
 	column_dialog->register_text_enter(column_name_edit);
 	column_dialog->connect(SceneStringName(confirmed), callable_mp(this, &DataTableEditor::_column_dialog_confirmed));
 	add_child(column_dialog);
+
+	// New Matrix Table: the name and type of the key column, the type of the values and the size.
+	matrix_dialog = memnew(ConfirmationDialog);
+	matrix_dialog->set_title(TTR("New Matrix Table"));
+	matrix_dialog->set_ok_button_text(TTR("Create and Save..."));
+	GridContainer *matrix_grid = memnew(GridContainer);
+	matrix_grid->set_columns(2);
+	matrix_dialog->add_child(matrix_grid);
+	matrix_grid->add_child(memnew(Label(TTR("Key column:"))));
+	matrix_key_edit = memnew(LineEdit);
+	matrix_key_edit->set_text("Key");
+	matrix_key_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	matrix_dialog->register_text_enter(matrix_key_edit);
+	matrix_grid->add_child(matrix_key_edit);
+	matrix_grid->add_child(memnew(Label(TTR("Key type:"))));
+	matrix_key_type = memnew(OptionButton);
+	matrix_key_type->add_item(TTR("String"), Variant::STRING);
+	matrix_key_type->add_item(TTR("Int"), Variant::INT);
+	matrix_grid->add_child(matrix_key_type);
+	matrix_grid->add_child(memnew(Label(TTR("Value type:"))));
+	matrix_value_type = memnew(OptionButton);
+	for (const Variant::Type type : { Variant::FLOAT, Variant::INT, Variant::BOOL, Variant::STRING, Variant::COLOR, Variant::VECTOR2 }) {
+		matrix_value_type->add_item(Variant::get_type_name(type), type);
+	}
+	matrix_grid->add_child(matrix_value_type);
+	matrix_grid->add_child(memnew(Label(TTR("Row keys:"))));
+	matrix_row_keys = memnew(LineEdit);
+	matrix_row_keys->set_placeholder(TTR("a, b, c"));
+	matrix_row_keys->set_custom_minimum_size(Size2(280, 0) * EDSCALE);
+	matrix_row_keys->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	matrix_grid->add_child(matrix_row_keys);
+	matrix_grid->add_child(memnew(Label(TTR("Column keys:"))));
+	matrix_column_keys = memnew(LineEdit);
+	matrix_column_keys->set_placeholder(TTR("x, y, z"));
+	matrix_column_keys->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	matrix_grid->add_child(matrix_column_keys);
+	matrix_grid->add_child(memnew(Label(TTR("Rows (without row keys):"))));
+	matrix_rows = memnew(SpinBox);
+	matrix_rows->set_min(1);
+	matrix_rows->set_max(10000);
+	matrix_rows->set_value(2);
+	matrix_grid->add_child(matrix_rows);
+	matrix_grid->add_child(memnew(Label(TTR("Columns (without column keys):"))));
+	matrix_columns = memnew(SpinBox);
+	matrix_columns->set_min(1);
+	matrix_columns->set_max(1000);
+	matrix_columns->set_value(2);
+	matrix_grid->add_child(matrix_columns);
+	matrix_dialog->connect(SceneStringName(confirmed), callable_mp(this, &DataTableEditor::_matrix_dialog_confirmed));
+	add_child(matrix_dialog);
 
 	// Like the script editor: unsaved changes are saved, discarded or the close is canceled.
 	close_dialog = memnew(ConfirmationDialog);
@@ -1481,9 +1778,34 @@ DataTableEditor::~DataTableEditor() {
 	}
 }
 
+bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
+	if (!EditorDataFile::is_large(p_path)) {
+		return false;
+	}
+	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
+	if (data_table_editor == nullptr || !data_table_editor->_open_large_file(p_path)) {
+		return false; // The caller opens the file as before (the console has the error).
+	}
+	data_table_editor->make_visible();
+	if (p_toast) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Table dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
+	}
+	return true;
+}
+
 void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	// A file above the document limit is too large for the text editor (a 14 MiB line hangs it): the dock shows it.
+	if (EditorDataFile::is_large(selected[0])) {
+		const String size = String::humanize_size(FileAccess::get_size(selected[0]));
+		if (DataTableEditor::open_large(selected[0])) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens in the Data Table dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
+		} else {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s) and can't be opened as a table."), selected[0].get_file(), size), EditorToaster::SEVERITY_WARNING);
+		}
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	if (resource.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->edit(resource, true)) {
 		EditorInterface::get_singleton()->set_main_screen_editor("Script");
@@ -1493,6 +1815,9 @@ void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], false)) {
+		return;
+	}
 	// Any table, also of INI files and translation CSVs: the item names the dock it opens.
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	DataTableEditor *data_table_editor = DataTableEditor::get_singleton();
@@ -1502,9 +1827,8 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 		return;
 	}
 	String message = vformat(TTR("\"%s\" has no table-shaped data."), selected[0].get_file());
-	const JSON *json = Object::cast_to<JSON>(resource.ptr());
-	const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
-	const String error = json ? json->get_error_message() : (format ? format->get_error_message() : String());
+	const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
+	const String error = format ? format->get_error_message() : String();
 	if (resource.is_null() || !error.is_empty()) {
 		message = vformat(TTR("\"%s\" can't be parsed: %s"), selected[0].get_file(), error);
 	}
@@ -1514,6 +1838,9 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 void EditorContextMenuPluginDataTable::_open_data_tree(const Dictionary &p_data) {
 	const PackedStringArray selected = p_data.get("selected_files", PackedStringArray());
 	ERR_FAIL_COND(selected.size() != 1);
+	if (DataTableEditor::open_large(selected[0], true)) {
+		return;
+	}
 	const Ref<Resource> resource = ResourceLoader::load(selected[0]);
 	DataTreeEditor *data_tree_editor = DataTreeEditor::get_singleton();
 	if (data_tree_editor && DataTreeEditor::can_edit(resource.ptr())) {
@@ -1537,7 +1864,7 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 		add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 		return;
 	}
-	if (type != "JSON" && !ClassDB::is_parent_class(type, "TextDataFormat")) {
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return;
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));

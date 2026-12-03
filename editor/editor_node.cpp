@@ -43,7 +43,7 @@
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
@@ -59,6 +59,7 @@
 #include "editor/audio/audio_stream_editor_plugin.h"
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
+#include "editor/data/data_table_editor.h" // Truely (#554).
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -1768,6 +1769,12 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 
 	Error err;
 
+	// Truely (#554): a table file above the document limit loads in the background in the Data Table dock (FileSystem
+	// double-click, Quick Open, ...) instead of as a text document.
+	if (DataTableEditor::open_large(p_resource)) {
+		return OK;
+	}
+
 	Ref<Resource> res;
 	// Truely (#403): a data file listed in a localization catalog manifest opens as its catalog.
 	const StringName catalog_class = LocalizationCatalogEditorPlugin::get_manifest_catalog_class(p_resource);
@@ -1886,7 +1893,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 // file has a `.import` (Keep File, CSV Dataset), or a localization catalog read from such a file (#346).
 // It is edited and saved like a file without import.
 static bool _is_data_source_file(const Resource *p_resource) {
-	return (Object::cast_to<TextDataFormat>(p_resource) || Object::cast_to<LocalizationCatalog>(p_resource)) && p_resource->get_import_path().is_empty();
+	return (Object::cast_to<TextDataFile>(p_resource) || Object::cast_to<LocalizationCatalog>(p_resource)) && p_resource->get_import_path().is_empty();
 }
 
 void EditorNode::save_resource(const Ref<Resource> &p_resource) {
@@ -1952,7 +1959,7 @@ void EditorNode::save_resource_as(const Ref<Resource> &p_resource, const String 
 	// Truely: data files (JSON, CSV, INI, XML, TOML, YAML) and localization catalogs (`lcat` first, #403) list their
 	// own extensions first, the first one preselected.
 	PackedStringArray own_extensions;
-	if (const TextDataFormat *data_file = Object::cast_to<TextDataFormat>(p_resource.ptr())) {
+	if (const TextDataFile *data_file = Object::cast_to<TextDataFile>(p_resource.ptr())) {
 		own_extensions = data_file->get_recognized_extensions();
 	} else if (Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
 		own_extensions = LocalizationCatalog::get_file_extensions();

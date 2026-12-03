@@ -48,7 +48,89 @@ void CSVReader::_add_column_name(const String &p_header) {
 	column_names.push_back(name.utf8());
 }
 
+// The record at the window, scanned in the window's memory: cells are copied in pieces, not byte by byte. False when the
+// record is not complete in the view (or too long): the byte reader below takes it from the same position.
+bool CSVReader::_read_cells_fast() {
+	constexpr int LOOKAHEAD = 4096;
+	int available = 0;
+	const char *data = window.view(LOOKAHEAD, available);
+	if (available <= 0) {
+		return false;
+	}
+	const bool at_end = available < LOOKAHEAD; // The file ends in the view.
+	const char *p = data;
+	const char *e = data + available;
+	const char separator = char(delimiter);
+	record_bytes.clear();
+	cell_ends.clear();
+	cell_quoted.clear();
+	auto append = [&](const char *p_from, size_t p_length) {
+		if (p_length > 0) {
+			const uint32_t old_size = record_bytes.size();
+			record_bytes.resize(old_size + p_length);
+			memcpy(record_bytes.ptr() + old_size, p_from, p_length);
+		}
+	};
+	while (true) {
+		bool quoted = false;
+		if (p < e && *p == '"') {
+			quoted = true;
+			p++;
+			while (true) {
+				const char *quote = (const char *)memchr(p, '"', e - p);
+				if (quote == nullptr) {
+					return false;
+				}
+				append(p, quote - p);
+				if (quote + 1 >= e) {
+					return false; // A doubled quote cannot be told from the end of the cell.
+				}
+				if (quote[1] == '"') {
+					record_bytes.push_back('"');
+					p = quote + 2;
+					continue;
+				}
+				p = quote + 1;
+				break;
+			}
+		}
+		const char *start = p;
+		p = RecordScan::find_any_of_3(p, e, separator, '\n', '\r');
+		append(start, p - start);
+		if (p >= e && !at_end) {
+			return false;
+		}
+		cell_ends.push_back(record_bytes.size());
+		cell_quoted.push_back(quoted);
+		if (p < e && *p == separator) {
+			p++;
+			continue;
+		}
+		if (p < e && *p == '\r') {
+			p++;
+			if (p >= e && !at_end) {
+				return false;
+			}
+			if (p < e && *p == '\n') {
+				p++;
+			}
+		} else if (p < e && *p == '\n') {
+			p++;
+		}
+		break;
+	}
+	if (int64_t(record_bytes.size()) > max_record_size) {
+		return false;
+	}
+	column_count = MAX(column_count, cell_ends.size());
+	window.advance(int(p - data));
+	return true;
+}
+
 bool CSVReader::_read_cells() {
+	if (fast_scan && window.is_open() && _read_cells_fast()) {
+		return true;
+	}
 	record_bytes.clear();
 	cell_ends.clear();
 	cell_quoted.clear();
@@ -112,7 +194,7 @@ bool CSVReader::_read_cells() {
 }
 
 Error CSVReader::_start() {
-	String text = options->get_csv_delimiter();
+	String text = text_options.csv_delimiter;
 	if (extension == "tsv" && text == ",") {
 		text = "\t";
 	}
@@ -126,7 +208,8 @@ Error CSVReader::_start() {
 	used_names.clear();
 	duplicates = String();
 	column_count = 0;
-	if (!options->is_csv_headers()) {
+	keyed = false;
+	if (!text_options.csv_headers) {
 		return OK;
 	}
 	if (!_has_next()) {
@@ -139,7 +222,13 @@ Error CSVReader::_start() {
 	uint32_t start = 0;
 	for (uint32_t i = 0; i < cell_ends.size(); i++) {
 		header.push_back(String::utf8(bytes + start, cell_ends[i] - start));
-		_add_column_name(header[header.size() - 1]);
+		// An empty corner cell (Excel, pandas) marks the first column as the row keys: the key column `Key`.
+		if (i == 0 && cell_ends.size() > 1 && header[0].is_empty()) {
+			keyed = true;
+			_add_column_name("Key");
+		} else {
+			_add_column_name(header[header.size() - 1]);
+		}
 		start = cell_ends[i];
 	}
 	if (!duplicates.is_empty() && warning.is_empty()) {
@@ -159,7 +248,7 @@ bool CSVReader::_has_next() {
 			return true;
 		}
 		// A blank line is no row, except in a table of one column: there it is a row without a cell.
-		if (column_count == 1 && (header.size() == 1 || !options->is_csv_headers())) {
+		if (column_count == 1 && (header.size() == 1 || !text_options.csv_headers)) {
 			return true;
 		}
 		window.next();
@@ -202,12 +291,12 @@ bool CSVReader::_read_next() {
 	return true;
 }
 
-Ref<CSVReader> CSVReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<CSVReader>(p_path, nullptr, p_options);
+Ref<CSVReader> CSVReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<CSVReader> CSVReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<CSVReader>(String(), &p_bytes, p_options);
+Ref<CSVReader> CSVReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVReader>(String(), &p_bytes, p_options, p_format);
 }
 
 PackedStringArray CSVReader::read_row() {
@@ -237,8 +326,8 @@ Array CSVReader::read_rows(int p_count) {
 }
 
 void CSVReader::_bind_methods() {
-	ClassDB::bind_static_method("CSVReader", D_METHOD("open", "path", "options"), &CSVReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("CSVReader", D_METHOD("open_buffer", "bytes", "options"), &CSVReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("CSVReader", D_METHOD("open", "path", "options", "format"), &CSVReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSVReader", D_METHOD("open_buffer", "bytes", "options", "format"), &CSVReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 	ClassDB::bind_method(D_METHOD("get_header"), &CSVReader::get_header);
 	ClassDB::bind_method(D_METHOD("read_row"), &CSVReader::read_row);
 	ClassDB::bind_method(D_METHOD("read_rows", "count"), &CSVReader::read_rows);

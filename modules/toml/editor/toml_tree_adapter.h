@@ -41,6 +41,12 @@ class TOMLTreeAdapter : public DataTreeAdapter {
 	// The TOML.get_value() table path of the table at p_path; false if a part of it is not a table.
 	bool _get_table_path(const PackedStringArray &p_path, String &r_table_path) const;
 
+	// True if the parsed text has a comment (a '#' outside strings): an edit then writes the data again and loses it.
+	bool _text_has_comment() const;
+	Error _set_value(const PackedStringArray &p_path, const Variant &p_value);
+	Error _add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value);
+	Error _remove(const PackedStringArray &p_path);
+
 protected:
 	virtual Variant _get_root() const override;
 	virtual void _decorate(Entry &r_entry, int p_depth) const override;

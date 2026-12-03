@@ -31,12 +31,13 @@
 #pragma once
 
 #include "core/io/record_writer.h"
+#include "core/io/xml_format.h"
 #include "core/string/ustring.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 
 // Writes XML text element by element (the counterpart of XMLParser), or a table record by record: the root element is the
-// table, each record one element with its cells as child elements or attributes (SerializerOptions.xml_cell_style).
+// table, each record one element with its cells as child elements or attributes (XML.cell_style).
 class XMLWriter : public RecordWriter {
 	GDCLASS(XMLWriter, RecordWriter);
 
@@ -69,8 +70,8 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<XMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<XMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<XMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<XMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
 
 	static bool is_valid_name(const String &p_name);
 	static String escape_text(const String &p_text);

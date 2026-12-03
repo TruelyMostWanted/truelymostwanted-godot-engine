@@ -31,14 +31,16 @@
 #include "data_tree_adapter.h"
 
 #include "core/core_string_names.h"
+#include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_column.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/resource_text_serializer.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -78,6 +80,8 @@ Ref<DataTreeAdapter> DataTreeAdapter::create_for(const Ref<Resource> &p_resource
 		adapter = Ref<DataTreeAdapter>(memnew(JSONTreeAdapter));
 	} else if (Object::cast_to<INI>(object)) {
 		adapter = Ref<DataTreeAdapter>(memnew(INITreeAdapter));
+	} else if (Object::cast_to<CFG>(object)) {
+		adapter = Ref<DataTreeAdapter>(memnew(CFGTreeAdapter));
 	} else if (Object::cast_to<XML>(object)) {
 		adapter = Ref<DataTreeAdapter>(memnew(XMLTreeAdapter));
 	} else if (Object::cast_to<CSV>(object)) {
@@ -610,16 +614,165 @@ Variant DataTreeAdapter::_get_data(const Variant &p_node) const {
 }
 
 Error DataTreeAdapter::_set_root(const Variant &p_data) {
-	if (JSON *json = Object::cast_to<JSON>(resource.ptr())) {
-		json->set_data(p_data);
-		json->emit_changed();
-		return OK;
-	}
-	if (TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr())) {
-		format->set_data(p_data);
+	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
+		format->set_data(p_data); // Emits `changed`.
 		return OK;
 	}
 	return ERR_UNAVAILABLE;
+}
+
+// Text-preserving edits (#477, #577)
+
+bool DataTreeAdapter::_is_same_data(const Variant &p_a, const Variant &p_b) const {
+	const Variant::Type a_type = p_a.get_type();
+	const Variant::Type b_type = p_b.get_type();
+	if ((a_type == Variant::INT || a_type == Variant::FLOAT) && (b_type == Variant::INT || b_type == Variant::FLOAT)) {
+		return double(p_a) == double(p_b);
+	}
+	if (a_type != b_type) {
+		return false;
+	}
+	if (a_type == Variant::DICTIONARY) {
+		const Dictionary a = p_a;
+		const Dictionary b = p_b;
+		if (a.size() != b.size()) {
+			return false;
+		}
+		const Array a_keys = a.keys();
+		const Array b_keys = b.keys();
+		for (int i = 0; i < a_keys.size(); i++) {
+			if (a_keys[i] != b_keys[i] || !_is_same_data(a[a_keys[i]], b[b_keys[i]])) { // The order of the keys is part of the text.
+				return false;
+			}
+		}
+		return true;
+	}
+	if (a_type == Variant::ARRAY) {
+		const Array a = p_a;
+		const Array b = p_b;
+		if (a.size() != b.size()) {
+			return false;
+		}
+		for (int i = 0; i < a.size(); i++) {
+			if (!_is_same_data(a[i], b[i])) {
+				return false;
+			}
+		}
+		return true;
+	}
+	return p_a == p_b;
+}
+
+void DataTreeAdapter::_emit_changed() {
+	if (resource.is_valid()) {
+		resource->emit_changed();
+	}
+}
+
+bool DataTreeAdapter::_begin_patch(String &r_text) {
+	if (batch_depth > 0 && batch_failed) {
+		return false;
+	}
+	r_text = batch_depth > 0 && !batch_text.is_empty() ? batch_text : _get_kept_text();
+	if (r_text.is_empty()) {
+		return false;
+	}
+	patch.had_text = true;
+	if (r_text.length() > MAX_PATCH_SIZE) {
+		_fail_patch(); // Too big to patch: the text is dropped, before anything is located.
+		return false;
+	}
+	return true;
+}
+
+int DataTreeAdapter::_splice(String &r_text, int p_from, int p_to, const String &p_text) {
+	String inserted = p_text;
+	if (r_text.contains("\r\n")) {
+		inserted = inserted.replace("\r\n", "\n").replace("\n", "\r\n"); // New lines use the line ending of the file.
+	}
+	r_text = r_text.substr(0, p_from) + inserted + r_text.substr(p_to);
+	return inserted.length();
+}
+
+void DataTreeAdapter::_stage_patch(const String &p_text, int p_from, int p_to, const Variant &p_fragment) {
+	patch.text = p_text;
+	patch.from = p_from;
+	patch.to = p_to;
+	patch.fragment = p_fragment;
+	patch.staged = true;
+}
+
+void DataTreeAdapter::_fail_patch() {
+	patch.failed = true;
+}
+
+void DataTreeAdapter::_clear_patch() {
+	patch = Patch();
+}
+
+bool DataTreeAdapter::_verify_patch(const String &p_text, int p_from, int p_to, const Variant &p_fragment) const {
+	if (p_text.length() > MAX_PATCH_SIZE) {
+		return false;
+	}
+	Variant parsed;
+	if (p_from < 0 || p_text.length() <= WHOLE_VERIFY_SIZE) {
+		return _parse_text(p_text, parsed) && _is_same_data(parsed, _get_root());
+	}
+	// Above 256 KiB only the changed part is parsed (the tests compare a whole parse at every size).
+	return _parse_fragment(p_text.substr(p_from, p_to - p_from), parsed) && _is_same_data(parsed, p_fragment);
+}
+
+void DataTreeAdapter::_set_lost_notice() {
+	text_notice = TTR("This edit could not keep the text of the file: comments and formatting will be rewritten on save.");
+}
+
+void DataTreeAdapter::_flush_edit(bool p_ok, const String &p_text, bool p_had_text) {
+	if (p_ok) {
+		_set_kept_text(p_text);
+	} else {
+		_drop_kept_text();
+		if (p_had_text) {
+			_set_lost_notice();
+		}
+	}
+	_emit_changed();
+}
+
+void DataTreeAdapter::_finish_edit() {
+	if (batch_depth > 0) {
+		// One verify at the end of the batch: the staged text is the text the next edit patches.
+		batch_had_text = batch_had_text || patch.had_text;
+		if (patch.staged && !patch.failed) {
+			batch_text = patch.text;
+		} else if (patch.had_text) {
+			batch_failed = true;
+		}
+		batch_dirty = true;
+		patch = Patch();
+		return;
+	}
+	const bool ok = patch.had_text && patch.staged && !patch.failed && _verify_patch(patch.text, patch.from, patch.to, patch.fragment);
+	const String text = patch.text;
+	const bool had_text = patch.had_text;
+	patch = Patch();
+	_flush_edit(ok, text, had_text);
+}
+
+void DataTreeAdapter::begin_batch() {
+	batch_depth++;
+}
+
+void DataTreeAdapter::end_batch() {
+	ERR_FAIL_COND(batch_depth == 0);
+	if (--batch_depth > 0 || !batch_dirty) {
+		return;
+	}
+	const bool ok = batch_had_text && !batch_failed && !batch_text.is_empty() && _verify_patch(batch_text, -1, -1, Variant());
+	const String text = batch_text;
+	const bool had_text = batch_had_text;
+	batch_dirty = batch_failed = batch_had_text = false;
+	batch_text = String();
+	_flush_edit(ok, text, had_text);
 }
 
 Variant DataTreeAdapter::get_container(const PackedStringArray &p_path) const {
@@ -627,10 +780,9 @@ Variant DataTreeAdapter::get_container(const PackedStringArray &p_path) const {
 	return _resolve(p_path, node) ? _get_data(node) : Variant();
 }
 
-// Text of a top-level key in the kept text of a YAML or TOML file (#481, #477): the encoder writes the whole file
-// again, so an edit of a container would lose every comment. Only the lines of the top-level key that holds the edited
-// container are replaced, the rest of the text stays as it is. Comments inside that key are lost (the encoder does not
-// write them).
+// Text of a key in the kept text of a YAML or TOML file (#481, #477, #581): the encoder writes the whole file again, so
+// an edit of a container would lose every comment. Only the lines of the key that holds the edited container are
+// replaced, the rest of the text stays as it is. Comments inside that key are lost (the encoder does not write them).
 static bool _data_tree_adapter_is_yaml_key_line(const String &p_line, const String &p_key) {
 	if (p_line.is_empty() || p_line[0] == ' ' || p_line[0] == '\t' || p_line[0] == '#' || p_line[0] == '-') {
 		return false;
@@ -718,9 +870,43 @@ static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStr
 	return false;
 }
 
-// True when the lines of the top-level key of `p_path` were replaced and the result parses to the expected data; false
-// changes nothing. A deeper path changes the container inside the value of its first segment: that key is written again.
-static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const PackedStringArray &p_path, const Variant &p_container) {
+// Leading spaces of a YAML line.
+static int _data_tree_adapter_get_yaml_indent(const String &p_line) {
+	int indent = 0;
+	while (indent < p_line.length() && p_line[indent] == ' ') {
+		indent++;
+	}
+	return indent;
+}
+
+// The value at the keys of p_path[0..p_count) inside p_node, or false when one is missing.
+static bool _data_tree_adapter_get_nested(const Variant &p_node, const PackedStringArray &p_path, int p_count, Variant &r_value) {
+	Variant node = p_node;
+	for (int idx = 0; idx < p_count; idx++) {
+		if (node.get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		bool found = false;
+		for (const KeyValue<Variant, Variant> &kv : Dictionary(node)) {
+			if (String(kv.key) == p_path[idx]) {
+				node = kv.value;
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			return false;
+		}
+	}
+	r_value = node;
+	return true;
+}
+
+// True when the lines of the key that holds `p_path` were replaced and the result parses to the expected data; false
+// changes nothing. YAML: the deepest key of the path written as a block key line (`root:` then `  sub:`), so only that
+// key's block changes; TOML: the tables of the top-level key. r_formatting_lost is set when the replaced lines held a
+// comment or more blank lines than the new ones (the encoder writes no comments).
+static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedStringArray &p_path, const Variant &p_container, bool &r_formatting_lost) {
 	const String key = p_path[0];
 	const String class_name = p_format->get_class();
 	const bool yaml = class_name == "YAML";
@@ -729,35 +915,60 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	}
 	const String text = p_format->get_parsed_text();
 	Dictionary expected = Dictionary(p_format->get_data()).duplicate(true);
-	if (text.is_empty() || !expected.has(key)) {
+	if (text.is_empty() || !_data_tree_adapter_set_nested(expected, p_path, 0, p_container)) {
 		return false;
 	}
-	Variant value = p_container;
-	if (p_path.size() > 1) {
-		value = Variant(expected[key]).duplicate(true);
-		if (!_data_tree_adapter_set_nested(value, p_path, 1, p_container)) {
-			return false;
-		}
-	}
-	expected[key] = value;
 	const Vector<String> lines = text.split("\n", true);
 	int first = -1;
 	int last = -1;
+	int depth = 1; // Segments of p_path whose block is replaced.
+	int key_indent = 0;
 	if (yaml) {
-		for (int idx = 0; idx < lines.size() && first < 0; idx++) {
-			first = _data_tree_adapter_is_yaml_key_line(lines[idx], key) ? idx : -1;
+		int indent = 0;
+		int scope_from = 0;
+		int scope_to = lines.size() - 1;
+		for (int level = 0; level < p_path.size(); level++) {
+			int found = -1;
+			for (int idx = scope_from; idx <= scope_to && found < 0; idx++) {
+				const String &line = lines[idx];
+				if (_data_tree_adapter_get_yaml_indent(line) == indent && _data_tree_adapter_is_yaml_key_line(line.substr(indent), p_path[level])) {
+					found = idx;
+				}
+			}
+			if (found < 0) {
+				break;
+			}
+			// The block: deeper lines, blank and comment lines, and a block sequence at the indent of the key.
+			int block_last = found;
+			for (int idx = found + 1; idx <= scope_to; idx++) {
+				const String &line = lines[idx];
+				const String rest = line.substr(indent);
+				if (line.strip_edges().is_empty() || line.strip_edges().begins_with("#") || _data_tree_adapter_get_yaml_indent(line) > indent || (_data_tree_adapter_get_yaml_indent(line) == indent && (rest == "-" || rest.begins_with("- ") || rest.begins_with("-\r")))) {
+					block_last = idx;
+				} else {
+					break;
+				}
+			}
+			first = found;
+			last = block_last;
+			depth = level + 1;
+			key_indent = indent;
+			// The keys of the next level: the indent of the first line with content in the block.
+			int child_indent = -1;
+			for (int idx = found + 1; idx <= block_last && child_indent < 0; idx++) {
+				if (!_data_tree_adapter_is_blank_or_comment(lines[idx])) {
+					child_indent = _data_tree_adapter_get_yaml_indent(lines[idx]);
+				}
+			}
+			if (child_indent <= indent) {
+				break; // A value on the key line or a sequence: no deeper key line.
+			}
+			indent = child_indent;
+			scope_from = found + 1;
+			scope_to = block_last;
 		}
 		if (first < 0) {
 			return false;
-		}
-		last = first;
-		for (int idx = first + 1; idx < lines.size(); idx++) {
-			const String &line = lines[idx];
-			if (line.strip_edges().is_empty() || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || line == "-" || line.begins_with("- ") || line.begins_with("-\r")) {
-				last = idx;
-			} else {
-				break;
-			}
 		}
 	} else {
 		bool in_block = false;
@@ -799,12 +1010,14 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	while (last > first && _data_tree_adapter_is_blank_or_comment(lines[last])) {
 		last--;
 	}
-	TextDataFormat *raw = Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name));
-	ERR_FAIL_NULL_V(raw, false);
-	Ref<TextDataFormat> encoder(raw);
-	encoder->set_options(p_format->get_options());
+	Variant value;
+	if (!_data_tree_adapter_get_nested(expected, p_path, depth, value)) {
+		return false;
+	}
+	Ref<TextDataFile> encoder = p_format->duplicate(); // Keeps the text options of the format.
+	ERR_FAIL_COND_V(encoder.is_null(), false);
 	Dictionary single;
-	single[key] = value;
+	single[p_path[depth - 1]] = value;
 	encoder->set_data(single);
 	const String node_text = encoder->encode_to_text();
 	if (node_text.strip_edges().is_empty()) {
@@ -814,17 +1027,30 @@ static bool _data_tree_adapter_splice_text(TextDataFormat *p_format, const Packe
 	for (int idx = 0; idx < first; idx++) {
 		result.push_back(lines[idx]);
 	}
-	result.push_back(node_text.trim_suffix("\n"));
+	const String prefix = String(" ").repeat(key_indent);
+	int new_blank_count = 0;
+	for (const String &line : node_text.trim_suffix("\n").split("\n", true)) {
+		new_blank_count += line.strip_edges().is_empty() ? 1 : 0;
+		result.push_back(line.strip_edges().is_empty() ? line : prefix + line);
+	}
 	for (int idx = last + 1; idx < lines.size(); idx++) {
 		result.push_back(lines[idx]);
 	}
 	const String new_text = String("\n").join(result);
 	// Only a result that reads back as exactly the edited data is used.
-	Ref<TextDataFormat> checker(Object::cast_to<TextDataFormat>(ClassDB::instantiate(class_name)));
-	checker->set_options(p_format->get_options());
+	Ref<TextDataFile> checker = p_format->duplicate();
+	ERR_FAIL_COND_V(checker.is_null(), false);
 	if (checker->parse(new_text) != OK || Variant(checker->get_data()) != Variant(expected)) {
 		return false;
 	}
+	int old_blank_count = 0;
+	for (int idx = first; idx <= last; idx++) {
+		old_blank_count += lines[idx].strip_edges().is_empty() ? 1 : 0;
+		if (lines[idx].contains("#")) { // Also a '#' in a string: the notice errs on the side of telling.
+			r_formatting_lost = true;
+		}
+	}
+	r_formatting_lost = r_formatting_lost || old_blank_count > new_blank_count;
 	p_format->parse(new_text, true);
 	p_format->emit_changed();
 	return true;
@@ -834,8 +1060,12 @@ Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Vari
 	if (p_path.is_empty()) {
 		return _set_root(p_data);
 	}
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
-	if (format && _data_tree_adapter_splice_text(format, p_path, p_data)) {
+	TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
+	bool formatting_lost = false;
+	if (format && _data_tree_adapter_splice_text(format, p_path, p_data, formatting_lost)) {
+		if (formatting_lost) {
+			_set_lost_notice();
+		}
 		return OK;
 	}
 	return set_value(p_path, p_data);
@@ -843,16 +1073,434 @@ Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Vari
 
 // JSONTreeAdapter
 
+// Locators for the kept text. They scan with the token rules of JSON (strings with escapes, brackets, the rest of a
+// value up to a separator) and build no tree: an entry is a range of the text.
+struct JSONTreeMember {
+	int from = 0; // The entry: the key (objects) or the value.
+	int to = 0;
+	int key_from = -1;
+	int key_to = -1;
+	int val_from = 0;
+	int val_to = 0;
+};
+
+struct JSONTreeContainer {
+	int open = 0;
+	int close = 0;
+	bool object = false;
+	LocalVector<JSONTreeMember> members;
+};
+
+static int _json_tree_skip(const char32_t *p_text, int p_length, int p_at) {
+	while (p_at < p_length && (p_text[p_at] <= 32 || p_text[p_at] == 0xFEFF)) {
+		p_at++;
+	}
+	return p_at;
+}
+
+// The index after the string that starts at p_at, -1 if it is not closed.
+static int _json_tree_string_end(const char32_t *p_text, int p_length, int p_at) {
+	for (p_at++; p_at < p_length; p_at++) {
+		if (p_text[p_at] == '\\') {
+			p_at++;
+		} else if (p_text[p_at] == '"') {
+			return p_at + 1;
+		}
+	}
+	return -1;
+}
+
+// The index after the value that starts at p_at, -1 if there is none.
+static int _json_tree_value_end(const char32_t *p_text, int p_length, int p_at) {
+	if (p_at >= p_length) {
+		return -1;
+	}
+	if (p_text[p_at] == '"') {
+		return _json_tree_string_end(p_text, p_length, p_at);
+	}
+	if (p_text[p_at] == '{' || p_text[p_at] == '[') {
+		int depth = 0;
+		while (p_at < p_length) {
+			const char32_t c = p_text[p_at];
+			if (c == '"') {
+				p_at = _json_tree_string_end(p_text, p_length, p_at);
+				if (p_at < 0) {
+					return -1;
+				}
+				continue;
+			}
+			if (c == '{' || c == '[') {
+				depth++;
+			} else if ((c == '}' || c == ']') && --depth == 0) {
+				return p_at + 1;
+			}
+			p_at++;
+		}
+		return -1;
+	}
+	const int start = p_at;
+	while (p_at < p_length && p_text[p_at] > 32 && p_text[p_at] != ',' && p_text[p_at] != ']' && p_text[p_at] != '}' && p_text[p_at] != ':') {
+		p_at++;
+	}
+	return p_at > start ? p_at : -1;
+}
+
+// The members of the object or array that opens at p_open.
+static bool _json_tree_scan(const char32_t *p_text, int p_length, int p_open, JSONTreeContainer &r_container) {
+	r_container.open = p_open;
+	r_container.object = p_text[p_open] == '{';
+	r_container.members.clear();
+	const char32_t closer = r_container.object ? '}' : ']';
+	int at = p_open + 1;
+	while (true) {
+		at = _json_tree_skip(p_text, p_length, at);
+		if (at >= p_length) {
+			return false;
+		}
+		if (p_text[at] == closer) {
+			r_container.close = at;
+			return true;
+		}
+		JSONTreeMember member;
+		member.from = at;
+		if (r_container.object) {
+			if (p_text[at] != '"') {
+				return false;
+			}
+			member.key_from = at;
+			member.key_to = _json_tree_string_end(p_text, p_length, at);
+			if (member.key_to < 0) {
+				return false;
+			}
+			at = _json_tree_skip(p_text, p_length, member.key_to);
+			if (at >= p_length || p_text[at] != ':') {
+				return false;
+			}
+			at = _json_tree_skip(p_text, p_length, at + 1);
+		}
+		member.val_from = at;
+		member.val_to = _json_tree_value_end(p_text, p_length, at);
+		if (member.val_to < 0) {
+			return false;
+		}
+		member.to = member.val_to;
+		r_container.members.push_back(member);
+		at = _json_tree_skip(p_text, p_length, member.val_to);
+		if (at < p_length && p_text[at] == ',') {
+			at++;
+		} else if (at >= p_length || p_text[at] != closer) {
+			return false;
+		}
+	}
+}
+
+struct JSONTreeLocation {
+	JSONTreeMember member; // The node of the path (the root value for an empty path).
+	JSONTreeContainer parent; // The container of the node, if it has one.
+	int index = -1; // The node in parent.members.
+};
+
+static String _json_tree_key_of(const String &p_text, const JSONTreeMember &p_member) {
+	const String raw = p_text.substr(p_member.key_from + 1, p_member.key_to - p_member.key_from - 2);
+	return raw.contains_char('\\') ? String(JSON::parse_string(p_text.substr(p_member.key_from, p_member.key_to - p_member.key_from))) : raw;
+}
+
+// The node of p_path; of repeated keys the last, as the reader keeps it.
+static bool _json_tree_locate(const String &p_text, const PackedStringArray &p_path, JSONTreeLocation &r_location) {
+	const char32_t *text = p_text.ptr();
+	const int length = p_text.length();
+	const int start = _json_tree_skip(text, length, 0);
+	JSONTreeMember &member = r_location.member;
+	member.val_from = member.from = start;
+	member.val_to = member.to = _json_tree_value_end(text, length, start);
+	if (member.val_to < 0) {
+		return false;
+	}
+	for (const String &segment : p_path) {
+		if (text[member.val_from] != '{' && text[member.val_from] != '[') {
+			return false;
+		}
+		JSONTreeContainer container;
+		if (!_json_tree_scan(text, length, member.val_from, container)) {
+			return false;
+		}
+		int index = -1;
+		if (container.object) {
+			for (int i = (int)container.members.size() - 1; i >= 0 && index < 0; i--) {
+				index = _json_tree_key_of(p_text, container.members[i]) == segment ? i : -1;
+			}
+		} else {
+			index = _data_tree_adapter_index_of(segment, container.members.size());
+		}
+		if (index < 0) {
+			return false;
+		}
+		member = container.members[index];
+		r_location.index = index;
+		r_location.parent = container;
+	}
+	return true;
+}
+
+static String _json_tree_line_indent(const String &p_text, int p_at) {
+	int start = p_at;
+	while (start > 0 && p_text[start - 1] != '\n') {
+		start--;
+	}
+	int end = start;
+	while (end < p_at && (p_text[end] == ' ' || p_text[end] == '\t')) {
+		end++;
+	}
+	return p_text.substr(start, end - start);
+}
+
+// The indentation of the first indented line; empty for a file on one line.
+static String _json_tree_indent_unit(const String &p_text) {
+	const int length = p_text.length();
+	int at = p_text.find_char('\n');
+	while (at >= 0 && at + 1 < length) {
+		int end = at + 1;
+		while (end < length && (p_text[end] == ' ' || p_text[end] == '\t')) {
+			end++;
+		}
+		if (end > at + 1 && p_text[end] != '\r' && p_text[end] != '\n') {
+			return p_text.substr(at + 1, end - at - 1);
+		}
+		at = p_text.find_char('\n', at + 1);
+	}
+	return String();
+}
+
+static String _json_tree_value_text(const Variant &p_value, const String &p_unit, const String &p_indent) {
+	const String text = JSON::stringify(p_value, p_unit, false, true);
+	return p_indent.is_empty() ? text : text.replace("\n", "\n" + p_indent);
+}
+
+void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, const String &p_key, const Variant &p_value, int p_index) {
+	String text;
+	if (!_begin_patch(text)) {
+		return;
+	}
+	JSONTreeLocation location;
+	if (!_json_tree_locate(text, p_path, location)) {
+		_fail_patch();
+		return;
+	}
+	const String unit = _json_tree_indent_unit(text);
+	const JSONTreeMember &member = location.member;
+	// Above 256 KiB only a fragment is verified: the located entry must be the one of the path.
+	if (!p_path.is_empty() && location.index >= 0) {
+		const String &last = p_path[p_path.size() - 1];
+		const bool same = location.parent.object ? _json_tree_key_of(text, member) == last : location.index == _data_tree_adapter_index_of(last, location.parent.members.size());
+		if (!same) {
+			_fail_patch();
+			return;
+		}
+	}
+	// Remove and move change a container: above 256 KiB the container must read as its data.
+	Variant fragment;
+	JSONTreeContainer container;
+	if (p_kind == PATCH_ADD) {
+		if ((text[member.val_from] != '{' && text[member.val_from] != '[') || !_json_tree_scan(text.ptr(), text.length(), member.val_from, container)) {
+			_fail_patch();
+			return;
+		}
+	} else if (p_kind != PATCH_SET_VALUE) {
+		if (p_path.is_empty() || (p_kind == PATCH_RENAME && !location.parent.object)) {
+			_fail_patch();
+			return;
+		}
+		container = location.parent;
+		_resolve(parent_of(p_path), fragment);
+	}
+	String result = text;
+	switch (p_kind) {
+		case PATCH_SET_VALUE: {
+			const int length = _splice(result, member.val_from, member.val_to, _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, member.from)));
+			if (result.length() != text.length() - (member.val_to - member.val_from) + length) {
+				_fail_patch();
+				return;
+			}
+			_stage_patch(result, member.val_from, member.val_from + length, p_value);
+			return;
+		}
+		case PATCH_RENAME: {
+			const int length = _splice(result, member.key_from, member.key_to, JSON::stringify(p_key));
+			if (result.length() != text.length() - (member.key_to - member.key_from) + length) {
+				_fail_patch();
+				return;
+			}
+			// A repeated key (the old or the new one) makes the fragment say less than the whole: parse the whole.
+			if (text.length() > WHOLE_VERIFY_SIZE) {
+				for (int i = 0; i < (int)location.parent.members.size(); i++) {
+					const String other = _json_tree_key_of(text, location.parent.members[i]);
+					if (i != location.index && (other == p_path[p_path.size() - 1] || other == p_key)) {
+						_fail_patch();
+						return;
+					}
+				}
+			}
+			_stage_patch(result, member.key_from, member.key_from + length, p_key);
+			return;
+		}
+		case PATCH_ADD: {
+			const String entry_key = container.object ? JSON::stringify(p_key) : String();
+			int inserted = 0;
+			int removed = 0;
+			if (container.members.is_empty()) {
+				// A pretty-printed file gets the entry on a line of its own, a compact one stays compact.
+				const String parent_indent = _json_tree_line_indent(text, container.open);
+				const String inner = unit.is_empty() ? String() : parent_indent + unit;
+				const String entry = (container.object ? entry_key + (unit.is_empty() ? ":" : ": ") : String()) + _json_tree_value_text(p_value, unit, inner);
+				removed = container.close - container.open - 1;
+				inserted = _splice(result, container.open + 1, container.close, unit.is_empty() ? entry : "\n" + inner + entry + "\n" + parent_indent);
+			} else {
+				// Like the last entry: the white space before it and around its colon.
+				const JSONTreeMember &last = container.members[container.members.size() - 1];
+				int lead = last.from;
+				while (lead > container.open + 1 && text[lead - 1] <= 32) {
+					lead--;
+				}
+				const String gap = container.object ? text.substr(last.key_to, last.val_from - last.key_to) : String();
+				const String entry = entry_key + gap + _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, last.from));
+				inserted = _splice(result, last.to, last.to, "," + text.substr(lead, last.from - lead) + entry);
+			}
+			if (result.length() != text.length() - removed + inserted) {
+				_fail_patch();
+				return;
+			}
+			// The new value is the last member of the container: only it is parsed again above 256 KiB.
+			JSONTreeContainer changed;
+			if (!_json_tree_scan(result.ptr(), result.length(), container.open, changed) || changed.members.is_empty()) {
+				_fail_patch();
+				return;
+			}
+			const JSONTreeMember &added = changed.members[changed.members.size() - 1];
+			_stage_patch(result, added.val_from, added.val_to, p_value);
+			return;
+		}
+		case PATCH_REMOVE: {
+			const int count = container.members.size();
+			if (count == 1) {
+				_splice(result, container.open + 1, container.close, String());
+			} else if (location.index < count - 1) {
+				_splice(result, member.from, container.members[location.index + 1].from, String());
+			} else {
+				_splice(result, container.members[location.index - 1].to, member.to, String());
+			}
+		} break;
+		case PATCH_MOVE: {
+			const int count = container.members.size();
+			LocalVector<int> order;
+			for (int i = 0; i < count; i++) {
+				order.push_back(i);
+			}
+			order.remove_at(location.index);
+			order.insert(CLAMP(p_index, 0, count - 1), location.index);
+			// The entries change places, the separators (comma, line break, indentation) stay where they are.
+			String moved;
+			for (int i = 0; i < count; i++) {
+				const JSONTreeMember &entry = container.members[order[i]];
+				moved += text.substr(entry.from, entry.to - entry.from);
+				if (i < count - 1) {
+					moved += text.substr(container.members[i].to, container.members[i + 1].from - container.members[i].to);
+				}
+			}
+			_splice(result, container.members[0].from, container.members[count - 1].to, moved);
+		} break;
+	}
+	// The end of the container moved by the difference in length.
+	const int close = container.close + (result.length() - text.length());
+	_stage_patch(result, container.open, close + 1, fragment);
+}
+
 Variant JSONTreeAdapter::_get_root() const {
 	const Ref<JSON> json = resource;
 	return json.is_valid() ? json->get_data() : Variant();
 }
 
 void JSONTreeAdapter::_commit() {
+	ERR_FAIL_COND(Ref<JSON>(resource).is_null());
+	_finish_edit();
+}
+
+String JSONTreeAdapter::_get_kept_text() const {
+	const Ref<JSON> json = resource;
+	return json.is_valid() && json->get_error_message().is_empty() ? json->get_parsed_text() : String();
+}
+
+void JSONTreeAdapter::_set_kept_text(const String &p_text) {
 	Ref<JSON> json = resource;
-	ERR_FAIL_COND(json.is_null());
-	json->set_data(json->get_data()); // Drops the kept text, so a save writes the edit.
-	json->emit_changed();
+	json->set_parsed_text(p_text);
+}
+
+void JSONTreeAdapter::_drop_kept_text() {
+	Ref<JSON> json = resource;
+	json->set_parsed_text(String()); // A save writes the data.
+}
+
+bool JSONTreeAdapter::_parse_text(const String &p_text, Variant &r_data) const {
+	Ref<JSON> checker;
+	checker.instantiate();
+	if (checker->parse(p_text.trim_prefix(String::chr(0xFEFF))) != OK) { // A byte order mark belongs to the text, not to the JSON.
+		return false;
+	}
+	r_data = checker->get_data();
+	return true;
+}
+
+bool JSONTreeAdapter::_parse_fragment(const String &p_text, Variant &r_data) const {
+	return _parse_text(p_text, r_data);
+}
+
+Error JSONTreeAdapter::_set_root(const Variant &p_data) {
+	Ref<JSON> json = resource;
+	ERR_FAIL_COND_V(json.is_null(), ERR_UNAVAILABLE);
+	_stage(PATCH_SET_VALUE, PackedStringArray(), String(), p_data, -1);
+	json->set_block_signals(true); // _commit() emits changed once.
+	json->set_data(p_data);
+	json->set_block_signals(false);
+	_commit();
+	return OK;
+}
+
+Error JSONTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
+	Variant current;
+	if (!p_path.is_empty() && _resolve(p_path, current) && _is_same_data(current, p_value)) {
+		return OK; // `1.50` committed unchanged: nothing to write.
+	}
+	_stage(PATCH_SET_VALUE, p_path, String(), p_value, -1);
+	const Error err = DataTreeAdapter::set_value(p_path, p_value);
+	_clear_patch();
+	return err;
+}
+
+Error JSONTreeAdapter::add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) {
+	_stage(PATCH_ADD, p_path, p_key, p_value, -1);
+	const Error err = DataTreeAdapter::add_value(p_path, p_key, p_value);
+	_clear_patch();
+	return err;
+}
+
+Error JSONTreeAdapter::rename(const PackedStringArray &p_path, const String &p_key) {
+	_stage(PATCH_RENAME, p_path, p_key, Variant(), -1);
+	const Error err = DataTreeAdapter::rename(p_path, p_key);
+	_clear_patch();
+	return err;
+}
+
+Error JSONTreeAdapter::remove(const PackedStringArray &p_path) {
+	_stage(PATCH_REMOVE, p_path, String(), Variant(), -1);
+	const Error err = DataTreeAdapter::remove(p_path);
+	_clear_patch();
+	return err;
+}
+
+Error JSONTreeAdapter::move(const PackedStringArray &p_path, int p_index) {
+	_stage(PATCH_MOVE, p_path, String(), Variant(), p_index);
+	const Error err = DataTreeAdapter::move(p_path, p_index);
+	_clear_patch();
+	return err;
 }
 
 PackedInt32Array JSONTreeAdapter::get_value_types(const PackedStringArray &p_path) const {
@@ -1124,6 +1772,19 @@ Error FlatDataTreeAdapter::set_container(const PackedStringArray &p_path, const 
 	return ERR_INVALID_PARAMETER;
 }
 
+// CFGTreeAdapter
+
+Variant CFGTreeAdapter::_get_root() const {
+	const Ref<CFG> cfg = resource;
+	return cfg.is_valid() ? cfg->get_data() : Variant();
+}
+
+void CFGTreeAdapter::_commit() {
+	Ref<CFG> cfg = resource;
+	ERR_FAIL_COND(cfg.is_null());
+	cfg->set_data(cfg->get_data()); // A save writes the data.
+}
+
 // INITreeAdapter
 
 void INITreeAdapter::_build_flat() const {
@@ -1176,7 +1837,7 @@ String INITreeAdapter::format_path(const PackedStringArray &p_path) const {
 	return section.is_empty() ? key : "[" + section + "] " + key;
 }
 
-// What one line of INI text is, by the rules of ResourceTextSerializer::parse_ini_sections(): one item per line,
+// What one line of INI text is, by KeyValueScanner (the scanner of INI::parse_sections()): one item per line,
 // `;` and `#` start a comment line, keys before the first header belong to the section "".
 struct INITreeTextLine {
 	enum Kind {
@@ -1194,23 +1855,17 @@ static LocalVector<INITreeTextLine> _ini_tree_scan(const Vector<String> &p_lines
 	result.resize(p_lines.size());
 	String current;
 	for (int i = 0; i < p_lines.size(); i++) {
-		String line = p_lines[i].strip_edges();
-		if (i == 0 && !line.is_empty() && line[0] == 0xFEFF) {
-			line = line.substr(1).strip_edges();
-		}
 		INITreeTextLine &info = result[i];
-		if (!line.is_empty() && line[0] == '[') {
-			current = line.substr(1, line.length() - 2).strip_edges();
+		String name;
+		String value;
+		String error;
+		const KeyValueScanner::Kind kind = KeyValueScanner::classify(p_lines[i], i == 0, name, value, error);
+		if (kind == KeyValueScanner::KIND_SECTION) {
+			current = name;
 			info.kind = INITreeTextLine::KIND_HEADER;
-		} else if (!line.is_empty() && line[0] != ';' && line[0] != '#') {
+		} else if (kind == KeyValueScanner::KIND_ENTRY) {
 			info.kind = INITreeTextLine::KIND_KEY;
-			info.key = line.substr(0, MAX(line.find_char('='), 0)).strip_edges();
-			if (info.key.begins_with("\"")) {
-				const Variant parsed = ResourceTextSerializer::ini_text_to_value(info.key);
-				if (parsed.get_type() == Variant::STRING) {
-					info.key = parsed;
-				}
-			}
+			info.key = name;
 		}
 		info.section = current;
 	}
@@ -1261,6 +1916,103 @@ static void _ini_tree_remove_lines(Vector<String> &r_lines, const LocalVector<IN
 	}
 }
 
+// The first line of the comment lines directly above line p_index (p_index itself without any): they describe it
+// and move with it.
+static int _ini_tree_block_start(const Vector<String> &p_lines, const LocalVector<INITreeTextLine> &p_info, int p_index) {
+	int start = p_index;
+	while (start > 0 && p_info[start - 1].kind == INITreeTextLine::KIND_OTHER && !p_lines[start - 1].strip_edges().is_empty()) {
+		start--;
+	}
+	return start;
+}
+
+// The index of list item p_index after the item p_from moved to p_to.
+static int _ini_tree_moved_index(int p_index, int p_from, int p_to) {
+	if (p_index == p_from) {
+		return p_to;
+	}
+	if (p_from < p_to && p_index > p_from && p_index <= p_to) {
+		return p_index - 1;
+	}
+	if (p_from > p_to && p_index >= p_to && p_index < p_from) {
+		return p_index + 1;
+	}
+	return p_index;
+}
+
+// The headers of the text (line index and first line with their comments) and whether the file separates its
+// sections with a blank line.
+static void _ini_tree_headers(const Vector<String> &p_lines, const LocalVector<INITreeTextLine> &p_info, LocalVector<int> &r_headers, LocalVector<int> &r_starts, bool &r_spaced) {
+	r_spaced = false;
+	for (int i = 0; i < (int)p_lines.size(); i++) {
+		if (p_info[i].kind == INITreeTextLine::KIND_HEADER) {
+			const int start = _ini_tree_block_start(p_lines, p_info, i);
+			r_headers.push_back(i);
+			r_starts.push_back(start);
+			r_spaced = r_spaced || (start > 0 && p_lines[start - 1].strip_edges().is_empty());
+		}
+	}
+}
+
+// Moves the lines [p_start, p_line] to p_at (a line of the text before the move); the other lines keep their order.
+static void _ini_tree_move_lines(Vector<String> &r_lines, int p_start, int p_line, int p_at) {
+	Vector<String> moved;
+	for (int i = p_start; i <= p_line; i++) {
+		moved.push_back(r_lines[i]);
+	}
+	const int at = p_at > p_line ? p_at - moved.size() : p_at;
+	for (int i = p_line; i >= p_start; i--) {
+		r_lines.remove_at(i);
+	}
+	for (int i = 0; i < moved.size(); i++) {
+		r_lines.insert(at + i, moved[i]);
+	}
+}
+
+// The lines with the ones marked in p_moving moved to p_at (a line of the text before the move, p_end: after the
+// last line with text). A file that separates its sections with blank lines does so after the move, and the blank
+// lines at its end stay the ones it had.
+static Vector<String> _ini_tree_move_blocks(const Vector<String> &p_lines, const LocalVector<bool> &p_moving, int p_at, int p_end, bool p_spaced, const String &p_cr) {
+	Vector<String> moved;
+	Vector<String> kept;
+	int kept_at = -1;
+	for (int i = 0; i < (int)p_lines.size(); i++) {
+		kept_at = i == p_at ? (int)kept.size() : kept_at;
+		if (p_moving[i]) {
+			moved.push_back(p_lines[i]);
+		} else {
+			kept.push_back(p_lines[i]);
+		}
+	}
+	kept_at = kept_at < 0 ? kept.size() : kept_at;
+	while (!moved.is_empty() && moved[moved.size() - 1].strip_edges().is_empty()) {
+		moved.remove_at(moved.size() - 1);
+	}
+	Vector<String> result;
+	for (int i = 0; i < kept_at; i++) {
+		result.push_back(kept[i]);
+	}
+	if (p_spaced && kept_at > 0 && !kept[kept_at - 1].strip_edges().is_empty()) {
+		result.push_back(p_cr);
+	}
+	for (const String &line : moved) {
+		result.push_back(line);
+	}
+	if (p_spaced && kept_at < kept.size() && !kept[kept_at].strip_edges().is_empty()) {
+		result.push_back(p_cr);
+	}
+	for (int i = kept_at; i < kept.size(); i++) {
+		result.push_back(kept[i]);
+	}
+	while (!result.is_empty() && result[result.size() - 1].strip_edges().is_empty()) {
+		result.remove_at(result.size() - 1);
+	}
+	for (int i = p_end; i < (int)p_lines.size(); i++) {
+		result.push_back(p_lines[i]);
+	}
+	return result;
+}
+
 bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value) {
 	Ref<INI> ini = resource;
 	if (ini.is_null() || ini->get_parsed_text().is_empty() || !ini->get_error_message().is_empty()) {
@@ -1270,7 +2022,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 	Vector<String> lines = old_text.split("\n");
 	const LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
 	const String cr = old_text.contains("\r\n") ? "\r" : "";
-	const bool plain = ResourceTextSerializer::get_options(ini->get_options()).ini_plain_values;
+	const bool plain = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
 	// Where appended lines go: before the empty element of a final line break.
 	const int end = lines.size() > 0 && lines[lines.size() - 1].is_empty() ? lines.size() - 1 : lines.size();
 
@@ -1282,7 +2034,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 					const String line = lines[i].trim_suffix("\r");
 					const int equal = line.find_char('=');
 					const bool space = line.substr(equal + 1).begins_with(" ");
-					_ini_tree_set_line(lines, i, line.substr(0, equal + 1) + (space ? " " : "") + ResourceTextSerializer::ini_value_to_text(p_value, plain));
+					_ini_tree_set_line(lines, i, line.substr(0, equal + 1) + (space ? " " : "") + INI::value_to_text(p_value, plain));
 					break;
 				}
 			}
@@ -1327,7 +2079,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 					lines.insert(at, cr); // A blank line before the first header.
 				}
 			}
-			lines.insert(at, p_key.property_name_encode() + "=" + ResourceTextSerializer::ini_value_to_text(p_value, plain) + cr);
+			lines.insert(at, p_key.property_name_encode() + "=" + INI::value_to_text(p_value, plain) + cr);
 		} break;
 		case INI_TEXT_ADD_SECTION: {
 			int at = end;
@@ -1396,6 +2148,272 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 	return ini->parse(new_text, true) == OK;
 }
 
+// Scans the keys of p_section for a move: r_line is the first key p_key (a list: the item with that number), r_last
+// the last other key, r_first the first line of every key (a list: of every item number).
+static void _ini_tree_scan_keys(const LocalVector<INITreeTextLine> &p_info, const String &p_section, const String &p_key, bool p_list, int &r_line, int &r_last, HashMap<String, int> &r_first) {
+	for (int i = 0; i < (int)p_info.size(); i++) {
+		if (p_info[i].kind != INITreeTextLine::KIND_KEY || p_info[i].section != p_section || (p_list && !p_info[i].key.is_valid_int())) {
+			continue;
+		}
+		const String id = p_list ? itos(p_info[i].key.to_int()) : p_info[i].key;
+		if (!r_first.has(id)) {
+			r_first[id] = i;
+		}
+		if (id == p_key && r_line < 0) {
+			r_line = i;
+		} else {
+			r_last = i;
+		}
+	}
+}
+
+// The lines p_from .. p_to - 1 move: a flag per line.
+static void _ini_tree_mark(LocalVector<bool> &r_moving, int p_from, int p_to) {
+	for (int i = p_from; i < p_to; i++) {
+		r_moving[i] = true;
+	}
+}
+
+static LocalVector<bool> _ini_tree_no_flags(int p_count) {
+	LocalVector<bool> flags;
+	flags.resize(p_count);
+	for (int i = 0; i < p_count; i++) {
+		flags[i] = false;
+	}
+	return flags;
+}
+
+bool INITreeAdapter::_has_kept_text() const {
+	const Ref<INI> ini = resource;
+	return ini.is_valid() && !ini->get_parsed_text().is_empty() && ini->get_error_message().is_empty();
+}
+
+void INITreeAdapter::_note_lost_text(bool p_had_text, Error p_error) {
+	if (p_error == OK && p_had_text) {
+		_set_lost_notice();
+	}
+}
+
+bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
+	if (!_has_kept_text() || p_path.is_empty()) {
+		return false;
+	}
+	Ref<INI> ini = resource;
+	const PackedStringArray parent_path = parent_of(p_path);
+	Variant node;
+	Variant parent;
+	if (!_resolve(p_path, node) || !_resolve(parent_path, parent)) {
+		return false;
+	}
+	LocalVector<Entry> siblings;
+	get_children(parent_path, 0, -1, siblings);
+	const String segment = p_path[p_path.size() - 1];
+	const bool is_list = _get_kind(parent) == NODE_KIND_INDEXED;
+	// A list is numbered by its keys, whatever the order of its entries.
+	int from = is_list && segment.is_valid_int() ? segment.to_int() : -1;
+	Vector<String> order;
+	HashSet<String> sections; // The siblings that are containers.
+	for (uint32_t i = 0; i < siblings.size(); i++) {
+		order.push_back(siblings[i].segment);
+		if (siblings[i].kind != NODE_KIND_VALUE) {
+			sections.insert(siblings[i].segment);
+		}
+		if (!is_list && siblings[i].segment == segment) {
+			from = i;
+		}
+	}
+	if (from < 0 || from >= (int)siblings.size()) {
+		return false;
+	}
+	const int to = CLAMP(p_index, 0, (int)siblings.size() - 1);
+	if (from == to) {
+		return true;
+	}
+	if (!is_list) {
+		order.remove_at(from);
+		order.insert(to, segment);
+	}
+
+	const String section = _get_container_name(parent_path);
+	const String prefix = section.is_empty() ? String() : section + "/";
+	const String old_text = ini->get_parsed_text();
+	Vector<String> lines = old_text.split("\n");
+	LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
+	const String cr = old_text.contains("\r\n") ? "\r" : "";
+	int end = lines.size(); // The blank lines at the end of the file stay at the end.
+	while (end > 0 && lines[end - 1].strip_edges().is_empty()) {
+		end--;
+	}
+
+	if (is_list) {
+		// The numbers of the items change (keys and headers) ...
+		for (int i = 0; i < (int)lines.size(); i++) {
+			const String line = lines[i].trim_suffix("\r");
+			if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == section && info[i].key.is_valid_int()) {
+				const int index = info[i].key.to_int();
+				const int moved = _ini_tree_moved_index(index, from, to);
+				if (moved != index) {
+					const int start = line.length() - line.strip_edges(true, false).length();
+					const int equal = line.find_char('=');
+					const String spaces = line.substr(start, equal - start);
+					_ini_tree_set_line(lines, i, line.substr(0, start) + itos(moved) + spaces.substr(spaces.strip_edges(false, true).length()) + line.substr(equal));
+				}
+			} else if (info[i].kind == INITreeTextLine::KIND_HEADER && info[i].section != section) {
+				const int index = _ini_tree_item_of(info[i].section, section);
+				const int moved = index < 0 ? index : _ini_tree_moved_index(index, from, to);
+				if (moved != index) {
+					const String rest = info[i].section.substr(prefix.length() + itos(index).length());
+					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + prefix + itos(moved) + rest + "]");
+				}
+			}
+		}
+		// ... and the lines of the moved item go to its new place, as the entries of a list follow the text.
+		info = _ini_tree_scan(lines);
+		const int count = lines.size();
+		if (_is_container(node)) {
+			LocalVector<int> headers;
+			LocalVector<int> starts;
+			bool spaced = false;
+			_ini_tree_headers(lines, info, headers, starts, spaced);
+			LocalVector<bool> moving = _ini_tree_no_flags(count);
+			HashMap<int, int> first_start;
+			int last_end = -1;
+			for (uint32_t j = 0; j < headers.size(); j++) {
+				const int item = info[headers[j]].section == section ? -1 : _ini_tree_item_of(info[headers[j]].section, section);
+				const int stop = j + 1 < headers.size() ? starts[j + 1] : end;
+				if (item == to) {
+					_ini_tree_mark(moving, starts[j], stop);
+				} else if (item >= 0) {
+					if (!first_start.has(item)) {
+						first_start[item] = starts[j];
+					}
+					last_end = MAX(last_end, stop);
+				}
+			}
+			const int *next = first_start.getptr(to + 1);
+			const int at = next ? *next : last_end;
+			if (at < 0) {
+				return false;
+			}
+			lines = _ini_tree_move_blocks(lines, moving, at, end, spaced, cr);
+		} else {
+			int line = -1;
+			int last = -1;
+			HashMap<String, int> first;
+			_ini_tree_scan_keys(info, section, itos(to), true, line, last, first);
+			if (line < 0) {
+				return false;
+			}
+			const int *next = first.getptr(itos(to + 1));
+			const int at = next ? _ini_tree_block_start(lines, info, *next) : last + 1;
+			if (at <= 0) {
+				return false;
+			}
+			_ini_tree_move_lines(lines, _ini_tree_block_start(lines, info, line), line, at);
+		}
+	} else if (!_is_container(node)) {
+		// A key: its lines go before the next key of the section, or after the last one.
+		int line = -1;
+		int last = -1;
+		HashMap<String, int> first;
+		_ini_tree_scan_keys(info, section, segment, false, line, last, first);
+		if (line < 0) {
+			return false;
+		}
+		int at = -1;
+		for (int k = to + 1; k < order.size() && at < 0; k++) {
+			if (!sections.has(order[k]) && first.has(order[k])) {
+				at = _ini_tree_block_start(lines, info, first[order[k]]);
+			}
+		}
+		if (at < 0) {
+			if (last < 0) {
+				return false; // The only key.
+			}
+			at = last + 1;
+		}
+		_ini_tree_move_lines(lines, _ini_tree_block_start(lines, info, line), line, at);
+	} else {
+		// A section: its blocks, with the sections under it, go before the next sibling section, or after the last one.
+		const String name = _get_container_name(p_path);
+		const int count = lines.size();
+		LocalVector<int> headers;
+		LocalVector<int> starts;
+		bool spaced = false;
+		_ini_tree_headers(lines, info, headers, starts, spaced);
+		LocalVector<bool> moving = _ini_tree_no_flags(count);
+		// Where each sibling section starts in the text, and where its last block ends.
+		HashMap<String, int> first_start;
+		HashMap<String, int> last_end;
+		for (uint32_t j = 0; j < headers.size(); j++) {
+			const String &header = info[headers[j]].section;
+			const int stop = j + 1 < headers.size() ? starts[j + 1] : end;
+			if (_ini_tree_in_section(header, name)) {
+				_ini_tree_mark(moving, starts[j], stop);
+				continue;
+			}
+			const String child = header.begins_with(prefix) ? header.substr(prefix.length()).get_slicec('/', 0) : String();
+			if (child.is_empty() || !sections.has(child)) {
+				continue;
+			}
+			if (!first_start.has(child)) {
+				first_start[child] = starts[j];
+			}
+			last_end[child] = stop;
+		}
+		int at = -1;
+		for (int k = to + 1; k < order.size() && at < 0; k++) {
+			const int *start = first_start.getptr(order[k]);
+			at = start ? *start : -1;
+		}
+		if (at < 0) {
+			for (const KeyValue<String, int> &kv : last_end) {
+				at = MAX(at, kv.value);
+			}
+		}
+		if (at < 0) {
+			return false;
+		}
+		lines = _ini_tree_move_blocks(lines, moving, at, end, spaced, cr);
+	}
+
+	const String new_text = String("\n").join(lines);
+	if (new_text == old_text) {
+		return false;
+	}
+	// The new text must read as the same data in the new order, else the whole file is written.
+	Ref<INI> check;
+	check.instantiate();
+	if (check->parse(new_text, true) != OK) {
+		return false;
+	}
+	Ref<INITreeAdapter> tree;
+	tree.instantiate();
+	tree->setup(check);
+	LocalVector<Entry> after;
+	tree->get_children(parent_path, 0, -1, after);
+	if (after.size() != siblings.size()) {
+		return false;
+	}
+	for (uint32_t i = 0; i < after.size(); i++) {
+		if (after[i].segment != (is_list ? itos(i) : order[i])) {
+			return false;
+		}
+	}
+	if (is_list) {
+		Array expected = get_container(parent_path);
+		const Variant item = expected[from];
+		expected.remove_at(from);
+		expected.insert(to, item);
+		if (Variant(expected) != tree->get_container(parent_path)) {
+			return false;
+		}
+	} else if (get_container(PackedStringArray()) != tree->get_container(PackedStringArray())) {
+		return false;
+	}
+	return ini->parse(new_text, true) == OK;
+}
+
 bool INITreeAdapter::_is_named_section(const PackedStringArray &p_path) const {
 	Variant node;
 	Variant parent;
@@ -1413,11 +2431,16 @@ Error INITreeAdapter::set_value(const PackedStringArray &p_path, const Variant &
 	if (_is_container(node)) {
 		return DataTreeAdapter::set_value(p_path, p_value);
 	}
+	if (node.get_type() == p_value.get_type() && node == p_value) {
+		return OK; // The same value: nothing to write.
+	}
 	const String section = _get_container_name(parent_of(p_path));
 	const String key = p_path[p_path.size() - 1];
+	const bool had_text = _has_kept_text();
 	if (!_edit_text(INI_TEXT_SET_VALUE, section, key, String(), p_value)) {
 		Ref<INI> ini = resource;
 		ini->set_value(section, key, p_value);
+		_note_lost_text(had_text);
 	}
 	return OK;
 }
@@ -1440,9 +2463,11 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 		return ERR_ALREADY_EXISTS;
 	}
 	const String section = _get_container_name(p_path);
+	const bool had_text = _has_kept_text();
 	if (!_edit_text(INI_TEXT_ADD_KEY, section, p_key, String(), p_value)) {
 		Ref<INI> ini = resource;
 		ini->set_value(section, p_key, p_value);
+		_note_lost_text(had_text);
 	}
 	return OK;
 }
@@ -1463,7 +2488,10 @@ Error INITreeAdapter::add_container(const PackedStringArray &p_path, const Strin
 			return OK;
 		}
 	}
-	return FlatDataTreeAdapter::add_container(p_path, p_key, p_kind);
+	const bool had_text = _has_kept_text();
+	const Error err = FlatDataTreeAdapter::add_container(p_path, p_key, p_kind);
+	_note_lost_text(had_text, err);
+	return err;
 }
 
 Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_key) {
@@ -1491,7 +2519,10 @@ Error INITreeAdapter::rename(const PackedStringArray &p_path, const String &p_ke
 	} else if (_edit_text(INI_TEXT_RENAME_KEY, _get_container_name(parent_of(p_path)), from, p_key, Variant())) {
 		return OK;
 	}
-	return DataTreeAdapter::rename(p_path, p_key);
+	const bool had_text = _has_kept_text();
+	const Error err = DataTreeAdapter::rename(p_path, p_key);
+	_note_lost_text(had_text, err);
+	return err;
 }
 
 Error INITreeAdapter::remove(const PackedStringArray &p_path) {
@@ -1515,12 +2546,26 @@ Error INITreeAdapter::remove(const PackedStringArray &p_path) {
 		return OK;
 	}
 	// Without kept text: INI erases a section with its last key, a list renumbers its items. Both write the whole tree.
+	const bool had_text = _has_kept_text();
+	Error err = OK;
 	if (_is_container(node) || item || Dictionary(parent).size() == 1) {
-		return DataTreeAdapter::remove(p_path);
+		err = DataTreeAdapter::remove(p_path);
+	} else {
+		Ref<INI> ini = resource;
+		ini->erase_section_key(section, key);
 	}
-	Ref<INI> ini = resource;
-	ini->erase_section_key(section, key);
-	return OK;
+	_note_lost_text(had_text, err);
+	return err;
+}
+
+Error INITreeAdapter::move(const PackedStringArray &p_path, int p_index) {
+	const bool had_text = _has_kept_text();
+	if (_move_text(p_path, p_index)) {
+		return OK;
+	}
+	const Error err = DataTreeAdapter::move(p_path, p_index);
+	_note_lost_text(had_text, err);
+	return err;
 }
 
 // CSVTreeAdapter

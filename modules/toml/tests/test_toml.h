@@ -566,7 +566,10 @@ TEST_CASE("[TOML] Stringify keeps key order and reads back") {
 
 TEST_CASE("[TOML] Resource round trip as text") {
 	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	const String text = TOML::serialize(settings);
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true);
+	const String text = TOML::serialize(settings, marked);
 	CHECK(text.begins_with("\"$type\" = \"TOMLTestSettings\"\n\"$format_version\" = 1\n"));
 	// Plain keys in property order, then sub-tables and arrays of tables in property order.
 	CHECK(text.find("volume = ") < text.find("title = "));
@@ -596,7 +599,7 @@ TEST_CASE("[TOML] Resource round trip as text") {
 	numbers_options->set_enums_as_names(false);
 	const String numbers = TOML::serialize(settings, numbers_options);
 	CHECK(numbers.contains("mode = 5"));
-	check_toml_settings(TOML::deserialize(numbers));
+	check_toml_settings(TOML::deserialize(numbers, "TOMLTestSettings"));
 }
 
 TEST_CASE("[TOML] Hand-written resource file") {
@@ -647,8 +650,11 @@ TEST_CASE("[TOML] Registered as text format FORMAT_TOML") {
 	CHECK(serializer->can_serialize(make_toml_settings(), ResourceTextSerializer::FORMAT_TOML));
 
 	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML);
-	CHECK(text == TOML::serialize(settings));
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true); // The type of the root, so deserialize() needs no type hint.
+	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML, marked);
+	CHECK(text == TOML::serialize(settings, marked));
 	check_toml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_TOML));
 }
 
@@ -683,7 +689,7 @@ TEST_CASE("[TOML] Resource API: dotted table paths and plain files") {
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][TOMLInspectorView] Tables in TOML terms") {
+TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
 	Ref<TOML> toml;
 	toml.instantiate();
 	REQUIRE(toml->parse("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n") == OK);
@@ -696,12 +702,10 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Tables in TOML terms") {
 			CHECK_FALSE(plugin->can_handle(format.ptr()));
 		}
 	}
-	TOMLInspectorView *view = Object::cast_to<TOMLInspectorView>(plugin->create_view(toml));
-	REQUIRE(view != nullptr);
-	CHECK(view->get_summary_text(toml->get_data()) == "2 tables, 1 key");
-
-	// The view shows the tree of the TOML adapter.
-	const Ref<DataTreeAdapter> adapter = view->get_adapter();
+	// The view shows the format and the top-level rows only; the Data Tree dock shows the tree of the TOML adapter.
+	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
+	CHECK(DataFileInspectorView::get_summary_text(toml) == "TOML: 3 rows");
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
 	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
 	LocalVector<DataTreeAdapter::Entry> rows;
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
@@ -715,7 +719,6 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Tables in TOML terms") {
 
 	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array()));
 	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array({ 1, 2 })));
-	memdelete(view);
 }
 
 TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
@@ -751,6 +754,60 @@ TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
 	CHECK(adapter->remove(PackedStringArray({ "server" })) == OK);
 	CHECK_FALSE(toml->has_table("server"));
 	CHECK(toml->encode_to_text().contains("paladin"));
+}
+
+TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
+	for (int with_comment = 0; with_comment < 2; with_comment++) {
+		Ref<TOML> toml;
+		toml.instantiate();
+		const String text = String("title = \"Game\"\n\n[server]\n") + (with_comment ? "# the port\n" : "") + "port = 8080\n\n[other]\nx = 1\n";
+		REQUIRE(toml->parse(text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+		Dictionary server;
+		server["port"] = 9090;
+		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
+		CHECK(int(toml->get_value("server", "port")) == 9090);
+		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
+	}
+}
+
+TEST_CASE("[TOML][DataTreeAdapter] A key edit sets the notice when the text had a comment") {
+	// Per case: a comment line, a '#' only inside strings (no comment), a trailing comment.
+	const char *texts[3] = { "# note\n[server]\nport = 8080\n", "[server]\nport = 8080\nname = \"a#b\"\n", "[server]\nport = 8080 # the port\n" };
+	const bool lost[3] = { true, false, true };
+	for (int edit = 0; edit < 3; edit++) {
+		for (int c = 0; c < 3; c++) {
+			Ref<TOML> toml;
+			toml.instantiate();
+			REQUIRE(toml->parse(texts[c], true) == OK);
+			const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+			Error err = FAILED;
+			if (edit == 0) {
+				err = adapter->set_value(PackedStringArray({ "server", "port" }), 9090);
+			} else if (edit == 1) {
+				err = adapter->add_value(PackedStringArray({ "server" }), "host", "x");
+			} else {
+				err = adapter->remove(PackedStringArray({ "server", "port" }));
+			}
+			CHECK(err == OK);
+			CHECK(adapter->get_text_notice().is_empty() == !lost[c]);
+		}
+	}
+}
+
+TEST_CASE("[TOML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
+	for (int with_blank = 0; with_blank < 2; with_blank++) {
+		Ref<TOML> toml;
+		toml.instantiate();
+		REQUIRE(toml->parse(String("[server]\nport = 8080\n") + (with_blank ? "\n" : "") + "host = \"a\"\n\n[other]\nx = 1\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+		Dictionary server;
+		server["port"] = 9090;
+		server["host"] = "a";
+		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
+		CHECK(toml->get_parsed_text().ends_with("[other]\nx = 1\n"));
+		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
+	}
 }
 #endif // TOOLS_ENABLED
 

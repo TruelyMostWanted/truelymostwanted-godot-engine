@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/record_reader.h"
+#include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
 
 // An XML table: the root element is the table, each child element one record. A record's attributes and child
@@ -47,20 +48,33 @@ class XMLReader : public RecordReader {
 		MARKUP_OTHER,
 	};
 
+	// What _scan_record() found: a complete record, one that goes on beyond the bytes it was given, or one that only the
+	// generic reader reads (attributes, nesting, CDATA, comments, numeric entities).
+	enum ScanResult {
+		SCAN_DONE,
+		SCAN_MORE,
+		SCAN_GENERIC
+	};
+
 	Ref<XMLParser> parser;
+	String row_name_cached;
+	CharString row_name_utf8;
 	// `<Items/>`: a table without records.
 	bool empty_root = false;
 
 	Markup _scan_markup(LocalVector<uint8_t> *r_bytes, String *r_name = nullptr);
 	Error _read_whole();
+	ScanResult _scan_record(const char *p_begin, const char *p_end, int &r_used);
+	bool _read_flat();
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(XML); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;
 
 public:
-	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
 };

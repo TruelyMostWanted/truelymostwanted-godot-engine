@@ -33,26 +33,15 @@
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
 
-// Typed options of the text formats of ResourceTextSerializer (JSON, INI, CSV, XML, TOML).
+// How objects become data in the text formats of ResourceTextSerializer and in DataTable (JSON, INI, CSV, XML, YAML, TOML):
+// enums, type marker, defaults, which properties, nested resources. How the text looks (indent, delimiter, ...) is set on the
+// format resources (JSON, CSV, INI, XML, YAML); the readers, writers and DataTable take such an instance as their own argument.
 // A Resource, so a set of options can be edited in the Inspector and saved as a preset (.tres).
 // Formats registered by modules or extensions subclass it for their own options.
 class SerializerOptions : public Resource {
 	GDCLASS(SerializerOptions, Resource);
 
 public:
-	enum IniValueSyntax {
-		INI_VALUE_SYNTAX_PLAIN, // Plain text that other tools can read (`name=Ann`, `size=1, 2`).
-		INI_VALUE_SYNTAX_GODOT_VARIANT, // Godot Variant syntax like ConfigFile (`name="Ann"`, `size=Vector2(1, 2)`).
-		INI_VALUE_SYNTAX_MAX,
-	};
-
-	// DataTable rows in XML: one child element per cell (`<Name>Sword</Name>`) or one attribute per cell.
-	enum XmlCellMarkup {
-		XML_CELL_MARKUP_ELEMENTS,
-		XML_CELL_MARKUP_ATTRIBUTES,
-		XML_CELL_MARKUP_MAX,
-	};
-
 	// DataTable.save() into an existing SQLite database: replace the table, or append the rows to it.
 	enum SqliteWriteMode {
 		SQLITE_WRITE_MODE_REPLACE,
@@ -69,41 +58,49 @@ public:
 		TABLE_LAYOUT_MAX,
 	};
 
+	// What `property_filter` does with the properties it names.
+	enum FilterRule {
+		FILTER_INCLUDE_ONLY,
+		FILTER_EXCLUDE,
+		FILTER_RULE_MAX,
+	};
+
+	// How a nested resource (`data: ItemData`) is written. DEFAULT: an object for JSON, YAML, TOML and XML; one column per
+	// field for CSV and INI.
+	enum NestedLayout {
+		NESTED_DEFAULT,
+		NESTED_OBJECT,
+		NESTED_FLATTEN,
+		NESTED_PATH,
+		NESTED_LAYOUT_MAX,
+	};
+
 private:
-	String indent = "  ";
 	bool enums_as_names = true;
 	Ref<Resource> defaults;
-	bool include_type_marker = true;
+	bool include_metadata = false;
 	bool sort_keys = false;
 	bool full_precision_floats = false;
-	String csv_delimiter = ",";
-	bool csv_headers = true;
-	IniValueSyntax ini_value_style = INI_VALUE_SYNTAX_GODOT_VARIANT;
-	bool xml_declaration = true;
-	// DataTable formats.
 	bool infer_types = true;
-	bool json_root_key = false;
-	String ini_list_separator = ".";
-	XmlCellMarkup xml_cell_style = XML_CELL_MARKUP_ELEMENTS;
 	SqliteWriteMode sqlite_mode = SQLITE_WRITE_MODE_REPLACE;
 	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
 	int64_t max_record_size = 16 * 1024 * 1024;
+	PackedStringArray property_filter;
+	FilterRule filter_mode = FILTER_INCLUDE_ONLY;
+	NestedLayout nested_mode = NESTED_DEFAULT;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_indent(const String &p_indent);
-	String get_indent() const;
-
 	void set_enums_as_names(bool p_enable);
 	bool is_enums_as_names() const;
 
 	void set_defaults(const Ref<Resource> &p_defaults);
 	Ref<Resource> get_defaults() const;
 
-	void set_include_type_marker(bool p_enable);
-	bool is_include_type_marker() const;
+	void set_include_metadata(bool p_enable);
+	bool is_include_metadata() const;
 
 	void set_sort_keys(bool p_enable);
 	bool is_sort_keys() const;
@@ -111,29 +108,8 @@ public:
 	void set_full_precision_floats(bool p_enable);
 	bool is_full_precision_floats() const;
 
-	void set_csv_delimiter(const String &p_delimiter);
-	String get_csv_delimiter() const;
-
-	void set_csv_headers(bool p_enable);
-	bool is_csv_headers() const;
-
-	void set_ini_value_style(IniValueSyntax p_style);
-	IniValueSyntax get_ini_value_style() const;
-
-	void set_xml_declaration(bool p_enable);
-	bool is_xml_declaration() const;
-
 	void set_infer_types(bool p_enable);
 	bool is_infer_types() const;
-
-	void set_json_root_key(bool p_enable);
-	bool is_json_root_key() const;
-
-	void set_ini_list_separator(const String &p_separator);
-	String get_ini_list_separator() const;
-
-	void set_xml_cell_style(XmlCellMarkup p_style);
-	XmlCellMarkup get_xml_cell_style() const;
 
 	void set_sqlite_mode(SqliteWriteMode p_mode);
 	SqliteWriteMode get_sqlite_mode() const;
@@ -143,9 +119,18 @@ public:
 
 	void set_max_record_size(int64_t p_bytes);
 	int64_t get_max_record_size() const;
+
+	void set_property_filter(const PackedStringArray &p_filter);
+	PackedStringArray get_property_filter() const;
+
+	void set_filter_mode(FilterRule p_mode);
+	FilterRule get_filter_mode() const;
+
+	void set_nested_mode(NestedLayout p_mode);
+	NestedLayout get_nested_mode() const;
 };
 
-VARIANT_ENUM_CAST(SerializerOptions::IniValueSyntax);
-VARIANT_ENUM_CAST(SerializerOptions::XmlCellMarkup);
 VARIANT_ENUM_CAST(SerializerOptions::SqliteWriteMode);
 VARIANT_ENUM_CAST(SerializerOptions::TableLayout);
+VARIANT_ENUM_CAST(SerializerOptions::FilterRule);
+VARIANT_ENUM_CAST(SerializerOptions::NestedLayout);

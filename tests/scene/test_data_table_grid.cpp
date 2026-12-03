@@ -35,13 +35,16 @@ TEST_FORCE_LINK(test_data_table_grid)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/input/input.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
@@ -282,6 +285,51 @@ TEST_CASE("[SceneTree][DataTableGrid] Columns follow the table") {
 	table->remove_column(1);
 	CHECK_EQ(grid->get_sort_column(), DataTableGrid::SORT_COLUMN_NONE);
 	CHECK_EQ(grid->get_table_row(0), 0);
+
+	memdelete(grid);
+}
+
+// Removing a column of a large table touches the column only: the grid keeps no per-row state for it (#555).
+TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no per-row work") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->add_column("name", Variant::STRING);
+	table->add_column("price", Variant::FLOAT);
+	const int rows = 100000;
+	PackedInt64Array ids;
+	PackedStringArray names;
+	PackedFloat64Array prices;
+	for (int i = 0; i < rows; i++) {
+		ids.push_back(i);
+		names.push_back("item " + itos(i));
+		prices.push_back(i * 0.5);
+	}
+	REQUIRE(table->set_column_values(0, ids) == OK);
+	REQUIRE(table->set_column_values(1, names) == OK);
+	REQUIRE(table->set_column_values(2, prices) == OK);
+	DataTableGrid *grid = make_grid(table);
+	CHECK_EQ(grid->get_column_width(1) > 0, true);
+
+	const Ref<DataOperation> remove = DataOperation::remove_column(0);
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	CHECK(table->apply_operation(remove) == OK);
+	CHECK_GT(grid->get_column_width(0), 0); // The widths are measured again, from the first rows only.
+	const uint64_t apply_usec = OS::get_singleton()->get_ticks_usec() - start;
+	CHECK_EQ(table->get_column_count(), 2);
+	const uint64_t undo_start = OS::get_singleton()->get_ticks_usec();
+	CHECK(table->revert_operation(remove) == OK);
+	CHECK_GT(grid->get_column_width(0), 0);
+	const uint64_t undo_usec = OS::get_singleton()->get_ticks_usec() - undo_start;
+	MESSAGE(vformat("Remove a column with the grid shown, 100,000 rows: %d us, undo %d us.", apply_usec, undo_usec));
+#ifdef DEBUG_ENABLED
+	const uint64_t limit = 500000; // Debug builds are slow: the bound only catches work per row.
+#else
+	const uint64_t limit = 50000;
+#endif
+	CHECK_LT(apply_usec, limit);
+	CHECK_LT(undo_usec, limit);
+	CHECK_EQ(table->get_column_count(), 3);
 
 	memdelete(grid);
 }
@@ -629,6 +677,16 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 		CHECK_EQ(table->get_column_type(1), Variant::INT);
 		CHECK(grid->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_REMOVE));
 		CHECK_EQ(table->get_column_count(), 3);
+	}
+
+	SUBCASE("A taken name is reported to the owner of the edits, which tells why it is refused") {
+		grid->set_commit_edits(false);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp"));
+		CHECK(table->get_column_name(0) == StringName("name"));
+		Array args;
+		args.push_back(Array({ 0, int(DataTableGrid::COLUMN_ACTION_RENAME), StringName("hp") }));
+		SIGNAL_CHECK("column_edit_requested", args);
 	}
 
 	SUBCASE("Invalid names, read-only grids and columns are refused") {
@@ -1062,6 +1120,11 @@ protected:
 	Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override {
 		return p_column == 0 && p_text.ends_with("ms") ? Variant(p_text.trim_suffix("ms").to_float() / 1000.0) : Variant();
 	}
+
+	// The float column is shown in milliseconds: it is edited as text, not in a SpinBox.
+	bool _has_own_float_text(int p_column) const override {
+		return p_column == 0;
+	}
 };
 
 TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in its own text format") {
@@ -1089,6 +1152,28 @@ TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in 
 	editor->emit_signal(SceneStringName(text_changed), "2500ms");
 	CHECK(grid->edit_cell(1, 1)); // Applies the edit of the first cell.
 	CHECK(double(table->get_cell(0, 0)) == doctest::Approx(2.5));
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] A float column without a range edits in a SpinBox") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("speed", Variant::FLOAT);
+	Dictionary row;
+	row["speed"] = 1.23456;
+	table->add_row(row);
+	DataTableGrid *grid = memnew(DataTableGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	CHECK(grid->edit_cell(0, 0));
+	SpinBox *spin = find_internal_child<SpinBox>(grid);
+	REQUIRE(spin != nullptr);
+	CHECK(spin->get_value() == doctest::Approx(1.23456)); // Not rounded to the arrow step.
+	CHECK(spin->get_line_edit()->get_text() == "1.23456"); // All decimals shown, none added.
+	CHECK(spin->get_custom_arrow_step() == doctest::Approx(0.001));
+	CHECK(spin->is_greater_allowed());
+	CHECK(spin->is_lesser_allowed());
 	memdelete(grid);
 }
 
@@ -1344,6 +1429,41 @@ TEST_CASE("[SceneTree][DataTableGrid] row_offset and row_limit show a page of th
 		CHECK(grid->get_shown_row_count() == 5);
 		CHECK(grid->get_selected_row_count() == 0);
 	}
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] The row header column: menu action, hidden cursor column, duplicate key tooltip") {
+	Ref<DataTable> table = make_table();
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+
+	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true));
+	CHECK(table->get_key_column() == StringName("name"));
+	CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true)); // Already the key.
+	CHECK_FALSE(grid->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true)); // bool: not a key type.
+
+	SUBCASE("The cursor skips the key column") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::LEFT);
+		CHECK(grid->get_selected_cell().x == 1);
+		SEND_GUI_KEY_EVENT(Key::HOME);
+		CHECK(grid->get_selected_cell().x == 1);
+	}
+
+	SUBCASE("A cursor on the new key column moves off it") {
+		grid->select_cell(0, 1);
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true));
+		CHECK(grid->get_selected_cell().x != 1);
+	}
+
+	SUBCASE("A key of an earlier row has a tooltip in the gutter") {
+		table->set_cell(3, 0, "Archer");
+		const Point2 gutter(grid->get_cell_rect(3, 1).position.x - 4, grid->get_cell_rect(3, 1).get_center().y);
+		CHECK(grid->get_tooltip(gutter).contains("Archer"));
+	}
+
+	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, false));
+	CHECK(table->get_key_column() == StringName());
 	memdelete(grid);
 }
 

@@ -30,8 +30,10 @@
 
 #include "sprite_sheet.h"
 
+#include "core/io/csv_format.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
@@ -956,7 +958,7 @@ String SpriteSheet::_write_json(const String &p_indent) const {
 
 Error SpriteSheet::parse_csv(const String &p_text, String &r_texture_path, LocalVector<Entry> &r_entries, String &r_error) {
 	r_entries.clear();
-	const Vector<Vector<String>> rows = ResourceTextSerializer::parse_csv_rows(p_text, ',');
+	const Vector<Vector<String>> rows = CSV::parse_rows(p_text, ',');
 	if (rows.size() < 2 || rows[0].size() < 2 || rows[0][0].strip_edges() != KEY_TEXTURE_PATH) {
 		r_error = vformat("The first row must be \"%s,<path>\" and the second row the column names.", KEY_TEXTURE_PATH);
 		return ERR_PARSE_ERROR;
@@ -1015,7 +1017,7 @@ String SpriteSheet::_write_csv() const {
 	Vector<String> first_row;
 	first_row.push_back(KEY_TEXTURE_PATH);
 	first_row.push_back(_get_written_texture_path());
-	String text = ResourceTextSerializer::write_csv_row(first_row, ',');
+	String text = CSV::write_row(first_row, ',');
 
 	Vector<String> header;
 	header.push_back(KEY_NAME);
@@ -1029,7 +1031,7 @@ String SpriteSheet::_write_csv() const {
 		header.push_back(KEY_SOURCE_WIDTH);
 		header.push_back(KEY_SOURCE_HEIGHT);
 	}
-	text += ResourceTextSerializer::write_csv_row(header, ',');
+	text += CSV::write_row(header, ',');
 
 	for (const KeyValue<StringName, Region> &E : regions) {
 		const Rect2i &rect = E.value.rect;
@@ -1046,7 +1048,7 @@ String SpriteSheet::_write_csv() const {
 			row.push_back(itos(rect.size.x + margin.size.x));
 			row.push_back(itos(rect.size.y + margin.size.y));
 		}
-		text += ResourceTextSerializer::write_csv_row(row, ',');
+		text += CSV::write_row(row, ',');
 	}
 	return text;
 }
@@ -1057,7 +1059,7 @@ String SpriteSheet::_write_csv() const {
 Error SpriteSheet::parse_ini(const String &p_text, String &r_texture_path, LocalVector<Entry> &r_entries, String &r_error) {
 	r_entries.clear();
 	LocalVector<ResourceTextSerializer::Section> sections;
-	if (ResourceTextSerializer::parse_ini_sections(p_text, sections, r_error) != OK) {
+	if (INI::parse_sections(p_text, sections, r_error) != OK) {
 		return ERR_PARSE_ERROR;
 	}
 	bool has_header = false;
@@ -1246,10 +1248,10 @@ Error SpriteSheet::load_from_text(const String &p_text, ResourceTextSerializer::
 	return _load_entries(err, path, entries, error, ResourceTextSerializer::get_format_display_name(p_format));
 }
 
-String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) const {
+String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
 	switch (p_format) {
 		case ResourceTextSerializer::FORMAT_JSON:
-			return _write_json(ResourceTextSerializer::get_options(p_options).indent);
+			return _write_json(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), p_text_format).indent);
 		case ResourceTextSerializer::FORMAT_CSV:
 			return _write_csv();
 		case ResourceTextSerializer::FORMAT_INI:
@@ -1330,7 +1332,7 @@ void SpriteSheet::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create_sprite_frames", "prefix", "fps"), &SpriteSheet::create_sprite_frames, DEFVAL(String()), DEFVAL(5.0));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &SpriteSheet::load_from_text);
-	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &SpriteSheet::to_text, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &SpriteSheet::to_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("import_texture_packer_json", "json", "base_dir"), &SpriteSheet::import_texture_packer_json, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &SpriteSheet::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &SpriteSheet::save_to_file);

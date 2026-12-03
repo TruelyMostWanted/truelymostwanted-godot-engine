@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CheatStep" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One step of a [CheatCode]: at most one input event per kind.
+	</brief_description>
+	<description>
+		A step has one field per kind of input: [member key], [member mouse_button], [member joypad_button] and [member joypad_motion]. The fields are alternatives: the step counts when an event equals the field of its kind, so one code can be typed on a keyboard and pressed on a gamepad in the same run. Mouse motion and touch are not steps.
+		Modifiers are part of the event: a [member key] with [member InputEventWithModifiers.ctrl_pressed] needs Ctrl. A joypad motion counts when the stick reaches [code]0.5[/code] of its range in the direction of [member InputEventJoypadMotion.axis_value], once; it is released when the stick falls below [code]0.3[/code] and can count again after that. Going from one direction straight to the other releases the first and presses the second. Used as a [member CheatCode.hold] step it is held while the stick stays in the direction.
+		[codeblocks]
+		[gdscript]
+		var step = CheatStep.new()
+		var key = InputEventKey.new()
+		key.keycode = KEY_UP
+		step.key = key
+		var button = InputEventJoypadButton.new()
+		button.button_index = JOY_BUTTON_DPAD_UP
+		step.joypad_button = button
+		[/gdscript]
+		[csharp]
+		var step = new CheatStep();
+		var key = new InputEventKey();
+		key.Keycode = Key.Up;
+		step.Key = key;
+		var button = new InputEventJoypadButton();
+		button.ButtonIndex = JoyButton.DpadUp;
+		step.JoypadButton = button;
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_empty" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if no field is set. Empty steps are skipped.
+			</description>
+		</method>
+		<method name="matches_event" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="event" type="InputEvent" />
+			<description>
+				Returns [code]true[/code] if [param event] equals the field of its kind, modifiers included, like [method Shortcut.matches_event]. A joypad motion compares the axis and the direction.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="joypad_button" type="InputEventJoypadButton" setter="set_joypad_button" getter="get_joypad_button">
+			The gamepad button of this step, or [code]null[/code].
+		</member>
+		<member name="joypad_motion" type="InputEventJoypadMotion" setter="set_joypad_motion" getter="get_joypad_motion">
+			The stick direction of this step (axis and the sign of [member InputEventJoypadMotion.axis_value]), or [code]null[/code].
+		</member>
+		<member name="key" type="InputEventKey" setter="set_key" getter="get_key">
+			The key of this step, or [code]null[/code]. Keycode, physical keycode and key label work like in the Input Map.
+		</member>
+		<member name="mouse_button" type="InputEventMouseButton" setter="set_mouse_button" getter="get_mouse_button">
+			The mouse button of this step, or [code]null[/code].
+		</member>
+	</members>
+</class>
