@@ -1154,6 +1154,22 @@ int64_t godotsharp_array_resize(Array *p_self, int32_t p_new_size) {
 	return (int64_t)p_self->resize(p_new_size);
 }
 
+int32_t godotsharp_array_capacity(const Array *p_self) {
+	return (int32_t)p_self->capacity();
+}
+
+int64_t godotsharp_array_reserve(Array *p_self, int32_t p_capacity) {
+	return (int64_t)p_self->reserve(p_capacity);
+}
+
+int64_t godotsharp_array_set_capacity(Array *p_self, int32_t p_capacity) {
+	return (int64_t)p_self->set_capacity(p_capacity);
+}
+
+int64_t godotsharp_array_trim_excess(Array *p_self) {
+	return (int64_t)p_self->trim_excess();
+}
+
 void godotsharp_array_reverse(Array *p_self) {
 	p_self->reverse();
 }
@@ -1534,10 +1550,9 @@ int godotsharp_hash(const godot_variant *p_var) {
 }
 
 void godotsharp_convert(const godot_variant *p_what, int32_t p_type, godot_variant *r_ret) {
-	const Variant *args[1] = { reinterpret_cast<const Variant *>(p_what) };
 	Callable::CallError ce;
 	Variant ret;
-	Variant::construct(Variant::Type(p_type), ret, args, 1, ce);
+	Variant::construct_conversion(Variant::Type(p_type), ret, reinterpret_cast<const Variant *>(p_what), ce);
 	if (ce.error != Callable::CallError::CALL_OK) {
 		memnew_placement(r_ret, Variant);
 		ERR_FAIL_MSG("Unable to convert parameter from '" +
@@ -1738,6 +1753,10 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_array_recursive_equal,
 	(void *)godotsharp_array_remove_at,
 	(void *)godotsharp_array_resize,
+	(void *)godotsharp_array_capacity,
+	(void *)godotsharp_array_reserve,
+	(void *)godotsharp_array_set_capacity,
+	(void *)godotsharp_array_trim_excess,
 	(void *)godotsharp_array_reverse,
 	(void *)godotsharp_array_shuffle,
 	(void *)godotsharp_array_slice,

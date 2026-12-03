@@ -1,0 +1,3 @@
+GDTEST_ANALYZER_ERROR
+>> ERROR at line 3: No constructor of "Array" matches the signature "Array(bool)".
+>> ERROR at line 4: No constructor of "Array" matches the signature "Array(bool)".
