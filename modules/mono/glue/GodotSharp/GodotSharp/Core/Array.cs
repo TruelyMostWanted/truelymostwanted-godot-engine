@@ -58,6 +58,16 @@ namespace Godot.Collections
             NativeFuncs.godotsharp_array_reserve(ref self, capacity);
         }
 
+        // Like Array.copy_of(): a copy reserves the next power of two of its size.
+        internal void ReserveForCopy(int count)
+        {
+            if (count <= 0)
+                return;
+
+            var self = (godot_array)NativeValue;
+            NativeFuncs.godotsharp_array_reserve(ref self, (int)Math.Min(System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count), int.MaxValue));
+        }
+
         /// <summary>
         /// Constructs a new <see cref="Array"/> from the given collection's elements.
         /// </summary>
@@ -69,6 +79,8 @@ namespace Godot.Collections
         public Array(IEnumerable<Variant> collection) : this()
         {
             ArgumentNullException.ThrowIfNull(collection);
+
+            ReserveForCopy(collection.TryGetNonEnumeratedCount(out int count) ? count : 0);
 
             foreach (Variant element in collection)
                 Add(element);
@@ -1250,6 +1262,7 @@ namespace Godot.Collections
 
             _underlyingArray = new Array();
             SetTypedForUnderlyingArray();
+            _underlyingArray.ReserveForCopy(collection.TryGetNonEnumeratedCount(out int count) ? count : 0);
 
             foreach (T element in collection)
                 Add(element);

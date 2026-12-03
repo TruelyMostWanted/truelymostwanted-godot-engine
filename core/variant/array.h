@@ -132,6 +132,7 @@ public:
 	int64_t capacity() const;
 	Error set_capacity(int64_t p_capacity);
 	Error trim_excess();
+	static Array copy_of(const Array &p_from);
 
 	Error insert(int p_pos, const Variant &p_value);
 	void remove_at(int p_pos);

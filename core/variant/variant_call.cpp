@@ -2651,6 +2651,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(Array, resize, sarray("size"), varray());
 	bind_method(Array, reserve, sarray("capacity"), varray());
 	bind_method(Array, trim_excess, sarray(), varray());
+	bind_static_method(Array, copy_of, sarray("from"), varray());
 	bind_method(Array, insert, sarray("position", "value"), varray());
 	bind_method(Array, remove_at, sarray("position"), varray());
 	bind_method(Array, fill, sarray("value"), varray());

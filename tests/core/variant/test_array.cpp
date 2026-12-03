@@ -915,4 +915,120 @@ TEST_CASE("[Array] Capacity member and constructors") {
 	CHECK_EQ(typed_arr, other);
 }
 
+TEST_CASE("[Array] Capacity constructor rejects invalid arguments") {
+	Callable::CallError ce;
+	Variant ret;
+
+	Variant flag = true;
+	const Variant *bool_args[1] = { &flag };
+	Variant::construct(Variant::ARRAY, ret, bool_args, 1, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+
+	Variant negative = -1;
+	const Variant *negative_args[1] = { &negative };
+	Variant::construct(Variant::ARRAY, ret, negative_args, 1, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+
+	Variant too_big = (int64_t)INT32_MAX + 1;
+	const Variant *too_big_args[1] = { &too_big };
+	Variant::construct(Variant::ARRAY, ret, too_big_args, 1, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+
+	Variant base = Array();
+	Variant type = (int)Variant::INT;
+	Variant class_name = StringName();
+	Variant script;
+	const Variant *typed_args[5] = { &base, &type, &class_name, &script, &negative };
+	Variant::construct(Variant::ARRAY, ret, typed_args, 5, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+	CHECK_EQ(ce.argument, 4);
+}
+
+TEST_CASE("[Array] Numbers do not convert to Array") {
+	Callable::CallError ce;
+	Variant ret;
+	const Variant number = 5;
+	Variant::construct_conversion(Variant::ARRAY, ret, &number, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+	const Variant real = 5.0;
+	Variant::construct_conversion(Variant::ARRAY, ret, &real, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_ARGUMENT);
+
+	PackedInt32Array packed;
+	packed.push_back(7);
+	const Variant packed_variant = packed;
+	Variant::construct_conversion(Variant::ARRAY, ret, &packed_variant, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_OK);
+	CHECK_EQ(Array(ret), Array({ 7 }));
+
+	Variant::construct_conversion(Variant::INT, ret, &real, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_OK);
+	CHECK_EQ(ret, Variant(5));
+}
+
+TEST_CASE("[Array] Typed capacity pointer constructor") {
+	// The typed capacity constructor is the last Array constructor.
+	const Variant::PTRConstructor constructor = Variant::get_ptr_constructor(Variant::ARRAY, Variant::get_constructor_count(Variant::ARRAY) - 1);
+	const Array base;
+	const uint32_t type = Variant::INT;
+	const StringName class_name;
+	const Variant script;
+	const int64_t capacity = 12;
+	const void *args[5] = { &base, &type, &class_name, &script, &capacity };
+	Array result;
+	result.~Array();
+	constructor(&result, args);
+	CHECK(result.is_typed());
+	CHECK_EQ(result.get_typed_builtin(), Variant::INT);
+	CHECK_EQ(result.capacity(), 12);
+	CHECK_EQ(result.size(), 0);
+}
+
+TEST_CASE("[Array] copy_of") {
+	Array source = { 1, 2, 3 };
+	Array copy = Array::copy_of(source);
+	CHECK_EQ(copy, source);
+	CHECK_EQ(copy.capacity(), 4);
+	CHECK_FALSE(copy.is_same_instance(source));
+	copy.push_back(4);
+	CHECK_EQ(source.size(), 3);
+	CHECK_EQ(copy.capacity(), 4);
+
+	Array typed;
+	typed.set_typed(Variant::INT, StringName(), Variant());
+	for (int i = 0; i < 5; i++) {
+		typed.push_back(i);
+	}
+	Array typed_copy = Array::copy_of(typed);
+	CHECK(typed_copy.is_typed());
+	CHECK_EQ(typed_copy.get_typed_builtin(), Variant::INT);
+	CHECK_EQ(typed_copy.capacity(), 8);
+	CHECK_EQ(typed_copy, typed);
+
+	CHECK_EQ(Array::copy_of(Array()).capacity(), 0);
+}
+
+TEST_CASE("[Vector] shrink_to_fit on a non-Variant type") {
+	Vector<int> vector;
+	vector.reserve(32);
+	vector.push_back(1);
+	vector.push_back(2);
+	CHECK_EQ(vector.shrink_to_fit(), OK);
+	CHECK_EQ(vector.capacity(), 2U);
+	CHECK_EQ(vector[1], 2);
+
+	// A shared buffer forks; the other copy keeps its capacity.
+	Vector<int> shared = vector;
+	shared.reserve(16);
+	Vector<int> other = shared;
+	CHECK_EQ(other.shrink_to_fit(), OK);
+	CHECK_EQ(other.capacity(), 2U);
+	CHECK_EQ(shared.capacity(), 16U);
+	CHECK_EQ(other, shared);
+
+	vector.clear();
+	CHECK_EQ(vector.shrink_to_fit(), OK);
+	CHECK_EQ(vector.capacity(), 0U);
+}
+
 } // namespace TestArray

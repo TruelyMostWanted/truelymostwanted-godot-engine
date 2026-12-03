@@ -58,6 +58,7 @@
 			<param index="4" name="capacity" type="int" />
 			<description>
 				Creates a typed array from the [param base] array, like the constructor with four parameters, and reserves memory for [param capacity] elements. See [member capacity].
+				Fails if [param capacity] is negative or greater than [code]2147483647[/code].
 				[codeblock]
 				var scores: Array[int] = Array([], TYPE_INT, &amp;"", null, 1000)
 				[/codeblock]
@@ -103,7 +104,7 @@
 			<return type="Array" />
 			<param index="0" name="from" type="Array" />
 			<description>
-				Returns the same array as [param from]. If you need a copy of the array, use [method duplicate].
+				Returns the same array as [param from]. If you need a copy of the array, use [method duplicate] or [method copy_of].
 			</description>
 		</constructor>
 		<constructor name="Array">
@@ -111,6 +112,7 @@
 			<param index="0" name="capacity" type="int" />
 			<description>
 				Constructs an empty array that can hold [param capacity] elements without reallocating. See [member capacity].
+				Fails if [param capacity] is negative or greater than [code]2147483647[/code], or if it is a [bool]. A number is not converted to an [Array]: [code]5 as Array[/code] and assigning [code]5[/code] to an [Array] property stay errors.
 				[codeblock]
 				var enemies = Array(1000)
 				print(enemies.size())     # Prints 0
@@ -352,6 +354,18 @@
 			<return type="void" />
 			<description>
 				Removes all elements from the array. This is equivalent to using [method resize] with a size of [code]0[/code].
+			</description>
+		</method>
+		<method name="copy_of" qualifiers="static">
+			<return type="Array" />
+			<param index="0" name="from" type="Array" />
+			<description>
+				Returns a shallow copy of [param from] whose [member capacity] is the next power of two of its size ([code]0[/code] for an empty array). A typed array keeps its type. Unlike [method duplicate], the copy has room to grow before it reallocates.
+				[codeblock]
+				var items = [1, 2, 3]
+				var copy = Array.copy_of(items)
+				print(copy.capacity) # Prints 4
+				[/codeblock]
 			</description>
 		</method>
 		<method name="count" qualifiers="const">

@@ -35,6 +35,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, Object);
 STATIC_ASSERT_INCOMPLETE_TYPE(class, String);
 
 #include "core/math/math_funcs.h"
+#include "core/math/math_funcs_binary.h"
 #include "core/object/script_language.h"
 #include "core/templates/hashfuncs.h"
 #include "core/templates/vector.h"
@@ -348,6 +349,23 @@ Error Array::set_capacity(int64_t p_capacity) {
 Error Array::trim_excess() {
 	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
 	return _p->array.shrink_to_fit();
+}
+
+Array Array::copy_of(const Array &p_from) {
+	Array result;
+	result._p->typed = p_from._p->typed;
+	const int count = p_from.size();
+	if (count == 0) {
+		return result;
+	}
+	result._p->array.reserve_exact(MIN(Math::next_power_of_2((uint32_t)count), (uint32_t)INT32_MAX));
+	result._p->array.resize(count);
+	Variant *write = result._p->array.ptrw();
+	const Variant *read = p_from._p->array.ptr();
+	for (int i = 0; i < count; i++) {
+		write[i] = read[i];
+	}
+	return result;
 }
 
 Error Array::insert(int p_pos, const Variant &p_value) {
