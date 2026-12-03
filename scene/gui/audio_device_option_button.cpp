@@ -220,8 +220,8 @@ void AudioDeviceOptionButton::_bind_methods() {
 
 AudioDeviceOptionButton::AudioDeviceOptionButton() {
 	connect(SNAME("item_selected"), callable_mp(this, &AudioDeviceOptionButton::_on_item_selected));
-	PopupMenu *popup = get_popup();
-	popup->connect(SNAME("about_to_popup"), callable_mp(this, &AudioDeviceOptionButton::_on_about_to_popup));
-	popup->set_search_bar_enabled(true);
-	popup->set_search_bar_min_item_count(SEARCH_MIN_ITEM_COUNT);
+	PopupMenu *menu = get_popup();
+	menu->connect(SNAME("about_to_popup"), callable_mp(this, &AudioDeviceOptionButton::_on_about_to_popup));
+	menu->set_search_bar_enabled(true);
+	menu->set_search_bar_min_item_count(SEARCH_MIN_ITEM_COUNT);
 }
