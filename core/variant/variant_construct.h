@@ -585,8 +585,16 @@ public:
 			return;
 		}
 
+		const int64_t capacity = p_args[0]->operator int64_t();
+		if (capacity < 0 || capacity > INT32_MAX) {
+			r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+			r_error.argument = 0;
+			r_error.expected = Variant::INT;
+			return;
+		}
+
 		Array arr;
-		arr.reserve(p_args[0]->operator int64_t());
+		arr.reserve(capacity);
 		r_ret = arr;
 	}
 
@@ -626,9 +634,17 @@ public:
 			return;
 		}
 
+		const int64_t capacity = p_args[4]->operator int64_t();
+		if (capacity < 0 || capacity > INT32_MAX) {
+			r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+			r_error.argument = 4;
+			r_error.expected = Variant::INT;
+			return;
+		}
+
 		VariantConstructorTypedArray::construct(r_ret, p_args, r_error);
 		if (r_error.error == Callable::CallError::CALL_OK) {
-			VariantInternalAccessor<Array>::get(&r_ret).reserve(p_args[4]->operator int64_t());
+			VariantInternalAccessor<Array>::get(&r_ret).reserve(capacity);
 		}
 	}
 
@@ -638,14 +654,8 @@ public:
 	}
 
 	static void ptr_construct(void *p_base, const void **p_args) {
-		const Array &base_arr = PtrToArg<Array>::convert(p_args[0]);
-		const uint32_t type = PtrToArg<uint32_t>::convert(p_args[1]);
-		const StringName &class_name = PtrToArg<StringName>::convert(p_args[2]);
-		const Variant &script = PtrToArg<Variant>::convert(p_args[3]);
-		Array dst_arr = Array(base_arr, type, class_name, script);
-		dst_arr.reserve(PtrToArg<int64_t>::convert(p_args[4]));
-
-		PtrConstruct<Array>::construct(dst_arr, p_base);
+		VariantConstructorTypedArray::ptr_construct(p_base, p_args);
+		reinterpret_cast<Array *>(p_base)->reserve(PtrToArg<int64_t>::convert(p_args[4]));
 	}
 
 	static int get_argument_count() {

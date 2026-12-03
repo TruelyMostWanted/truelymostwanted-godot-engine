@@ -263,6 +263,16 @@ void Variant::_unregister_variant_constructors() {
 	}
 }
 
+void Variant::construct_conversion(Variant::Type p_type, Variant &r_base, const Variant *p_value, Callable::CallError &r_error) {
+	if (unlikely(p_type == Variant::ARRAY && (p_value->get_type() == Variant::INT || p_value->get_type() == Variant::FLOAT))) {
+		r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
+		r_error.argument = 0;
+		r_error.expected = Variant::ARRAY;
+		return;
+	}
+	construct(p_type, r_base, &p_value, 1, r_error);
+}
+
 void Variant::construct(Variant::Type p_type, Variant &r_base, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
 	ERR_FAIL_INDEX(p_type, Variant::VARIANT_MAX);
 	uint32_t s = construct_data[p_type].size();
