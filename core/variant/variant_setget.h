@@ -358,3 +358,54 @@ SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_s, set_ok_hsl_s, get_ok_hsl_s)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_l, set_ok_hsl_l, get_ok_hsl_l)
 
 SETGET_STRUCT_FUNC(Array, int64_t, capacity, set_capacity, capacity)
+
+// Capacity setter of the packed arrays (Vector<T>): exact and grow-only, like Array::set_capacity().
+template <typename T>
+void packed_array_set_capacity(Vector<T> &p_array, int64_t p_capacity) {
+	ERR_FAIL_COND_MSG(p_capacity < 0, vformat("Capacity must not be negative, got %d.", p_capacity));
+	ERR_FAIL_COND_MSG(p_capacity < p_array.size(), vformat("Capacity %d must not be smaller than the size %d.", p_capacity, p_array.size()));
+	ERR_FAIL_COND_MSG(p_capacity > INT32_MAX, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+	p_array.reserve_exact(p_capacity);
+}
+
+#define SETGET_PACKED_CAPACITY(m_base_type) \
+	struct VariantSetGet_##m_base_type##_capacity { \
+		static void get(const Variant *p_base, Variant *r_member) { \
+			VariantTypeAdjust<int64_t>::adjust(r_member); \
+			VariantInternalAccessor<int64_t>::get(r_member) = VariantInternalAccessor<m_base_type>::get(p_base).capacity(); \
+		} \
+		static inline void validated_get(const Variant *p_base, Variant *r_member) { \
+			VariantInternalAccessor<int64_t>::get(r_member) = VariantInternalAccessor<m_base_type>::get(p_base).capacity(); \
+		} \
+		static void ptr_get(const void *p_base, void *r_member) { \
+			PtrToArg<int64_t>::encode(PtrToArg<m_base_type>::convert(p_base).capacity(), r_member); \
+		} \
+		static void set(Variant *r_base, const Variant *p_value, bool &r_valid) { \
+			if (p_value->get_type() == Variant::INT) { \
+				packed_array_set_capacity(VariantInternalAccessor<m_base_type>::get(r_base), VariantInternalAccessor<int64_t>::get(p_value)); \
+				r_valid = true; \
+			} else { \
+				r_valid = false; \
+			} \
+		} \
+		static inline void validated_set(Variant *r_base, const Variant *p_value) { \
+			packed_array_set_capacity(VariantInternalAccessor<m_base_type>::get(r_base), VariantInternalAccessor<int64_t>::get(p_value)); \
+		} \
+		static void ptr_set(void *r_base, const void *p_member) { \
+			packed_array_set_capacity(*reinterpret_cast<m_base_type *>(r_base), PtrToArg<int64_t>::convert(p_member)); \
+		} \
+		static Variant::Type get_type() { \
+			return Variant::INT; \
+		} \
+	};
+
+SETGET_PACKED_CAPACITY(PackedByteArray)
+SETGET_PACKED_CAPACITY(PackedInt32Array)
+SETGET_PACKED_CAPACITY(PackedInt64Array)
+SETGET_PACKED_CAPACITY(PackedFloat32Array)
+SETGET_PACKED_CAPACITY(PackedFloat64Array)
+SETGET_PACKED_CAPACITY(PackedStringArray)
+SETGET_PACKED_CAPACITY(PackedVector2Array)
+SETGET_PACKED_CAPACITY(PackedVector3Array)
+SETGET_PACKED_CAPACITY(PackedColorArray)
+SETGET_PACKED_CAPACITY(PackedVector4Array)
