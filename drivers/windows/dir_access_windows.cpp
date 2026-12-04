@@ -354,6 +354,27 @@ Error DirAccessWindows::rename(String p_path, String p_new_path) {
 	}
 }
 
+Error DirAccessWindows::replace_file(const String &p_temp, const String &p_target) {
+	const Char16String temp_utf16 = fix_path(p_temp).utf16();
+	const Char16String target_utf16 = fix_path(p_target).utf16();
+	if (GetFileAttributesW((LPCWSTR)temp_utf16.get_data()) == INVALID_FILE_ATTRIBUTES) {
+		return ERR_FILE_NOT_FOUND;
+	}
+
+	// The loop of FileAccessWindows::_close(): retry because antiviruses briefly lock just written files.
+	for (int i = 0; i < 1000; i++) {
+		if (ReplaceFileW((LPCWSTR)target_utf16.get_data(), (LPCWSTR)temp_utf16.get_data(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, nullptr, nullptr)) {
+			return OK;
+		}
+		// MoveFileW only when no target exists, so it never removes the target first.
+		if (GetFileAttributesW((LPCWSTR)target_utf16.get_data()) == INVALID_FILE_ATTRIBUTES && MoveFileW((LPCWSTR)temp_utf16.get_data(), (LPCWSTR)target_utf16.get_data())) {
+			return OK;
+		}
+		OS::get_singleton()->delay_usec(1000);
+	}
+	return ERR_FILE_CANT_WRITE;
+}
+
 Error DirAccessWindows::remove(String p_path) {
 	String path = fix_path(p_path);
 	const Char16String &path_utf16 = path.utf16();
