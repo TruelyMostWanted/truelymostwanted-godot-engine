@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/variant/type_info.h"
+#include "core/variant/typed_array.h"
 #include "servers/physics_3d/physics_server_3d_types.h"
 #include "servers/physics_3d/queries/physics_cast_motion_result_3d.h"
 #include "servers/physics_3d/queries/physics_collide_shape_result_3d.h"
