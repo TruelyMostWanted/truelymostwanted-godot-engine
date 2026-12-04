@@ -4,9 +4,9 @@
 		Stores the results of a batch of ray intersection queries.
 	</brief_description>
 	<description>
-		This class contains the intersection information produced by [method PhysicsDirectSpaceState2D.intersect_rays_into]. Entry [code]i[/code] of every array belongs to ray [code]i[/code]. Rays that hit nothing keep the value of the column "miss" in each property description.
+		This class contains the intersection information produced by [method PhysicsDirectSpaceState2D.intersect_rays_into]. Entry [code]i[/code] of every array belongs to ray [code]i[/code]. Rays that hit nothing hold the miss value given in each property description. The [RID] of the colliding object is only available through [method get_collider_rid].
 		To read the result of a single ray query, see [PhysicsIntersectRayResult2D].
-		[b]Note:[/b] Create this object once and reuse it for every query. Every call resizes all arrays to the number of rays and rewrites every entry. Read the arrays after the call, but do not keep them across calls: an array held by a script makes the next rewrite copy it, and the buffer is no longer allocated once. In C#, every array property returns a new managed array, so prefer the indexed getters or read each array once per frame.
+		[b]Note:[/b] Create this object once and reuse it for every query. Every call resizes all arrays to the number of rays and rewrites every entry. Read the arrays after the call, but do not keep them across calls: an array held by a script makes the next rewrite copy it, and the buffer is allocated again. In C#, every array property returns a new managed array, so prefer the indexed getters or read each array once per frame.
 		[b]Note:[/b] Only [method PhysicsDirectSpaceState2D.intersect_rays_into] writes this object, on the calling thread. Reading it from another thread during a call is not safe.
 	</description>
 	<tutorials>
@@ -16,49 +16,49 @@
 			<return type="Object" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns the colliding object of ray [param ray_index], or [code]null[/code] if the ray missed, the object no longer exists or [param ray_index] is out of range.
+				Returns the colliding object of ray [param ray_index], or [code]null[/code] if the ray missed or the object no longer exists. If [param ray_index] is out of range, an error is printed and [code]null[/code] is returned.
 			</description>
 		</method>
 		<method name="get_collider_id" qualifiers="const">
 			<return type="int" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns the ID of the colliding object of ray [param ray_index], or [code]0[/code] if the ray missed or [param ray_index] is out of range.
+				Returns the ID of the colliding object of ray [param ray_index], or [code]0[/code] if the ray missed. If [param ray_index] is out of range, an error is printed and the same value is returned.
 			</description>
 		</method>
 		<method name="get_collider_rid" qualifiers="const">
 			<return type="RID" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns the [RID] of the colliding object of ray [param ray_index], or an invalid [RID] if the ray missed or [param ray_index] is out of range.
+				Returns the [RID] of the colliding object of ray [param ray_index], or an invalid [RID] if the ray missed. If [param ray_index] is out of range, an error is printed and the same value is returned.
 			</description>
 		</method>
 		<method name="get_collider_shape" qualifiers="const">
 			<return type="int" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns the shape index of the colliding shape of ray [param ray_index], or [code]0[/code] if the ray missed or [param ray_index] is out of range.
+				Returns the shape index of the colliding shape of ray [param ray_index], or [code]0[/code] if the ray missed. If [param ray_index] is out of range, an error is printed and the same value is returned.
 			</description>
 		</method>
 		<method name="get_normal" qualifiers="const">
 			<return type="Vector2" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns the normal at the intersection point of ray [param ray_index], or [code]Vector2(0, 0)[/code] if the ray missed or [param ray_index] is out of range.
+				Returns the normal at the intersection point of ray [param ray_index], or [code]Vector2(0, 0)[/code] if the ray missed. If [param ray_index] is out of range, an error is printed and the same value is returned.
 			</description>
 		</method>
 		<method name="get_position" qualifiers="const">
 			<return type="Vector2" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns the intersection point of ray [param ray_index], in global coordinates, or [code]Vector2(0, 0)[/code] if the ray missed or [param ray_index] is out of range.
+				Returns the intersection point of ray [param ray_index], in global coordinates, or [code]Vector2(0, 0)[/code] if the ray missed. If [param ray_index] is out of range, an error is printed and the same value is returned.
 			</description>
 		</method>
 		<method name="is_hit" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="ray_index" type="int" />
 			<description>
-				Returns [code]true[/code] if ray [param ray_index] hit a shape. Returns [code]false[/code] if the ray missed or [param ray_index] is out of range.
+				Returns [code]true[/code] if ray [param ray_index] hit a shape. Returns [code]false[/code] if the ray missed. If [param ray_index] is out of range, an error is printed and the same value is returned.
 			</description>
 		</method>
 	</methods>

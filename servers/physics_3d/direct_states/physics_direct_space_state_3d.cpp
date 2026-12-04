@@ -204,8 +204,11 @@ bool PhysicsDirectSpaceState3D::_get_rest_info_into(RequiredParam<PhysicsShapeQu
 }
 
 int PhysicsDirectSpaceState3D::_intersect_rays_into(RequiredParam<PhysicsRayQueryParameters3D> p_ray_query, const PackedVector3Array &p_from, const PackedVector3Array &p_to, RequiredParam<PhysicsIntersectRaysResult3D> p_result, const TypedArray<RID> &p_exclude_per_ray) {
-	EXTRACT_PARAM_OR_FAIL_V(ray_query, p_ray_query, 0);
 	EXTRACT_PARAM_OR_FAIL_V(result, p_result, 0);
+	if (unlikely(p_ray_query._is_null_dont_use())) {
+		result->_clear(); // A failed query leaves no stale rows.
+	}
+	EXTRACT_PARAM_OR_FAIL_V(ray_query, p_ray_query, 0);
 
 	const int count = p_from.size();
 	const bool use_per_ray = !p_exclude_per_ray.is_empty();
@@ -220,6 +223,7 @@ int PhysicsDirectSpaceState3D::_intersect_rays_into(RequiredParam<PhysicsRayQuer
 		return 0;
 	}
 
+	// The raw pointers below stay valid because intersect_ray() never touches the result.
 	// One copy of the parameters per batch; from, to and the per-ray RID change per ray.
 	PS3DT::RayParameters params = ray_query->get_parameters();
 	uint8_t *hits = result->hits.ptrw();
