@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTTPServerResponse" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The answer to one [HTTPServerRequest].
+	</brief_description>
+	<description>
+		[HTTPServerResponse] is passed to a route handler of [method HTTPServer.add_route] and to [signal HTTPServer.request_received]. Set headers with [method set_header] or [method add_header], then answer once with [method send], [method send_text] or [method send_json]. Sending only queues the answer; the server writes it in its next poll and closes the connection.
+		The response holds its connection, not the server, so a handler may keep it and send later, for example after an [code]await[/code]. Set [member HTTPServer.response_timeout] to [code]0[/code] if that can take longer than its default.
+		[codeblocks]
+		[gdscript]
+		func _on_status(request: HTTPServerRequest, response: HTTPServerResponse):
+			response.set_header("Cache-Control", "no-store")
+			await get_tree().create_timer(1.0).timeout
+			response.send_json(200, {"score": 42})
+		[/gdscript]
+		[csharp]
+		private async void OnStatus(HttpServerRequest request, HttpServerResponse response)
+		{
+			response.SetHeader("Cache-Control", "no-store");
+			await ToSignal(GetTree().CreateTimer(1.0), SceneTreeTimer.SignalName.Timeout);
+			response.SendJson(200, new Godot.Collections.Dictionary { { "score", 42 } });
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_header">
+			<return type="int" enum="Error" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Adds a header line, also if a header with this [param name] exists, for example a second [code]Set-Cookie[/code]. Returns [constant ERR_INVALID_PARAMETER] for a name that is not an HTTP token or a value with a line break or NUL, and [constant ERR_ALREADY_IN_USE] after the response was sent.
+			</description>
+		</method>
+		<method name="is_sent" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] once [method send] or one of its variants returned [constant OK].
+			</description>
+		</method>
+		<method name="send">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="body" type="PackedByteArray" default="PackedByteArray()" />
+			<param index="2" name="content_type" type="String" default="&quot;application/octet-stream&quot;" />
+			<description>
+				Queues the answer with [param status_code] (from [code]200[/code] to [code]599[/code]), [param body] and the [code]Content-Type[/code] [param content_type]. An empty [param content_type] keeps one set with [method set_header]. The server writes [code]Content-Length[/code] and [code]Connection: close[/code] itself; such headers set by the game are dropped. For a [code]HEAD[/code] request only the headers are written.
+				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], after the server answered [code]408[/code] or [code]500[/code] itself, or when the client closed the connection. [method is_sent] stays [code]false[/code] then.
+			</description>
+		</method>
+		<method name="send_json">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="data" type="Variant" />
+			<description>
+				Sends [param data] converted with [method JSON.stringify], with the content type [code]application/json[/code]. See [method send].
+			</description>
+		</method>
+		<method name="send_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="text" type="String" />
+			<param index="2" name="content_type" type="String" default="&quot;text/plain; charset=utf-8&quot;" />
+			<description>
+				Sends [param text] encoded as UTF-8. See [method send].
+			</description>
+		</method>
+		<method name="set_header">
+			<return type="int" enum="Error" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Sets a header, replacing every header with the same [param name] (compared without case). Returns the same errors as [method add_header].
+			</description>
+		</method>
+	</methods>
+</class>
