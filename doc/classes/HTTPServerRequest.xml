@@ -67,10 +67,10 @@
 			The values of the [code]{name}[/code] segments of the matched route pattern, by name. Empty for [signal HTTPServer.request_received].
 		</member>
 		<member name="path" type="String" setter="" getter="get_path">
-			The path of the request target without the query, each segment decoded with [method String.uri_file_decode]. Segments [code].[/code] and [code]..[/code] and segments that decode to [code]/[/code] or NUL are rejected with [code]400[/code], so the path never contains them.
+			The path of the request target without the query, each segment percent-decoded by the server's own decoder. A segment that does not decode to valid UTF-8 is rejected with [code]400[/code]. Segments [code].[/code] and [code]..[/code] and segments that decode to [code]/[/code] or NUL are rejected with [code]400[/code], so the path never contains them.
 		</member>
 		<member name="query" type="Dictionary" setter="" getter="get_query">
-			The query of the request target as names mapped to values, decoded like [method String.uri_decode] with [code]+[/code] as a space. For a repeated name, the last value wins; [member query_string] keeps every value.
+			The query of the request target as names mapped to values, percent-decoded by the server's own decoder, with [code]+[/code] as a space. A key or value that does not decode to valid UTF-8 is kept as received. For a repeated name, the last value wins; [member query_string] keeps every value.
 		</member>
 		<member name="query_string" type="String" setter="" getter="get_query_string">
 			The query of the request target as received, without the [code]?[/code].
