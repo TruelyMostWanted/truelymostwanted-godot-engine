@@ -1,7 +1,5 @@
 # AGENTS.md
 
-Entry point for AI agents and people working on this engine fork.
-
 **truelymostwanted-godot-engine** is a fork of [godotengine/godot](https://github.com/godotengine/godot). It builds `truely-godot-engine`: extra native features for resources, paths, packs, servers and settings, usable from GDScript, C# and GDExtension.
 
 **Every task runs through a GitHub issue** in this repository. Plan in the chat, document in the issue and the wiki.
