@@ -44,6 +44,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/file_access_zip.h"
+#include "core/io/http_server.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
 #include "core/io/resource_database.h"
@@ -5286,6 +5287,9 @@ bool Main::iteration() {
 		exit = true;
 	}
 	message_queue->flush();
+
+	GodotProfileZoneGrouped(_profile_zone, "HTTPServer::poll_listening_servers");
+	HTTPServer::poll_listening_servers();
 
 #ifndef NAVIGATION_2D_DISABLED
 	GodotProfileZoneGrouped(_profile_zone, "process 2D navigation");

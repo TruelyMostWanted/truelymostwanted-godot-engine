@@ -170,6 +170,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **HTTPRequestTarget** / **HTTPResponse**: `HTTPRequestTarget` is a `Resource` with URL, method, headers and body of a request, editable in the inspector; `HTTPRequest` takes it and returns an `HTTPResponse`. In code: `scene/resources/http_request_target.*`, `scene/main/http_response.*`, `editor/inspector/http_request_target_editor_plugin.*`. Wiki: [`HTTP-Requests`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/HTTP-Requests).
 
+**HTTPServer** (`HTTPServer`, `HTTPServerRequest`, `HTTPServerResponse`, internal `HTTPServerConnection`): a small HTTP/1.0 and 1.1 server on top of `TCPServer` for games (OAuth callbacks, local tool APIs). Routes map a method and a pattern with `{name}` segments to a Callable; the engine polls every listening server once per frame in `Main::iteration()` within a 2 ms budget. Binds to `127.0.0.1` by default and checks `Host` against `allowed_hosts`. Not available on the web. Data model: #686. In code: `core/io/http_server*.*`. Not to confuse with the editor-only `EditorHTTPServer` of the web export.
+
 ### I
 
 **INI**: INI text format (Variant syntax plus a plain mode). In code: `core/io/ini_format.*`. Wiki: [`INI`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/INI).
@@ -429,4 +431,5 @@ Feature area to main files. Each class has `doc/classes/<Class>.xml` (module cla
 | Achievements | `Achievement`, `AchievementCondition`, `Achievements`, `AchievementState`, `AchievementsServer`, `AchievementItem`, `AchievementView`, `AchievementProgressBar`, `AchievementPopup` | `scene/resources/achievement*.*`, `scene/main/achievements_server.*`, `scene/gui/achievement_*.*` | `tests/scene/test_achievements_server.cpp` |
 | Cheat codes | `CheatCode`, `CheatStep`, `CheatCodesSettingsEditor` | `core/input/cheat_code.*`, `core/object/command_server_cheats.cpp`, `editor/settings/cheat_codes_settings_editor.*` | `tests/scene/test_cheat_codes.cpp` |
 | Packed array views (C#) | `Godot.Collections.PackedArray<T>` | `modules/mono/glue/GodotSharp/GodotSharp/Core/PackedArray.cs`, `Core/Variant.cs`, `Core/NativeInterop/InteropStructs.cs` | test project `packed-array-views` |
+| HTTP server | `HTTPServer`, `HTTPServerRequest`, `HTTPServerResponse`, `HTTPServerConnection` (internal) | `core/io/http_server*.*`, poll in `main/main.cpp` | test project |
 | Physics intersect rays | `PhysicsIntersectRaysResult2D`, `PhysicsIntersectRaysResult3D`, `intersect_rays_into()` | `servers/physics_3d/queries/physics_intersect_rays_result_3d.*`, `servers/physics_2d/queries/physics_intersect_rays_result_2d.*`, `servers/physics_3d/direct_states/physics_direct_space_state_3d.*`, `servers/physics_2d/direct_states/physics_direct_space_state_2d.*` | test project `physics-intersect-rays`, `tests/servers/test_physics_intersect_rays.cpp` |
