@@ -328,6 +328,32 @@ public partial struct Variant : IDisposable
     public Color[] AsColorArray() =>
         VariantUtils.ConvertAsPackedColorArrayToSystemArray((godot_variant)NativeVar);
 
+    /// <summary>
+    /// Returns a read-only view of the packed array in this <see cref="Variant"/>.
+    /// The view shares the engine buffer and does not copy it. It adds its own reference,
+    /// so dispose the view and the <see cref="Variant"/>.
+    /// </summary>
+    /// <remarks>
+    /// <typeparamref name="T"/> must be the element type of the packed array, for example
+    /// <see langword="long"/> for a <c>PackedInt64Array</c>: nothing is converted. Do not call
+    /// this method while another thread writes to, resizes or frees the packed array this
+    /// <see cref="Variant"/> shares, and not on a copy of a <see cref="Variant"/> that was
+    /// disposed through another copy: both are undefined behavior that C# cannot detect.
+    /// </remarks>
+    /// <exception cref="InvalidCastException">
+    /// <typeparamref name="T"/> does not match the packed array type exactly, is none of the nine
+    /// element types, or this <see cref="Variant"/> holds no packed array (also when it is
+    /// <see langword="default"/> or was disposed).
+    /// </exception>
+    /// <exception cref="OverflowException">
+    /// The packed array has more than <see cref="int.MaxValue"/> elements. No view is created.
+    /// </exception>
+    /// <typeparam name="T">The element type of the packed array.</typeparam>
+    /// <returns>A view to dispose as soon as the data is read.</returns>
+    public Collections.PackedArray<T> AsPackedArray<T>()
+        where T : unmanaged =>
+        Collections.PackedArray<T>.CreateFromVariant((godot_variant)NativeVar);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T[] AsGodotObjectArray<T>()
         where T : GodotObject =>
