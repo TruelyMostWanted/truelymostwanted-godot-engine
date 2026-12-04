@@ -37,6 +37,7 @@
 #include "servers/physics_3d/queries/physics_get_rest_info_result_3d.h"
 #include "servers/physics_3d/queries/physics_intersect_point_result_3d.h"
 #include "servers/physics_3d/queries/physics_intersect_ray_result_3d.h"
+#include "servers/physics_3d/queries/physics_intersect_rays_result_3d.h"
 #include "servers/physics_3d/queries/physics_intersect_shape_result_3d.h"
 #include "servers/physics_3d/queries/physics_point_query_parameters_3d.h"
 #include "servers/physics_3d/queries/physics_ray_query_parameters_3d.h"
@@ -59,6 +60,7 @@ private:
 	bool _cast_motion_into(RequiredParam<PhysicsShapeQueryParameters3D> p_shape_query, RequiredParam<PhysicsCastMotionResult3D> p_result);
 	bool _collide_shape_into(RequiredParam<PhysicsShapeQueryParameters3D> p_shape_query, RequiredParam<PhysicsCollideShapeResult3D> p_result);
 	bool _get_rest_info_into(RequiredParam<PhysicsShapeQueryParameters3D> p_shape_query, RequiredParam<PhysicsGetRestInfoResult3D> p_result);
+	int _intersect_rays_into(RequiredParam<PhysicsRayQueryParameters3D> p_ray_query, const PackedVector3Array &p_from, const PackedVector3Array &p_to, RequiredParam<PhysicsIntersectRaysResult3D> p_result, const TypedArray<RID> &p_exclude_per_ray = TypedArray<RID>());
 
 protected:
 	static void _bind_methods();

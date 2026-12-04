@@ -203,6 +203,77 @@ bool PhysicsDirectSpaceState2D::_get_rest_info_into(RequiredParam<PhysicsShapeQu
 	return rest_info(shape_query->get_parameters(), &result->result);
 }
 
+int PhysicsDirectSpaceState2D::_intersect_rays_into(RequiredParam<PhysicsRayQueryParameters2D> p_ray_query, const PackedVector2Array &p_from, const PackedVector2Array &p_to, RequiredParam<PhysicsIntersectRaysResult2D> p_result, const TypedArray<RID> &p_exclude_per_ray) {
+	EXTRACT_PARAM_OR_FAIL_V(ray_query, p_ray_query, 0);
+	EXTRACT_PARAM_OR_FAIL_V(result, p_result, 0);
+
+	const int count = p_from.size();
+	const bool use_per_ray = !p_exclude_per_ray.is_empty();
+	if (p_to.size() != count || (use_per_ray && p_exclude_per_ray.size() != count)) {
+		result->_clear();
+		ERR_FAIL_V_MSG(0, "intersect_rays_into(): 'from' and 'to' need the same size, and 'exclude_per_ray' must be empty or have the same size.");
+	}
+
+	result->_resize(count);
+	result->hit_count = 0;
+	if (count == 0) {
+		return 0;
+	}
+
+	// One copy of the parameters per batch; from, to and the per-ray RID change per ray.
+	PS2DT::RayParameters params = ray_query->get_parameters();
+	uint8_t *hits = result->hits.ptrw();
+	Vector2 *positions = result->positions.ptrw();
+	Vector2 *normals = result->normals.ptrw();
+	int64_t *collider_ids = result->collider_ids.ptrw();
+	int32_t *shapes = result->collider_shapes.ptrw();
+	RID *rids = result->collider_rids.ptr();
+	const Vector2 *from = p_from.ptr();
+	const Vector2 *to = p_to.ptr();
+
+	int hit_count = 0;
+	for (int i = 0; i < count; i++) {
+		params.from = from[i];
+		params.to = to[i];
+
+		RID per_ray;
+		bool added = false;
+		if (use_per_ray) {
+			per_ray = p_exclude_per_ray[i];
+			added = per_ray.is_valid() && !params.exclude.has(per_ray);
+			if (added) {
+				params.exclude.insert(per_ray);
+			}
+		}
+
+		PS2DT::RayResult r; // Fresh per ray: backends leave it untouched on a miss.
+		const bool hit = intersect_ray(params, r);
+		if (hit) {
+			hits[i] = 1;
+			positions[i] = r.position;
+			normals[i] = r.normal;
+			collider_ids[i] = (int64_t)r.collider_id;
+			shapes[i] = r.shape;
+			rids[i] = r.rid;
+			hit_count++;
+		} else {
+			hits[i] = 0;
+			positions[i] = Vector2();
+			normals[i] = Vector2();
+			collider_ids[i] = 0;
+			shapes[i] = 0;
+			rids[i] = RID();
+		}
+
+		if (added) {
+			params.exclude.erase(per_ray); // Never erase a RID of the shared set.
+		}
+	}
+
+	result->hit_count = hit_count;
+	return hit_count;
+}
+
 PhysicsDirectSpaceState2D::PhysicsDirectSpaceState2D() {
 }
 
@@ -220,4 +291,5 @@ void PhysicsDirectSpaceState2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("cast_motion_into", "parameters", "result"), &PhysicsDirectSpaceState2D::_cast_motion_into);
 	ClassDB::bind_method(D_METHOD("collide_shape_into", "parameters", "result"), &PhysicsDirectSpaceState2D::_collide_shape_into);
 	ClassDB::bind_method(D_METHOD("get_rest_info_into", "parameters", "result"), &PhysicsDirectSpaceState2D::_get_rest_info_into);
+	ClassDB::bind_method(D_METHOD("intersect_rays_into", "parameters", "from", "to", "result", "exclude_per_ray"), &PhysicsDirectSpaceState2D::_intersect_rays_into, DEFVAL(TypedArray<RID>()));
 }

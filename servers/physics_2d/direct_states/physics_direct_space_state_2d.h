@@ -37,6 +37,7 @@
 #include "servers/physics_2d/queries/physics_get_rest_info_result_2d.h"
 #include "servers/physics_2d/queries/physics_intersect_point_result_2d.h"
 #include "servers/physics_2d/queries/physics_intersect_ray_result_2d.h"
+#include "servers/physics_2d/queries/physics_intersect_rays_result_2d.h"
 #include "servers/physics_2d/queries/physics_intersect_shape_result_2d.h"
 #include "servers/physics_2d/queries/physics_point_query_parameters_2d.h"
 #include "servers/physics_2d/queries/physics_ray_query_parameters_2d.h"
@@ -58,6 +59,7 @@ class PhysicsDirectSpaceState2D : public Object {
 	bool _cast_motion_into(RequiredParam<PhysicsShapeQueryParameters2D> p_shape_query, RequiredParam<PhysicsCastMotionResult2D> p_result);
 	bool _collide_shape_into(RequiredParam<PhysicsShapeQueryParameters2D> p_shape_query, RequiredParam<PhysicsCollideShapeResult2D> p_result);
 	bool _get_rest_info_into(RequiredParam<PhysicsShapeQueryParameters2D> p_shape_query, RequiredParam<PhysicsGetRestInfoResult2D> p_result);
+	int _intersect_rays_into(RequiredParam<PhysicsRayQueryParameters2D> p_ray_query, const PackedVector2Array &p_from, const PackedVector2Array &p_to, RequiredParam<PhysicsIntersectRaysResult2D> p_result, const TypedArray<RID> &p_exclude_per_ray = TypedArray<RID>());
 
 protected:
 	static void _bind_methods();

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PhysicsIntersectRaysResult2D" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Stores the results of a batch of ray intersection queries.
+	</brief_description>
+	<description>
+		This class contains the intersection information produced by [method PhysicsDirectSpaceState2D.intersect_rays_into]. Entry [code]i[/code] of every array belongs to ray [code]i[/code]. Rays that hit nothing keep the value of the column "miss" in each property description.
+		To read the result of a single ray query, see [PhysicsIntersectRayResult2D].
+		[b]Note:[/b] Create this object once and reuse it for every query. Every call resizes all arrays to the number of rays and rewrites every entry. Read the arrays after the call, but do not keep them across calls: an array held by a script makes the next rewrite copy it, and the buffer is no longer allocated once. In C#, every array property returns a new managed array, so prefer the indexed getters or read each array once per frame.
+		[b]Note:[/b] Only [method PhysicsDirectSpaceState2D.intersect_rays_into] writes this object, on the calling thread. Reading it from another thread during a call is not safe.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_collider" qualifiers="const">
+			<return type="Object" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns the colliding object of ray [param ray_index], or [code]null[/code] if the ray missed, the object no longer exists or [param ray_index] is out of range.
+			</description>
+		</method>
+		<method name="get_collider_id" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns the ID of the colliding object of ray [param ray_index], or [code]0[/code] if the ray missed or [param ray_index] is out of range.
+			</description>
+		</method>
+		<method name="get_collider_rid" qualifiers="const">
+			<return type="RID" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns the [RID] of the colliding object of ray [param ray_index], or an invalid [RID] if the ray missed or [param ray_index] is out of range.
+			</description>
+		</method>
+		<method name="get_collider_shape" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns the shape index of the colliding shape of ray [param ray_index], or [code]0[/code] if the ray missed or [param ray_index] is out of range.
+			</description>
+		</method>
+		<method name="get_normal" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns the normal at the intersection point of ray [param ray_index], or [code]Vector2(0, 0)[/code] if the ray missed or [param ray_index] is out of range.
+			</description>
+		</method>
+		<method name="get_position" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns the intersection point of ray [param ray_index], in global coordinates, or [code]Vector2(0, 0)[/code] if the ray missed or [param ray_index] is out of range.
+			</description>
+		</method>
+		<method name="is_hit" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="ray_index" type="int" />
+			<description>
+				Returns [code]true[/code] if ray [param ray_index] hit a shape. Returns [code]false[/code] if the ray missed or [param ray_index] is out of range.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="collider_ids" type="PackedInt64Array" setter="" getter="get_collider_ids" default="PackedInt64Array()">
+			The ID of the colliding object of each ray, [code]0[/code] for a miss. Bodies that exist only on the physics server also have the ID [code]0[/code]; use [member hits] to tell a miss from a hit.
+		</member>
+		<member name="collider_shapes" type="PackedInt32Array" setter="" getter="get_collider_shapes" default="PackedInt32Array()">
+			The shape index of the colliding shape of each ray, [code]0[/code] for a miss.
+		</member>
+		<member name="hit_count" type="int" setter="" getter="get_hit_count" default="0">
+			The number of rays that hit a shape in the last [method PhysicsDirectSpaceState2D.intersect_rays_into] call.
+		</member>
+		<member name="hits" type="PackedByteArray" setter="" getter="get_hits" default="PackedByteArray()">
+			One byte per ray: [code]1[/code] if the ray hit a shape, [code]0[/code] for a miss.
+		</member>
+		<member name="normals" type="PackedVector2Array" setter="" getter="get_normals" default="PackedVector2Array()">
+			The normal at each intersection point, [code]Vector2(0, 0)[/code] for a miss.
+		</member>
+		<member name="positions" type="PackedVector2Array" setter="" getter="get_positions" default="PackedVector2Array()">
+			The intersection point of each ray, in global coordinates, [code]Vector2(0, 0)[/code] for a miss.
+		</member>
+	</members>
+</class>
