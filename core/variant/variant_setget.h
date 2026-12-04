@@ -359,16 +359,9 @@ SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_l, set_ok_hsl_l, get_ok_hsl_l)
 
 SETGET_STRUCT_FUNC(Array, int64_t, capacity, set_capacity, capacity)
 
-// Capacity of the packed arrays (Vector<T>); shared by the setget members and the bound methods.
+// Capacity setter of the packed arrays (Vector<T>): exact and grow-only, like Array::set_capacity().
 template <typename T>
-static inline Error packed_array_reserve(Vector<T> &p_array, int64_t p_capacity) {
-	ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
-	ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
-	return p_array.reserve(p_capacity);
-}
-
-template <typename T>
-static inline void packed_array_set_capacity(Vector<T> &p_array, int64_t p_capacity) {
+void packed_array_set_capacity(Vector<T> &p_array, int64_t p_capacity) {
 	ERR_FAIL_COND_MSG(p_capacity < 0, vformat("Capacity must not be negative, got %d.", p_capacity));
 	ERR_FAIL_COND_MSG(p_capacity < p_array.size(), vformat("Capacity %d must not be smaller than the size %d.", p_capacity, p_array.size()));
 	ERR_FAIL_COND_MSG(p_capacity > INT32_MAX, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));

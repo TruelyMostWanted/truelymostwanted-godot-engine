@@ -224,8 +224,8 @@
 	</methods>
 	<members>
 		<member name="capacity" type="int" setter="" getter="" default="0">
-			The number of elements the array can hold without reallocating. It is always at least [method size]. Setting it reserves exactly that capacity; it never shrinks the array, use [method trim_excess] for that. Setting a value smaller than [method size] or negative fails with an error.
-			Appending past the capacity grows it by 1.5 times. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(element)[/code].
+			The number of elements the array can hold without reallocating. It is always at least [method size]. Setting it reserves exactly that capacity; it never shrinks the array, use [method trim_excess] for that. Setting a value smaller than [method size], negative or larger than [code]2147483647[/code] fails with an error.
+			Appending past the capacity grows it by 1.5 times. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(element)[/code].
 		</member>
 	</members>
 	<operators>

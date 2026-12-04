@@ -38,7 +38,6 @@
 #include "core/variant/method_ptrcall.h"
 #include "core/variant/variant.h"
 #include "core/variant/variant_internal.h"
-#include "core/variant/variant_setget.h"
 
 typedef void (*VariantFunc)(Variant &r_ret, Variant &p_self, const Variant **p_args);
 typedef void (*VariantConstructFunc)(Variant &r_ret, const Variant **p_args);
@@ -1237,7 +1236,9 @@ struct _VariantCall {
 
 	template <typename T>
 	static Error func_packed_reserve(Vector<T> *p_vector, int64_t p_capacity) {
-		return packed_array_reserve(*p_vector, p_capacity);
+		ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
+		ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+		return p_vector->reserve(p_capacity);
 	}
 
 #ifndef DISABLE_DEPRECATED
@@ -3065,6 +3066,8 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedVector4Array, count, sarray("value"), varray());
 	bind_method(PackedVector4Array, erase, sarray("value"), varray());
 }
+
+#undef BIND_PACKED_CAPACITY
 
 static void _register_variant_builtin_constants() {
 	/* Register constants */
