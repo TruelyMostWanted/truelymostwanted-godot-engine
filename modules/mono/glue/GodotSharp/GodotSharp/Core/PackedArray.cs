@@ -26,10 +26,11 @@ namespace Godot.Collections
     /// </para>
     /// <para>
     /// The view is a snapshot: while it lives, the engine copies the whole buffer before its
-    /// next write and the view keeps the old values. A view that is kept in a field while the
-    /// engine writes each frame therefore costs one full copy per frame. A view that is not
-    /// disposed has the same cost until its finalizer runs, and the editor and debug exports
-    /// then print a warning once per <typeparamref name="T"/>. Engine code that took a raw
+    /// next write and the view keeps the old values. After that write the engine owns a new
+    /// buffer alone, so one kept view costs one copy, not one per frame; the view then holds a
+    /// stale second buffer of the same size until it is disposed. A copy per frame needs a new
+    /// view each frame. A view that is not disposed keeps the stale buffer until its finalizer
+    /// runs, and the editor and debug exports then print a warning once per <typeparamref name="T"/>. Engine code that took a raw
     /// pointer to the buffer before the view existed and still writes through it is the
     /// exception: the view may then show changed or torn values, the memory stays valid.
     /// </para>
