@@ -1,0 +1,127 @@
+/**************************************************************************/
+/*  http_server.h                                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/http_client.h"
+#include "core/io/http_server_connection.h"
+#include "core/io/http_server_request.h"
+#include "core/io/http_server_response.h"
+#include "core/io/tcp_server.h"
+#include "core/os/mutex.h"
+
+// A small HTTP/1.0 and 1.1 server on top of `TCPServer`, polled by the engine every frame.
+// Handlers and `poll()` run on the main thread only.
+class HTTPServer : public RefCounted {
+	GDCLASS(HTTPServer, RefCounted);
+
+public:
+	// Engine poll budget per frame. An estimate until it is measured (#687).
+	static constexpr uint64_t ENGINE_POLL_BUDGET_USEC = 2000;
+
+private:
+	struct Route {
+		HTTPClient::Method method = HTTPClient::METHOD_GET;
+		String pattern;
+		Vector<String> segments;
+		Callable callable;
+	};
+
+	Ref<TCPServer> tcp_server;
+	LocalVector<Route> routes;
+	LocalVector<Ref<HTTPServerConnection>> connections;
+	uint32_t poll_cursor = 0;
+
+	PackedStringArray allowed_hosts = { "localhost", "127.0.0.1" };
+	// `listen()` warns about the default list on a non-loopback bind until the list was set.
+	bool allowed_hosts_set = false;
+	int max_connections = 32;
+	int max_header_size = 8192;
+	int max_body_size = 1048576;
+	double request_timeout = 10.0;
+	double response_timeout = 30.0;
+
+	// Listening servers, polled by `poll_listening_servers()`. The Mutex guards only this list.
+	static LocalVector<HTTPServer *> listening;
+	static uint32_t server_cursor;
+	static Mutex listening_mutex;
+
+	static bool _is_parameter_segment(const String &p_segment);
+	static bool _is_more_specific(const Route &p_route, const Route &p_other);
+	static bool _is_loopback(const IPAddress &p_address);
+
+	bool _is_listening() const;
+	bool _is_host_allowed(const String &p_host) const;
+	uint64_t _seconds_to_usec(double p_seconds) const;
+
+	bool _poll(uint64_t p_deadline_usec);
+	void _accept_connections();
+	void _remove_closed_connections();
+	void _poll_connection(const Ref<HTTPServerConnection> &p_connection);
+	void _read_head(const Ref<HTTPServerConnection> &p_connection);
+	void _read_body(const Ref<HTTPServerConnection> &p_connection);
+	void _write(const Ref<HTTPServerConnection> &p_connection);
+	// Returns 0 when the head is valid, else the status code to answer with.
+	int _parse_head(const Ref<HTTPServerConnection> &p_connection, int p_head_size);
+	void _dispatch(const Ref<HTTPServerConnection> &p_connection);
+	void _answer(const Ref<HTTPServerConnection> &p_connection, int p_status_code, const String &p_allow = String(), bool p_head_only = false);
+	void _fail(const Ref<HTTPServerConnection> &p_connection, int p_status_code);
+
+protected:
+	static void _bind_methods();
+
+public:
+	static bool is_available();
+	// Called by `Main::iteration()` once per frame, with `ENGINE_POLL_BUDGET_USEC`.
+	static void poll_listening_servers();
+
+	Error listen(int p_port, const String &p_bind_address = "127.0.0.1");
+	void stop();
+	void poll();
+	int get_local_port() const;
+
+	void add_route(HTTPClient::Method p_method, const String &p_pattern, const Callable &p_callable);
+	void remove_route(HTTPClient::Method p_method, const String &p_pattern);
+
+	void set_allowed_hosts(const PackedStringArray &p_hosts);
+	PackedStringArray get_allowed_hosts() const;
+	void set_max_connections(int p_count);
+	int get_max_connections() const;
+	void set_max_header_size(int p_bytes);
+	int get_max_header_size() const;
+	void set_max_body_size(int p_bytes);
+	int get_max_body_size() const;
+	void set_request_timeout(double p_seconds);
+	double get_request_timeout() const;
+	void set_response_timeout(double p_seconds);
+	double get_response_timeout() const;
+
+	~HTTPServer();
+};

@@ -63,6 +63,7 @@
 #include "core/io/files_manifest_server.h"
 #include "core/io/files_manifest_validation.h"
 #include "core/io/http_client.h"
+#include "core/io/http_server.h"
 #include "core/io/image_loader.h"
 #include "core/io/image_resource_format.h"
 #include "core/io/ini_format.h"
@@ -300,6 +301,10 @@ void register_core_types() {
 	GDREGISTER_CLASS(StreamPeerGZIP);
 	GDREGISTER_CLASS(StreamPeerTCP);
 	GDREGISTER_CLASS(TCPServer);
+	GDREGISTER_CLASS(HTTPServer);
+	GDREGISTER_CLASS(HTTPServerRequest);
+	GDREGISTER_CLASS(HTTPServerResponse);
+	GDREGISTER_INTERNAL_CLASS(HTTPServerConnection);
 
 	// IPC using UNIX domain sockets.
 	GDREGISTER_CLASS(StreamPeerUDS);
