@@ -49,7 +49,7 @@
 		<method name="get_text" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the [member body] decoded as UTF-8 text.
+				Returns the [member body] decoded as UTF-8 text, or an empty [String] if the body is not valid UTF-8. No error is printed for invalid UTF-8.
 			</description>
 		</method>
 	</methods>

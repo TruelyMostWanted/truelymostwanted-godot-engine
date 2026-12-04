@@ -6,7 +6,7 @@
 	<description>
 		[HTTPServer] answers HTTP/1.0 and HTTP/1.1 requests on one port, for example OAuth callbacks, local tool APIs or a remote control from a phone on the same network. It is built on [TCPServer]. Every answer closes its connection ([code]Connection: close[/code]); a body is read only with [code]Content-Length[/code].
 		Register a handler per method and path with [method add_route]. A handler receives an [HTTPServerRequest] and an [HTTPServerResponse] and answers with [method HTTPServerResponse.send] or its variants. It may keep the response and send later, for example after an [code]await[/code]. Requests that match no route go to [signal request_received], or get [code]404[/code] if nothing is connected to it.
-		While the server listens, the engine polls it once per frame after [method MainLoop._process], so no [method poll] call is needed. All listening servers share a budget of 2 ms per frame; a running handler is never cut. Handlers and [method poll] run on the main thread only.
+		While the server listens, the engine polls it once per frame after [method MainLoop._process], so no [method poll] call is needed. All listening servers share a budget of 2 ms per frame; a running handler is never cut. Handlers and [method poll] run on the main thread only. Keep the server in a variable while it listens; in C++ and GDExtension, hold it in a [code]Ref[/code], because a server never held by one is only served by [method poll].
 		[codeblocks]
 		[gdscript]
 		var server := HTTPServer.new()
@@ -54,13 +54,13 @@
 			<description>
 				Calls [param callable] with an [HTTPServerRequest] and an [HTTPServerResponse] for every request with [param method] whose path matches [param pattern]. The pattern starts with [code]/[/code]; a segment written as [code]{name}[/code] matches any non-empty path segment and puts it into [member HTTPServerRequest.parameters] under [code]name[/code], for example [code]"/items/{id}"[/code]. A [code]{name}[/code] never spans a [code]/[/code], and an exact segment wins over [code]{name}[/code].
 				A second call with the same [param method] and [param pattern] replaces the handler. A [constant HTTPClient.METHOD_HEAD] request uses the [constant HTTPClient.METHOD_GET] route unless a route for [constant HTTPClient.METHOD_HEAD] exists; the body is dropped. A path that matches with another method gets [code]405[/code] with an [code]Allow[/code] header, except for [constant HTTPClient.METHOD_OPTIONS], which goes to [signal request_received].
-				If calling [param callable] fails, the server answers [code]500[/code]. A script error inside the handler gets [code]500[/code] after [member response_timeout].
+				If calling [param callable] fails, the server answers [code]500[/code]. A script error inside the handler cannot be told apart from a handler that keeps the response, so it gets [code]500[/code] only after [member response_timeout]; with a [member response_timeout] of [code]0[/code], the client waits until [method stop].
 			</description>
 		</method>
 		<method name="get_local_port" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the port the server listens on, or [code]0[/code] if it does not listen. After [code]listen(0)[/code], this is the port the system chose.
+				Returns the port the server listens on, or [code]0[/code] if it does not listen, so [code]get_local_port() != 0[/code] tells whether the server listens. After [code]listen(0)[/code], this is the port the system chose.
 			</description>
 		</method>
 		<method name="is_available" qualifiers="static">
@@ -104,13 +104,13 @@
 			The host names a request's [code]Host[/code] header may have, compared without case and without the port. Other requests get [code]403[/code]. This protects a loopback server against DNS rebinding from a web page. An empty array turns the check off.
 		</member>
 		<member name="max_body_size" type="int" setter="set_max_body_size" getter="get_max_body_size" default="1048576">
-			The largest request body in bytes. A request with a larger [code]Content-Length[/code] gets [code]413[/code] before its body is read.
+			The largest request body in bytes. A request with a larger [code]Content-Length[/code] gets [code]413[/code] before its body is read. The server reads at most what already arrived before it closes the connection, so a client still sending a large body may get a connection reset instead of the [code]413[/code]; clients that send large bodies should use [code]Expect: 100-continue[/code].
 		</member>
 		<member name="max_connections" type="int" setter="set_max_connections" getter="get_max_connections" default="32">
 			The number of connections served at the same time. Further clients wait in the system's listen backlog without an answer until a connection is closed.
 		</member>
 		<member name="max_header_size" type="int" setter="set_max_header_size" getter="get_max_header_size" default="8192">
-			The largest size in bytes of the request line plus all headers. A larger request gets [code]431[/code], also for a long path.
+			The largest size in bytes of the request line plus all headers. A larger request gets [code]431[/code], also for a long path. The head is checked while it arrives, so a malformed line within the limit gets [code]400[/code] even if the head would exceed the limit later.
 		</member>
 		<member name="request_timeout" type="float" setter="set_request_timeout" getter="get_request_timeout" default="10.0">
 			Seconds from accepting a connection until the request is complete; a slower client gets [code]408[/code]. The same time applies from [method HTTPServerResponse.send] until the answer is written; after that, the connection is closed and [signal request_failed] passes [code]0[/code]. Must be above [code]0[/code].
@@ -124,7 +124,7 @@
 			<param index="0" name="remote_address" type="String" />
 			<param index="1" name="status_code" type="int" />
 			<description>
-				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written within [member request_timeout] and the connection was closed. Not emitted for [code]404[/code] and [code]405[/code].
+				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written, within [member request_timeout] or because the client left, and the connection was closed. Not emitted for [code]404[/code] and [code]405[/code].
 			</description>
 		</signal>
 		<signal name="request_received">

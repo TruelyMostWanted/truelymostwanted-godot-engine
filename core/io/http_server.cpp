@@ -53,6 +53,8 @@ void HTTPServer::poll_listening_servers() {
 	// Take references under the lock, poll without it. A server whose last reference
 	// is dropping gives a null Ref here and is skipped.
 	LocalVector<Ref<HTTPServer>> servers;
+	// Position of each entry in `listening`, so the cursor stays right when one was skipped.
+	LocalVector<uint32_t> offsets;
 	uint32_t start = 0;
 	{
 		MutexLock lock(listening_mutex);
@@ -62,10 +64,17 @@ void HTTPServer::poll_listening_servers() {
 		}
 		start = server_cursor % count;
 		servers.reserve(count);
+		offsets.reserve(count);
 		for (uint32_t i = 0; i < count; i++) {
-			Ref<HTTPServer> server(listening[(start + i) % count]);
+			HTTPServer *raw = listening[(start + i) % count];
+			// A server never held by a Ref would be freed by the Ref below; only `poll()` polls it.
+			if (!raw->is_referenced()) {
+				continue;
+			}
+			Ref<HTTPServer> server(raw);
 			if (server.is_valid()) {
 				servers.push_back(server);
+				offsets.push_back(i);
 			}
 		}
 	}
@@ -84,7 +93,7 @@ void HTTPServer::poll_listening_servers() {
 	}
 
 	MutexLock lock(listening_mutex);
-	server_cursor = start + (finished < servers.size() ? finished : 1);
+	server_cursor = start + (finished < servers.size() ? offsets[finished] : 1);
 }
 
 bool HTTPServer::_is_parameter_segment(const String &p_segment) {
@@ -106,12 +115,90 @@ bool HTTPServer::_is_loopback(const IPAddress &p_address) {
 	if (p_address.is_wildcard()) {
 		return false;
 	}
-	const String text = String(p_address);
-	return text.begins_with("127.") || text == "::1";
+	if (p_address.is_ipv4()) {
+		return p_address.get_ipv4()[0] == 127;
+	}
+	return p_address == IPAddress("::1");
+}
+
+String HTTPServer::format_address(const IPAddress &p_address) {
+	if (!p_address.is_valid() || p_address.is_ipv4()) {
+		return String(p_address);
+	}
+	// RFC 5952: lower-case hex, the longest run of two or more zero groups becomes "::".
+	const uint8_t *bytes = p_address.get_ipv6();
+	uint16_t groups[8];
+	for (int i = 0; i < 8; i++) {
+		groups[i] = static_cast<uint16_t>((bytes[i * 2] << 8) | bytes[i * 2 + 1]);
+	}
+	int best_start = -1;
+	int best_length = 1;
+	for (int i = 0; i < 8;) {
+		if (groups[i] != 0) {
+			i++;
+			continue;
+		}
+		int end = i;
+		while (end < 8 && groups[end] == 0) {
+			end++;
+		}
+		if (end - i > best_length) {
+			best_start = i;
+			best_length = end - i;
+		}
+		i = end;
+	}
+	String text;
+	for (int i = 0; i < 8; i++) {
+		if (i == best_start) {
+			text += "::";
+			i += best_length - 1;
+			continue;
+		}
+		if (!text.is_empty() && !text.ends_with(":")) {
+			text += ":";
+		}
+		text += String::num_int64(groups[i], 16);
+	}
+	return text;
 }
 
 bool HTTPServer::_is_listening() const {
 	return tcp_server.is_valid() && tcp_server->is_listening();
+}
+
+bool HTTPServer::_is_valid_host(const String &p_host) {
+	// Only the port part is checked: after "]" or the last ":" only digits may follow.
+	String port;
+	if (p_host.begins_with("[")) {
+		const int close = p_host.find_char(']');
+		if (close < 0) {
+			return false;
+		}
+		const String rest = p_host.substr(close + 1);
+		if (rest.is_empty()) {
+			return true;
+		}
+		if (rest[0] != (char32_t)':') {
+			return false;
+		}
+		port = rest.substr(1);
+	} else {
+		const int colon = p_host.rfind_char(':');
+		if (colon < 0) {
+			return true;
+		}
+		port = p_host.substr(colon + 1);
+	}
+	if (port.is_empty() || port.length() > 5) {
+		return false;
+	}
+	for (int i = 0; i < port.length(); i++) {
+		if (!is_digit(port[i])) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool HTTPServer::_is_host_allowed(const String &p_host) const {
@@ -189,7 +276,7 @@ void HTTPServer::_accept_connections() {
 		Ref<HTTPServerConnection> connection;
 		connection.instantiate();
 		connection->peer = tcp;
-		connection->remote_address = String(tcp->get_connected_host());
+		connection->remote_address = format_address(tcp->get_connected_host());
 		connection->remote_port = tcp->get_connected_port();
 		connection->write_timeout_usec = _seconds_to_usec(request_timeout);
 		connection->deadline_usec = OS::get_singleton()->get_ticks_usec() + connection->write_timeout_usec;
@@ -219,8 +306,11 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 		return;
 	}
 
+	// While handling and writing nothing more is read: a client that half-closed after its
+	// request (FIN) still gets the answer. A client that left shows up as a write error.
 	StreamPeerSocket *socket = Object::cast_to<StreamPeerSocket>(connection->peer.ptr());
-	if (socket) {
+	const bool reading = connection->state == HTTPServerConnection::READING_HEAD || connection->state == HTTPServerConnection::READING_BODY;
+	if (socket && reading) {
 		socket->poll();
 		if (socket->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
 			// The client left. A kept response gets `ERR_UNAVAILABLE` from `send()`.
@@ -409,7 +499,7 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 	if (!target.begins_with("/") || target.contains_char('#')) {
 		return 400;
 	}
-	if (version.length() != 8 || !version.begins_with("HTTP/") || !is_digit(version[5]) || version[6] != '.' || !is_digit(version[7])) {
+	if (version.length() != 8 || !version.begins_with("HTTP/") || !is_digit(version[5]) || version[6] != (char32_t)'.' || !is_digit(version[7])) {
 		return 400;
 	}
 
@@ -469,7 +559,7 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 	}
 
 	// 5: Host, Content-Length, path segments.
-	if (host_count != 1 || length_count > 1 || (length_count == 1 && has_transfer_encoding)) {
+	if (host_count != 1 || !_is_valid_host(host) || length_count > 1 || (length_count == 1 && has_transfer_encoding)) {
 		return 400;
 	}
 	int64_t content_length = 0;
@@ -698,7 +788,10 @@ void HTTPServer::poll() {
 	}
 	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "HTTPServer.poll() must be called on the main thread.");
 	// Keeps this server alive when a handler drops its last reference.
-	Ref<HTTPServer> keep(this);
+	Ref<HTTPServer> keep;
+	if (is_referenced()) {
+		keep = Ref<HTTPServer>(this);
+	}
 	_poll(0);
 }
 
@@ -823,7 +916,7 @@ void HTTPServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "request_timeout", PROPERTY_HINT_RANGE, "0.001,600,0.001,or_greater,suffix:s"), "set_request_timeout", "get_request_timeout");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "response_timeout", PROPERTY_HINT_RANGE, "0,600,0.001,or_greater,suffix:s"), "set_response_timeout", "get_response_timeout");
 
-	ADD_SIGNAL(MethodInfo("request_received", PropertyInfo(Variant::OBJECT, "request", PROPERTY_HINT_RESOURCE_TYPE, HTTPServerRequest::get_class_static()), PropertyInfo(Variant::OBJECT, "response", PROPERTY_HINT_RESOURCE_TYPE, HTTPServerResponse::get_class_static())));
+	ADD_SIGNAL(MethodInfo("request_received", PropertyInfo(Variant::OBJECT, "request", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerRequest::get_class_static()), PropertyInfo(Variant::OBJECT, "response", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerResponse::get_class_static())));
 	ADD_SIGNAL(MethodInfo("request_failed", PropertyInfo(Variant::STRING, "remote_address"), PropertyInfo(Variant::INT, "status_code")));
 }
 

@@ -90,14 +90,14 @@ bool HTTPServerRequest::decode_percent(const String &p_text, bool p_plus_is_spac
 		if (c >= 128) {
 			return false;
 		}
-		if (c == '%' && i + 2 < p_text.length() && is_hex_digit(p_text[i + 1]) && is_hex_digit(p_text[i + 2])) {
+		if (c == (char32_t)'%' && i + 2 < p_text.length() && is_hex_digit(p_text[i + 1]) && is_hex_digit(p_text[i + 2])) {
 			const uint8_t byte = static_cast<uint8_t>((_hex_value(p_text[i + 1]) << 4) | _hex_value(p_text[i + 2]));
 			if (byte == 0) {
 				return false;
 			}
 			bytes.push_back(byte);
 			i += 2;
-		} else if (c == '+' && p_plus_is_space) {
+		} else if (c == (char32_t)'+' && p_plus_is_space) {
 			bytes.push_back(' ');
 		} else {
 			bytes.push_back(static_cast<uint8_t>(c));
@@ -175,7 +175,8 @@ String HTTPServerRequest::get_header(const String &p_name, const String &p_defau
 }
 
 String HTTPServerRequest::get_text() const {
-	if (body.is_empty()) {
+	// Invalid UTF-8 from the client gives "" instead of console errors.
+	if (body.is_empty() || !_is_valid_utf8(body.ptr(), body.size())) {
 		return String();
 	}
 	return String::utf8(reinterpret_cast<const char *>(body.ptr()), body.size());
@@ -219,7 +220,7 @@ void HTTPServerRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_json"), &HTTPServerRequest::get_json);
 	ClassDB::bind_method(D_METHOD("get_form"), &HTTPServerRequest::get_form);
 
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "method", PROPERTY_HINT_ENUM, "GET,HEAD,POST,PUT,DELETE,OPTIONS,TRACE,CONNECT,PATCH", PROPERTY_USAGE_NONE), "", "get_method");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "method", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE | PROPERTY_USAGE_CLASS_IS_ENUM, "HTTPClient.Method"), "", "get_method");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "path", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_path");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "query_string", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_query_string");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "query", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_query");

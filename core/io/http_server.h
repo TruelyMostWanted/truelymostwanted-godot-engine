@@ -76,6 +76,7 @@ private:
 	static bool _is_parameter_segment(const String &p_segment);
 	static bool _is_more_specific(const Route &p_route, const Route &p_other);
 	static bool _is_loopback(const IPAddress &p_address);
+	static bool _is_valid_host(const String &p_host);
 
 	bool _is_listening() const;
 	bool _is_host_allowed(const String &p_host) const;
@@ -98,6 +99,9 @@ protected:
 	static void _bind_methods();
 
 public:
+	// The address text of a client: "127.0.0.1", or IPv6 compressed ("::1"). C++ only.
+	static String format_address(const IPAddress &p_address);
+
 	static bool is_available();
 	// Called by `Main::iteration()` once per frame, with `ENGINE_POLL_BUDGET_USEC`.
 	static void poll_listening_servers();

@@ -47,7 +47,8 @@
 			<param index="2" name="content_type" type="String" default="&quot;application/octet-stream&quot;" />
 			<description>
 				Queues the answer with [param status_code] (from [code]200[/code] to [code]599[/code]), [param body] and the [code]Content-Type[/code] [param content_type]. An empty [param content_type] keeps one set with [method set_header]. The server writes [code]Content-Length[/code] and [code]Connection: close[/code] itself; such headers set by the game are dropped. For a [code]HEAD[/code] request only the headers are written.
-				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], after the server answered [code]408[/code] or [code]500[/code] itself, or when the client closed the connection. [method is_sent] stays [code]false[/code] then.
+				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], after the server answered [code]408[/code] or [code]500[/code] itself, or when the server closed the connection. A client that leaves while the handler runs is noticed only when the answer is written, then [signal HTTPServer.request_failed] passes [code]0[/code]. [method is_sent] stays [code]false[/code] then. Unlike [method set_header] and [method add_header], which return [constant ERR_ALREADY_IN_USE] after a send, a second [method send] returns [constant ERR_UNAVAILABLE].
+				Returns [constant ERR_INVALID_PARAMETER] for a [param status_code] outside [code]200[/code] to [code]599[/code] or a [param content_type] with a line break.
 			</description>
 		</method>
 		<method name="send_json">
