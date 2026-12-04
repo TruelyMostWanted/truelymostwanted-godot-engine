@@ -35,9 +35,6 @@ TEST_FORCE_LINK(test_file_access_buffer)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/file_access_buffer.h"
-#include "core/io/resource_format_binary.h"
-#include "core/math/random_pcg.h"
-#include "core/os/os.h"
 #include "tests/test_utils.h"
 
 namespace TestFileAccessBuffer {
@@ -128,6 +125,12 @@ TEST_CASE("[FileAccessBuffer] Resize and reserve") {
 	buffer->store_32(42);
 	CHECK(buffer->resize(64) == OK);
 	CHECK(buffer->get_length() == 64);
+	// A grow fills with zeros, like a file.
+	bool zeros = true;
+	for (int i = 4; i < 64; i++) {
+		zeros = zeros && buffer->get_data()[i] == 0;
+	}
+	CHECK(zeros);
 	buffer->seek_end(0);
 	CHECK(buffer->resize(2) == OK);
 	CHECK(buffer->get_length() == 2);
@@ -200,67 +203,6 @@ TEST_CASE("[DirAccess] A failed replace_file keeps the temp file and the target"
 #endif
 
 	remove_root(root);
-}
-
-// Measurement of #691, second table row (#689 gate): serialize a graph like #689 (root with random bytes, 10 000 built-in subresources)
-// through the binary saver into a FileAccessBuffer on the calling thread. Script subresources cannot be built here, so this is a lower bound.
-// Skipped in normal runs, start it with --no-skip and BENCH691_SIZES set (comma separated MiB list, e.g. 1,8,64).
-// It routes pipe:// to the buffer and cannot restore that, so run this case alone.
-class BenchBuffer : public FileAccessBuffer {
-	GDSOFTCLASS(BenchBuffer, FileAccessBuffer);
-
-public:
-	static inline uint64_t last_length = 0;
-
-	virtual Error open_internal(const String &p_path, int p_mode_flags) override { return open_custom(); }
-	~BenchBuffer() { last_length = get_length(); }
-};
-
-static Ref<Resource> make_graph(int p_mib) {
-	RandomPCG rng(691);
-	PackedByteArray data;
-	data.resize(p_mib * 1024 * 1024);
-	uint8_t *w = data.ptrw();
-	for (int64_t i = 0; i < data.size(); i++) {
-		w[i] = uint8_t(rng.rand());
-	}
-	Array subs;
-	for (int i = 0; i < 10000; i++) {
-		Ref<Resource> sub;
-		sub.instantiate();
-		sub->set_meta("id", i);
-		sub->set_meta("label", vformat("sub %d", i));
-		subs.push_back(sub);
-	}
-	Ref<Resource> root;
-	root.instantiate();
-	root->set_meta("data", data);
-	root->set_meta("subs", subs);
-	return root;
-}
-
-TEST_CASE("[Bench691] Serialize into FileAccessBuffer on the calling thread" * doctest::skip()) {
-	const String sizes = OS::get_singleton()->get_environment("BENCH691_SIZES");
-	if (sizes.is_empty()) {
-		return;
-	}
-	FileAccess::make_default<BenchBuffer>(FileAccess::ACCESS_PIPE);
-	for (const String &size : sizes.split(",")) {
-		const Ref<Resource> root = make_graph(size.to_int());
-		Vector<uint64_t> times;
-		for (int run = 0; run < 11; run++) {
-			ResourceFormatSaverBinaryInstance saver;
-			const uint64_t start = OS::get_singleton()->get_ticks_usec();
-			const Error err = saver.save("pipe://bench_691.res", root, 0);
-			const uint64_t took = OS::get_singleton()->get_ticks_usec() - start;
-			CHECK(err == OK);
-			if (run >= 2) {
-				times.push_back(took);
-			}
-		}
-		times.sort();
-		print_line(vformat("BENCH691 %s MiB, %d bytes: median %.1f ms, worst %.1f ms (9 runs after 2 warm-up)", size, BenchBuffer::last_length, times[times.size() / 2] / 1000.0, times[times.size() - 1] / 1000.0));
-	}
 }
 
 } // namespace TestFileAccessBuffer

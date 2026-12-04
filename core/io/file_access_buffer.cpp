@@ -33,7 +33,7 @@
 Error FileAccessBuffer::open_custom(const Vector<uint8_t> &p_data) {
 	data = p_data;
 	pos = 0;
-	open = true;
+	opened = true;
 	return OK;
 }
 
@@ -66,7 +66,8 @@ uint64_t FileAccessBuffer::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 
 Error FileAccessBuffer::resize(int64_t p_length) {
 	ERR_FAIL_COND_V(p_length < 0, ERR_INVALID_PARAMETER);
-	const Error err = data.resize(p_length);
+	// Like a file, a grow fills with zeros instead of leftover heap bytes.
+	const Error err = data.resize_initialized(p_length);
 	if (err == OK && pos > (uint64_t)p_length) {
 		pos = p_length;
 	}
@@ -78,6 +79,7 @@ bool FileAccessBuffer::store_buffer(const uint8_t *p_src, uint64_t p_length) {
 		return true;
 	}
 	ERR_FAIL_NULL_V(p_src, false);
+	ERR_FAIL_COND_V(p_length > (uint64_t)INT64_MAX - pos, false);
 
 	const uint64_t end = pos + p_length;
 	if (end > (uint64_t)data.size()) {

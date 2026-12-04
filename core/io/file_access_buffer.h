@@ -39,7 +39,7 @@ class FileAccessBuffer : public FileAccess {
 
 	Vector<uint8_t> data;
 	mutable uint64_t pos = 0;
-	bool open = false;
+	bool opened = false;
 
 public:
 	// Starts with a copy of p_data (shared until written) and the position at 0.
@@ -50,7 +50,7 @@ public:
 	const Vector<uint8_t> &get_data() const { return data; }
 
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override { return ERR_UNAVAILABLE; }
-	virtual bool is_open() const override { return open; }
+	virtual bool is_open() const override { return opened; }
 
 	virtual void seek(uint64_t p_position) override;
 	virtual void seek_end(int64_t p_position) override;
@@ -82,5 +82,5 @@ public:
 	virtual Error _set_read_only_attribute(const String &p_file, bool p_ro) override { return ERR_UNAVAILABLE; }
 
 	// Keeps the bytes: a saver closes its file before the caller takes them with get_data().
-	virtual void close() override { open = false; }
+	virtual void close() override { opened = false; }
 };

@@ -361,14 +361,28 @@ Error DirAccessWindows::replace_file(const String &p_temp, const String &p_targe
 		return ERR_FILE_NOT_FOUND;
 	}
 
+	const DWORD target_attributes = GetFileAttributesW((LPCWSTR)target_utf16.get_data());
+	if (target_attributes != INVALID_FILE_ATTRIBUTES && (target_attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+		return ERR_FILE_CANT_WRITE;
+	}
+
 	// The loop of FileAccessWindows::_close(): retry because antiviruses briefly lock just written files.
-	for (int i = 0; i < 1000; i++) {
+	// Only sharing, lock and access errors are retried, for at most 1 s (a 1 ms delay sleeps up to 15 ms); any other error returns at once.
+	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + 1000;
+	while (OS::get_singleton()->get_ticks_msec() < deadline) {
 		if (ReplaceFileW((LPCWSTR)target_utf16.get_data(), (LPCWSTR)temp_utf16.get_data(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, nullptr, nullptr)) {
 			return OK;
 		}
+		DWORD error = GetLastError();
 		// MoveFileW only when no target exists, so it never removes the target first.
-		if (GetFileAttributesW((LPCWSTR)target_utf16.get_data()) == INVALID_FILE_ATTRIBUTES && MoveFileW((LPCWSTR)temp_utf16.get_data(), (LPCWSTR)target_utf16.get_data())) {
-			return OK;
+		if (GetFileAttributesW((LPCWSTR)target_utf16.get_data()) == INVALID_FILE_ATTRIBUTES) {
+			if (MoveFileW((LPCWSTR)temp_utf16.get_data(), (LPCWSTR)target_utf16.get_data())) {
+				return OK;
+			}
+			error = GetLastError();
+		}
+		if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_UNABLE_TO_REMOVE_REPLACED) {
+			return ERR_FILE_CANT_WRITE;
 		}
 		OS::get_singleton()->delay_usec(1000);
 	}
