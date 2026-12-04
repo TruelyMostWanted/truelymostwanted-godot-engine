@@ -28,13 +28,16 @@ namespace Godot.Collections
     /// The view is a snapshot: while it lives, the engine copies the whole buffer before its
     /// next write and the view keeps the old values. A view that is kept in a field while the
     /// engine writes each frame therefore costs one full copy per frame. A view that is not
-    /// disposed has the same cost until its finalizer runs, and debug builds then print a
-    /// warning once per <typeparamref name="T"/>.
+    /// disposed has the same cost until its finalizer runs, and the editor and debug exports
+    /// then print a warning once per <typeparamref name="T"/>. Engine code that took a raw
+    /// pointer to the buffer before the view existed and still writes through it is the
+    /// exception: the view may then show changed or torn values, the memory stays valid.
     /// </para>
     /// <para>
     /// Creating, reading and disposing a view is allowed on any thread, and any number of
     /// threads may read one view. Disposing a view while another thread still reads one of
-    /// its spans is undefined behavior.
+    /// its spans is undefined behavior. The engine disposes every view that is still alive
+    /// when it unloads the C# assemblies (shutdown; in the editor also a reload of the assemblies).
     /// </para>
     /// <para>
     /// A view is not a <see cref="Variant"/> type: it cannot be exported, converted with
@@ -119,7 +122,7 @@ namespace Godot.Collections
         {
             get
             {
-                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+                ThrowIfDisposed();
                 return _count;
             }
         }
@@ -135,11 +138,20 @@ namespace Godot.Collections
         /// after the view became unreachable, is a use-after-free that C# cannot detect.
         /// </remarks>
         /// <exception cref="ObjectDisposedException">The view was disposed.</exception>
-        /// <returns>A span over the elements of the engine buffer.</returns>
+        /// <returns>A span over the elements of the engine buffer; empty for an empty packed array.</returns>
         public ReadOnlySpan<T> AsReadOnlySpan()
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            ThrowIfDisposed();
             return new ReadOnlySpan<T>(_native._ptr, _count);
+        }
+
+        private void ThrowIfDisposed()
+        {
+            // Not ObjectDisposedException.ThrowIf(): it prints the assembly-qualified name of the generic type.
+#pragma warning disable CA1513 // Use ObjectDisposedException throw helper
+            if (Volatile.Read(ref _disposed) != 0)
+                throw new ObjectDisposedException($"PackedArray<{typeof(T).Name}>");
+#pragma warning restore CA1513
         }
 
         ~PackedArray()
@@ -162,8 +174,12 @@ namespace Godot.Collections
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
 
+            // The field is cleared first: a reader that races this release, which is undefined,
+            // then fails on a null pointer instead of reading freed memory.
             // The pointer decides, not the count: an empty array that reserved a buffer holds a reference too.
-            Destroy(_native);
+            godot_packed_array native = _native;
+            _native = default;
+            Destroy(native);
 
             if (_weakReferenceToSelf != null)
                 DisposablesTracker.UnregisterDisposable(_weakReferenceToSelf);

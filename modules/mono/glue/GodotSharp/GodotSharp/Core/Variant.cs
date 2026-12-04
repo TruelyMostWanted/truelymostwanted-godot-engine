@@ -350,6 +350,7 @@ public partial struct Variant : IDisposable
     /// </exception>
     /// <typeparam name="T">The element type of the packed array.</typeparam>
     /// <returns>A view to dispose as soon as the data is read.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Collections.PackedArray<T> AsPackedArray<T>()
         where T : unmanaged =>
         Collections.PackedArray<T>.CreateFromVariant((godot_variant)NativeVar);
