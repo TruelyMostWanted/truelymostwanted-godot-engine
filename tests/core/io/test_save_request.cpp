@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_save_request)
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -432,6 +433,138 @@ TEST_CASE("[SaveRequest] The changed signal reports progress for a big file") {
 	wait_not_running(request);
 	CHECK(request->get_state() == SaveRequest::STATE_FINISHED);
 	CHECK(request->get_progress() == 1.0f);
+	remove_root(root);
+}
+
+// A saver that writes only by path (no save_to_file()): the value as text, into the path it gets.
+class ByPathTestSaver : public ResourceFormatSaver {
+public:
+	virtual Error save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags = 0) override {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+		if (f.is_null()) {
+			return ERR_CANT_CREATE;
+		}
+		f->store_string(itos(int(p_resource->get_meta("value", -1))));
+		return OK;
+	}
+	virtual bool recognize(const Ref<Resource> &p_resource) const override {
+		return true;
+	}
+	virtual void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const override {
+		p_extensions->push_back("bypath");
+	}
+	virtual bool recognize_path(const Ref<Resource> &p_resource, const String &p_path) const override {
+		return p_path.has_extension("bypath");
+	}
+};
+
+static Ref<ByPathTestSaver> add_by_path_saver() {
+	Ref<ByPathTestSaver> saver;
+	saver.instantiate();
+	ResourceSaver::add_resource_format_saver(saver, true);
+	return saver;
+}
+
+static String read_text(const String &p_path) {
+	return FileAccess::get_file_as_string(p_path);
+}
+
+TEST_CASE("[SaveRequest] By-path saver: writes <path>.tmp at the call, then finishes") {
+	const String root = make_root("save_request_by_path");
+	const String path = root.path_join("a.bypath");
+	Ref<ByPathTestSaver> saver = add_by_path_saver();
+	Ref<SaveRequest> request = ResourceSaver::save_threaded_request(make_resource(4), path);
+	SIGNAL_WATCH(*request, "finished");
+	wait_not_running(request);
+	CHECK(request->get_state() == SaveRequest::STATE_FINISHED);
+	Array emissions;
+	emissions.push_back(Array());
+	SIGNAL_CHECK("finished", emissions);
+	SIGNAL_UNWATCH(*request, "finished");
+	CHECK(read_text(path) == "4");
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	ResourceSaver::remove_resource_format_saver(saver);
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] By-path saver: cancel of a pending request deletes its temp file") {
+	const String root = make_root("save_request_by_path_cancel");
+	const String path = root.path_join("a.bypath");
+	Ref<ByPathTestSaver> saver = add_by_path_saver();
+	Ref<SaveRequest> r1 = ResourceSaver::save_threaded_request(make_resource(1), path);
+	// r1 stays in the slot until the main thread flushes, so r2 waits with its temp file already written.
+	Ref<SaveRequest> r2 = ResourceSaver::save_threaded_request(make_resource(2), path);
+	CHECK(FileAccess::exists(path + ".tmp"));
+	CHECK(read_text(path + ".tmp") == "2");
+	r2->cancel();
+	CHECK(r2->get_state() == SaveRequest::STATE_CANCELED);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	wait_not_running(r1);
+	CHECK(r1->get_state() == SaveRequest::STATE_FINISHED);
+	CHECK(read_text(path) == "1");
+	ResourceSaver::remove_resource_format_saver(saver);
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] By-path saver: a superseded pending request's temp file is deleted") {
+	const String root = make_root("save_request_by_path_supersede");
+	const String path = root.path_join("a.bypath");
+	Ref<ByPathTestSaver> saver = add_by_path_saver();
+	Ref<SaveRequest> r1 = ResourceSaver::save_threaded_request(make_resource(1), path);
+	Ref<SaveRequest> r2 = ResourceSaver::save_threaded_request(make_resource(2), path);
+	CHECK(read_text(path + ".tmp") == "2");
+	// save() supersedes the pending r2 and deletes its temp file before it writes.
+	CHECK(ResourceSaver::save(make_resource(9), path) == OK);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	SIGNAL_WATCH(*r2, "finished");
+	SIGNAL_WATCH(*r2, "failed");
+	wait_not_running(r2);
+	wait_not_running(r1);
+	CHECK(r2->get_state() == SaveRequest::STATE_CANCELED);
+	SIGNAL_CHECK_FALSE("finished");
+	SIGNAL_CHECK_FALSE("failed");
+	SIGNAL_UNWATCH(*r2, "finished");
+	SIGNAL_UNWATCH(*r2, "failed");
+	CHECK(read_text(path) == "9");
+	ResourceSaver::remove_resource_format_saver(saver);
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] A request pending behind an external writer starts when the writer ends") {
+	const String root = make_root("save_request_external_writer");
+	const String path = root.path_join("a.res");
+	Ref<SaveRequest> request;
+	{
+		SaveRequest::ExternalWriteGuard guard(ProjectSettings::get_singleton()->localize_path(path));
+		request = ResourceSaver::save_threaded_request(make_resource(5), path);
+		MessageQueue::get_singleton()->flush();
+		CHECK(request->get_state() == SaveRequest::STATE_RUNNING);
+		CHECK_FALSE(FileAccess::exists(path));
+	}
+	wait_not_running(request);
+	CHECK(request->get_state() == SaveRequest::STATE_FINISHED);
+	CHECK(loaded_value(path) == 5);
+	ResourceSaver::clear_threaded_save_tasks();
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] Cancel of a request released by an external writer frees the path") {
+	const String root = make_root("save_request_external_cancel");
+	const String path = root.path_join("a.res");
+	Ref<SaveRequest> request;
+	{
+		SaveRequest::ExternalWriteGuard guard(ProjectSettings::get_singleton()->localize_path(path));
+		request = ResourceSaver::save_threaded_request(make_resource(6), path);
+	}
+	// The writer ended and queued the flush that would start the request; cancel() comes first.
+	request->cancel();
+	CHECK(request->get_state() == SaveRequest::STATE_CANCELED);
+	MessageQueue::get_singleton()->flush();
+	CHECK(request->get_state() == SaveRequest::STATE_CANCELED);
+	// Returns only if no slot is left for the path.
+	ResourceSaver::clear_threaded_save_tasks();
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
 	remove_root(root);
 }
 

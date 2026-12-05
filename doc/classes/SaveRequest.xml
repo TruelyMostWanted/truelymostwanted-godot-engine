@@ -43,7 +43,7 @@
 			The target path, as given to [method ResourceSaver.save_threaded_request] (or [member Resource.resource_path] if that was empty).
 		</member>
 		<member name="progress" type="float" setter="" getter="get_progress">
-			The share of the uncompressed bytes the worker has written, from [code]0.0[/code] to [code]1.0[/code]. It is [code]0.0[/code] while the request waits and [code]1.0[/code] once it [constant STATE_FINISHED]. [signal changed] is emitted when it moves. It stays [code]0.0[/code] while running for savers that write by path.
+			The share of the uncompressed bytes the worker has written, from [code]0.0[/code] to [code]1.0[/code]. It is [code]0.0[/code] while the request waits and [code]1.0[/code] once [member state] is [constant STATE_FINISHED]. [signal changed] is emitted when it moves. It stays [code]0.0[/code] while running for savers that write by path.
 		</member>
 		<member name="result" type="ResourceSaveResult" setter="" getter="get_result">
 			[code]null[/code] while [constant STATE_RUNNING]; set when the request ends. [member ResourceSaveResult.path] is the target path. A canceled request holds [constant ERR_SKIP]. If writing succeeded but the target could not be replaced, [member ResourceSaveResult.error_message] names the kept temporary file.

@@ -66,7 +66,11 @@ class FileAccessCompressed : public FileAccess {
 	void _close();
 
 public:
-	void configure(const String &p_magic, Compression::Mode p_mode = Compression::MODE_ZSTD, uint32_t p_block_size = 4096);
+	// The defaults of configure(). A threaded save writes with them, so its file matches a plain save (#692).
+	static constexpr Compression::Mode DEFAULT_MODE = Compression::MODE_ZSTD;
+	static constexpr uint32_t DEFAULT_BLOCK_SIZE = 4096;
+
+	void configure(const String &p_magic, Compression::Mode p_mode = DEFAULT_MODE, uint32_t p_block_size = DEFAULT_BLOCK_SIZE);
 
 	Error open_after_magic(Ref<FileAccess> p_base);
 

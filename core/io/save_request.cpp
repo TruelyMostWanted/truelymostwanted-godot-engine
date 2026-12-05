@@ -106,15 +106,15 @@ SaveRequest::ExternalWriteGuard::ExternalWriteGuard(const String &p_local_path) 
 
 SaveRequest::ExternalWriteGuard::~ExternalWriteGuard() {
 	Ref<SaveRequest> waiting;
+	bool missing_slot = false;
 	{
 		MutexLock lock(mutex);
 		Slot *slot = slots.getptr(local_path);
-		ERR_FAIL_NULL(slot);
-		slot->external_writers--;
-		if (slot->external_writers > 0) {
+		if (!slot) {
+			missing_slot = true;
+		} else if (--slot->external_writers > 0) {
 			return;
-		}
-		if (slot->pending.is_valid() && slot->running.is_null()) {
+		} else if (slot->pending.is_valid() && slot->running.is_null()) {
 			// A request came in while this writer ran: a flush on the main thread starts it.
 			waiting = slot->pending;
 			if (waiting->flush_queued) {
@@ -126,6 +126,8 @@ SaveRequest::ExternalWriteGuard::~ExternalWriteGuard() {
 			slots.erase(local_path);
 		}
 	}
+	// Printed after the lock is released.
+	ERR_FAIL_COND_MSG(missing_slot, vformat("No save slot for '%s' at the end of a write.", local_path));
 	if (waiting.is_valid()) {
 		_push_flush(waiting);
 	}
@@ -335,7 +337,7 @@ Error SaveRequest::_write_temp(String &r_message, bool &r_opened) {
 	const uint8_t *data = payload.ptr();
 	const uint64_t size = payload.size();
 	if (!compression_magic.is_empty()) {
-		err = FileAccessCompressed::write_compressed(f, compression_magic, Compression::MODE_ZSTD, 4096, data, size, &SaveRequest::_on_chunk, this);
+		err = FileAccessCompressed::write_compressed(f, compression_magic, FileAccessCompressed::DEFAULT_MODE, FileAccessCompressed::DEFAULT_BLOCK_SIZE, data, size, &SaveRequest::_on_chunk, this);
 	} else {
 		for (uint64_t offset = 0; offset < size; offset += SAVE_CHUNK_SIZE) {
 			const uint64_t length = MIN(SAVE_CHUNK_SIZE, size - offset);
@@ -536,7 +538,7 @@ void SaveRequest::_flush(const Ref<SaveRequest> &p_request) {
 			if (p_request->superseded) {
 				p_request->_set_result(STATE_CANCELED, ERR_SKIP, "A newer save to the same path replaced this one.");
 				p_request->payload.clear();
-				actions.push_back({ p_request->resource_id, p_request->path, STATE_CANCELED });
+				// No edited mark: the newer save that superseded it already wrote or writes the resource.
 			} else if (p_request->phase == PHASE_DONE) {
 				_end_locked(lock, p_request, actions);
 				_start_next_locked(lock, p_request->local_path, actions);
@@ -583,6 +585,10 @@ void SaveRequest::cancel() {
 			slot->pending.unref();
 			if (payload_kind == PAYLOAD_TEMP_FILE) {
 				removed_temp = temp_path;
+			}
+			// An external writer may have released this request already (running is null): nothing else ends the slot.
+			if (slot->running.is_null() && slot->external_writers == 0 && slot->awaiters_count == 0) {
+				slots.erase(local_path);
 			}
 		} else if (superseded) {
 			return; // Its queued flush ends it CANCELED.
