@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SaveRequest" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One resource save that writes its file on a thread.
+	</brief_description>
+	<description>
+		A [SaveRequest] is returned by [method ResourceSaver.save_threaded_request], already running. It cannot be created in any other way. It holds the [member state], the [member progress] and, once it ended, the [member result]. Exactly one of [signal finished] and [signal failed] arrives, always from the main message queue and never inside the call that created the request; a canceled request emits nothing. Connect both:
+		[codeblocks]
+		[gdscript]
+		var request := ResourceSaver.save_threaded_request(world, "user://world.res", ResourceSaver.FLAG_COMPRESS)
+		request.changed.connect(func(): bar.value = request.progress)
+		request.finished.connect(_on_world_saved)
+		request.failed.connect(func(error): push_error(request.result.error_message))
+		[/gdscript]
+		[csharp]
+		SaveRequest request = ResourceSaver.SaveThreadedRequest(world, "user://world.res", ResourceSaver.SaverFlags.Compress);
+		request.Changed += () =&gt; bar.Value = request.Progress;
+		request.Finished += OnWorldSaved;
+		request.Failed += error =&gt; GD.PushError(request.Result.ErrorMessage);
+		[/csharp]
+		[/codeblocks]
+		The resource is serialized on the calling thread, inside [method ResourceSaver.save_threaded_request]. A worker then compresses the bytes (with [constant ResourceSaver.FLAG_COMPRESS]), writes them to [code]&lt;path&gt;.tmp[/code] and replaces [member path] with that file. [code]&lt;path&gt;.tmp[/code] is a reserved name: a stale file of that name is overwritten by the next save. If the save fails or is canceled, the file at [member path] stays as it was. The engine keeps the request alive until it ended, even if the game drops its reference, and waits for running saves when it quits.
+		Two saves to one path: one runs, at most one waits. A newer request replaces the waiting one, which ends [constant STATE_CANCELED]. [method ResourceSaver.save] and other writers to the path wait until the running save has written its file; they also end the waiting request [constant STATE_CANCELED].
+		[b]Note:[/b] In the editor, built-in subresources are marked as saved during serializing, as with [method ResourceSaver.save], even if the save later fails. The saved resource itself is marked edited again when the save fails or is canceled.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Stops the save before the file is written, between two written chunks, or before the target is replaced. The temporary file is deleted and [member state] becomes [constant STATE_CANCELED] once the worker has stopped, in a later frame; no signal is emitted. A request that is still waiting for another save to the same path ends [constant STATE_CANCELED] at once.
+				Once the replace has begun, this method does nothing: the request ends with [signal finished] or [signal failed]. Call it on the main thread only.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="flags" type="int" setter="" getter="get_flags" enum="ResourceSaver.SaverFlags" is_bitfield="true">
+			The [enum ResourceSaver.SaverFlags] the save was requested with.
+		</member>
+		<member name="path" type="String" setter="" getter="get_path">
+			The target path, as given to [method ResourceSaver.save_threaded_request] (or [member Resource.resource_path] if that was empty).
+		</member>
+		<member name="progress" type="float" setter="" getter="get_progress">
+			The share of the uncompressed bytes the worker has written, from [code]0.0[/code] to [code]1.0[/code]. It is [code]0.0[/code] while the request waits and [code]1.0[/code] once it [constant STATE_FINISHED]. [signal changed] is emitted when it moves. It stays [code]0.0[/code] while running for savers that write by path.
+		</member>
+		<member name="result" type="ResourceSaveResult" setter="" getter="get_result">
+			[code]null[/code] while [constant STATE_RUNNING]; set when the request ends. [member ResourceSaveResult.path] is the target path. A canceled request holds [constant ERR_SKIP]. If writing succeeded but the target could not be replaced, [member ResourceSaveResult.error_message] names the kept temporary file.
+		</member>
+		<member name="state" type="int" setter="" getter="get_state" enum="SaveRequest.State">
+			The state of the request. It changes only on the main thread, in the same flush that emits [signal finished] or [signal failed].
+		</member>
+	</members>
+	<signals>
+		<signal name="changed">
+			<description>
+				Emitted on the main thread when [member progress] moved, at most once per frame.
+			</description>
+		</signal>
+		<signal name="failed">
+			<param index="0" name="error" type="int" enum="Error" />
+			<description>
+				Emitted on the main thread when the save failed: the saver failed at the call, writing the temporary file failed, or the target could not be replaced. [member result] holds the error and the message. [signal finished] is not emitted.
+			</description>
+		</signal>
+		<signal name="finished">
+			<description>
+				Emitted on the main thread when the file at [member path] has been replaced. [signal failed] is not emitted.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STATE_RUNNING" value="0" enum="State">
+			The save waits or runs.
+		</constant>
+		<constant name="STATE_FINISHED" value="1" enum="State">
+			The file was written and replaced the target.
+		</constant>
+		<constant name="STATE_FAILED" value="2" enum="State">
+			The save failed; see [member result].
+		</constant>
+		<constant name="STATE_CANCELED" value="3" enum="State">
+			The save was canceled with [method cancel] or replaced by a newer save to the same path. The target is unchanged.
+		</constant>
+	</constants>
+</class>
