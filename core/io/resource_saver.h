@@ -34,6 +34,8 @@
 #include "core/object/gdvirtual.gen.h"
 #include "core/os/mutex.h"
 
+class FileAccess;
+
 class ResourceFormatSaver : public RefCounted {
 	GDCLASS(ResourceFormatSaver, RefCounted);
 
@@ -48,6 +50,11 @@ protected:
 
 public:
 	virtual Error save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags = 0);
+	// C++ only (#692): serializes into p_file what save() writes to p_path, for a threaded save. A saver that
+	// compresses under FLAG_COMPRESS writes the uncompressed stream and sets r_compression_magic; the caller then
+	// writes it with FileAccessCompressed::write_compressed() and the default mode and block size.
+	// ERR_UNAVAILABLE: this saver writes only by path.
+	virtual Error save_to_file(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags, const Ref<FileAccess> &p_file, String &r_compression_magic) { return ERR_UNAVAILABLE; }
 	virtual Error set_uid(const String &p_path, ResourceUID::ID p_uid);
 	virtual bool recognize(const Ref<Resource> &p_resource) const;
 	virtual void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const;
