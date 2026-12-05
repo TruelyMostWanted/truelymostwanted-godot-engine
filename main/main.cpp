@@ -5506,6 +5506,7 @@ void Main::cleanup(bool p_force) {
 		ResourceDatabase::get_singleton()->finish();
 	}
 	ResourceLoader::clear_thread_load_tasks();
+	ResourceSaver::clear_threaded_save_tasks();
 
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();

@@ -35,6 +35,7 @@
 #include "core/os/mutex.h"
 
 class FileAccess;
+class SaveRequest;
 
 class ResourceFormatSaver : public RefCounted {
 	GDCLASS(ResourceFormatSaver, RefCounted);
@@ -77,6 +78,8 @@ struct ResourceSaverFormatSnapshot {
 };
 
 class ResourceSaver {
+	friend class SaveRequest;
+
 	// Registered formats, without a size limit. Every change builds a new snapshot under `savers_mutex`.
 	// Readers take the current snapshot from `_get_savers()` and iterate it without a lock,
 	// so other threads may add or remove formats meanwhile.
@@ -102,6 +105,10 @@ public:
 	};
 
 	static Error save(RequiredParam<Resource> p_resource, const String &p_path = "", uint32_t p_flags = (uint32_t)FLAG_NONE);
+	// Serializes at the call; a worker writes `<path>.tmp` and replaces the target (#692). Main thread only.
+	static Ref<SaveRequest> save_threaded_request(const Ref<Resource> &p_resource, const String &p_path = "", uint32_t p_flags = (uint32_t)FLAG_NONE);
+	// At quit, after ResourceLoader::clear_thread_load_tasks(): waits for running and pending threaded saves.
+	static void clear_threaded_save_tasks();
 	static void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions);
 	static void add_resource_format_saver(Ref<ResourceFormatSaver> p_format_saver, bool p_at_front = false);
 	static void remove_resource_format_saver(Ref<ResourceFormatSaver> p_format_saver);
