@@ -1964,16 +1964,21 @@ void ResourceFormatSaverTextInstance::_parse_nodes(const Ref<PackedScene> &curr_
 }
 
 Error ResourceFormatSaverTextInstance::save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
+	Error err;
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(err, ERR_CANT_OPEN, "Cannot save file '" + p_path + "'.");
+	Ref<FileAccess> _fref(f);
+
+	return save_to_file(f, p_path, p_resource, p_flags);
+}
+
+Error ResourceFormatSaverTextInstance::save_to_file(const Ref<FileAccess> &p_file, const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
+	const Ref<FileAccess> &f = p_file;
 	Resource::seed_scene_unique_id(p_path.hash()); // Seeding for save path should make it deterministic for importers.
 
 	if (p_path.ends_with(".tscn")) {
 		packed_scene = p_resource;
 	}
-
-	Error err;
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(err, ERR_CANT_OPEN, "Cannot save file '" + p_path + "'.");
-	Ref<FileAccess> _fref(f);
 
 	local_path = ProjectSettings::get_singleton()->localize_path(p_path);
 
@@ -2246,6 +2251,17 @@ Error ResourceFormatSaverText::save(const Ref<Resource> &p_resource, const Strin
 
 	ResourceFormatSaverTextInstance saver;
 	return saver.save(p_path, p_resource, p_flags);
+}
+
+Error ResourceFormatSaverText::save_to_file(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags, const Ref<FileAccess> &p_file, String &r_compression_magic) {
+	ERR_FAIL_COND_V(p_file.is_null(), ERR_INVALID_PARAMETER);
+	if (p_path.ends_with(".tscn") && Ref<PackedScene>(p_resource).is_null()) {
+		return ERR_FILE_UNRECOGNIZED;
+	}
+
+	r_compression_magic = String(); // Text files are never compressed.
+	ResourceFormatSaverTextInstance saver;
+	return saver.save_to_file(p_file, p_path, p_resource, p_flags);
 }
 
 Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_uid) {
