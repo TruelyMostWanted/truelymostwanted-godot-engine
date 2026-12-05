@@ -153,6 +153,7 @@
 				[/csharp]
 				[/codeblocks]
 				[b]Note:[/b] Only the binary ([code].res[/code], [code].scn[/code]) and text ([code].tres[/code], [code].tscn[/code]) formats serialize into memory. Any other saver, including [ResourceFormatSaver] scripts and extension savers, writes [code]&lt;path&gt;.tmp[/code] completely inside this call; the request then only replaces the file, so there is no frame gain.
+				[b]Note:[/b] Threaded saving supports savers that write one file. Savers that write several files (for example glTF with a [code].bin[/code] file and images) must use [method save].
 				[b]Note:[/b] [method save], [method save_result] and savers that write by path wait until a threaded save to the same path has written its file, then write. That call blocks.
 				[b]Note:[/b] Call this method on the main thread only. From another thread it returns a request that already failed with [constant ERR_UNAVAILABLE].
 				[b]Note:[/b] On the Web without threads, the file is written inside this call: [member SaveRequest.state] and [member SaveRequest.result] are final on return, and only the signals arrive later.

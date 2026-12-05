@@ -21,6 +21,7 @@
 		[/codeblocks]
 		The resource is serialized on the calling thread, inside [method ResourceSaver.save_threaded_request]. A worker then compresses the bytes (with [constant ResourceSaver.FLAG_COMPRESS]), writes them to [code]&lt;path&gt;.tmp[/code] and replaces [member path] with that file. [code]&lt;path&gt;.tmp[/code] is a reserved name: a stale file of that name is overwritten by the next save. If the save fails or is canceled, the file at [member path] stays as it was. The engine keeps the request alive until it ended, even if the game drops its reference, and waits for running saves when it quits.
 		Two saves to one path: one runs, at most one waits. A newer request replaces the waiting one, which ends [constant STATE_CANCELED]. [method ResourceSaver.save] and other writers to the path wait until the running save has written its file; they also end the waiting request [constant STATE_CANCELED].
+		[b]Note:[/b] Threaded saving supports savers that write one file. Savers that write several files (for example glTF with a [code].bin[/code] file and images) must use [method ResourceSaver.save].
 		[b]Note:[/b] In the editor, built-in subresources are marked as saved during serializing, as with [method ResourceSaver.save], even if the save later fails. The saved resource itself is marked edited again when the save fails or is canceled.
 	</description>
 	<tutorials>
