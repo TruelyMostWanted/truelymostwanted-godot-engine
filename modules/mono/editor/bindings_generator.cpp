@@ -5284,6 +5284,7 @@ static const struct {
 	{ "FontFile", "get_data" },
 	{ "HTTPResponse", "get_body" },
 	{ "ImporterMesh", "get_surface_lod_indices" },
+	{ "MultiMesh", "get_buffer" },
 };
 
 bool BindingsGenerator::_populate_packed_view_methods() {
