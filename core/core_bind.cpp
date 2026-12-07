@@ -40,6 +40,7 @@
 #include "core/io/marshalls.h"
 #include "core/io/resource_error_capture.h"
 #include "core/io/resource_format_callable.h"
+#include "core/io/save_request.h"
 #include "core/math/geometry_2d.h"
 #include "core/math/geometry_3d.h"
 #include "core/object/class_db.h"
@@ -465,6 +466,10 @@ Ref<ResourceSaveResult> ResourceSaver::save_result(const Ref<Resource> &p_resour
 	return ResourceSaveResult::create(path, err, message);
 }
 
+Ref<SaveRequest> ResourceSaver::save_threaded_request(const Ref<Resource> &p_resource, const String &p_path, BitField<SaverFlags> p_flags) {
+	return ::ResourceSaver::save_threaded_request(p_resource, p_path, p_flags);
+}
+
 void ResourceSaver::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("save", "resource", "path", "flags"), &ResourceSaver::save, DEFVAL(""), DEFVAL((uint32_t)FLAG_NONE));
 	ClassDB::bind_method(D_METHOD("set_uid", "resource", "uid"), &ResourceSaver::set_uid);
@@ -476,6 +481,7 @@ void ResourceSaver::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("unregister_extension_saver", "extension"), &ResourceSaver::unregister_extension_saver);
 	ClassDB::bind_method(D_METHOD("has_extension_saver", "extension"), &ResourceSaver::has_extension_saver);
 	ClassDB::bind_method(D_METHOD("save_result", "resource", "path", "flags"), &ResourceSaver::save_result, DEFVAL(""), DEFVAL((uint32_t)FLAG_NONE));
+	ClassDB::bind_method(D_METHOD("save_threaded_request", "resource", "path", "flags"), &ResourceSaver::save_threaded_request, DEFVAL(""), DEFVAL((uint32_t)FLAG_NONE));
 
 	BIND_BITFIELD_FLAG(FLAG_NONE);
 	BIND_BITFIELD_FLAG(FLAG_RELATIVE_PATHS);

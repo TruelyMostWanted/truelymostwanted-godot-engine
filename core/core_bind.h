@@ -44,6 +44,7 @@
 #include "core/variant/typed_array.h"
 
 class MainLoop;
+class SaveRequest;
 
 namespace CoreBind {
 
@@ -158,6 +159,7 @@ public:
 	bool has_extension_saver(const String &p_extension);
 
 	Ref<ResourceSaveResult> save_result(const Ref<Resource> &p_resource, const String &p_path, BitField<SaverFlags> p_flags);
+	Ref<SaveRequest> save_threaded_request(const Ref<Resource> &p_resource, const String &p_path, BitField<SaverFlags> p_flags);
 
 	ResourceSaver() { singleton = this; }
 };

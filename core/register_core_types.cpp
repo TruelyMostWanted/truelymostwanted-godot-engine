@@ -63,6 +63,7 @@
 #include "core/io/files_manifest_server.h"
 #include "core/io/files_manifest_validation.h"
 #include "core/io/http_client.h"
+#include "core/io/http_server.h"
 #include "core/io/image_loader.h"
 #include "core/io/image_resource_format.h"
 #include "core/io/ini_format.h"
@@ -95,6 +96,7 @@
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/resource_uid.h"
+#include "core/io/save_request.h"
 #include "core/io/serializer_options.h"
 #include "core/io/stream_peer_gzip.h"
 #include "core/io/stream_peer_tls.h"
@@ -300,6 +302,10 @@ void register_core_types() {
 	GDREGISTER_CLASS(StreamPeerGZIP);
 	GDREGISTER_CLASS(StreamPeerTCP);
 	GDREGISTER_CLASS(TCPServer);
+	GDREGISTER_CLASS(HTTPServer);
+	GDREGISTER_CLASS(HTTPServerRequest);
+	GDREGISTER_CLASS(HTTPServerResponse);
+	GDREGISTER_INTERNAL_CLASS(HTTPServerConnection);
 
 	// IPC using UNIX domain sockets.
 	GDREGISTER_CLASS(StreamPeerUDS);
@@ -536,6 +542,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(CoreBind::ResourceSaver);
 	GDREGISTER_CLASS(ResourceLoadResult);
 	GDREGISTER_CLASS(ResourceSaveResult);
+	GDREGISTER_ABSTRACT_CLASS(SaveRequest);
 	GDREGISTER_CLASS(CoreBind::OS);
 	GDREGISTER_CLASS(CoreBind::Engine);
 	GDREGISTER_CLASS(CoreBind::Special::ClassDB);

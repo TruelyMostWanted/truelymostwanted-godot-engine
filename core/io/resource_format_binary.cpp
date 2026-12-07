@@ -2112,9 +2112,6 @@ bool ResourceFormatSaverBinary::is_saving() {
 }
 
 Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
-	BinarySaveGuard guard;
-	Resource::seed_scene_unique_id(p_path.hash());
-
 	Error err;
 	Ref<FileAccess> f;
 	if (p_flags & ResourceSaver::FLAG_COMPRESS) {
@@ -2128,6 +2125,14 @@ Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Re
 	}
 
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot create file '%s'.", p_path));
+
+	return save_to_file(f, p_path, p_resource, p_flags);
+}
+
+Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_file, const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
+	const Ref<FileAccess> &f = p_file;
+	BinarySaveGuard guard;
+	Resource::seed_scene_unique_id(p_path.hash());
 
 	relative_paths = p_flags & ResourceSaver::FLAG_RELATIVE_PATHS;
 	skip_editor = p_flags & ResourceSaver::FLAG_OMIT_EDITOR_PROPERTIES;
@@ -2474,6 +2479,15 @@ Error ResourceFormatSaverBinary::save(const Ref<Resource> &p_resource, const Str
 	String local_path = ProjectSettings::get_singleton()->localize_path(p_path);
 	ResourceFormatSaverBinaryInstance saver;
 	return saver.save(local_path, p_resource, p_flags);
+}
+
+Error ResourceFormatSaverBinary::save_to_file(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags, const Ref<FileAccess> &p_file, String &r_compression_magic) {
+	ERR_FAIL_COND_V(p_file.is_null(), ERR_INVALID_PARAMETER);
+	String local_path = ProjectSettings::get_singleton()->localize_path(p_path);
+	// Under FLAG_COMPRESS the stream has no "RSRC" header: FileAccessCompressed writes "RSCC" around it.
+	r_compression_magic = (p_flags & ResourceSaver::FLAG_COMPRESS) ? "RSCC" : "";
+	ResourceFormatSaverBinaryInstance saver;
+	return saver.save_to_file(p_file, local_path, p_resource, p_flags);
 }
 
 Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p_uid) {
