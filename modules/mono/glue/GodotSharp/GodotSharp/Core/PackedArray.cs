@@ -81,9 +81,35 @@ namespace Godot.Collections
                     $"Cannot view a Variant of type {variant.Type} as PackedArray<{typeof(T).Name}>.");
             }
 
-            var view = new PackedArray<T>();
+            return Adopt(NewReference(variant));
+        }
 
-            godot_packed_array native = NewReference(variant);
+        /// <summary>
+        /// Creates a view that takes over the reference <paramref name="native"/> already holds,
+        /// such as the return value of a ptrcall, without adding one.
+        /// Used by the generated <c>…Packed()</c> methods; <paramref name="native"/> must be a
+        /// packed array of the element type <typeparamref name="T"/>.
+        /// </summary>
+        internal static PackedArray<T> CreateTakingOwnership(godot_packed_array native)
+        {
+            Debug.Assert(GetVariantType() != Variant.Type.Nil);
+            return Adopt(native);
+        }
+
+        // Takes over the one reference `native` holds: it is either kept by the returned view
+        // or released before this method throws.
+        private static PackedArray<T> Adopt(godot_packed_array native)
+        {
+            PackedArray<T> view;
+            try
+            {
+                view = new PackedArray<T>();
+            }
+            catch
+            {
+                Destroy(native);
+                throw;
+            }
 
             // Read the 64-bit size field itself: the `Size` of the interop structs truncates it.
             ulong size = native._ptr != null ?
