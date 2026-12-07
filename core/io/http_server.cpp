@@ -286,10 +286,17 @@ void HTTPServer::_accept_connections() {
 		if (tcp.is_null()) {
 			break;
 		}
+		const String address = format_address(tcp->get_connected_host());
+		if (max_connections_per_address > 0 && _count_connections(address) >= max_connections_per_address) {
+			// Closed at once, without a status; the address keeps its other connections.
+			tcp->disconnect_from_host();
+			_report_refused(address);
+			continue;
+		}
 		Ref<HTTPServerConnection> connection;
 		connection.instantiate();
 		connection->peer = tcp;
-		connection->remote_address = format_address(tcp->get_connected_host());
+		connection->remote_address = address;
 		connection->remote_port = tcp->get_connected_port();
 		if (tls_options.is_valid()) {
 			connection->secure = true;
@@ -299,6 +306,35 @@ void HTTPServer::_accept_connections() {
 		connection->deadline_usec = OS::get_singleton()->get_ticks_usec() + connection->write_timeout_usec;
 		connections.push_back(connection);
 	}
+}
+
+int HTTPServer::_count_connections(const String &p_address) const {
+	int count = 0;
+	for (const Ref<HTTPServerConnection> &connection : connections) {
+		if (connection->state != HTTPServerConnection::CLOSED && connection->remote_address == p_address) {
+			count++;
+		}
+	}
+	return count;
+}
+
+void HTTPServer::_report_refused(const String &p_address) {
+	// Forget reports older than a second, so the map only holds addresses refused just now.
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	LocalVector<String> expired;
+	for (const KeyValue<String, uint64_t> &entry : refused_reported_usec) {
+		if (now - entry.value >= 1000000) {
+			expired.push_back(entry.key);
+		}
+	}
+	for (const String &key : expired) {
+		refused_reported_usec.erase(key);
+	}
+	if (refused_reported_usec.has(p_address)) {
+		return;
+	}
+	refused_reported_usec.insert(p_address, now);
+	emit_signal(SNAME("request_failed"), p_address, 0);
 }
 
 void HTTPServer::_remove_closed_connections() {
@@ -1054,6 +1090,15 @@ int HTTPServer::get_max_requests_per_connection() const {
 	return max_requests_per_connection;
 }
 
+void HTTPServer::set_max_connections_per_address(int p_count) {
+	ERR_FAIL_COND_MSG(p_count < 0, "max_connections_per_address cannot be negative; 0 turns the limit off.");
+	max_connections_per_address = p_count;
+}
+
+int HTTPServer::get_max_connections_per_address() const {
+	return max_connections_per_address;
+}
+
 void HTTPServer::_bind_methods() {
 	ClassDB::bind_static_method("HTTPServer", D_METHOD("is_available"), &HTTPServer::is_available);
 	ClassDB::bind_method(D_METHOD("listen", "port", "bind_address", "tls_options"), &HTTPServer::listen, DEFVAL("127.0.0.1"), DEFVAL(Ref<TLSOptions>()));
@@ -1081,6 +1126,8 @@ void HTTPServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_keep_alive_timeout"), &HTTPServer::get_keep_alive_timeout);
 	ClassDB::bind_method(D_METHOD("set_max_requests_per_connection", "count"), &HTTPServer::set_max_requests_per_connection);
 	ClassDB::bind_method(D_METHOD("get_max_requests_per_connection"), &HTTPServer::get_max_requests_per_connection);
+	ClassDB::bind_method(D_METHOD("set_max_connections_per_address", "count"), &HTTPServer::set_max_connections_per_address);
+	ClassDB::bind_method(D_METHOD("get_max_connections_per_address"), &HTTPServer::get_max_connections_per_address);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "allowed_hosts"), "set_allowed_hosts", "get_allowed_hosts");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_connections", PROPERTY_HINT_RANGE, "1,1024,1,or_greater"), "set_max_connections", "get_max_connections");
@@ -1091,6 +1138,7 @@ void HTTPServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "keep_alive"), "set_keep_alive", "is_keep_alive");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "keep_alive_timeout", PROPERTY_HINT_RANGE, "0.001,600,0.001,or_greater,suffix:s"), "set_keep_alive_timeout", "get_keep_alive_timeout");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_requests_per_connection", PROPERTY_HINT_RANGE, "1,10000,1,or_greater"), "set_max_requests_per_connection", "get_max_requests_per_connection");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_connections_per_address", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), "set_max_connections_per_address", "get_max_connections_per_address");
 
 	ADD_SIGNAL(MethodInfo("request_received", PropertyInfo(Variant::OBJECT, "request", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerRequest::get_class_static()), PropertyInfo(Variant::OBJECT, "response", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerResponse::get_class_static())));
 	ADD_SIGNAL(MethodInfo("request_failed", PropertyInfo(Variant::STRING, "remote_address"), PropertyInfo(Variant::INT, "status_code")));

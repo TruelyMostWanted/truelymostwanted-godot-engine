@@ -40,7 +40,7 @@
 		}
 		[/csharp]
 		[/codeblocks]
-		[b]Security:[/b] the server binds to [code]127.0.0.1[/code] by default and only serves requests whose [code]Host[/code] header is in [member allowed_hosts]. A non-loopback bind is meant for trusted networks only; there is no limit per client address.
+		[b]Security:[/b] the server binds to [code]127.0.0.1[/code] by default and only serves requests whose [code]Host[/code] header is in [member allowed_hosts]. A non-loopback bind is meant for trusted networks only. [member max_connections_per_address] keeps one client from taking every connection.
 		[b]HTTPS:[/b] pass [TLSOptions] from [method TLSOptions.server] to [method listen]. The game creates the key and certificate itself, for example with [method Crypto.generate_rsa] and [method Crypto.generate_self_signed_certificate], or loads its own. [member HTTPServerRequest.secure] is [code]true[/code] for requests that arrived over TLS.
 		[b]Note:[/b] Not available on the web, where [method listen] returns [constant ERR_UNAVAILABLE] and [method is_available] returns [code]false[/code]. On Android the export needs the [code]INTERNET[/code] permission; on Android and iOS the server only runs while the app is in the foreground. A sandboxed macOS export needs [code]codesign/entitlements/app_sandbox/network_server[/code] in its export preset.
 	</description>
@@ -135,6 +135,9 @@
 		<member name="max_requests_per_connection" type="int" setter="set_max_requests_per_connection" getter="get_max_requests_per_connection" default="100">
 			The number of requests answered on one connection when [member keep_alive] is on. The answer to the last one has [code]Connection: close[/code]. Must be at least [code]1[/code].
 		</member>
+		<member name="max_connections_per_address" type="int" setter="set_max_connections_per_address" getter="get_max_connections_per_address" default="8">
+			The number of open connections one client address may have, kept connections included. A further connection from that address is closed at once without a status, while its other connections keep working; other addresses are not affected. [signal request_failed] reports such a connection with [code]0[/code], at most once per address and second. [code]0[/code] turns the limit off. All clients behind one NAT router or proxy share an address.
+		</member>
 		<member name="max_header_size" type="int" setter="set_max_header_size" getter="get_max_header_size" default="8192">
 			The largest size in bytes of the request line plus all headers. A larger request gets [code]431[/code], also for a long path. The head is checked while it arrives, so a malformed line within the limit gets [code]400[/code] even if the head would exceed the limit later.
 		</member>
@@ -150,7 +153,7 @@
 			<param index="0" name="remote_address" type="String" />
 			<param index="1" name="status_code" type="int" />
 			<description>
-				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written, within [member request_timeout] or because the client left, and the connection was closed; also when a TLS handshake failed or did not end within [member request_timeout]. Not emitted for [code]404[/code] and [code]405[/code].
+				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written, within [member request_timeout] or because the client left, and the connection was closed; also when a TLS handshake failed or did not end within [member request_timeout], and when a connection above [member max_connections_per_address] was closed (at most once per address and second). Not emitted for [code]404[/code] and [code]405[/code].
 			</description>
 		</signal>
 		<signal name="request_received">

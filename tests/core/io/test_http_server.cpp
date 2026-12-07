@@ -838,4 +838,107 @@ TEST_CASE("[HTTPServer] Keep-alive: a kept response cannot answer a later reques
 	reset_state();
 }
 
+// Steps the server and every client once.
+static void step_all(const Ref<HTTPServer> &p_server, Vector<Client> &p_clients) {
+	for (Client &client : p_clients) {
+		step(p_server, client);
+	}
+}
+
+TEST_CASE("[HTTPServer] Limit per address: the connection above the limit is closed, the others work") {
+	Ref<HTTPServer> server = make_server();
+	REQUIRE(server.is_valid());
+	CHECK_EQ(server->get_max_connections_per_address(), 8);
+	server->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
+	server->set_response_timeout(0.0);
+	server->set_max_connections_per_address(2);
+
+	Vector<Client> clients;
+	clients.push_back(connect_client(server));
+	clients.push_back(connect_client(server));
+	for (Client &client : clients) {
+		put(client, bytes_of("GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	}
+	Client dummy;
+	dummy.closed = true;
+	pump(server, dummy, [&]() { return handler_calls == 2; });
+	REQUIRE_EQ(handler_calls, 2);
+
+	// Two more from the same address: both closed without a byte, reported once.
+	for (int i = 0; i < 2; i++) {
+		Client extra = connect_client(server);
+		pump(server, extra, [&]() { return extra.closed; });
+		CHECK(extra.closed);
+		CHECK(extra.received.is_empty());
+	}
+	REQUIRE_EQ(failed_codes.size(), 1);
+	CHECK_EQ(failed_codes[0], 0);
+	CHECK_EQ(failed_addresses[0], "127.0.0.1");
+	CHECK_EQ(handler_calls, 2);
+
+	// The held connections still answer; afterwards the address may connect again.
+	CHECK_EQ(kept_response->send_text(200, "held"), OK);
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	while (!(clients[0].closed || clients[1].closed) && OS::get_singleton()->get_ticks_usec() - start < MAX_WAIT_USEC) {
+		step_all(server, clients);
+		OS::get_singleton()->delay_usec(1000);
+	}
+	CHECK((text_of(clients[0].received) + text_of(clients[1].received)).ends_with("held"));
+	const String answer = exchange(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 200);
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] Limit per address: 0 is unlimited, other addresses are not affected") {
+	Ref<HTTPServer> server = make_server();
+	REQUIRE(server.is_valid());
+	server->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
+	server->set_response_timeout(0.0);
+	server->set_max_connections_per_address(0);
+	Vector<Client> clients;
+	for (int i = 0; i < 10; i++) {
+		clients.push_back(connect_client(server));
+		put(clients.write[i], bytes_of("GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	}
+	Client dummy;
+	dummy.closed = true;
+	pump(server, dummy, [&]() { return handler_calls == 10; });
+	CHECK_EQ(handler_calls, 10);
+	CHECK(failed_codes.is_empty());
+	server->stop();
+
+	// Dual-stack: 127.0.0.1 and ::1 are two addresses.
+	reset_state();
+	Ref<HTTPServer> dual;
+	dual.instantiate();
+	dual->connect("request_failed", callable_mp_static(&record_failed));
+	dual->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
+	dual->set_response_timeout(0.0);
+	dual->set_keep_alive(false);
+	dual->set_allowed_hosts(PackedStringArray());
+	dual->set_max_connections_per_address(1);
+	if (dual->listen(0, "*") != OK) {
+		MESSAGE("No dual-stack listen on this machine, skipped.");
+		return;
+	}
+	Client ipv4 = connect_client(dual);
+	put(ipv4, bytes_of("GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(dual, ipv4, [&]() { return handler_calls == 1; });
+	REQUIRE_EQ(handler_calls, 1);
+	Ref<HTTPServer> probe;
+	probe.instantiate();
+	if (probe->listen(0, "::1") != OK) {
+		MESSAGE("No IPv6 loopback on this machine, skipped.");
+		reset_state();
+		return;
+	}
+	probe->stop();
+	Client ipv6 = connect_client(dual, IPAddress("::1"));
+	put(ipv6, bytes_of("GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(dual, ipv6, [&]() { return handler_calls == 2 || ipv6.closed; });
+	CHECK_EQ(handler_calls, 2);
+	CHECK(failed_codes.is_empty());
+	reset_state();
+}
+
 } // namespace TestHTTPServer

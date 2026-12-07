@@ -37,6 +37,7 @@
 #include "core/io/http_server_response.h"
 #include "core/io/tcp_server.h"
 #include "core/os/mutex.h"
+#include "core/templates/hash_map.h"
 
 // A small HTTP/1.0 and 1.1 server on top of `TCPServer`, polled by the engine every frame.
 // Handlers and `poll()` run on the main thread only.
@@ -73,6 +74,9 @@ private:
 	bool keep_alive = true;
 	double keep_alive_timeout = 5.0;
 	int max_requests_per_connection = 100;
+	int max_connections_per_address = 8;
+	// When `request_failed` last reported a refused connection of an address, at most once per second.
+	HashMap<String, uint64_t> refused_reported_usec;
 
 	// Listening servers, polled by `poll_listening_servers()`. The Mutex guards only this list.
 	static LocalVector<HTTPServer *> listening;
@@ -92,6 +96,8 @@ private:
 	bool _poll(uint64_t p_deadline_usec);
 	void _accept_connections();
 	void _remove_closed_connections();
+	int _count_connections(const String &p_address) const;
+	void _report_refused(const String &p_address);
 	void _poll_connection(const Ref<HTTPServerConnection> &p_connection);
 	void _handshake(const Ref<HTTPServerConnection> &p_connection);
 	void _read_head(const Ref<HTTPServerConnection> &p_connection);
@@ -141,6 +147,8 @@ public:
 	double get_keep_alive_timeout() const;
 	void set_max_requests_per_connection(int p_count);
 	int get_max_requests_per_connection() const;
+	void set_max_connections_per_address(int p_count);
+	int get_max_connections_per_address() const;
 
 	~HTTPServer();
 };
