@@ -33,7 +33,6 @@
 TEST_FORCE_LINK(test_packed_array_capacity)
 
 #include "core/variant/variant.h"
-#include "core/variant/variant_setget.h"
 
 namespace TestPackedArrayCapacity {
 
@@ -54,8 +53,8 @@ static void check_packed_capacity(const T &p_first, const T &p_second) {
 	CHECK_EQ(array[0], p_first);
 	CHECK_EQ(array[1], p_second);
 
-	// The setter is exact and grows only.
-	packed_array_set_capacity(array, 16);
+	// reserve_exact() sets the capacity exactly.
+	CHECK_EQ(array.reserve_exact(16), OK);
 	CHECK_EQ(array.capacity(), 16U);
 	CHECK_EQ(array.size(), 2);
 
@@ -84,24 +83,17 @@ static void check_packed_capacity(const T &p_first, const T &p_second) {
 #define PACKED_CAPACITY_VARIANT_CASE(m_type) \
 	{ \
 		Variant variant = m_type(); \
-		CHECK_EQ(variant.get_named("capacity", valid).operator int64_t(), 0); \
+		CHECK_FALSE(Variant::has_member(variant.get_type(), "capacity")); \
+		CHECK(Variant::has_builtin_method(variant.get_type(), "get_capacity")); \
+		CHECK_EQ(variant.call("get_capacity").operator int64_t(), 0); \
 		variant.callp("reserve", args, 1, ret, ce); \
 		CHECK_EQ(ce.error, Callable::CallError::CALL_OK); \
 		CHECK_EQ(ret.operator int64_t(), (int64_t)OK); \
-		CHECK_GE(variant.get_named("capacity", valid).operator int64_t(), 64); \
-		variant.set_named("capacity", 128, valid); \
-		CHECK(valid); \
-		CHECK_EQ(variant.get_named("capacity", valid).operator int64_t(), 128); \
+		CHECK_GE(variant.call("get_capacity").operator int64_t(), 64); \
+		const int64_t reserved = variant.call("get_capacity"); \
 		variant.callp("push_back", first_args, 1, ret, ce); \
 		CHECK_EQ(ce.error, Callable::CallError::CALL_OK); \
-		CHECK_EQ(variant.get_named("capacity", valid).operator int64_t(), 128); \
-		/* A value that is not an int is refused. */ \
-		variant.set_named("capacity", String("256"), valid); \
-		CHECK_FALSE(valid); \
-		variant.set_named("capacity", 256.0, valid); \
-		CHECK_FALSE(valid); \
-		CHECK_EQ(variant.get_named("capacity", valid).operator int64_t(), 128); \
-		/* Out of range: the call and the setter fail, the capacity stays. */ \
+		CHECK_EQ(variant.call("get_capacity").operator int64_t(), reserved); /* Out of range: the call fails, the capacity stays. */ \
 		ERR_PRINT_OFF; \
 		variant.callp("reserve", negative_args, 1, ret, ce); \
 		CHECK_EQ(ce.error, Callable::CallError::CALL_OK); \
@@ -109,16 +101,13 @@ static void check_packed_capacity(const T &p_first, const T &p_second) {
 		variant.callp("reserve", too_large_args, 1, ret, ce); \
 		CHECK_EQ(ce.error, Callable::CallError::CALL_OK); \
 		CHECK_EQ(ret.operator int64_t(), (int64_t)ERR_INVALID_PARAMETER); \
-		variant.set_named("capacity", -1, valid); \
-		variant.set_named("capacity", 0, valid); /* Below size(). */ \
-		variant.set_named("capacity", too_large, valid); \
 		ERR_PRINT_ON; \
-		CHECK_EQ(variant.get_named("capacity", valid).operator int64_t(), 128); \
+		CHECK_EQ(variant.call("get_capacity").operator int64_t(), reserved); \
 		CHECK_EQ(variant.call("size").operator int64_t(), 1); \
 		variant.callp("trim_excess", nullptr, 0, ret, ce); \
 		CHECK_EQ(ce.error, Callable::CallError::CALL_OK); \
 		CHECK_EQ(ret.operator int64_t(), (int64_t)OK); \
-		CHECK_EQ(variant.get_named("capacity", valid).operator int64_t(), 1); \
+		CHECK_EQ(variant.call("get_capacity").operator int64_t(), 1); \
 		CHECK_EQ(variant.call("size").operator int64_t(), 1); \
 	}
 
@@ -135,8 +124,7 @@ TEST_CASE("[PackedArray] capacity helpers on all ten element types") {
 	check_packed_capacity<Vector4>(Vector4(1, 2, 3, 4), Vector4(5, 6, 7, 8));
 }
 
-TEST_CASE("[PackedArray] capacity member, reserve and trim_excess through Variant") {
-	bool valid = false;
+TEST_CASE("[PackedArray] get_capacity, reserve and trim_excess through Variant") {
 	Variant ret;
 	Callable::CallError ce;
 	Variant capacity = 64;
@@ -175,29 +163,12 @@ TEST_CASE("[PackedArray] capacity member, reserve and trim_excess through Varian
 
 #undef PACKED_CAPACITY_VARIANT_CASE
 
-TEST_CASE("[PackedArray] invalid capacity is an error") {
-	PackedInt64Array array;
-	array.push_back(1);
-	array.push_back(2);
-	const uint64_t capacity_before = array.capacity();
-
-	ERR_PRINT_OFF;
-	packed_array_set_capacity(array, 1); // Below size().
-	packed_array_set_capacity(array, -5);
-	packed_array_set_capacity(array, (int64_t)INT32_MAX + 1);
-	ERR_PRINT_ON;
-
-	CHECK_EQ(array.size(), 2);
-	CHECK_EQ(array.capacity(), capacity_before);
-	CHECK_EQ(array[1], 2);
-}
-
 TEST_CASE("[PackedArray] capacity of a shared copy stays independent") {
 	PackedInt32Array a;
 	a.reserve(8);
 	a.push_back(7);
 	PackedInt32Array b = a;
-	packed_array_set_capacity(b, 32);
+	CHECK_EQ(b.reserve_exact(32), OK);
 	CHECK_EQ(b.capacity(), 32U);
 	CHECK_EQ(a.capacity(), 8U);
 	CHECK_EQ(a, b);

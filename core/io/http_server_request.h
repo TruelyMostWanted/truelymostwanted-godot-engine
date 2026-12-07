@@ -49,6 +49,7 @@ class HTTPServerRequest : public RefCounted {
 	PackedByteArray body;
 	String remote_address;
 	int remote_port = 0;
+	bool secure = false;
 
 protected:
 	static void _bind_methods();
@@ -69,6 +70,7 @@ public:
 	PackedByteArray get_body() const;
 	String get_remote_address() const;
 	int get_remote_port() const;
+	bool is_secure() const;
 
 	String get_header(const String &p_name, const String &p_default = String()) const;
 	String get_text() const;

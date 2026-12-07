@@ -1235,6 +1235,11 @@ struct _VariantCall {
 	}
 
 	template <typename T>
+	static int64_t func_packed_get_capacity(Vector<T> *p_vector) {
+		return p_vector->capacity();
+	}
+
+	template <typename T>
 	static Error func_packed_reserve(Vector<T> *p_vector, int64_t p_capacity) {
 		ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
 		ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
@@ -2642,6 +2647,7 @@ template <typename T>
 static constexpr auto vector_append_array = static_cast<void (Vector<T>::*)(const Vector<T> &)>(&Vector<T>::append_array);
 
 #define BIND_PACKED_CAPACITY(m_type, m_elem) \
+	bind_function(m_type, get_capacity, _VariantCall::func_packed_get_capacity<m_elem>, sarray(), varray()); \
 	bind_functionnc(m_type, reserve, _VariantCall::func_packed_reserve<m_elem>, sarray("capacity"), varray()); \
 	bind_methodv(m_type, trim_excess, &m_type::shrink_to_fit, sarray(), varray())
 
@@ -2660,9 +2666,12 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(Array, append, sarray("value"), varray());
 	bind_method(Array, append_array, sarray("array"), varray());
 	bind_method(Array, resize, sarray("size"), varray());
+	bind_methodv(Array, get_capacity, &Array::capacity, sarray(), varray());
 	bind_method(Array, reserve, sarray("capacity"), varray());
 	bind_method(Array, trim_excess, sarray(), varray());
 	bind_static_method(Array, copy_of, sarray("from"), varray());
+	bind_static_method(Array, with_capacity, sarray("capacity"), varray());
+	bind_static_method(Array, with_capacity_typed, sarray("capacity", "type", "class_name", "script"), varray());
 	bind_method(Array, insert, sarray("position", "value"), varray());
 	bind_method(Array, remove_at, sarray("position"), varray());
 	bind_method(Array, fill, sarray("value"), varray());

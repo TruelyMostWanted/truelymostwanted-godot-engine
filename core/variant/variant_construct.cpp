@@ -213,8 +213,6 @@ void Variant::_register_variant_constructors() {
 	add_constructor<VariantConstructorToArray<PackedVector3Array>>(sarray("from"));
 	add_constructor<VariantConstructorToArray<PackedColorArray>>(sarray("from"));
 	add_constructor<VariantConstructorToArray<PackedVector4Array>>(sarray("from"));
-	add_constructor<VariantConstructorArrayCapacity>(sarray("capacity"));
-	add_constructor<VariantConstructorTypedArrayCapacity>(sarray("base", "type", "class_name", "script", "capacity"));
 
 	add_constructor<VariantConstructNoArgs<PackedByteArray>>(sarray());
 	add_constructor<VariantConstructor<PackedByteArray, PackedByteArray>>(sarray("from"));
@@ -261,16 +259,6 @@ void Variant::_unregister_variant_constructors() {
 	for (int i = 0; i < Variant::VARIANT_MAX; i++) {
 		construct_data[i].clear();
 	}
-}
-
-void Variant::construct_conversion(Variant::Type p_type, Variant &r_base, const Variant *p_value, Callable::CallError &r_error) {
-	if (unlikely(p_type == Variant::ARRAY && (p_value->get_type() == Variant::INT || p_value->get_type() == Variant::FLOAT))) {
-		r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
-		r_error.argument = 0;
-		r_error.expected = Variant::ARRAY;
-		return;
-	}
-	construct(p_type, r_base, &p_value, 1, r_error);
 }
 
 void Variant::construct(Variant::Type p_type, Variant &r_base, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {

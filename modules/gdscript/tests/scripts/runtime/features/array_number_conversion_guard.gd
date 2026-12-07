@@ -1,5 +1,5 @@
-# Array(capacity) is a constructor, not a conversion: setting a number
-# on an Array property must keep failing instead of giving an empty array.
+# A number never converts to an Array: setting a number on an Array
+# property must keep failing instead of giving an empty array.
 
 static var static_values: Array = [3, 4]
 
@@ -17,11 +17,11 @@ func test():
 	print(static_values)
 	var copy := Array.copy_of(values)
 	print(copy)
-	print(copy.capacity)
+	print(copy.get_capacity())
 	print(is_same(copy, values))
 	var typed: Array[int] = [1, 2, 3]
 	var typed_copy := Array.copy_of(typed)
 	print(typed_copy.is_typed())
 	print(typed_copy.get_typed_builtin() == TYPE_INT)
-	print(typed_copy.capacity)
-	print(Array.copy_of([]).capacity)
+	print(typed_copy.get_capacity())
+	print(Array.copy_of([]).get_capacity())

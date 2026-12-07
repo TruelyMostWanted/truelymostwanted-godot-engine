@@ -147,18 +147,6 @@ void register_named_setters_getters() {
 	REGISTER_MEMBER(Color, ok_hsl_h);
 	REGISTER_MEMBER(Color, ok_hsl_s);
 	REGISTER_MEMBER(Color, ok_hsl_l);
-
-	REGISTER_MEMBER(Array, capacity);
-	REGISTER_MEMBER(PackedByteArray, capacity);
-	REGISTER_MEMBER(PackedInt32Array, capacity);
-	REGISTER_MEMBER(PackedInt64Array, capacity);
-	REGISTER_MEMBER(PackedFloat32Array, capacity);
-	REGISTER_MEMBER(PackedFloat64Array, capacity);
-	REGISTER_MEMBER(PackedStringArray, capacity);
-	REGISTER_MEMBER(PackedVector2Array, capacity);
-	REGISTER_MEMBER(PackedVector3Array, capacity);
-	REGISTER_MEMBER(PackedColorArray, capacity);
-	REGISTER_MEMBER(PackedVector4Array, capacity);
 }
 
 void unregister_named_setters_getters() {
