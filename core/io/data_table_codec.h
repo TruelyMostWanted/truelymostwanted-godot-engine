@@ -182,11 +182,17 @@ bool is_record_map(const Dictionary &p_dictionary);
 // records without a `Key` or with a repeated one and counts them in `r_dropped`.
 Array to_list(const Dictionary &p_map);
 Dictionary to_map(const Array &p_list, int *r_dropped = nullptr);
+// A Dictionary, or an Array that holds a Dictionary or an Array: a node of a data tree, not a plain value.
+bool is_tree_node(const Variant &p_value);
+// A non-empty Dictionary whose values are all plain (no is_tree_node()): a single node, such as an XML element with
+// attributes, an INI section or a JSON object of values.
+bool is_single_record(const Variant &p_container);
 // The shape rule of every container the editor shows as a table (Data Tree, Data Table): an Array is one row per element, a
 // Dictionary one row per entry with its key in the column `Key`. An element that is no record becomes the record `{ value: element }`,
-// so plain values are the column `value`. Returns the Array or Dictionary of records that read_records() reads; anything
-// else is returned as it is.
-Variant as_records(const Variant &p_container);
+// so plain values are the column `value`. With `p_single_as_row`, a single node (is_single_record()) is one row instead, its
+// keys the columns (#729). Returns the Array or Dictionary of records that read_records() reads; anything else is returned
+// as it is.
+Variant as_records(const Variant &p_container, bool p_single_as_row = false);
 // Finds the records in a parsed document: an Array at the root, a dictionary of records at the root, or either under one
 // root key (that key, or `table_name` if set, becomes the table name). Then reads them into the sink.
 Error read(const Variant &p_document, DataTableCodecContext &r_context, DataTableRowSink &r_sink);

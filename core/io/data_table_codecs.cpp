@@ -187,7 +187,34 @@ Dictionary DataTableRecords::to_map(const Array &p_list, int *r_dropped) {
 	return map;
 }
 
-Variant DataTableRecords::as_records(const Variant &p_container) {
+bool DataTableRecords::is_tree_node(const Variant &p_value) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		for (const Variant &item : Array(p_value)) {
+			if (item.get_type() == Variant::DICTIONARY || item.get_type() == Variant::ARRAY) {
+				return true;
+			}
+		}
+		return false;
+	}
+	return p_value.get_type() == Variant::DICTIONARY;
+}
+
+bool DataTableRecords::is_single_record(const Variant &p_container) {
+	if (p_container.get_type() != Variant::DICTIONARY || Dictionary(p_container).is_empty()) {
+		return false;
+	}
+	for (const KeyValue<Variant, Variant> &entry : Dictionary(p_container)) {
+		if (is_tree_node(entry.value)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+Variant DataTableRecords::as_records(const Variant &p_container, bool p_single_as_row) {
+	if (p_single_as_row && is_single_record(p_container)) {
+		return Array{ p_container };
+	}
 	if (p_container.get_type() == Variant::ARRAY) {
 		Array records;
 		for (const Variant &element : Array(p_container)) {

@@ -319,6 +319,9 @@ public:
 	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
 	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
 	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
+	// The type of a column of cell texts as load() infers it with `infer_types`: INT, FLOAT or BOOL when every text is that
+	// literal (INT and FLOAT make FLOAT), else STRING. Used by the Data Tree for XML attributes (#729).
+	static Variant::Type infer_text_type(const LocalVector<Variant> &p_texts);
 
 	DataTable();
 };

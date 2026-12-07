@@ -323,7 +323,7 @@ TEST_CASE("[EditorDataTable] Document of XML: list elements") {
 	REQUIRE(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("id"));
 	CHECK(table->get_column_name(1) == StringName("hp"));
-	CHECK(table->get_cell(0, 1) == Variant("100"));
+	CHECK(table->get_cell(0, 1) == Variant(100)); // Texts that write back unchanged are typed (#729).
 	CHECK_FALSE(table->has_cell(1, 1));
 	CHECK(xml->get_parsed_text() == text);
 	const Variant snapshot = table->get_undo_snapshot();

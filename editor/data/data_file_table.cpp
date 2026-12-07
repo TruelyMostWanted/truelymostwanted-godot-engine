@@ -283,9 +283,9 @@ public:
 // A container of a data file at a path of its data tree (kind "document"): JSON, YAML and TOML (a list of records, or a
 // dictionary of records), INI sections and lists, XML list elements, a path CSV. The rows follow the shape rule of
 // DataTableRecords::as_records() and are read with DataTableRecords::read_records(): an Array is one row per element,
-// a Dictionary one row per entry with its key in the column `Key`, plain elements are the column `value`. The table is
-// written back with DataTableRecords::write() into the container of the path (DataTreeAdapter::set_container()), so the
-// rest of the file stays.
+// a Dictionary one row per entry with its key in the column `Key`, plain elements are the column `value`; a single node
+// with plain values is one row (Location::single_as_row, #729). The table is written back with DataTableRecords::write()
+// into the container of the path (DataTreeAdapter::set_container()), so the rest of the file stays.
 class DocumentFile : public DataFileTable {
 	GDCLASS(DocumentFile, DataFileTable);
 
@@ -293,6 +293,49 @@ class DocumentFile : public DataFileTable {
 	PackedStringArray path;
 	LocalVector<bool> plain; // Per row of the last load or write: the element was no record.
 	bool keyed = false; // The container is a Dictionary: its keys are the column `Key`.
+	bool single_record = false; // The container is a single node with plain values (DataTableRecords::is_single_record()).
+	bool single = false; // ... shown as one row (Location::single_as_row).
+
+	// XML keeps every value as text: a column whose texts all write back unchanged as one literal type (`32`, `true`,
+	// `1.5`, as `infer_types` reads a CSV) takes that type; `007`, `1.50` or an empty text keep the column a String (#729).
+	static void _infer_text_columns(DataFileTableSink &r_sink) {
+		for (uint32_t column = 0; column < r_sink.names.size(); column++) {
+			if (r_sink.types[column] != Variant::STRING) {
+				continue;
+			}
+			const String key = r_sink.names[column];
+			LocalVector<Variant> texts;
+			for (const Variant &row : r_sink.rows) {
+				const Variant *text = Dictionary(row).getptr(key);
+				if (text) {
+					texts.push_back(*text);
+				}
+			}
+			const Variant::Type type = DataTable::infer_text_type(texts);
+			if (type == Variant::STRING || texts.is_empty()) {
+				continue;
+			}
+			LocalVector<Variant> values;
+			for (const Variant &text : texts) {
+				Variant value;
+				if (!DataTable::convert_cell(type, text, value) || DataTableColumn::value_to_text(value) != String(text)) {
+					break;
+				}
+				values.push_back(value);
+			}
+			if (values.size() != texts.size()) {
+				continue;
+			}
+			r_sink.types[column] = type;
+			uint32_t next = 0;
+			for (const Variant &row : r_sink.rows) {
+				Dictionary record = row;
+				if (record.has(key)) {
+					record[key] = values[next++];
+				}
+			}
+		}
+	}
 
 	static bool _is_table(const DataTreeAdapter::Entry &p_entry, const LocalVector<DataTreeAdapter::Entry> &p_children, bool p_allow_map) {
 		if (p_children.is_empty()) {
@@ -364,8 +407,13 @@ protected:
 		}
 		path = DataTreeAdapter::split_path(String(location.key));
 		const Variant container = adapter.is_valid() ? adapter->get_container(path) : Variant();
+		// A path CSV stays as it is: one row per value.
+		single_record = !Object::cast_to<CSV>(resource.ptr()) && DataTableRecords::is_single_record(container);
+		single = single_record && location.single_as_row;
 		plain.clear();
-		if (container.get_type() == Variant::ARRAY) {
+		if (single) {
+			plain.push_back(false);
+		} else if (container.get_type() == Variant::ARRAY) {
 			for (const Variant &element : Array(container)) {
 				plain.push_back(element.get_type() != Variant::DICTIONARY);
 			}
@@ -376,9 +424,12 @@ protected:
 		}
 		DataFileTableSink sink;
 		DataTableCodecContext context;
-		const Variant records = DataTableRecords::as_records(container);
+		const Variant records = DataTableRecords::as_records(container, single);
 		if (records.get_type() == Variant::ARRAY || records.get_type() == Variant::DICTIONARY) {
 			DataTableRecords::read_records(records, context, sink);
+		}
+		if (Object::cast_to<XML>(resource.ptr())) {
+			_infer_text_columns(sink);
 		}
 		keyed = context.key_column == StringName(DataTableCodecContext::KEY_COLUMN);
 		if (keyed) {
@@ -409,6 +460,10 @@ protected:
 			// A Key that is missing or taken: the dock reloads the file, the edit is undone.
 			last_error = context.error.contains("repeated") ? ERR_ALREADY_EXISTS : ERR_INVALID_DATA;
 			reload_after_commit = true;
+			return;
+		}
+		if (single) {
+			_commit_single(data);
 			return;
 		}
 		// The codec gives one record per row; anything else would shift the rows against their origin.
@@ -490,30 +545,64 @@ protected:
 				}
 				continue;
 			}
-			const Dictionary before_record = before;
-			const Dictionary after_record = after;
-			for (const KeyValue<Variant, Variant> &kv : after_record) {
-				PackedStringArray cell_path = row_path;
-				cell_path.push_back(String(kv.key));
-				if (!before_record.has(kv.key)) {
-					result = adapter->add_value(row_path, String(kv.key), kv.value);
-				} else if (before_record[kv.key] != kv.value) {
-					result = adapter->set_value(cell_path, kv.value);
-				}
-				if (result != OK) {
-					break;
-				}
-			}
-			for (const Variant &key : before_record.keys()) {
-				if (result == OK && !after_record.has(key)) {
-					PackedStringArray cell_path = row_path;
-					cell_path.push_back(String(key));
-					result = adapter->remove(cell_path);
-				}
-			}
+			result = _patch_record(row_path, before, after);
 		}
 		adapter->end_batch();
 		return result == OK;
+	}
+
+	// The values of the record at p_path that differ, are new or are gone, each as a tree edit (JSON, YAML).
+	Error _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after) {
+		for (const KeyValue<Variant, Variant> &kv : p_after) {
+			PackedStringArray cell_path = p_path;
+			cell_path.push_back(String(kv.key));
+			Error result = OK;
+			if (!p_before.has(kv.key)) {
+				result = adapter->add_value(p_path, String(kv.key), kv.value);
+			} else if (p_before[kv.key] != kv.value) {
+				result = adapter->set_value(cell_path, kv.value);
+			}
+			if (result != OK) {
+				return result;
+			}
+		}
+		for (const Variant &key : p_before.keys()) {
+			if (!p_after.has(key)) {
+				PackedStringArray cell_path = p_path;
+				cell_path.push_back(String(key));
+				const Error result = adapter->remove(cell_path);
+				if (result != OK) {
+					return result;
+				}
+			}
+		}
+		return OK;
+	}
+
+	// A single node shown as one row: its record is the container. JSON and YAML patch the values that differ, the other
+	// formats take the record with set_container() (XML attributes, INI keys, TOML keys keep their text).
+	void _commit_single(const Variant &p_data) {
+		const Array rows = p_data;
+		const Variant old_data = adapter->get_container(path);
+		if (rows.size() != 1 || old_data.get_type() != Variant::DICTIONARY) {
+			last_error = ERR_INVALID_PARAMETER; // A single node is one row: no row is added or removed.
+			reload_after_commit = true;
+			return;
+		}
+		const Dictionary record = rows[0];
+		const String class_name = resource->get_class();
+		Error err = OK;
+		if (class_name == "JSON" || class_name == "YAML") {
+			adapter->begin_batch();
+			err = _patch_record(path, old_data, record);
+			adapter->end_batch();
+		} else {
+			err = adapter->set_container(path, record);
+		}
+		if (err != OK) {
+			last_error = err;
+		}
+		reload_after_commit = reload_after_commit || err != OK || Dictionary(old_data).keys() != record.keys();
 	}
 
 	// New rows without a Key get one, so a row can be added before its Key is typed.
@@ -559,17 +648,9 @@ public:
 	}
 
 	// A Dictionary, or an Array that holds a container, is a node of the data tree (an Array of scalars is one value).
-	static bool _is_nested(const Variant &p_value) {
-		if (p_value.get_type() == Variant::ARRAY) {
-			for (const Variant &item : Array(p_value)) {
-				if (item.get_type() == Variant::DICTIONARY || item.get_type() == Variant::ARRAY) {
-					return true;
-				}
-			}
-			return false;
-		}
-		return p_value.get_type() == Variant::DICTIONARY;
-	}
+	static bool _is_nested(const Variant &p_value) { return DataTableRecords::is_tree_node(p_value); }
+
+	virtual bool is_single_record() const override { return single_record; }
 
 	// A nested container is no value of the row: it is a table of its own, opened from the tree.
 	virtual PackedStringArray get_cell_path(int p_row, int p_column) const override {
