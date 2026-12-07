@@ -70,18 +70,21 @@ void HTTPServerConnection::close() {
 		peer.unref();
 		return;
 	}
-	// Read what the client already sent, so it gets the answer instead of a reset.
-	static constexpr int DRAIN_MAX = 65536;
-	uint8_t scratch[4096];
-	int drained = 0;
-	while (drained < DRAIN_MAX && peer->get_available_bytes() > 0) {
-		int received = 0;
-		if (peer->get_partial_data(scratch, sizeof(scratch), received) != OK || received <= 0) {
-			break;
-		}
-		drained += received;
-	}
 	StreamPeerSocket *socket = Object::cast_to<StreamPeerSocket>(peer.ptr());
+	// A client that already left has no socket to drain: reading it would print an error.
+	if (socket && socket->get_status() == StreamPeerSocket::STATUS_CONNECTED) {
+		// Read what the client already sent, so it gets the answer instead of a reset.
+		static constexpr int DRAIN_MAX = 65536;
+		uint8_t scratch[4096];
+		int drained = 0;
+		while (drained < DRAIN_MAX && peer->get_available_bytes() > 0) {
+			int received = 0;
+			if (peer->get_partial_data(scratch, sizeof(scratch), received) != OK || received <= 0) {
+				break;
+			}
+			drained += received;
+		}
+	}
 	if (socket) {
 		socket->disconnect_from_host();
 	}
