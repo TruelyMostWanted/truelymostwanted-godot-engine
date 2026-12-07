@@ -70,6 +70,9 @@ private:
 	int max_body_size = 1048576;
 	double request_timeout = 10.0;
 	double response_timeout = 30.0;
+	bool keep_alive = true;
+	double keep_alive_timeout = 5.0;
+	int max_requests_per_connection = 100;
 
 	// Listening servers, polled by `poll_listening_servers()`. The Mutex guards only this list.
 	static LocalVector<HTTPServer *> listening;
@@ -94,10 +97,11 @@ private:
 	void _read_head(const Ref<HTTPServerConnection> &p_connection);
 	void _read_body(const Ref<HTTPServerConnection> &p_connection);
 	void _write(const Ref<HTTPServerConnection> &p_connection);
+	void _wait_for_next_request(const Ref<HTTPServerConnection> &p_connection);
 	// Returns 0 when the head is valid, else the status code to answer with.
 	int _parse_head(const Ref<HTTPServerConnection> &p_connection, int p_head_size);
 	void _dispatch(const Ref<HTTPServerConnection> &p_connection);
-	void _answer(const Ref<HTTPServerConnection> &p_connection, int p_status_code, const String &p_allow = String(), bool p_head_only = false);
+	void _answer(const Ref<HTTPServerConnection> &p_connection, int p_status_code, const String &p_allow = String(), bool p_head_only = false, bool p_keep_alive = false);
 	void _fail(const Ref<HTTPServerConnection> &p_connection, int p_status_code);
 
 protected:
@@ -131,6 +135,12 @@ public:
 	double get_request_timeout() const;
 	void set_response_timeout(double p_seconds);
 	double get_response_timeout() const;
+	void set_keep_alive(bool p_enabled);
+	bool is_keep_alive() const;
+	void set_keep_alive_timeout(double p_seconds);
+	double get_keep_alive_timeout() const;
+	void set_max_requests_per_connection(int p_count);
+	int get_max_requests_per_connection() const;
 
 	~HTTPServer();
 };

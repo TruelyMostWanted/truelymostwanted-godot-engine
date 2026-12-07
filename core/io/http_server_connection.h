@@ -70,6 +70,12 @@ public:
 
 	String remote_address;
 	int remote_port = 0;
+	// Answer with "Connection: keep-alive" and read the next request after this one.
+	bool keep_alive = false;
+	// Requests parsed on this connection. A response answers only the request it was made for.
+	uint32_t request_count = 0;
+	// `head` holds bytes of the next request that came with the previous one, not scanned yet.
+	bool head_unscanned = false;
 	// The request whose body is being read.
 	Ref<HTTPServerRequest> request;
 	int64_t content_length = 0;

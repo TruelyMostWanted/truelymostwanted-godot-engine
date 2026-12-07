@@ -43,6 +43,8 @@ class HTTPServerResponse : public RefCounted {
 	Vector<Pair<String, String>> headers;
 	bool head_only = false;
 	bool sent = false;
+	// `HTTPServerConnection::request_count` when this response was made.
+	uint32_t request_number = 0;
 
 	static Error _check_header(const String &p_name, const String &p_value);
 
@@ -53,8 +55,8 @@ public:
 	static bool is_token_char(char32_t p_char);
 	static String get_status_text(int p_status_code);
 	// Status line, headers, then the body unless `p_head_only`. The server always writes
-	// `Content-Length` and `Connection: close`; such entries in `p_headers` are dropped.
-	static PackedByteArray build_answer(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, const PackedByteArray &p_body, bool p_head_only);
+	// `Content-Length` and `Connection` (`keep-alive` or `close`); such entries in `p_headers` are dropped.
+	static PackedByteArray build_answer(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, const PackedByteArray &p_body, bool p_head_only, bool p_keep_alive);
 
 	Error set_header(const String &p_name, const String &p_value);
 	Error add_header(const String &p_name, const String &p_value);

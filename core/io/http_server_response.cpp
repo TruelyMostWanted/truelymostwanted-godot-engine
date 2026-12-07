@@ -107,7 +107,7 @@ String HTTPServerResponse::get_status_text(int p_status_code) {
 	}
 }
 
-PackedByteArray HTTPServerResponse::build_answer(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, const PackedByteArray &p_body, bool p_head_only) {
+PackedByteArray HTTPServerResponse::build_answer(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, const PackedByteArray &p_body, bool p_head_only, bool p_keep_alive) {
 	String text = vformat("HTTP/1.1 %d %s\r\n", p_status_code, get_status_text(p_status_code));
 	if (!p_content_type.is_empty()) {
 		text += "Content-Type: " + p_content_type + "\r\n";
@@ -123,7 +123,7 @@ PackedByteArray HTTPServerResponse::build_answer(int p_status_code, const Vector
 		text += header.first + ": " + header.second + "\r\n";
 	}
 	// HEAD keeps the length of the GET body (RFC 9110, section 9.3.2).
-	text += "Content-Length: " + itos(p_body.size()) + "\r\nConnection: close\r\n\r\n";
+	text += "Content-Length: " + itos(p_body.size()) + (p_keep_alive ? "\r\nConnection: keep-alive\r\n\r\n" : "\r\nConnection: close\r\n\r\n");
 
 	const CharString utf8 = text.utf8();
 	const int body_size = p_head_only ? 0 : p_body.size();
@@ -178,15 +178,16 @@ Error HTTPServerResponse::add_header(const String &p_name, const String &p_value
 }
 
 Error HTTPServerResponse::send(int p_status_code, const PackedByteArray &p_body, const String &p_content_type) {
-	// After `stop()`, a server answer (408, 500), a closed peer or an earlier `send()`.
-	if (connection.is_null() || connection->state != HTTPServerConnection::HANDLING) {
+	// After `stop()`, a server answer (408, 500), a closed peer, an earlier `send()`, or once the
+	// connection moved on to a later request (keep-alive).
+	if (connection.is_null() || connection->state != HTTPServerConnection::HANDLING || connection->request_count != request_number) {
 		return ERR_UNAVAILABLE;
 	}
 	ERR_FAIL_COND_V_MSG(p_status_code < 200 || p_status_code > 599, ERR_INVALID_PARAMETER, vformat("The status code %d is not between 200 and 599.", p_status_code));
 	ERR_FAIL_COND_V_MSG(p_content_type.contains_char('\r') || p_content_type.contains_char('\n'), ERR_INVALID_PARAMETER, "The content type contains a line break.");
 
 	// Only queue: the server's poll writes the bytes.
-	connection->queue(build_answer(p_status_code, headers, p_content_type, p_body, head_only));
+	connection->queue(build_answer(p_status_code, headers, p_content_type, p_body, head_only, connection->keep_alive));
 	connection->start_writing();
 	sent = true;
 	return OK;

@@ -4,7 +4,7 @@
 		The answer to one [HTTPServerRequest].
 	</brief_description>
 	<description>
-		[HTTPServerResponse] is passed to a route handler of [method HTTPServer.add_route] and to [signal HTTPServer.request_received]. Set headers with [method set_header] or [method add_header], then answer once with [method send], [method send_text] or [method send_json]. Sending only queues the answer; the server writes it in its next poll and closes the connection.
+		[HTTPServerResponse] is passed to a route handler of [method HTTPServer.add_route] and to [signal HTTPServer.request_received]. Set headers with [method set_header] or [method add_header], then answer once with [method send], [method send_text] or [method send_json]. Sending only queues the answer; the server writes it in its next poll, then waits for the next request on the same connection or closes it (see [member HTTPServer.keep_alive]).
 		The response holds its connection, not the server, so a handler may keep it and send later, for example after an [code]await[/code]. Set [member HTTPServer.response_timeout] to [code]0[/code] if that can take longer than its default.
 		[codeblocks]
 		[gdscript]
@@ -46,8 +46,8 @@
 			<param index="1" name="body" type="PackedByteArray" default="PackedByteArray()" />
 			<param index="2" name="content_type" type="String" default="&quot;application/octet-stream&quot;" />
 			<description>
-				Queues the answer with [param status_code] (from [code]200[/code] to [code]599[/code]), [param body] and the [code]Content-Type[/code] [param content_type]. An empty [param content_type] keeps one set with [method set_header]. The server writes [code]Content-Length[/code] and [code]Connection: close[/code] itself; such headers set by the game are dropped. For a [code]HEAD[/code] request only the headers are written.
-				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], after the server answered [code]408[/code] or [code]500[/code] itself, or when the server closed the connection because the peer left while the request was read. A client that leaves while the handler runs is noticed only when the answer is written: [method send] still returns [constant OK], [method is_sent] becomes [code]true[/code], and [signal HTTPServer.request_failed] passes [code]0[/code]. Unlike [method set_header] and [method add_header], which return [constant ERR_ALREADY_IN_USE] after a send, a second [method send] returns [constant ERR_UNAVAILABLE].
+				Queues the answer with [param status_code] (from [code]200[/code] to [code]599[/code]), [param body] and the [code]Content-Type[/code] [param content_type]. An empty [param content_type] keeps one set with [method set_header]. The server writes [code]Content-Length[/code] and [code]Connection[/code] ([code]keep-alive[/code] or [code]close[/code]) itself; such headers set by the game are dropped. For a [code]HEAD[/code] request only the headers are written.
+				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], once the connection moved on to a later request, after the server answered [code]408[/code] or [code]500[/code] itself, or when the server closed the connection because the peer left while the request was read. A client that leaves while the handler runs is noticed only when the answer is written: [method send] still returns [constant OK], [method is_sent] becomes [code]true[/code], and [signal HTTPServer.request_failed] passes [code]0[/code]. Unlike [method set_header] and [method add_header], which return [constant ERR_ALREADY_IN_USE] after a send, a second [method send] returns [constant ERR_UNAVAILABLE].
 				Returns [constant ERR_INVALID_PARAMETER] for a [param status_code] outside [code]200[/code] to [code]599[/code] or a [param content_type] with a line break.
 			</description>
 		</method>

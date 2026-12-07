@@ -345,6 +345,13 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 				emit_signal(SNAME("request_failed"), connection->remote_address, 0);
 				return;
 			case HTTPServerConnection::READING_HEAD:
+				if (connection->head.is_empty() && connection->request_count > 0) {
+					// An idle keep-alive connection: closed without a status.
+					connection->close();
+					return;
+				}
+				_fail(p_connection, 408);
+				break;
 			case HTTPServerConnection::READING_BODY:
 				_fail(p_connection, 408);
 				break;
@@ -425,24 +432,29 @@ void HTTPServer::_read_head(const Ref<HTTPServerConnection> &p_connection) {
 	// Read without asking for the available bytes first: a TLS stream only knows them after a read.
 	const int old_size = connection->head.size();
 	const int to_read = max_header_size + 1 - old_size;
-	if (to_read <= 0) {
-		return;
-	}
-	connection->head.resize(old_size + to_read);
 	int received = 0;
-	if (connection->peer->get_partial_data(connection->head.ptr() + old_size, to_read, received) != OK) {
-		connection->close();
+	if (to_read > 0) {
+		connection->head.resize(old_size + to_read);
+		if (connection->peer->get_partial_data(connection->head.ptr() + old_size, to_read, received) != OK) {
+			connection->close();
+			return;
+		}
+		connection->head.resize(old_size + received);
+	}
+	if (received <= 0 && !connection->head_unscanned) {
 		return;
 	}
-	connection->head.resize(old_size + received);
-	if (received <= 0) {
-		return;
+	if (old_size == 0 && connection->request_count > 0) {
+		// The first byte of the next request on a kept connection: `request_timeout` starts now.
+		connection->deadline_usec = OS::get_singleton()->get_ticks_usec() + _seconds_to_usec(request_timeout);
 	}
+	const int scan_from = connection->head_unscanned ? 0 : old_size;
+	connection->head_unscanned = false;
 
 	int head_size = 0;
 	const uint8_t *bytes = connection->head.ptr();
 	const int size = connection->head.size();
-	for (int i = old_size; i < size; i++) {
+	for (int i = scan_from; i < size; i++) {
 		if (bytes[i] != '\n') {
 			continue;
 		}
@@ -476,12 +488,20 @@ void HTTPServer::_read_head(const Ref<HTTPServerConnection> &p_connection) {
 	// Body bytes that came with the head move into the request; the rest is read in place.
 	HTTPServerRequest *request = connection->request.ptr();
 	request->body.resize(connection->content_length);
-	const int64_t leftover = MIN(static_cast<int64_t>(size - head_size), connection->content_length);
-	if (leftover > 0) {
-		memcpy(request->body.ptrw(), bytes + head_size, leftover);
+	const int64_t body_part = MIN(static_cast<int64_t>(size - head_size), connection->content_length);
+	if (body_part > 0) {
+		memcpy(request->body.ptrw(), bytes + head_size, body_part);
 	}
-	connection->body_received = leftover;
-	connection->head.reset();
+	connection->body_received = body_part;
+	// Bytes after the body belong to the next request (pipelining) and stay in `head`.
+	const int next_start = head_size + static_cast<int>(body_part);
+	const int next_size = size - next_start;
+	if (next_size > 0) {
+		memmove(connection->head.ptr(), connection->head.ptr() + next_start, next_size);
+		connection->head.resize(next_size);
+	} else {
+		connection->head.reset();
+	}
 	connection->state = HTTPServerConnection::READING_BODY;
 }
 
@@ -531,10 +551,27 @@ void HTTPServer::_write(const Ref<HTTPServerConnection> &p_connection) {
 	}
 	connection->out.clear();
 	connection->out_pos = 0;
-	// Always "Connection: close": done once the answer is written. "100 Continue" keeps reading.
+	// Done once the answer is written, unless the connection is kept. "100 Continue" keeps reading.
 	if (connection->state == HTTPServerConnection::WRITING) {
-		connection->close();
+		if (connection->keep_alive) {
+			_wait_for_next_request(p_connection);
+		} else {
+			connection->close();
+		}
 	}
+}
+
+void HTTPServer::_wait_for_next_request(const Ref<HTTPServerConnection> &p_connection) {
+	HTTPServerConnection *connection = p_connection.ptr();
+	connection->state = HTTPServerConnection::READING_HEAD;
+	connection->keep_alive = false;
+	connection->content_length = 0;
+	connection->body_received = 0;
+	connection->request.unref();
+	// Idle until the next request starts; bytes that already arrived start `request_timeout`.
+	connection->head_unscanned = !connection->head.is_empty();
+	const double seconds = connection->head_unscanned ? request_timeout : keep_alive_timeout;
+	connection->deadline_usec = OS::get_singleton()->get_ticks_usec() + _seconds_to_usec(seconds);
 }
 
 int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p_head_size) {
@@ -586,6 +623,7 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 	String host;
 	String length_text;
 	String expect;
+	String connection_options;
 	for (int i = 1; i < lines.size(); i++) {
 		const String &line = lines[i];
 		// Empty lines and obsolete line folding are malformed.
@@ -616,6 +654,8 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 			has_transfer_encoding = true;
 		} else if (lower == "expect") {
 			expect = value;
+		} else if (lower == "connection") {
+			connection_options += value.to_lower() + ",";
 		}
 	}
 
@@ -691,6 +731,21 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 	connection->request = request;
 	connection->content_length = content_length;
 
+	// Keep-alive: HTTP/1.1 unless the client sends "close", HTTP/1.0 only with "keep-alive".
+	connection->request_count++;
+	bool keep = keep_alive && connection->request_count < static_cast<uint32_t>(max_requests_per_connection);
+	if (keep) {
+		bool has_close = false;
+		bool has_keep_alive = false;
+		for (const String &option : connection_options.split(",", false)) {
+			const String name = option.strip_edges();
+			has_close = has_close || name == "close";
+			has_keep_alive = has_keep_alive || name == "keep-alive";
+		}
+		keep = version == "HTTP/1.1" ? !has_close : has_keep_alive;
+	}
+	connection->keep_alive = keep;
+
 	// 9: the client waits for this before it sends the body.
 	if (content_length > 0 && expect.nocasecmp_to("100-continue") == 0) {
 		const CharString line = String("HTTP/1.1 100 Continue\r\n\r\n").ascii();
@@ -744,6 +799,7 @@ void HTTPServer::_dispatch(const Ref<HTTPServerConnection> &p_connection) {
 	response.instantiate();
 	response->connection = p_connection;
 	response->head_only = head_only;
+	response->request_number = connection->request_count;
 
 	if (best != nullptr) {
 		for (int i = 0; i < segments.size(); i++) {
@@ -779,7 +835,7 @@ void HTTPServer::_dispatch(const Ref<HTTPServerConnection> &p_connection) {
 				allow += String(allow.is_empty() ? "" : ", ") + HTTPClient::get_method_name(static_cast<HTTPClient::Method>(i));
 			}
 		}
-		_answer(p_connection, 405, allow, head_only);
+		_answer(p_connection, 405, allow, head_only, connection->keep_alive);
 		return;
 	}
 
@@ -789,10 +845,10 @@ void HTTPServer::_dispatch(const Ref<HTTPServerConnection> &p_connection) {
 		emit_signal(SNAME("request_received"), request, response);
 		return;
 	}
-	_answer(p_connection, 404, String(), head_only);
+	_answer(p_connection, 404, String(), head_only, connection->keep_alive);
 }
 
-void HTTPServer::_answer(const Ref<HTTPServerConnection> &p_connection, int p_status_code, const String &p_allow, bool p_head_only) {
+void HTTPServer::_answer(const Ref<HTTPServerConnection> &p_connection, int p_status_code, const String &p_allow, bool p_head_only, bool p_keep_alive) {
 	HTTPServerConnection *connection = p_connection.ptr();
 	Vector<Pair<String, String>> headers;
 	if (!p_allow.is_empty()) {
@@ -804,8 +860,11 @@ void HTTPServer::_answer(const Ref<HTTPServerConnection> &p_connection, int p_st
 	memcpy(body.ptrw(), text.get_data(), text.length());
 
 	connection->request.unref();
-	connection->head.reset();
-	connection->queue(HTTPServerResponse::build_answer(p_status_code, headers, "text/plain; charset=utf-8", body, p_head_only));
+	connection->keep_alive = p_keep_alive;
+	if (!p_keep_alive) {
+		connection->head.reset();
+	}
+	connection->queue(HTTPServerResponse::build_answer(p_status_code, headers, "text/plain; charset=utf-8", body, p_head_only, p_keep_alive));
 	connection->start_writing();
 }
 
@@ -969,6 +1028,32 @@ double HTTPServer::get_response_timeout() const {
 	return response_timeout;
 }
 
+void HTTPServer::set_keep_alive(bool p_enabled) {
+	keep_alive = p_enabled;
+}
+
+bool HTTPServer::is_keep_alive() const {
+	return keep_alive;
+}
+
+void HTTPServer::set_keep_alive_timeout(double p_seconds) {
+	ERR_FAIL_COND_MSG(p_seconds <= 0.0, "keep_alive_timeout must be above 0.");
+	keep_alive_timeout = p_seconds;
+}
+
+double HTTPServer::get_keep_alive_timeout() const {
+	return keep_alive_timeout;
+}
+
+void HTTPServer::set_max_requests_per_connection(int p_count) {
+	ERR_FAIL_COND_MSG(p_count < 1, "max_requests_per_connection must be at least 1.");
+	max_requests_per_connection = p_count;
+}
+
+int HTTPServer::get_max_requests_per_connection() const {
+	return max_requests_per_connection;
+}
+
 void HTTPServer::_bind_methods() {
 	ClassDB::bind_static_method("HTTPServer", D_METHOD("is_available"), &HTTPServer::is_available);
 	ClassDB::bind_method(D_METHOD("listen", "port", "bind_address", "tls_options"), &HTTPServer::listen, DEFVAL("127.0.0.1"), DEFVAL(Ref<TLSOptions>()));
@@ -990,6 +1075,12 @@ void HTTPServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_request_timeout"), &HTTPServer::get_request_timeout);
 	ClassDB::bind_method(D_METHOD("set_response_timeout", "seconds"), &HTTPServer::set_response_timeout);
 	ClassDB::bind_method(D_METHOD("get_response_timeout"), &HTTPServer::get_response_timeout);
+	ClassDB::bind_method(D_METHOD("set_keep_alive", "enabled"), &HTTPServer::set_keep_alive);
+	ClassDB::bind_method(D_METHOD("is_keep_alive"), &HTTPServer::is_keep_alive);
+	ClassDB::bind_method(D_METHOD("set_keep_alive_timeout", "seconds"), &HTTPServer::set_keep_alive_timeout);
+	ClassDB::bind_method(D_METHOD("get_keep_alive_timeout"), &HTTPServer::get_keep_alive_timeout);
+	ClassDB::bind_method(D_METHOD("set_max_requests_per_connection", "count"), &HTTPServer::set_max_requests_per_connection);
+	ClassDB::bind_method(D_METHOD("get_max_requests_per_connection"), &HTTPServer::get_max_requests_per_connection);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "allowed_hosts"), "set_allowed_hosts", "get_allowed_hosts");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_connections", PROPERTY_HINT_RANGE, "1,1024,1,or_greater"), "set_max_connections", "get_max_connections");
@@ -997,6 +1088,9 @@ void HTTPServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_body_size", PROPERTY_HINT_RANGE, "0,104857600,1,or_greater,suffix:B"), "set_max_body_size", "get_max_body_size");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "request_timeout", PROPERTY_HINT_RANGE, "0.001,600,0.001,or_greater,suffix:s"), "set_request_timeout", "get_request_timeout");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "response_timeout", PROPERTY_HINT_RANGE, "0,600,0.001,or_greater,suffix:s"), "set_response_timeout", "get_response_timeout");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "keep_alive"), "set_keep_alive", "is_keep_alive");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "keep_alive_timeout", PROPERTY_HINT_RANGE, "0.001,600,0.001,or_greater,suffix:s"), "set_keep_alive_timeout", "get_keep_alive_timeout");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_requests_per_connection", PROPERTY_HINT_RANGE, "1,10000,1,or_greater"), "set_max_requests_per_connection", "get_max_requests_per_connection");
 
 	ADD_SIGNAL(MethodInfo("request_received", PropertyInfo(Variant::OBJECT, "request", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerRequest::get_class_static()), PropertyInfo(Variant::OBJECT, "response", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerResponse::get_class_static())));
 	ADD_SIGNAL(MethodInfo("request_failed", PropertyInfo(Variant::STRING, "remote_address"), PropertyInfo(Variant::INT, "status_code")));

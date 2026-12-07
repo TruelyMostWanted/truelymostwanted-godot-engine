@@ -209,6 +209,8 @@ static Ref<HTTPServer> make_server(const String &p_bind_address = "127.0.0.1") {
 	server.instantiate();
 	server->connect("request_failed", callable_mp_static(&record_failed));
 	server->add_route(HTTPClient::METHOD_GET, "/", callable_mp_static(&handle_echo));
+	// The parser cases wait for the server to close; keep-alive has its own cases.
+	server->set_keep_alive(false);
 	const Error err = server->listen(0, p_bind_address);
 	if (err != OK) {
 		server.unref();
@@ -547,6 +549,7 @@ static Ref<HTTPServer> make_tls_server() {
 	server.instantiate();
 	server->connect("request_failed", callable_mp_static(&record_failed));
 	server->add_route(HTTPClient::METHOD_GET, "/", callable_mp_static(&handle_echo));
+	server->set_keep_alive(false);
 	if (server->listen(0, "127.0.0.1", server_tls_options()) != OK) {
 		server.unref();
 	}
@@ -707,6 +710,131 @@ TEST_CASE("[HTTPServer] TLS: plain HTTP on the TLS port is closed, the next HTTP
 	const String answer = exchange_tls(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
 	CHECK_EQ(status_of(answer), 200);
 	CHECK_EQ(handler_calls, 1);
+	reset_state();
+}
+
+static int count_of(const String &p_text, const String &p_part) {
+	int count = 0;
+	for (int from = p_text.find(p_part); from >= 0; from = p_text.find(p_part, from + p_part.length())) {
+		count++;
+	}
+	return count;
+}
+
+static Ref<HTTPServer> make_keep_alive_server() {
+	Ref<HTTPServer> server = make_server();
+	if (server.is_valid()) {
+		server->set_keep_alive(true);
+	}
+	return server;
+}
+
+TEST_CASE("[HTTPServer] Keep-alive: two requests on one connection, also pipelined") {
+	Ref<HTTPServer> server = make_keep_alive_server();
+	REQUIRE(server.is_valid());
+	CHECK(server->is_keep_alive());
+	CHECK_EQ(server->get_keep_alive_timeout(), 5.0);
+	CHECK_EQ(server->get_max_requests_per_connection(), 100);
+
+	Client client = connect_client(server);
+	put(client, bytes_of("GET /?n=1 HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return count_of(text_of(client.received), "path=/") == 1; });
+	CHECK(text_of(client.received).contains("\r\nConnection: keep-alive\r\n"));
+	put(client, bytes_of("GET /?n=2 HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return count_of(text_of(client.received), "path=/") == 2; });
+	CHECK_FALSE(client.closed);
+	CHECK_EQ(handler_calls, 2);
+	CHECK_EQ(last_request->get_query_string(), "n=2");
+
+	// Two requests in one write: both are answered in order.
+	put(client, bytes_of("GET /?n=3 HTTP/1.1\r\nHost: localhost\r\n\r\nGET /?n=4 HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return count_of(text_of(client.received), "path=/") == 4; });
+	CHECK_EQ(handler_calls, 4);
+	CHECK_EQ(last_request->get_query_string(), "n=4");
+	CHECK_EQ(count_of(text_of(client.received), "Connection: keep-alive"), 4);
+	CHECK(failed_codes.is_empty());
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] Keep-alive: Connection: close, HTTP/1.0 and the request limit close") {
+	Ref<HTTPServer> server = make_keep_alive_server();
+	REQUIRE(server.is_valid());
+
+	String answer = exchange(server, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+	CHECK_EQ(status_of(answer), 200);
+	CHECK(answer.contains("\r\nConnection: close\r\n"));
+	answer = exchange(server, "GET / HTTP/1.0\r\nHost: localhost\r\n\r\n");
+	CHECK(answer.contains("\r\nConnection: close\r\n"));
+
+	Client client = connect_client(server);
+	put(client, bytes_of("GET / HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
+	pump(server, client, [&]() { return count_of(text_of(client.received), "path=/") == 1; });
+	CHECK(text_of(client.received).contains("\r\nConnection: keep-alive\r\n"));
+	CHECK_FALSE(client.closed);
+
+	server->set_max_requests_per_connection(2);
+	Client limited = connect_client(server);
+	put(limited, bytes_of("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, limited, [&]() { return count_of(text_of(limited.received), "path=/") == 1; });
+	put(limited, bytes_of("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, limited, [&]() { return limited.closed; });
+	CHECK(limited.closed);
+	CHECK_EQ(count_of(text_of(limited.received), "path=/"), 2);
+	CHECK(text_of(limited.received).ends_with("Connection: close\r\n\r\npath=/"));
+
+	server->set_keep_alive(false);
+	answer = exchange(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK(answer.contains("\r\nConnection: close\r\n"));
+	CHECK(failed_codes.is_empty());
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] Keep-alive: idle timeout closes without a status, 404 keeps the connection") {
+	Ref<HTTPServer> server = make_keep_alive_server();
+	REQUIRE(server.is_valid());
+	server->set_keep_alive_timeout(0.2);
+
+	Client client = connect_client(server);
+	put(client, bytes_of("GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return count_of(text_of(client.received), "Not Found") == 2; });
+	CHECK_EQ(status_of(text_of(client.received)), 404);
+	CHECK(text_of(client.received).contains("\r\nConnection: keep-alive\r\n"));
+	put(client, bytes_of("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return count_of(text_of(client.received), "path=/") == 1; });
+
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	pump(server, client, [&]() { return client.closed; });
+	const uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start;
+	CHECK(client.closed);
+	CHECK(elapsed >= 150000);
+	CHECK(elapsed < 1000000);
+	CHECK(failed_codes.is_empty());
+	CHECK(text_of(client.received).ends_with("path=/"));
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] Keep-alive: a kept response cannot answer a later request") {
+	Ref<HTTPServer> server = make_keep_alive_server();
+	REQUIRE(server.is_valid());
+	server->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
+	server->set_response_timeout(0.0);
+
+	Client client = connect_client(server);
+	put(client, bytes_of("GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return handler_calls == 1; });
+	Ref<HTTPServerResponse> first = kept_response;
+	REQUIRE(first.is_valid());
+	CHECK_EQ(first->send_text(200, "one"), OK);
+	pump(server, client, [&]() { return text_of(client.received).ends_with("one"); });
+
+	put(client, bytes_of("GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return handler_calls == 2; });
+	REQUIRE(kept_response.is_valid());
+	CHECK_NE(kept_response, first);
+	CHECK_EQ(first->send_text(200, "stale"), ERR_UNAVAILABLE);
+	CHECK_EQ(kept_response->send_text(200, "two"), OK);
+	pump(server, client, [&]() { return text_of(client.received).ends_with("two"); });
+	CHECK_FALSE(text_of(client.received).contains("stale"));
 	reset_state();
 }
 
