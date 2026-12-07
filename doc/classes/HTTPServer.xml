@@ -135,14 +135,14 @@
 		<member name="max_connections" type="int" setter="set_max_connections" getter="get_max_connections" default="32">
 			The number of connections served at the same time. Further clients wait in the system's listen backlog without an answer until a connection is closed.
 		</member>
-		<member name="max_requests_per_connection" type="int" setter="set_max_requests_per_connection" getter="get_max_requests_per_connection" default="100">
-			The number of requests answered on one connection when [member keep_alive] is on. The answer to the last one has [code]Connection: close[/code]. Must be at least [code]1[/code].
-		</member>
 		<member name="max_connections_per_address" type="int" setter="set_max_connections_per_address" getter="get_max_connections_per_address" default="8">
 			The number of open connections one client address may have, kept connections included. A further connection from that address is closed at once without a status, while its other connections keep working; other addresses are not affected. [signal request_failed] reports such a connection with [code]0[/code], at most once per address and second. [code]0[/code] turns the limit off. All clients behind one NAT router or proxy share an address.
 		</member>
 		<member name="max_header_size" type="int" setter="set_max_header_size" getter="get_max_header_size" default="8192">
 			The largest size in bytes of the request line plus all headers. A larger request gets [code]431[/code], also for a long path. The head is checked while it arrives, so a malformed line within the limit gets [code]400[/code] even if the head would exceed the limit later.
+		</member>
+		<member name="max_requests_per_connection" type="int" setter="set_max_requests_per_connection" getter="get_max_requests_per_connection" default="100">
+			The number of requests answered on one connection when [member keep_alive] is on. The answer to the last one has [code]Connection: close[/code]. Must be at least [code]1[/code].
 		</member>
 		<member name="request_timeout" type="float" setter="set_request_timeout" getter="get_request_timeout" default="10.0">
 			Seconds from accepting a connection, or from the first byte of a further request on a kept connection, until the request is complete; a slower client gets [code]408[/code]. The same time applies from [method HTTPServerResponse.send] until the answer is written; after that, the connection is closed and [signal request_failed] passes [code]0[/code]. Must be above [code]0[/code].

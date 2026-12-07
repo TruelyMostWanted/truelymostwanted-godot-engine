@@ -63,13 +63,13 @@
 				[codeblocks]
 				[gdscript]
 				server.file_root = "res://web"
-				server.add_route(HTTPClient.METHOD_GET, "/files/{name}", func(request: HTTPServerRequest, response: HTTPServerResponse) -> void:
+				server.add_route(HTTPClient.METHOD_GET, "/files/{name}", func(request: HTTPServerRequest, response: HTTPServerResponse) -&gt; void:
 					response.send_file(200, request.parameters["name"])
 				)
 				[/gdscript]
 				[csharp]
 				server.FileRoot = "res://web";
-				server.AddRoute(HttpClient.Method.Get, "/files/{name}", Callable.From((HttpServerRequest request, HttpServerResponse response) =>
+				server.AddRoute(HttpClient.Method.Get, "/files/{name}", Callable.From((HttpServerRequest request, HttpServerResponse response) =&gt;
 				{
 					response.SendFile(200, (string)request.Parameters["name"]);
 				}));
