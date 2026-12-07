@@ -39,6 +39,12 @@ namespace Godot
             if (isStdoutVerbose)
                 GD.Print("Unloading: Disposing tracked instances...");
 
+            // Run the finalizers that are already pending while the native side still exists. The weak references
+            // below no longer return an instance that waits for its finalizer, so without this its finalizer would
+            // call into native code after the teardown and crash (e.g. Variant.Disposer -> godotsharp_variant_destroy).
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+
             // Dispose Godot Objects first, and only then dispose other disposables
             // like StringName, NodePath, Godot.Collections.Array/Dictionary, etc.
             // The Godot Object Dispose() method may need any of the later instances.

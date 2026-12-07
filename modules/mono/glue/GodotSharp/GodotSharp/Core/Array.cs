@@ -42,7 +42,7 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Constructs a new empty <see cref="Array"/> that can hold
+        /// Creates a new empty <see cref="Array"/> that can hold
         /// <paramref name="capacity"/> elements without reallocating.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">
@@ -50,12 +50,14 @@ namespace Godot.Collections
         /// </exception>
         /// <param name="capacity">The number of elements to reserve memory for.</param>
         /// <returns>A new Godot Array.</returns>
-        public Array(int capacity) : this()
+        public static Array WithCapacity(int capacity)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(capacity);
 
-            var self = (godot_array)NativeValue;
+            var result = new Array();
+            var self = (godot_array)result.NativeValue;
             NativeFuncs.godotsharp_array_reserve(ref self, capacity);
+            return result;
         }
 
         // Like Array.copy_of(): a copy reserves the next power of two of its size.
@@ -1234,7 +1236,7 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Constructs a new empty <see cref="Array{T}"/> that can hold
+        /// Creates a new empty <see cref="Array{T}"/> that can hold
         /// <paramref name="capacity"/> elements without reallocating.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">
@@ -1242,10 +1244,13 @@ namespace Godot.Collections
         /// </exception>
         /// <param name="capacity">The number of elements to reserve memory for.</param>
         /// <returns>A new Godot Array.</returns>
-        public Array(int capacity)
+        public static Array<T> WithCapacity(int capacity)
         {
-            _underlyingArray = new Array(capacity);
-            SetTypedForUnderlyingArray();
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+
+            var result = new Array<T>();
+            result._underlyingArray.Reserve(capacity);
+            return result;
         }
 
         /// <summary>

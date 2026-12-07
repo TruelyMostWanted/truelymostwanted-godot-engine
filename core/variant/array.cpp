@@ -351,6 +351,18 @@ Error Array::trim_excess() {
 	return _p->array.shrink_to_fit();
 }
 
+Array Array::with_capacity(int64_t p_capacity) {
+	Array result;
+	result.reserve(p_capacity);
+	return result;
+}
+
+Array Array::with_capacity_typed(int64_t p_capacity, uint32_t p_type, const StringName &p_class_name, const Variant &p_script) {
+	Array result(Array(), p_type, p_class_name, p_script);
+	result.reserve(p_capacity);
+	return result;
+}
+
 Array Array::copy_of(const Array &p_from) {
 	Array result;
 	result._p->typed = p_from._p->typed;

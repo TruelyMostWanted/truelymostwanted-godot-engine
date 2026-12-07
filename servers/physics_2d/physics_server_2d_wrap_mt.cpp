@@ -109,6 +109,9 @@ void PhysicsServer2DWrapMT::finish() {
 		}
 		server_thread = Thread::MAIN_ID;
 	} else {
+		// Run what other threads pushed since the last sync() (e.g. free_rid() from a C# finalizer at shutdown),
+		// or those RIDs leak.
+		command_queue.flush_all();
 		physics_server_2d->finish();
 	}
 }
