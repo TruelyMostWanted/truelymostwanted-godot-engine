@@ -194,21 +194,44 @@ public:
 	virtual ~CSVWriter() override { close(); }
 };
 
-// INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and INI.list_separator).
+// INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and INI.list_separator). A file that exists
+// keeps its other tables (#728): the sections of this table are replaced where the first of them was, every other line
+// stays. The separator of the file's sections is kept; a table that was one section `[Window]` stays one while it has one
+// row and no key column.
 class INIWriter : public RecordWriter {
 	GDCLASS(INIWriter, RecordWriter);
 
 	LocalVector<int> order;
 	uint32_t ordered_columns = 0;
+	String rest; // The lines of the file after this table's sections, written by _write_end().
+	bool one_section = false; // The file had the table as one section `[Window]`.
+	String held; // one_section: the first record without its header, until a second record or the end.
+	String base_text; // set_base_text(): the text the table is written into (buffer mode).
+	bool has_base_text = false;
+
+	String _section_of_record() const;
 
 protected:
 	static void _bind_methods();
+	virtual Error _write_begin() override;
 	virtual Error _write_record() override;
+	virtual Error _write_end() override;
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
 	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	// C++: splits an INI text around the sections of a table (the prefix before '.' or '/', or a section without one):
+	// `r_before` ends where the first of them was (the end of the text if none), `r_rest` holds every other line after it.
+	// The comment lines directly above the first section stay in `r_before`. `r_separator` is the separator of the table's
+	// first listed section (empty if none), `r_one_section` true when the table is one section `[name]`. False: the text has
+	// no section of the table.
+	// C++: the text the table is written into in buffer mode, like the file that exists in file mode (the Data Tables dock).
+	void set_base_text(const String &p_text) {
+		base_text = p_text;
+		has_base_text = true;
+	}
+	static bool split_table_text(const String &p_text, const String &p_table, String &r_before, String &r_rest, String &r_separator, bool &r_one_section);
 	virtual ~INIWriter() override { close(); }
 };
 

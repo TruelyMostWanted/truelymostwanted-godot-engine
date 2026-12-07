@@ -474,6 +474,118 @@ void CSVWriter::_bind_methods() {
 
 // INIWriter.
 
+static bool _ini_writer_header(const String &p_line, String &r_name) {
+	const String line = p_line.strip_edges();
+	if (line.length() < 2 || line[0] != '[' || line[line.length() - 1] != ']') {
+		return false;
+	}
+	r_name = line.substr(1, line.length() - 2).strip_edges();
+	return true;
+}
+
+static bool _ini_writer_comment(const String &p_line) {
+	const String line = p_line.strip_edges();
+	return !line.is_empty() && (line[0] == ';' || line[0] == '#');
+}
+
+bool INIWriter::split_table_text(const String &p_text, const String &p_table, String &r_before, String &r_rest, String &r_separator, bool &r_one_section) {
+	r_before = p_text;
+	r_rest = String();
+	r_separator = String();
+	r_one_section = false;
+	const Vector<String> lines = p_text.split("\n");
+	// A section starts with the comment lines directly above its header; it ends where the next section starts.
+	LocalVector<int> starts;
+	LocalVector<int> headers;
+	LocalVector<bool> own;
+	bool listed = false;
+	bool bare = false;
+	for (int i = 0; i < lines.size(); i++) {
+		String name;
+		if (!_ini_writer_header(lines[i], name)) {
+			continue;
+		}
+		int start = i;
+		const int limit = headers.is_empty() ? 0 : headers[headers.size() - 1] + 1;
+		while (start > limit && _ini_writer_comment(lines[start - 1])) {
+			start--;
+		}
+		const bool mine = !name.is_empty() && INIReader::get_section_table(name) == p_table;
+		if (mine && name.length() > p_table.length()) {
+			listed = true;
+			if (r_separator.is_empty()) {
+				r_separator = name.substr(p_table.length(), 1);
+			}
+		} else if (mine) {
+			bare = true;
+		}
+		starts.push_back(start);
+		headers.push_back(i);
+		own.push_back(mine);
+	}
+	r_one_section = bare && !listed;
+	int first = -1;
+	for (uint32_t k = 0; k < headers.size(); k++) {
+		if (own[k]) {
+			first = int(k);
+			break;
+		}
+	}
+	if (first == -1) {
+		return false;
+	}
+	// The text before the first header of the table (with its comment lines), every other section after it.
+	r_before = String("\n").join(lines.slice(0, headers[first]));
+	if (headers[first] > 0) {
+		r_before += "\n";
+	}
+	PackedStringArray kept;
+	for (uint32_t k = first + 1; k < headers.size(); k++) {
+		if (own[k]) {
+			continue;
+		}
+		const int end = k + 1 < headers.size() ? starts[k + 1] : lines.size();
+		for (int i = starts[k]; i < end; i++) {
+			kept.push_back(lines[i]);
+		}
+	}
+	r_rest = String("\n").join(kept);
+	return true;
+}
+
+Error INIWriter::_write_begin() {
+	rest = String();
+	one_section = false;
+	held = String();
+	const bool merge = _is_buffer_mode() ? has_base_text : FileAccess::exists(path);
+	if (!merge) {
+		return OK;
+	}
+	// The file keeps its other tables (#728).
+	String before;
+	String separator;
+	const bool found = split_table_text(_is_buffer_mode() ? base_text : FileAccess::get_file_as_string(path), _get_table_name_or_default(), before, rest, separator, one_section);
+	if (!separator.is_empty()) {
+		text_options.ini_list_separator = separator;
+	}
+	one_section = one_section && key_index < 0;
+	if (!found && !before.strip_edges().is_empty()) {
+		// Appended after the last section, one blank line apart.
+		before = before.strip_edges(false, true) + "\n\n";
+	}
+	if (found || !before.strip_edges().is_empty()) {
+		_write(before);
+	}
+	return OK;
+}
+
+String INIWriter::_section_of_record() const {
+	if (key_index >= 0) {
+		return _get_table_name_or_default() + text_options.ini_list_separator + _key_text();
+	}
+	return _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
+}
+
 Error INIWriter::_write_record() {
 	if (ordered_columns != columns.size()) {
 		// The order of the keys: the columns, sorted with sort_keys.
@@ -490,22 +602,19 @@ Error INIWriter::_write_record() {
 			order.push_back(column_indices[name]);
 		}
 	}
-	String section;
 	if (key_index >= 0) {
 		const String key = _key_text();
 		if (key.is_empty() || key.contains_char('.') || key.contains_char('/')) {
 			error_message = vformat("The Key \"%s\" cannot be a section name: it is empty or holds '.' or '/'.", key);
 			return ERR_INVALID_DATA;
 		}
-		section = _get_table_name_or_default() + text_options.ini_list_separator + key;
-	} else {
-		section = _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
 	}
+	const String section = _section_of_record();
 	if (section.contains_char('\n') || section.contains_char(']')) {
 		error_message = vformat("\"%s\" is not a valid INI section name.", section);
 		return ERR_INVALID_DATA;
 	}
-	_write((record_count > 0 ? "\n[" : "[") + section + "]\n");
+	String body;
 	for (const int column : order) {
 		if (column == key_index || !present[column]) {
 			continue;
@@ -514,8 +623,29 @@ Error INIWriter::_write_record() {
 			error_message = vformat("The section \"%s\" has an empty key.", section);
 			return ERR_INVALID_DATA;
 		}
-		_write(columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n");
+		body += columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n";
 	}
+	if (one_section && record_count == 0) {
+		held = body; // `[Window]` if no second record follows.
+		return OK;
+	}
+	if (one_section && record_count == 1) {
+		_write("[" + _get_table_name_or_default() + text_options.ini_list_separator + "0]\n" + held);
+		held = String();
+	}
+	_write((record_count > 0 ? "\n[" : "[") + section + "]\n" + body);
+	return OK;
+}
+
+Error INIWriter::_write_end() {
+	if (one_section && record_count == 1) {
+		_write("[" + _get_table_name_or_default() + "]\n" + held);
+		held = String();
+	}
+	if (!rest.is_empty()) {
+		_write(rest.begins_with("\n") || record_count == 0 ? rest : "\n" + rest);
+	}
+	rest = String();
 	return OK;
 }
 

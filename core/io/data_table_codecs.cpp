@@ -477,6 +477,18 @@ void DataTable::_register_core_codecs() {
 	ini.extensions = "ini,cfg";
 	ini.text_cells = true;
 	ini.keyed = true;
+	ini.get_table_names = [](const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) -> Error {
+		Ref<INIReader> reader;
+		reader.instantiate();
+		const Error err = reader->open_file(p_path, r_context.options, r_context.format);
+		if (err != OK) {
+			r_context.error = reader->get_error_message();
+			return err;
+		}
+		r_names = reader->get_file_tables();
+		reader->close();
+		return OK;
+	};
 	ini.create_reader = []() -> Ref<RecordReader> { return memnew(INIReader); };
 	ini.create_writer = []() -> Ref<RecordWriter> { return memnew(INIWriter); };
 	register_codec(FORMAT_INI, ini);
