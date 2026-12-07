@@ -120,6 +120,9 @@
 		<member name="allowed_hosts" type="PackedStringArray" setter="set_allowed_hosts" getter="get_allowed_hosts" default="PackedStringArray(&quot;localhost&quot;, &quot;127.0.0.1&quot;)">
 			The host names a request's [code]Host[/code] header may have, compared without case and without the port. Other requests get [code]403[/code]. This protects a loopback server against DNS rebinding from a web page. An empty array turns the check off.
 		</member>
+		<member name="file_root" type="String" setter="set_file_root" getter="get_file_root" default="&quot;&quot;">
+			The [code]res://[/code] or [code]user://[/code] folder that [method HTTPServerResponse.send_file] serves from; no path can leave it. Empty turns [method HTTPServerResponse.send_file] off. A response keeps the root it had when its request arrived.
+		</member>
 		<member name="keep_alive" type="bool" setter="set_keep_alive" getter="is_keep_alive" default="true">
 			If [code]true[/code], a connection waits for the next request after an answer and answers with [code]Connection: keep-alive[/code]. A client's [code]Connection: close[/code], an HTTP/1.0 request without [code]Connection: keep-alive[/code], the last request allowed by [member max_requests_per_connection] and every answer the server gives itself (except [code]404[/code] and [code]405[/code]) still close the connection. Kept connections count against [member max_connections]. Requests sent back to back on one connection (pipelining) are answered in order.
 		</member>

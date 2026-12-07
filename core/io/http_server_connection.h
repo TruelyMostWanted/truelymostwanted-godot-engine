@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/file_access.h"
 #include "core/io/http_server_request.h"
 #include "core/io/stream_peer.h"
 #include "core/io/stream_peer_tcp.h"
@@ -63,6 +64,9 @@ public:
 	// Bytes queued by `send()` or by the server, written by the poll.
 	PackedByteArray out;
 	int out_pos = 0;
+	// The body of `send_file()`, read into `out` one chunk at a time while it is written.
+	Ref<FileAccess> file;
+	uint64_t file_left = 0;
 	// 0 = no deadline. Set at accept, at the handler call and at `send()`.
 	uint64_t deadline_usec = 0;
 	// `request_timeout` at accept time, used from `send()` without the server.

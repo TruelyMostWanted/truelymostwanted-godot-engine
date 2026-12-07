@@ -75,6 +75,8 @@ private:
 	double keep_alive_timeout = 5.0;
 	int max_requests_per_connection = 100;
 	int max_connections_per_address = 8;
+	// A "res://" or "user://" folder for `HTTPServerResponse.send_file()`; empty: off.
+	String file_root;
 	// When `request_failed` last reported a refused connection of an address, at most once per second.
 	HashMap<String, uint64_t> refused_reported_usec;
 
@@ -149,6 +151,8 @@ public:
 	int get_max_requests_per_connection() const;
 	void set_max_connections_per_address(int p_count);
 	int get_max_connections_per_address() const;
+	void set_file_root(const String &p_path);
+	String get_file_root() const;
 
 	~HTTPServer();
 };

@@ -33,6 +33,8 @@
 TEST_FORCE_LINK(test_http_server)
 
 #include "core/crypto/crypto.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/http_server.h"
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/stream_peer_tls.h"
@@ -938,6 +940,174 @@ TEST_CASE("[HTTPServer] Limit per address: 0 is unlimited, other addresses are n
 	pump(dual, ipv6, [&]() { return handler_calls == 2 || ipv6.closed; });
 	CHECK_EQ(handler_calls, 2);
 	CHECK(failed_codes.is_empty());
+	reset_state();
+}
+
+static const char *FILE_ROOT = "user://http_server_test_files";
+static const char *SECRET_PATH = "user://http_server_test_secret.txt";
+static Error last_file_error = OK;
+
+static void handle_file_parameter(const Ref<HTTPServerRequest> &p_request, const Ref<HTTPServerResponse> &p_response) {
+	handler_calls++;
+	last_file_error = p_response->send_file(200, p_request->get_parameters()["name"]);
+}
+
+static void handle_file_query(const Ref<HTTPServerRequest> &p_request, const Ref<HTTPServerResponse> &p_response) {
+	handler_calls++;
+	last_file_error = p_response->send_file(200, p_request->get_query()["p"]);
+}
+
+static void write_file(const String &p_path, const PackedByteArray &p_bytes) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(p_bytes.ptr(), p_bytes.size());
+}
+
+static PackedByteArray make_pattern(int p_size) {
+	PackedByteArray bytes;
+	bytes.resize(p_size);
+	for (int i = 0; i < p_size; i++) {
+		bytes.write[i] = static_cast<uint8_t>(i % 251);
+	}
+	return bytes;
+}
+
+static Ref<HTTPServer> make_file_server() {
+	DirAccess::make_dir_recursive_absolute(String(FILE_ROOT) + "/sub");
+	write_file(String(FILE_ROOT) + "/hello.txt", bytes_of("hello file"));
+	write_file(String(FILE_ROOT) + "/page.html", bytes_of("<p>page</p>"));
+	write_file(String(FILE_ROOT) + "/sub/data.bin", make_pattern(200000));
+	write_file(SECRET_PATH, bytes_of("top secret"));
+	Ref<HTTPServer> server = make_server();
+	if (server.is_valid()) {
+		server->add_route(HTTPClient::METHOD_GET, "/files/{name}", callable_mp_static(&handle_file_parameter));
+		server->add_route(HTTPClient::METHOD_GET, "/q", callable_mp_static(&handle_file_query));
+		server->set_file_root(String(FILE_ROOT) + "/");
+	}
+	last_file_error = OK;
+	return server;
+}
+
+static void remove_files() {
+	Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_USERDATA);
+	dir->remove(String(FILE_ROOT) + "/sub/data.bin");
+	dir->remove(String(FILE_ROOT) + "/sub");
+	dir->remove(String(FILE_ROOT) + "/hello.txt");
+	dir->remove(String(FILE_ROOT) + "/page.html");
+	dir->remove(FILE_ROOT);
+	dir->remove(SECRET_PATH);
+}
+
+TEST_CASE("[HTTPServer] send_file: resolve_file_path keeps every path inside the root") {
+	String path;
+	CHECK_EQ(HTTPServerResponse::resolve_file_path("res://web", "a/b.txt", path), OK);
+	CHECK_EQ(path, "res://web/a/b.txt");
+	CHECK_EQ(HTTPServerResponse::resolve_file_path("res://", "a.txt", path), OK);
+	CHECK_EQ(path, "res://a.txt");
+	CHECK_EQ(HTTPServerResponse::resolve_file_path("res://web", "./a//b.txt", path), OK);
+	CHECK_EQ(path, "res://web/a/b.txt");
+	const char *escapes[] = { "", "..", "../secret.txt", "a/../../secret.txt", "a/..", "/etc/hosts", "//server/share", "user://secret.txt", "res://project.godot", "C:/Windows/win.ini", "a\\..\\..\\secret.txt", "file.txt:stream" };
+	for (const char *escape : escapes) {
+		INFO(escape);
+		CHECK_EQ(HTTPServerResponse::resolve_file_path("res://web", escape, path), ERR_FILE_BAD_PATH);
+	}
+	CHECK_EQ(HTTPServerResponse::resolve_file_path("", "a.txt", path), ERR_FILE_BAD_PATH);
+	CHECK_EQ(HTTPServerResponse::get_content_type_for_path("res://a/Index.HTML"), "text/html; charset=utf-8");
+	CHECK_EQ(HTTPServerResponse::get_content_type_for_path("res://a/b.png"), "image/png");
+	CHECK_EQ(HTTPServerResponse::get_content_type_for_path("res://a/b.unknown"), "application/octet-stream");
+	CHECK_EQ(HTTPServerResponse::get_content_type_for_path("res://a/noextension"), "application/octet-stream");
+}
+
+TEST_CASE("[HTTPServer] send_file: files inside file_root with type and length") {
+	Ref<HTTPServer> server = make_file_server();
+	REQUIRE(server.is_valid());
+	CHECK_EQ(server->get_file_root(), FILE_ROOT);
+
+	String answer = exchange(server, "GET /files/hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 200);
+	CHECK(answer.contains("\r\nContent-Type: text/plain; charset=utf-8\r\n"));
+	CHECK(answer.contains("\r\nContent-Length: 10\r\n"));
+	CHECK_EQ(body_of(answer), "hello file");
+	CHECK_EQ(last_file_error, OK);
+
+	answer = exchange(server, "GET /files/page.html HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK(answer.contains("\r\nContent-Type: text/html; charset=utf-8\r\n"));
+
+	answer = exchange(server, "HEAD /files/hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 200);
+	CHECK(answer.contains("\r\nContent-Length: 10\r\n"));
+	CHECK(body_of(answer).is_empty());
+
+	// 200000 bytes: four chunks of at most 64 KiB, the same bytes arrive.
+	Client client = connect_client(server);
+	put(client, bytes_of("GET /q?p=sub/data.bin HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	pump(server, client, [&]() { return client.closed; });
+	const String head = text_of(client.received);
+	CHECK(head.contains("\r\nContent-Type: application/octet-stream\r\n"));
+	CHECK(head.contains("\r\nContent-Length: 200000\r\n"));
+	const int body_start = head.find("\r\n\r\n") + 4;
+	REQUIRE_EQ(client.received.size() - body_start, 200000);
+	const PackedByteArray expected = make_pattern(200000);
+	CHECK(memcmp(client.received.ptr() + body_start, expected.ptr(), 200000) == 0);
+	CHECK(failed_codes.is_empty());
+	server->stop();
+	remove_files();
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] send_file: every escape attempt gives 404 and no file data") {
+	Ref<HTTPServer> server = make_file_server();
+	REQUIRE(server.is_valid());
+
+	// Query values are decoded by the server, so "%2e%2e" arrives as "..".
+	const char *escapes[] = {
+		"..%2Fhttp_server_test_secret.txt",
+		"sub%2F..%2F..%2Fhttp_server_test_secret.txt",
+		"%2e%2e/http_server_test_secret.txt",
+		"%2Fhttp_server_test_secret.txt",
+		"user://http_server_test_secret.txt",
+		"res://project.godot",
+		"C:/Windows/win.ini",
+		"sub%5C..%5C..%5Chttp_server_test_secret.txt",
+	};
+	for (const char *escape : escapes) {
+		INFO(escape);
+		const String answer = exchange(server, (String("GET /q?p=") + escape + " HTTP/1.1\r\nHost: localhost\r\n\r\n").utf8().get_data());
+		CHECK_EQ(status_of(answer), 404);
+		CHECK_EQ(body_of(answer), "404 Not Found\n");
+		CHECK_FALSE(answer.contains("secret"));
+		CHECK_EQ(last_file_error, ERR_FILE_BAD_PATH);
+	}
+
+	// Encoded twice: the name "%2e%2e" is taken as it is and does not exist.
+	String answer = exchange(server, "GET /q?p=%252e%252e/http_server_test_secret.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 404);
+	CHECK_EQ(last_file_error, ERR_FILE_NOT_FOUND);
+	// In the path, "%2e%2e" is rejected by the parser before any handler (row 5).
+	handler_calls = 0;
+	failed_codes.clear();
+	answer = exchange(server, "GET /files/%2e%2e HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 400);
+	CHECK_EQ(handler_calls, 0);
+
+	answer = exchange(server, "GET /files/missing.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 404);
+	CHECK_EQ(last_file_error, ERR_FILE_NOT_FOUND);
+	answer = exchange(server, "GET /files/sub HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 404);
+	CHECK_EQ(last_file_error, ERR_FILE_NOT_FOUND);
+
+	server->set_file_root("");
+	answer = exchange(server, "GET /files/hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 404);
+	CHECK_EQ(last_file_error, ERR_UNCONFIGURED);
+
+	ERR_PRINT_OFF;
+	server->set_file_root("C:/Windows");
+	CHECK(server->get_file_root().is_empty());
+	ERR_PRINT_ON;
+	server->stop();
+	remove_files();
 	reset_state();
 }
 

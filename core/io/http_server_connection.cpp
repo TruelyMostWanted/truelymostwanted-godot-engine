@@ -52,6 +52,8 @@ void HTTPServerConnection::close() {
 	deadline_usec = 0;
 	out.clear();
 	out_pos = 0;
+	file.unref();
+	file_left = 0;
 	head.reset();
 	request.unref();
 	if (peer.is_null()) {

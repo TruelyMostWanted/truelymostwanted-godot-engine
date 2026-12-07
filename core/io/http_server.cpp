@@ -569,21 +569,53 @@ void HTTPServer::_write(const Ref<HTTPServerConnection> &p_connection) {
 		}
 		return;
 	}
-	while (connection->out_pos < connection->out.size()) {
-		int sent = 0;
-		const Error err = connection->peer->put_partial_data(connection->out.ptr() + connection->out_pos, connection->out.size() - connection->out_pos, sent);
-		if (err != OK) {
-			const bool answering = connection->state == HTTPServerConnection::WRITING;
-			connection->close();
-			if (answering) {
-				emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+	// A file body is read in chunks into `out`, so at most one chunk is in memory.
+	static constexpr uint64_t FILE_CHUNK_SIZE = 65536;
+	static constexpr int FILE_CHUNKS_PER_POLL = 16;
+	int chunks = 0;
+	while (true) {
+		while (connection->out_pos < connection->out.size()) {
+			int sent = 0;
+			const Error err = connection->peer->put_partial_data(connection->out.ptr() + connection->out_pos, connection->out.size() - connection->out_pos, sent);
+			if (err != OK) {
+				const bool answering = connection->state == HTTPServerConnection::WRITING;
+				connection->close();
+				if (answering) {
+					emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+				}
+				return;
 			}
+			if (sent <= 0) {
+				return;
+			}
+			connection->out_pos += sent;
+		}
+		if (connection->file.is_null()) {
+			break;
+		}
+		if (connection->file_left == 0) {
+			connection->file.unref();
+			break;
+		}
+		if (chunks == FILE_CHUNKS_PER_POLL) {
+			// The rest in the next poll; other connections get their turn.
 			return;
 		}
-		if (sent <= 0) {
+		const int size = static_cast<int>(MIN(FILE_CHUNK_SIZE, connection->file_left));
+		if (connection->out.size() != size) {
+			connection->out.resize(size);
+		}
+		if (connection->file->get_buffer(connection->out.ptrw(), size) != static_cast<uint64_t>(size)) {
+			// The file changed or failed while it was sent; the client sees a short body.
+			connection->close();
+			emit_signal(SNAME("request_failed"), connection->remote_address, 0);
 			return;
 		}
-		connection->out_pos += sent;
+		connection->out_pos = 0;
+		connection->file_left -= size;
+		chunks++;
+		// A file answer may take longer than `request_timeout` in total: each chunk restarts it.
+		connection->deadline_usec = OS::get_singleton()->get_ticks_usec() + connection->write_timeout_usec;
 	}
 	connection->out.clear();
 	connection->out_pos = 0;
@@ -836,6 +868,7 @@ void HTTPServer::_dispatch(const Ref<HTTPServerConnection> &p_connection) {
 	response->connection = p_connection;
 	response->head_only = head_only;
 	response->request_number = connection->request_count;
+	response->file_root = file_root;
 
 	if (best != nullptr) {
 		for (int i = 0; i < segments.size(); i++) {
@@ -1099,6 +1132,26 @@ int HTTPServer::get_max_connections_per_address() const {
 	return max_connections_per_address;
 }
 
+void HTTPServer::set_file_root(const String &p_path) {
+	if (p_path.is_empty()) {
+		file_root = String();
+		return;
+	}
+	ERR_FAIL_COND_MSG(!p_path.begins_with("res://") && !p_path.begins_with("user://"), vformat("file_root \"%s\" must be a \"res://\" or \"user://\" folder.", p_path));
+	String root = p_path.simplify_path();
+	for (const String &segment : root.substr(root.find("://") + 3).split("/")) {
+		ERR_FAIL_COND_MSG(segment == "..", vformat("file_root \"%s\" must not contain \"..\".", p_path));
+	}
+	if (root.ends_with("/") && !root.ends_with("://")) {
+		root = root.substr(0, root.length() - 1);
+	}
+	file_root = root;
+}
+
+String HTTPServer::get_file_root() const {
+	return file_root;
+}
+
 void HTTPServer::_bind_methods() {
 	ClassDB::bind_static_method("HTTPServer", D_METHOD("is_available"), &HTTPServer::is_available);
 	ClassDB::bind_method(D_METHOD("listen", "port", "bind_address", "tls_options"), &HTTPServer::listen, DEFVAL("127.0.0.1"), DEFVAL(Ref<TLSOptions>()));
@@ -1128,6 +1181,8 @@ void HTTPServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_max_requests_per_connection"), &HTTPServer::get_max_requests_per_connection);
 	ClassDB::bind_method(D_METHOD("set_max_connections_per_address", "count"), &HTTPServer::set_max_connections_per_address);
 	ClassDB::bind_method(D_METHOD("get_max_connections_per_address"), &HTTPServer::get_max_connections_per_address);
+	ClassDB::bind_method(D_METHOD("set_file_root", "path"), &HTTPServer::set_file_root);
+	ClassDB::bind_method(D_METHOD("get_file_root"), &HTTPServer::get_file_root);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "allowed_hosts"), "set_allowed_hosts", "get_allowed_hosts");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_connections", PROPERTY_HINT_RANGE, "1,1024,1,or_greater"), "set_max_connections", "get_max_connections");
@@ -1139,6 +1194,7 @@ void HTTPServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "keep_alive_timeout", PROPERTY_HINT_RANGE, "0.001,600,0.001,or_greater,suffix:s"), "set_keep_alive_timeout", "get_keep_alive_timeout");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_requests_per_connection", PROPERTY_HINT_RANGE, "1,10000,1,or_greater"), "set_max_requests_per_connection", "get_max_requests_per_connection");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_connections_per_address", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), "set_max_connections_per_address", "get_max_connections_per_address");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "file_root", PROPERTY_HINT_DIR), "set_file_root", "get_file_root");
 
 	ADD_SIGNAL(MethodInfo("request_received", PropertyInfo(Variant::OBJECT, "request", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerRequest::get_class_static()), PropertyInfo(Variant::OBJECT, "response", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, HTTPServerResponse::get_class_static())));
 	ADD_SIGNAL(MethodInfo("request_failed", PropertyInfo(Variant::STRING, "remote_address"), PropertyInfo(Variant::INT, "status_code")));
