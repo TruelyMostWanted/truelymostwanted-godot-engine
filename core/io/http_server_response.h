@@ -43,8 +43,14 @@ class HTTPServerResponse : public RefCounted {
 	Vector<Pair<String, String>> headers;
 	bool head_only = false;
 	bool sent = false;
+	// `HTTPServerConnection::request_count` when this response was made.
+	uint32_t request_number = 0;
+	// `HTTPServer.file_root` when this response was made; empty: `send_file()` is off.
+	String file_root;
 
 	static Error _check_header(const String &p_name, const String &p_value);
+	static String _build_head(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, int64_t p_content_length, bool p_keep_alive);
+	Error _check_sendable(int p_status_code) const;
 
 protected:
 	static void _bind_methods();
@@ -53,8 +59,13 @@ public:
 	static bool is_token_char(char32_t p_char);
 	static String get_status_text(int p_status_code);
 	// Status line, headers, then the body unless `p_head_only`. The server always writes
-	// `Content-Length` and `Connection: close`; such entries in `p_headers` are dropped.
-	static PackedByteArray build_answer(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, const PackedByteArray &p_body, bool p_head_only);
+	// `Content-Length` and `Connection` (`keep-alive` or `close`); such entries in `p_headers` are dropped.
+	// The type for a file extension from a small table, else "application/octet-stream".
+	static String get_content_type_for_path(const String &p_path);
+	// Joins `p_path` to `p_root` (a "res://" or "user://" folder). `ERR_FILE_BAD_PATH` for an empty or
+	// absolute path, another scheme, "..", "\\", ":" or a result outside the root.
+	static Error resolve_file_path(const String &p_root, const String &p_path, String &r_path);
+	static PackedByteArray build_answer(int p_status_code, const Vector<Pair<String, String>> &p_headers, const String &p_content_type, const PackedByteArray &p_body, bool p_head_only, bool p_keep_alive);
 
 	Error set_header(const String &p_name, const String &p_value);
 	Error add_header(const String &p_name, const String &p_value);
@@ -62,5 +73,6 @@ public:
 	Error send(int p_status_code, const PackedByteArray &p_body = PackedByteArray(), const String &p_content_type = "application/octet-stream");
 	Error send_text(int p_status_code, const String &p_text, const String &p_content_type = "text/plain; charset=utf-8");
 	Error send_json(int p_status_code, const Variant &p_data);
+	Error send_file(int p_status_code, const String &p_path, const String &p_content_type = String());
 	bool is_sent() const;
 };
