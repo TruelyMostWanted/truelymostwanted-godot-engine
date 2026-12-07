@@ -58,7 +58,11 @@ static String handler_name;
 static String received_text;
 static Variant received_json;
 
+// The certificate of the last TLS server; the test client trusts it (no system CA list in tests).
+static Ref<X509Certificate> server_certificate;
+
 static void reset_state() {
+	server_certificate.unref();
 	failed_codes.clear();
 	failed_addresses.clear();
 	last_request.unref();
@@ -537,12 +541,12 @@ TEST_CASE("[HTTPServer] IPv6 loopback client shows as ::1") {
 	reset_state();
 }
 
-// A fresh key and self-signed certificate; static Refs would outlive the engine.
+// A fresh key and self-signed certificate; static Refs would outlive the engine, reset_tls() drops it.
 static Ref<TLSOptions> server_tls_options() {
 	Ref<Crypto> crypto = Ref<Crypto>(Crypto::create());
 	Ref<CryptoKey> key = crypto->generate_rsa(2048);
-	Ref<X509Certificate> certificate = crypto->generate_self_signed_certificate(key, "CN=localhost,O=Godot,C=DE", "20140101000000", "20340101000000");
-	return TLSOptions::server(key, certificate);
+	server_certificate = crypto->generate_self_signed_certificate(key, "CN=localhost,O=Godot,C=DE", "20140101000000", "20340101000000");
+	return TLSOptions::server(key, server_certificate);
 }
 
 static Ref<HTTPServer> make_tls_server() {
@@ -607,7 +611,7 @@ static TLSClient connect_tls_client(const Ref<HTTPServer> &p_server) {
 	TLSClient client;
 	client.tcp = plain.tcp;
 	client.tls = Ref<StreamPeerTLS>(StreamPeerTLS::create());
-	REQUIRE_EQ(client.tls->connect_to_stream(client.tcp, "localhost", TLSOptions::client_unsafe(Ref<X509Certificate>())), OK);
+	REQUIRE_EQ(client.tls->connect_to_stream(client.tcp, "localhost", TLSOptions::client_unsafe(server_certificate)), OK);
 	pump_tls(p_server, client, [&]() { return client.closed || client.tls->get_status() == StreamPeerTLS::STATUS_CONNECTED; });
 	REQUIRE_EQ(client.tls->get_status(), StreamPeerTLS::STATUS_CONNECTED);
 	return client;
