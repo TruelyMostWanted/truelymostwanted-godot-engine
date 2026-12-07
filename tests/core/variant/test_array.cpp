@@ -879,13 +879,12 @@ TEST_CASE("[Array] Capacity of typed arrays") {
 	CHECK(arr.is_typed());
 }
 
-TEST_CASE("[Array] Capacity member and with_capacity") {
-	Variant v = Array();
-	bool valid = false;
-	v.set_named("capacity", 40, valid);
-	CHECK(valid);
-	CHECK_EQ(v.get_named("capacity", valid), Variant(40));
-	CHECK(valid);
+TEST_CASE("[Array] get_capacity and with_capacity") {
+	// Capacity is a method, not a member: godot-cpp cannot generate this builtin member.
+	CHECK_FALSE(Variant::has_member(Variant::ARRAY, "capacity"));
+	CHECK(Variant::has_builtin_method(Variant::ARRAY, "get_capacity"));
+	Variant v = Array::with_capacity(40);
+	CHECK_EQ(v.call("get_capacity"), Variant(40));
 
 	const Array untyped = Array::with_capacity(25);
 	CHECK_EQ(untyped.size(), 0);

@@ -2660,6 +2660,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(Array, append, sarray("value"), varray());
 	bind_method(Array, append_array, sarray("array"), varray());
 	bind_method(Array, resize, sarray("size"), varray());
+	bind_methodv(Array, get_capacity, &Array::capacity, sarray(), varray());
 	bind_method(Array, reserve, sarray("capacity"), varray());
 	bind_method(Array, trim_excess, sarray(), varray());
 	bind_static_method(Array, copy_of, sarray("from"), varray());
