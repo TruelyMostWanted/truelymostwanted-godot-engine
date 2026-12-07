@@ -1235,6 +1235,11 @@ struct _VariantCall {
 	}
 
 	template <typename T>
+	static int64_t func_packed_get_capacity(Vector<T> *p_vector) {
+		return p_vector->capacity();
+	}
+
+	template <typename T>
 	static Error func_packed_reserve(Vector<T> *p_vector, int64_t p_capacity) {
 		ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
 		ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
@@ -2642,6 +2647,7 @@ template <typename T>
 static constexpr auto vector_append_array = static_cast<void (Vector<T>::*)(const Vector<T> &)>(&Vector<T>::append_array);
 
 #define BIND_PACKED_CAPACITY(m_type, m_elem) \
+	bind_function(m_type, get_capacity, _VariantCall::func_packed_get_capacity<m_elem>, sarray(), varray()); \
 	bind_functionnc(m_type, reserve, _VariantCall::func_packed_reserve<m_elem>, sarray("capacity"), varray()); \
 	bind_methodv(m_type, trim_excess, &m_type::shrink_to_fit, sarray(), varray())
 
