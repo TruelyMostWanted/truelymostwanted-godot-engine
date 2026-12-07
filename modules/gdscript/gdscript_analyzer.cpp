@@ -3438,9 +3438,7 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
 					for (uint32_t i = 0; i < p_call->arguments.size(); ++i) {
 						GDScriptParser::DataType par_type = type_from_property(info.arguments[i], true, p_call);
 						GDScriptParser::DataType arg_type = p_call->arguments[i]->type_constraint;
-						// A bool is no Array capacity, even though bool converts to int.
-						const bool is_bool_capacity = builtin_type == Variant::ARRAY && par_type.builtin_type == Variant::INT && arg_type.is_hard_type() && arg_type.kind == GDScriptParser::DataType::BUILTIN && arg_type.builtin_type == Variant::BOOL;
-						if (is_bool_capacity || !is_type_compatible(par_type, arg_type, true)) {
+						if (!is_type_compatible(par_type, arg_type, true)) {
 							types_match = false;
 							break;
 #ifdef DEBUG_ENABLED
@@ -5598,8 +5596,9 @@ Variant GDScriptAnalyzer::make_cast_reduced_value(GDScriptParser::CastNode *p_ca
 
 	if (cast_type.kind == GDScriptParser::DataType::BUILTIN || cast_type.kind == GDScriptParser::DataType::ENUM) {
 		Variant result;
+		const Variant *argptr = &operand_value;
 		Callable::CallError ce;
-		Variant::construct_conversion(cast_type.builtin_type, result, &operand_value, ce);
+		Variant::construct(cast_type.builtin_type, result, &argptr, 1, ce);
 		if (ce.error) {
 			return Variant();
 		}

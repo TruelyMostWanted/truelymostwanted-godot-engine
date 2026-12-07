@@ -133,6 +133,8 @@ public:
 	Error set_capacity(int64_t p_capacity);
 	Error trim_excess();
 	static Array copy_of(const Array &p_from);
+	static Array with_capacity(int64_t p_capacity);
+	static Array with_capacity_typed(int64_t p_capacity, uint32_t p_type, const StringName &p_class_name, const Variant &p_script);
 
 	Error insert(int p_pos, const Variant &p_value);
 	void remove_at(int p_pos);
