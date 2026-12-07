@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/crypto/crypto.h"
 #include "core/io/http_client.h"
 #include "core/io/http_server_connection.h"
 #include "core/io/http_server_request.h"
@@ -54,7 +55,9 @@ private:
 		Callable callable;
 	};
 
-	Ref<TCPServer> tcp_server;
+	Ref<HTTPServerTCPServer> tcp_server;
+	// Set by `listen()`: every accepted connection is TLS.
+	Ref<TLSOptions> tls_options;
 	LocalVector<Route> routes;
 	LocalVector<Ref<HTTPServerConnection>> connections;
 	uint32_t poll_cursor = 0;
@@ -80,12 +83,14 @@ private:
 
 	bool _is_listening() const;
 	bool _is_host_allowed(const String &p_host) const;
+	static StreamPeerSocket *_get_socket(const Ref<HTTPServerConnection> &p_connection);
 	uint64_t _seconds_to_usec(double p_seconds) const;
 
 	bool _poll(uint64_t p_deadline_usec);
 	void _accept_connections();
 	void _remove_closed_connections();
 	void _poll_connection(const Ref<HTTPServerConnection> &p_connection);
+	void _handshake(const Ref<HTTPServerConnection> &p_connection);
 	void _read_head(const Ref<HTTPServerConnection> &p_connection);
 	void _read_body(const Ref<HTTPServerConnection> &p_connection);
 	void _write(const Ref<HTTPServerConnection> &p_connection);
@@ -106,7 +111,7 @@ public:
 	// Called by `Main::iteration()` once per frame, with `ENGINE_POLL_BUDGET_USEC`.
 	static void poll_listening_servers();
 
-	Error listen(int p_port, const String &p_bind_address = "127.0.0.1");
+	Error listen(int p_port, const String &p_bind_address = "127.0.0.1", const Ref<TLSOptions> &p_tls_options = Ref<TLSOptions>());
 	void stop();
 	void poll();
 	int get_local_port() const;

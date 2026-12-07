@@ -166,6 +166,10 @@ int HTTPServerRequest::get_remote_port() const {
 	return remote_port;
 }
 
+bool HTTPServerRequest::is_secure() const {
+	return secure;
+}
+
 String HTTPServerRequest::get_header(const String &p_name, const String &p_default) const {
 	const String key = p_name.strip_edges().to_lower();
 	if (!headers.has(key)) {
@@ -214,6 +218,7 @@ void HTTPServerRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body"), &HTTPServerRequest::get_body);
 	ClassDB::bind_method(D_METHOD("get_remote_address"), &HTTPServerRequest::get_remote_address);
 	ClassDB::bind_method(D_METHOD("get_remote_port"), &HTTPServerRequest::get_remote_port);
+	ClassDB::bind_method(D_METHOD("is_secure"), &HTTPServerRequest::is_secure);
 
 	ClassDB::bind_method(D_METHOD("get_header", "name", "default"), &HTTPServerRequest::get_header, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("get_text"), &HTTPServerRequest::get_text);
@@ -230,4 +235,5 @@ void HTTPServerRequest::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "body", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_body");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "remote_address", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_remote_address");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "remote_port", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_remote_port");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "secure", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "is_secure");
 }

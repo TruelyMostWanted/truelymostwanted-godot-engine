@@ -84,5 +84,8 @@
 		<member name="remote_port" type="int" setter="" getter="get_remote_port">
 			The port of the client.
 		</member>
+		<member name="secure" type="bool" setter="" getter="is_secure">
+			[code]true[/code] if the request arrived over TLS, on a server that listens with [TLSOptions] (see [method HTTPServer.listen]).
+		</member>
 	</members>
 </class>

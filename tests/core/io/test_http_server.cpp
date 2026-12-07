@@ -32,8 +32,10 @@
 
 TEST_FORCE_LINK(test_http_server)
 
+#include "core/crypto/crypto.h"
 #include "core/io/http_server.h"
 #include "core/io/stream_peer_tcp.h"
+#include "core/io/stream_peer_tls.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 
@@ -247,6 +249,7 @@ TEST_CASE("[HTTPServer] Listen, a valid GET and stop") {
 	REQUIRE(last_request.is_valid());
 	CHECK_EQ(last_request->get_remote_address(), "127.0.0.1");
 	CHECK_EQ(last_request->get_query_string(), "a=1");
+	CHECK_FALSE(last_request->is_secure());
 	CHECK(failed_codes.is_empty());
 
 	server->stop();
@@ -527,6 +530,183 @@ TEST_CASE("[HTTPServer] IPv6 loopback client shows as ::1") {
 	CHECK_EQ(status_of(text_of(client.received)), 200);
 	REQUIRE(last_request.is_valid());
 	CHECK_EQ(last_request->get_remote_address(), "::1");
+	reset_state();
+}
+
+// A fresh key and self-signed certificate; static Refs would outlive the engine.
+static Ref<TLSOptions> server_tls_options() {
+	Ref<Crypto> crypto = Ref<Crypto>(Crypto::create());
+	Ref<CryptoKey> key = crypto->generate_rsa(2048);
+	Ref<X509Certificate> certificate = crypto->generate_self_signed_certificate(key, "CN=localhost,O=Godot,C=DE", "20140101000000", "20340101000000");
+	return TLSOptions::server(key, certificate);
+}
+
+static Ref<HTTPServer> make_tls_server() {
+	reset_state();
+	Ref<HTTPServer> server;
+	server.instantiate();
+	server->connect("request_failed", callable_mp_static(&record_failed));
+	server->add_route(HTTPClient::METHOD_GET, "/", callable_mp_static(&handle_echo));
+	if (server->listen(0, "127.0.0.1", server_tls_options()) != OK) {
+		server.unref();
+	}
+	return server;
+}
+
+struct TLSClient {
+	Ref<StreamPeerTCP> tcp;
+	Ref<StreamPeerTLS> tls;
+	PackedByteArray received;
+	bool closed = false;
+};
+
+// Polls the server and the TLS client once, reads what arrived.
+static void step_tls(const Ref<HTTPServer> &p_server, TLSClient &p_client) {
+	p_server->poll();
+	if (p_client.closed) {
+		return;
+	}
+	p_client.tcp->poll();
+	const StreamPeerTLS::Status status = p_client.tls->get_status();
+	if (status != StreamPeerTLS::STATUS_HANDSHAKING && status != StreamPeerTLS::STATUS_CONNECTED) {
+		p_client.closed = true;
+		return;
+	}
+	p_client.tls->poll();
+	if (p_client.tls->get_status() != StreamPeerTLS::STATUS_CONNECTED) {
+		p_client.closed = p_client.tls->get_status() != StreamPeerTLS::STATUS_HANDSHAKING;
+		return;
+	}
+	uint8_t buffer[4096];
+	int read = 0;
+	if (p_client.tls->get_partial_data(buffer, sizeof(buffer), read) != OK) {
+		p_client.closed = true;
+		return;
+	}
+	for (int i = 0; i < read; i++) {
+		p_client.received.push_back(buffer[i]);
+	}
+}
+
+template <typename F>
+static void pump_tls(const Ref<HTTPServer> &p_server, TLSClient &p_client, F p_done) {
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	while (!p_done() && OS::get_singleton()->get_ticks_usec() - start < MAX_WAIT_USEC) {
+		step_tls(p_server, p_client);
+		OS::get_singleton()->delay_usec(1000);
+	}
+}
+
+static TLSClient connect_tls_client(const Ref<HTTPServer> &p_server) {
+	Client plain = connect_client(p_server);
+	TLSClient client;
+	client.tcp = plain.tcp;
+	client.tls = Ref<StreamPeerTLS>(StreamPeerTLS::create());
+	REQUIRE_EQ(client.tls->connect_to_stream(client.tcp, "localhost", TLSOptions::client_unsafe(Ref<X509Certificate>())), OK);
+	pump_tls(p_server, client, [&]() { return client.closed || client.tls->get_status() == StreamPeerTLS::STATUS_CONNECTED; });
+	REQUIRE_EQ(client.tls->get_status(), StreamPeerTLS::STATUS_CONNECTED);
+	return client;
+}
+
+static String exchange_tls(const Ref<HTTPServer> &p_server, const char *p_request) {
+	TLSClient client = connect_tls_client(p_server);
+	const PackedByteArray bytes = bytes_of(p_request);
+	REQUIRE_EQ(client.tls->put_data(bytes.ptr(), bytes.size()), OK);
+	pump_tls(p_server, client, [&]() { return client.closed; });
+	CHECK(client.closed);
+	return text_of(client.received);
+}
+
+TEST_CASE("[HTTPServer] TLS: listen() checks the options") {
+	Ref<HTTPServer> server;
+	server.instantiate();
+	ERR_PRINT_OFF;
+	CHECK_EQ(server->listen(0, "127.0.0.1", TLSOptions::client()), ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK_EQ(server->get_local_port(), 0);
+	if (!StreamPeerTLS::is_available()) {
+		MESSAGE("No TLS in this build: listen() with options returns ERR_UNAVAILABLE.");
+		ERR_PRINT_OFF;
+		CHECK_EQ(server->listen(0, "127.0.0.1", TLSOptions::server(Ref<CryptoKey>(), Ref<X509Certificate>())), ERR_UNAVAILABLE);
+		ERR_PRINT_ON;
+	}
+}
+
+TEST_CASE("[HTTPServer] TLS: a route answers over HTTPS with request.secure") {
+	if (!StreamPeerTLS::is_available()) {
+		MESSAGE("No TLS in this build, skipped.");
+		return;
+	}
+	Ref<HTTPServer> server = make_tls_server();
+	REQUIRE(server.is_valid());
+	const String answer = exchange_tls(server, "GET /?a=1 HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 200);
+	CHECK_EQ(body_of(answer), "path=/");
+	CHECK_EQ(handler_calls, 1);
+	REQUIRE(last_request.is_valid());
+	CHECK(last_request->is_secure());
+	CHECK(failed_codes.is_empty());
+
+	// A body that arrives with the head and a parser answer work the same over TLS.
+	server->add_route(HTTPClient::METHOD_POST, "/body", callable_mp_static(&handle_body));
+	const String echoed = exchange_tls(server, "POST /body HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello");
+	CHECK_EQ(body_of(echoed), "hello");
+	CHECK_EQ(status_of(exchange_tls(server, "GET / HTTP/1.1\r\n\r\n")), 400);
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] TLS: a silent or stalled client is closed without a status") {
+	if (!StreamPeerTLS::is_available()) {
+		MESSAGE("No TLS in this build, skipped.");
+		return;
+	}
+	Ref<HTTPServer> server = make_tls_server();
+	REQUIRE(server.is_valid());
+	server->set_request_timeout(0.3);
+
+	// Nothing sent, then only the first byte of a TLS record: both wait for the deadline.
+	for (int i = 0; i < 2; i++) {
+		failed_codes.clear();
+		Client client = connect_client(server);
+		if (i == 1) {
+			const uint8_t record_type = 0x16;
+			REQUIRE_EQ(client.tcp->put_data(&record_type, 1), OK);
+		}
+		uint64_t longest_poll = 0;
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		while (!client.closed && OS::get_singleton()->get_ticks_usec() - start < MAX_WAIT_USEC) {
+			const uint64_t before = OS::get_singleton()->get_ticks_usec();
+			step(server, client);
+			longest_poll = MAX(longest_poll, OS::get_singleton()->get_ticks_usec() - before);
+			OS::get_singleton()->delay_usec(1000);
+		}
+		const uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start;
+		CHECK(client.closed);
+		CHECK(client.received.is_empty());
+		CHECK(elapsed >= 250000);
+		CHECK(longest_poll < 50000);
+		REQUIRE_EQ(failed_codes.size(), 1);
+		CHECK_EQ(failed_codes[0], 0);
+	}
+	reset_state();
+}
+
+TEST_CASE("[HTTPServer] TLS: plain HTTP on the TLS port is closed, the next HTTPS client is served") {
+	if (!StreamPeerTLS::is_available()) {
+		MESSAGE("No TLS in this build, skipped.");
+		return;
+	}
+	Ref<HTTPServer> server = make_tls_server();
+	REQUIRE(server.is_valid());
+	const String plain = exchange(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK(plain.is_empty());
+	CHECK_EQ(handler_calls, 0);
+	REQUIRE_EQ(failed_codes.size(), 1);
+	CHECK_EQ(failed_codes[0], 0);
+
+	const String answer = exchange_tls(server, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	CHECK_EQ(status_of(answer), 200);
+	CHECK_EQ(handler_calls, 1);
 	reset_state();
 }
 

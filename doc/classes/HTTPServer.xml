@@ -40,7 +40,8 @@
 		}
 		[/csharp]
 		[/codeblocks]
-		[b]Security:[/b] the server binds to [code]127.0.0.1[/code] by default and only serves requests whose [code]Host[/code] header is in [member allowed_hosts]. A non-loopback bind is meant for trusted networks only; there is no limit per client address and no TLS.
+		[b]Security:[/b] the server binds to [code]127.0.0.1[/code] by default and only serves requests whose [code]Host[/code] header is in [member allowed_hosts]. A non-loopback bind is meant for trusted networks only; there is no limit per client address.
+		[b]HTTPS:[/b] pass [TLSOptions] from [method TLSOptions.server] to [method listen]. The game creates the key and certificate itself, for example with [method Crypto.generate_rsa] and [method Crypto.generate_self_signed_certificate], or loads its own. [member HTTPServerRequest.secure] is [code]true[/code] for requests that arrived over TLS.
 		[b]Note:[/b] Not available on the web, where [method listen] returns [constant ERR_UNAVAILABLE] and [method is_available] returns [code]false[/code]. On Android the export needs the [code]INTERNET[/code] permission; on Android and iOS the server only runs while the app is in the foreground. A sandboxed macOS export needs [code]codesign/entitlements/app_sandbox/network_server[/code] in its export preset.
 	</description>
 	<tutorials>
@@ -73,8 +74,24 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="port" type="int" />
 			<param index="1" name="bind_address" type="String" default="&quot;127.0.0.1&quot;" />
+			<param index="2" name="tls_options" type="TLSOptions" default="null" />
 			<description>
 				Starts listening on [param port] ([code]0[/code] lets the system choose one, see [method get_local_port]) and [param bind_address], an IP address or [code]"*"[/code] for every interface. Returns [constant ERR_ALREADY_IN_USE] if the server already listens, [constant ERR_UNAVAILABLE] on the web, or the error of [method TCPServer.listen].
+				With [param tls_options], every connection is HTTPS. Create them with [method TLSOptions.server]; client options give [constant ERR_INVALID_PARAMETER]. Returns [constant ERR_UNAVAILABLE] if this build has no TLS support (no TLS module). The TLS handshake runs in the poll without blocking and counts against [member request_timeout]. A client that fails or stalls in the handshake, or sends plain HTTP to this port, is closed without an answer and [signal request_failed] passes [code]0[/code]. A client that starts TLS and then fails prints the TLS module's handshake error.
+				[codeblocks]
+				[gdscript]
+				var crypto := Crypto.new()
+				var key := crypto.generate_rsa(2048)
+				var certificate := crypto.generate_self_signed_certificate(key, "CN=localhost")
+				var error := server.listen(8443, "127.0.0.1", TLSOptions.server(key, certificate))
+				[/gdscript]
+				[csharp]
+				var crypto = new Crypto();
+				CryptoKey key = crypto.GenerateRsa(2048);
+				X509Certificate certificate = crypto.GenerateSelfSignedCertificate(key, "CN=localhost");
+				Error error = server.Listen(8443, "127.0.0.1", TlsOptions.Server(key, certificate));
+				[/csharp]
+				[/codeblocks]
 				Binding to an address other than a loopback address while [member allowed_hosts] still has its default prints a warning, because clients on the network send another [code]Host[/code] and get [code]403[/code].
 			</description>
 		</method>
@@ -124,7 +141,7 @@
 			<param index="0" name="remote_address" type="String" />
 			<param index="1" name="status_code" type="int" />
 			<description>
-				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written, within [member request_timeout] or because the client left, and the connection was closed. Not emitted for [code]404[/code] and [code]405[/code].
+				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written, within [member request_timeout] or because the client left, and the connection was closed; also when a TLS handshake failed or did not end within [member request_timeout]. Not emitted for [code]404[/code] and [code]405[/code].
 			</description>
 		</signal>
 		<signal name="request_received">

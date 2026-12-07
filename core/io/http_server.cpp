@@ -31,6 +31,7 @@
 #include "http_server.h"
 
 #include "core/io/stream_peer_socket.h"
+#include "core/io/stream_peer_tls.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
@@ -231,6 +232,18 @@ bool HTTPServer::_is_host_allowed(const String &p_host) const {
 	return false;
 }
 
+StreamPeerSocket *HTTPServer::_get_socket(const Ref<HTTPServerConnection> &p_connection) {
+	StreamPeerSocket *socket = Object::cast_to<StreamPeerSocket>(p_connection->peer.ptr());
+	if (socket) {
+		return socket;
+	}
+	StreamPeerTLS *tls = Object::cast_to<StreamPeerTLS>(p_connection->peer.ptr());
+	if (tls) {
+		return Object::cast_to<StreamPeerSocket>(tls->get_stream().ptr());
+	}
+	return nullptr;
+}
+
 uint64_t HTTPServer::_seconds_to_usec(double p_seconds) const {
 	return p_seconds > 0.0 ? static_cast<uint64_t>(p_seconds * 1000000.0) : 0;
 }
@@ -269,7 +282,7 @@ bool HTTPServer::_poll(uint64_t p_deadline_usec) {
 void HTTPServer::_accept_connections() {
 	// Clients above `max_connections` wait in the listen backlog, without an answer.
 	while (static_cast<int>(connections.size()) < max_connections && tcp_server->is_connection_available()) {
-		Ref<StreamPeerTCP> tcp = tcp_server->take_connection();
+		Ref<HTTPServerTCP> tcp = tcp_server->take_http_connection();
 		if (tcp.is_null()) {
 			break;
 		}
@@ -278,6 +291,10 @@ void HTTPServer::_accept_connections() {
 		connection->peer = tcp;
 		connection->remote_address = format_address(tcp->get_connected_host());
 		connection->remote_port = tcp->get_connected_port();
+		if (tls_options.is_valid()) {
+			connection->secure = true;
+			connection->state = HTTPServerConnection::HANDSHAKING;
+		}
 		connection->write_timeout_usec = _seconds_to_usec(request_timeout);
 		connection->deadline_usec = OS::get_singleton()->get_ticks_usec() + connection->write_timeout_usec;
 		connections.push_back(connection);
@@ -308,8 +325,8 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 
 	// While handling and writing nothing more is read: a client that half-closed after its
 	// request (FIN) still gets the answer. A client that left shows up as a write error.
-	StreamPeerSocket *socket = Object::cast_to<StreamPeerSocket>(connection->peer.ptr());
-	const bool reading = connection->state == HTTPServerConnection::READING_HEAD || connection->state == HTTPServerConnection::READING_BODY;
+	StreamPeerSocket *socket = _get_socket(p_connection);
+	const bool reading = connection->state == HTTPServerConnection::HANDSHAKING || connection->state == HTTPServerConnection::READING_HEAD || connection->state == HTTPServerConnection::READING_BODY;
 	if (socket && reading) {
 		socket->poll();
 		if (socket->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
@@ -322,6 +339,11 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 	// One deadline per state: 408 while reading, 500 while handling, close while writing.
 	if (connection->deadline_usec != 0 && OS::get_singleton()->get_ticks_usec() >= connection->deadline_usec) {
 		switch (connection->state) {
+			case HTTPServerConnection::HANDSHAKING:
+				// No status: the client cannot read an answer before the handshake ends.
+				connection->close();
+				emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+				return;
 			case HTTPServerConnection::READING_HEAD:
 			case HTTPServerConnection::READING_BODY:
 				_fail(p_connection, 408);
@@ -338,6 +360,9 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 		}
 	}
 
+	if (connection->state == HTTPServerConnection::HANDSHAKING) {
+		_handshake(p_connection);
+	}
 	if (connection->state == HTTPServerConnection::READING_HEAD) {
 		_read_head(p_connection);
 	}
@@ -349,15 +374,57 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 	}
 }
 
+void HTTPServer::_handshake(const Ref<HTTPServerConnection> &p_connection) {
+	HTTPServerConnection *connection = p_connection.ptr();
+	StreamPeerTLS *tls = Object::cast_to<StreamPeerTLS>(connection->peer.ptr());
+	if (tls == nullptr) {
+		// A TLS record starts with 0x16 (handshake). Anything else, like plain HTTP, is closed
+		// at once, without an answer and before the TLS stream prints a handshake error.
+		Ref<HTTPServerTCP> tcp = connection->peer;
+		uint8_t first_byte = 0;
+		int received = 0;
+		if (tcp.is_null() || tcp->get_partial_data(&first_byte, 1, received) != OK) {
+			connection->close();
+			return;
+		}
+		if (received == 0) {
+			return;
+		}
+		Ref<StreamPeerTLS> stream;
+		if (first_byte == 0x16) {
+			tcp->unread(first_byte);
+			stream = Ref<StreamPeerTLS>(StreamPeerTLS::create());
+		}
+		if (stream.is_null() || stream->accept_stream(tcp, tls_options) != OK) {
+			connection->close();
+			emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+			return;
+		}
+		connection->peer = stream;
+		tls = stream.ptr();
+	} else if (tls->get_status() == StreamPeerTLS::STATUS_HANDSHAKING) {
+		tls->poll();
+	}
+
+	switch (tls->get_status()) {
+		case StreamPeerTLS::STATUS_HANDSHAKING:
+			return;
+		case StreamPeerTLS::STATUS_CONNECTED:
+			connection->state = HTTPServerConnection::READING_HEAD;
+			return;
+		default:
+			connection->close();
+			emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+			return;
+	}
+}
+
 void HTTPServer::_read_head(const Ref<HTTPServerConnection> &p_connection) {
 	HTTPServerConnection *connection = p_connection.ptr();
-	const int available = connection->peer->get_available_bytes();
-	if (available <= 0) {
-		return;
-	}
 	// Never hold more than one byte above the limit: that byte already decides 431.
+	// Read without asking for the available bytes first: a TLS stream only knows them after a read.
 	const int old_size = connection->head.size();
-	const int to_read = MIN(available, max_header_size + 1 - old_size);
+	const int to_read = max_header_size + 1 - old_size;
 	if (to_read <= 0) {
 		return;
 	}
@@ -368,6 +435,9 @@ void HTTPServer::_read_head(const Ref<HTTPServerConnection> &p_connection) {
 		return;
 	}
 	connection->head.resize(old_size + received);
+	if (received <= 0) {
+		return;
+	}
 
 	int head_size = 0;
 	const uint8_t *bytes = connection->head.ptr();
@@ -418,17 +488,14 @@ void HTTPServer::_read_head(const Ref<HTTPServerConnection> &p_connection) {
 void HTTPServer::_read_body(const Ref<HTTPServerConnection> &p_connection) {
 	HTTPServerConnection *connection = p_connection.ptr();
 	if (connection->body_received < connection->content_length) {
-		const int available = connection->peer->get_available_bytes();
-		if (available > 0) {
-			const int to_read = static_cast<int>(MIN(static_cast<int64_t>(available), connection->content_length - connection->body_received));
-			int received = 0;
-			uint8_t *body = connection->request->body.ptrw();
-			if (connection->peer->get_partial_data(body + connection->body_received, to_read, received) != OK) {
-				connection->close();
-				return;
-			}
-			connection->body_received += received;
+		const int to_read = static_cast<int>(connection->content_length - connection->body_received);
+		int received = 0;
+		uint8_t *body = connection->request->body.ptrw();
+		if (connection->peer->get_partial_data(body + connection->body_received, to_read, received) != OK) {
+			connection->close();
+			return;
 		}
+		connection->body_received += received;
 	}
 	if (connection->body_received >= connection->content_length) {
 		_dispatch(p_connection);
@@ -437,6 +504,15 @@ void HTTPServer::_read_body(const Ref<HTTPServerConnection> &p_connection) {
 
 void HTTPServer::_write(const Ref<HTTPServerConnection> &p_connection) {
 	HTTPServerConnection *connection = p_connection.ptr();
+	const StreamPeerTLS *tls = Object::cast_to<StreamPeerTLS>(connection->peer.ptr());
+	if (tls && tls->get_status() != StreamPeerTLS::STATUS_CONNECTED) {
+		const bool answering = connection->state == HTTPServerConnection::WRITING;
+		connection->close();
+		if (answering) {
+			emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+		}
+		return;
+	}
 	while (connection->out_pos < connection->out.size()) {
 		int sent = 0;
 		const Error err = connection->peer->put_partial_data(connection->out.ptr() + connection->out_pos, connection->out.size() - connection->out_pos, sent);
@@ -611,6 +687,7 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 	request->raw_headers = raw_headers;
 	request->remote_address = connection->remote_address;
 	request->remote_port = connection->remote_port;
+	request->secure = connection->secure;
 	connection->request = request;
 	connection->content_length = content_length;
 
@@ -738,7 +815,7 @@ void HTTPServer::_fail(const Ref<HTTPServerConnection> &p_connection, int p_stat
 	emit_signal(SNAME("request_failed"), p_connection->remote_address, p_status_code);
 }
 
-Error HTTPServer::listen(int p_port, const String &p_bind_address) {
+Error HTTPServer::listen(int p_port, const String &p_bind_address, const Ref<TLSOptions> &p_tls_options) {
 #ifdef WEB_ENABLED
 	// Browsers cannot listen on sockets; documented, not printed.
 	return ERR_UNAVAILABLE;
@@ -747,11 +824,16 @@ Error HTTPServer::listen(int p_port, const String &p_bind_address) {
 	ERR_FAIL_COND_V_MSG(p_port < 0 || p_port > 65535, ERR_INVALID_PARAMETER, vformat("The port %d is not between 0 and 65535.", p_port));
 	const IPAddress bind_address(p_bind_address);
 	ERR_FAIL_COND_V_MSG(!bind_address.is_valid() && !bind_address.is_wildcard(), ERR_INVALID_PARAMETER, vformat("\"%s\" is not an IP address or \"*\".", p_bind_address));
+	if (p_tls_options.is_valid()) {
+		ERR_FAIL_COND_V_MSG(!StreamPeerTLS::is_available(), ERR_UNAVAILABLE, "HTTPServer cannot listen with TLS: this build has no TLS support.");
+		ERR_FAIL_COND_V_MSG(!p_tls_options->is_server(), ERR_INVALID_PARAMETER, "HTTPServer needs server TLS options: create them with TLSOptions.server().");
+	}
 
 	if (!allowed_hosts_set && !_is_loopback(bind_address)) {
 		WARN_PRINT(vformat("HTTPServer listens on \"%s\" with the default allowed_hosts, which only accept \"localhost\" and \"127.0.0.1\". Set allowed_hosts to the names clients use, or to an empty list to turn the check off.", p_bind_address));
 	}
 
+	tls_options = p_tls_options;
 	tcp_server.instantiate();
 	const Error err = tcp_server->listen(p_port, bind_address);
 	if (err != OK) {
@@ -889,7 +971,7 @@ double HTTPServer::get_response_timeout() const {
 
 void HTTPServer::_bind_methods() {
 	ClassDB::bind_static_method("HTTPServer", D_METHOD("is_available"), &HTTPServer::is_available);
-	ClassDB::bind_method(D_METHOD("listen", "port", "bind_address"), &HTTPServer::listen, DEFVAL("127.0.0.1"));
+	ClassDB::bind_method(D_METHOD("listen", "port", "bind_address", "tls_options"), &HTTPServer::listen, DEFVAL("127.0.0.1"), DEFVAL(Ref<TLSOptions>()));
 	ClassDB::bind_method(D_METHOD("stop"), &HTTPServer::stop);
 	ClassDB::bind_method(D_METHOD("poll"), &HTTPServer::poll);
 	ClassDB::bind_method(D_METHOD("get_local_port"), &HTTPServer::get_local_port);
