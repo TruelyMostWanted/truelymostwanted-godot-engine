@@ -581,19 +581,24 @@ static void step_tls(const Ref<HTTPServer> &p_server, TLSClient &p_client) {
 		p_client.closed = true;
 		return;
 	}
-	p_client.tls->poll();
-	if (p_client.tls->get_status() != StreamPeerTLS::STATUS_CONNECTED) {
-		p_client.closed = p_client.tls->get_status() != StreamPeerTLS::STATUS_HANDSHAKING;
+	if (status == StreamPeerTLS::STATUS_HANDSHAKING) {
+		p_client.tls->poll();
+		const StreamPeerTLS::Status after = p_client.tls->get_status();
+		p_client.closed = after != StreamPeerTLS::STATUS_HANDSHAKING && after != StreamPeerTLS::STATUS_CONNECTED;
 		return;
 	}
+	// Read before looking at the TCP status: `poll()` would drop an answer that arrived together
+	// with the close of the server.
 	uint8_t buffer[4096];
 	int read = 0;
-	if (p_client.tls->get_partial_data(buffer, sizeof(buffer), read) != OK) {
-		p_client.closed = true;
-		return;
-	}
+	const Error err = p_client.tls->get_partial_data(buffer, sizeof(buffer), read);
 	for (int i = 0; i < read; i++) {
 		p_client.received.push_back(buffer[i]);
+	}
+	if (err != OK || p_client.tls->get_status() != StreamPeerTLS::STATUS_CONNECTED) {
+		p_client.closed = true;
+	} else if (read == 0 && p_client.tcp->get_status() != StreamPeerTCP::STATUS_CONNECTED) {
+		p_client.closed = true;
 	}
 }
 

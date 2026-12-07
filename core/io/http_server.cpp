@@ -449,17 +449,26 @@ void HTTPServer::_handshake(const Ref<HTTPServerConnection> &p_connection) {
 		tls->poll();
 	}
 
-	switch (tls->get_status()) {
-		case StreamPeerTLS::STATUS_HANDSHAKING:
-			return;
-		case StreamPeerTLS::STATUS_CONNECTED:
-			connection->state = HTTPServerConnection::READING_HEAD;
-			return;
-		default:
-			connection->close();
-			emit_signal(SNAME("request_failed"), connection->remote_address, 0);
-			return;
+	const StreamPeerTLS::Status status = tls->get_status();
+	if (status == StreamPeerTLS::STATUS_HANDSHAKING) {
+		return;
 	}
+	// A server-side TLS stream reports CONNECTED right after `accept_stream()`; the handshake
+	// itself ends inside the first read. So the first byte of the request ends the handshake:
+	// until then the client could not read a status, and the deadline closes it without one.
+	uint8_t first_byte = 0;
+	int received = 0;
+	if (status != StreamPeerTLS::STATUS_CONNECTED || tls->get_partial_data(&first_byte, 1, received) != OK) {
+		connection->close();
+		emit_signal(SNAME("request_failed"), connection->remote_address, 0);
+		return;
+	}
+	if (received == 0) {
+		return;
+	}
+	connection->head.push_back(first_byte);
+	connection->head_unscanned = true;
+	connection->state = HTTPServerConnection::READING_HEAD;
 }
 
 void HTTPServer::_read_head(const Ref<HTTPServerConnection> &p_connection) {
