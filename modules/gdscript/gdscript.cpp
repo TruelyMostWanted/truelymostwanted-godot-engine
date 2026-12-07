@@ -1036,8 +1036,9 @@ bool GDScript::_set(const StringName &p_name, const Variant &p_value) {
 			Variant tmp;
 			const Variant *value = &p_value;
 			if (!member->data_type.is_type(p_value)) {
+				const Variant *args = &p_value;
 				Callable::CallError err;
-				Variant::construct_conversion(member->data_type.builtin_type, tmp, &p_value, err);
+				Variant::construct(member->data_type.builtin_type, tmp, &args, 1, err);
 				if (err.error != Callable::CallError::CALL_OK || !member->data_type.is_type(tmp)) {
 					return false;
 				}
@@ -1551,8 +1552,9 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
 			Variant tmp;
 			const Variant *value = &p_value;
 			if (!member->data_type.is_type(p_value)) {
+				const Variant *args = &p_value;
 				Callable::CallError err;
-				Variant::construct_conversion(member->data_type.builtin_type, tmp, &p_value, err);
+				Variant::construct(member->data_type.builtin_type, tmp, &args, 1, err);
 				if (err.error != Callable::CallError::CALL_OK || !member->data_type.is_type(tmp)) {
 					return false;
 				}
@@ -1579,8 +1581,9 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
 				Variant tmp;
 				const Variant *value = &p_value;
 				if (!member->data_type.is_type(p_value)) {
+					const Variant *args = &p_value;
 					Callable::CallError err;
-					Variant::construct_conversion(member->data_type.builtin_type, tmp, &p_value, err);
+					Variant::construct(member->data_type.builtin_type, tmp, &args, 1, err);
 					if (err.error != Callable::CallError::CALL_OK || !member->data_type.is_type(tmp)) {
 						return false;
 					}

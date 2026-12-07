@@ -1,5 +1,5 @@
-# Array(capacity) is a constructor, not a conversion: setting a number
-# on an Array property must keep failing instead of giving an empty array.
+# A number never converts to an Array: setting a number on an Array
+# property must keep failing instead of giving an empty array.
 
 static var static_values: Array = [3, 4]
 
