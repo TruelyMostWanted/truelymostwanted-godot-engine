@@ -959,6 +959,69 @@ TEST_CASE("[DataTable][Formats] Two key flags in a .gdtable file: the first wins
 	CHECK(back->find_row(2) == 1);
 }
 
+TEST_CASE("[DataTable][Formats] INI: one table per section prefix") {
+	const String text = "; audio\n[Audiobus.Master]\nvolume_db=0.0\n\n[Audiobus.Music]\nvolume_db=-6.0\nmuted=true\n\n; the window\n[Window]\nwidth=1280\n";
+	const String path = "user://test_data_table_ini_tables.ini";
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window" }));
+
+	// Empty table_name: the first table, with the section names as String keys.
+	Ref<DataTable> buses;
+	buses.instantiate();
+	REQUIRE(buses->load(path) == OK);
+	CHECK(buses->get_table_name() == StringName("Audiobus"));
+	CHECK(buses->get_row_count() == 2);
+	CHECK(buses->get_key_column() == StringName("Key"));
+	CHECK(buses->get_cell(1, buses->find_column("Key")) == Variant("Music"));
+	CHECK(double(buses->get_cell(1, buses->find_column("volume_db"))) == doctest::Approx(-6.0));
+
+	// A section without a separator: a table with one row and no key column.
+	Ref<DataTable> window;
+	window.instantiate();
+	window->set_table_name("Window");
+	REQUIRE(window->load(path) == OK);
+	CHECK(window->get_table_name() == StringName("Window"));
+	CHECK(window->get_row_count() == 1);
+	CHECK(window->find_column("Key") == -1);
+	CHECK(window->get_cell(0, window->find_column("width")) == Variant(1280));
+
+	// A name that is no table of the file reads the first one, like SQLite.
+	Ref<DataTable> unknown;
+	unknown.instantiate();
+	unknown->set_table_name("Nothing");
+	REQUIRE(unknown->load(path) == OK);
+	CHECK(unknown->get_table_name() == StringName("Audiobus"));
+
+	// Writing one table replaces its sections only: the other table and the comments stay.
+	buses->set_cell(0, buses->find_column("volume_db"), -3.0);
+	REQUIRE(buses->save(path) == OK);
+	const String saved = FileAccess::get_file_as_string(path);
+	CHECK(saved.begins_with("; audio\n[Audiobus.Master]\n"));
+	CHECK(saved.ends_with("\n\n; the window\n[Window]\nwidth=1280\n"));
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window" }));
+	window->set_cell(0, window->find_column("width"), 1920);
+	REQUIRE(window->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path).ends_with("; the window\n[Window]\nwidth=1920\n"));
+	Ref<DataTable> again;
+	again.instantiate();
+	REQUIRE(again->load(path) == OK);
+	CHECK(double(again->get_cell(0, again->find_column("volume_db"))) == doctest::Approx(-3.0));
+
+	// A new table is appended; a list keeps int keys.
+	Ref<DataTable> items = DataTable::create_from_text("[Items.0]\nId=1\n\n[Items.1]\nId=2\n", DataTable::FORMAT_INI);
+	REQUIRE(items.is_valid());
+	CHECK(items->find_column("Key") == -1);
+	CHECK(items->get_row_count() == 2);
+	REQUIRE(items->save(path) == OK);
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window", "Items" }));
+	CHECK(FileAccess::get_file_as_string(path).ends_with("width=1920\n\n[Items.0]\nId=1\n\n[Items.1]\nId=2\n"));
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[DataTable][Formats] A CSV int key is read with a schema") {
 	Dictionary columns;
 	columns["id"] = (int)Variant::INT;

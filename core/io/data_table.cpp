@@ -2363,10 +2363,11 @@ static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataT
 	}
 }
 
-Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
+Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const StringName &p_table_name) {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, Ref<DataTable>(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	DataTableCodecContext context = _make_context(p_options, p_text_format);
+	context.table_name = p_table_name;
 	_data_table_expect(context, p_schema);
 	RowSink sink;
 	sink.hint = p_schema;
@@ -2582,6 +2583,25 @@ Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSc
 		return Ref<DataTable>();
 	}
 	return table;
+}
+
+Ref<DataTable> DataTable::create_from_text_table(const String &p_text, Format p_format, const StringName &p_table_name, const Ref<Resource> &p_text_format) {
+	return _create_from(p_text, p_format, Ref<DataTableSchema>(), Ref<SerializerOptions>(), p_text_format, p_table_name);
+}
+
+PackedStringArray DataTable::get_file_table_names(const String &p_path) {
+	const Format format = get_format_from_path(p_path);
+	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, PackedStringArray(), vformat("No DataTable format reads \"%s\".", p_path));
+	const DataTableCodec &codec = codecs[format];
+	PackedStringArray names;
+	if (codec.get_table_names == nullptr) {
+		return names;
+	}
+	DataTableCodecContext context = _make_context(Ref<SerializerOptions>());
+	context.extension = p_path.get_extension().to_lower();
+	const Error err = codec.get_table_names(p_path, context, names);
+	ERR_FAIL_COND_V_MSG(err != OK, PackedStringArray(), vformat("Cannot read the tables of \"%s\": %s", p_path, context.error));
+	return names;
 }
 
 String DataTable::get_format_issue(Format p_format) const {
@@ -2879,6 +2899,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load", "path", "options", "text_format"), &DataTable::load, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("save", "path", "options", "text_format"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options", "text_format"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("get_file_table_names", "path"), &DataTable::get_file_table_names);
 	ClassDB::bind_method(D_METHOD("get_format_issue", "format"), &DataTable::get_format_issue);
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema", "options"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);

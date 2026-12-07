@@ -37,6 +37,8 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/record_reader.h"
+#include "core/io/record_writer.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
@@ -516,35 +518,13 @@ protected:
 		return result == OK;
 	}
 
-	// New rows without a Key get one, so a row can be added before its Key is typed.
-	void _name_new_keys() {
-		HashSet<String> used;
-		for (int row = 0; row < table->get_row_count(); row++) {
-			if (table->has_cell(row, 0)) {
-				used.insert(DataTableColumn::value_to_text(table->get_cell(row, 0)));
-			}
-		}
-		loading = true; // Not an edit of the user.
-		for (int row = 0; row < table->get_row_count(); row++) {
-			if (!table->has_cell(row, 0)) {
-				String key = "new_key";
-				for (int count = 2; used.has(key); count++) {
-					key = "new_key_" + itos(count);
-				}
-				used.insert(key);
-				table->set_cell(row, 0, key);
-			}
-		}
-		loading = false;
-	}
-
 public:
 	static constexpr int MAX_FIND_DEPTH = 8;
 
 	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
 		Resource *res = p_resource.ptr();
-		if (Object::cast_to<CSV>(res)) {
-			return; // Data CSVs are tables as a whole ("csv"); a path CSV is a tree, opened by its path.
+		if (Object::cast_to<CSV>(res) || Object::cast_to<INI>(res)) {
+			return; // Data CSVs are tables as a whole ("csv"), INI tables are section prefixes ("ini"); a path CSV is a tree.
 		}
 		// YAML (a module, so called by name): with several documents, a table edit would encode the first document
 		// only and the others would be lost.
@@ -589,6 +569,107 @@ public:
 	}
 	virtual bool is_cell_read_only(int p_row, int p_column) const override {
 		return is_column_read_only(p_column) || (table->has_cell(p_row, p_column) && _is_nested(table->get_cell(p_row, p_column)));
+	}
+
+	virtual Variant get_undo_snapshot() override {
+		flush();
+		return _get_text();
+	}
+	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override { return _set_text(p_snapshot); }
+};
+
+// A table of an INI file (kind "ini", #728): the sections of one prefix before '.' or '/' (`[Audiobus.Master]`, a String
+// or int Key per section) or one section without a separator (`[Window]`, one row), read with the INI codec of DataTable.
+// The table is written back into the kept text with INIWriter: its sections are replaced, every other line stays.
+class INITableFile : public DataFileTable {
+	GDCLASS(INITableFile, DataFileTable);
+
+	bool keyed = false;
+
+protected:
+	virtual void _load() override {
+		const Ref<DataTable> source = DataTable::create_from_text_table(_get_text(), DataTable::FORMAT_INI, String(location.key), resource);
+		LocalVector<StringName> names;
+		LocalVector<Variant::Type> types;
+		Array rows;
+		if (source.is_valid()) {
+			for (int column = 0; column < source->get_column_count(); column++) {
+				names.push_back(source->get_column_name(column));
+				types.push_back(source->get_column_type(column));
+			}
+			for (int row = 0; row < source->get_row_count(); row++) {
+				Dictionary record;
+				for (int column = 0; column < source->get_column_count(); column++) {
+					if (source->has_cell(row, column)) {
+						record[String(names[column])] = source->get_cell(row, column);
+					}
+				}
+				rows.push_back(record);
+			}
+		}
+		_fill(names, types, rows);
+		keyed = source.is_valid() && source->get_key_column() == StringName(DataTableCodecContext::KEY_COLUMN) && table->find_column(DataTableCodecContext::KEY_COLUMN) != -1;
+		if (keyed) {
+			table->set_key_column(DataTableCodecContext::KEY_COLUMN); // The keys become the row header.
+		}
+	}
+
+	virtual void _commit() override {
+		const Ref<INI> ini = resource;
+		keyed = keyed && table->get_column_count() > 0 && table->get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN);
+		if (keyed) {
+			_name_new_keys();
+		}
+		DataTableCodecContext context;
+		context.options.instantiate();
+		context.table_name = String(location.key);
+		context.key_column = keyed ? StringName(DataTableCodecContext::KEY_COLUMN) : StringName();
+		Ref<INIWriter> writer;
+		writer.instantiate();
+		Error err = writer->open_bytes(context.options, ini);
+		if (err == OK) {
+			writer->set_base_text(_get_text());
+			err = DataTableRecordIO::write(*writer.ptr(), DataFileTableSource(*table.ptr()), context, keyed);
+		}
+		if (err != OK || ini.is_null() || ini->parse(writer->get_text(), true) != OK) {
+			// A Key that is missing or taken: the dock reloads the file, the edit is undone.
+			last_error = context.error.contains("repeated") ? ERR_ALREADY_EXISTS : ERR_INVALID_DATA;
+		}
+		// Renamed and new sections are read again in the order of the file.
+		reload_after_commit = true;
+	}
+
+public:
+	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
+		const Ref<INI> ini = p_resource;
+		if (ini.is_null()) {
+			return;
+		}
+		// The tables in the order of their first section; a list counts its records, not its sub-sections.
+		PackedStringArray names;
+		HashMap<String, HashSet<String>> ids; // Table -> the ids of its sections ("" for the section `[name]`).
+		for (const String &section : ini->get_sections()) {
+			if (section.is_empty()) {
+				continue; // The keys before the first section.
+			}
+			const String name = INIReader::get_section_table(section);
+			if (!ids.has(name)) {
+				names.push_back(name);
+				ids.insert(name, HashSet<String>());
+			}
+			const String id = section.length() > name.length() ? section.substr(name.length() + 1).get_slicec('.', 0).get_slicec('/', 0) : String();
+			ids[name].insert(id);
+		}
+		for (const String &name : names) {
+			const HashSet<String> &table_ids = ids[name];
+			const bool one_section = table_ids.size() == 1 && table_ids.has(String());
+			Location location;
+			location.kind = SNAME("ini");
+			location.key = name;
+			location.name = name;
+			location.row_count = one_section ? 1 : table_ids.size() - (table_ids.has(String()) ? 1 : 0);
+			r_locations.push_back(location);
+		}
 	}
 
 	virtual Variant get_undo_snapshot() override {
@@ -712,6 +793,7 @@ void DataFileTable::_register_builtin_sources() {
 	registered = true;
 	register_source("csv", &CSVFile::find, &_data_file_table_create<CSVFile>);
 	register_source("document", &DocumentFile::find, &_data_file_table_create<DocumentFile>);
+	register_source("ini", &INITableFile::find, &_data_file_table_create<INITableFile>);
 	register_source("resource", &ResourceTableFile::find, &_data_file_table_create<ResourceTableFile>);
 	register_source("datatable", &DataTableResourceFile::find, &_data_file_table_create<DataTableResourceFile>);
 }
@@ -969,6 +1051,28 @@ void DataFileTable::_commit_data(const Variant &p_data) {
 	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		format->set_data(p_data);
 	}
+}
+
+// New rows without a Key get one, so a row can be added before its Key is typed.
+void DataFileTable::_name_new_keys() {
+	HashSet<String> used;
+	for (int row = 0; row < table->get_row_count(); row++) {
+		if (table->has_cell(row, 0)) {
+			used.insert(DataTableColumn::value_to_text(table->get_cell(row, 0)));
+		}
+	}
+	loading = true; // Not an edit of the user.
+	for (int row = 0; row < table->get_row_count(); row++) {
+		if (!table->has_cell(row, 0)) {
+			String key = "new_key";
+			for (int count = 2; used.has(key); count++) {
+				key = "new_key_" + itos(count);
+			}
+			used.insert(key);
+			table->set_cell(row, 0, key);
+		}
+	}
+	loading = false;
 }
 
 String DataFileTable::_get_text() const {

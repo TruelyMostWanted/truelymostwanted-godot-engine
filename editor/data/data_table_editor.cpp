@@ -867,7 +867,7 @@ void DataTableEditor::_update_side_bar() {
 			file_item->select(0);
 		}
 		// A file with one table of its own (a CSV, a catalog) is that table.
-		const bool named = file.locations.size() > 1 || (file.locations.size() == 1 && (file.locations[0].kind == SNAME("document") || file.locations[0].kind == SNAME("sqlite")));
+		const bool named = file.locations.size() > 1 || (file.locations.size() == 1 && (file.locations[0].kind == SNAME("document") || file.locations[0].kind == SNAME("ini") || file.locations[0].kind == SNAME("sqlite")));
 		for (int table_idx = 0; named && table_idx < file.locations.size(); table_idx++) {
 			const DataFileTable::Location &location = file.locations[table_idx];
 			const String id = _get_table_id(location);

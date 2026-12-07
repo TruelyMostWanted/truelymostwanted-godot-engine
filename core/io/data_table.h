@@ -82,7 +82,7 @@ private:
 	// Moves the dense cells of a sink column into the table column of the same type.
 	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
 	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
-	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format);
+	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const StringName &p_table_name = StringName());
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
 	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
@@ -303,6 +303,11 @@ public:
 		return error;
 	}
 	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	// The tables of a file in file order (#728): the INI section prefixes, the SQLite tables. Empty for a format with one
+	// table per file or a file that cannot be read. `table_name` selects one of them for load().
+	static PackedStringArray get_file_table_names(const String &p_path);
+	// C++: one table of a text with several (an INI section prefix, #728), as create_from_text(). Not bound.
+	static Ref<DataTable> create_from_text_table(const String &p_text, Format p_format, const StringName &p_table_name, const Ref<Resource> &p_text_format = Ref<Resource>());
 	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
 	String get_format_issue(Format p_format) const;
 

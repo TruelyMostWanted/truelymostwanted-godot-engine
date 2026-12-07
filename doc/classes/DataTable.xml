@@ -318,6 +318,20 @@
 				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy.
 			</description>
 		</method>
+		<method name="get_file_table_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the names of the tables in the file at [param path]: the tables of an INI file in file order, the tables of a SQLite database by name. In INI, every section prefix before [code].[/code] or [code]/[/code] is a table ([code][Audiobus.Master][/code] and [code][Audiobus.Music][/code] are the table [code]Audiobus[/code]), and a section without a separator is a table with one row ([code][Window][/code]). Set [member table_name] to one of them before [method load]. Returns an empty array for a format with one table per file, or if the file cannot be read.
+				[codeblock]
+				var names := DataTable.get_file_table_names("user://audio.ini") # ["Audiobus", "Window"]
+				var buses := DataTable.new()
+				buses.table_name = &amp;"Audiobus"
+				buses.load("user://audio.ini")
+				print(buses.get_value("Music", &amp;"volume_db"))
+				[/codeblock]
+			</description>
+		</method>
 		<method name="get_format_issue" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="DataTable.Format" />
@@ -584,7 +598,7 @@
 			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_text]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
 		</member>
 		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
-			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element or a database table. Empty: the format's default.
+			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element, an INI section prefix or a database table. Empty: the format's default. In a file with several tables (INI, SQLite, see [method get_file_table_names]), [method load] reads the table of this name, or the first table when it is empty or no table of the file; [method save] into an INI file that exists replaces only the sections of this table and keeps the other lines.
 		</member>
 	</members>
 	<signals>

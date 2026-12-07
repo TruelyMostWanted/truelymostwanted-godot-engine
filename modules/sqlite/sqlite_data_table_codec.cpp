@@ -428,6 +428,16 @@ static Error _sqlite_write_file(const DataTableRowSource &p_source, DataTableCod
 	return database.is_valid() ? _sqlite_write_rows(database->get_handle(), p_source, r_context, replace) : ERR_CANT_OPEN;
 }
 
+static Error _sqlite_get_table_names(const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) {
+	const Ref<SQLiteDatabase> database = _sqlite_open(p_path, SQLiteDatabase::OPEN_MODE_READ_ONLY, r_context);
+	if (database.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+	r_names = database->get_table_names();
+	database->close();
+	return OK;
+}
+
 static Error _sqlite_read_bytes(const PackedByteArray &p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
 	const Ref<SQLiteDatabase> database = _sqlite_open(":memory:", SQLiteDatabase::OPEN_MODE_CREATE, r_context);
 	if (database.is_null()) {
@@ -554,6 +564,7 @@ void register_sqlite_data_table_codec() {
 	codec.read_file = &_sqlite_read_file;
 	codec.write_file = &_sqlite_write_file;
 	codec.open_cursor = &_sqlite_open_cursor;
+	codec.get_table_names = &_sqlite_get_table_names;
 	DataTable::register_codec(DataTable::FORMAT_SQLITE, codec);
 }
 
