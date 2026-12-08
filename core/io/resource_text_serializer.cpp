@@ -36,6 +36,7 @@
 #include "core/io/json.h"
 #include "core/io/key_value_scanner.h"
 #include "core/io/missing_resource.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer_internal.h"
 #include "core/io/text_data_file.h"
@@ -366,13 +367,13 @@ static bool _get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValue> 
 			const int colon = entry.rfind_char(':');
 			if (colon >= 0 && entry.substr(colon + 1).strip_edges().is_valid_int()) {
 				name = entry.substr(0, colon);
-				value = entry.substr(colon + 1).strip_edges().to_int();
+				value = NumberText::to_int(entry.substr(colon + 1).strip_edges());
 			}
 			name = name.strip_edges();
 			if (!name.is_empty()) {
 				r_values.push_back(EnumValue(name, value));
 			}
-			next = value + 1;
+			next = int64_t(uint64_t(value) + 1); // Wraps instead of overflowing (#721).
 		}
 		return !r_values.is_empty();
 	}
@@ -435,10 +436,12 @@ static PropertyInfo _get_element_info(const PropertyInfo &p_array_info, const Va
 		const int colon = hint.find_char(':');
 		const String prefix = colon > 0 ? hint.substr(0, colon) : String();
 		const String type_part = prefix.get_slicec('/', 0);
-		if (colon > 0 && type_part.is_valid_int()) {
-			element.type = Variant::Type(type_part.to_int());
-			if (prefix.contains_char('/')) {
-				element.hint = PropertyHint(prefix.get_slicec('/', 1).to_int());
+		const int64_t type = colon > 0 && type_part.is_valid_int() ? NumberText::to_int(type_part) : -1;
+		if (type >= 0 && type < Variant::VARIANT_MAX) {
+			element.type = Variant::Type(type);
+			const int64_t property_hint = prefix.contains_char('/') ? NumberText::to_int(prefix.get_slicec('/', 1)) : -1;
+			if (property_hint >= 0 && property_hint < PROPERTY_HINT_MAX) {
+				element.hint = PropertyHint(property_hint);
 			}
 			element.hint_string = hint.substr(colon + 1);
 		} else if (element.type == Variant::OBJECT && element.class_name == StringName()) {
@@ -766,11 +769,8 @@ static bool _to_double(const Variant &p_value, double &r_value) {
 		case Variant::STRING:
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
-			if (text.is_valid_int() || text.is_valid_float()) {
-				r_value = text.to_float();
-				return true;
-			}
-			return false;
+			// Beyond double (`1e999`) the text does not convert (#721).
+			return (text.is_valid_int() || text.is_valid_float()) && NumberText::to_float(text, r_value);
 		}
 		default:
 			return false;
@@ -786,20 +786,19 @@ static bool _to_int(const Variant &p_value, int64_t &r_value) {
 			r_value = p_value;
 			return true;
 		case Variant::FLOAT:
-			r_value = int64_t(double(p_value));
-			return true;
+			return NumberText::float_to_int(double(p_value), r_value); // A NaN or beyond 64 bits does not convert (#721).
 		case Variant::STRING:
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
 			if (text.is_valid_int()) {
+				if (!NumberText::int_fits(text)) {
+					return false; // Beyond 64 bits (#721).
+				}
 				r_value = text.to_int();
 				return true;
 			}
-			if (text.is_valid_float()) {
-				r_value = int64_t(text.to_float());
-				return true;
-			}
-			return false;
+			double number = 0.0;
+			return text.is_valid_float() && NumberText::to_float(text, number) && NumberText::float_to_int(number, r_value);
 		}
 		default:
 			return false;

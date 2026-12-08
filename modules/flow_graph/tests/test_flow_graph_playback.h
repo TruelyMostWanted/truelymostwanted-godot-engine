@@ -122,6 +122,7 @@ TEST_CASE("[FlowGraphPlayback] Data pull through expressions") {
 	graph.instantiate();
 	TypedArray<FlowVariable> variables;
 	variables.push_back(make_variable("gold", 7));
+	variables.push_back(make_variable("result", 0));
 	graph->set_variables(variables);
 	const int start = graph->add_node(memnew(FlowStartNode));
 	Ref<FlowExpressionNode> twice;
@@ -178,6 +179,9 @@ TEST_CASE("[FlowGraphPlayback] Wait, process and choices") {
 TEST_CASE("[FlowGraphPlayback] Travel") {
 	Ref<FlowGraph> graph;
 	graph.instantiate();
+	TypedArray<FlowVariable> variables;
+	variables.push_back(make_variable("visited_b", false));
+	graph->set_variables(variables);
 	const int start = graph->add_node(memnew(FlowStartNode));
 	Ref<FlowWaitNode> wait_a;
 	wait_a.instantiate();
@@ -194,9 +198,11 @@ TEST_CASE("[FlowGraphPlayback] Travel") {
 	playback.instantiate();
 	CHECK(playback->start(graph) == OK);
 	CHECK(playback->get_travel_path(c) == PackedInt32Array({ a, b, c }));
-	CHECK(playback->travel(c) == OK); // Walk: b runs on the way.
+	CHECK(playback->get_variable("visited_b") == Variant(false));
+	CHECK(playback->travel(c) == OK); // Walk: b runs on the way and sets its unconnected value, null.
 	CHECK(playback->get_current_node_id() == c);
 	CHECK(playback->has_variable("visited_b"));
+	CHECK(playback->get_variable("visited_b") == Variant());
 
 	CHECK(playback->start(graph) == OK);
 	playback->get_blackboard()->remove_variable("visited_b");

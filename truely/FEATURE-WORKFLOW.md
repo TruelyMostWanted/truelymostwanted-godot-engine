@@ -58,6 +58,7 @@ git switch -c 03-feature-path-prefix-server
 - **When CI runs:** the full CI runs only **on `truely-godot-engine-releases`**, when `truely-godot-engine` gets there by `release.ps1` (fast-forward). Merges into `truely-godot-engine` and feature branches start no CI. There, the local Windows build with Mono and the checks in GDScript and C# count.
 - **Red on `truely-godot-engine-releases`:** fix it on the feature branch (or a bug branch), merge into `truely-godot-engine`, release again.
 - **By hand:** `gh workflow run runner.yml --ref <branch>` (also on a feature branch, when a platform is in doubt).
+- **Before pushing `truely-godot-engine-releases`,** run `python truely/ci_local.py --full` on `truely-godot-engine` (MinGW GCC/Clang builds, minimal template, `precision=double`, each with its unit tests, and the C# assemblies with `--werror`; see [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 1). All builds and tests must be PASS. The quick variant runs as the pre-commit hook `truely-ci-local` on every commit.
 - **Before a batch,** run `--doctool --headless` locally on `truely-godot-engine`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
 - **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
   - one fix commit (`... (#N)`) on `<nn>-feature-…`,

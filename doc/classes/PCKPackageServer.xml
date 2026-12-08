@@ -122,6 +122,7 @@
 				Returns [constant ERR_FILE_NOT_FOUND] if the file does not exist and [constant ERR_FILE_UNRECOGNIZED] if it is not a pack this engine can mount (for example a pack of a newer engine version). These errors are not printed, so that games can probe for optional packs.
 				Returns [constant ERR_CYCLIC_LINK] and prints an error if [param replace_files] is [code]true[/code] and [param path] is a [code]res://[/code] path that the pack itself contains: the pack would replace itself, and every later open of the pack would read from it again.
 				[b]Note:[/b] Encrypted packs are mounted with the script encryption key compiled into the engine.
+				[b]Note:[/b] Without a main pack (in the editor and in tool scripts), mounting switches [code]res://[/code] to the directory access of packs, as [method ProjectSettings.load_resource_pack] does, so renaming or removing files in [code]res://[/code] fails afterwards.
 			</description>
 		</method>
 		<method name="open">

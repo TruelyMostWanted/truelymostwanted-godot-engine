@@ -30,6 +30,7 @@
 
 #include "text_insertion_values.h"
 
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 
 void TextInsertionValues::set_values(const TypedDictionary<StringName, Variant> &p_values) {
@@ -98,10 +99,11 @@ Error TextInsertionValues::set_from_data_table(const Ref<DataTable> &p_table) {
 		}
 		const String text = p_table->has_cell(row, text_column) ? String(p_table->get_cell(row, text_column)) : String();
 		Variant value = text;
-		if (text.is_valid_int()) {
+		double number = 0.0;
+		if (text.is_valid_int() && NumberText::int_fits(text)) {
 			value = text.to_int();
-		} else if (text.is_valid_float()) {
-			value = text.to_float();
+		} else if ((text.is_valid_int() || text.is_valid_float()) && NumberText::to_float(text, number)) {
+			value = number; // Beyond 64 bits a float; beyond double (`1e999`) the text stays (#721).
 		}
 		ERR_FAIL_COND_V_MSG(result.has(insertion), ERR_INVALID_DATA, vformat("The table has the insertion \"%s\" twice (row %d).", insertion, row));
 		result.insert(insertion, value);

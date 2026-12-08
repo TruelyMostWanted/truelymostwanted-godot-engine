@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
@@ -246,15 +247,20 @@ const char *const genres[] = {
 	"Contemporary Christian", "Christian Rock", "Merengue", "Salsa", "Thrash Metal", "Anime", "JPop", "Synthpop"
 };
 
-String genre_name(int p_code) {
-	return (p_code >= 0 && p_code < int(sizeof(genres) / sizeof(genres[0]))) ? String(genres[p_code]) : String();
+String genre_name(int64_t p_code) {
+	return (p_code >= 0 && p_code < int64_t(sizeof(genres) / sizeof(genres[0]))) ? String(genres[p_code]) : String();
+}
+
+// A whole number of a tag text, clamped to 32 bits without console output (#721).
+int tag_int(const String &p_text) {
+	return int(CLAMP(NumberText::to_int(p_text), int64_t(INT32_MIN), int64_t(INT32_MAX)));
 }
 
 void set_number(AudioStream *p_stream, const String &p_value, void (AudioStream::*p_number)(int), void (AudioStream::*p_count)(int)) {
 	// "3" or "3/12".
-	(p_stream->*p_number)(p_value.get_slicec('/', 0).strip_edges().to_int());
+	(p_stream->*p_number)(tag_int(p_value.get_slicec('/', 0).strip_edges()));
 	if (p_value.contains_char('/')) {
-		(p_stream->*p_count)(p_value.get_slicec('/', 1).strip_edges().to_int());
+		(p_stream->*p_count)(tag_int(p_value.get_slicec('/', 1).strip_edges()));
 	}
 }
 
@@ -674,13 +680,13 @@ void AudioStreamTags::set_field(AudioStream *p_stream, const String &p_key, cons
 	} else if (p_key == "tracknumber") {
 		set_number(p_stream, p_value, &AudioStream::set_track_number, &AudioStream::set_track_count);
 	} else if (p_key == "tracktotal" || p_key == "totaltracks") {
-		p_stream->set_track_count(p_value.to_int());
+		p_stream->set_track_count(tag_int(p_value));
 	} else if (p_key == "discnumber") {
 		set_number(p_stream, p_value, &AudioStream::set_disc_number, &AudioStream::set_disc_count);
 	} else if (p_key == "disctotal" || p_key == "totaldiscs") {
-		p_stream->set_disc_count(p_value.to_int());
+		p_stream->set_disc_count(tag_int(p_value));
 	} else if (p_key == "date" || p_key == "year") {
-		p_stream->set_year(p_value.substr(0, 4).to_int());
+		p_stream->set_year(tag_int(p_value.substr(0, 4)));
 	} else if (p_key == "genre") {
 		p_stream->set_genre(get_genre_name(p_value));
 	} else if (p_key == "composer") {
@@ -703,7 +709,7 @@ void AudioStreamTags::set_field(AudioStream *p_stream, const String &p_key, cons
 String AudioStreamTags::get_genre_name(const String &p_genre) {
 	const String genre = p_genre.strip_edges();
 	if (genre.is_valid_int()) {
-		const String name = genre_name(genre.to_int());
+		const String name = genre_name(NumberText::to_int(genre));
 		return name.is_empty() ? genre : name;
 	}
 	if (genre.begins_with("(") && genre.find_char(')') > 1) {
@@ -719,7 +725,7 @@ String AudioStreamTags::get_genre_name(const String &p_genre) {
 		if (code == "CR") {
 			return "Cover";
 		}
-		const String name = code.is_valid_int() ? genre_name(code.to_int()) : String();
+		const String name = code.is_valid_int() ? genre_name(NumberText::to_int(code)) : String();
 		return name.is_empty() ? genre : name;
 	}
 	return genre;

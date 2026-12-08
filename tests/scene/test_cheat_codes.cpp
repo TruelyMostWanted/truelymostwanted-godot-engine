@@ -414,6 +414,8 @@ TEST_CASE("[SceneTree][CommandServer] Cheat codes: window input matches, text fo
 	CHECK(hit_count == 1);
 	line_edit->release_focus();
 
+	// CommandConsole is registered only with the advanced GUI.
+#ifndef ADVANCED_GUI_DISABLED
 #ifndef DEBUG_ENABLED
 	// A release build keeps the console closed unless the project enables it.
 	const Variant console_setting = GLOBAL_GET(CommandServer::SETTING_CONSOLE);
@@ -430,16 +432,19 @@ TEST_CASE("[SceneTree][CommandServer] Cheat codes: window input matches, text fo
 	CHECK(hit_count == 1);
 	console->close();
 	CHECK(CommandConsole::get_open_count() == 0);
+#endif // ADVANCED_GUI_DISABLED
 
 	SEND_GUI_KEY_EVENT(Key::W);
 	SEND_GUI_KEY_EVENT(Key::I);
 	SEND_GUI_KEY_EVENT(Key::N);
 	CHECK(hit_count == 2);
-	memdelete(console);
 	memdelete(line_edit);
+#ifndef ADVANCED_GUI_DISABLED
+	memdelete(console);
 #ifndef DEBUG_ENABLED
 	ProjectSettings::get_singleton()->set_setting(CommandServer::SETTING_CONSOLE, console_setting);
 #endif // DEBUG_ENABLED
+#endif // ADVANCED_GUI_DISABLED
 }
 
 TEST_CASE("[CommandServer] Cheat codes: no codes means no work, a wrong press restarts at step 0") {

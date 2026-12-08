@@ -32,6 +32,9 @@
 
 TEST_FORCE_LINK(test_command_console)
 
+// CommandConsole and CommandLine are registered only with the advanced GUI.
+#ifndef ADVANCED_GUI_DISABLED
+
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
@@ -471,3 +474,5 @@ TEST_CASE("[SceneTree][CommandLine][Measurement] Completion with 1000 commands")
 }
 
 } // namespace TestCommandConsole
+
+#endif // ADVANCED_GUI_DISABLED

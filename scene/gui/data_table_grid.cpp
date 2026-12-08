@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "core/io/csv_format.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
@@ -69,11 +70,11 @@ static bool _data_table_grid_enum_items(const Ref<DataTableColumn> &p_field, Pac
 		String item_name = item.strip_edges();
 		if (colon >= 0 && !text) {
 			item_name = item.substr(0, colon).strip_edges();
-			next = item.substr(colon + 1).strip_edges().to_int();
+			next = NumberText::to_int(item.substr(colon + 1).strip_edges());
 		}
 		r_names.push_back(item_name);
 		r_values.push_back(text ? Variant(item_name) : Variant(next));
-		next++;
+		next = int64_t(uint64_t(next) + 1); // Wraps instead of overflowing (#721).
 	}
 	return !r_names.is_empty();
 }
@@ -1814,12 +1815,12 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		spin->set_step(type == Variant::INT ? 1 : 0.001);
 		const Vector<String> range = hint_string.split(",");
 		if (field.is_valid() && field->get_hint() == PROPERTY_HINT_RANGE && range.size() >= 2) {
-			spin->set_min(range[0].to_float());
-			spin->set_max(range[1].to_float());
+			spin->set_min(NumberText::to_float(range[0]));
+			spin->set_max(NumberText::to_float(range[1]));
 			spin->set_allow_greater(false);
 			spin->set_allow_lesser(false);
 			if (range.size() >= 3 && range[2].is_valid_float()) {
-				spin->set_step(range[2].to_float());
+				spin->set_step(NumberText::to_float(range[2]));
 			}
 		} else if (type == Variant::FLOAT) {
 			// No limits; the arrows step by 0.001 (a range relative to a far minimum would round away the decimals). The

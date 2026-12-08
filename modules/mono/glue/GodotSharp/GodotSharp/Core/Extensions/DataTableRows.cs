@@ -7,6 +7,7 @@ using Godot.Collections;
 namespace Godot
 {
     /// <summary>The kind of the setter and getter that a column of a <see cref="DataTableRowAttribute"/> class uses.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720:Identifiers should not contain type names", Justification = "Names mirror Variant.Type INT and FLOAT.")]
     public enum DataTableRowKind
     {
         /// <summary>Integer members: <see cref="IDataTableRow{TSelf}.SetRowInt"/>.</summary>
@@ -74,31 +75,123 @@ namespace Godot
     }
 
     /// <summary>
+    /// Reads and writes the rows of a <see cref="DataTable"/> file as objects of a <see cref="DataTableRowAttribute"/>
+    /// class. <see cref="Open{T}"/> gives a <see cref="DataTableRows{T}"/> that reads page by page.
+    /// </summary>
+    public static class DataTableRows
+    {
+        private const int SaveChunk = 1024;
+
+        internal static Variant.Type TypeOf(DataTableRowKind kind) => kind switch
+        {
+            DataTableRowKind.Int => Variant.Type.Int,
+            DataTableRowKind.Float => Variant.Type.Float,
+            DataTableRowKind.Bool => Variant.Type.Bool,
+            _ => Variant.Type.String,
+        };
+
+        /// <summary>
+        /// Opens the file at <paramref name="path"/> and reads it into typed columns. Read the rows with
+        /// <see cref="DataTableRows{T}.ReadPage"/> or look one up with <see cref="DataTableRows{T}.GetByKey"/>.
+        /// Returns <see langword="null"/> if the file does not read.
+        /// </summary>
+        public static DataTableRows<T>? Open<T>(string path, SerializerOptions? options = null)
+            where T : IDataTableRow<T>, new()
+        {
+            DataTable? table = DataTable.LoadTable(path, null, options);
+            return table is null ? null : new DataTableRows<T>(table);
+        }
+
+        /// <summary>Reads all rows of the file at <paramref name="path"/>. Returns <see langword="null"/> if the file does not read.</summary>
+        public static List<T>? LoadAll<T>(string path, SerializerOptions? options = null)
+            where T : IDataTableRow<T>, new()
+        {
+            using DataTableRows<T>? rows = Open<T>(path, options);
+            if (rows is null)
+            {
+                return null;
+            }
+            foreach (string warning in rows.Warnings)
+            {
+                GD.PushWarning(warning);
+            }
+            return rows.ReadPage(rows.RowCount);
+        }
+
+        /// <summary>Reads all rows of the file at <paramref name="path"/> into an array. Returns <see langword="null"/> if the file does not read.</summary>
+        public static T[]? LoadArray<T>(string path, SerializerOptions? options = null)
+            where T : IDataTableRow<T>, new()
+        {
+            return LoadAll<T>(path, options)?.ToArray();
+        }
+
+        /// <summary>
+        /// Writes <paramref name="items"/> to the file at <paramref name="path"/>, in the format of its extension:
+        /// one column per member, an enum as its member name.
+        /// </summary>
+        public static Error SaveAll<T>(IEnumerable<T> items, string path, SerializerOptions? options = null)
+            where T : IDataTableRow<T>, new()
+        {
+            DataTableRowSlot[] slots = T.RowColumns;
+            using var table = new DataTable { RowName = typeof(T).Name };
+            foreach (DataTableRowSlot slot in slots)
+            {
+                table.AddColumn(slot.Name, TypeOf(slot.Kind));
+            }
+            // One dictionary per row, disposed after Add, in chunks: the memory stays at one chunk. With
+            // DataTable.set_column_values (#590) this becomes one packed array per column.
+            var records = new Array<Dictionary>();
+            foreach (T item in items)
+            {
+                var record = new Dictionary();
+                for (int slot = 0; slot < slots.Length; slot++)
+                {
+                    record[slots[slot].Name] = slots[slot].Kind switch
+                    {
+                        DataTableRowKind.Int => item.GetRowInt(slot),
+                        DataTableRowKind.Float => item.GetRowFloat(slot),
+                        DataTableRowKind.Bool => item.GetRowBool(slot),
+                        _ => item.GetRowText(slot),
+                    };
+                }
+                records.Add(record);
+                record.Dispose();
+                if (records.Count == SaveChunk)
+                {
+                    table.AddRows(records);
+                    records = new Array<Dictionary>();
+                }
+            }
+            table.AddRows(records);
+            return table.Save(path, options);
+        }
+    }
+
+    /// <summary>
     /// Loads a data file (JSON, CSV, INI, XML, YAML, TOML, .gdtable, SQLite, by extension) into objects of your own
     /// class <typeparamref name="T"/> and saves them back. The class has <see cref="DataTableRowAttribute"/>; a
     /// source generator writes the code that sets its members (no reflection, no delegates: safe for AOT and iOS).
     /// The file is read by the engine into typed columns; <typeparamref name="T"/> is built from one array per
     /// column, so loading has one interop call per column, not per cell or row (saving builds one dictionary per
-    /// row). <see cref="Open"/> reads the whole file into memory. A column that is missing in the file keeps the
-    /// value of the constructor; a file column without a member is ignored; an absent cell or a cell that does
+    /// row). <see cref="DataTableRows.Open{T}"/> reads the whole file into memory. A column that is missing in the
+    /// file keeps the value of the constructor; a file column without a member is ignored; an absent cell or a cell that does
     /// not convert to the type of the member gives the default of that type (not the value of the constructor).
     /// The engine converts a column to the type of its member in place; cells that do not convert (text in an
     /// integer column, a float with a fraction in an integer column) give the default of the type. Each column
     /// with such cells adds one entry to <see cref="Warnings"/>
-    /// (<see cref="LoadAll"/> and <see cref="LoadArray"/> print them with <see cref="GD.PushWarning(string)"/>).
+    /// (<see cref="DataTableRows.LoadAll{T}"/> and <see cref="DataTableRows.LoadArray{T}"/> print them with
+    /// <see cref="GD.PushWarning(string)"/>).
     /// </summary>
     /// <example>
     /// <code>
     /// [DataTableRow(KeyColumn = nameof(Id))]
     /// public partial class Item { public long Id; public string Name = ""; public ItemType Type; }
-    /// List&lt;Item&gt; items = DataTableRows&lt;Item&gt;.LoadAll("user://items.csv");
-    /// DataTableRows&lt;Item&gt;.SaveAll(items, "user://items.json");
+    /// List&lt;Item&gt; items = DataTableRows.LoadAll&lt;Item&gt;("user://items.csv");
+    /// DataTableRows.SaveAll(items, "user://items.json");
     /// </code>
     /// </example>
     public sealed class DataTableRows<T> : IDisposable where T : IDataTableRow<T>, new()
     {
-        private const int SaveChunk = 1024;
-
         private DataTable? _table;
         // The column arrays by slot, in the array of the kind of the slot; null without a column in the file.
         private readonly DataTableRowKind[] _kinds;
@@ -127,15 +220,7 @@ namespace Godot
         /// <summary><see langword="true"/> if all rows are read.</summary>
         public bool IsEof => _position >= RowCount;
 
-        private static Variant.Type TypeOf(DataTableRowKind kind) => kind switch
-        {
-            DataTableRowKind.Int => Variant.Type.Int,
-            DataTableRowKind.Float => Variant.Type.Float,
-            DataTableRowKind.Bool => Variant.Type.Bool,
-            _ => Variant.Type.String,
-        };
-
-        private DataTableRows(DataTable table)
+        internal DataTableRows(DataTable table)
         {
             _table = table;
             DataTableRowSlot[] slots = T.RowColumns;
@@ -157,7 +242,7 @@ namespace Godot
                 {
                     continue;
                 }
-                Variant.Type type = TypeOf(slots[slot].Kind);
+                Variant.Type type = DataTableRows.TypeOf(slots[slot].Kind);
                 Variant.Type fileType = table.GetColumnType(column);
                 if (fileType != type)
                 {
@@ -193,38 +278,6 @@ namespace Godot
                 table.SetKeyColumn(table.GetColumnName(keyColumn));
                 _hasKey = true;
             }
-        }
-
-        /// <summary>
-        /// Opens the file at <paramref name="path"/> and reads it into typed columns. Read the rows with
-        /// <see cref="ReadPage"/> or look one up with <see cref="GetByKey"/>. Returns <see langword="null"/> if the
-        /// file does not read.
-        /// </summary>
-        public static DataTableRows<T>? Open(string path, SerializerOptions? options = null)
-        {
-            DataTable? table = DataTable.LoadTable(path, null, options);
-            return table is null ? null : new DataTableRows<T>(table);
-        }
-
-        /// <summary>Reads all rows of the file at <paramref name="path"/>. Returns <see langword="null"/> if the file does not read.</summary>
-        public static List<T>? LoadAll(string path, SerializerOptions? options = null)
-        {
-            using DataTableRows<T>? rows = Open(path, options);
-            if (rows is null)
-            {
-                return null;
-            }
-            foreach (string warning in rows.Warnings)
-            {
-                GD.PushWarning(warning);
-            }
-            return rows.ReadPage(rows.RowCount);
-        }
-
-        /// <summary>Reads all rows of the file at <paramref name="path"/> into an array. Returns <see langword="null"/> if the file does not read.</summary>
-        public static T[]? LoadArray(string path, SerializerOptions? options = null)
-        {
-            return LoadAll(path, options)?.ToArray();
         }
 
         /// <summary>Creates the objects of the next <paramref name="count"/> rows (fewer at the end of the file) and moves <see cref="Position"/>.</summary>
@@ -284,46 +337,6 @@ namespace Godot
                 }
             }
             return item;
-        }
-
-        /// <summary>
-        /// Writes <paramref name="items"/> to the file at <paramref name="path"/>, in the format of its extension:
-        /// one column per member, an enum as its member name.
-        /// </summary>
-        public static Error SaveAll(IEnumerable<T> items, string path, SerializerOptions? options = null)
-        {
-            DataTableRowSlot[] slots = T.RowColumns;
-            using var table = new DataTable { RowName = typeof(T).Name };
-            foreach (DataTableRowSlot slot in slots)
-            {
-                table.AddColumn(slot.Name, TypeOf(slot.Kind));
-            }
-            // One dictionary per row, disposed after Add, in chunks: the memory stays at one chunk. With
-            // DataTable.set_column_values (#590) this becomes one packed array per column.
-            var records = new Array<Dictionary>();
-            foreach (T item in items)
-            {
-                var record = new Dictionary();
-                for (int slot = 0; slot < slots.Length; slot++)
-                {
-                    record[slots[slot].Name] = slots[slot].Kind switch
-                    {
-                        DataTableRowKind.Int => item.GetRowInt(slot),
-                        DataTableRowKind.Float => item.GetRowFloat(slot),
-                        DataTableRowKind.Bool => item.GetRowBool(slot),
-                        _ => item.GetRowText(slot),
-                    };
-                }
-                records.Add(record);
-                record.Dispose();
-                if (records.Count == SaveChunk)
-                {
-                    table.AddRows(records);
-                    records = new Array<Dictionary>();
-                }
-            }
-            table.AddRows(records);
-            return table.Save(path, options);
         }
 
         /// <summary>Frees the table of the file.</summary>

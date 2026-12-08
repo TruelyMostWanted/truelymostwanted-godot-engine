@@ -30,6 +30,7 @@
 
 #include "yaml.h"
 
+#include "core/io/number_text.h"
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
@@ -187,7 +188,7 @@ bool _resolve_plain(const String &p_text, Variant &r_value, String &r_error) {
 		}
 	}
 	if (_is_core_float(p_text)) {
-		r_value = (first == '+' ? p_text.substr(1) : p_text).to_float();
+		r_value = NumberText::to_float(first == '+' ? p_text.substr(1) : p_text);
 		return true;
 	}
 	r_value = p_text;
@@ -1868,7 +1869,7 @@ bool YAML::_get_child(const Variant &p_node, const String &p_part, Variant &r_ch
 	}
 	if (p_node.get_type() == Variant::ARRAY && p_part.is_valid_int()) {
 		const Array list = p_node;
-		const int64_t index = p_part.to_int();
+		const int64_t index = NumberText::to_int(p_part);
 		if (index < 0 || index >= list.size()) {
 			return false;
 		}
@@ -1938,7 +1939,7 @@ void YAML::set_value(const String &p_path, const Variant &p_value) {
 	} else if (parent.get_type() == Variant::ARRAY) {
 		Array list = parent;
 		ERR_FAIL_COND_MSG(!last.is_valid_int(), vformat("Can't set \"%s\": \"%s\" is not an array index.", p_path, last));
-		const int64_t index = last.to_int();
+		const int64_t index = NumberText::to_int(last);
 		ERR_FAIL_COND_MSG(index < 0 || index > list.size(), vformat("Can't set \"%s\": index %d is out of range.", p_path, index));
 		if (index == list.size()) {
 			list.push_back(p_value);
@@ -1965,7 +1966,7 @@ void YAML::erase_value(const String &p_path) {
 		ERR_FAIL_COND_MSG(!map.erase(last), vformat("Cannot erase nonexistent value \"%s\".", p_path));
 	} else if (parent.get_type() == Variant::ARRAY && last.is_valid_int()) {
 		Array list = parent;
-		const int64_t index = last.to_int();
+		const int64_t index = NumberText::to_int(last);
 		ERR_FAIL_INDEX_MSG(index, list.size(), vformat("Cannot erase nonexistent value \"%s\".", p_path));
 		list.remove_at(index);
 	} else {

@@ -31,6 +31,7 @@
 #include "input_map_settings_records.h"
 
 #include "core/input/input_action.h"
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 
 // `Ctrl+Shift+W` into the modifiers (`Ctrl+Shift`) and the input (`W`).
@@ -92,8 +93,9 @@ Ref<InputMapSettingsEvent> InputMapSettingsEvent::from_text(const String &p_text
 }
 
 int InputMapSettingsEvent::get_device_number() const {
-	if (device_id.is_valid_int() && device_id.to_int() >= 0) {
-		return int(device_id.to_int());
+	const int64_t device_number = device_id.is_valid_int() ? NumberText::to_int(device_id) : -1;
+	if (device_number >= 0 && device_number <= INT32_MAX) {
+		return int(device_number);
 	}
 	return -1;
 }

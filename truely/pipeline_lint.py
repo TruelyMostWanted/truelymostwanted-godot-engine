@@ -57,6 +57,23 @@ PHYSICS_INCLUDES = {
     "PHYSICS_2D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_2d/', re.MULTILINE),
     "PHYSICS_3D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_3d/', re.MULTILINE),
 }
+# P26: a YAML/TOML format in a test; the minimal template builds the tests with modules_enabled_by_default=no.
+MODULE_FORMAT = re.compile(r'"\.?(?:yaml|yml|toml)"|\bFORMAT_(?:YAML|TOML)\b')
+MODULE_FORMAT_MACRO = re.compile(r"MODULE_(?:YAML|TOML)_ENABLED")
+# A line that only maps names (compares them, a `case` label, an extension lookup) or expects the format to be missing.
+MODULE_FORMAT_NAME_ONLY = re.compile(
+    r'(?:==|!=)\s*(?:[\w:]+::)?(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML)\b)'
+    r'|(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML))\s*(?:==|!=)|^\s*case\b|^\s*CHECK_FALSE\(|\.is_(?:empty|null)\(\)\)|\w*extension\w*\(|\bERR_UNAVAILABLE\b'
+)
+# A block that checks the format at run time or registers its own implementation in the slot.
+MODULE_FORMAT_RUNTIME = re.compile(r"\bhas_format_implementation\(|\bregister_(?:format|codec)\(")
+# P28: a socket client in a test that treats every status other than CONNECTED as closed (macOS connects later).
+SOCKET_NOT_CONNECTED = re.compile(r"get_status\(\)\s*!=\s*StreamPeer(?:TCP|UDS)::STATUS_CONNECTED\b")
+# P29: a control that scene/register_scene_types.cpp registers only with the advanced GUI, created in a test.
+ADVANCED_GUI_MACRO = re.compile(r"\bADVANCED_GUI_DISABLED\b")
+# Editor code never builds without the advanced GUI.
+ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
+BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 BASE = "HEAD"
@@ -75,8 +92,9 @@ def _blank_raw_strings(text: str) -> str:
 def _open_string_lines(text: str) -> list[int]:
     """P1: lines where a string literal is still open at the end (a tool wrote a real line break for \\n)."""
     found = []
+    carried = None  # A string continued by a backslash line splice (valid C++) stays open on the next line.
     for number, line in enumerate(_blank_raw_strings(text).split("\n"), 1):
-        in_string = None
+        in_string, carried = carried, None
         i = 0
         while i < len(line):
             c = line[i]
@@ -93,7 +111,9 @@ def _open_string_lines(text: str) -> list[int]:
                     continue
                 in_string = c
             i += 1
-        if in_string == '"' and not line.rstrip().endswith("\\"):
+        if in_string == '"' and line.rstrip().endswith("\\"):
+            carried = in_string
+        elif in_string == '"':
             found.append(number)
     return found
 
@@ -123,6 +143,111 @@ def _added_text(path: Path) -> str:
         if added:
             return added
     return ""
+
+
+def _top_level_blocks(code: str) -> list[tuple[int, int]]:
+    """Spans of the top-level `{...}` blocks (functions, TEST_CASEs); namespace braces do not count."""
+    spans, depth, start = [], 0, 0
+    for m in BLOCK_TOKEN.finditer(code):
+        token = m.group(0)
+        if token == "{":
+            before = code[max(0, m.start() - 80) : m.start()]
+            if depth == 0 and re.search(r'(?:namespace\s*\w*|extern\s+"C")\s*$', before):
+                continue
+            if depth == 0:
+                start = m.start()
+            depth += 1
+        elif token == "}" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                spans.append((start, m.end()))
+    return spans
+
+
+def _guarded_lines(lines: list[str], macro: re.Pattern[str]) -> list[bool]:
+    """Per line: whether an enclosing branch has `macro` in the sense that makes the code safe: defined for an
+    `_ENABLED` macro (`#ifdef`, `#if defined()`), not defined for a `_DISABLED` one (`#ifndef`, `#if !defined()`).
+    `#else` turns the conditions of its `#if`/`#elif` around; `#elif` turns around the ones before it."""
+    guarded, stack = [], []  # A frame: (condition, negated) per branch of one #if, the earlier ones negated.
+    for line in lines:
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if directive:
+            kind, condition = directive.groups()
+            if kind in ("if", "ifdef", "ifndef"):
+                stack.append([(condition, kind == "ifndef")])
+            elif kind == "elif" and stack:
+                stack[-1] = [(c, True) for c, _ in stack[-1]] + [(condition, False)]
+            elif kind == "else" and stack:
+                stack[-1] = [(c, True) for c, _ in stack[-1]]
+            elif kind == "endif" and stack:
+                stack.pop()
+        guarded.append(any(_guards(condition, negated, macro) for frame in stack for condition, negated in frame))
+    return guarded
+
+
+def _guards(condition: str, negated: bool, macro: re.Pattern[str]) -> bool:
+    """Whether a branch with `condition` (turned around if `negated`) is a safe branch for a name `macro` matches."""
+    for m in macro.finditer(condition):
+        # `!M` or `!defined(M)` reads the macro as not defined.
+        not_defined = re.search(r"!\s*(?:defined\s*\(?\s*)?$", condition[: m.start()]) is not None
+        if (not_defined != negated) == m.group(0).endswith("_DISABLED"):
+            return True
+    return False
+
+
+_advanced_gui_memnew: re.Pattern[str] | None = None
+
+
+def _advanced_gui_pattern() -> re.Pattern[str]:
+    """`memnew(<class>)` for every class registered inside `#ifndef ADVANCED_GUI_DISABLED`, read from the checkout."""
+    global _advanced_gui_memnew
+    if _advanced_gui_memnew is None:
+        register = Path("scene/register_scene_types.cpp")
+        names = []
+        if register.is_file():
+            lines = register.read_text(encoding="utf-8", errors="replace").split("\n")
+            for line, guarded in zip(lines, _guarded_lines(lines, ADVANCED_GUI_MACRO)):
+                m = re.search(r"GDREGISTER_\w*CLASS\((\w+)\)", line)
+                if m and guarded:
+                    names.append(m.group(1))
+        _advanced_gui_memnew = re.compile(rf"\bmemnew\(\s*({'|'.join(names)})\s*\)") if names else re.compile(r"(?!)")
+    return _advanced_gui_memnew
+
+
+def _advanced_gui_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded = _guarded_lines(lines, ADVANCED_GUI_GUARDS)
+    pattern = _advanced_gui_pattern()
+    for number, line in enumerate(lines, 1):
+        m = pattern.search(line)
+        if m and not guarded[number - 1]:
+            findings.append(
+                f"{path}:{number}: P29 `{m.group(0)}` in a test without `#ifndef ADVANCED_GUI_DISABLED`; the minimal"
+                f" template (disable_advanced_gui=yes) does not register {m.group(1)}: no signals, no theme"
+            )
+    return findings
+
+
+def _module_format_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded = _guarded_lines(lines, MODULE_FORMAT_MACRO)
+    blocks = _top_level_blocks(code)
+    offset = 0
+    for number, line in enumerate(lines, 1):
+        start, offset = offset, offset + len(line) + 1
+        m = MODULE_FORMAT.search(line)
+        if not m or guarded[number - 1] or MODULE_FORMAT_NAME_ONLY.search(line):
+            continue
+        block = next((code[a:b] for a, b in blocks if a <= start < b), "")
+        if MODULE_FORMAT_RUNTIME.search(block):
+            continue
+        findings.append(
+            f"{path}:{number}: P26 `{m.group(0)}` in a test without `#ifdef MODULE_YAML_ENABLED`/`MODULE_TOML_ENABLED`"
+            " or a `has_format_implementation()` check; the minimal template builds the tests without these modules"
+        )
+    return findings
 
 
 def check(paths: list[Path]) -> list[str]:
@@ -224,6 +349,20 @@ def check(paths: list[Path]) -> list[str]:
                 if include.search(code) and macro not in code:
                     findings.append(
                         f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
+                    )
+        if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
+            findings += _module_format_findings(path, code)
+            if parts[1] != "editor":
+                findings += _advanced_gui_findings(path, code)
+            for start, end in _top_level_blocks(code):
+                block_text = code[start:end]
+                found = SOCKET_NOT_CONNECTED.search(block_text)
+                # A block that also handles StreamPeerTLS works on a stream that was already connected.
+                if found and "STATUS_CONNECTING" not in block_text and "StreamPeerTLS::STATUS_" not in block_text:
+                    line = code.count("\n", 0, start + found.start()) + 1
+                    findings.append(
+                        f"{path}:{line}: P28 a status other than STATUS_CONNECTED is treated as closed; STATUS_CONNECTING"
+                        " is still alive (macOS finishes a localhost connect on a later poll): only CONNECTED reads"
                     )
         if path.suffix == ".cpp" and len(parts) > 2 and parts[0] == "tests" and parts[1] != ".scu":
             folder = "/" + "/".join(parts[1:-1])

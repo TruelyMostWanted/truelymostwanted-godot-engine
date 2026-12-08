@@ -37,6 +37,7 @@
 #include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
@@ -699,7 +700,7 @@ void DataTableEditor::_export(const String &p_path) {
 				EditorNode::get_singleton()->show_warning(vformat(TTR("The row key \"%s\" is not an integer."), key));
 				return;
 			}
-			row_keys.push_back(int_keys ? Variant(key.to_int()) : Variant(key));
+			row_keys.push_back(int_keys ? Variant(NumberText::to_int(key)) : Variant(key));
 		}
 		for (int row = 1; row_keys.is_empty() && row <= int(matrix_rows->get_value()); row++) {
 			row_keys.push_back(int_keys ? Variant(row) : Variant(vformat("row_%d", row)));

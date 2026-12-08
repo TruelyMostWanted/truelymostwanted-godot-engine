@@ -30,6 +30,7 @@
 
 #include "input_action.h"
 
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
 
@@ -133,7 +134,8 @@ static String _key_to_text(Key p_key) {
 static Key _text_to_key(const String &p_text) {
 	if (p_text.begins_with("#")) {
 		const String number = p_text.substr(1);
-		return number.is_valid_int() ? Key(number.to_int()) : Key::NONE;
+		const int64_t key = number.is_valid_int() ? NumberText::to_int(number) : 0;
+		return key >= INT32_MIN && key <= INT32_MAX ? Key(key) : Key::NONE;
 	}
 	if (p_text.nocasecmp_to("Meta") == 0 || p_text.nocasecmp_to("Command") == 0 || p_text.nocasecmp_to("Windows") == 0) {
 		return Key::META;
@@ -160,9 +162,9 @@ static int _text_to_index(const String &p_text, const char *const *p_names, int 
 		}
 	}
 	if (p_text.is_valid_int()) {
-		const int index = p_text.to_int();
+		const int64_t index = NumberText::to_int(p_text);
 		if (index >= 0 && index < p_max) {
-			return index;
+			return int(index);
 		}
 	}
 	return -1;
@@ -231,8 +233,9 @@ Ref<InputEvent> InputAction::text_to_event(const String &p_text) {
 	const int at = text.rfind_char('@');
 	if (at > 0) {
 		const String suffix = text.substr(at + 1).strip_edges();
-		if (suffix.nocasecmp_to("Any") == 0 || (suffix.is_valid_int() && suffix.to_int() >= 0)) {
-			device = suffix.is_valid_int() ? int(suffix.to_int()) : -1;
+		const int64_t number = suffix.is_valid_int() ? NumberText::to_int(suffix) : -1;
+		if (suffix.nocasecmp_to("Any") == 0 || (number >= 0 && number <= INT32_MAX)) {
+			device = int(number);
 			text = text.substr(0, at).strip_edges();
 		}
 	}
@@ -245,10 +248,11 @@ Ref<InputEvent> InputAction::text_to_event(const String &p_text) {
 	if (type.nocasecmp_to("Any") == 0 || type.begins_with("Device")) {
 		if (type.begins_with("Device")) {
 			const String number = type.substr(6);
-			if (!number.is_valid_int() || number.to_int() < 0) {
+			const int64_t device_number = number.is_valid_int() ? NumberText::to_int(number) : -1;
+			if (device_number < 0 || device_number > INT32_MAX) {
 				return Ref<InputEvent>();
 			}
-			device = int(number.to_int());
+			device = int(device_number);
 		}
 		text = text.substr(colon + 1);
 		colon = text.find_char(':');
@@ -309,8 +313,8 @@ Ref<InputEvent> InputAction::text_to_event(const String &p_text) {
 				break;
 			}
 		}
-		if (index < 0 && button.is_valid_int() && button.to_int() > 0 && button.to_int() <= 32) {
-			index = int(button.to_int());
+		if (index < 0 && button.is_valid_int() && NumberText::to_int(button) > 0 && NumberText::to_int(button) <= 32) {
+			index = int(NumberText::to_int(button));
 		}
 		if (index < 0) {
 			return Ref<InputEvent>();
