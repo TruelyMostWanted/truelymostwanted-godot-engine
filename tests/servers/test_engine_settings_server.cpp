@@ -55,6 +55,9 @@ struct TestSetup {
 	double jitter_fix = 0.5;
 	bool low_processor = false;
 	int low_processor_sleep = 6900;
+	// The two run settings as they were before the test (or as defined here), restored afterwards.
+	Variant project_max_fps;
+	Variant project_low_processor;
 
 	explicit TestSetup(bool p_allow_simulation = true) {
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", false);
@@ -73,6 +76,8 @@ struct TestSetup {
 		if (!ProjectSettings::get_singleton()->has_setting("application/run/low_processor_mode")) {
 			ProjectSettings::get_singleton()->set_setting("application/run/low_processor_mode", false);
 		}
+		project_max_fps = ProjectSettings::get_singleton()->get_setting("application/run/max_fps");
+		project_low_processor = ProjectSettings::get_singleton()->get_setting("application/run/low_processor_mode");
 		const Engine *engine = Engine::get_singleton();
 		max_fps = engine->get_max_fps();
 		time_scale = engine->get_time_scale();
@@ -91,6 +96,8 @@ struct TestSetup {
 		engine->set_physics_jitter_fix(jitter_fix);
 		OS::get_singleton()->set_low_processor_usage_mode(low_processor);
 		OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(low_processor_sleep);
+		ProjectSettings::get_singleton()->set_setting("application/run/max_fps", project_max_fps);
+		ProjectSettings::get_singleton()->set_setting("application/run/low_processor_mode", project_low_processor);
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
 		ProjectSettings::get_singleton()->set_setting("settings/engine/allow_simulation_values", false);
 	}
@@ -144,7 +151,6 @@ TEST_CASE("[EngineSettingsServer] Defaults are the project settings, not the eng
 	CHECK(float(server->get_default_value("audio_playback_speed_scale")) == doctest::Approx(1.0));
 	CHECK_FALSE(server->is_dirty());
 	memdelete(server);
-	ProjectSettings::get_singleton()->set_setting("application/run/max_fps", 0);
 }
 
 TEST_CASE("[EngineSettingsServer] Each value reaches the engine at once") {
