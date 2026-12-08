@@ -184,7 +184,10 @@ TEST_CASE("[CallableServer] Errors: unknown name, wrong argument count, invalid 
 	CHECK(server->call_named("test/unknown") == Variant());
 
 	server->register_callable("test/sum", callable_mp_static(&_sum));
+#ifdef DEBUG_ENABLED
+	// I can check a wrong argument count only in debug builds: a release build does not check it for a callable_mp.
 	CHECK(server->call_checked("test/sum", Array(), false, results) == ERR_INVALID_PARAMETER);
+#endif // DEBUG_ENABLED
 	CHECK(server->register_callable(StringName(), callable_mp_static(&_sum)) == 0);
 	CHECK(server->register_callable("test/null", Callable()) == 0);
 	CHECK_FALSE(server->unregister_callable("test/sum", "text"));

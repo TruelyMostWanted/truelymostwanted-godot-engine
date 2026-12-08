@@ -447,7 +447,10 @@ TEST_CASE("[SerializerOptions][Format] The format argument of a reader and write
 				continue; // YAML is a module and may be disabled.
 			}
 			const PropertyInfo last = method->get_argument_info(method->get_argument_count() - 1);
+#ifdef DEBUG_ENABLED
+			// I can check the name only in debug builds: MethodBind stores argument names only there.
 			CHECK(last.name == "format");
+#endif // DEBUG_ENABLED
 			CHECK(last.type == Variant::OBJECT);
 			CHECK(last.class_name == StringName(pair[0]));
 		}
