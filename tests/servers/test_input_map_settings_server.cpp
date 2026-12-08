@@ -47,6 +47,7 @@ TEST_FORCE_LINK(test_input_map_settings_server)
 #include "servers/settings/input_map_settings_records.h"
 #include "servers/settings/input_map_settings_server.h"
 #include "servers/settings/settings_server_manager.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestInputMapSettingsServer {
@@ -705,8 +706,13 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		load_project_actions();
 		InputMapSettingsServer *server = memnew(InputMapSettingsServer);
 		server->set_file_path(path);
+		// The project has no action "InputMapSettings": its saved bindings are skipped with a warning.
+		ErrorDetector errors;
+		ERR_PRINT_OFF;
 		CHECK(server->load() == OK);
 		server->apply();
+		ERR_PRINT_ON;
+		CHECK(errors.has_error);
 		CHECK(server->get_action_deadzone(JUMP) == doctest::Approx(0.4));
 		memdelete(server);
 	}

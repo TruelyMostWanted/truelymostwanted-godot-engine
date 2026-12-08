@@ -66,6 +66,13 @@ struct TestSetup {
 		if (!ProjectSettings::get_singleton()->has_setting("physics/common/max_physics_steps_per_frame")) {
 			ProjectSettings::get_singleton()->set_setting("physics/common/max_physics_steps_per_frame", 8);
 		}
+		// Main::setup() defines these two; the test runner skips it.
+		if (!ProjectSettings::get_singleton()->has_setting("application/run/max_fps")) {
+			ProjectSettings::get_singleton()->set_setting("application/run/max_fps", 0);
+		}
+		if (!ProjectSettings::get_singleton()->has_setting("application/run/low_processor_mode")) {
+			ProjectSettings::get_singleton()->set_setting("application/run/low_processor_mode", false);
+		}
 		const Engine *engine = Engine::get_singleton();
 		max_fps = engine->get_max_fps();
 		time_scale = engine->get_time_scale();
@@ -125,8 +132,10 @@ TEST_CASE("[EngineSettingsServer] Defaults are the project settings, not the eng
 	// A command-line value the engine already has.
 	Engine::get_singleton()->set_max_fps(30);
 	Engine::get_singleton()->set_time_scale(3.0);
+	ProjectSettings::get_singleton()->set_setting("application/run/max_fps", 50);
 
 	EngineSettingsServer *server = memnew(EngineSettingsServer);
+	CHECK(int(server->get_default_value("max_fps")) == 50);
 	CHECK(int(server->get_default_value("max_fps")) == int(GLOBAL_GET("application/run/max_fps")));
 	CHECK(double(server->get_default_value("time_scale")) == doctest::Approx(1.0));
 	CHECK(int(server->get_default_value("physics_ticks_per_second")) == int(GLOBAL_GET("physics/common/physics_ticks_per_second")));
@@ -135,6 +144,7 @@ TEST_CASE("[EngineSettingsServer] Defaults are the project settings, not the eng
 	CHECK(float(server->get_default_value("audio_playback_speed_scale")) == doctest::Approx(1.0));
 	CHECK_FALSE(server->is_dirty());
 	memdelete(server);
+	ProjectSettings::get_singleton()->set_setting("application/run/max_fps", 0);
 }
 
 TEST_CASE("[EngineSettingsServer] Each value reaches the engine at once") {
