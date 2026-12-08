@@ -38,6 +38,9 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/object/class_db.h"
+#include "core/templates/local_vector.h"
+
+#include "modules/modules_enabled.gen.h" // For yaml, toml.
 
 namespace TestDataTableArray {
 
@@ -461,9 +464,16 @@ static TypedArray<RowTestItem> make_rows() {
 
 TEST_CASE("[DataTable][Array] load_array fills every field of an item class in every format") {
 	const TypedArray<RowTestItem> rows = make_rows();
-	for (const char *extension : { "json", "csv", "ini", "xml", "yaml", "toml", "gdtable" }) {
+	LocalVector<String> extensions = { "json", "csv", "ini", "xml", "gdtable" };
+#ifdef MODULE_YAML_ENABLED
+	extensions.push_back("yaml");
+#endif
+#ifdef MODULE_TOML_ENABLED
+	extensions.push_back("toml");
+#endif
+	for (const String &extension : extensions) {
 		INFO(extension);
-		const String path = String("user://test_data_table_rows.") + extension;
+		const String path = "user://test_data_table_rows." + extension;
 		REQUIRE(DataTable::save_array(rows, path) == OK);
 		TypedArray<RowTestItem> back;
 		ErrorCollector errors;
