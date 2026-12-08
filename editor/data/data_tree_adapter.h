@@ -78,8 +78,9 @@ public:
 
 private:
 	struct Factory {
-		const char *class_name = nullptr;
-		CreateFunc create = nullptr;
+		// No default member initializers: GCC rejects them in a static inline array of this nested type. Static storage is zero.
+		const char *class_name;
+		CreateFunc create;
 	};
 	static constexpr int MAX_FACTORIES = 8;
 	static inline Factory factories[MAX_FACTORIES];
