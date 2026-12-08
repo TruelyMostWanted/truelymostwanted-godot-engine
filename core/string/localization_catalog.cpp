@@ -35,6 +35,7 @@
 #include "core/io/csv_format.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
@@ -867,7 +868,7 @@ Ref<DataTable> LocalizationCatalog::to_data_table() const {
 }
 
 int LocalizationCatalog::get_plural_form_number(const String &p_plural) {
-	return p_plural.is_valid_int() ? MAX(0, (int)p_plural.to_int()) : 0;
+	return p_plural.is_valid_int() ? MAX(0, (int)NumberText::to_int(p_plural)) : 0;
 }
 
 Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {

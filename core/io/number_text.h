@@ -71,6 +71,9 @@ inline bool int_fits(const String &p_text) {
 // An exponent below -511 is a zero, also without the warning.
 inline bool to_float(const String &p_text, double &r_value) {
 	const char32_t *c = p_text.get_data();
+	while (*c == ' ' || (*c >= 9 && *c <= 13)) {
+		c++; // to_float() skips leading white space too.
+	}
 	bool negative = false;
 	if (*c == '+' || *c == '-') {
 		negative = *c == '-';
@@ -116,6 +119,57 @@ inline bool to_float(const String &p_text, double &r_value) {
 	}
 	r_value = p_text.to_float();
 	return Math::is_finite(r_value);
+}
+
+// String::to_int() without its error: the same reading (digits up to the first `.`, a `-` before them), but a number
+// beyond 64 bits is clamped to INT64_MAX or INT64_MIN silently. For any text: a cell, a tag, a path segment.
+inline int64_t to_int(const String &p_text) {
+	uint64_t integer = 0;
+	bool positive = true;
+	for (const char32_t *c = p_text.get_data(); *c != 0 && *c != '.'; c++) {
+		if (*c >= '0' && *c <= '9') {
+			const uint64_t digit = uint64_t(*c - '0');
+			const uint64_t limit = positive ? uint64_t(INT64_MAX) : uint64_t(INT64_MAX) + 1;
+			if (integer > (limit - digit) / 10) {
+				return positive ? INT64_MAX : INT64_MIN;
+			}
+			integer = integer * 10 + digit;
+		} else if (integer == 0 && *c == '-') {
+			positive = !positive;
+		}
+	}
+	if (positive) {
+		return int64_t(integer);
+	}
+	return integer == uint64_t(INT64_MAX) + 1 ? INT64_MIN : -int64_t(integer);
+}
+
+// String::to_float() without its warning: an exponent beyond 511 gives an infinity of the sign of the text (zero
+// for a zero mantissa) instead of a warning.
+inline double to_float(const String &p_text) {
+	double value = 0.0;
+	if (to_float(p_text, value) || !Math::is_finite(value)) {
+		return value;
+	}
+	bool negative = false;
+	for (const char32_t *c = p_text.get_data(); *c != 0 && *c != 'e' && *c != 'E'; c++) {
+		if (*c == '-') {
+			negative = true;
+		} else if (*c >= '1' && *c <= '9') {
+			return negative ? -Math::INF : Math::INF;
+		}
+	}
+	return negative ? -0.0 : 0.0;
+}
+
+// A double as a whole number of 64 bits, truncated like int64_t(); false for a NaN or a value beyond 64 bits, where
+// the cast is undefined behavior.
+inline bool float_to_int(double p_value, int64_t &r_value) {
+	if (!(p_value >= -9223372036854775808.0 && p_value < 9223372036854775808.0)) {
+		return false;
+	}
+	r_value = int64_t(p_value);
+	return true;
 }
 
 } // namespace NumberText

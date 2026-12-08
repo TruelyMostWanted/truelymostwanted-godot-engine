@@ -39,6 +39,7 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/key_value_scanner.h"
+#include "core/io/number_text.h"
 #include "core/io/record_reader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/text_data_file.h"
@@ -52,7 +53,7 @@ static int _data_tree_adapter_index_of(const String &p_segment, int p_size) {
 	if (!p_segment.is_valid_int()) {
 		return -1;
 	}
-	const int64_t index = p_segment.to_int();
+	const int64_t index = NumberText::to_int(p_segment);
 	return index >= 0 && index < p_size ? (int)index : -1;
 }
 
@@ -156,7 +157,7 @@ bool DataTreeAdapter::is_list(const Dictionary &p_dictionary) {
 		return false;
 	}
 	for (const KeyValue<Variant, Variant> &kv : p_dictionary) {
-		if (kv.key.get_type() != Variant::STRING || _data_tree_adapter_index_of(kv.key, size) < 0 || itos(String(kv.key).to_int()) != String(kv.key)) {
+		if (kv.key.get_type() != Variant::STRING || _data_tree_adapter_index_of(kv.key, size) < 0 || itos(NumberText::to_int(String(kv.key))) != String(kv.key)) {
 			return false;
 		}
 	}
@@ -167,7 +168,7 @@ Vector<Variant> DataTreeAdapter::get_list_values(const Dictionary &p_list) {
 	Vector<Variant> values;
 	values.resize(p_list.size());
 	for (const KeyValue<Variant, Variant> &kv : p_list) {
-		values.write[String(kv.key).to_int()] = kv.value;
+		values.write[NumberText::to_int(String(kv.key))] = kv.value;
 	}
 	return values;
 }
@@ -525,7 +526,7 @@ Error DataTreeAdapter::remove(const PackedStringArray &p_path) {
 		}
 		if (_get_kind(parent) == NODE_KIND_INDEXED) {
 			Vector<Variant> values = get_list_values(dictionary);
-			values.remove_at(segment.to_int());
+			values.remove_at(NumberText::to_int(segment));
 			renumber(dictionary, values);
 		} else {
 			dictionary.erase(key);
@@ -558,8 +559,8 @@ Error DataTreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 		}
 		if (_get_kind(parent) == NODE_KIND_INDEXED) {
 			Vector<Variant> values = get_list_values(dictionary);
-			const Variant item = values[segment.to_int()];
-			values.remove_at(segment.to_int());
+			const Variant item = values[NumberText::to_int(segment)];
+			values.remove_at(NumberText::to_int(segment));
 			values.insert(CLAMP(p_index, 0, values.size()), item);
 			renumber(dictionary, values);
 		} else {
@@ -858,7 +859,7 @@ static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStr
 	}
 	if (p_node.get_type() == Variant::ARRAY && segment.is_valid_int()) {
 		Array array = p_node;
-		const int index = segment.to_int();
+		const int index = NumberText::to_int(segment);
 		if (index < 0 || index >= array.size()) {
 			return false;
 		}
@@ -1283,15 +1284,15 @@ static String _json_tree_value_text(const Variant &p_value, const String &p_unit
 	return p_indent.is_empty() ? text : text.replace("\n", "\n" + p_indent);
 }
 
-// Whether a value holds an infinity, also inside arrays and dictionaries.
-static bool _json_tree_has_infinity(const Variant &p_value) {
+// Whether a value holds an infinity or a NaN, also inside arrays and dictionaries.
+static bool _json_tree_has_non_finite(const Variant &p_value) {
 	switch (p_value.get_type()) {
 		case Variant::FLOAT:
-			return Math::is_inf(double(p_value));
+			return !Math::is_finite(double(p_value));
 		case Variant::ARRAY: {
 			const Array array = p_value;
 			for (const Variant &element : array) {
-				if (_json_tree_has_infinity(element)) {
+				if (_json_tree_has_non_finite(element)) {
 					return true;
 				}
 			}
@@ -1300,7 +1301,7 @@ static bool _json_tree_has_infinity(const Variant &p_value) {
 		case Variant::DICTIONARY: {
 			const Dictionary dictionary = p_value;
 			for (const KeyValue<Variant, Variant> &kv : dictionary) {
-				if (_json_tree_has_infinity(kv.value)) {
+				if (_json_tree_has_non_finite(kv.value)) {
 					return true;
 				}
 			}
@@ -1317,8 +1318,9 @@ void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, 
 		return;
 	}
 	// JSON spells an infinity `1e99999` and String::to_float() warns on every read of it (the verify reads the text
-	// back), so such an edit keeps the data and drops the text with the notice, like a NaN (#721).
-	if ((p_kind == PATCH_SET_VALUE || p_kind == PATCH_ADD) && _json_tree_has_infinity(p_value)) {
+	// back); JSON.stringify() warns on a NaN and writes `null`. Such an edit keeps the data and drops the text
+	// with the notice (#721).
+	if ((p_kind == PATCH_SET_VALUE || p_kind == PATCH_ADD) && _json_tree_has_non_finite(p_value)) {
 		_fail_patch();
 		return;
 	}
@@ -1980,7 +1982,7 @@ static int _ini_tree_item_of(const String &p_section, const String &p_list) {
 		return -1;
 	}
 	const String item = _ini_tree_first_segment(p_section.substr(prefix.length()));
-	return item.is_valid_int() ? item.to_int() : -1;
+	return item.is_valid_int() ? NumberText::to_int(item) : -1;
 }
 
 // Removes the lines marked in r_remove, but keeps the comment lines directly above a header that stays: they
@@ -2195,14 +2197,14 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 		} break;
 		case INI_TEXT_REMOVE_ITEM: {
 			// Item p_key of list p_section: its key line or its sections go, the later items move down by one.
-			const int item = p_key.to_int();
+			const int item = NumberText::to_int(p_key);
 			LocalVector<bool> remove;
 			remove.resize(info.size());
 			for (uint32_t i = 0; i < info.size(); i++) {
 				remove[i] = false;
 				const String line = lines[i].trim_suffix("\r");
 				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == p_section && info[i].key.is_valid_int()) {
-					const int index = info[i].key.to_int();
+					const int index = NumberText::to_int(info[i].key);
 					remove[i] = index == item;
 					if (index > item) {
 						const int start = line.length() - line.strip_edges(true, false).length();
@@ -2239,7 +2241,7 @@ static void _ini_tree_scan_keys(const LocalVector<INITreeTextLine> &p_info, cons
 		if (p_info[i].kind != INITreeTextLine::KIND_KEY || p_info[i].section != p_section || (p_list && !p_info[i].key.is_valid_int())) {
 			continue;
 		}
-		const String id = p_list ? itos(p_info[i].key.to_int()) : p_info[i].key;
+		const String id = p_list ? itos(NumberText::to_int(p_info[i].key)) : p_info[i].key;
 		if (!r_first.has(id)) {
 			r_first[id] = i;
 		}
@@ -2294,7 +2296,7 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 	const String segment = p_path[p_path.size() - 1];
 	const bool is_list = _get_kind(parent) == NODE_KIND_INDEXED;
 	// A list is numbered by its keys, whatever the order of its entries.
-	int from = is_list && segment.is_valid_int() ? segment.to_int() : -1;
+	int from = is_list && segment.is_valid_int() ? NumberText::to_int(segment) : -1;
 	Vector<String> order;
 	HashSet<String> sections; // The siblings that are containers.
 	for (uint32_t i = 0; i < siblings.size(); i++) {
@@ -2333,7 +2335,7 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 		for (int i = 0; i < (int)lines.size(); i++) {
 			const String line = lines[i].trim_suffix("\r");
 			if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == section && info[i].key.is_valid_int()) {
-				const int index = info[i].key.to_int();
+				const int index = NumberText::to_int(info[i].key);
 				const int moved = _ini_tree_moved_index(index, from, to);
 				if (moved != index) {
 					const int start = line.length() - line.strip_edges(true, false).length();

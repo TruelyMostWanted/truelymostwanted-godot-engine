@@ -30,6 +30,7 @@
 
 #include "system_font_resource_format.h"
 
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/resources/font.h"
@@ -116,7 +117,7 @@ Error parse_path(const String &p_path, PackedStringArray &r_names, int &r_weight
 	for (const String &option : spec.substr(query + 1).split("&", false)) {
 		const String key = option.get_slice("=", 0);
 		const String value = option.get_slice("=", 1);
-		const int number = value.is_valid_int() ? value.to_int() : -1;
+		const int number = value.is_valid_int() ? NumberText::to_int(value) : -1;
 		if (key == "weight" && number >= 100 && number <= 999) {
 			r_weight = number;
 		} else if (key == "stretch" && number >= 50 && number <= 200) {

@@ -35,6 +35,7 @@
 #include "core/io/image.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/resource_uid.h"
@@ -58,33 +59,36 @@ static const char *INI_SECTION_ATLAS = "Atlas";
 /////////////////////////////////////////////////////////////////////////////
 // Helpers.
 
-// Reads an integer from a JSON number, an INI integer or a numeric string.
+// Reads an integer from a JSON number, an INI integer or a numeric string. A value beyond 32 bits (or a float beyond
+// 64 bits, where the cast is undefined) does not convert (#721).
 static bool _variant_to_int(const Variant &p_value, int &r_value) {
+	int64_t number = 0;
 	switch (p_value.get_type()) {
 		case Variant::INT: {
-			r_value = int(int64_t(p_value));
-			return true;
-		}
+			number = p_value;
+		} break;
 		case Variant::FLOAT: {
 			const double value = p_value;
-			if (Math::floor(value) != value) {
+			if (Math::floor(value) != value || !NumberText::float_to_int(value, number)) {
 				return false;
 			}
-			r_value = int(value);
-			return true;
-		}
+		} break;
 		case Variant::STRING:
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
 			if (!text.is_valid_int()) {
 				return false;
 			}
-			r_value = int(text.to_int());
-			return true;
-		}
+			number = NumberText::to_int(text);
+		} break;
 		default:
 			return false;
 	}
+	if (number < INT32_MIN || number > INT32_MAX) {
+		return false;
+	}
+	r_value = int(number);
+	return true;
 }
 
 // Reads the keys X, Y, Width, Height and the optional MarginX, MarginY, SourceWidth, SourceHeight of one sprite.
@@ -191,7 +195,7 @@ int SpriteSheet::split_trailing_number(const String &p_name, String &r_base) {
 	if (digits.length() > 9) {
 		return 999999999;
 	}
-	return int(digits.to_int());
+	return int(NumberText::to_int(digits));
 }
 
 /////////////////////////////////////////////////////////////////////////////

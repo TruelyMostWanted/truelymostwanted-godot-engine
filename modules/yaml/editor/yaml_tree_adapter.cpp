@@ -32,6 +32,8 @@
 
 #include "../yaml.h"
 
+#include "core/io/number_text.h"
+
 // The text scanner of the patches: a line view of a block-style document, enough to find the key and the one-line
 // scalar value of a path. Everything it does not understand makes the scan fail, and the edit write the data.
 namespace {
@@ -290,7 +292,7 @@ struct YAMLView {
 		if (!p_segment.is_valid_int()) {
 			return -1;
 		}
-		const int64_t index = p_segment.to_int();
+		const int64_t index = NumberText::to_int(p_segment);
 		return index >= 0 && index < p_count && itos(index) == p_segment ? (int)index : -1;
 	}
 
@@ -389,7 +391,7 @@ Variant YAMLTreeAdapter::_get_root() const {
 
 void YAMLTreeAdapter::_decorate(Entry &r_entry, int p_depth) const {
 	if (p_depth == 1 && _get_document_count() > 1) {
-		r_entry.key = vformat(TTR("Document %d"), r_entry.segment.to_int() + 1);
+		r_entry.key = vformat(TTR("Document %d"), NumberText::to_int(r_entry.segment) + 1);
 		r_entry.type = TTR("Document");
 	}
 }
@@ -507,7 +509,7 @@ String YAMLTreeAdapter::format_path(const PackedStringArray &p_path) const {
 	if (_get_document_count() <= 1 || p_path.is_empty()) {
 		return join_path(p_path);
 	}
-	return vformat(TTR("%s (document %d)"), join_path(p_path.slice(1)), p_path[0].to_int() + 1);
+	return vformat(TTR("%s (document %d)"), join_path(p_path.slice(1)), NumberText::to_int(p_path[0]) + 1);
 }
 
 Error YAMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
@@ -578,7 +580,7 @@ Error YAMLTreeAdapter::remove(const PackedStringArray &p_path) {
 	}
 	_stage_lost();
 	if (_get_document_count() > 1 && p_path.size() == 1) {
-		yaml->remove_document(p_path[0].to_int());
+		yaml->remove_document(NumberText::to_int(p_path[0]));
 		_commit();
 		_clear_patch();
 		return OK;

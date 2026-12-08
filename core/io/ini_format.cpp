@@ -654,7 +654,7 @@ static Variant _container_get(const Variant &p_container, const String &p_key) {
 	}
 	if (p_container.get_type() == Variant::ARRAY && p_key.is_valid_int()) {
 		const Array array = p_container;
-		const int64_t index = p_key.to_int();
+		const int64_t index = NumberText::to_int(p_key);
 		if (index >= 0 && index < array.size()) {
 			return array[index];
 		}
@@ -670,7 +670,7 @@ static bool _container_set(const Variant &p_container, const String &p_key, cons
 	}
 	if (p_container.get_type() == Variant::ARRAY && p_key.is_valid_int()) {
 		Array array = p_container;
-		const int64_t index = p_key.to_int();
+		const int64_t index = NumberText::to_int(p_key);
 		if (index < 0 || index > 1000000) {
 			return false;
 		}

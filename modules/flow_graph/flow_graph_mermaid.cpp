@@ -34,6 +34,7 @@
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -104,7 +105,7 @@ String _unescape_label(const String &p_text) {
 				continue;
 			}
 			if (code.is_valid_int()) {
-				result += String::chr((char32_t)code.to_int());
+				result += String::chr((char32_t)NumberText::to_int(code));
 				i = end + 1;
 				continue;
 			}
@@ -545,8 +546,8 @@ struct MermaidReader {
 		int next_id = 0;
 		for (MermaidNode &node : nodes) {
 			const String number = node.id.trim_prefix("n");
-			if (number != node.id && number.is_valid_int() && !used_ids.has(number.to_int())) {
-				node.graph_id = number.to_int();
+			if (number != node.id && number.is_valid_int() && !used_ids.has(NumberText::to_int(number))) {
+				node.graph_id = NumberText::to_int(number);
 				used_ids.insert(node.graph_id);
 				next_id = MAX(next_id, node.graph_id + 1);
 			}

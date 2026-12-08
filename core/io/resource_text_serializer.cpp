@@ -367,13 +367,13 @@ static bool _get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValue> 
 			const int colon = entry.rfind_char(':');
 			if (colon >= 0 && entry.substr(colon + 1).strip_edges().is_valid_int()) {
 				name = entry.substr(0, colon);
-				value = entry.substr(colon + 1).strip_edges().to_int();
+				value = NumberText::to_int(entry.substr(colon + 1).strip_edges());
 			}
 			name = name.strip_edges();
 			if (!name.is_empty()) {
 				r_values.push_back(EnumValue(name, value));
 			}
-			next = value + 1;
+			next = int64_t(uint64_t(value) + 1); // Wraps instead of overflowing (#721).
 		}
 		return !r_values.is_empty();
 	}
@@ -437,9 +437,9 @@ static PropertyInfo _get_element_info(const PropertyInfo &p_array_info, const Va
 		const String prefix = colon > 0 ? hint.substr(0, colon) : String();
 		const String type_part = prefix.get_slicec('/', 0);
 		if (colon > 0 && type_part.is_valid_int()) {
-			element.type = Variant::Type(type_part.to_int());
+			element.type = Variant::Type(NumberText::to_int(type_part));
 			if (prefix.contains_char('/')) {
-				element.hint = PropertyHint(prefix.get_slicec('/', 1).to_int());
+				element.hint = PropertyHint(NumberText::to_int(prefix.get_slicec('/', 1)));
 			}
 			element.hint_string = hint.substr(colon + 1);
 		} else if (element.type == Variant::OBJECT && element.class_name == StringName()) {
@@ -784,8 +784,7 @@ static bool _to_int(const Variant &p_value, int64_t &r_value) {
 			r_value = p_value;
 			return true;
 		case Variant::FLOAT:
-			r_value = int64_t(double(p_value));
-			return true;
+			return NumberText::float_to_int(double(p_value), r_value); // A NaN or beyond 64 bits does not convert (#721).
 		case Variant::STRING:
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
@@ -797,11 +796,7 @@ static bool _to_int(const Variant &p_value, int64_t &r_value) {
 				return true;
 			}
 			double number = 0.0;
-			if (text.is_valid_float() && NumberText::to_float(text, number)) {
-				r_value = int64_t(number);
-				return true;
-			}
-			return false;
+			return text.is_valid_float() && NumberText::to_float(text, number) && NumberText::float_to_int(number, r_value);
 		}
 		default:
 			return false;

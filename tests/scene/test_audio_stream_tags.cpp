@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_audio_stream_tags)
 #include "core/io/file_access.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestAudioStreamTags {
@@ -606,6 +607,22 @@ TEST_CASE("[Audio][AudioStreamTags] Import options override fields, empty values
 	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
 	ERR_PRINT_ON;
 	CHECK(stream->get_cover_data() == cover);
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Numbers beyond 64 bits print nothing") {
+	ErrorDetector errors;
+	Ref<AudioStreamWAV> stream = new_stream();
+	AudioStreamTags::set_field(stream.ptr(), "tracknumber", "99999999999999999999/99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "tracktotal", "99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "discnumber", "-99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "genre", "99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "genre", "(99999999999999999999)");
+	CHECK(AudioStreamTags::get_genre_name("99999999999999999999") == "99999999999999999999");
+	CHECK(AudioStreamTags::get_genre_name("4294967296") == "4294967296"); // Not genre 0.
+	CHECK(stream->get_track_number() == INT32_MAX);
+	CHECK(stream->get_track_count() == INT32_MAX);
+	CHECK(stream->get_disc_number() == INT32_MIN);
+	CHECK_FALSE(errors.has_error);
 }
 
 } // namespace TestAudioStreamTags

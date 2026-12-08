@@ -36,6 +36,7 @@
 #include "core/io/data_table_load_task.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/data_table_view.h"
+#include "core/io/number_text.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -362,7 +363,7 @@ void DataTableContainer::_show_goto() {
 void DataTableContainer::_goto_submitted(const String &p_text) {
 	const int count = grid->get_shown_row_count();
 	if (count > 0) {
-		const int row = grid->get_table_row(CLAMP(p_text.to_int() - 1, 0, count - 1));
+		const int row = grid->get_table_row(CLAMP(NumberText::to_int(p_text) - 1, 0, count - 1));
 		grid->select_row(row);
 		grid->ensure_cell_visible(row, MAX(grid->get_selected_cell().x, 0));
 	}

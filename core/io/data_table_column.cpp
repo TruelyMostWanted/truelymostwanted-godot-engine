@@ -50,8 +50,8 @@ void DataTableColumn::_update_hint_cache() {
 	const Vector<String> parts = hint_string.split(",", false);
 	if (hint == PROPERTY_HINT_RANGE && parts.size() >= 2 && parts[0].strip_edges().is_valid_float() && parts[1].strip_edges().is_valid_float()) {
 		has_range = true;
-		range_min = parts[0].strip_edges().to_float();
-		range_max = parts[1].strip_edges().to_float();
+		range_min = NumberText::to_float(parts[0].strip_edges());
+		range_max = NumberText::to_float(parts[1].strip_edges());
 		for (int i = 2; i < parts.size(); i++) {
 			const String part = parts[i].strip_edges();
 			range_or_greater = range_or_greater || part == "or_greater";
@@ -64,12 +64,12 @@ void DataTableColumn::_update_hint_cache() {
 			String enum_name = part.strip_edges();
 			const int colon = enum_name.rfind(":");
 			if (colon >= 0 && enum_name.substr(colon + 1).strip_edges().is_valid_int()) {
-				next_value = enum_name.substr(colon + 1).strip_edges().to_int();
+				next_value = NumberText::to_int(enum_name.substr(colon + 1).strip_edges());
 				enum_name = enum_name.substr(0, colon).strip_edges();
 			}
 			enum_names.insert(enum_name);
 			enum_values.insert(next_value);
-			next_value++;
+			next_value = int64_t(uint64_t(next_value) + 1); // Wraps instead of overflowing (#721).
 		}
 	}
 }
