@@ -246,6 +246,37 @@ TEST_CASE("[EditorDataTable] CSV") {
 	CHECK(csv->get_cell(0, 1) == "Archer");
 }
 
+TEST_CASE("[EditorDataTable] INI: an edit of one table keeps the comments inside it") {
+	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
+	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";
+	const String text = "; audio settings\n" + master + music + "; the window\n[Window]\n; size\nwidth=1280\n";
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse(text, true) == OK);
+	const Vector<Location> locations = DataFileTable::find_tables(ini);
+	REQUIRE(locations.size() == 2);
+	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	REQUIRE(table->get_row_count() == 2);
+
+	// A changed value changes its line only.
+	table->get_table()->set_cell(1, table->find_column("volume_db"), -3.0);
+	table->flush();
+	String expected = text.replace("volume_db=-6.0", "volume_db=-3.0");
+	CHECK(ini->get_parsed_text() == expected);
+
+	// A removed row takes its section with it; the comments of the others stay.
+	table->get_table()->remove_rows(0);
+	table->flush();
+	expected = expected.replace(master, "");
+	CHECK(ini->get_parsed_text() == expected);
+
+	// The one-row table keeps the comment above its key.
+	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	window->get_table()->set_cell(0, window->find_column("width"), 1920);
+	window->flush();
+	CHECK(ini->get_parsed_text() == expected.replace("width=1280", "width=1920"));
+}
+
 TEST_CASE("[EditorDataTable] INI: one table per section prefix") {
 	const String text = "; heroes\n[Heroes.knight]\nhp=100\n\n[Heroes.archer]\nhp=80\nbow=true\n\n; the window\n[Window]\nwidth=1280\n";
 	Ref<INI> ini;

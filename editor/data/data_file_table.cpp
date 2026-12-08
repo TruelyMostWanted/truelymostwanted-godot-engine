@@ -661,7 +661,8 @@ public:
 
 // A table of an INI file (kind "ini", #728): the sections of one prefix before '.' or '/' (`[Audiobus.Master]`, a String
 // or int Key per section) or one section without a separator (`[Window]`, one row), read with the INI codec of DataTable.
-// The table is written back into the kept text with INIWriter: its sections are replaced, every other line stays.
+// The table is written back into the kept text with INIWriter: only the lines of changed keys and sections change, every
+// other line stays, comments inside the table too.
 class INITableFile : public DataFileTable {
 	GDCLASS(INITableFile, DataFileTable);
 

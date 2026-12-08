@@ -1040,6 +1040,50 @@ TEST_CASE("[DataTable][Formats] INI: one table per section prefix") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[DataTable][Formats] INI: saving one table keeps the comments inside it") {
+	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
+	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";
+	const String text = "; audio settings\n" + master + music + "; the window\n[Window]\n; size\nwidth=1280\n";
+	const String path = "user://test_data_table_ini_comments.ini";
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	Ref<DataTable> buses;
+	buses.instantiate();
+	buses->set_table_name("Audiobus");
+	REQUIRE(buses->load(path) == OK);
+	REQUIRE(buses->get_row_count() == 2);
+
+	// Nothing changed: the text stays byte for byte, `volume_db = 0.0` too.
+	REQUIRE(buses->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == text);
+
+	// A changed value changes its line only; the comment above the key stays.
+	buses->set_cell(1, buses->find_column("volume_db"), -3.0);
+	buses->set_cell(1, buses->find_column("muted"), false);
+	REQUIRE(buses->save(path) == OK);
+	String expected = text.replace("volume_db=-6.0", "volume_db=-3.0").replace("muted=true", "muted=false");
+	CHECK(FileAccess::get_file_as_string(path) == expected);
+
+	// A new row adds its section only.
+	Dictionary sfx;
+	sfx["Key"] = "Sfx";
+	sfx["volume_db"] = -1.0;
+	buses->add_row(sfx);
+	REQUIRE(buses->save(path) == OK);
+	expected = expected.replace("muted=false\n\n; the window", "muted=false\n\n[Audiobus.Sfx]\nvolume_db=-1.0\n\n; the window");
+	CHECK(FileAccess::get_file_as_string(path) == expected);
+
+	// A removed row takes its section with it; the comments of the others stay.
+	buses->remove_rows(0);
+	REQUIRE(buses->save(path) == OK);
+	expected = expected.replace(master, "");
+	CHECK(FileAccess::get_file_as_string(path) == expected);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[DataTable][Formats] A CSV int key is read with a schema") {
 	Dictionary columns;
 	columns["id"] = (int)Variant::INT;
