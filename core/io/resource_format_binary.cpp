@@ -2484,7 +2484,7 @@ Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p
 
 bool ResourceFormatSaverBinary::recognize(const Ref<Resource> &p_resource) const {
 	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
-	return !Object::cast_to<TextFile>(p_resource.ptr()); //all others recognized
+	return !Object::cast_to<TextFile>(p_resource.ptr()) && !p_resource->uses_own_file_formats(); //all others recognized
 }
 
 void ResourceFormatSaverBinary::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {

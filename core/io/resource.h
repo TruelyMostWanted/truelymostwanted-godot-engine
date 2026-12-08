@@ -145,6 +145,8 @@ public:
 	String get_path() const;
 	virtual void set_path_cache(const String &p_path); // Set raw path without involving resource cache.
 	_FORCE_INLINE_ bool is_built_in() const { return path_cache.is_empty() || path_cache.contains("::") || path_cache.begins_with("local://"); }
+	// Truely: true for resources saved only in their own file formats (SQLite, subtitles); the generic .tres/.res savers skip them (#252, #233).
+	virtual bool uses_own_file_formats() const { return false; }
 
 	static void seed_scene_unique_id(uint32_t p_seed);
 	static String generate_scene_unique_id();

@@ -2279,7 +2279,7 @@ Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_u
 
 bool ResourceFormatSaverText::recognize(const Ref<Resource> &p_resource) const {
 	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
-	return !Object::cast_to<TextFile>(p_resource.ptr()); // All other resources recognized!
+	return !Object::cast_to<TextFile>(p_resource.ptr()) && !p_resource->uses_own_file_formats(); // All other resources recognized!
 }
 
 void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
