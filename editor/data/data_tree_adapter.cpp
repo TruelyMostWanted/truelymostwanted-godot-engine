@@ -1283,9 +1283,43 @@ static String _json_tree_value_text(const Variant &p_value, const String &p_unit
 	return p_indent.is_empty() ? text : text.replace("\n", "\n" + p_indent);
 }
 
+// Whether a value holds an infinity, also inside arrays and dictionaries.
+static bool _json_tree_has_infinity(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::FLOAT:
+			return Math::is_inf(double(p_value));
+		case Variant::ARRAY: {
+			const Array array = p_value;
+			for (const Variant &element : array) {
+				if (_json_tree_has_infinity(element)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		case Variant::DICTIONARY: {
+			const Dictionary dictionary = p_value;
+			for (const KeyValue<Variant, Variant> &kv : dictionary) {
+				if (_json_tree_has_infinity(kv.value)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		default:
+			return false;
+	}
+}
+
 void JSONTreeAdapter::_stage(PatchKind p_kind, const PackedStringArray &p_path, const String &p_key, const Variant &p_value, int p_index) {
 	String text;
 	if (!_begin_patch(text)) {
+		return;
+	}
+	// JSON spells an infinity `1e99999` and String::to_float() warns on every read of it (the verify reads the text
+	// back), so such an edit keeps the data and drops the text with the notice, like a NaN (#721).
+	if ((p_kind == PATCH_SET_VALUE || p_kind == PATCH_ADD) && _json_tree_has_infinity(p_value)) {
+		_fail_patch();
 		return;
 	}
 	JSONTreeLocation location;
