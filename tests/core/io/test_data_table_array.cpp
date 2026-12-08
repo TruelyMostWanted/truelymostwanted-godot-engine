@@ -93,6 +93,59 @@ public:
 	int get_capped() const { return capped; }
 };
 
+// The Achievements example of the bug report: a resource in an array that holds a sub-resource array and an external resource.
+class ArrayTestCondition : public Resource {
+	GDCLASS(ArrayTestCondition, Resource);
+
+	String kind = "none";
+	int amount = 1;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_kind", "value"), &ArrayTestCondition::set_kind);
+		ClassDB::bind_method(D_METHOD("get_kind"), &ArrayTestCondition::get_kind);
+		ClassDB::bind_method(D_METHOD("set_amount", "value"), &ArrayTestCondition::set_amount);
+		ClassDB::bind_method(D_METHOD("get_amount"), &ArrayTestCondition::get_amount);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "kind"), "set_kind", "get_kind");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "amount"), "set_amount", "get_amount");
+	}
+
+public:
+	void set_kind(const String &p_value) { kind = p_value; }
+	String get_kind() const { return kind; }
+	void set_amount(int p_value) { amount = p_value; }
+	int get_amount() const { return amount; }
+};
+
+class ArrayTestAchievement : public Resource {
+	GDCLASS(ArrayTestAchievement, Resource);
+
+	String title;
+	Ref<Resource> icon;
+	TypedArray<ArrayTestCondition> conditions;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &ArrayTestAchievement::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &ArrayTestAchievement::get_title);
+		ClassDB::bind_method(D_METHOD("set_icon", "value"), &ArrayTestAchievement::set_icon);
+		ClassDB::bind_method(D_METHOD("get_icon"), &ArrayTestAchievement::get_icon);
+		ClassDB::bind_method(D_METHOD("set_conditions", "value"), &ArrayTestAchievement::set_conditions);
+		ClassDB::bind_method(D_METHOD("get_conditions"), &ArrayTestAchievement::get_conditions);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "icon", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_icon", "get_icon");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "conditions", PROPERTY_HINT_ARRAY_TYPE, "ArrayTestCondition"), "set_conditions", "get_conditions");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_icon(const Ref<Resource> &p_value) { icon = p_value; }
+	Ref<Resource> get_icon() const { return icon; }
+	void set_conditions(const TypedArray<ArrayTestCondition> &p_value) { conditions = p_value; }
+	TypedArray<ArrayTestCondition> get_conditions() const { return conditions; }
+};
+
 // The warnings and errors printed while it is alive.
 struct ErrorCollector {
 	Vector<String> messages;
@@ -114,6 +167,8 @@ static void register_test_classes() {
 	if (!registered) {
 		GDREGISTER_CLASS(ArrayTestItem);
 		GDREGISTER_CLASS(ArrayTestCapped);
+		GDREGISTER_CLASS(ArrayTestCondition);
+		GDREGISTER_CLASS(ArrayTestAchievement);
 		registered = true;
 	}
 }
@@ -338,6 +393,87 @@ TEST_CASE("[DataTable][Array] Errors leave the target untouched") {
 	CHECK(DataTable::load_array("user://test_data_table_array.unknown", items) == ERR_FILE_UNRECOGNIZED);
 	ERR_PRINT_ON;
 	CHECK(items.size() == 3);
+}
+
+static const char *ACHIEVEMENT_ICON = "res://array_test_icon.tres";
+
+// One achievement with one condition (a sub-resource) and an icon (a resource in a file).
+static TypedArray<ArrayTestAchievement> make_achievements(Ref<Resource> &r_icon) {
+	register_test_classes();
+	r_icon.instantiate();
+	r_icon->set_path(ACHIEVEMENT_ICON, true);
+	Ref<ArrayTestCondition> condition;
+	condition.instantiate();
+	condition->set_kind("kills");
+	condition->set_amount(25);
+	TypedArray<ArrayTestCondition> conditions;
+	conditions.push_back(condition);
+	Ref<ArrayTestAchievement> achievement;
+	achievement.instantiate();
+	achievement->set_title("Slayer");
+	achievement->set_icon(r_icon);
+	achievement->set_conditions(conditions);
+	TypedArray<ArrayTestAchievement> achievements;
+	achievements.push_back(achievement);
+	return achievements;
+}
+
+static void check_achievements(const Array &p_achievements) {
+	REQUIRE(p_achievements.size() == 1);
+	const Ref<ArrayTestAchievement> achievement = p_achievements[0];
+	REQUIRE(achievement.is_valid());
+	CHECK(achievement->get_title() == "Slayer");
+	REQUIRE(achievement->get_icon().is_valid());
+	CHECK(achievement->get_icon()->get_path() == ACHIEVEMENT_ICON);
+	REQUIRE(achievement->get_conditions().size() == 1);
+	const Ref<ArrayTestCondition> condition = achievement->get_conditions()[0];
+	REQUIRE(condition.is_valid());
+	CHECK(condition->is_built_in());
+	CHECK(condition->get_kind() == "kills");
+	CHECK(condition->get_amount() == 25);
+}
+
+TEST_CASE("[DataTable][Array] Sub-resources are written as data and external resources as their path") {
+	Ref<Resource> icon;
+	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
+	for (const char *extension : { "json", "ini", "csv", "xml" }) {
+		INFO(extension);
+		const String path = String("user://test_data_table_achievements.") + extension;
+		REQUIRE(DataTable::save_array(achievements, path) == OK);
+		const String text = FileAccess::get_file_as_string(path);
+		CHECK(text.contains(ACHIEVEMENT_ICON));
+		CHECK(text.contains("kills"));
+		CHECK_FALSE(text.contains("Object("));
+		CHECK_FALSE(text.contains("<ArrayTestCondition"));
+		CHECK_FALSE(text.contains(".ctex"));
+		TypedArray<ArrayTestAchievement> back;
+		REQUIRE(DataTable::load_array(path, back) == OK);
+		check_achievements(back);
+	}
+	const String json = FileAccess::get_file_as_string("user://test_data_table_achievements.json");
+	CHECK(json.contains("\"amount\""));
+	CHECK(json.contains("\"kind\""));
+	icon->set_path("");
+}
+
+TEST_CASE("[DataTable][Array] Create Table keeps sub-resources as records and external resources as paths") {
+	Ref<Resource> icon;
+	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
+	const Ref<DataTable> table = DataTable::create_from_array(achievements);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 1);
+	CHECK(table->get_cell(0, table->find_column("title")) == "Slayer");
+	CHECK(table->get_cell(0, table->find_column("icon")) == ACHIEVEMENT_ICON);
+	const Array conditions = table->get_cell(0, table->find_column("conditions"));
+	REQUIRE(conditions.size() == 1);
+	REQUIRE(conditions[0].get_type() == Variant::DICTIONARY);
+	const Dictionary condition = conditions[0];
+	CHECK(condition["kind"] == "kills");
+	CHECK(condition["amount"] == Variant(25));
+	TypedArray<ArrayTestAchievement> back;
+	CHECK(table->fill_array(back) == OK);
+	check_achievements(back);
+	icon->set_path("");
 }
 
 } // namespace TestDataTableArray
