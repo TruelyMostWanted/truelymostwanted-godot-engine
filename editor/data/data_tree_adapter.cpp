@@ -1901,9 +1901,29 @@ static void _ini_tree_set_line(Vector<String> &r_lines, int p_index, const Strin
 	r_lines.write[p_index] = p_text + (r_lines[p_index].ends_with("\r") ? "\r" : "");
 }
 
-// True if p_section is p_name or a section under it ("A/B" under "A").
+// The start of p_section that puts it under p_name: p_name and the separator after it ("A/" for "A/B", "A." for the
+// section "A.B" of the group A, #729), or an empty string when p_section is not under p_name.
+static String _ini_tree_under(const String &p_section, const String &p_name) {
+	if (p_name.is_empty() || p_section.length() <= p_name.length() || !p_section.begins_with(p_name)) {
+		return String();
+	}
+	const char32_t separator = p_section[p_name.length()];
+	return separator == '/' || separator == '.' ? p_section.substr(0, p_name.length() + 1) : String();
+}
+
+// The first segment of a section name: up to its first "/" or ".".
+static String _ini_tree_first_segment(const String &p_name) {
+	for (int i = 0; i < p_name.length(); i++) {
+		if (p_name[i] == '/' || p_name[i] == '.') {
+			return p_name.substr(0, i);
+		}
+	}
+	return p_name;
+}
+
+// True if p_section is p_name or a section under it ("A/B" or "A.B" under "A").
 static bool _ini_tree_in_section(const String &p_section, const String &p_name) {
-	return p_section == p_name || p_section.begins_with(p_name + "/");
+	return p_section == p_name || !_ini_tree_under(p_section, p_name).is_empty();
 }
 
 // True if a key (or with p_section a section name) cannot be written as one line that reads back the same: the
@@ -1912,14 +1932,14 @@ static bool _ini_tree_bad_name(const String &p_name, bool p_section) {
 	return p_name.contains_char('\n') || p_name.contains_char('\r') || (!p_section && (p_name.contains_char('=') || p_name.begins_with("#")));
 }
 
-// The index of the item of list p_list that section p_section is (or is under), -1 if none: "L/2" and "L/2/x" are
-// item 2 of "L"; an empty p_list is the top level ("2", "2/x").
+// The index of the item of list p_list that section p_section is (or is under), -1 if none: "L/2", "L/2/x" and "L.2"
+// are item 2 of "L"; an empty p_list is the top level ("2", "2/x").
 static int _ini_tree_item_of(const String &p_section, const String &p_list) {
-	const String prefix = p_list.is_empty() ? String() : p_list + "/";
-	if (!p_section.begins_with(prefix)) {
+	const String prefix = _ini_tree_under(p_section, p_list);
+	if (!p_list.is_empty() && prefix.is_empty()) {
 		return -1;
 	}
-	const String item = p_section.substr(prefix.length()).get_slicec('/', 0);
+	const String item = _ini_tree_first_segment(p_section.substr(prefix.length()));
 	return item.is_valid_int() ? item.to_int() : -1;
 }
 
@@ -2155,7 +2175,7 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 				const int index = info[i].section == p_section ? -1 : _ini_tree_item_of(info[i].section, p_section);
 				remove[i] = index == item;
 				if (index > item && info[i].kind == INITreeTextLine::KIND_HEADER) {
-					const String prefix = p_section.is_empty() ? String() : p_section + "/";
+					const String prefix = _ini_tree_under(info[i].section, p_section);
 					const String rest = info[i].section.substr(prefix.length() + itos(index).length());
 					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + prefix + itos(index - 1) + rest + "]");
 				}
@@ -2259,7 +2279,6 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 	}
 
 	const String section = _get_container_name(parent_path);
-	const String prefix = section.is_empty() ? String() : section + "/";
 	const String old_text = ini->get_parsed_text();
 	Vector<String> lines = old_text.split("\n");
 	LocalVector<INITreeTextLine> info = _ini_tree_scan(lines);
@@ -2286,8 +2305,9 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 				const int index = _ini_tree_item_of(info[i].section, section);
 				const int moved = index < 0 ? index : _ini_tree_moved_index(index, from, to);
 				if (moved != index) {
-					const String rest = info[i].section.substr(prefix.length() + itos(index).length());
-					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + prefix + itos(moved) + rest + "]");
+					const String item_prefix = _ini_tree_under(info[i].section, section);
+					const String rest = info[i].section.substr(item_prefix.length() + itos(index).length());
+					_ini_tree_set_line(lines, i, line.substr(0, line.find_char('[')) + "[" + item_prefix + itos(moved) + rest + "]");
 				}
 			}
 		}
@@ -2376,7 +2396,8 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 				_ini_tree_mark(moving, starts[j], stop);
 				continue;
 			}
-			const String child = header.begins_with(prefix) ? header.substr(prefix.length()).get_slicec('/', 0) : String();
+			const String child_prefix = _ini_tree_under(header, section);
+			const String child = section.is_empty() || !child_prefix.is_empty() ? _ini_tree_first_segment(header.substr(child_prefix.length())) : String();
 			if (child.is_empty() || !sections.has(child)) {
 				continue;
 			}

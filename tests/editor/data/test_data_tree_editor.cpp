@@ -570,6 +570,42 @@ TEST_CASE("[DataTreeEditor][INI] Section groups are tables, a bare section is on
 	CHECK(window_record->get_cell(0, 0) == Variant("width"));
 }
 
+TEST_CASE("[DataTreeEditor][INI] Moving and removing rows of a section group keeps the comments") {
+	const String window = "[Window]\n; Size\nwidth=1280\n";
+	const String text = "; Buses\n[Audiobus.Master]\n; Loud\nvolume_db=0\n\n; The music bus\n[Audiobus.Music]\nvolume_db=-6\n\n" + window;
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(ini);
+
+	// A move changes only the order of the lines: each section goes with its comment.
+	CHECK(adapter->move(PackedStringArray({ "Audiobus", "Music" }), 0) == OK);
+	const String moved = ini->get_parsed_text();
+	CHECK(adapter->get_text_notice().is_empty());
+	CHECK(moved.find("; The music bus\n[Audiobus.Music]\nvolume_db=-6\n") < moved.find("; Buses\n[Audiobus.Master]\n; Loud\nvolume_db=0\n"));
+	CHECK(moved.ends_with(window));
+	Vector<String> before = text.split("\n");
+	Vector<String> after = moved.split("\n");
+	before.sort();
+	after.sort();
+	CHECK(before == after);
+
+	// A row removed in the table of the group: only the lines of its section go.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<DataFileTable> buses = open_values(ini, PackedStringArray({ "Audiobus" }));
+	REQUIRE(buses->get_row_count() == 2);
+	REQUIRE(buses->get_cell(1, 0) == Variant("Master"));
+	DataTableActions::remove_rows(0, buses, PackedInt32Array({ 1 }));
+	const String removed = ini->get_parsed_text();
+	CHECK(buses->get_text_notice().is_empty());
+	CHECK(removed == moved.replace("[Audiobus.Master]\n; Loud\nvolume_db=0\n\n", "")); // As for a "/" section: the comment above the header stays.
+	CHECK(removed.ends_with(window));
+	buses.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 } // namespace TestDataTreeEditor
 
 #endif // TOOLS_ENABLED
