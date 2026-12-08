@@ -203,6 +203,35 @@ TEST_CASE("[DataTableActions] INI: Data Tree root rows, Insert and Delete are un
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[DataTableActions] A plain value on the file root stays plain when undo puts its row back") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse("{ \"title\": \"Sample\", \"stats\": { \"knight\": { \"hp\": 100 } } }", true) == OK);
+	DataFileTable::Location location;
+	location.kind = SNAME("document");
+	location.key = String(); // The file root, as the Data Tree dock opens it.
+	Ref<DataFileTable> root = DataFileTable::create_for(json, location);
+	REQUIRE(root.is_valid());
+	REQUIRE(root->get_row_count() == 2);
+	REQUIRE(root->find_column("value") >= 0);
+
+	// Finding 6: Delete the `title` row, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Z, then edit it: `title` stays a plain value.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	DataTableActions::remove_rows(0, root, PackedInt32Array({ 0 }));
+	CHECK(Dictionary(json->get_data()).size() == 1);
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->redo());
+	CHECK(undo_redo->undo());
+	REQUIRE(root->get_table()->find_row("title") >= 0);
+	DataTableActions::set_cells(0, root, PackedInt32Array({ root->get_table()->find_row("title") }), PackedInt32Array({ root->find_column("value") }), Array{ "PT" });
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+	const Dictionary data = json->get_data();
+	CHECK(data["title"] == Variant("PT"));
+	CHECK(data["stats"].get_type() == Variant::DICTIONARY);
+}
+
 TEST_CASE("[DataTableActions] Undo puts removed catalog keys back at their place") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;

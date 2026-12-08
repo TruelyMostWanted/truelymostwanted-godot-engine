@@ -294,6 +294,9 @@ class DocumentFile : public DataFileTable {
 	Ref<DataTreeAdapter> adapter;
 	PackedStringArray path;
 	LocalVector<bool> plain; // Per row of the last load or write: the element was no record.
+	// Per key of a Dictionary, kept over reloads: a removed row that undo puts back has a stale origin, its key still says
+	// whether its value was plain (`title: Sample` stays a scalar, #729).
+	HashMap<String, bool> plain_by_key;
 	bool keyed = false; // The container is a Dictionary: its keys are the column `Key`.
 	bool single_record = false; // The container is a single node with plain values (DataTableRecords::is_single_record()).
 	bool single = false; // ... shown as one row (Location::single_as_row).
@@ -422,6 +425,7 @@ protected:
 		} else if (container.get_type() == Variant::DICTIONARY) {
 			for (const KeyValue<Variant, Variant> &kv : Dictionary(container)) {
 				plain.push_back(kv.value.get_type() != Variant::DICTIONARY);
+				plain_by_key[String(kv.key)] = plain[plain.size() - 1];
 			}
 		}
 		DataFileTableSink sink;
@@ -486,12 +490,16 @@ protected:
 		const Array keys = keyed ? Dictionary(data).keys() : Array();
 		for (int row = 0; row < table->get_row_count(); row++) {
 			const Dictionary record = keyed ? Dictionary(Dictionary(data)[keys[row]]) : Dictionary(Array(data)[row]);
-			const bool was_plain = origin[row] >= 0 && origin[row] < (int)plain.size() ? plain[origin[row]] : all_plain;
+			bool was_plain = origin[row] >= 0 && origin[row] < (int)plain.size() ? plain[origin[row]] : all_plain;
+			if (const bool *by_key = keyed ? plain_by_key.getptr(String(keys[row])) : nullptr) {
+				was_plain = *by_key;
+			}
 			const bool unwrap = was_plain && (record.is_empty() || (record.size() == 1 && record.has(DataTableRecords::VALUE_COLUMN)));
 			const Variant element = unwrap ? record.get(DataTableRecords::VALUE_COLUMN, Variant()) : Variant(record);
 			next_plain.push_back(unwrap);
 			if (keyed) {
 				map[keys[row]] = element;
+				plain_by_key[String(keys[row])] = unwrap;
 			} else {
 				list.push_back(element);
 			}
