@@ -24,16 +24,23 @@ folder that contains bin/), then PATH.
   minimal-template      the "Minimal template" flags of linux_builds.yml, then `--headless --test`
   gcc-editor-double     MinGW GCC editor, dev_build scu_build precision=double, then `--headless --test`
   clang-editor          MinGW Clang editor, dev_build (build only)
+  csharp-assemblies     in the checkout itself: --generate-mono-glue with the Mono editor of bin/, then
+                        build_assemblies.py --werror (the CI step "Build .NET solutions"); skipped without
+                        a Mono editor binary
 
-The builds run in detached git worktrees of HEAD (committed state) under .ci-local/full/, so the MSVC build of
-the checkout and its generated headers stay untouched; later runs are incremental. TRUELY_SCONS_CACHE is used
+Each build runs in its own detached git worktree of HEAD (committed state) under .ci-local/full/<build>, so
+neither the MSVC build of the checkout nor another configuration shares its generated files; later runs are
+incremental. TRUELY_SCONS_CACHE is used
 as the SCons cache when set. Logs: .ci-local/logs/<build>.log. Remove the worktrees with --clean.
+
+The quick check also runs build_assemblies.py --werror (with the glue already generated) when a file under
+modules/mono/glue/ or modules/mono/editor/Godot.NET.Sdk/ changed and a Mono editor binary is in bin/.
 
 Usage: python truely/ci_local.py [options] <files...>
        python truely/ci_local.py --full [--builds a,b] [--jobs n]
   --mingw-prefix <dir>  MinGW folder (contains bin/)
   --configs <a,b>       quick: subset of gcc-template-release, clang-editor (default: both)
-  --builds <a,b>        full: subset of the four builds above (default: all)
+  --builds <a,b>        full: subset of the builds above (default: all)
   --jobs <n>            parallel compiles (default: 0.6 x cores)
   --refresh             regenerate the compile databases
   --strict              exit 1 instead of 0 when the check has to skip
@@ -75,16 +82,18 @@ MINIMAL_FLAGS = [
 ]
 DOUBLE_FLAGS = ["dev_build=yes", "scu_build=yes", "precision=double", "optimize=debug"]
 FULL_BUILDS = {
-    "gcc-template-release": ("main", CONFIGS["gcc-template-release"], [], ["--test"]),
-    "minimal-template": ("minimal", CONFIGS["gcc-template-release"], MINIMAL_FLAGS, ["--headless", "--test"]),
+    "gcc-template-release": ("gcc-template-release", CONFIGS["gcc-template-release"], [], ["--test"]),
+    "minimal-template": ("minimal-template", CONFIGS["gcc-template-release"], MINIMAL_FLAGS, ["--headless", "--test"]),
     "gcc-editor-double": (
-        "main",
+        "gcc-editor-double",
         ["platform=windows", "use_mingw=yes", "target=editor"],
         DOUBLE_FLAGS,
         ["--headless", "--test"],
     ),
-    "clang-editor": ("main", CONFIGS["clang-editor"], [], None),
+    "clang-editor": ("clang-editor", CONFIGS["clang-editor"], [], None),
 }
+CSHARP_BUILD = "csharp-assemblies"
+MONO_PATHS = ("modules/mono/glue/", "modules/mono/editor/Godot.NET.Sdk/")
 BUILD_TIMEOUT = 4 * 3600
 TEST_TIMEOUT = 1800
 SOURCE_EXT = (".cpp", ".cc", ".cxx", ".c")
@@ -279,17 +288,70 @@ def full_tree(root: Path, name: str) -> Path | None:
 def error_lines(log: Path) -> list[str]:
     text = log.read_text(encoding="utf-8", errors="replace").splitlines()
     pattern = re.compile(
-        r"error[:\]]|undefined reference|multiple definition|FAILED|ERROR:|\[doctest\] Status: FAILURE"
+        r"error[:\]]|error (?:CS|CA|IDE|MSB|NU)\d+|undefined reference|multiple definition|FAILED|ERROR:"
+        r"|\[doctest\] Status: FAILURE"
     )
-    return [line.strip()[:200] for line in text if pattern.search(line)][:6]
+    found = list(dict.fromkeys(line.strip()[:200] for line in text if pattern.search(line)))
+    return found[:6]
+
+
+def csharp_check(root: Path, regenerate: bool) -> tuple[str, list[str]]:
+    """The CI step "Build .NET solutions": build_assemblies.py --werror. Returns (state, error lines)."""
+    exes = sorted((root / "bin").glob("godot.windows.editor*.mono.console.exe"), key=lambda e: e.stat().st_mtime)
+    if not exes:
+        return "SKIP (no Mono editor in bin/: build with module_mono_enabled=yes)", []
+    if not shutil.which("dotnet"):
+        return "SKIP (dotnet not found)", []
+    logs = root / CACHE_DIR / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log = logs / f"{CSHARP_BUILD}.log"
+    log.write_text("", encoding="utf-8")
+    env = dict(os.environ)
+    if regenerate:
+        note(f"{CSHARP_BUILD}: generating the glue with {exes[-1].name} (log {log})")
+        command = [str(exes[-1]), "--headless", "--generate-mono-glue", "modules/mono/glue"]
+        if run_logged(command, root, log, 900, env) != 0:
+            return "FAIL (glue generation)", error_lines(log)
+    elif not (root / "modules/mono/glue/GodotSharp/GodotSharp/Generated").is_dir():
+        return "SKIP (no generated glue: run --full or --generate-mono-glue once)", []
+    note(f"{CSHARP_BUILD}: build_assemblies.py --werror (log {log})")
+    script = "modules/mono/build_scripts/build_assemblies.py"
+    command = [sys.executable, script, "--godot-output-dir=./bin", "--godot-platform=windows", "--werror"]
+    code = run_logged(command, root, log, 1800, env)
+    return ("PASS", []) if code == 0 else (f"FAIL (exit {code})", error_lines(log))
+
+
+def empty_default_manifest(root: Path, prefix: Path, path_env: dict[str, str]) -> list[str]:
+    """GCC links the toolchain's default-manifest.o; binutils 2.47+ then rejects Godot's own manifest
+    (".rsrc merge failure: multiple non-default manifests"). An empty object of that name found first via -B
+    keeps Godot's manifest the only one, as with the older MinGW of the CI."""
+    if not list(prefix.glob("*/lib/default-manifest.o")):
+        return []
+    folder = root / CACHE_DIR / "toolchain"
+    obj = folder / "default-manifest.o"
+    if not obj.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        source = folder / "empty.c"
+        source.write_text("/* Replaces the default manifest of MinGW, see truely/ci_local.py. */\n", encoding="utf-8")
+        gcc = shutil.which("gcc", path=str(prefix / "bin")) or "gcc"
+        r = subprocess.run([gcc, "-c", str(source), "-o", str(obj)], capture_output=True, text=True, env=path_env)
+        if r.returncode != 0:
+            note(f"empty default manifest: {r.stderr.strip()}")
+            return []
+    return [f"linkflags=-B{folder.as_posix()}/"]
 
 
 def full(root: Path, prefix: Path, scons: list[str], builds: list[str], jobs: int, path_env: dict[str, str]) -> int:
     logs = root / CACHE_DIR / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     cache = os.environ.get("TRUELY_SCONS_CACHE")
+    manifest_flags = empty_default_manifest(root, prefix, path_env)
     summary: list[tuple[str, str, str, list[str]]] = []
     for name in builds:
+        if name == CSHARP_BUILD:
+            state, errors = csharp_check(root, True)
+            summary.append((name, state, "-", errors))
+            continue
         tree_name, base, extra, test = FULL_BUILDS[name]
         log = logs / f"{name}.log"
         log.write_text("", encoding="utf-8")
@@ -304,9 +366,12 @@ def full(root: Path, prefix: Path, scons: list[str], builds: list[str], jobs: in
             + extra
             + [f"mingw_prefix={prefix}", f"-j{jobs}"]
             + ([f"cache_path={cache}"] if cache else [])
+            + ([] if "use_llvm=yes" in base else manifest_flags)
         )
         target = next(a.split("=", 1)[1] for a in args if a.startswith("target="))
         hidden = tree / ".editor-hidden"
+        if hidden.is_dir() and not (tree / "editor").exists():
+            hidden.rename(tree / "editor")  # left over by a run that was stopped during a template build
         if target != "editor" and (tree / "editor").is_dir():
             (tree / "editor").rename(hidden)  # the CI deletes editor/ for templates: no editor code in a template
         note(f"{name}: building in {tree} (log {log})")
@@ -331,7 +396,7 @@ def full(root: Path, prefix: Path, scons: list[str], builds: list[str], jobs: in
         print(f"  {name:22} build {build_state:16} test {test_state}")
         for line in errors:
             print(f"      {line}")
-    failed = any(b != "PASS" or t.startswith("FAIL") for _, b, t, _ in summary)
+    failed = any(b.startswith("FAIL") or t.startswith("FAIL") for _, b, t, _ in summary)
     return 1 if failed else 0
 
 
@@ -351,27 +416,39 @@ def main() -> int:
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--full", action="store_true")
-    parser.add_argument("--builds", default=",".join(FULL_BUILDS))
+    parser.add_argument("--builds", default=",".join([*FULL_BUILDS, CSHARP_BUILD]))
     parser.add_argument("--clean", action="store_true")
     a = parser.parse_args()
 
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip() or ".").resolve()
     if a.clean:
         return clean(root)
-    files = [norm(os.path.relpath(Path(f).resolve(), root)) for f in a.files]
-    files = [f for f in files if f.endswith(SOURCE_EXT + HEADER_EXT) and not f.startswith("thirdparty/")]
-    if not files and not a.full:
+    all_files = [norm(os.path.relpath(Path(f).resolve(), root)) for f in a.files]
+    files = [f for f in all_files if f.endswith(SOURCE_EXT + HEADER_EXT) and not f.startswith("thirdparty/")]
+    csharp = any(f.startswith(MONO_PATHS) for f in all_files)
+    if not files and not csharp and not a.full:
         return 0
     if a.full:
         a.strict = True  # a release check that silently skips would be worse than none
-        unknown = [b for b in a.builds.split(",") if b not in FULL_BUILDS]
+        unknown = [b for b in a.builds.split(",") if b not in FULL_BUILDS and b != CSHARP_BUILD]
         if unknown:
             note(f"unknown build(s): {', '.join(unknown)}")
             return 2
     if os.name != "nt":
         return skip("the MinGW check runs on Windows hosts only (Linux/macOS compilers match the CI already)", a.strict)
+    csharp_failed = False
+    if csharp and not a.full:
+        state, errors = csharp_check(root, False)
+        note(f"{CSHARP_BUILD}: {state}")
+        for line in errors:
+            print(f"    {line}", flush=True)
+        csharp_failed = state.startswith("FAIL")
+        if not files:
+            return 1 if csharp_failed else 0
     prefix = find_mingw(a.mingw_prefix)
     if prefix is None:
+        if csharp_failed:
+            return 1
         return skip("no MinGW toolchain (set TRUELY_MINGW_PREFIX or MINGW_PREFIX, or put it on PATH)", a.strict)
     scons = find_scons()
     if scons is None:
@@ -418,6 +495,8 @@ def main() -> int:
                     continue
                 failed += 1
                 print(f"\n=== {config}: {unit} FAILED ===\n" + "\n".join(output.splitlines()[:60]), flush=True)
+    if csharp_failed:
+        failed += 1
     if failed:
         note(f"{failed} unit(s) failed - the GitHub CI would fail the same way (see truely/PIPELINE-CONVENTIONS.md)")
         return 1
