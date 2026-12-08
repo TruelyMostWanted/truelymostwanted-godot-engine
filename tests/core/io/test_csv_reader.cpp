@@ -56,46 +56,45 @@ TEST_CASE("[CSVReader] Rows, quotes, header and byte order mark") {
 	CHECK(reader->is_open());
 	CHECK(reader->get_path() == path);
 	CHECK(reader->get_header() == PackedStringArray({ "name", "note" }));
-	CHECK(reader->get_row_index() == 0);
+	CHECK(reader->get_record_index() == 0);
 	CHECK(reader->read_row() == PackedStringArray({ "Ann", "a, b" }));
 	CHECK(reader->read_row() == PackedStringArray({ "Bob", "line1\nline2 \"q\"" }));
-	CHECK(reader->get_row_index() == 2);
+	CHECK(reader->get_record_index() == 2);
 	const Dictionary record = reader->read_record();
 	CHECK(String(record["name"]) == String::utf8("\xC3\x84rger"));
-	CHECK(String(record["note"]) == "");
+	CHECK_FALSE(record.has("note")); // An empty cell that is not quoted is absent.
 	CHECK(reader->read_row() == PackedStringArray({ "last", "x" }));
-	CHECK_FALSE(reader->is_eof());
+	CHECK(reader->is_eof()); // Known after the last record.
 	CHECK(reader->read_row().is_empty());
-	CHECK(reader->is_eof());
 	CHECK(reader->get_error() == OK);
-	CHECK(reader->count_rows() == 4);
-	CHECK(reader->seek_row(1) == OK);
+	CHECK(reader->count_records() == 4);
+	CHECK(reader->seek_record(1) == OK);
 	CHECK_FALSE(reader->is_eof());
 	CHECK(reader->read_row() == PackedStringArray({ "Bob", "line1\nline2 \"q\"" }));
 	reader->close();
 	CHECK_FALSE(reader->is_open());
 	ERR_PRINT_OFF;
 	CHECK(reader->read_row().is_empty());
-	CHECK(reader->seek_row(0) == ERR_UNCONFIGURED);
+	CHECK(reader->seek_record(0) == ERR_UNCONFIGURED);
 	ERR_PRINT_ON;
 }
 
 TEST_CASE("[CSVReader] Options: no header, other delimiter") {
 	const String path = write_csv("csv_reader_options.csv", "a;b\nc;d\n");
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter(";");
-	options->set_csv_headers(false);
-	Ref<CSVReader> reader = CSVReader::open(path, options);
+	Ref<CSV> csv_format;
+	csv_format.instantiate();
+	csv_format->set_delimiter(";");
+	csv_format->set_headers(false);
+	Ref<CSVReader> reader = CSVReader::open(path, Ref<SerializerOptions>(), csv_format);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->get_header().is_empty());
 	CHECK(reader->read_rows(10).size() == 2);
 	CHECK(reader->read_row().is_empty());
-	CHECK(reader->seek_row(1) == OK);
+	CHECK(reader->seek_record(1) == OK);
 	CHECK(reader->read_row() == PackedStringArray({ "c", "d" }));
-	CHECK(reader->seek_row(5) == ERR_FILE_EOF);
+	CHECK(reader->seek_record(5) == ERR_FILE_EOF);
 	CHECK(reader->is_eof());
-	CHECK(reader->get_row_index() == 2);
+	CHECK(reader->get_record_index() == 2);
 }
 
 TEST_CASE("[CSVReader] Large file matches CSV, seek and count across buffers and index blocks") {
@@ -113,34 +112,34 @@ TEST_CASE("[CSVReader] Large file matches CSV, seek and count across buffers and
 	Ref<CSVReader> reader = CSVReader::open(path);
 	REQUIRE(reader.is_valid());
 	for (int row = 0; row < row_count; row++) {
-		CHECK(reader->get_row_index() == row);
+		CHECK(reader->get_record_index() == row);
 		CHECK(reader->read_row() == csv->get_row(row));
 	}
 	CHECK(reader->read_row().is_empty());
-	CHECK(reader->count_rows() == row_count);
+	CHECK(reader->count_records() == row_count);
 
 	const int targets[] = { 0, 1, 1023, 1024, 1025, 2048, 3499, 700, 3000, 5 };
 	for (const int target : targets) {
-		CHECK(reader->seek_row(target) == OK);
+		CHECK(reader->seek_record(target) == OK);
 		CHECK(reader->read_row() == csv->get_row(target));
 	}
 	// The row after the last one is a valid position (at the end); only rows beyond it are an error.
-	CHECK(reader->seek_row(row_count) == OK);
+	CHECK(reader->seek_record(row_count) == OK);
 	CHECK(reader->read_row().is_empty());
-	CHECK(reader->seek_row(row_count + 1) == ERR_FILE_EOF);
+	CHECK(reader->seek_record(row_count + 1) == ERR_FILE_EOF);
 
 	// A fresh reader jumps far ahead and counts without reading in order first.
 	Ref<CSVReader> fresh = CSVReader::open(path);
 	REQUIRE(fresh.is_valid());
-	CHECK(fresh->seek_row(3200) == OK);
+	CHECK(fresh->seek_record(3200) == OK);
 	CHECK(fresh->read_row() == csv->get_row(3200));
 	Ref<CSVReader> counter = CSVReader::open(path);
 	REQUIRE(counter.is_valid());
 	CHECK(counter->read_row() == csv->get_row(0));
-	CHECK(counter->count_rows() == row_count);
-	CHECK(counter->get_row_index() == 1);
+	CHECK(counter->count_records() == row_count);
+	CHECK(counter->get_record_index() == 1);
 	CHECK(counter->read_row() == csv->get_row(1));
-	CHECK(counter->skip_rows(10) == OK);
+	CHECK(counter->skip_records(10) == OK);
 	CHECK(counter->read_row() == csv->get_row(12));
 }
 
@@ -167,17 +166,14 @@ TEST_CASE("[CSVReader] Errors") {
 	Ref<CSVReader> reader = CSVReader::open(path);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->read_row() == PackedStringArray({ "1", "2" }));
-	CHECK(reader->read_row().is_empty());
-	CHECK(reader->get_error() == ERR_PARSE_ERROR);
-	CHECK(reader->get_error_line() == 3);
-	CHECK(reader->get_error_message().contains("3 cells"));
-	CHECK(reader->count_rows() == -1);
-	// count_rows() leaves the error and the position as they were.
-	CHECK(reader->get_error() == ERR_PARSE_ERROR);
-	CHECK(reader->get_row_index() == 1);
-	CHECK(reader->seek_row(0) == OK);
+	// More cells than the header: a new column, as in the CSV codec.
+	const Dictionary wide = reader->read_record();
+	CHECK(String(wide["column_3"]) == "5");
 	CHECK(reader->get_error() == OK);
-	CHECK(reader->seek_row(2) == ERR_PARSE_ERROR);
+	// count_records() leaves the position as it was.
+	CHECK(reader->count_records() == 3);
+	CHECK(reader->get_record_index() == 2);
+	CHECK(reader->read_row() == PackedStringArray({ "6", "7" }));
 
 	const String open_quote = write_csv("csv_reader_quote.csv", "a,b\n1,\"2\n3,4\n");
 	Ref<CSVReader> quoted = CSVReader::open(open_quote);

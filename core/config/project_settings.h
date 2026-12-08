@@ -36,6 +36,7 @@
 
 template <typename T>
 class TypedArray;
+struct PackChanges;
 
 class ProjectSettings : public Object {
 	GDCLASS(ProjectSettings, Object);
@@ -150,7 +151,7 @@ protected:
 #endif
 
 	bool load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset);
-	bool _load_resource_pack(const String &p_pack, bool p_replace_files = true, int p_offset = 0, bool p_main_pack = false);
+	bool _load_resource_pack(const String &p_pack, bool p_replace_files = true, int p_offset = 0, bool p_main_pack = false, PackChanges *r_changes = nullptr);
 
 	void _add_property_info_bind(const Dictionary &p_info);
 

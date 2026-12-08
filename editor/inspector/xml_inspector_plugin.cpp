@@ -32,19 +32,6 @@
 
 #include "core/io/xml_format.h"
 
-String XMLInspectorView::get_summary_text(const Variant &p_data) const {
-	const Dictionary root = p_data;
-	if (root.is_empty()) {
-		return TTR("No root element");
-	}
-	const int children = Array(root.get(XML::KEY_CHILDREN, Array())).size();
-	return vformat(TTRN("Root element <%s>, %d child node", "Root element <%s>, %d child nodes", children), root.get(XML::KEY_NAME, String()), children);
-}
-
-DataFileInspectorView *EditorInspectorPluginXML::create_view(const Ref<Resource> &p_resource) const {
-	return memnew(XMLInspectorView(p_resource));
-}
-
 bool EditorInspectorPluginXML::can_handle(Object *p_object) {
 	return Object::cast_to<XML>(p_object) != nullptr;
 }

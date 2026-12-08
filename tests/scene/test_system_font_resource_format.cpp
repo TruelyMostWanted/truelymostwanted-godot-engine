@@ -68,6 +68,9 @@ TEST_CASE("[SystemFont] Parse sysfont paths") {
 	CHECK(parse_path("sysfont://", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
 	CHECK(parse_path("sysfont://Arial?weight=bold", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
 	CHECK(parse_path("sysfont://Arial?weight=1200", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
+	// 4294967396 cut to int is 100, a valid weight (#721).
+	CHECK(parse_path("sysfont://Arial?weight=4294967396", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
+	CHECK(parse_path("sysfont://Arial?stretch=4294967396", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
 	CHECK(parse_path("sysfont://Arial?size=16", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
 	CHECK(parse_path("res://Arial", families, weight, italic, stretch) == ERR_INVALID_PARAMETER);
 	ERR_PRINT_ON;

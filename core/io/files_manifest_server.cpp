@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/pck_package_server.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -40,6 +41,7 @@
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/templates/local_vector.h"
 
 FilesManifestServer *FilesManifestServer::singleton = nullptr;
 
@@ -74,6 +76,23 @@ void FilesManifestServer::_changed(const String &p_name, Entry &r_entry) {
 		_scan(p_name, r_entry, false);
 	}
 	emit_signal(SNAME("manifest_changed"), p_name);
+}
+
+void FilesManifestServer::_on_pack(const String &p_path, const Ref<PCKMountResult> &p_result) {
+	// Not waiting for the next poll: watched manifests report `file_added` and `file_removed` now,
+	// the others scan again on their next read.
+	LocalVector<String> names;
+	for (KeyValue<String, Entry> &kv : manifests) {
+		kv.value.cached = kv.value.cached && kv.value.watching;
+		if (kv.value.watching) {
+			names.push_back(kv.key);
+		}
+	}
+	for (const String &name : names) {
+		if (Entry *entry = manifests.getptr(name)) {
+			_scan(name, *entry, true);
+		}
+	}
 }
 
 void FilesManifestServer::_scan(const String &p_name, Entry &r_entry, bool p_report) {
@@ -408,6 +427,10 @@ void FilesManifestServer::_bind_methods() {
 
 FilesManifestServer::FilesManifestServer() {
 	singleton = this;
+	if (PCKPackageServer *pack_server = PCKPackageServer::get_singleton()) {
+		pack_server->connect(SNAME("pack_mounted"), callable_mp(this, &FilesManifestServer::_on_pack));
+		pack_server->connect(SNAME("pack_unmounted"), callable_mp(this, &FilesManifestServer::_on_pack));
+	}
 }
 
 FilesManifestServer::~FilesManifestServer() {

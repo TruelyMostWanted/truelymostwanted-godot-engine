@@ -165,6 +165,10 @@ public:
 	String query_string_from_dict(const Dictionary &p_dict);
 	Error verify_headers(const Vector<String> &p_headers);
 
+	// Shared by `HTTPResponse` and `HTTPServerRequest`: lower-case names, repeated headers joined with ", ".
+	static Dictionary parse_headers(const PackedStringArray &p_raw_headers);
+	static const char *get_method_name(Method p_method);
+
 	virtual Error request(Method p_method, const String &p_url, const Vector<String> &p_headers, const uint8_t *p_body, int p_body_size) = 0;
 	virtual Error connect_to_host(const String &p_host, int p_port = -1, Ref<TLSOptions> p_tls_options = Ref<TLSOptions>()) = 0;
 

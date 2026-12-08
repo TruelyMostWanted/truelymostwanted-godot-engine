@@ -35,13 +35,16 @@ TEST_FORCE_LINK(test_data_table_grid)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/input/input.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
@@ -143,7 +146,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Selection is kept in table rows") {
 	DataTableGrid *grid = make_grid(table);
 
 	SUBCASE("Rows mode") {
-		CHECK_EQ(grid->get_select_mode(), DataTableGrid::SELECT_MODE_ROWS);
+		CHECK_EQ(grid->get_select_mode(), DataTableGrid::SELECTION_KIND_ROWS);
 		grid->select_row(1);
 		grid->select_row(3, false);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 1, 3 }));
@@ -169,14 +172,14 @@ TEST_CASE("[SceneTree][DataTableGrid] Selection is kept in table rows") {
 	}
 
 	SUBCASE("Row mode keeps one row") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_ROW);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_ROW);
 		grid->select_row(1);
 		grid->select_row(3, false);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 3 }));
 	}
 
 	SUBCASE("Cells mode selects the rows of the cells") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(2, 1);
 		CHECK(grid->get_selected_rows() == PackedInt32Array({ 2 }));
 		grid->select_row(4);
@@ -286,6 +289,51 @@ TEST_CASE("[SceneTree][DataTableGrid] Columns follow the table") {
 	memdelete(grid);
 }
 
+// Removing a column of a large table touches the column only: the grid keeps no per-row state for it (#555).
+TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no per-row work") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->add_column("name", Variant::STRING);
+	table->add_column("price", Variant::FLOAT);
+	const int rows = 100000;
+	PackedInt64Array ids;
+	PackedStringArray names;
+	PackedFloat64Array prices;
+	for (int i = 0; i < rows; i++) {
+		ids.push_back(i);
+		names.push_back("item " + itos(i));
+		prices.push_back(i * 0.5);
+	}
+	REQUIRE(table->set_column_values(0, ids) == OK);
+	REQUIRE(table->set_column_values(1, names) == OK);
+	REQUIRE(table->set_column_values(2, prices) == OK);
+	DataTableGrid *grid = make_grid(table);
+	CHECK_EQ(grid->get_column_width(1) > 0, true);
+
+	const Ref<DataOperation> remove = DataOperation::remove_column(0);
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	CHECK(table->apply_operation(remove) == OK);
+	CHECK_GT(grid->get_column_width(0), 0); // The widths are measured again, from the first rows only.
+	const uint64_t apply_usec = OS::get_singleton()->get_ticks_usec() - start;
+	CHECK_EQ(table->get_column_count(), 2);
+	const uint64_t undo_start = OS::get_singleton()->get_ticks_usec();
+	CHECK(table->revert_operation(remove) == OK);
+	CHECK_GT(grid->get_column_width(0), 0);
+	const uint64_t undo_usec = OS::get_singleton()->get_ticks_usec() - undo_start;
+	MESSAGE(vformat("Remove a column with the grid shown, 100,000 rows: %d us, undo %d us.", apply_usec, undo_usec));
+#ifdef DEBUG_ENABLED
+	const uint64_t limit = 500000; // Debug builds are slow: the bound only catches work per row.
+#else
+	const uint64_t limit = 50000;
+#endif
+	CHECK_LT(apply_usec, limit);
+	CHECK_LT(undo_usec, limit);
+	CHECK_EQ(table->get_column_count(), 3);
+
+	memdelete(grid);
+}
+
 TEST_CASE("[SceneTree][DataTableGrid] Keyboard, clipboard and requests") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
@@ -324,7 +372,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Keyboard, clipboard and requests") {
 	}
 
 	SUBCASE("Copy and paste tab-separated cells") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(0, 0);
 		SEND_GUI_KEY_EVENT(Key::RIGHT | KeyModifierMask::SHIFT);
 		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
@@ -578,7 +626,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	SIGNAL_WATCH(grid, "column_edit_requested");
 
 	SUBCASE("Nothing is allowed by default") {
-		CHECK_EQ(int(grid->get_column_edit()), int(DataTableGrid::COLUMN_EDIT_RESIZE));
+		CHECK_EQ(int(grid->get_column_edit()), int(DataTableGrid::COLUMN_PERMISSION_RESIZE));
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
 		CHECK_FALSE(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::FLOAT)));
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_REMOVE));
@@ -588,7 +636,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 	}
 
 	SUBCASE("Committed to the table") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 
 		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "  title "));
 		CHECK(table->get_column_name(0) == StringName("title"));
@@ -619,7 +667,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 
 	SUBCASE("Without commit_edits the request is only reported") {
 		grid->set_commit_edits(false);
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "title"));
 		CHECK(table->get_column_name(0) == StringName("name"));
 		Array args;
@@ -631,8 +679,18 @@ TEST_CASE("[SceneTree][DataTableGrid] Header actions follow column_edit and comm
 		CHECK_EQ(table->get_column_count(), 3);
 	}
 
+	SUBCASE("A taken name is reported to the owner of the edits, which tells why it is refused") {
+		grid->set_commit_edits(false);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+		CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp"));
+		CHECK(table->get_column_name(0) == StringName("name"));
+		Array args;
+		args.push_back(Array({ 0, int(DataTableGrid::COLUMN_ACTION_RENAME), StringName("hp") }));
+		SIGNAL_CHECK("column_edit_requested", args);
+	}
+
 	SUBCASE("Invalid names, read-only grids and columns are refused") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_RETYPE | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "hp")); // Exists.
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, " ")); // Empty.
 		CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_RENAME, "name")); // Unchanged.
@@ -660,7 +718,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 	}
 
 	SUBCASE("Enter applies, Escape cancels") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
 		send_click(grid, title, true);
 		LineEdit *editor = find_internal_child<LineEdit>(grid);
 		REQUIRE(editor != nullptr);
@@ -682,7 +740,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 	}
 
 	SUBCASE("F2 with Shift renames the column of the cursor") {
-		grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME);
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
 		grid->select_cell(1, 2);
 		grid->grab_focus();
 		SEND_GUI_KEY_EVENT(Key::F2 | KeyModifierMask::SHIFT);
@@ -697,7 +755,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 TEST_CASE("[SceneTree][DataTableGrid] The type menu retypes a column and asks before cells are lost") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
-	grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE);
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE);
 	const Rect2 cell = grid->get_cell_rect(0, 0);
 	const Vector2 type_position(cell.get_end().x - 10, 6);
 
@@ -741,7 +799,7 @@ TEST_CASE("[SceneTree][DataTableGrid] The column menu and the offered types") {
 	CHECK_EQ(grid->get_column_menu(), menu);
 	CHECK_GT(menu->get_item_count(), 5);
 
-	grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RENAME | DataTableGrid::COLUMN_EDIT_STRUCTURE);
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
 	send_click(grid, Vector2(grid->get_cell_rect(0, 1).position.x + 8, 6), false, MouseButton::RIGHT);
 	CHECK_EQ(grid->get_column_menu_column(), 1);
 	// Insert left creates a column at the clicked place.
@@ -754,7 +812,7 @@ TEST_CASE("[SceneTree][DataTableGrid] The column menu and the offered types") {
 	text_grid->set_size(Size2(400, 300));
 	text_grid->set_table(make_table());
 	SceneTree::get_singleton()->get_root()->add_child(text_grid);
-	text_grid->set_column_edit(DataTableGrid::COLUMN_EDIT_RETYPE);
+	text_grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE);
 	send_click(text_grid, Vector2(text_grid->get_cell_rect(0, 0).get_end().x - 10, 6));
 	PopupMenu *type_menu = find_internal_child<PopupMenu>(text_grid);
 	REQUIRE(type_menu != nullptr);
@@ -861,12 +919,12 @@ TEST_CASE("[SceneTree][DataTableGrid] A script or subclass decides which rows ma
 	memdelete(grid);
 }
 
-TEST_CASE("[SceneTree][DataTableGrid] SELECT_MODE_NONE selects nothing") {
+TEST_CASE("[SceneTree][DataTableGrid] SELECTION_KIND_NONE selects nothing") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
 	grid->select_row(1);
 	CHECK_EQ(grid->get_selected_rows().size(), 1);
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_NONE);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_NONE);
 	CHECK(grid->get_selected_rows().is_empty());
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(-1, -1));
 
@@ -1043,7 +1101,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Plural forms are text, never PackedStringA
 	table->add_row(Dictionary{ { "key", "apple" }, { "en", PackedStringArray({ "apple", "apples" }) } });
 	DataTableGrid *grid = make_grid(table);
 	grid->set_size(Size2(600, 300));
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	CHECK(grid->get_tooltip(grid->get_cell_rect(0, 1).get_center()) == "apple\napples");
 
 	grid->grab_focus();
@@ -1059,6 +1117,25 @@ TEST_CASE("[SceneTree][DataTableGrid] Plural forms are text, never PackedStringA
 	memdelete(grid);
 }
 
+class PluralTextGrid : public DataTableGrid {
+public:
+	String get_text(int p_row, int p_column) const { return _get_cell_text(p_row, p_column); }
+};
+
+TEST_CASE("[SceneTree][DataTableGrid] Plural forms show as one line with a middle dot") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("key", Variant::STRING);
+	table->add_column("en", Variant::NIL);
+	table->add_row(Dictionary{ { "key", "apple" }, { "en", PackedStringArray({ "an apple", "apples" }) } });
+	table->add_row(Dictionary{ { "key", "pear" }, { "en", PackedStringArray() } });
+	PluralTextGrid *grid = memnew(PluralTextGrid);
+	grid->set_table(table);
+	CHECK(grid->get_text(0, 1) == String(U"an apple \u00B7 apples"));
+	CHECK(grid->get_text(1, 1).is_empty());
+	memdelete(grid);
+}
+
 class MillisecondGrid : public DataTableGrid {
 protected:
 	String _get_cell_text(int p_row, int p_column) const override {
@@ -1067,6 +1144,11 @@ protected:
 
 	Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const override {
 		return p_column == 0 && p_text.ends_with("ms") ? Variant(p_text.trim_suffix("ms").to_float() / 1000.0) : Variant();
+	}
+
+	// The float column is shown in milliseconds: it is edited as text, not in a SpinBox.
+	bool _has_own_float_text(int p_column) const override {
+		return p_column == 0;
 	}
 };
 
@@ -1095,6 +1177,318 @@ TEST_CASE("[SceneTree][DataTableGrid] A subclass shows and reads cell values in 
 	editor->emit_signal(SceneStringName(text_changed), "2500ms");
 	CHECK(grid->edit_cell(1, 1)); // Applies the edit of the first cell.
 	CHECK(double(table->get_cell(0, 0)) == doctest::Approx(2.5));
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] A float column without a range edits in a SpinBox") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("speed", Variant::FLOAT);
+	Dictionary row;
+	row["speed"] = 1.23456;
+	table->add_row(row);
+	DataTableGrid *grid = memnew(DataTableGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	CHECK(grid->edit_cell(0, 0));
+	SpinBox *spin = find_internal_child<SpinBox>(grid);
+	REQUIRE(spin != nullptr);
+	CHECK(spin->get_value() == doctest::Approx(1.23456)); // Not rounded to the arrow step.
+	CHECK(spin->get_line_edit()->get_text() == "1.23456"); // All decimals shown, none added.
+	CHECK(spin->get_custom_arrow_step() == doctest::Approx(0.001));
+	CHECK(spin->is_greater_allowed());
+	CHECK(spin->is_lesser_allowed());
+	memdelete(grid);
+}
+
+// A table with one INT column "id" (rows, rows - 1, ... 1), so sorting by id reverses the table rows.
+static Ref<DataTable> make_big_table(int p_rows) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	TypedArray<Dictionary> rows;
+	for (int i = 0; i < p_rows; i++) {
+		Dictionary row;
+		row["id"] = p_rows - i;
+		rows.push_back(row);
+	}
+	table->add_rows(rows);
+	return table;
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] Select all is one range and counts without a row list") {
+	const int rows = 20000;
+	Ref<DataTable> table = make_big_table(rows);
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+	grid->select_cell(0, 0);
+	CHECK(grid->get_selected_row_count() == 1);
+
+	SUBCASE("Ctrl+A selects every row") {
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_selected_row_count() == rows);
+		CHECK(grid->is_row_selected(0));
+		CHECK(grid->is_row_selected(rows - 1));
+		CHECK(grid->get_selected_rows().size() == rows);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(grid->get_selected_row_count() == 1);
+	}
+
+	SUBCASE("The filter takes the hidden rows out and select all skips them") {
+		grid->set_filter_text("1");
+		const int shown = grid->get_shown_row_count();
+		CHECK(shown < rows);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_selected_row_count() == shown);
+		CHECK(grid->get_selected_rows().size() == shown);
+		grid->set_filter_text("");
+		CHECK(grid->get_selected_row_count() == shown); // Rows shown again are not selected.
+	}
+
+	SUBCASE("A shift selection in a sorted view selects the rows it shows") {
+		grid->set_sort_column(0); // Row rows - 1 is the first view row.
+		grid->select_cell(rows - 1, 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		CHECK(grid->get_selected_row_count() == 3);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ rows - 3, rows - 2, rows - 1 }));
+	}
+
+	SUBCASE("Rows removed and inserted keep the count") {
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		table->remove_rows(10, 5);
+		CHECK(grid->get_selected_row_count() == rows - 5);
+		table->insert_row(0);
+		CHECK(grid->get_selected_row_count() == rows - 5); // The new row is not selected.
+		CHECK_FALSE(grid->is_row_selected(0));
+		CHECK(grid->is_row_selected(1));
+	}
+
+	SUBCASE("Cells mode counts the rows of the rectangle") {
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
+		grid->select_cell(5, 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		CHECK(grid->get_selected_row_count() == 3);
+		SEND_GUI_KEY_EVENT(Key::A | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_selected_row_count() == rows);
+	}
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] row_offset and row_limit show a page of the view") {
+	Ref<DataTable> table = make_table(); // 5 rows.
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+	CHECK(grid->get_row_offset() == 0);
+	CHECK(grid->get_row_limit() == 0);
+	const float top = grid->get_cell_rect(0, 0).position.y;
+
+	SUBCASE("A page starts at the top and the table keeps all its rows") {
+		grid->set_row_limit(2);
+		grid->set_row_offset(2);
+		CHECK(grid->get_cell_rect(2, 0).position.y == doctest::Approx(top));
+		CHECK(grid->get_cell_rect(3, 0).position.y > grid->get_cell_rect(2, 0).position.y);
+		CHECK(grid->get_shown_row_count() == 5);
+		CHECK(grid->get_table_row(4) == 4);
+	}
+
+	SUBCASE("Sorting covers the whole table, the page is a window of the sorted order") {
+		grid->set_sort_column(1); // hp: 30 (row 2), 35 (3), 40 (0), 50 (4), 55 (1).
+		grid->set_row_limit(2);
+		grid->set_row_offset(2);
+		CHECK(grid->get_table_row(2) == 0);
+		CHECK(grid->get_cell_rect(0, 0).position.y == doctest::Approx(top)); // Table row 0 is the first row of the page.
+	}
+
+	SUBCASE("Keys stay on the page and Ctrl+PageDown and Ctrl+PageUp step pages") {
+		grid->set_row_limit(2);
+		grid->select_cell(1, 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(grid->get_selected_cell().y == 1); // Last row of the page.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(grid->get_selected_cell().y == 2); // First row of the new page.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 4);
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+		SEND_GUI_KEY_EVENT(Key::END);
+		CHECK(grid->get_selected_cell().y == 3);
+		SEND_GUI_KEY_EVENT(Key::HOME);
+		CHECK(grid->get_selected_cell().y == 2);
+	}
+
+	SUBCASE("Ctrl+PageDown stops on the last page") {
+		grid->set_row_limit(3); // Pages 0-2 and 3-4.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 3);
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 3); // Not 4 (the last row).
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 0);
+		grid->set_row_limit(5); // One page: nothing to step to.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 0);
+	}
+
+	SUBCASE("Ctrl+PageUp and Ctrl+PageDown snap to the grid of pages") {
+		grid->set_row_limit(2);
+		grid->set_row_range(1, 2); // A script set an offset between the pages.
+		SEND_GUI_KEY_EVENT(Key::PAGEDOWN | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+		grid->set_row_offset(3);
+		SEND_GUI_KEY_EVENT(Key::PAGEUP | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(grid->get_row_offset() == 2);
+	}
+
+	SUBCASE("The page follows rows removed from under it") {
+		grid->set_row_limit(2);
+		grid->set_row_offset(4); // The last page holds one row.
+		table->remove_rows(3, 2);
+		CHECK(grid->get_shown_row_count() == 3);
+		CHECK(grid->get_row_offset() == 2); // The new last page.
+		table->remove_rows(0, 3);
+		CHECK(grid->get_row_offset() == 0);
+		CHECK(grid->get_row_limit() == 2);
+	}
+
+	SUBCASE("An empty page does not move the cursor") {
+		grid->set_row_limit(2);
+		grid->select_cell(0, 0);
+		grid->set_row_offset(4);
+		grid->set_row_limit(1);
+		grid->set_row_range(9, 1); // Past the last row (a script).
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		SEND_GUI_KEY_EVENT(Key::END);
+		CHECK(grid->get_selected_cell().y == 0);
+		CHECK(grid->get_row_offset() == 9);
+	}
+
+	SUBCASE("Shift steps in a sorted view extend and shrink the range") {
+		grid->set_sort_column(1); // By hp: table rows 2, 3, 0, 4, 1.
+		const auto rows_of_view = [&](int p_first, int p_last) {
+			PackedInt32Array rows;
+			for (int view_row = p_first; view_row <= p_last; view_row++) {
+				rows.push_back(grid->get_table_row(view_row));
+			}
+			rows.sort();
+			return rows;
+		};
+		const auto selected = [&]() {
+			PackedInt32Array rows = grid->get_selected_rows();
+			rows.sort();
+			return rows;
+		};
+		grid->select_cell(grid->get_table_row(1), 0);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::DOWN | KeyModifierMask::SHIFT);
+		CHECK(selected() == rows_of_view(1, 3));
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT);
+		CHECK(selected() == rows_of_view(1, 2));
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT);
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT); // Crosses the anchor.
+		CHECK(selected() == rows_of_view(0, 1));
+		SEND_GUI_KEY_EVENT(Key::END | KeyModifierMask::SHIFT);
+		CHECK(selected() == rows_of_view(1, 4));
+		grid->select_row(grid->get_table_row(2), false); // Another way to change the selection: the next step starts afresh.
+		SEND_GUI_KEY_EVENT(Key::UP | KeyModifierMask::SHIFT);
+		CHECK(grid->get_selected_row_count() == selected().size());
+		CHECK(grid->get_selected_row_count() >= 2);
+	}
+
+	SUBCASE("The selected rows of the page in a sorted view") {
+		grid->set_sort_column(1);
+		grid->set_sort_order(DataTable::SORT_ORDER_DESCENDING);
+		grid->set_row_limit(2);
+		grid->select_row(0);
+		grid->select_row(1, false);
+		grid->select_row(4, false);
+		int expected = 0;
+		for (const int row : { 0, 1, 4 }) {
+			expected += grid->get_view_row(row) < 2 ? 1 : 0;
+		}
+		CHECK(grid->get_selected_row_count_on_page() == expected);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count_on_page() == 3 - expected - (grid->get_view_row(0) >= 4 || grid->get_view_row(1) >= 4 || grid->get_view_row(4) >= 4 ? 1 : 0));
+	}
+
+	SUBCASE("The selected rows of the page") {
+		grid->set_row_limit(2);
+		CHECK(grid->get_selected_row_count_on_page() == 0);
+		grid->select_row(0);
+		grid->select_row(3, false);
+		CHECK(grid->get_selected_row_count() == 2);
+		CHECK(grid->get_selected_row_count_on_page() == 1);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count_on_page() == 1);
+		grid->set_row_range(0, 0);
+		CHECK(grid->get_selected_row_count_on_page() == 2);
+	}
+
+	SUBCASE("Selecting a row on another page shows its page") {
+		grid->set_row_limit(2);
+		grid->select_row(4);
+		grid->ensure_cell_visible(4, 0);
+		CHECK(grid->get_row_offset() == 4);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 4 }));
+	}
+
+	SUBCASE("The selection stays in table rows across pages") {
+		grid->set_row_limit(2);
+		grid->select_row(0);
+		grid->select_row(1, false);
+		grid->set_row_offset(2);
+		CHECK(grid->get_selected_row_count() == 2);
+		grid->select_row(3, false);
+		grid->set_row_offset(0);
+		CHECK(grid->get_selected_rows() == PackedInt32Array({ 0, 1, 3 }));
+	}
+
+	SUBCASE("An offset after the last row shows no rows") {
+		grid->set_row_limit(2);
+		grid->set_row_offset(10);
+		CHECK(grid->get_shown_row_count() == 5);
+		CHECK(grid->get_selected_row_count() == 0);
+	}
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] The row header column: menu action, hidden cursor column, duplicate key tooltip") {
+	Ref<DataTable> table = make_table();
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+
+	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true));
+	CHECK(table->get_key_column() == StringName("name"));
+	CHECK_FALSE(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true)); // Already the key.
+	CHECK_FALSE(grid->apply_column_edit(2, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true)); // bool: not a key type.
+
+	SUBCASE("The cursor skips the key column") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::LEFT);
+		CHECK(grid->get_selected_cell().x == 1);
+		SEND_GUI_KEY_EVENT(Key::HOME);
+		CHECK(grid->get_selected_cell().x == 1);
+	}
+
+	SUBCASE("A cursor on the new key column moves off it") {
+		grid->select_cell(0, 1);
+		CHECK(grid->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_ROW_HEADER, true));
+		CHECK(grid->get_selected_cell().x != 1);
+	}
+
+	SUBCASE("A key of an earlier row has a tooltip in the gutter") {
+		table->set_cell(3, 0, "Archer");
+		const Point2 gutter(grid->get_cell_rect(3, 1).position.x - 4, grid->get_cell_rect(3, 1).get_center().y);
+		CHECK(grid->get_tooltip(gutter).contains("Archer"));
+	}
+
+	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, false));
+	CHECK(table->get_key_column() == StringName());
 	memdelete(grid);
 }
 

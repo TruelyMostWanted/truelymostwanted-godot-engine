@@ -32,7 +32,7 @@
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
@@ -614,20 +614,9 @@ void TextEditorBase::set_edited_resource(const Ref<Resource> &p_res) {
 		text = text_file->get_text();
 	}
 
-	Ref<JSON> json_file = edited_res;
-	if (json_file.is_valid()) {
-		// Truely (#456): no kept text (set_data(), a new or reloaded JSON): show the data, else the live parse of
-		// the Script tab parses "" and the resource reports "The text is empty".
-		text = json_file->get_parsed_text();
-		if (text.is_empty() && json_file->get_data().get_type() != Variant::NIL) {
-			text = JSON::stringify(json_file->get_data(), "\t", false, true);
-		} else if (text.is_empty() && FileAccess::exists(json_file->get_path())) {
-			text = FileAccess::get_file_as_string(json_file->get_path()); // A new JSON, saved as "{}".
-		}
-	}
-
-	// Plain data files (INI, CSV, XML, TOML, YAML): the kept text, or the data as text if it was changed.
-	Ref<TextDataFormat> data_file = edited_res;
+	// Data files (JSON, INI, CSV, ...): the kept text, or the data as text if it was changed (no kept text: set_data(), a
+	// new or reloaded file; the live parse of the Script tab would parse "" and report an empty text).
+	Ref<TextDataFile> data_file = edited_res;
 	if (data_file.is_valid()) {
 		text = data_file->get_parsed_text();
 		if (text.is_empty()) {
@@ -666,14 +655,8 @@ void TextEditorBase::reload_text() {
 		te->set_text(text_file->get_text());
 	}
 
-	Ref<JSON> json_file = edited_res;
-	if (json_file.is_valid()) {
-		// Truely (#481): set_data() drops the parsed text (a table edit in the Data Tables dock): show the data.
-		const String json_text = json_file->get_parsed_text();
-		te->set_text(json_text.is_empty() ? JSON::stringify(json_file->get_data(), "\t", false, true) : json_text);
-	}
-
-	Ref<TextDataFormat> data_file = edited_res;
+	// Truely (#481): set_data() drops the kept text (a table edit in the Data Tables dock): show the data.
+	Ref<TextDataFile> data_file = edited_res;
 	if (data_file.is_valid()) {
 		const String data_text = data_file->get_parsed_text();
 		te->set_text(data_text.is_empty() ? data_file->encode_to_text() : data_text);
@@ -747,8 +730,8 @@ void TextEditorBase::set_edit_state(const Variant &p_state, bool p_grab_focus) {
 	}
 }
 
-TextEditorBase::TextEditorBase() {
-	code_editor = memnew(CodeTextEditor);
+TextEditorBase::TextEditorBase(CodeEdit *p_text_editor) {
+	code_editor = memnew(CodeTextEditor(p_text_editor));
 	code_editor->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	code_editor->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	code_editor->get_text_editor()->set_context_menu_enabled(false);

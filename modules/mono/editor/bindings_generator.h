@@ -199,6 +199,12 @@ class BindingsGenerator {
 		 */
 		bool is_compat = false;
 
+		/**
+		 * Determines if the method is the generated `<Name>Packed()` sibling of an allow-listed getter.
+		 * It returns a `PackedArray<T>` view instead of a copy and reuses the method bind of the getter.
+		 */
+		bool is_packed_view = false;
+
 		List<ArgumentInterface> arguments;
 
 		const DocData::MethodDoc *method_doc = nullptr;
@@ -456,6 +462,9 @@ class BindingsGenerator {
 		List<EnumInterface> enums;
 		List<PropertyInterface> properties;
 		List<MethodInterface> methods;
+		// `<Name>Packed()` siblings of allow-listed getters in `methods`; kept apart so that
+		// `MethodName` and the member lookups only see bound methods.
+		List<MethodInterface> packed_view_methods;
 		List<SignalInterface> signals_;
 		HashSet<String> ignored_members;
 
@@ -817,7 +826,7 @@ class BindingsGenerator {
 	int _determine_enum_prefix(const EnumInterface &p_ienum);
 	void _apply_prefix_to_enum_constants(EnumInterface &p_ienum, int p_prefix_length);
 
-	Error _populate_method_icalls_table(const TypeInterface &p_itype);
+	Error _populate_method_icalls_table(const TypeInterface &p_itype, const List<MethodInterface> &p_methods);
 
 	const TypeInterface *_get_type_or_null(const TypeReference &p_typeref);
 	const TypeInterface *_get_type_or_singleton_or_null(const TypeReference &p_typeref);
@@ -833,6 +842,7 @@ class BindingsGenerator {
 
 	bool _populate_object_type_interfaces();
 	void _populate_builtin_type_interfaces();
+	bool _populate_packed_view_methods();
 
 	void _populate_global_constants();
 

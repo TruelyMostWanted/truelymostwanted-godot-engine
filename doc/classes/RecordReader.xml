@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RecordReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Base class of the readers that read a table file record by record.
+	</brief_description>
+	<description>
+		A [RecordReader] reads a text table file one record at a time, as a [Dictionary] of the present cells keyed by column name. Memory use is one record and a 64 KiB read buffer, not the size of the file, so it suits files that are too large to load as a [DataTable]. There is one subclass per format: [CSVReader], [INIReader], [JSONReader], [XMLReader], [YAMLReader] and [TOMLReader]. A record is a row of a CSV file, a section of an INI file, an element of a JSON, YAML or TOML list, or a child element of the XML root. The syntax and the table layouts are the ones [method DataTable.load] reads from the same format.
+		A reader is opened with the static [code]open()[/code] of its subclass (or [code]open_buffer()[/code] for bytes already in memory). It cannot be created with [code]new()[/code].
+		Records are read in order with [method read_record] or [method read_records]. [method skip_records] and [method seek_record] move to a record number, for example to show one page of a table: the reader remembers the file position of every 1024th record it has passed, so a jump reads at most 1024 records after the nearest known position. [method count_records] reads the file once to count the records, on the calling thread.
+		The reader looks one record ahead, so [method is_eof] is [code]true[/code] right after the last record has been read. At the end of the file, on an error and on [method close] the reader releases the file at once: the file can be deleted or overwritten while the reader is still referenced. [method seek_record] opens it again. [method close] ends the reader for good.
+		If a record is invalid, the reader stops: [method get_error] returns the error and the read methods return empty results. Records before the error are read normally. A record that is larger than [member SerializerOptions.max_record_size] is an error too.
+		[b]Whole file fallback:[/b] a few layouts cannot be cut into records without parsing the whole file: INI records spread over several places of the file, an XML table below another element, YAML in flow style or with several documents, TOML keys at the root. The reader then parses the file once when it opens, prints a warning, and [method is_streamed] returns [code]false[/code]. The records are read the same way, but the memory use is that of the whole file.
+		The file is read through [FileAccess], so [code]res://[/code], [code]user://[/code] and packed files work on every platform, including the Web export. Nothing is read in a thread.
+		[codeblocks]
+		[gdscript]
+		var reader = JSONReader.open("user://items.json")
+		while not reader.is_eof():
+			var record = reader.read_record()
+			print(record["Name"])
+			if record["Name"] == "Sword":
+				break # Stops early: the rest of the file is never read.
+		reader.close()
+		[/gdscript]
+		[csharp]
+		var reader = JsonReader.Open("user://items.json");
+		while (!reader.IsEof())
+		{
+		    var record = reader.ReadRecord();
+		    GD.Print(record["Name"]);
+		    if ((string)record["Name"] == "Sword")
+		    {
+		        break; // Stops early: the rest of the file is never read.
+		    }
+		}
+		reader.Close();
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] A reader should be used by one thread at a time.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file and frees the buffers. The reader is at its end afterwards; reading and [method seek_record] fail with an error. The file is also closed when the last reference to the reader goes away.
+			</description>
+		</method>
+		<method name="count_records">
+			<return type="int" />
+			<description>
+				Returns the number of records. The first call reads on to the end of the file and returns to the current record (a full scan for a large file); later calls return the stored number. Returns [code]-1[/code] if the file has an invalid record (see [method get_error]) or the reader is closed.
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="int" enum="Error" />
+			<description>
+				Returns [constant OK], or the error of the invalid record that stopped the reader ([constant ERR_PARSE_ERROR], [constant ERR_INVALID_DATA] for a file that holds no table, [constant ERR_OUT_OF_MEMORY] for a record above [member SerializerOptions.max_record_size]). See [method get_error_message].
+			</description>
+		</method>
+		<method name="get_error_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based line of the error, or [code]0[/code] if there is none.
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the error, for example [code]Line 7: the quoted cell is not closed.[/code], or an empty string if there is none.
+			</description>
+		</method>
+		<method name="get_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based line of the next record. A record that spans several lines makes it larger than the record number.
+			</description>
+		</method>
+		<method name="get_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path the reader was opened with, or an empty string for [code]open_buffer()[/code].
+			</description>
+		</method>
+		<method name="get_record_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the index (from [code]0[/code]) of the record that the next [method read_record] returns.
+			</description>
+		</method>
+		<method name="get_table_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the table as the file gives it: the key a JSON or YAML list is under, the root element of an XML file, the section prefix of an INI file. Returns an empty string if the file does not name its table (a JSON list at the root, CSV).
+			</description>
+		</method>
+		<method name="get_warning" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns why the reader does not stream (the file is read whole once, see [method is_streamed]), or an empty string.
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if there are no more records: right after the last one has been read, or when the file has none, or on an error, or when the reader is closed.
+			</description>
+		</method>
+		<method name="is_keyed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the records carry their key in the field [code]Key[/code]: a dictionary of records, INI sections by name, or a CSV whose first header cell is empty. [DataTable] makes that field its [member DataTable.key_column].
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] until [method close] is called. A reader that has read to the end of the file is still open: it released the file, and [method seek_record] opens it again.
+			</description>
+		</method>
+		<method name="is_streamed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is read record by record, and [code]false[/code] if the layout of the file made the reader parse it whole once (see the description).
+			</description>
+		</method>
+		<method name="parse_document">
+			<return type="Variant" />
+			<description>
+				Reads the whole file or buffer as one tree ([Dictionary] or [Array]) with the document parser of the format: the parser that also reads the files that do not stream. The tree is the [member TextDataFile.data] the format class gets from the same text. The text properties of the [code]format[/code] given to [code]open()[/code] apply (for example [member CSV.delimiter]); that instance is not changed. The record position does not change. Returns [code]null[/code] on an error; [method get_error_message] and [method get_error_line] tell why.
+				[codeblocks]
+				[gdscript]
+				var reader := JSONReader.open("user://items.json")
+				var first := reader.read_record()
+				var tree = reader.parse_document()
+				[/gdscript]
+				[csharp]
+				var reader = JsonReader.Open("user://items.json");
+				var first = reader.ReadRecord();
+				var tree = reader.ParseDocument();
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Dictionary" />
+			<description>
+				Reads the next record: the present cells keyed by column name. Returns an empty [Dictionary] at the end of the file or on an error, and also for a record whose cells are all absent: use [method is_eof] and [method get_error] to tell them apart. CSV and XML cells are text; INI cells follow [member INI.value_style]; JSON, YAML and TOML cells have the types of the file.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Reads up to [param count] records. The records are all in memory at once: read large files in pages with a bounded [param count]. Fewer are returned at the end of the file or on an error.
+			</description>
+		</method>
+		<method name="seek_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="int" />
+			<description>
+				Moves to the record [param record] (from [code]0[/code]; [method read_record] then returns it; the number of records is the end of the file and returns [constant OK]) and clears the error. Returns [constant ERR_FILE_EOF] if the file has fewer records (the reader is at the end), the error of an invalid record before it, and [constant ERR_UNCONFIGURED] if the reader is closed. Moving back, or forward within 1024 records, is cheap once the reader has passed the record; a first jump far ahead reads every record on the way (without building them). After the end of the file or an error, the file is opened again.
+			</description>
+		</method>
+		<method name="skip_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Skips [param count] records without building their cells. Returns [constant OK], [constant ERR_FILE_EOF] if the file ends first, or the error of an invalid record.
+			</description>
+		</method>
+	</methods>
+</class>

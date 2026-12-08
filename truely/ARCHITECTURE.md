@@ -269,17 +269,17 @@ class Script : public Resource {
 	GDCLASS(Script, Resource);
 ```
 
-**Truely** · `core/io/text_data_format.h` (#421, #434): `TextDataFormat` is the text document of the data formats `CSV`, `INI`, `XML`, `TOML` and `YAML`.
+**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `JSON`, `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
 
 - What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
 - `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
 - Inspector plugins exist per format (#435, section 6.2).
-- Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Tables dock shared by all formats that have a table (also translation CSVs and catalogs).
+- Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Table dock shared by all formats that have a table (also translation CSVs and catalogs).
 - Both docks share one undo history per file.
 
 ```cpp
-class TextDataFormat : public Resource {
-	GDCLASS(TextDataFormat, Resource);
+class TextDataFile : public TextFile {
+	GDCLASS(TextDataFile, TextFile);
 	...
 	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column);
 	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const;
@@ -413,13 +413,13 @@ void PathPrefixServer::_emit_deferred(const StringName &p_signal, const String &
 	callable_mp(this, &CanvasItem::_redraw_callback).call_deferred();
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-void DataTablesEditor::_queue_update() {
+void DataTableEditor::_queue_update() {
 	if (!update_queued) {
 		update_queued = true;
-		callable_mp(this, &DataTablesEditor::_update).call_deferred();
+		callable_mp(this, &DataTableEditor::_update).call_deferred();
 	}
 }
 ```
@@ -617,23 +617,21 @@ undo_redo->add_undo_property(node.ptr(), p_property, node->get(p_property));
 
 **One inspector plugin per class for a family of classes** (section 2.7), on a shared view:
 
-- The shared view holds what all classes show (summary, parse status, validation).
-- Each class derives its own view and shows what fits that class.
-- The shared view knows no single class of the family.
-- No plugin with `if` chains over the classes.
-- If the view wraps into rows (`HFlowContainer` for button rows), the inspector stays usable when narrow, without a horizontal scroll bar.
+- The shared view holds what all classes show; no class-specific view, no `if` chains over the classes.
+- Table data is never shown as a tree or table in the Inspector (#464): the view shows the format and the row count, read-only. Browsing and editing belong to the Data Tree, Data Table and Database docks.
+- A class with a table inside (`DataTable`) hides the table properties (`row_name`, `columns`) with `parse_property()` and shows the row count.
 
-**Truely** · `editor/inspector/data_file_inspector_plugin.h` (#435): `DataFileInspectorView` with virtuals for summary, tree, row names and preview.
+**Truely** · `editor/inspector/data_file_inspector_plugin.h` (#435, #464): `DataFileInspectorView` (format and row count), `EditorInspectorPluginDataFile`.
 
-- `EditorInspectorPluginCSV` (table, column schema), `...INI` (sections), `...XML` (element tree), `...JSON` (value tree).
-- In their modules: `...YAML` (documents) and `...TOML` (tables).
+- One plugin per format (`can_handle()` only): `EditorInspectorPluginCSV`, `...INI`, `...XML`, `...JSON`; in their modules `...YAML` and `...TOML`. `EditorInspectorPluginDataTable` for `DataTable`.
 
 ```cpp
 class EditorInspectorPluginINI : public EditorInspectorPluginDataFile {
 	GDCLASS(EditorInspectorPluginINI, EditorInspectorPluginDataFile);
 
 public:
-	virtual DataFileInspectorView *create_view(const Ref<Resource> &p_resource) const override;
+	virtual bool can_handle(Object *p_object) override;
+};
 ```
 
 ---
@@ -655,7 +653,7 @@ set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
 set_name(TTRC("Data Tables"));
@@ -738,10 +736,10 @@ void SpriteSheetEditorPlugin::edit(Object *p_object) {
 FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-void DataTablesEditor::_file_removed(const String &p_file) {
+void DataTableEditor::_file_removed(const String &p_file) {
 	for (int idx = (int)open_files.size() - 1; idx >= 0; idx--) {
 		if (open_files[idx].resource->get_path() == p_file) {
 			_close_file(idx);
@@ -771,10 +769,21 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/data_tables_editor.cpp` (#481): the data docks (Data Tables, Database, later Data Tree) show their tables without pages in an `EditorDataTableGrid`. The source (`DataFileTable`, #526) holds a plain `DataTable` filled from the file; SQLite loads every row (the status line shows the count).
+**Truely** · `editor/data/data_table_editor.cpp`, `editor/data/data_tree_editor.cpp` (#481, #466): the two data docks, **Data Table** and **Data Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one action of the file's history (`DataTableActions`).
+
+- **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `DataFileTable` (editor, internal) links a file to its table. Its kinds are registered with `DataFileTable::register_source()`:
+  - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
+  - `csv`: a whole CSV file (data and translation CSVs)
+  - `resource`: a resource with `to_data_table()` / `set_from_data_table()` (catalogs, insertion values, your own)
+  - `sqlite` (module): pending edits, one transaction for Save
+- **Shape rule:** an Array is one row per element, a Dictionary one row per entry with its key in the column `Key`; plain elements are the column `value`. Data Tree and Data Table use the same rule.
+- **Docks:** Data Table lists the files with their tables on the left; Data Tree shows only containers as tree nodes (`Items (5 rows)`). A nested container in a row is a read-only cell (`{3 keys}`); double-click selects it in the tree. "Open as Table" opens the same path in Data Table.
+- **Extension hook:** a module adds tabs, menus and its own Save to Data Table with `DataTableEditor::register_extension()` and a `DataTableEditorExtension` (SQLite: tabs SQL and Keys). The editor never includes a module.
+- **Layout:** each dock saves its split offsets in the editor layout (`save_layout_to_config()`), and the docks have no buttons that open them; they open with their files.
 
 ```cpp
 	grid = memnew(EditorDataTableGrid);
+	container = memnew(DataTableContainer(grid));
 	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 ```
 

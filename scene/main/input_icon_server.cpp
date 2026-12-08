@@ -34,6 +34,7 @@
 #include "core/core_string_names.h"
 #include "core/input/input.h"
 #include "core/input/input_action.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -60,7 +61,7 @@ String InputIconServer::_get_setting_path(InputIconFamily p_family) {
 	return project_settings->has_setting(setting) ? String(project_settings->get_setting_with_override(setting)).strip_edges() : String();
 }
 
-Ref<InputIconSet> InputIconServer::_get_set(InputIconFamily p_family) {
+Ref<InputIconTheme> InputIconServer::_get_set(InputIconFamily p_family) {
 	// The setting is read without the lock (ProjectSettings has its own).
 	const String path = _get_setting_path(p_family);
 	{
@@ -71,12 +72,12 @@ Ref<InputIconSet> InputIconServer::_get_set(InputIconFamily p_family) {
 		}
 	}
 	// Loading may print errors: never with the lock held.
-	Ref<InputIconSet> loaded;
+	Ref<InputIconTheme> loaded;
 	if (!path.is_empty()) {
-		loaded = ResourceLoader::load(path, "InputIconSet");
+		loaded = ResourceLoader::load(path, "InputIconTheme");
 	}
-	Ref<InputIconSet> old_set;
-	Ref<InputIconSet> result;
+	Ref<InputIconTheme> old_set;
+	Ref<InputIconTheme> result;
 	{
 		MutexLock lock(mutex);
 		Slot &slot = slots[p_family];
@@ -92,12 +93,12 @@ Ref<InputIconSet> InputIconServer::_get_set(InputIconFamily p_family) {
 		_update_connections(old_set, result);
 	}
 	if (!path.is_empty() && loaded.is_null()) {
-		WARN_PRINT(vformat("InputIconServer: \"%s\" is not an InputIconSet (project setting \"%s\").", path, _get_setting_name(p_family)));
+		WARN_PRINT(vformat("InputIconServer: \"%s\" is not an InputIconTheme (project setting \"%s\").", path, _get_setting_name(p_family)));
 	}
 	return result;
 }
 
-void InputIconServer::_update_connections(const Ref<InputIconSet> &p_old, const Ref<InputIconSet> &p_new) {
+void InputIconServer::_update_connections(const Ref<InputIconTheme> &p_old, const Ref<InputIconTheme> &p_new) {
 	bool old_in_use = false;
 	{
 		MutexLock lock(mutex);
@@ -132,7 +133,7 @@ void InputIconServer::_on_set_changed(ObjectID p_set_id) {
 		}
 	}
 	for (const InputIconFamily family : families) {
-		_emit_icon_set_changed(family);
+		_emit_icon_theme_changed(family);
 	}
 }
 
@@ -154,44 +155,44 @@ void InputIconServer::_on_settings_changed() {
 		}
 	}
 	for (const InputIconFamily family : families) {
-		_emit_icon_set_changed(family);
+		_emit_icon_theme_changed(family);
 	}
 }
 
-void InputIconServer::_emit_icon_set_changed(InputIconFamily p_family) {
+void InputIconServer::_emit_icon_theme_changed(InputIconFamily p_family) {
 	if (Thread::is_main_thread()) {
-		emit_signal(SNAME("icon_set_changed"), p_family);
+		emit_signal(SNAME("icon_theme_changed"), p_family);
 	} else {
-		callable_mp(this, &InputIconServer::_emit_icon_set_changed).call_deferred(p_family);
+		callable_mp(this, &InputIconServer::_emit_icon_theme_changed).call_deferred(p_family);
 	}
 }
 
-void InputIconServer::set_icon_set(InputIconFamily p_family, const Ref<InputIconSet> &p_set) {
+void InputIconServer::set_icon_theme(InputIconFamily p_family, const Ref<InputIconTheme> &p_theme) {
 	ERR_FAIL_INDEX(int(p_family), int(INPUT_ICON_FAMILY_MAX));
-	Ref<InputIconSet> old_set;
+	Ref<InputIconTheme> old_set;
 	{
 		MutexLock lock(mutex);
 		Slot &slot = slots[p_family];
 		old_set = slot.set;
-		slot.set = p_set;
+		slot.set = p_theme;
 		slot.overridden = true;
 		slot.loaded = false;
 		slot.loaded_path = String();
 	}
-	if (old_set != p_set) {
-		_update_connections(old_set, p_set);
+	if (old_set != p_theme) {
+		_update_connections(old_set, p_theme);
 	}
-	_emit_icon_set_changed(p_family);
+	_emit_icon_theme_changed(p_family);
 }
 
-Ref<InputIconSet> InputIconServer::get_icon_set(InputIconFamily p_family) {
-	ERR_FAIL_INDEX_V(int(p_family), int(INPUT_ICON_FAMILY_MAX), Ref<InputIconSet>());
+Ref<InputIconTheme> InputIconServer::get_icon_theme(InputIconFamily p_family) {
+	ERR_FAIL_INDEX_V(int(p_family), int(INPUT_ICON_FAMILY_MAX), Ref<InputIconTheme>());
 	return _get_set(p_family);
 }
 
-void InputIconServer::reset_icon_set(InputIconFamily p_family) {
+void InputIconServer::reset_icon_theme(InputIconFamily p_family) {
 	ERR_FAIL_INDEX(int(p_family), int(INPUT_ICON_FAMILY_MAX));
-	Ref<InputIconSet> old_set;
+	Ref<InputIconTheme> old_set;
 	{
 		MutexLock lock(mutex);
 		Slot &slot = slots[p_family];
@@ -201,11 +202,11 @@ void InputIconServer::reset_icon_set(InputIconFamily p_family) {
 		slot.loaded = false;
 		slot.loaded_path = String();
 	}
-	_update_connections(old_set, Ref<InputIconSet>());
-	_emit_icon_set_changed(p_family);
+	_update_connections(old_set, Ref<InputIconTheme>());
+	_emit_icon_theme_changed(p_family);
 }
 
-bool InputIconServer::has_icon_set_override(InputIconFamily p_family) const {
+bool InputIconServer::has_icon_theme_override(InputIconFamily p_family) const {
 	ERR_FAIL_INDEX_V(int(p_family), int(INPUT_ICON_FAMILY_MAX), false);
 	MutexLock lock(mutex);
 	return slots[p_family].overridden;
@@ -221,7 +222,7 @@ void InputIconServer::set_gamepad_family(InputIconFamily p_family) {
 		gamepad_family = p_family;
 	}
 	// All gamepad prompts may change.
-	_emit_icon_set_changed(INPUT_ICON_FAMILY_GENERIC_GAMEPAD);
+	_emit_icon_theme_changed(INPUT_ICON_FAMILY_GENERIC_GAMEPAD);
 }
 
 InputIconServer::InputIconFamily InputIconServer::get_gamepad_family() const {
@@ -265,7 +266,8 @@ InputIconServer::InputIconFamily InputIconServer::get_device_family(int p_device
 	}
 	const Dictionary info = input->get_joy_info(p_device);
 	const String vendor = info.get("vendor_id", String());
-	return get_family_for_joy_name(input->get_joy_name(p_device), vendor.is_valid_int() ? int(vendor.to_int()) : -1);
+	const int64_t vendor_id = vendor.is_valid_int() ? NumberText::to_int(vendor) : -1;
+	return get_family_for_joy_name(input->get_joy_name(p_device), vendor_id >= 0 && vendor_id <= INT32_MAX ? int(vendor_id) : -1);
 }
 
 InputIconServer::InputIconFamily InputIconServer::get_family_for_joy_name(const String &p_joy_name, int p_vendor_id) {
@@ -330,7 +332,7 @@ Ref<Texture2D> InputIconServer::get_icon(const Ref<InputEvent> &p_event, InputIc
 	if (family == INPUT_ICON_FAMILY_XBOX || family == INPUT_ICON_FAMILY_PLAYSTATION || family == INPUT_ICON_FAMILY_NINTENDO) {
 		chain[chain_size++] = INPUT_ICON_FAMILY_GENERIC_GAMEPAD;
 	}
-	Ref<InputIconSet> sets[2];
+	Ref<InputIconTheme> sets[2];
 	for (int i = 0; i < chain_size; i++) {
 		sets[i] = _get_set(chain[i]);
 		if (sets[i].is_valid()) {
@@ -356,10 +358,10 @@ Ref<Texture2D> InputIconServer::get_icon_for_text(const String &p_text, InputIco
 }
 
 void InputIconServer::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_icon_set", "family", "set"), &InputIconServer::set_icon_set);
-	ClassDB::bind_method(D_METHOD("get_icon_set", "family"), &InputIconServer::get_icon_set);
-	ClassDB::bind_method(D_METHOD("reset_icon_set", "family"), &InputIconServer::reset_icon_set);
-	ClassDB::bind_method(D_METHOD("has_icon_set_override", "family"), &InputIconServer::has_icon_set_override);
+	ClassDB::bind_method(D_METHOD("set_icon_theme", "family", "theme"), &InputIconServer::set_icon_theme);
+	ClassDB::bind_method(D_METHOD("get_icon_theme", "family"), &InputIconServer::get_icon_theme);
+	ClassDB::bind_method(D_METHOD("reset_icon_theme", "family"), &InputIconServer::reset_icon_theme);
+	ClassDB::bind_method(D_METHOD("has_icon_theme_override", "family"), &InputIconServer::has_icon_theme_override);
 
 	ClassDB::bind_method(D_METHOD("set_gamepad_family", "family"), &InputIconServer::set_gamepad_family);
 	ClassDB::bind_method(D_METHOD("get_gamepad_family"), &InputIconServer::get_gamepad_family);
@@ -372,7 +374,7 @@ void InputIconServer::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "gamepad_family", PROPERTY_HINT_ENUM, "Auto:-1,Keyboard Mouse,Generic Gamepad,Xbox,PlayStation,Nintendo"), "set_gamepad_family", "get_gamepad_family");
 
-	ADD_SIGNAL(MethodInfo("icon_set_changed", PropertyInfo(Variant::INT, "family", PROPERTY_HINT_ENUM, "", PROPERTY_USAGE_CLASS_IS_ENUM, "InputIconServer.InputIconFamily")));
+	ADD_SIGNAL(MethodInfo("icon_theme_changed", PropertyInfo(Variant::INT, "family", PROPERTY_HINT_ENUM, "", PROPERTY_USAGE_CLASS_IS_ENUM, "InputIconServer.InputIconFamily")));
 
 	BIND_ENUM_CONSTANT(INPUT_ICON_FAMILY_AUTO);
 	BIND_ENUM_CONSTANT(INPUT_ICON_FAMILY_KEYBOARD_MOUSE);
@@ -398,9 +400,9 @@ InputIconServer::~InputIconServer() {
 		ProjectSettings::get_singleton()->disconnect("settings_changed", callable_mp(this, &InputIconServer::_on_settings_changed));
 	}
 	for (int i = 0; i < INPUT_ICON_FAMILY_MAX; i++) {
-		const Ref<InputIconSet> old_set = slots[i].set;
+		const Ref<InputIconTheme> old_set = slots[i].set;
 		slots[i].set.unref();
-		_update_connections(old_set, Ref<InputIconSet>());
+		_update_connections(old_set, Ref<InputIconTheme>());
 	}
 	singleton = nullptr;
 }

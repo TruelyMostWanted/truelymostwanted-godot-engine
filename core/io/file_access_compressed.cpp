@@ -113,6 +113,53 @@ Error FileAccessCompressed::open_internal(const String &p_path, int p_mode_flags
 	return OK;
 }
 
+Error FileAccessCompressed::write_compressed(const Ref<FileAccess> &p_file, const String &p_magic, Compression::Mode p_mode, uint32_t p_block_size, const uint8_t *p_data, uint64_t p_size, bool (*p_block_callback)(void *p_userdata, uint64_t p_done), void *p_userdata) {
+	ERR_FAIL_COND_V(p_file.is_null() || p_block_size == 0, ERR_INVALID_PARAMETER);
+
+	CharString mgc = p_magic.utf8();
+	p_file->store_buffer((const uint8_t *)mgc.get_data(), mgc.length()); //write header 4
+	p_file->store_32(p_mode); //write compression mode 4
+	p_file->store_32(p_block_size); //write block size 4
+	p_file->store_32(uint32_t(p_size)); //max amount of data written 4
+	uint32_t bc = (p_size / p_block_size) + 1;
+
+	for (uint32_t i = 0; i < bc; i++) {
+		p_file->store_32(0); //compressed sizes, will update later
+	}
+
+	uint32_t last_block_size = p_size % p_block_size;
+
+	// Temporary buffer for compressed data blocks.
+	LocalVector<uint8_t> temp_cblock;
+	temp_cblock.resize(Compression::get_max_compressed_buffer_size(bc == 1 ? last_block_size : p_block_size, p_mode));
+	uint8_t *temp_cblock_ptr = temp_cblock.ptr();
+
+	// Compress and store the blocks.
+	LocalVector<uint32_t> block_sizes;
+	for (uint32_t i = 0; i < bc; i++) {
+		uint32_t bl = i == (bc - 1) ? last_block_size : p_block_size;
+		const uint8_t *bp = p_data ? p_data + uint64_t(i) * p_block_size : nullptr;
+
+		const int64_t compressed_size = Compression::compress(temp_cblock_ptr, bp, bl, p_mode);
+		ERR_FAIL_COND_V_MSG(compressed_size < 0, ERR_CANT_CREATE, "FileAccessCompressed: Error compressing data.");
+
+		p_file->store_buffer(temp_cblock_ptr, (uint64_t)compressed_size);
+		block_sizes.push_back(compressed_size);
+
+		if (p_block_callback && !p_block_callback(p_userdata, uint64_t(i) * p_block_size + bl)) {
+			return ERR_SKIP;
+		}
+	}
+
+	p_file->seek(16); //ok write block sizes
+	for (uint32_t i = 0; i < bc; i++) {
+		p_file->store_32(block_sizes[i]);
+	}
+	p_file->seek_end();
+	p_file->store_buffer((const uint8_t *)mgc.get_data(), mgc.length()); //magic at the end too
+	return OK;
+}
+
 void FileAccessCompressed::_close() {
 	if (f.is_null()) {
 		return;
@@ -120,44 +167,9 @@ void FileAccessCompressed::_close() {
 
 	if (writing) {
 		//save block table and all compressed blocks
-
-		CharString mgc = magic.utf8();
-		f->store_buffer((const uint8_t *)mgc.get_data(), mgc.length()); //write header 4
-		f->store_32(cmode); //write compression mode 4
-		f->store_32(block_size); //write block size 4
-		f->store_32(uint32_t(write_max)); //max amount of data written 4
-		uint32_t bc = (write_max / block_size) + 1;
-
-		for (uint32_t i = 0; i < bc; i++) {
-			f->store_32(0); //compressed sizes, will update later
+		if (write_compressed(f, magic, cmode, block_size, write_ptr, write_max) != OK) {
+			return;
 		}
-
-		uint32_t last_block_size = write_max % block_size;
-
-		// Temporary buffer for compressed data blocks.
-		LocalVector<uint8_t> temp_cblock;
-		temp_cblock.resize(Compression::get_max_compressed_buffer_size(bc == 1 ? last_block_size : block_size, cmode));
-		uint8_t *temp_cblock_ptr = temp_cblock.ptr();
-
-		// Compress and store the blocks.
-		LocalVector<uint32_t> block_sizes;
-		for (uint32_t i = 0; i < bc; i++) {
-			uint32_t bl = i == (bc - 1) ? last_block_size : block_size;
-			uint8_t *bp = &write_ptr[i * block_size];
-
-			const int64_t compressed_size = Compression::compress(temp_cblock_ptr, bp, bl, cmode);
-			ERR_FAIL_COND_MSG(compressed_size < 0, "FileAccessCompressed: Error compressing data.");
-
-			f->store_buffer(temp_cblock_ptr, (uint64_t)compressed_size);
-			block_sizes.push_back(compressed_size);
-		}
-
-		f->seek(16); //ok write block sizes
-		for (uint32_t i = 0; i < bc; i++) {
-			f->store_32(block_sizes[i]);
-		}
-		f->seek_end();
-		f->store_buffer((const uint8_t *)mgc.get_data(), mgc.length()); //magic at the end too
 	} else {
 		comp_buffer.clear();
 		read_blocks.clear();

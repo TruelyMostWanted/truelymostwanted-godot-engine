@@ -660,13 +660,6 @@ void ResourceDatabase::preload_project_preloads() {
 	if (settings_singleton->has_setting("filesystem/resources/preloads")) {
 		paths = GLOBAL_GET("filesystem/resources/preloads");
 	}
-#ifndef DISABLE_DEPRECATED
-	// Deprecated name of the setting, still read.
-	if (settings_singleton->has_setting("filesystem/resources/preload_lists")) {
-		const PackedStringArray legacy_paths = GLOBAL_GET("filesystem/resources/preload_lists");
-		paths.append_array(legacy_paths);
-	}
-#endif
 	for (const String &path : paths) {
 		if (path.is_empty()) {
 			continue;
@@ -702,9 +695,6 @@ void ResourceDatabase::finish() {
 
 void ResourceDatabase::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("preload_from", "preloads", "use_threads"), &ResourceDatabase::preload_from, DEFVAL(true));
-#ifndef DISABLE_DEPRECATED
-	ClassDB::bind_method(D_METHOD("preload_from_list", "preloads", "use_threads"), &ResourceDatabase::preload_from, DEFVAL(true)); // Deprecated alias.
-#endif
 	ClassDB::bind_method(D_METHOD("preload_resource", "path", "key"), &ResourceDatabase::preload_resource, DEFVAL(String()));
 
 	ClassDB::bind_method(D_METHOD("add_resource", "key", "resource"), &ResourceDatabase::add_resource);

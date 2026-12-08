@@ -31,27 +31,6 @@
 #include "toml_inspector_plugin.h"
 
 #include "../toml.h"
-#include "toml_tree_adapter.h"
-
-// TOMLInspectorView
-
-String TOMLInspectorView::get_summary_text(const Variant &p_data) const {
-	const Dictionary root = p_data;
-	int table_count = 0;
-	for (const KeyValue<Variant, Variant> &kv : root) {
-		if (kv.value.get_type() == Variant::DICTIONARY || TOMLTreeAdapter::is_array_of_tables(kv.value)) {
-			table_count++;
-		}
-	}
-	const int key_count = root.size() - table_count;
-	return vformat(TTRN("%d table", "%d tables", table_count), table_count) + ", " + vformat(TTRN("%d key", "%d keys", key_count), key_count);
-}
-
-// EditorInspectorPluginTOML
-
-DataFileInspectorView *EditorInspectorPluginTOML::create_view(const Ref<Resource> &p_resource) const {
-	return memnew(TOMLInspectorView(p_resource));
-}
 
 bool EditorInspectorPluginTOML::can_handle(Object *p_object) {
 	return Object::cast_to<TOML>(p_object) != nullptr;

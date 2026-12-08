@@ -30,17 +30,22 @@
 
 #pragma once
 
+#include "core/io/data_operation.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_file_table.h"
 
 class Button;
+class Control;
+class DataTableContainer;
+class DataTableView;
+class DataTableViewEdit;
 class TextEditorBase;
 class UndoRedo;
 
 // The edits of the data docks (#481) as undo actions: each edit of a DataTableGrid (a cell, a paste, a row added or
-// removed, a column action) becomes one action in the history of its file or database. Text sources and SQLite
-// are undone with their snapshots (DataFileTable::get_undo_snapshot(), texts kept as UTF-8), CSV and catalogs
-// with inverse operations. The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
+// removed, a column action) becomes one DataOperation (#555) and one action in the history of its file or database:
+// do applies it, undo reverts it, so an action keeps only what it changes. Whole-file actions (a container edit of the
+// Data Tree, Revert Edits of SQLite) are undone with the snapshot of the file (DataFileTable::get_undo_snapshot()). The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
 // here. Also keeps the open Script tab of a text file in sync with the table, in both directions.
 class DataTableActions {
 	static inline int next_history_id = -1000; // Below the scene, global, remote and invalid histories.
@@ -51,18 +56,45 @@ class DataTableActions {
 	};
 	static inline HashMap<uint64_t, SharedHistory> shared_histories; // Resource instance id -> its history.
 
+	// The last one-cell edit of each history, while it is the history's newest step: the next edit of the same cell
+	// merges into it (one undo step for typing in one cell).
+	struct LastCell {
+		ObjectID operation; // The history's action holds the operation; a static Ref would outlive ObjectDB at exit.
+		Array text_change; // The same Array the action holds (see _text_change()): a merge updates it.
+		ObjectID table; // The DataFileTable it was applied to (a history can hold several tables of one file).
+		uint64_t version = 0;
+	};
+	static inline HashMap<int, LastCell> last_cells;
+
 	static Variant _pack(const Variant &p_snapshot);
 	static void _restore(const Ref<DataFileTable> &p_table, const Variant &p_snapshot);
-	static void _set_cells(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
-	static void _insert_rows(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const Array &p_values);
-	static void _remove_rows(const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
-	static void _add_column(const Ref<DataFileTable> &p_table, const StringName &p_name, int p_type, int p_at, const Array &p_values);
-	static void _remove_column(const Ref<DataFileTable> &p_table, int p_column);
-	static void _rename_column(const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
-	static void _retype_column(const Ref<DataFileTable> &p_table, int p_column, int p_type);
-
 	static void _call(const Ref<DataFileTable> &p_table, const Callable &p_callable);
-	static Array _get_column_values(const Ref<DataFileTable> &p_table, int p_column);
+	// The text change of an edit of a text source as [from, old text, new text], only the part that differs (empty when
+	// the source keeps no text; [whole text before] when the edit dropped the text). Undo and redo splice it in when the
+	// patched text differs: a reverted cell or a row that comes back is written by the adapter in its own spelling, the
+	// file gets its exact text back.
+	static Array _text_change(const String &p_before, const String &p_after);
+	static bool _splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
+	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change);
+	// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
+	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change);
+	// An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
+	static void _set_text(const Ref<DataFileTable> &p_table, const String &p_text);
+	static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after);
+	static UndoRedo *_get_history(int p_history_id);
+	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+
+	// The undo cap (application/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog.
+	static inline ObjectID confirm_dialog;
+	static void _large_edit_confirmed();
+	static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+	// True when the dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
+	static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+
+	// The edits of a paged file (#557): one DataTableViewEdit per action, applied to the view by row id.
+	static void _view_apply(const Ref<DataTableViewEdit> &p_edit);
+	static void _view_revert(const Ref<DataTableViewEdit> &p_edit);
+	static bool _view_record(int p_history_id, const String &p_name, const Ref<DataTableViewEdit> &p_edit);
 
 public:
 	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
@@ -82,23 +114,37 @@ public:
 	// Undoes or redoes one step of a dock's history; returns the action's name, empty when there was nothing to
 	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
 	static String step_history(int p_history_id, bool p_redo);
-	// Runs `p_do` on the table and records it as one action of the history: with snapshots when the source has them,
-	// else with `p_undo`. The other actions use it; a dock can run its own operations (SQLite: discard the edits).
-	// Records nothing and returns false when a snapshot shows that nothing changed.
+	// Applies `p_operation` to the table and records it as one action of the history. False (nothing recorded) when the
+	// operation does not apply (the reason shows in a toast), when the source refuses it (take_last_error()) or, with
+	// `p_ask`, when it keeps more than application/data_tables/undo_confirm_mb for undo: then a dialog asks and OK
+	// applies it. Without an editor (unit tests) nothing asks.
+	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false);
+	// A whole-file action: runs `p_do` on the table and records it with snapshots of the file when the source has them,
+	// else with `p_undo` (Data Tree container edits, SQLite Revert Edits). Records nothing and returns false when a
+	// snapshot shows that nothing changed.
 	static bool run(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Callable &p_do, const Callable &p_undo);
 
 	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; returns false
-	// (and records nothing) when there are none, so the dock can tell the user.
+	// (and records nothing) when there are none, so the dock can tell the user. A one-cell edit of the cell of the
+	// newest step of the history merges into that step.
 	static bool set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
-	// Inserts a row before `p_row` (empty, or with `p_values` by column name); returns the row added.
-	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
+	// The edits of a file above the memory budget, shown as a DataTableView (#557): the rows are page rows of the view's
+	// table. The actions keep row ids and the generation of the view, so undo and redo work on rows of other pages, after
+	// a sort or a filter and after a save of the file (the view translates the ids). A value of Variant() erases the cell.
+	static bool view_set_cells(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Inserts an empty row before a page row; returns the page row of the new row, -1 when the view refused it.
+	static int view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row);
+	static void view_remove_rows(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows);
+
+	// Inserts an empty row before `p_row`; returns the row added.
+	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row);
 	static void remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
 	static void add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
 	static void remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);
 	static void rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
 	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type);
 
-	// The text of a JSON or TextDataFormat resource (CSV included): the kept text, or the encoded data.
+	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
 	static String get_text(const Resource *p_resource);
 	static TextEditorBase *get_text_editor(const Ref<Resource> &p_resource);
 	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works
@@ -110,4 +156,7 @@ public:
 	// A toolbar button of the data docks, like the Subtitles dock's: flat, an icon (set on theme changes), a tooltip,
 	// no keyboard focus (the keys stay with the table).
 	static Button *make_tool_button(const String &p_tooltip);
+	// The add, remove, undo and redo buttons of a container's toolbar as flat icon buttons whose tooltip names the key
+	// (the same look as the other toolbar buttons of the data docks). Call it again when the theme changes.
+	static void style_toolbar(DataTableContainer *p_container, const Control *p_theme_owner);
 };
