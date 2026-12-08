@@ -67,6 +67,8 @@ MODULE_FORMAT_NAME_ONLY = re.compile(
 )
 # A block that checks the format at run time or registers its own implementation in the slot.
 MODULE_FORMAT_RUNTIME = re.compile(r"\bhas_format_implementation\(|\bregister_(?:format|codec)\(")
+# P28: a socket client in a test that treats every status other than CONNECTED as closed (macOS connects later).
+SOCKET_NOT_CONNECTED = re.compile(r"get_status\(\)\s*!=\s*StreamPeer(?:TCP|UDS)::STATUS_CONNECTED\b")
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
@@ -292,6 +294,16 @@ def check(paths: list[Path]) -> list[str]:
                     )
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
             findings += _module_format_findings(path, code)
+            for start, end in _top_level_blocks(code):
+                block_text = code[start:end]
+                found = SOCKET_NOT_CONNECTED.search(block_text)
+                # A block that also handles StreamPeerTLS works on a stream that was already connected.
+                if found and "STATUS_CONNECTING" not in block_text and "StreamPeerTLS::STATUS_" not in block_text:
+                    line = code.count("\n", 0, start + found.start()) + 1
+                    findings.append(
+                        f"{path}:{line}: P28 a status other than STATUS_CONNECTED is treated as closed; STATUS_CONNECTING"
+                        " is still alive (macOS finishes a localhost connect on a later poll): only CONNECTED reads"
+                    )
         if path.suffix == ".cpp" and len(parts) > 2 and parts[0] == "tests" and parts[1] != ".scu":
             folder = "/" + "/".join(parts[1:-1])
             scu = Path("scu_builders.py")

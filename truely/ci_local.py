@@ -90,7 +90,14 @@ FULL_BUILDS = {
         DOUBLE_FLAGS,
         ["--headless", "--test"],
     ),
-    "clang-editor": ("clang-editor", CONFIGS["clang-editor"], [], None),
+    # Toolchain quirks of a Clang that ships with GCC's libstdc++ (e.g. WinLibs), not of our code: libvpx uses
+    # EBUSY without errno.h, and libstdc++ of the POSIX thread model needs winpthread, which GNU ld misorders.
+    "clang-editor": (
+        "clang-editor",
+        CONFIGS["clang-editor"],
+        ["cflags=-include errno.h", "linkflags=-fuse-ld=lld -Wl,-Bstatic -lpthread"],
+        None,
+    ),
 }
 CSHARP_BUILD = "csharp-assemblies"
 MONO_PATHS = ("modules/mono/glue/", "modules/mono/editor/Godot.NET.Sdk/")
