@@ -133,7 +133,7 @@ void AchievementPopup::_notification(int p_what) {
 }
 
 void AchievementPopup::set_corner(Corner p_corner) {
-	ERR_FAIL_INDEX(p_corner, 4);
+	ERR_FAIL_INDEX(int(p_corner), 4);
 	corner = p_corner;
 	if (is_inside_tree()) {
 		_place();

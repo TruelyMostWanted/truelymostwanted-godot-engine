@@ -432,7 +432,7 @@ bool FlexContainer::_property_get_revert(const StringName &p_name, Variant &r_pr
 }
 
 void FlexContainer::set_direction(DirectionMode p_direction) {
-	ERR_FAIL_INDEX(p_direction, 4);
+	ERR_FAIL_INDEX(int(p_direction), 4);
 	if (direction == p_direction) {
 		return;
 	}
@@ -473,7 +473,7 @@ FlexContainer::JustifyMode FlexContainer::get_justify() const {
 }
 
 void FlexContainer::set_align_items(AlignMode p_align_items) {
-	ERR_FAIL_INDEX(p_align_items, 4);
+	ERR_FAIL_INDEX(int(p_align_items), 4);
 	if (align_items == p_align_items) {
 		return;
 	}

@@ -48,7 +48,7 @@ void Statistic::set_description(const String &p_description) {
 }
 
 void Statistic::set_value_type(Type p_value_type) {
-	ERR_FAIL_INDEX(p_value_type, 2);
+	ERR_FAIL_INDEX(int(p_value_type), 2);
 	value_type = p_value_type;
 	emit_changed();
 }
