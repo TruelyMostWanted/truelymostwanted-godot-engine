@@ -5,13 +5,13 @@
 	</brief_description>
 	<description>
 		Base class for audio streams. Audio streams are used for sound effects and music playback, and support WAV (via [AudioStreamWAV]), Ogg (via [AudioStreamOggVorbis]), and MP3 (via [AudioStreamMP3]) file formats.
-		Every stream also carries optional track information such as [member title], [member artist], [member album] and [member cover]. It is read from the tags of the audio file (ID3, RIFF INFO, Vorbis comments) when the file is loaded or imported, unless [member ProjectSettings.audio/info/read_file_tags] is disabled. Use [method load_info] to read only the information of a file without loading its audio data. Empty strings and [code]0[/code] mean unknown.
+		Every stream also carries optional track information such as [member title], [member artist], [member album] and [member cover]. It is read from the tags of the audio file (ID3, RIFF INFO, Vorbis comments) when the file is loaded or imported, unless [member ProjectSettings.audio/info/read_file_tags] is disabled. Use [method load_info] to read only the information of a file without loading its audio data. Empty strings and [code]0[/code] mean unknown. In the Inspector, the track information of an imported file edits its import options [code]info/*[/code] (kept on reimport, written on Save); clearing a field uses the tag of the file again.
 	</description>
 	<tutorials>
 		<link title="Audio streams">$DOCS_URL/tutorials/audio/audio_streams.html</link>
-		<link title="Audio Generator Demo">https://godotengine.org/asset-library/asset/2759</link>
-		<link title="Audio Microphone Record Demo">https://godotengine.org/asset-library/asset/2760</link>
-		<link title="Audio Spectrum Visualizer Demo">https://godotengine.org/asset-library/asset/2762</link>
+		<link title="Audio Generator Demo">https://store.godotengine.org/asset/godot-foundation/audio-generator-demo/</link>
+		<link title="Audio Microphone Record Demo">https://store.godotengine.org/asset/godot-foundation/audio-mic-record-demo/</link>
+		<link title="Audio Spectrum Visualizer Demo">https://store.godotengine.org/asset/godot-foundation/audio-spectrum-demo/</link>
 	</tutorials>
 	<methods>
 		<method name="_get_bar_beats" qualifiers="virtual const">

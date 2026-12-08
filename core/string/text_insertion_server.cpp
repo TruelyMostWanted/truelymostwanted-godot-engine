@@ -337,6 +337,31 @@ void TextInsertionServer::unregister_provider(const StringName &p_name) {
 	}
 }
 
+PackedStringArray TextInsertionServer::get_names() const {
+	HashSet<StringName> found;
+	{
+		MutexLock lock(mutex);
+		for (const KeyValue<StringName, Callable> &kv : providers) {
+			found.insert(kv.key);
+		}
+		for (const KeyValue<StringName, Variant> &kv : values) {
+			found.insert(kv.key);
+		}
+		for (const ValuesEntry &entry : values_resources) {
+			const Array keys = entry.values->get_values().keys();
+			for (const Variant &key : keys) {
+				found.insert(key);
+			}
+		}
+	}
+	PackedStringArray result;
+	for (const StringName &name : found) {
+		result.push_back(name);
+	}
+	result.sort();
+	return result;
+}
+
 bool TextInsertionServer::has_provider(const StringName &p_name) const {
 	MutexLock lock(mutex);
 	return providers.has(p_name);
@@ -481,6 +506,26 @@ void TextInsertionServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(ESCAPE_DEFAULT);
 	BIND_ENUM_CONSTANT(ESCAPE_NONE);
 	BIND_ENUM_CONSTANT(ESCAPE_BBCODE);
+}
+
+void TextInsertionServer::finish() {
+	HashMap<StringName, Callable> old_providers;
+	HashMap<StringName, Callable> old_modifiers;
+	HashMap<StringName, Variant> old_values;
+	LocalVector<ValuesEntry> old_values_resources;
+	{
+		MutexLock lock(mutex);
+		old_providers = std::move(providers);
+		old_modifiers = std::move(modifiers);
+		old_values = std::move(values);
+		old_values_resources = std::move(values_resources);
+		cache.clear();
+	}
+	// Freed here, outside of the lock: releasing a script object may call back into the server.
+	old_providers.clear();
+	old_modifiers.clear();
+	old_values.clear();
+	old_values_resources.clear();
 }
 
 TextInsertionServer::TextInsertionServer() {

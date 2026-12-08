@@ -30,6 +30,7 @@
 
 #include "subtitle_format_srt.h"
 
+#include "core/io/number_text.h"
 #include "core/string/char_utils.h"
 
 static const char32_t MUSIC_NOTE = 0x266A; // ♪
@@ -105,11 +106,11 @@ bool SubtitleFormatSRT::parse_time(const String &p_text, double &r_seconds) {
 	}
 	double seconds = 0.0;
 	for (const String &part : parts) {
-		seconds = seconds * 60.0 + double(part.to_int());
+		seconds = seconds * 60.0 + double(NumberText::to_int(part));
 	}
 	if (!fraction.is_empty()) {
 		// "5" is half a second, "500" too: the digits are a decimal fraction.
-		seconds += double(fraction.to_int()) / Math::pow(10.0, double(fraction.length()));
+		seconds += double(NumberText::to_int(fraction)) / Math::pow(10.0, double(fraction.length()));
 	}
 	r_seconds = seconds;
 	return true;
@@ -384,14 +385,20 @@ String SubtitleFormatSRT::write(const Vector<Ref<SubtitleSegment>> &p_segments, 
 	}
 
 	String result;
-	for (int i = 0; i < sorted.size(); i++) {
-		const Ref<SubtitleSegment> &segment = sorted[i];
-		if (i > 0) {
+	int number = 0;
+	for (const Ref<SubtitleSegment> &segment : sorted) {
+		// An empty cue ends its block at the timing line: readers drop it or misread the next cue.
+		const String text = make_cue_text(segment);
+		if (text.strip_edges().is_empty()) {
+			continue;
+		}
+		if (number > 0) {
 			result += "\n";
 		}
-		result += itos(i + 1) + "\n";
+		number++;
+		result += itos(number) + "\n";
 		result += format_time(segment->get_start_time() + p_time_offset) + " --> " + format_time(segment->get_end_time() + p_time_offset) + "\n";
-		result += make_cue_text(segment) + "\n";
+		result += text + "\n";
 	}
 	return result;
 }

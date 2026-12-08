@@ -66,9 +66,18 @@ class FileAccessCompressed : public FileAccess {
 	void _close();
 
 public:
-	void configure(const String &p_magic, Compression::Mode p_mode = Compression::MODE_ZSTD, uint32_t p_block_size = 4096);
+	// The defaults of configure(). A threaded save writes with them, so its file matches a plain save (#692).
+	static constexpr Compression::Mode DEFAULT_MODE = Compression::MODE_ZSTD;
+	static constexpr uint32_t DEFAULT_BLOCK_SIZE = 4096;
+
+	void configure(const String &p_magic, Compression::Mode p_mode = DEFAULT_MODE, uint32_t p_block_size = DEFAULT_BLOCK_SIZE);
 
 	Error open_after_magic(Ref<FileAccess> p_base);
+
+	// Writes p_size bytes of p_data to p_file in the format this class writes at close: magic, mode, block size,
+	// block table, blocks, magic. p_block_callback runs after each block with the uncompressed bytes done;
+	// when it returns false, writing stops with ERR_SKIP. C++ only (#692).
+	static Error write_compressed(const Ref<FileAccess> &p_file, const String &p_magic, Compression::Mode p_mode, uint32_t p_block_size, const uint8_t *p_data, uint64_t p_size, bool (*p_block_callback)(void *p_userdata, uint64_t p_done) = nullptr, void *p_userdata = nullptr);
 
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override; ///< open a file
 	virtual bool is_open() const override; ///< true when file is open

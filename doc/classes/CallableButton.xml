@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CallableButton" inherits="Button" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A [Button] that calls [CallableServer] names when pressed, without a script.
+	</brief_description>
+	<description>
+		Set [member calls] in the Inspector, for example a [NamedCall] with the name [code]shop/buy[/code] and the arguments [code][1001, 2][/code]. When the button is pressed in the running project, it runs [method NamedCalls.run] with itself as the source.
+		In the editor a pressed button runs nothing, because the callables are registered by the running project. The scene tree shows a warning if [member calls] is empty, if a call has no name, or if a name is not declared in [member ProjectSettings.application/callable_server/names] (only when that list is not empty).
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="calls" type="NamedCalls" setter="set_calls" getter="get_calls">
+			The calls that run when the button is pressed.
+		</member>
+	</members>
+</class>

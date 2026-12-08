@@ -103,6 +103,7 @@ Error FilesManifest::load_threaded_request_paths(const PackedStringArray &p_path
 
 void FilesManifest::set_type_hint(const StringName &p_type_hint) {
 	type_hint = p_type_hint;
+	load_paths_cached = false;
 	emit_changed();
 }
 
@@ -118,6 +119,7 @@ void FilesManifest::set_extensions(const PackedStringArray &p_extensions) {
 			extensions.push_back(ext);
 		}
 	}
+	load_paths_cached = false;
 	emit_changed();
 }
 
@@ -127,6 +129,7 @@ PackedStringArray FilesManifest::get_extensions() const {
 
 void FilesManifest::set_folder_paths(const PackedStringArray &p_folder_paths) {
 	folder_paths = p_folder_paths;
+	load_paths_cached = false;
 	emit_changed();
 }
 
@@ -136,6 +139,7 @@ PackedStringArray FilesManifest::get_folder_paths() const {
 
 void FilesManifest::set_file_paths(const PackedStringArray &p_file_paths) {
 	file_paths = p_file_paths;
+	load_paths_cached = false;
 	emit_changed();
 }
 
@@ -145,6 +149,7 @@ PackedStringArray FilesManifest::get_file_paths() const {
 
 void FilesManifest::set_recursive(bool p_recursive) {
 	recursive = p_recursive;
+	load_paths_cached = false;
 	emit_changed();
 }
 
@@ -154,6 +159,7 @@ bool FilesManifest::is_recursive() const {
 
 void FilesManifest::set_create_missing_folders(bool p_create) {
 	create_missing_folders = p_create;
+	load_paths_cached = false;
 	emit_changed();
 }
 
@@ -398,11 +404,51 @@ Dictionary FilesManifest::load_resources(ResourceLoaderConstants::CacheMode p_ca
 	return resources;
 }
 
+const PackedStringArray &FilesManifest::_get_load_paths(Error *r_error) const {
+	if (!load_paths_cached) {
+		load_paths = get_paths(r_error);
+		load_paths_cached = true;
+	}
+	return load_paths;
+}
+
 Error FilesManifest::load_threaded_request_resources(bool p_use_sub_threads, ResourceLoaderConstants::CacheMode p_cache_mode) const {
+	load_paths_cached = false; // A new request scans the folders again.
 	Error paths_error = OK;
-	const PackedStringArray paths = get_paths(&paths_error);
+	[[maybe_unused]] const PackedStringArray &paths = _get_load_paths(&paths_error);
+	load_active = true;
+#ifdef THREADS_ENABLED
 	const Error request_error = load_threaded_request_paths(paths, _get_load_type_hint(), p_use_sub_threads, p_cache_mode);
 	return paths_error != OK ? paths_error : request_error;
+#else
+	// Without threads nothing loads at the request: `load_threaded_get_resources()` loads the files.
+	(void)p_use_sub_threads;
+	load_cache_mode = p_cache_mode;
+	return paths_error;
+#endif
+}
+
+Dictionary FilesManifest::load_threaded_get_resources() const {
+	Dictionary result;
+	const PackedStringArray &paths = _get_load_paths();
+#ifdef THREADS_ENABLED
+	for (const String &path : paths) {
+		const Ref<Resource> resource = ResourceLoader::load_threaded_get(path);
+		if (resource.is_valid()) {
+			result[path] = resource;
+		}
+	}
+#else
+	for (int idx = 0; load_active && idx < paths.size(); idx++) {
+		const Ref<Resource> resource = ResourceLoader::load(paths[idx], _get_load_type_hint(), load_cache_mode);
+		if (resource.is_valid()) {
+			result[paths[idx]] = resource;
+		}
+	}
+#endif
+	load_active = false; // The request is done.
+	load_paths_cached = false;
+	return result;
 }
 
 void FilesManifest::_bind_methods() {

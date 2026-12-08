@@ -3,6 +3,7 @@
 // ReSharper disable InconsistentNaming
 
 using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Godot.SourceGenerators.Internal;
 
@@ -16,6 +17,7 @@ namespace Godot.NativeInterop
      */
 
     [GenerateUnmanagedCallbacks(typeof(UnmanagedCallbacks))]
+    [StackTraceHidden]
     public static unsafe partial class NativeFuncs
     {
         private static bool initialized;
@@ -423,6 +425,14 @@ namespace Godot.NativeInterop
         public static partial void godotsharp_array_remove_at(ref godot_array p_self, int p_index);
 
         public static partial Error godotsharp_array_resize(ref godot_array p_self, int p_new_size);
+
+        public static partial int godotsharp_array_capacity(ref godot_array p_self);
+
+        public static partial Error godotsharp_array_reserve(ref godot_array p_self, int p_capacity);
+
+        public static partial Error godotsharp_array_set_capacity(ref godot_array p_self, int p_capacity);
+
+        public static partial Error godotsharp_array_trim_excess(ref godot_array p_self);
 
         public static partial void godotsharp_array_reverse(ref godot_array p_self);
 

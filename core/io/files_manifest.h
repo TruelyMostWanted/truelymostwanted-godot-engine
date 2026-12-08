@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/io/resource_loader_constants.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
@@ -49,10 +50,20 @@ class FilesManifest : public Resource {
 	bool recursive = true;
 	bool create_missing_folders = false;
 
+	// Paths resolved for the threaded load (one folder scan per request, not per status call).
+	mutable PackedStringArray load_paths;
+	mutable bool load_paths_cached = false;
+	mutable bool load_active = false; // Between a request and the result.
+#ifndef THREADS_ENABLED
+	// Without threads the request loads nothing; `load_threaded_get_resources()` loads the files.
+	mutable ResourceLoaderConstants::CacheMode load_cache_mode = ResourceLoaderConstants::CACHE_MODE_REUSE;
+#endif
+
 	static void _split_folder_path(const String &p_folder_path, String &r_base, Vector<String> &r_pattern);
 	void _collect_folder(const String &p_folder, int p_depth, PackedStringArray &r_paths) const;
 	bool _type_matches(const String &p_path) const;
 	String _get_load_type_hint() const;
+	const PackedStringArray &_get_load_paths(Error *r_error = nullptr) const;
 
 protected:
 	static void _bind_methods();
@@ -105,4 +116,7 @@ public:
 	Dictionary load_resources(ResourceLoaderConstants::CacheMode p_cache_mode = ResourceLoaderConstants::CACHE_MODE_REUSE, Error *r_error = nullptr) const;
 	// Starts a threaded load for every path, see `ResourceLoader::load_threaded_request()`.
 	Error load_threaded_request_resources(bool p_use_sub_threads = false, ResourceLoaderConstants::CacheMode p_cache_mode = ResourceLoaderConstants::CACHE_MODE_REUSE) const;
+	// Progress of a manifest load: `LoadRequest.add_manifest()`.
+	// Returns path -> Resource of the requested files (waits for those still loading); paths that fail are left out.
+	Dictionary load_threaded_get_resources() const;
 };

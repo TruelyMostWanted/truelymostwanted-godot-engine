@@ -32,15 +32,15 @@
 
 #include "core/io/resource.h"
 #include "core/io/resource_text_serializer.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/variant/dictionary.h"
 
 // Reads and writes TOML 1.0 (https://toml.io/en/v1.0.0) as a Dictionary tree, and any Resource as TOML
-// on top of the property mapping of ResourceTextSerializer. As a Resource (TextDataFormat), `data` is the
+// on top of the property mapping of ResourceTextSerializer. As a Resource (TextDataFile), `data` is the
 // Dictionary tree of one file; tables are addressed by dotted paths ("server.limits"). Inside a table
 // name, "." and the backslash are escaped with a backslash (see escape_table_name()).
-class TOML : public TextDataFormat {
-	GDCLASS(TOML, TextDataFormat);
+class TOML : public TextDataFile {
+	GDCLASS(TOML, TextDataFile);
 
 	static bool _resolve_table(Dictionary p_root, const String &p_path, bool p_create, Dictionary &r_table);
 	static void _collect_tables(const Dictionary &p_table, const String &p_prefix, PackedStringArray &r_paths);

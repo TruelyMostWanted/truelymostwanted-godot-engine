@@ -40,7 +40,7 @@ TEST_FORCE_LINK(test_settings_float_precision)
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/settings_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -163,8 +163,8 @@ public:
 	TypedArray<FloatPrecisionEntry> get_entries() const { return entries; }
 };
 
-class FloatPrecisionListServer : public ListSettingsServer {
-	GDCLASS(FloatPrecisionListServer, ListSettingsServer);
+class FloatPrecisionListServer : public RecordSettingsServer {
+	GDCLASS(FloatPrecisionListServer, RecordSettingsServer);
 
 protected:
 	static void _bind_methods() {}
@@ -177,7 +177,7 @@ protected:
 
 public:
 	virtual StringName get_domain() const override { return "float_precision_list"; }
-	virtual StringName get_entry_key() const override { return "entry_name"; }
+	virtual StringName get_record_key() const override { return "entry_name"; }
 };
 
 static void register_test_classes() {
@@ -346,8 +346,8 @@ TEST_CASE("[SettingsServer] Files hold float values without noise (INI, JSON, CS
 	{
 		FloatPrecisionListServer *server = memnew(FloatPrecisionListServer);
 		server->set_file_path(csv_path);
-		server->add_entry(make_entry("Master", 0.0f, 1.0f));
-		server->add_entry(make_entry("Music", -6.0206f, 0.33333f));
+		server->add_record(make_entry("Master", 0.0f, 1.0f));
+		server->add_record(make_entry("Music", -6.0206f, 0.33333f));
 		CHECK(server->apply() == OK);
 		CHECK(server->save() == OK);
 		memdelete(server);
@@ -361,17 +361,17 @@ TEST_CASE("[SettingsServer] List entries: float fields are snapped when added, s
 	TestSetup setup;
 	FloatPrecisionListServer *server = memnew(FloatPrecisionListServer);
 	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
-	server->add_entry(make_entry("Voice", -3.14159f, 1.23456f));
-	CHECK(double(server->get_entry_value(0, "gain_db")) == -3.1);
-	CHECK(double(server->get_entry_value(0, "rate")) == 1.23);
+	server->add_record(make_entry("Voice", -3.14159f, 1.23456f));
+	CHECK(double(server->get_record_value(0, "gain_db")) == -3.1);
+	CHECK(double(server->get_record_value(0, "rate")) == 1.23);
 
-	server->set_entry_value(0, "gain_db", Math::linear_to_db(0.5));
-	CHECK(double(server->get_entry_value(0, "gain_db")) == -6.0);
-	server->set_entry_value(0, "gain_db", -0.0001);
-	CHECK(double(server->get_entry_value(0, "gain_db")) == 0.0);
-	CHECK_FALSE(std::signbit(double(server->get_entry_value(0, "gain_db"))));
-	server->set_entry_value(0, "rate", 0.2);
-	CHECK(double(server->get_entry_value(0, "rate")) == 0.2);
+	server->set_record_value(0, "gain_db", Math::linear_to_db(0.5));
+	CHECK(double(server->get_record_value(0, "gain_db")) == -6.0);
+	server->set_record_value(0, "gain_db", -0.0001);
+	CHECK(double(server->get_record_value(0, "gain_db")) == 0.0);
+	CHECK_FALSE(std::signbit(double(server->get_record_value(0, "gain_db"))));
+	server->set_record_value(0, "rate", 0.2);
+	CHECK(double(server->get_record_value(0, "rate")) == 0.2);
 
 	// A hand-edited file is snapped when it is loaded.
 	const String path = temp_file("hand_edited.json");
@@ -382,9 +382,9 @@ TEST_CASE("[SettingsServer] List entries: float fields are snapped when added, s
 	file.unref();
 	server->set_file_path(path);
 	CHECK(server->load() == OK);
-	REQUIRE(server->get_entry_count() == 1);
-	CHECK(double(server->get_entry_value(0, "gain_db")) == -12.3);
-	CHECK(double(server->get_entry_value(0, "rate")) == 0.2);
+	REQUIRE(server->get_record_count() == 1);
+	CHECK(double(server->get_record_value(0, "gain_db")) == -12.3);
+	CHECK(double(server->get_record_value(0, "rate")) == 0.2);
 	memdelete(server);
 }
 

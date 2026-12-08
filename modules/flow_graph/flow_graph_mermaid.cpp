@@ -34,6 +34,7 @@
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -104,7 +105,7 @@ String _unescape_label(const String &p_text) {
 				continue;
 			}
 			if (code.is_valid_int()) {
-				result += String::chr((char32_t)code.to_int());
+				result += String::chr((char32_t)NumberText::to_int(code));
 				i = end + 1;
 				continue;
 			}
@@ -119,7 +120,9 @@ String _unescape_label(const String &p_text) {
 String _to_json(const Ref<Resource> &p_resource, std::initializer_list<const char *> p_skip_keys) {
 	Dictionary tree;
 	String error;
-	const Error err = ResourceTextSerializer::encode_resource(p_resource, ResourceTextSerializer::Options(), true, tree, error);
+	ResourceTextSerializer::Options options;
+	options.include_type_marker = true; // The loader needs the node class.
+	const Error err = ResourceTextSerializer::encode_resource(p_resource, options, true, tree, error);
 	ERR_FAIL_COND_V_MSG(err != OK, "{}", error);
 	for (const char *key : p_skip_keys) {
 		tree.erase(key);
@@ -174,6 +177,7 @@ struct MermaidReader {
 	HashMap<String, int> frame_tree_lines;
 	Dictionary graph_tree;
 	int graph_tree_line = 0;
+	String direction; // From the header, e.g. "LR"; empty means top down.
 	String error;
 	int error_line = 0;
 
@@ -416,6 +420,7 @@ struct MermaidReader {
 					return fail(line_number, "Expected \"flowchart\" or \"graph\": only Mermaid flowcharts are supported.");
 				}
 				header = true;
+				direction = line.get_slicec(' ', 1).to_upper();
 				continue;
 			}
 			if (word == "subgraph") {
@@ -476,6 +481,53 @@ struct MermaidReader {
 		return StringName();
 	}
 
+	// A hand-written chart has no positions. Places the nodes in layers along the edges (breadth first from the nodes
+	// without incoming edges), in the direction of the chart, so they don't all lie on top of each other.
+	void layout() {
+		HashMap<String, LocalVector<String>> targets;
+		HashSet<String> has_input;
+		for (const MermaidEdge &edge : edges) {
+			targets[edge.from].push_back(edge.to);
+			has_input.insert(edge.to);
+		}
+		HashMap<String, int> layers;
+		LocalVector<String> queue;
+		for (const MermaidNode &node : nodes) {
+			if (!has_input.has(node.id)) {
+				layers[node.id] = 0;
+				queue.push_back(node.id);
+			}
+		}
+		uint32_t head = 0;
+		for (const MermaidNode &node : nodes) {
+			if (!layers.has(node.id)) {
+				// Only reachable through a cycle that no root leads into.
+				layers[node.id] = 0;
+				queue.push_back(node.id);
+			}
+			for (; head < queue.size(); head++) {
+				if (const LocalVector<String> *next = targets.getptr(queue[head])) {
+					for (const String &target : *next) {
+						if (!layers.has(target)) {
+							layers[target] = layers[queue[head]] + 1;
+							queue.push_back(target);
+						}
+					}
+				}
+			}
+		}
+
+		const bool horizontal = direction == "LR" || direction == "RL";
+		const float sign = (direction == "RL" || direction == "BT") ? -1.0f : 1.0f;
+		HashMap<int, int> rows;
+		for (MermaidNode &node : nodes) {
+			const int layer = layers[node.id];
+			const int row = rows[layer]++;
+			const Vector2 position = horizontal ? Vector2(sign * layer * 260, row * 160) : Vector2(row * 260, sign * layer * 160);
+			node.node->set_editor_position(position);
+		}
+	}
+
 	Ref<FlowGraph> build() {
 		Ref<FlowGraph> graph;
 		if (graph_tree_line > 0) {
@@ -494,8 +546,10 @@ struct MermaidReader {
 		int next_id = 0;
 		for (MermaidNode &node : nodes) {
 			const String number = node.id.trim_prefix("n");
-			if (number != node.id && number.is_valid_int() && !used_ids.has(number.to_int())) {
-				node.graph_id = number.to_int();
+			// A number beyond int (or INT32_MAX, which leaves no next id) gets the next free id like any other id.
+			const int64_t id = number != node.id && number.is_valid_int() ? NumberText::to_int(number) : INT64_MAX;
+			if (id >= INT32_MIN && id < INT32_MAX && !used_ids.has(int(id))) {
+				node.graph_id = int(id);
 				used_ids.insert(node.graph_id);
 				next_id = MAX(next_id, node.graph_id + 1);
 			}
@@ -549,6 +603,13 @@ struct MermaidReader {
 			}
 			node_ids.push_back(node.graph_id);
 			node_list.push_back(node.node);
+		}
+		bool hand_written = true;
+		for (const MermaidNode &node : nodes) {
+			hand_written = hand_written && node.tree_line == 0;
+		}
+		if (hand_written) {
+			layout();
 		}
 		graph->set("node_ids", node_ids);
 		graph->set("nodes", node_list);

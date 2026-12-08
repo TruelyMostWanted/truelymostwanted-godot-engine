@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/io/save_request.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 
@@ -114,6 +115,10 @@ Error ResourceSaver::save(RequiredParam<Resource> p_resource, const String &p_pa
 
 	Error err = ERR_FILE_UNRECOGNIZED;
 
+	String local_path = ProjectSettings::get_singleton()->localize_path(path);
+	// Waits for a threaded save that runs on this path, so it cannot replace this file with older bytes (#692).
+	SaveRequest::ExternalWriteGuard write_guard(local_path);
+
 	for (const Ref<ResourceFormatSaver> &format_saver : _get_savers()) {
 		if (!format_saver->recognize(resource)) {
 			continue;
@@ -124,8 +129,6 @@ Error ResourceSaver::save(RequiredParam<Resource> p_resource, const String &p_pa
 		}
 
 		String old_path = resource->get_path();
-
-		String local_path = ProjectSettings::get_singleton()->localize_path(path);
 
 		if (p_flags & FLAG_CHANGE_PATH) {
 			resource->set_path(local_path);
@@ -157,6 +160,14 @@ Error ResourceSaver::save(RequiredParam<Resource> p_resource, const String &p_pa
 	}
 
 	return err;
+}
+
+Ref<SaveRequest> ResourceSaver::save_threaded_request(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
+	return SaveRequest::create(p_resource, p_path, p_flags);
+}
+
+void ResourceSaver::clear_threaded_save_tasks() {
+	SaveRequest::clear_tasks();
 }
 
 Error ResourceSaver::set_uid(const String &p_path, ResourceUID::ID p_uid) {

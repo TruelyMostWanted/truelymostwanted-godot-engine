@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataTableArrayIndex" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Finds the elements of a typed array by the value of a key property.
+	</brief_description>
+	<description>
+		Looks up the objects that [method DataTable.load_array] filled into a typed array of your own class by the value of one property (the key column). The index is built on the first lookup and again when the array changed in size or when a found element no longer has its key, so a lookup costs one hash access afterwards. If you change the key of an element to a new value, call [method rebuild] so that the new key is found.
+		Keys are compared as text: [code]3[/code] and [code]"3"[/code] are the same key. If several elements have the same key, the first one is found.
+		[codeblocks]
+		[gdscript]
+		var items: Array[Item] = []
+		DataTable.load_array("res://items.csv", items)
+		var index := DataTableArrayIndex.create(items, "id")
+		var sword = index.get_by_key(1001)
+		[/gdscript]
+		[csharp]
+		var items = new Godot.Collections.Array&lt;Item&gt;();
+		DataTable.LoadArray("res://items.csv", items);
+		var index = DataTableArrayIndex.Create(items, "id");
+		var sword = index.GetByKey(1001);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create" qualifiers="static">
+			<return type="DataTableArrayIndex" />
+			<param index="0" name="array" type="Array" />
+			<param index="1" name="key_column" type="StringName" default="&amp;&quot;&quot;" />
+			<description>
+				Creates an index over [param array], which must be typed with a class. [param key_column] is the property that holds the key; if it is empty, the [member DataTableSchema.key_column] of the schema of the class is used. Returns [code]null[/code] if there is neither.
+			</description>
+		</method>
+		<method name="get_by_key">
+			<return type="Variant" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Returns the first element whose key property equals [param key], or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_key_column" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the property that holds the key.
+			</description>
+		</method>
+		<method name="has_key">
+			<return type="bool" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Returns [code]true[/code] if an element has [param key].
+			</description>
+		</method>
+		<method name="rebuild">
+			<return type="void" />
+			<description>
+				Forgets the index, so that the next lookup builds it again. Call it after you changed the key property of many elements.
+			</description>
+		</method>
+	</methods>
+</class>

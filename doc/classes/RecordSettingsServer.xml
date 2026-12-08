@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RecordSettingsServer" inherits="SettingsServer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A [SettingsServer] whose settings are a list of records, such as audio buses, input map actions or voices.
+	</brief_description>
+	<description>
+		A [RecordSettingsServer] is a [SettingsServer] whose settings resource holds a list of record resources in one typed [Array] property, for example the buses of an audio layout or the personas of a game. The records are found by their index or by the value of a key property (see [method _get_record_key]).
+		Every change of the list or of a record emits [signal SettingsServer.value_changed] for the list property and, in [constant SettingsServer.APPLY_MODE_IMMEDIATE], applies the settings. The list property is the name that [method SettingsServer.get_dirty_setting_names] and [signal SettingsServer.applied] report.
+		A list domain can be stored as CSV ([member ProjectSettings.settings/general/default_format], or the format of the domain group [code]settings/&lt;domain&gt;/[/code], set to [constant ResourceTextSerializer.FORMAT_CSV]) if its settings resource has exactly one typed array of resources with simple properties (see [method ResourceTextSerializer.can_serialize] with [constant ResourceTextSerializer.FORMAT_CSV]). The file then has one row per record. If the domain does not fit, INI is used and a warning is printed once.
+		[codeblocks]
+		[gdscript]
+		# voices_settings.gd, listed in settings/startup/custom_servers.
+		extends RecordSettingsServer
+
+		func _get_domain() -&gt; StringName:
+			return &amp;"voices"
+
+		func _get_record_key() -&gt; StringName:
+			return &amp;"voice_name"
+
+		func _create_settings() -&gt; Resource:
+			return VoiceList.new() # A Resource with "@export var records: Array[VoiceRecord]".
+
+		# Anywhere in the game:
+		func add_voice():
+			var voices = SettingsServerManager.get_server(&amp;"voices")
+			var record = VoiceRecord.new()
+			record.voice_name = "guard"
+			voices.add_record(record)
+
+			var index = voices.find_record("guard")
+			voices.set_record_value(index, "pitch", 0.8)
+		[/gdscript]
+		[csharp]
+		// VoicesSettings.cs, listed in settings/startup/custom_servers.
+		public partial class VoicesSettings : RecordSettingsServer
+		{
+		    public override StringName _GetDomain() =&gt; "voices";
+
+		    public override StringName _GetRecordKey() =&gt; "voice_name";
+
+		    public override Resource _CreateSettings() =&gt; new VoiceList();
+		}
+
+		// Anywhere in the game:
+		var voices = (RecordSettingsServer)SettingsServerManager.GetServer("voices");
+		var record = new VoiceRecord { VoiceName = "guard" };
+		voices.AddRecord(record);
+
+		int index = voices.FindRecord("guard");
+		voices.SetRecordValue(index, "pitch", 0.8f);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_get_record_key" qualifiers="virtual const">
+			<return type="StringName" />
+			<description>
+				Returns the name of the property of a record that identifies it in [method find_record], for example [code]&amp;"bus_name"[/code]. The default is an empty [StringName]: records can only be found by index.
+			</description>
+		</method>
+		<method name="_get_records_property" qualifiers="virtual const">
+			<return type="StringName" />
+			<description>
+				Returns the name of the [Array] property of the settings resource that holds the records. If it returns an empty [StringName] (the default), the first [Array] property of the settings resource is used.
+			</description>
+		</method>
+		<method name="_validate_record_value" qualifiers="virtual const">
+			<return type="Variant" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="name" type="StringName" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Returns the valid form of [param value] for the property [param name] of the record at [param index], like [method SettingsServer._validate_value] does for single values. Called by [method set_record_value] and for every record value read by [method SettingsServer.load], after [param value] was checked against the range and enum hints of the record's property. The default returns [param value] unchanged.
+			</description>
+		</method>
+		<method name="add_record">
+			<return type="void" />
+			<param index="0" name="record" type="Resource" />
+			<param index="1" name="at_index" type="int" default="-1" />
+			<description>
+				Inserts [param record] at [param at_index]. If [param at_index] is negative or not smaller than the size of the list, the record is added to the end. Reports an error if [param record] is [code]null[/code]. The [float] values of [param record] are snapped to three decimals first (see [method SettingsServer.snap_float]). Emits [signal SettingsServer.value_changed].
+			</description>
+		</method>
+		<method name="clear_records">
+			<return type="void" />
+			<description>
+				Removes all records. Does nothing if the list is empty.
+			</description>
+		</method>
+		<method name="find_record" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Returns the index of the first record whose key property (see [method get_record_key]) is equal to [param key], or [code]-1[/code] if there is none. Reports an error and returns [code]-1[/code] if the domain has no record key.
+			</description>
+		</method>
+		<method name="get_record" qualifiers="const">
+			<return type="Resource" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the record at [param index]. Reports an error and returns [code]null[/code] if [param index] is out of range. Changes to the returned record are not noticed by the server; use [method set_record_value] instead.
+			</description>
+		</method>
+		<method name="get_record_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of records in the pending list.
+			</description>
+		</method>
+		<method name="get_record_key" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the name of the property that identifies a record, from [method _get_record_key]. Empty by default.
+			</description>
+		</method>
+		<method name="get_record_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="name" type="StringName" />
+			<description>
+				Returns the value of the property [param name] of the record at [param index]. A [float] is returned snapped to the step of its range hint ([code]0.2[/code], not [code]0.20000000298023224[/code] for a 32-bit member). Reports an error and returns [code]null[/code] if [param index] is out of range.
+			</description>
+		</method>
+		<method name="get_records" qualifiers="const">
+			<return type="Resource[]" />
+			<description>
+				Returns a copy of the list of records. Changing the returned array does not change the settings; the records in it are the same objects as in the settings.
+			</description>
+		</method>
+		<method name="get_records_property" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the name of the [Array] property of the settings resource that holds the records, from [method _get_records_property]. By default this is the first [Array] property of the settings resource.
+			</description>
+		</method>
+		<method name="move_record">
+			<return type="void" />
+			<param index="0" name="from" type="int" />
+			<param index="1" name="to" type="int" />
+			<description>
+				Moves the record at index [param from] to index [param to]. Reports an error if an index is out of range. Does nothing if both are equal.
+			</description>
+		</method>
+		<method name="remove_record">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes the record at [param index]. Reports an error if [param index] is out of range.
+			</description>
+		</method>
+		<method name="set_record_value">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="name" type="StringName" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Sets the property [param name] of the record at [param index]. The value is validated like a single value: a [float] is snapped to the step of its range hint or to [code]0.001[/code] (see [method SettingsServer.snap_float]), a number is clamped to the range hint of the record's property ([constant PROPERTY_HINT_RANGE]), a value that is not one of its enum values ([constant PROPERTY_HINT_ENUM]) is rejected with an error and the current value is kept, then [method _validate_record_value] is called and a [float] it returns is snapped again. Does nothing if the valid value does not change. Reports an error if [param index] is out of range or the record has no such property. Emits [signal SettingsServer.value_changed] for the list property.
+				Record values in a hand-edited settings file are validated the same way when it is loaded.
+			</description>
+		</method>
+	</methods>
+</class>

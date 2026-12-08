@@ -44,6 +44,7 @@
 #include "core/variant/typed_array.h"
 
 class MainLoop;
+class SaveRequest;
 
 namespace CoreBind {
 
@@ -112,6 +113,7 @@ public:
 	PackedStringArray get_manifest_paths(const Ref<FilesManifest> &p_manifest);
 	Dictionary load_manifest(const Ref<FilesManifest> &p_manifest, CacheMode p_cache_mode = CACHE_MODE_REUSE);
 	Error load_threaded_request_manifest(const Ref<FilesManifest> &p_manifest, bool p_use_sub_threads = false, CacheMode p_cache_mode = CACHE_MODE_REUSE);
+	Dictionary load_threaded_get_manifest(const Ref<FilesManifest> &p_manifest);
 
 	Error register_extension_loader(const String &p_extension, const Callable &p_loader, const StringName &p_type = "Resource", bool p_at_front = false);
 	Error unregister_extension_loader(const String &p_extension);
@@ -157,6 +159,7 @@ public:
 	bool has_extension_saver(const String &p_extension);
 
 	Ref<ResourceSaveResult> save_result(const Ref<Resource> &p_resource, const String &p_path, BitField<SaverFlags> p_flags);
+	Ref<SaveRequest> save_threaded_request(const Ref<Resource> &p_resource, const String &p_path, BitField<SaverFlags> p_flags);
 
 	ResourceSaver() { singleton = this; }
 };

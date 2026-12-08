@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_pck_package_editor_plugin)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/pck_package.h"
+#include "editor/export/pck_package_dock.h"
 #include "editor/inspector/pck_package_editor_plugin.h"
 #include "tests/test_utils.h"
 
@@ -53,7 +54,7 @@ static void write_file(const String &p_path, const String &p_content) {
 
 static Dictionary file_entry(const String &p_path, const String &p_source, bool p_encrypt = false) {
 	Dictionary entry;
-	entry["path"] = p_path;
+	entry["destination_path"] = p_path;
 	entry["source"] = p_source;
 	if (p_encrypt) {
 		entry["encrypt"] = true;
@@ -63,25 +64,25 @@ static Dictionary file_entry(const String &p_path, const String &p_source, bool 
 
 static String path_at(const Array &p_files, int p_index) {
 	const Dictionary entry = p_files[p_index];
-	return entry.get("path", String());
+	return entry.get("destination_path", String());
 }
 
-TEST_CASE("[PCKPackageEditorHelper] to_target_path") {
-	CHECK(Helper::to_target_path("res://icon.png") == "icon.png");
-	CHECK(Helper::to_target_path("res://levels/a/../b/level.tscn") == "levels/b/level.tscn");
-	CHECK(Helper::to_target_path("levels\\level.tscn") == "levels/level.tscn");
-	CHECK(Helper::to_target_path("/levels/level.tscn") == "levels/level.tscn");
-	CHECK(Helper::to_target_path("C:/project/assets/x.txt", "C:/project") == "assets/x.txt");
-	CHECK(Helper::to_target_path("C:/project/assets/x.txt", "C:/project/") == "assets/x.txt");
+TEST_CASE("[PCKPackageEditorHelper] to_destination_path") {
+	CHECK(Helper::to_destination_path("res://icon.png") == "icon.png");
+	CHECK(Helper::to_destination_path("res://levels/a/../b/level.tscn") == "levels/b/level.tscn");
+	CHECK(Helper::to_destination_path("levels\\level.tscn") == "levels/level.tscn");
+	CHECK(Helper::to_destination_path("/levels/level.tscn") == "levels/level.tscn");
+	CHECK(Helper::to_destination_path("C:/project/assets/x.txt", "C:/project") == "assets/x.txt");
+	CHECK(Helper::to_destination_path("C:/project/assets/x.txt", "C:/project/") == "assets/x.txt");
 	// The root must match whole folders.
-	CHECK(Helper::to_target_path("C:/project2/x.txt", "C:/project") == "");
+	CHECK(Helper::to_destination_path("C:/project2/x.txt", "C:/project") == "");
 
-	CHECK(Helper::to_target_path("") == "");
-	CHECK(Helper::to_target_path("res://") == "");
-	CHECK(Helper::to_target_path("res://levels/") == "");
-	CHECK(Helper::to_target_path("../outside.txt") == "");
-	CHECK(Helper::to_target_path("user://save.dat") == "");
-	CHECK(Helper::to_target_path("D:/other/x.txt") == "");
+	CHECK(Helper::to_destination_path("") == "");
+	CHECK(Helper::to_destination_path("res://") == "");
+	CHECK(Helper::to_destination_path("res://levels/") == "");
+	CHECK(Helper::to_destination_path("../outside.txt") == "");
+	CHECK(Helper::to_destination_path("user://save.dat") == "");
+	CHECK(Helper::to_destination_path("D:/other/x.txt") == "");
 }
 
 TEST_CASE("[PCKPackageEditorHelper] is_packable") {
@@ -131,7 +132,7 @@ TEST_CASE("[PCKPackageEditorHelper] add_sources adds files and folders with rela
 	CHECK(added == 1);
 	REQUIRE(files.size() == 4);
 	const Dictionary replaced = files[2];
-	CHECK(String(replaced["path"]) == "assets/b.txt");
+	CHECK(String(replaced["destination_path"]) == "assets/b.txt");
 	CHECK(bool(replaced["encrypt"]));
 
 	// Only sidecars: nothing is added.
@@ -197,6 +198,25 @@ TEST_CASE("[PCKPackageEditorHelper] remove, rename and encrypt") {
 	CHECK_FALSE(decrypted_entry.has("encrypt"));
 }
 
+TEST_CASE("[PCKPackageEditorHelper] move_sources follows moved files") {
+	Array files;
+	files.push_back(file_entry("a.txt", "res://a.txt"));
+	files.push_back(file_entry("b.txt", "res://b.txt"));
+	Dictionary moves;
+	moves["res://a.txt"] = "res://moved/a.txt";
+	moves["res://other.txt"] = "res://x.txt";
+	int moved = 0;
+	const Array result = Helper::move_sources(files, moves, &moved);
+	CHECK(moved == 1);
+	const Dictionary first = result[0];
+	const Dictionary second = result[1];
+	CHECK(String(first["source"]) == "res://moved/a.txt");
+	CHECK(String(first["destination_path"]) == "a.txt");
+	CHECK(String(second["source"]) == "res://b.txt");
+	const Dictionary original = files[0];
+	CHECK(String(original["source"]) == "res://a.txt");
+}
+
 TEST_CASE("[PCKPackageEditorHelper] removals") {
 	PackedStringArray removals = Helper::add_removals(PackedStringArray(), PackedStringArray({ "res://old/a.txt", "old/a.txt", "res://old/b.txt", "res://" }));
 	REQUIRE(removals.size() == 2);
@@ -212,6 +232,84 @@ TEST_CASE("[PCKPackageEditorHelper] removals") {
 	package->set("removals", removals);
 	const PackedStringArray stored = package->get("removals");
 	CHECK(stored == removals);
+}
+
+TEST_CASE("[PCKPackageEditorHelper] set_source and add_sources below a folder") {
+	Array files;
+	files.push_back(file_entry("a.txt", "res://a.txt"));
+	Dictionary data_entry;
+	data_entry["destination_path"] = "data.bin";
+	data_entry["data"] = Vector<uint8_t>();
+	files.push_back(data_entry);
+
+	const Array changed = Helper::set_source(files, "res://data.bin", "res://new.bin");
+	const Dictionary replaced = changed[1];
+	CHECK(String(replaced["source"]) == "res://new.bin");
+	CHECK_FALSE(replaced.has("data"));
+	CHECK(Helper::set_source(files, "res://missing.bin", "x").size() == 2);
+
+	// A dropped file keeps its name and a dropped folder its name, below the folder.
+	const String root = TestUtils::get_temp_path("pck_package_editor_prefix");
+	write_file(root + "/dir/sub/one.txt", "1");
+	write_file(root + "/single.txt", "2");
+	int added = 0;
+	Array result = Helper::add_sources(Array(), PackedStringArray({ root + "/dir" }), root + "/", false, &added, "dlc/");
+	CHECK(added == 1);
+	CHECK(path_at(result, 0) == "dlc/dir/sub/one.txt");
+	result = Helper::add_sources(result, PackedStringArray({ root + "/single.txt" }), root + "/", false, &added, "dlc/");
+	CHECK(path_at(result, 1) == "dlc/single.txt");
+	DirAccess::remove_absolute(root + "/dir/sub/one.txt");
+	DirAccess::remove_absolute(root + "/single.txt");
+}
+
+TEST_CASE("[PCKPackageEditorHelper] move_folder") {
+	Array files;
+	files.push_back(file_entry("maps/a.tscn", "res://a.tscn"));
+	files.push_back(file_entry("maps/props/b.tscn", "res://b.tscn"));
+	files.push_back(file_entry("audio/c.ogg", "res://c.ogg"));
+	Error err = OK;
+
+	Array moved = Helper::move_folder(files, "res://maps/", "levels/maps/", &err);
+	CHECK(err == OK);
+	CHECK(path_at(moved, 0) == "levels/maps/a.tscn");
+	CHECK(path_at(moved, 1) == "levels/maps/props/b.tscn");
+	CHECK(path_at(moved, 2) == "audio/c.ogg");
+
+	// Into itself, and onto an existing file: unchanged.
+	moved = Helper::move_folder(files, "maps/", "maps/props/maps/", &err);
+	CHECK(err == ERR_INVALID_PARAMETER);
+	CHECK(path_at(moved, 0) == "maps/a.tscn");
+	Array clash = files.duplicate(true);
+	clash.push_back(file_entry("audio/maps/a.tscn", "res://x.tscn"));
+	moved = Helper::move_folder(clash, "maps/", "audio/maps/", &err);
+	CHECK(err == ERR_ALREADY_EXISTS);
+	CHECK(path_at(moved, 0) == "maps/a.tscn");
+}
+
+TEST_CASE("[SceneTree][PCKPackageTableGrid] shows the files of a folder, with or without subfolders") {
+	PCKPackageTableGrid *grid = memnew(PCKPackageTableGrid);
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("destination_path", Variant::STRING);
+	for (const char *path : { "res://a/one.txt", "res://a/b/two.txt", "res://c/three.txt" }) {
+		Dictionary row;
+		row["destination_path"] = path;
+		table->add_row(row);
+	}
+	grid->set_table(table);
+	CHECK(grid->get_shown_row_count() == 3);
+	grid->set_folder("res://a/", true);
+	CHECK(grid->get_shown_row_count() == 2);
+	grid->set_folder("res://a/", false);
+	CHECK(grid->get_shown_row_count() == 1);
+	grid->set_filter_text("one");
+	CHECK(grid->get_shown_row_count() == 1);
+	grid->set_filter_text("two");
+	CHECK(grid->get_shown_row_count() == 0);
+	grid->set_filter_text("");
+	grid->set_folder("", true);
+	CHECK(grid->get_shown_row_count() == 3);
+	memdelete(grid);
 }
 
 } // namespace TestPCKPackageEditorPlugin

@@ -4,7 +4,7 @@
 		A view of one element of an [XML] tree.
 	</brief_description>
 	<description>
-		[XMLElement] is a lightweight, lazily created view of one element in the tree of an [XML] resource. It stores no copy: reads show the tree and writes (name, text, attributes, children) change the tree of the [XML] resource. A change drops the text kept by [method TextDataFormat.parse], so comments and formatting are lost on the next save.
+		[XMLElement] is a lightweight, lazily created view of one element in the tree of an [XML] resource. It stores no copy: reads show the tree and writes (name, text, attributes, children) change the tree of the [XML] resource. A change drops the text kept by [method TextDataFile.parse], so comments and formatting are lost on the next save.
 		Get the root element with [method XML.get_root] or [method XML.create_root]. Create a new element with [code]XMLElement.new()[/code] and attach it with [method add_child].
 		Paths of [method find_first] and [method find_all] are element names separated by [code]/[/code], relative to this element ([code]"items/item"[/code]).
 		[codeblocks]

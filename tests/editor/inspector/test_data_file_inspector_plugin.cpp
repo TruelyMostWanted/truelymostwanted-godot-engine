@@ -34,222 +34,215 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/io/cfg_format.h"
+#include "core/io/csv_format.h"
+#include "core/io/data_table.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
+#include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/string/localization_catalog.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_editor.h"
+#include "editor/data/data_tree_adapter.h"
+#include "editor/data/data_tree_editor.h"
+#include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
+#include "editor/inspector/ini_inspector_plugin.h"
+#include "editor/inspector/xml_inspector_plugin.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
 
-using Adapter = DataFileTreeAdapter;
-
-static LocalVector<Adapter::Entry> children_of(const Variant &p_value, bool p_xml, int p_from = 0, int p_count = -1) {
-	LocalVector<Adapter::Entry> entries;
-	Adapter::get_children(p_value, p_xml, p_from, p_count, entries);
-	return entries;
-}
-
-TEST_CASE("[DataFileTreeAdapter] Entries of JSON data") {
-	const Variant data = JSON::parse_string(R"({"name": "knight", "hp": 100, "tags": ["melee", "armored"], "boss": null, "stats": {"speed": 1.5}})");
-
-	const Adapter::Entry root = Adapter::make_entry(String(), data, false);
-	CHECK(root.type == "Dictionary");
-	CHECK(root.value == "5 keys");
-	CHECK(root.child_count == 5);
-
-	const LocalVector<Adapter::Entry> entries = children_of(data, false);
-	REQUIRE(entries.size() == 5u);
-	CHECK(entries[0].key == "name");
-	CHECK(entries[0].type == "String");
-	CHECK(entries[0].value == "knight");
-	CHECK(entries[0].child_count == 0);
-	CHECK(entries[1].type == "float");
-	CHECK(entries[2].key == "tags");
-	CHECK(entries[2].type == "Array");
-	CHECK(entries[2].value == "2 items");
-	CHECK(entries[2].child_count == 2);
-	CHECK(entries[3].value == "null");
-	CHECK(entries[4].value == "1 key");
-
-	const LocalVector<Adapter::Entry> tags = children_of(entries[2].data, false);
-	REQUIRE(tags.size() == 2u);
-	CHECK(tags[0].key == "0");
-	CHECK(tags[1].key == "1");
-	CHECK(tags[1].value == "armored");
-}
-
-TEST_CASE("[DataFileTreeAdapter] Children are paged") {
-	Array items;
-	for (int i = 0; i < 1000; i++) {
-		items.push_back(i);
-	}
-	CHECK(Adapter::get_child_count(items, false) == 1000);
-	const LocalVector<Adapter::Entry> page = children_of(items, false, 200, 200);
-	REQUIRE(page.size() == 200u);
-	CHECK(page[0].key == "200");
-	CHECK(page[199].key == "399");
-	CHECK(children_of(items, false, 950, 200).size() == 50u);
-	CHECK(children_of(items, false, 1000, 200).is_empty());
-	CHECK(children_of(items, false, -1, 10).is_empty());
-
-	Dictionary keys;
-	for (int i = 0; i < 10; i++) {
-		keys[vformat("key_%d", i)] = i;
-	}
-	const LocalVector<Adapter::Entry> key_page = children_of(keys, false, 8, 5);
-	REQUIRE(key_page.size() == 2u);
-	CHECK(key_page[0].key == "key_8");
-	CHECK(key_page[1].key == "key_9");
-
-	CHECK(Adapter::get_child_count(42, false) == 0);
-	CHECK(children_of("text", false).is_empty());
-}
-
-TEST_CASE("[DataFileTreeAdapter] Long values are cut, line breaks removed") {
-	const Adapter::Entry entry = Adapter::make_entry("text", String("line 1\nline 2"), false);
-	CHECK(entry.value == "line 1 line 2");
-	const Adapter::Entry long_entry = Adapter::make_entry("text", String("x").repeat(500), false);
-	CHECK(long_entry.value.length() == Adapter::MAX_VALUE_LENGTH + 3);
-	CHECK(long_entry.value.ends_with("..."));
-}
-
-TEST_CASE("[DataFileTreeAdapter] XML elements") {
-	const Dictionary data = XML::parse_string(R"(<level name="Forest" time="120"><spawn enemy="orc"/>intro<music>forest.ogg</music></level>)");
-	Array nodes;
-	nodes.push_back(data);
-
-	const LocalVector<Adapter::Entry> top = children_of(nodes, true);
-	REQUIRE(top.size() == 1u);
-	CHECK(top[0].key == "level");
-	CHECK(top[0].type == "Element");
-	// Two attributes and three child nodes.
-	CHECK(top[0].child_count == 5);
-
-	const LocalVector<Adapter::Entry> level = children_of(top[0].data, true);
-	REQUIRE(level.size() == 5u);
-	CHECK(level[0].key == "@name");
-	CHECK(level[0].type == "Attribute");
-	CHECK(level[0].value == "Forest");
-	CHECK(level[1].key == "@time");
-	CHECK(level[2].key == "spawn");
-	CHECK(level[2].value == "enemy=\"orc\"");
-	CHECK(level[3].key == "#text");
-	CHECK(level[3].type == "Text");
-	CHECK(level[3].value == "intro");
-	CHECK(level[4].key == "music");
-	CHECK(level[4].value == "forest.ogg");
-
-	// A page that starts inside the attributes and ends in the child nodes.
-	const LocalVector<Adapter::Entry> page = children_of(top[0].data, true, 1, 2);
-	REQUIRE(page.size() == 2u);
-	CHECK(page[0].key == "@time");
-	CHECK(page[1].key == "spawn");
-}
-
-TEST_CASE("[DataFileTreeAdapter] Search finds keys and scalar values") {
-	const Variant data = JSON::parse_string(R"({"enemies": [{"name": "orc", "hp": 12}, {"name": "Troll", "hp": 40}], "boss": {"name": "dragon"}})");
-
-	Vector<PackedInt32Array> paths = Adapter::find(data, false, "troll", 100);
-	REQUIRE(paths.size() == 1);
-	CHECK(paths[0] == PackedInt32Array({ 0, 1, 0 }));
-
-	// Keys match; "2 items" of a container does not match "item".
-	paths = Adapter::find(data, false, "name", 100);
-	CHECK(paths.size() == 3);
-	CHECK(Adapter::find(data, false, "item", 100).is_empty());
-	CHECK(Adapter::find(data, false, "key", 100).is_empty());
-
-	// Capped, in document order.
-	paths = Adapter::find(data, false, "name", 2);
-	REQUIRE(paths.size() == 2);
-	CHECK(paths[0] == PackedInt32Array({ 0, 0, 0 }));
-	CHECK(paths[1] == PackedInt32Array({ 0, 1, 0 }));
-
-	CHECK(Adapter::find(data, false, "", 100).is_empty());
-
-	// XML: element names, attribute values and text nodes (not the text repeated on the element).
-	Array nodes;
-	nodes.push_back(XML::parse_string(R"(<level><spawn enemy="orc"/><music>forest.ogg</music></level>)"));
-	paths = Adapter::find(nodes, true, "orc", 100);
-	REQUIRE(paths.size() == 1);
-	CHECK(paths[0] == PackedInt32Array({ 0, 0, 0 }));
-	paths = Adapter::find(nodes, true, "forest", 100);
-	REQUIRE(paths.size() == 1);
-	CHECK(paths[0] == PackedInt32Array({ 0, 1, 0 }));
-	paths = Adapter::find(nodes, true, "music", 100);
-	REQUIRE(paths.size() == 1);
-	CHECK(paths[0] == PackedInt32Array({ 0, 1 }));
-}
-
-TEST_CASE("[DataFileTreeAdapter] Child paths stay the same after a new parse") {
-	const String enemies = Adapter::make_child_path(String(), "enemies", 0, false);
-	CHECK(enemies == "/enemies");
-	CHECK(Adapter::make_child_path(enemies, "1", 1, false) == "/enemies/1");
-	// Keys are used, not the index: a key inserted before keeps the path of the others.
-	CHECK(Adapter::make_child_path(String(), "boss", 5, false) == Adapter::make_child_path(String(), "boss", 6, false));
-	// "/" and "\" in keys cannot be confused with the separator.
-	CHECK(Adapter::make_child_path(String(), "a/b", 0, false) == "/a\\/b");
-	CHECK(Adapter::make_child_path(String(), "a\\", 0, false) == "/a\\\\");
-	CHECK(Adapter::make_child_path("/a", "b", 0, false) != Adapter::make_child_path(String(), "a/b", 0, false));
-	// XML: the child index, because sibling elements share their tag.
-	CHECK(Adapter::make_child_path("/0", "spawn", 2, true) == "/0/2");
-	CHECK(Adapter::make_child_path("/0", "spawn", 3, true) != Adapter::make_child_path("/0", "spawn", 2, true));
-}
-
-TEST_CASE("[DataFileTreeAdapter] CSV preview column widths") {
-	Array rows;
-	rows.push_back(PackedStringArray({ "knight", "warrior", "100" }));
-	rows.push_back(PackedStringArray({ "archer", "ranger", "60", "extra" }));
-	rows.push_back(PackedStringArray({ "a very long name that is cut", "x" }));
-
-	PackedInt32Array chars = Adapter::get_column_chars(PackedStringArray({ "name", "class", "hp" }), rows, 100, 32, 20);
-	REQUIRE(chars.size() == 4);
-	CHECK(chars[0] == 20);
-	CHECK(chars[1] == 7);
-	CHECK(chars[2] == 3);
-	CHECK(chars[3] == 5);
-
-	// Only the previewed rows count.
-	chars = Adapter::get_column_chars(PackedStringArray({ "name", "class", "hp" }), rows, 1, 32, 20);
-	REQUIRE(chars.size() == 3);
-	CHECK(chars[0] == 6);
-	CHECK(chars[2] == 3);
-
-	// Columns are capped; no header.
-	chars = Adapter::get_column_chars(PackedStringArray(), rows, 100, 2, 20);
-	CHECK(chars.size() == 2);
-	CHECK(Adapter::get_column_chars(PackedStringArray(), Array(), 100, 32, 20).is_empty());
-}
-
-TEST_CASE("[DataFileTreeAdapter] Big data: the first page and the preview stay cheap") {
-	// 20 000 CSV rows: the preview reads the first 100.
-	Array rows;
-	for (int i = 0; i < 20000; i++) {
-		rows.push_back(PackedStringArray({ vformat("unit_%d", i), "warrior", itos(i % 200), i % 2 ? "true" : "false" }));
-	}
-	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	const PackedInt32Array chars = Adapter::get_column_chars(PackedStringArray({ "name", "class", "hp", "ranged" }), rows, 100, 32, 24);
-	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
-	CHECK(chars.size() == 4);
-
-	// Deep JSON: 20 000 objects, each nested 10 levels deep.
-	Array objects;
-	for (int i = 0; i < 20000; i++) {
-		Dictionary leaf;
-		leaf["id"] = i;
-		Variant value = leaf;
-		for (int depth = 0; depth < 10; depth++) {
-			Dictionary wrapper;
-			wrapper["child"] = value;
-			value = wrapper;
+TEST_CASE("[SceneTree][DataFileInspectorView] One plugin per format") {
+	Ref<EditorInspectorPluginDataFile> plugins[] = { memnew(EditorInspectorPluginCSV), memnew(EditorInspectorPluginINI), memnew(EditorInspectorPluginXML), memnew(EditorInspectorPluginJSON) };
+	Ref<Resource> resources[] = { memnew(CSV), memnew(INI), memnew(XML), memnew(JSON) };
+	// Each plugin takes its own format only; the YAML and TOML modules have their own plugins.
+	for (int plugin = 0; plugin < 4; plugin++) {
+		for (int format = 0; format < 4; format++) {
+			CHECK_MESSAGE(plugins[plugin]->can_handle(resources[format].ptr()) == (plugin == format), vformat("plugin %d, format %d", plugin, format));
 		}
-		objects.push_back(value);
+		for (const char *module_class : { "YAML", "TOML" }) {
+			if (ClassDB::class_exists(module_class)) {
+				const Ref<RefCounted> module_format = Object::cast_to<RefCounted>(ClassDB::instantiate(module_class));
+				CHECK_FALSE(plugins[plugin]->can_handle(module_format.ptr()));
+			}
+		}
 	}
+}
+
+TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
+	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
+	CHECK(DataFileInspectorView::get_summary_text(csv) == "CSV: 2 rows");
+
+	// A path CSV (Path,Key,Value) counts its top-level paths, as the Data Tree does.
+	Ref<CSV> path_csv;
+	path_csv.instantiate();
+	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
+	CHECK(DataFileInspectorView::get_row_count(path_csv) == DataTreeAdapter::create_for(path_csv)->get_child_count(PackedStringArray()));
+
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("version=2\n\n[player]\nname=\"knight\"\nhp=100\n") == OK);
+	CHECK(DataFileInspectorView::get_row_count(ini) == 2); // The key without a section and the section.
+	CHECK(DataFileInspectorView::get_summary_text(ini) == "INI: 2 rows");
+
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse("<units version=\"1\"><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
+	CHECK(DataFileInspectorView::get_row_count(xml) == 2); // The child nodes of the root element.
+
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"a": 1})") == OK);
+	CHECK(DataFileInspectorView::get_summary_text(json) == "JSON: 1 row");
+	REQUIRE(json->parse(R"([1, 2, 3])") == OK);
+	CHECK(DataFileInspectorView::get_summary_text(json) == "JSON: 3 rows");
+	CHECK(json->parse("[1, 2") != OK);
+	CHECK(DataFileInspectorView::get_summary_text(json).begins_with("JSON: parse error at line"));
+}
+
+// The buttons anywhere below `p_node`.
+static void collect_buttons(const Node *p_node, int &r_count) {
+	for (int child_index = 0; child_index < p_node->get_child_count(); child_index++) {
+		const Node *child = p_node->get_child(child_index);
+		r_count += Object::cast_to<Button>(child) ? 1 : 0;
+		collect_buttons(child, r_count);
+	}
+}
+
+TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the docks open with the file") {
+	Ref<CSV> data_csv;
+	data_csv.instantiate();
+	REQUIRE(data_csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
+	Ref<CSV> translation_csv;
+	translation_csv.instantiate();
+	REQUIRE(translation_csv->parse("keys,en,de\nHELLO,Hello,Hallo\n") == OK);
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("[player]\nhp=100\n\n[enemy]\nhp=50\n") == OK);
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
+
+	// Every view is the format and the row count: a label, no button, no tree, no table.
+	for (const Ref<Resource> &file : { Ref<Resource>(data_csv), Ref<Resource>(translation_csv), Ref<Resource>(ini), Ref<Resource>(xml), Ref<Resource>(json) }) {
+		DataFileInspectorView *view = memnew(DataFileInspectorView(file));
+		int buttons = 0;
+		collect_buttons(view, buttons);
+		CHECK_MESSAGE(buttons == 0, file->get_class());
+		CHECK_MESSAGE(view->find_children("*", "Tree", true, false).is_empty(), file->get_class());
+		CHECK_MESSAGE(view->find_children("*", "LineEdit", true, false).is_empty(), file->get_class());
+		memdelete(view);
+	}
+
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Table dock for every table.
+	CHECK(DataFileTable::can_open_automatically(data_csv));
+	CHECK(DataTableEditor::can_edit(data_csv.ptr()));
+	CHECK(DataTableEditor::can_edit(translation_csv.ptr()));
+	CHECK(DataFileTable::can_open_automatically(translation_csv));
+	CHECK(DataFileTable::can_open_automatically(xml));
+	CHECK(DataFileTable::can_open_automatically(json));
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	CHECK(DataTableEditor::can_edit(catalog.ptr()));
+
+	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Table dock.
+	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
+	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	ini->set_path_cache("res://game.ini");
+	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
+	// CFG: a flat file in the Data Tree dock, never auto-opened as a table.
+	Ref<CFG> cfg;
+	cfg.instantiate();
+	cfg->set_path_cache("res://override.cfg");
+	CHECK(DataTreeEditor::can_edit(cfg.ptr()));
+	CHECK_FALSE(DataFileTable::can_open_automatically(cfg));
+	// JSON: a tree too, but table-shaped data opens in Data Tables.
+	CHECK(DataTreeEditor::can_edit(json.ptr()));
+	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
+}
+
+TEST_CASE("[DataFileTable] find_tables() cost on large files") {
+	// The Data Table dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
+	String csv_text = "name,class,hp\n";
+	for (int i = 0; i < 100000; i++) {
+		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
+	}
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse(csv_text) == OK);
+	uint64_t start = OS::get_singleton()->get_ticks_usec();
+	CHECK(DataFileTable::find_tables(csv).size() == 1);
+	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
+
+	Array records;
+	for (int i = 0; i < 20000; i++) {
+		Dictionary record;
+		record["name"] = vformat("unit_%d", i);
+		record["hp"] = i % 200;
+		records.push_back(record);
+	}
+	Ref<JSON> json;
+	json.instantiate();
+	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	const LocalVector<Adapter::Entry> page = children_of(objects, false, 0, 200);
-	const uint64_t tree_usec = OS::get_singleton()->get_ticks_usec() - start;
-	CHECK(page.size() == 200u);
-	MESSAGE(vformat("CSV preview widths of 20 000 rows: %d us; first tree page of 20 000 deep JSON objects: %d us.", csv_usec, tree_usec));
+	CHECK(DataFileTable::find_tables(json).size() == 1);
+	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
+
+	String xml_text = "<units>";
+	for (int i = 0; i < 20000; i++) {
+		xml_text += vformat("<unit id=\"unit_%d\" hp=\"%d\"/>", i, i % 200);
+	}
+	xml_text += "</units>";
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse(xml_text) == OK);
+	start = OS::get_singleton()->get_ticks_usec();
+	CHECK(DataFileTable::find_tables(xml).size() == 1);
+	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
+	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
+}
+
+TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] The row count follows the table") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	DataTableRowCountLabel *label = memnew(DataTableRowCountLabel(table));
+	SceneTree::get_singleton()->get_root()->add_child(label);
+	CHECK(label->get_text() == "0 rows");
+	TypedArray<Dictionary> new_rows;
+	new_rows.push_back(Dictionary());
+	new_rows.push_back(Dictionary());
+	table->add_rows(new_rows);
+	CHECK(label->get_text() == "2 rows");
+	memdelete(label);
+}
+
+TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] row_name and columns are hidden") {
+	Ref<EditorInspectorPluginDataTable> plugin;
+	plugin.instantiate();
+	Ref<DataTable> table;
+	table.instantiate();
+	CHECK(plugin->can_handle(table.ptr()));
+	Ref<JSON> json;
+	json.instantiate();
+	CHECK_FALSE(plugin->can_handle(json.ptr()));
+	const Variant::Type type = Variant::STRING_NAME;
+	CHECK(plugin->parse_property(table.ptr(), type, "row_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK(plugin->parse_property(table.ptr(), Variant::ARRAY, "columns", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(table.ptr(), type, "table_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(table.ptr(), Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema", PROPERTY_USAGE_DEFAULT));
 }
 
 } // namespace TestDataFileInspectorPlugin

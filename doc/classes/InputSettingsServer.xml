@@ -60,6 +60,14 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="apply_to_direction" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="device" type="int" enum="InputSettingsServer.Device" />
+			<param index="1" name="vector" type="Vector2" />
+			<description>
+				Returns [param vector] multiplied by the sensitivity of [param device], with its inverted axes negated. No deadzone and no smoothing.
+			</description>
+		</method>
 		<method name="apply_to_mouse_motion">
 			<return type="Vector2" />
 			<param index="0" name="relative" type="Vector2" />
@@ -83,14 +91,6 @@
 				[b]Note:[/b] Pass the raw stick position (deadzone [code]0.0[/code]), otherwise the deadzone is applied twice.
 			</description>
 		</method>
-		<method name="apply_to_vector" qualifiers="const">
-			<return type="Vector2" />
-			<param index="0" name="device" type="int" enum="InputSettingsServer.Device" />
-			<param index="1" name="vector" type="Vector2" />
-			<description>
-				Returns [param vector] multiplied by the sensitivity of [param device], with its inverted axes negated. No deadzone and no smoothing.
-			</description>
-		</method>
 		<method name="get_first_player_device_id" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -103,7 +103,7 @@
 				Returns the pending value of [member InputSettings.gamepad_deadzone].
 			</description>
 		</method>
-		<method name="get_look_vector">
+		<method name="get_look_direction">
 			<return type="Vector2" />
 			<param index="0" name="event" type="InputEvent" />
 			<description>
@@ -111,14 +111,14 @@
 				[codeblocks]
 				[gdscript]
 				func _unhandled_input(event):
-					var look = InputSettingsServer.get_look_vector(event)
+					var look = InputSettingsServer.get_look_direction(event)
 					rotate_y(-look.x * 0.002)
 					$Camera3D.rotate_x(-look.y * 0.002)
 				[/gdscript]
 				[csharp]
 				public override void _UnhandledInput(InputEvent @event)
 				{
-				    Vector2 look = InputSettingsServer.GetLookVector(@event);
+				    Vector2 look = InputSettingsServer.GetLookDirection(@event);
 				    RotateY(-look.X * 0.002f);
 				    GetNode&lt;Camera3D&gt;("Camera3D").RotateX(-look.Y * 0.002f);
 				}

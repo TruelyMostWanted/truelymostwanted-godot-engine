@@ -30,12 +30,14 @@
 
 #pragma once
 
-#include "core/io/data_validation.h"
+#include "core/io/data_table.h"
+#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/os/mutex.h"
+#include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
@@ -52,26 +54,10 @@ class LocalizationCatalog : public Resource {
 	GDCLASS(LocalizationCatalog, Resource);
 
 public:
-	// UTF-8 strings addressed by row: cell `r` is bytes[offsets[r], offsets[r + 1]).
-	struct Cells {
-		LocalVector<uint32_t> offsets;
-		LocalVector<char> bytes;
-
-		uint32_t size() const { return offsets.size() - 1; }
-		uint32_t get_length(uint32_t p_row) const { return offsets[p_row + 1] - offsets[p_row]; }
-		String get(uint32_t p_row) const;
-		bool equals(uint32_t p_row, const CharString &p_utf8) const;
-		void set(uint32_t p_row, const char *p_utf8, uint32_t p_length);
-		void append(const char *p_utf8, uint32_t p_length);
-		void remove(uint32_t p_row);
-
-		Cells() { offsets.push_back(0); }
-	};
-
 	struct LocaleColumn {
 		String locale;
 		String plural_rule; // Empty: the default rule of the locale.
-		Cells cells;
+		StringColumn cells;
 		HashMap<uint32_t, Vector<String>> plural_forms; // Sparse: row -> all forms (form 0 is also the cell).
 		uint32_t translated = 0; // Non-empty cells; known before the column is loaded.
 		uint64_t block_offset = 0; // Position of the column in `source_path`; 0 = not backed by the file.
@@ -85,7 +71,7 @@ private:
 		HashMap<uint32_t, String> notes; // Sparse: row -> note.
 	};
 
-	Cells ids; // "key" or "context\x04key" per row.
+	StringColumn ids; // "key" or "context\x04key" per row.
 	LocalVector<uint32_t> index; // Open addressing: row + 1 per slot, 0 = empty.
 	LocalVector<LocaleColumn *> columns;
 	HashMap<uint32_t, String> row_extras; // Sparse: plural key (text) or expected type (resource) per row.
@@ -160,7 +146,7 @@ public:
 	static void finish_plural_rules();
 
 	// C++ access for the servers (#343, #344). get_locale_column() is for the main thread (the servers' rebuilds).
-	const Cells &get_id_cells() const { return ids; }
+	const StringColumn &get_id_cells() const { return ids; }
 	int find_locale(const String &p_locale) const;
 	const LocaleColumn *get_locale_column(int p_index) const;
 	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Read under the load lock,
@@ -175,6 +161,10 @@ public:
 	int get_key_count() const { return ids.size(); }
 	int add_key(const StringName &p_key, const StringName &p_context = StringName());
 	void remove_key(const StringName &p_key, const StringName &p_context = StringName());
+	// Moves the row with its texts, plural forms and notes; the rows between shift by one.
+	void move_key(const StringName &p_key, int p_to_row, const StringName &p_context = StringName());
+	// Keeps the row (position, texts, notes).
+	void rename_key(const StringName &p_key, const StringName &p_new_key, const StringName &p_context = StringName(), const StringName &p_new_context = StringName());
 	bool has_key(const StringName &p_key, const StringName &p_context = StringName()) const;
 	int find_key(const StringName &p_key, const StringName &p_context = StringName()) const;
 	StringName get_key(int p_row) const;
@@ -201,13 +191,25 @@ public:
 	// Replaces the extra field, notes and texts of the key (added if missing) with those of `p_entry`.
 	void set_entry(const StringName &p_key, const Dictionary &p_entry, const StringName &p_context = StringName());
 
+	// The catalog as a table, all columns Strings: `key`, `context`, `plural` (`type` in a resource catalog), one
+	// column per locale, the default note column `notes` and `_<name>` for every other note column. A key with plural
+	// forms continues in extra rows with the same key and `plural` = 1, 2, ... holding the further forms; the first row
+	// holds the plural key. Empty cells are absent.
+	Ref<DataTable> to_data_table() const;
+	// The number in the `plural` cell of a further plural form row (1, 2, ...), else 0.
+	static int get_plural_form_number(const String &p_plural);
+	// Replaces the keys, texts and notes with the rows of a table of this shape. The locale columns of the table are the
+	// locales (the plural rules of the ones that stay are kept). A row without a key is skipped. A key twice
+	// (with the same context) gives ERR_INVALID_DATA and changes nothing.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
+
 	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that
 	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.
-	Ref<DataValidation> validate(const Ref<DataValidationOptions> &p_options = Ref<DataValidationOptions>()) const;
+	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// CSV text without options uses the delimiter (`,`, `;` or tab) found in its header row.
-	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	String to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>());
+	String to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>()) const;
 	Error load_from_file(const String &p_path);
 	Error save_to_file(const String &p_path);
 

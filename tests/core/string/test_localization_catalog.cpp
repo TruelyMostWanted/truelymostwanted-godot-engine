@@ -32,11 +32,13 @@
 
 TEST_FORCE_LINK(test_localization_catalog)
 
+#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/string/localization_catalog.h"
@@ -119,6 +121,190 @@ TEST_CASE("[LocalizationCatalog] Keys, locales and cells") {
 	}
 	CHECK(catalog->get_text("KEY_777", "de") == "777");
 	CHECK(catalog->get_text("C", "de") == "c");
+
+	// Renaming keeps the row and its texts (#391).
+	const int row = catalog->find_key("KEY_5");
+	catalog->rename_key("KEY_5", "KEY_FIVE", StringName(), "ctx");
+	CHECK(catalog->find_key("KEY_FIVE", "ctx") == row);
+	CHECK_FALSE(catalog->has_key("KEY_5"));
+	CHECK(catalog->get_text("KEY_FIVE", "de", "ctx") == "5");
+	ERR_PRINT_OFF;
+	catalog->rename_key("KEY_FIVE", "KEY_6", "ctx"); // Exists already.
+	ERR_PRINT_ON;
+	CHECK(catalog->find_key("KEY_FIVE", "ctx") == row);
+}
+
+TEST_CASE("[LocalizationCatalog] move_key() moves the row with its texts, plural forms and notes") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_text("B", "en", "b", "ctx");
+	catalog->set_plural_key("B", "Bs", "ctx");
+	catalog->set_plural_texts("B", "en", PackedStringArray({ "b", "bs" }), "ctx");
+	catalog->set_note("B", "note of B", "ctx");
+	catalog->set_text("C", "de", "c");
+
+	catalog->move_key("B", 2, "ctx");
+	CHECK(catalog->get_key(0) == StringName("A"));
+	CHECK(catalog->get_key(1) == StringName("C"));
+	CHECK(catalog->find_key("B", "ctx") == 2);
+	CHECK(catalog->get_text("A", "en") == "a");
+	CHECK(catalog->get_text("C", "de") == "c");
+	CHECK(catalog->get_plural_texts("B", "en", "ctx") == PackedStringArray({ "b", "bs" }));
+	CHECK(catalog->get_note("B", "ctx") == "note of B");
+
+	catalog->move_key("B", 0, "ctx");
+	CHECK(catalog->find_key("B", "ctx") == 0);
+	CHECK(catalog->find_key("A") == 1);
+	CHECK(catalog->find_key("C") == 2);
+	CHECK(catalog->get_note("B", "ctx") == "note of B");
+	CHECK(catalog->get_text("C", "de") == "c");
+
+	ERR_PRINT_OFF;
+	catalog->move_key("B", 3, "ctx"); // Out of range.
+	catalog->move_key("D", 0); // No such key.
+	ERR_PRINT_ON;
+	CHECK(catalog->find_key("B", "ctx") == 0);
+}
+
+TEST_CASE("[LocalizationCatalog] Note columns without notes are kept") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_note("A", "", StringName(), "max_length");
+	REQUIRE(catalog->get_note_columns() == PackedStringArray({ "max_length" }));
+	Ref<TextLocalizationCatalog> copy;
+	copy.instantiate();
+	REQUIRE(copy->load_from_text(catalog->to_text(ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON) == OK);
+	CHECK(copy->get_note_columns() == PackedStringArray({ "max_length" }));
+}
+
+TEST_CASE("[LocalizationCatalog] to_data_table() and set_from_data_table() round trip") {
+	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
+	catalog->set_text("EMPTY", "en", "");
+	catalog->set_note("HELLO", "greeting", "menu");
+	catalog->set_note("HELLO", "20", "menu", "max_length");
+	catalog->set_plural_key("COUNT", "COUNTS");
+	catalog->set_plural_texts("COUNT", "en", PackedStringArray({ "one", "few", "many" }));
+	catalog->set_plural_texts("COUNT", "de", PackedStringArray({ "eins", "viele" }));
+	const Variant data = catalog->get("data");
+
+	const Ref<DataTable> table = catalog->to_data_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->find_column("key") == 0);
+	CHECK(table->find_column("context") == 1);
+	CHECK(table->find_column("plural") == 2);
+	CHECK(table->find_column("en") >= 3);
+	CHECK(table->find_column("notes") >= 0);
+	CHECK(table->find_column("_max_length") >= 0);
+	for (int column = 0; column < table->get_column_count(); column++) {
+		CHECK(table->get_column_type(column) == Variant::STRING);
+	}
+	// APPLE has two forms, COUNT three: one and two extra rows (the plural key, then forms 1 and 2).
+	const int count_row = catalog->find_key("COUNT");
+	REQUIRE(count_row >= 0);
+	CHECK(table->get_row_count() == catalog->get_key_count() + 3);
+	const int key_column = table->find_column("key");
+	const int plural_column = table->find_column("plural");
+	int first = -1;
+	for (int row = 0; row < table->get_row_count() && first < 0; row++) {
+		if (table->get_cell(row, key_column) == String("COUNT")) {
+			first = row;
+		}
+	}
+	REQUIRE(first >= 0);
+	CHECK(table->get_cell(first, plural_column) == String("COUNTS"));
+	CHECK(table->get_cell(first + 1, plural_column) == String("1"));
+	CHECK(table->get_cell(first + 2, plural_column) == String("2"));
+	CHECK(table->get_cell(first + 1, key_column) == String("COUNT"));
+	CHECK(table->get_cell(first + 2, table->find_column("en")) == String("many"));
+	CHECK(table->get_cell(first + 1, table->find_column("de")) == String("viele"));
+	CHECK_FALSE(table->has_cell(first + 2, table->find_column("de")));
+
+	Ref<TextLocalizationCatalog> copy;
+	copy.instantiate();
+	copy->set_plural_rule("de", PLURAL_RULE);
+	copy->set_text("OTHER", "fr", "autre");
+	REQUIRE(copy->set_from_data_table(table) == OK);
+	CHECK(copy->get("data") == data);
+	CHECK(copy->get_plural_rule("de") == PLURAL_RULE);
+	CHECK(copy->get_plural_texts("COUNT", "en") == PackedStringArray({ "one", "few", "many" }));
+	CHECK(copy->get_plural_texts("COUNT", "de") == PackedStringArray({ "eins", "viele" }));
+	CHECK(copy->get_note("HELLO", "menu", "max_length") == "20");
+	CHECK_FALSE(copy->has_key("OTHER"));
+	CHECK_FALSE(copy->has_locale("fr"));
+	CHECK(copy->get_text("HELLO", "de", "menu") == String(U"Hallo (Menü)"));
+}
+
+TEST_CASE("[LocalizationCatalog] set_from_data_table() edits, skips rows without key and rejects other tables") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_text("A", "de", "a");
+	Ref<DataTable> table = catalog->to_data_table();
+	table->set_cell(0, table->find_column("de"), "x");
+	table->add_row();
+	table->add_row(Dictionary({ { "key", "B" }, { "en", "b" }, { "notes", "n" } }));
+	REQUIRE(catalog->set_from_data_table(table) == OK);
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_text("A", "de") == "x");
+	CHECK(catalog->get_text("B", "en") == "b");
+	CHECK(catalog->get_note("B") == "n");
+
+	// An empty catalog has the `notes` column and no rows.
+	Ref<ResourceLocalizationCatalog> resources;
+	resources.instantiate();
+	resources->set_localized_path("icon", "de", "res://icon_de.png");
+	resources->set_expected_type("icon", "Texture2D");
+	Ref<DataTable> resource_table = resources->to_data_table();
+	CHECK(resource_table->find_column("type") == 2);
+	CHECK(resource_table->find_column("plural") == -1);
+	Ref<ResourceLocalizationCatalog> resources_copy;
+	resources_copy.instantiate();
+	REQUIRE(resources_copy->set_from_data_table(resource_table) == OK);
+	CHECK(resources_copy->get("data") == resources->get("data"));
+
+	Ref<DataTable> no_key;
+	no_key.instantiate();
+	no_key->add_column("en", Variant::STRING);
+	ERR_PRINT_OFF;
+	CHECK(catalog->set_from_data_table(no_key) == ERR_INVALID_DATA);
+	CHECK(catalog->set_from_data_table(Ref<DataTable>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(catalog->get_key_count() == 2);
+}
+
+TEST_CASE("[LocalizationCatalog] set_from_data_table() checks the table before it changes anything") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("A", "en", "a");
+	catalog->set_text("B", "en", "b");
+	Ref<DataTable> table = catalog->to_data_table();
+	// The same key twice, not next to each other.
+	table->add_row(Dictionary({ { "key", "A" }, { "en", "again" } }));
+	ERR_PRINT_OFF;
+	CHECK(catalog->set_from_data_table(table) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_text("A", "en") == "a");
+	// The same key with another context is another key.
+	table->set_cell(2, table->find_column("context"), "menu");
+	CHECK(catalog->set_from_data_table(table) == OK);
+	CHECK(catalog->get_text("A", "en", "menu") == "again");
+	CHECK(catalog->get_key_count() == 3);
+
+	// The extra column of the other kind is no locale.
+	Ref<DataTable> other = catalog->to_data_table();
+	other->add_column("type", Variant::STRING);
+	other->set_cell(0, other->find_column("type"), "Texture2D");
+	REQUIRE(catalog->set_from_data_table(other) == OK);
+	CHECK_FALSE(catalog->has_locale("type"));
+	CHECK(catalog->get_locales() == PackedStringArray({ "en" }));
+
+	CHECK(LocalizationCatalog::get_plural_form_number("2") == 2);
+	CHECK(LocalizationCatalog::get_plural_form_number("0") == 0);
+	CHECK(LocalizationCatalog::get_plural_form_number("%d apples") == 0);
+	CHECK(LocalizationCatalog::get_plural_form_number("") == 0);
 }
 
 TEST_CASE("[LocalizationCatalog] Text formats round trip") {
@@ -171,7 +357,10 @@ TEST_CASE("[LocalizationCatalog] Binary format loads one locale at a time") {
 	// Translator notes are not stored in the binary format.
 	CHECK(loaded->get_note_columns().is_empty());
 	catalog->set_note("HELLO", String());
-	CHECK(loaded->get("data") == catalog->get("data"));
+	// Without notes, the kept (empty) note column is the only difference.
+	Dictionary expected = Dictionary(catalog->get("data")).duplicate(true);
+	Dictionary(expected["?catalog"]).erase("notes");
+	CHECK(loaded->get("data") == expected);
 
 	// A changed catalog no longer reads from the file.
 	loaded->set_text("NEW", "en", "new");
@@ -184,6 +373,37 @@ TEST_CASE("[LocalizationCatalog] Binary format loads one locale at a time") {
 	ERR_PRINT_OFF;
 	CHECK(wrong->load_from_file(path) == ERR_INVALID_DATA);
 	ERR_PRINT_ON;
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[LocalizationCatalog] Edited catalogs round trip through the binary format") {
+	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
+	// Longer and shorter texts, a new key, a removed key, a renamed key and a moved row: columns in the loose layout.
+	catalog->set_text("HELLO", "en", "Hello, a much longer greeting");
+	catalog->set_text("BYE", "en", "B");
+	catalog->set_text("NEW", "de", String(U"Neu \u20ac"));
+	catalog->set_text("NEW", "en", "New");
+	catalog->remove_key("LINE");
+	catalog->rename_key("BYE", "FAREWELL");
+	catalog->move_key("NEW", 0);
+	const String path = TestUtils::get_temp_path("localization_catalog_edited.lcat");
+	REQUIRE(catalog->save_to_file(path) == OK);
+	// Saving does not change the catalog.
+	CHECK(catalog->get_text("HELLO", "en") == "Hello, a much longer greeting");
+
+	Ref<TextLocalizationCatalog> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_key_count() == catalog->get_key_count());
+	for (const String &locale : catalog->get_locales()) {
+		CHECK(loaded->load_locale(locale) == OK);
+	}
+	CHECK(loaded->get_text("NEW", "de") == String(U"Neu \u20ac"));
+	CHECK(loaded->get_text("HELLO", "en") == "Hello, a much longer greeting");
+	CHECK(loaded->get_text("FAREWELL", "en") == "B");
+	CHECK(loaded->get_text("HELLO", "de", "menu") == catalog->get_text("HELLO", "de", "menu"));
+	CHECK(loaded->get_plural_texts("APPLE", "de") == catalog->get_plural_texts("APPLE", "de"));
+	CHECK(loaded->get_plural_key("APPLE") == "APPLES");
+	CHECK(loaded->get_translated_count("en") == catalog->get_translated_count("en"));
 	DirAccess::remove_absolute(path);
 }
 
@@ -426,24 +646,65 @@ TEST_CASE("[LocalizationCatalog] Entries in the dictionary shape") {
 	CHECK(catalog->get_text("NEW", "fr", "ctx") == "Salut");
 }
 
+TEST_CASE("[LocalizationCatalog] Plural forms are no packed array text in any format (#346)") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_plural_key("APPLE", "APPLES", "fruit");
+	catalog->set_plural_texts("APPLE", "en", PackedStringArray({ "%d apple", "%d apples" }), "fruit");
+	catalog->set_plural_texts("APPLE", "de", PackedStringArray({ "%d Apfel", "%d Apfels" }), "fruit");
+	catalog->set_note("APPLE", "fruit note", "fruit");
+	// An entry that carries its forms as a PackedStringArray (the shape of a data table cell).
+	Dictionary entry;
+	entry["en"] = PackedStringArray({ "one pear", "many pears" });
+	entry["de"] = PackedStringArray({ "eine Birne", "viele Birnen" });
+	entry["_notes"] = "pear note";
+	catalog->set_entry("PEAR", entry);
+	catalog->set_plural_key("PEAR", "PEARS");
+	const Variant data = catalog->get("data");
+
+	for (int format = 0; format < ResourceTextSerializer::FORMAT_MAX; format++) {
+		const char *format_classes[] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
+		if (!ClassDB::class_exists(format_classes[format])) {
+			continue; // Module disabled.
+		}
+		CAPTURE(format_classes[format]);
+		const String text = catalog->to_text(ResourceTextSerializer::Format(format));
+		CHECK_FALSE(text.contains("PackedStringArray"));
+		Ref<TextLocalizationCatalog> copy;
+		copy.instantiate();
+		REQUIRE(copy->load_from_text(text, ResourceTextSerializer::Format(format)) == OK);
+		CHECK(copy->get_plural_texts("APPLE", "en", "fruit") == PackedStringArray({ "%d apple", "%d apples" }));
+		CHECK(copy->get_plural_texts("APPLE", "de", "fruit") == PackedStringArray({ "%d Apfel", "%d Apfels" }));
+		CHECK(copy->get_plural_texts("PEAR", "de") == PackedStringArray({ "eine Birne", "viele Birnen" }));
+		CHECK(copy->get_plural_key("PEAR") == "PEARS");
+		CHECK(copy->get_note("APPLE", "fruit") == "fruit note");
+		CHECK(copy->get("data") == data);
+	}
+
+	const String po = catalog->to_po("de");
+	CHECK_FALSE(po.contains("PackedStringArray"));
+	CHECK(po.contains("msgstr[1] \"viele Birnen\""));
+	CHECK(po.contains("msgstr[1] \"%d Apfels\""));
+}
+
 TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplicates and invalid locales") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
-	Ref<DataValidation> result = catalog->validate();
+	Ref<DataTableValidation> result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
 	CHECK(result->get_issue_row(0) == 4);
 	CHECK(result->get_issue_column(0) == 1);
-	CHECK(result->get_issue_field(0) == StringName("de"));
+	CHECK(result->get_issue_column_name(0) == StringName("de"));
 	CHECK(result->get_issue_path(0) == "BYE");
 
 	REQUIRE(catalog->load_from_text("keys,en,de\nA,a,\nB,b,\nA,a2,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
 	CHECK(catalog->get_key_count() == 2);
 	result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 3);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_DUPLICATE_KEY);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY);
 	CHECK(result->get_issue_row(0) == 0);
-	CHECK(result->get_issue_kind(1) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_kind(2) == DataValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_kind(1) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	CHECK(result->get_issue_kind(2) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
 	catalog->clear();
 	CHECK(catalog->validate()->is_valid()); // Duplicates belong to the last load.
 
@@ -452,10 +713,10 @@ TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplic
 	invalid_locale->set_text("A", "qqq", "a");
 	result = invalid_locale->validate();
 	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_INVALID_LOCALE);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_INVALID_LOCALE);
 
 	// Options limit the issues.
-	Ref<DataValidationOptions> options;
+	Ref<DataTableValidationOptions> options;
 	options.instantiate();
 	options->set_stop_on_first(true);
 	REQUIRE(catalog->load_from_text("keys,en,de\nA,,\nB,,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
@@ -475,7 +736,7 @@ TEST_CASE("[LocalizationCatalog] validate() gives lines for catalogs loaded from
 	catalog.instantiate();
 	REQUIRE(catalog->load_from_file(csv_path) == OK);
 	catalog->set_path_cache(csv_path);
-	Ref<DataValidation> result = catalog->validate();
+	Ref<DataTableValidation> result = catalog->validate();
 	REQUIRE(result->get_issue_count() == 2);
 	CHECK(result->get_issue_path(0) == "APPLE");
 	CHECK(result->get_issue_line(0) == 4);
@@ -506,21 +767,77 @@ TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	REQUIRE(catalog->load_from_text("keys\ten\tde\nHELLO\tHello\tHallo\n", ResourceTextSerializer::FORMAT_CSV) == OK);
 	CHECK(catalog->get_text("HELLO", "de") == "Hallo");
 
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter(";");
-	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, options);
+	Ref<CSV> semicolon_format;
+	semicolon_format.instantiate();
+	semicolon_format->set_delimiter(";");
+	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	CHECK(text.begins_with("keys;en;de"));
 	Ref<TextLocalizationCatalog> copy;
 	copy.instantiate();
-	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, options) == OK);
+	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, semicolon_format) == OK);
 	CHECK(copy->get_text("HELLO", "en") == "Hello");
-	CHECK(options->is_csv_headers()); // The caller's options are not changed.
+	CHECK(semicolon_format->has_headers()); // The caller's format is not changed.
+	CHECK(semicolon_format->get_delimiter() == ";");
 
-	CHECK(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON).is_null());
-	const Ref<TextDataFormat> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, options);
+	CHECK(Ref<JSON>(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON)).is_valid());
+	const Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
 	REQUIRE(format.is_valid());
-	CHECK(format->get_options() == options);
+	const CSV *catalog_csv = Object::cast_to<CSV>(format.ptr());
+	REQUIRE(catalog_csv != nullptr);
+	CHECK(catalog_csv->get_delimiter() == ";");
+	CHECK(catalog_csv->has_headers());
+}
+
+TEST_CASE("[LocalizationCatalog] A new catalog saved as CSV is a localization table") {
+	// #346: the header with the context column and the tool locale, loaded back as a catalog.
+	const String tool_locale = TranslationServer::get_singleton()->get_tool_locale();
+	Ref<TextLocalizationCatalog> text_catalog;
+	text_catalog.instantiate();
+	Ref<ResourceLocalizationCatalog> resource_catalog;
+	resource_catalog.instantiate();
+	for (const Ref<LocalizationCatalog> &catalog : { Ref<LocalizationCatalog>(text_catalog), Ref<LocalizationCatalog>(resource_catalog) }) {
+		const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV);
+		CHECK(text.strip_edges() == "keys,?context," + tool_locale);
+		Ref<LocalizationCatalog> copy = Object::cast_to<LocalizationCatalog>(ClassDB::instantiate(catalog->get_class()));
+		REQUIRE(copy.is_valid());
+		REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV) == OK);
+		CHECK(copy->get_key_count() == 0);
+		CHECK(copy->get_locales() == PackedStringArray({ tool_locale }));
+	}
+
+	// Without locale columns the catalog is empty; unknown column names are still no localization table.
+	CHECK(text_catalog->load_from_text("keys\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	CHECK(text_catalog->load_from_text("keys,?context,_notes\nHELLO,,note\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	CHECK(text_catalog->get_key_count() == 1);
+	ERR_PRINT_OFF;
+	CHECK(text_catalog->load_from_text("id,1234\n1,a\n", ResourceTextSerializer::FORMAT_CSV) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[LocalizationCatalog] Empty cells and empty locale columns are valid") {
+	// #346: a partly filled and a completely empty locale load, save and validate as missing translations only.
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	REQUIRE(catalog->load_from_text("keys,en,es,pt\nHELLO,Hello,Hola,\nBYE,Bye,,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	CHECK(catalog->get_locales() == PackedStringArray({ "en", "es", "pt" }));
+	CHECK(catalog->get_missing_rows("es") == PackedInt32Array({ 1 }));
+	CHECK(catalog->get_missing_rows("pt") == PackedInt32Array({ 0, 1 }));
+	const Ref<DataTableValidation> result = catalog->validate();
+	REQUIRE(result->get_issue_count() == 3);
+	for (int i = 0; i < result->get_issue_count(); i++) {
+		CHECK(result->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	}
+	CHECK(catalog->to_text(ResourceTextSerializer::FORMAT_CSV).begins_with("keys,en,es,pt\n"));
+
+	const String path = TestUtils::get_temp_path("gaps.lcat");
+	REQUIRE(catalog->save_to_file(path) == OK);
+	Ref<TextLocalizationCatalog> copy;
+	copy.instantiate();
+	REQUIRE(copy->load_from_file(path) == OK);
+	CHECK(copy->get_locales() == PackedStringArray({ "en", "es", "pt" }));
+	CHECK(copy->get_text("HELLO", "es") == "Hola");
+	CHECK(copy->get_text("HELLO", "pt").is_empty());
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[LocalizationCatalog] ResourceSaver writes catalogs in their text format") {

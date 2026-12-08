@@ -799,7 +799,7 @@ partial class ExportedFields
             static godot_variant trampoline_get__fieldGodotGenericDictionary(object godotObject)
             {
                 var ret = ((global::ExportedFields)godotObject).@_fieldGodotGenericDictionary;
-                return global::Godot.NativeInterop.VariantUtils.CreateFromDictionary(ret);
+                return global::Godot.NativeInterop.VariantUtils.CreateFromData(ret);
             }
             static void trampoline_set__fieldGodotGenericDictionary(object godotObject, in godot_variant value)
             {
