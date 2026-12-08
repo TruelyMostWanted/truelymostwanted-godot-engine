@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_cheat_codes)
 
+#include "core/config/project_settings.h"
 #include "core/input/cheat_code.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
@@ -413,6 +414,11 @@ TEST_CASE("[SceneTree][CommandServer] Cheat codes: window input matches, text fo
 	CHECK(hit_count == 1);
 	line_edit->release_focus();
 
+#ifndef DEBUG_ENABLED
+	// A release build keeps the console closed unless the project enables it.
+	const Variant console_setting = GLOBAL_GET(CommandServer::SETTING_CONSOLE);
+	ProjectSettings::get_singleton()->set_setting(CommandServer::SETTING_CONSOLE, true);
+#endif // DEBUG_ENABLED
 	CommandConsole *console = memnew(CommandConsole);
 	root->add_child(console);
 	console->open();
@@ -431,6 +437,9 @@ TEST_CASE("[SceneTree][CommandServer] Cheat codes: window input matches, text fo
 	CHECK(hit_count == 2);
 	memdelete(console);
 	memdelete(line_edit);
+#ifndef DEBUG_ENABLED
+	ProjectSettings::get_singleton()->set_setting(CommandServer::SETTING_CONSOLE, console_setting);
+#endif // DEBUG_ENABLED
 }
 
 TEST_CASE("[CommandServer] Cheat codes: no codes means no work, a wrong press restarts at step 0") {

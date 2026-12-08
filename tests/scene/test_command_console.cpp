@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_command_console)
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_map.h"
 #include "core/io/data_table_column.h"
@@ -102,8 +103,28 @@ static Ref<Command> _command(const String &p_domain, const Vector<Ref<DataTableC
 	return command;
 }
 
+// A release build keeps the console closed unless the project enables it.
+// I enable it for the lifetime of this object so the console checks run in every build.
+struct ConsoleAvailable {
+	Variant previous;
+
+	ConsoleAvailable() {
+#ifndef DEBUG_ENABLED
+		previous = GLOBAL_GET(CommandServer::SETTING_CONSOLE);
+		ProjectSettings::get_singleton()->set_setting(CommandServer::SETTING_CONSOLE, true);
+#endif // DEBUG_ENABLED
+	}
+
+	~ConsoleAvailable() {
+#ifndef DEBUG_ENABLED
+		ProjectSettings::get_singleton()->set_setting(CommandServer::SETTING_CONSOLE, previous);
+#endif // DEBUG_ENABLED
+	}
+};
+
 // /say <Text>, /teleport Home|Work, /tele_b, /other and p_extra generated ones.
 struct Fixture {
+	ConsoleAvailable console_available;
 	Ref<Commands> commands;
 	int callable_id = 0;
 
@@ -162,6 +183,7 @@ static CommandConsole *_make_console() {
 }
 
 TEST_CASE("[SceneTree][CommandConsole] Starts closed, opens and closes with signals and focus") {
+	ConsoleAvailable console_available;
 	CommandConsole *console = _make_console();
 	CHECK_FALSE(console->is_open());
 	CHECK_FALSE(console->is_visible());
@@ -230,6 +252,7 @@ TEST_CASE("[SceneTree][CommandConsole] max_lines drops the oldest lines") {
 }
 
 TEST_CASE("[SceneTree][CommandConsole] The open action and the three-finger tap toggle the console") {
+	ConsoleAvailable console_available;
 	InputMap *map = InputMap::get_singleton();
 	map->add_action("test_command_console_toggle");
 	Ref<InputEventKey> shortcut;
@@ -343,6 +366,8 @@ TEST_CASE("[SceneTree][CommandLine] Prefixed lines run, other lines are plain te
 	memdelete(line);
 }
 
+#ifdef TOOLS_ENABLED
+// An export template has no editor hint to set.
 TEST_CASE("[SceneTree][CommandLine] Submit does nothing in the editor") {
 	Fixture fixture;
 	CommandLine *line = memnew(CommandLine);
@@ -355,6 +380,7 @@ TEST_CASE("[SceneTree][CommandLine] Submit does nothing in the editor") {
 	CHECK(CommandServer::get_singleton()->get_history().is_empty());
 	memdelete(line);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[SceneTree][CommandLine] Up and Down walk the history and keep the draft") {
 	Fixture fixture;

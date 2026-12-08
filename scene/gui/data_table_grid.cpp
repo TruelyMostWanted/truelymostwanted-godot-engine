@@ -2117,7 +2117,7 @@ PackedInt32Array DataTableGrid::_get_type_choices(int p_column) const {
 
 bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value) {
 	ERR_FAIL_COND_V(table.is_null(), false);
-	ERR_FAIL_INDEX_V(p_action, COLUMN_ACTION_ROW_HEADER + 1, false);
+	ERR_FAIL_INDEX_V(int(p_action), COLUMN_ACTION_ROW_HEADER + 1, false);
 	Variant value = p_value;
 	switch (p_action) {
 		case COLUMN_ACTION_RENAME: {
@@ -3110,7 +3110,7 @@ void DataTableGrid::set_editable(bool p_editable) {
 }
 
 void DataTableGrid::set_select_mode(SelectionKind p_mode) {
-	ERR_FAIL_INDEX(p_mode, SELECTION_KIND_NONE + 1);
+	ERR_FAIL_INDEX(int(p_mode), SELECTION_KIND_NONE + 1);
 	if (select_mode == p_mode) {
 		return;
 	}
@@ -3138,7 +3138,7 @@ void DataTableGrid::set_sortable(bool p_sortable) {
 }
 
 void DataTableGrid::set_row_header(RowHeaderMode p_row_header) {
-	ERR_FAIL_INDEX(p_row_header, ROW_HEADER_NONE + 1);
+	ERR_FAIL_INDEX(int(p_row_header), ROW_HEADER_NONE + 1);
 	row_header = p_row_header;
 	if (cursor_column >= 0) {
 		cursor_column = _skip_header_column(cursor_column, 1);
@@ -3177,7 +3177,7 @@ void DataTableGrid::set_sort_column(int p_column) {
 }
 
 void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
-	ERR_FAIL_INDEX(p_order, DataTable::SORT_ORDER_DESCENDING + 1);
+	ERR_FAIL_INDEX(int(p_order), DataTable::SORT_ORDER_DESCENDING + 1);
 	cancel_cell_edit();
 	sort_order = p_order;
 	sort_dirty = true;

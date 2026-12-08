@@ -969,7 +969,6 @@ Error INIReader::_start() {
 		_fail(err, parse_error.begins_with("Line ") || error_at <= 0 ? parse_error : vformat("Line %d: %s", error_at, parse_error), error_at);
 		return err;
 	}
-	LocalVector<String> ids;
 	Array rows;
 	HashMap<String, int> row_of_id;
 	for (const KeyValue<Variant, Variant> &entry : sections) {

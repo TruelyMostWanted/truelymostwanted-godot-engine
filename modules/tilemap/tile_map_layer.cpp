@@ -3040,7 +3040,7 @@ bool TileMapLayer::is_cell_transposed(const Vector2i &p_coords) const {
 
 void TileMapLayer::convert_cell_coordinates(TileSet::TileLayout p_from_layout, bool p_from_swap_x_and_y_axis, bool p_from_flip_x, bool p_from_flip_y) {
 	ERR_FAIL_COND(tile_set.is_null());
-	ERR_FAIL_INDEX(p_from_layout, TileSet::TILE_LAYOUT_DIAMOND_DOWN + 1);
+	ERR_FAIL_INDEX(int(p_from_layout), TileSet::TILE_LAYOUT_DIAMOND_DOWN + 1);
 	TileSet::CoordinateSystem from_system;
 	from_system.swap_x_and_y_axis = p_from_swap_x_and_y_axis;
 	from_system.flip_x = p_from_flip_x;
