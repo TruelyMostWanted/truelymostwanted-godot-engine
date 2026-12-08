@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/data_table_column.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
@@ -43,6 +44,8 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml, sqlite.
+
+#include <cstdlib>
 
 namespace TestDataTableFormats {
 
@@ -472,6 +475,47 @@ TEST_CASE("[DataTable] Text type inference of a column") {
 	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1", "x" })) == Variant::STRING);
 }
 
+// The warnings and errors printed while it is alive.
+struct ErrorCollector {
+	Vector<String> messages;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->messages.push_back(String::utf8(p_error) + " " + String::utf8(p_message));
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ErrorCollector() { remove_error_handler(&handler); }
+};
+
+TEST_CASE("[DataTable] A number beyond double or 64 bits infers as text and prints nothing") {
+	ErrorCollector errors;
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1e999" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "-1e999" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1e400" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "99999999999999999999" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "-9223372036854775808", "9223372036854775807" })) == Variant::INT);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1.5", "1e308" })) == Variant::FLOAT);
+	const Ref<DataTable> table = DataTable::create_from_text("a,b,c\n1e999,1.5,99999999999999999999\n-1e999,2.5,1\n", DataTable::FORMAT_CSV);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_type(0) == Variant::STRING);
+	CHECK(table->get_cell(0, 0) == Variant("1e999"));
+	CHECK(table->get_cell(1, 0) == Variant("-1e999"));
+	CHECK(table->get_column_type(1) == Variant::FLOAT);
+	CHECK(table->get_column_type(2) == Variant::STRING);
+	CHECK(table->get_cell(0, 2) == Variant("99999999999999999999"));
+
+	Variant value;
+	CHECK_FALSE(DataTableColumn::text_to_type(Variant::FLOAT, "1e999", value));
+	CHECK_FALSE(DataTableColumn::text_to_type(Variant::INT, "99999999999999999999", value));
+	CHECK(DataTableColumn::text_to_type(Variant::FLOAT, "1e-999", value));
+	CHECK(double(value) == 0.0);
+	CHECK(errors.messages.is_empty());
+}
+
 // The streamed load types a column that no schema types while the cells arrive (#537). The reference below states the rules of
 // `infer_types` (#526) per cell and per column, independent of the load.
 static Variant::Type reference_literal_type(const String &p_text) {
@@ -488,7 +532,8 @@ static Variant::Type reference_literal_type(const String &p_text) {
 	if (p_text.is_valid_int()) {
 		return String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
 	}
-	return p_text.is_valid_float() ? Variant::FLOAT : Variant::STRING;
+	// A number beyond double (`1e999`) writes back as `inf`, so it stays text (#721). The C reader does not print.
+	return p_text.is_valid_float() && Math::is_finite(strtod(p_text.utf8().get_data(), nullptr)) ? Variant::FLOAT : Variant::STRING;
 }
 
 static Variant::Type reference_column_type(const Vector<String> &p_cells) {

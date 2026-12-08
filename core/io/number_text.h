@@ -1,0 +1,121 @@
+/**************************************************************************/
+/*  number_text.h                                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/math/math_funcs.h"
+#include "core/string/ustring.h"
+
+// Number texts without console output. String::to_int() prints an error for a whole number beyond 64 bits and
+// String::to_float() a warning for a decimal exponent beyond 511 (`1e999`). The readers of our text formats infer and
+// convert cell and value texts with these first, so such a text stays text instead of printing once per cell (#721).
+namespace NumberText {
+
+// Whether `p_text` (String::is_valid_int()) fits in int64_t, so to_int() reads it without an error.
+inline bool int_fits(const String &p_text) {
+	const char32_t *c = p_text.get_data();
+	bool negative = false;
+	if (*c == '+' || *c == '-') {
+		negative = *c == '-';
+		c++;
+	}
+	while (*c == '0') {
+		c++;
+	}
+	const char32_t *start = c;
+	while (*c >= '0' && *c <= '9') {
+		c++;
+	}
+	const int64_t digits = c - start;
+	if (digits != 19) {
+		return digits < 19;
+	}
+	const char *limit = negative ? "9223372036854775808" : "9223372036854775807";
+	for (int i = 0; i < 19; i++) {
+		if (start[i] != char32_t(limit[i])) {
+			return start[i] < char32_t(limit[i]);
+		}
+	}
+	return true;
+}
+
+// The value of `p_text` (String::is_valid_float()) as to_float() reads it. I count the decimal exponent the way
+// to_float() does and return false before it would warn (above 511) or when the value is not finite (`1e400` is inf).
+// An exponent below -511 is a zero, also without the warning.
+inline bool to_float(const String &p_text, double &r_value) {
+	const char32_t *c = p_text.get_data();
+	bool negative = false;
+	if (*c == '+' || *c == '-') {
+		negative = *c == '-';
+		c++;
+	}
+	int64_t digits = 0;
+	int64_t point = -1;
+	for (;; c++) {
+		if (*c >= '0' && *c <= '9') {
+			digits++;
+		} else if (*c == '.' && point < 0) {
+			point = digits;
+		} else {
+			break;
+		}
+	}
+	if (point < 0) {
+		point = digits;
+	}
+	// to_float() reads 18 digits of the mantissa at most.
+	int64_t exponent = digits > 18 ? point - 18 : point - digits;
+	if (*c == 'e' || *c == 'E') {
+		c++;
+		bool exponent_negative = false;
+		if (*c == '+' || *c == '-') {
+			exponent_negative = *c == '-';
+			c++;
+		}
+		int64_t value = 0;
+		for (; *c >= '0' && *c <= '9'; c++) {
+			if (value < 1000000) {
+				value = value * 10 + (*c - '0');
+			}
+		}
+		exponent += exponent_negative ? -value : value;
+	}
+	if (exponent < -511) {
+		r_value = negative ? -0.0 : 0.0;
+		return true;
+	}
+	if (exponent > 511) {
+		return false;
+	}
+	r_value = p_text.to_float();
+	return Math::is_finite(r_value);
+}
+
+} // namespace NumberText

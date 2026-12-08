@@ -36,6 +36,7 @@
 #include "core/io/json.h"
 #include "core/io/key_value_scanner.h"
 #include "core/io/missing_resource.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer_internal.h"
 #include "core/io/text_data_file.h"
@@ -766,11 +767,8 @@ static bool _to_double(const Variant &p_value, double &r_value) {
 		case Variant::STRING:
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
-			if (text.is_valid_int() || text.is_valid_float()) {
-				r_value = text.to_float();
-				return true;
-			}
-			return false;
+			// Beyond double (`1e999`) the text does not convert (#721).
+			return (text.is_valid_int() || text.is_valid_float()) && NumberText::to_float(text, r_value);
 		}
 		default:
 			return false;
@@ -792,11 +790,15 @@ static bool _to_int(const Variant &p_value, int64_t &r_value) {
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
 			if (text.is_valid_int()) {
+				if (!NumberText::int_fits(text)) {
+					return false; // Beyond 64 bits (#721).
+				}
 				r_value = text.to_int();
 				return true;
 			}
-			if (text.is_valid_float()) {
-				r_value = int64_t(text.to_float());
+			double number = 0.0;
+			if (text.is_valid_float() && NumberText::to_float(text, number)) {
+				r_value = int64_t(number);
 				return true;
 			}
 			return false;

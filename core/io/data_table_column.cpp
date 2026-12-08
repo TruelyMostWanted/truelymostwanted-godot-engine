@@ -32,6 +32,7 @@
 
 #include "core/core_constants.h"
 #include "core/io/data_table_schema.h"
+#include "core/io/number_text.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/variant_utility.h"
@@ -272,14 +273,19 @@ bool DataTableColumn::text_to_type(Variant::Type p_type, const String &p_text, V
 			return false;
 		}
 		case Variant::INT:
-			if (text.is_valid_int()) {
+			if (text.is_valid_int() && NumberText::int_fits(text)) {
 				r_value = text.to_int();
 				return true;
 			}
 			return false;
 		case Variant::FLOAT:
 			if (text.is_valid_float()) {
-				r_value = text.to_float();
+				// Beyond double (`1e999`) the text does not convert (#721).
+				double number = 0.0;
+				if (!NumberText::to_float(text, number)) {
+					return false;
+				}
+				r_value = number;
 				return true;
 			}
 			if (text == "inf" || text == "-inf") {

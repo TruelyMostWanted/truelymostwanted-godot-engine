@@ -35,6 +35,7 @@
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/xml_writer.h"
 #include "core/math/math_funcs.h"
@@ -2117,9 +2118,11 @@ static Variant::Type _data_table_literal_type(const String &p_text) {
 		return Variant::STRING;
 	}
 	if (p_text.is_valid_int()) {
-		return String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
+		return NumberText::int_fits(p_text) && String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
 	}
-	return p_text.is_valid_float() ? Variant::FLOAT : Variant::STRING;
+	// `1e999` reads as inf and writes back as `inf`: text (#721).
+	double number = 0.0;
+	return p_text.is_valid_float() && NumberText::to_float(p_text, number) ? Variant::FLOAT : Variant::STRING;
 }
 
 // The type of a column from its cells: one type, or FLOAT for INT and FLOAT. Text cells count as the type of their literal

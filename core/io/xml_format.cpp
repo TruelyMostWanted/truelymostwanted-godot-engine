@@ -31,6 +31,7 @@
 #include "xml_format.h"
 
 #include "core/io/data_table_schema.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/xml_parser.h"
 #include "core/io/xml_writer.h"
@@ -820,7 +821,7 @@ static Variant _xml_infer(const String &p_text) {
 	if (p_text == "false") {
 		return false;
 	}
-	if (p_text.is_valid_int()) {
+	if (p_text.is_valid_int() && NumberText::int_fits(p_text)) {
 		return p_text.to_int();
 	}
 	if (p_text == "inf") {
@@ -832,8 +833,10 @@ static Variant _xml_infer(const String &p_text) {
 	if (p_text == "nan") {
 		return Math::NaN;
 	}
-	if (p_text.is_valid_float()) {
-		return p_text.to_float();
+	// A whole number beyond 64 bits is a float; beyond double (`1e999`) the value stays text (#721).
+	double number = 0.0;
+	if (p_text.is_valid_float() && NumberText::to_float(p_text, number)) {
+		return number;
 	}
 	return p_text;
 }
