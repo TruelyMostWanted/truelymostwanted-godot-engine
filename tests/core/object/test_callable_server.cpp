@@ -32,7 +32,6 @@
 
 TEST_FORCE_LINK(test_callable_server)
 
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
 #include "core/object/named_call.h"
@@ -185,7 +184,10 @@ TEST_CASE("[CallableServer] Errors: unknown name, wrong argument count, invalid 
 	CHECK(server->call_named("test/unknown") == Variant());
 
 	server->register_callable("test/sum", callable_mp_static(&_sum));
+#ifdef DEBUG_ENABLED
+	// I can check a wrong argument count only in debug builds: a release build does not check it for a callable_mp.
 	CHECK(server->call_checked("test/sum", Array(), false, results) == ERR_INVALID_PARAMETER);
+#endif // DEBUG_ENABLED
 	CHECK(server->register_callable(StringName(), callable_mp_static(&_sum)) == 0);
 	CHECK(server->register_callable("test/null", Callable()) == 0);
 	CHECK_FALSE(server->unregister_callable("test/sum", "text"));
@@ -322,23 +324,6 @@ TEST_CASE("[NamedCall] Runs with stored arguments, mode and source") {
 	CHECK(server->unregister_callable("test/named", callable_mp_static(&_first)));
 	CHECK(server->unregister_callable("test/named", callable_mp_static(&_second)));
 	CHECK(server->unregister_callable("test/source", callable_mp_static(&_echo_source)));
-}
-
-TEST_CASE("[CallableServer] Declared names fall back to the key of earlier builds") {
-	ProjectSettings *project = ProjectSettings::get_singleton();
-	const bool had_new = project->has_setting(CallableServer::SETTING_NAMES);
-	const Variant old_new = had_new ? project->get_setting(CallableServer::SETTING_NAMES) : Variant();
-	const bool had_legacy = project->has_setting(CallableServer::SETTING_NAMES_LEGACY);
-	const Variant old_legacy = had_legacy ? project->get_setting(CallableServer::SETTING_NAMES_LEGACY) : Variant();
-
-	project->set_setting(CallableServer::SETTING_NAMES, Variant());
-	project->set_setting(CallableServer::SETTING_NAMES_LEGACY, PackedStringArray({ "old/name" }));
-	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "old/name" }));
-	project->set_setting(CallableServer::SETTING_NAMES, PackedStringArray({ "new/name" }));
-	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "new/name" }));
-
-	project->set_setting(CallableServer::SETTING_NAMES, had_new ? old_new : Variant());
-	project->set_setting(CallableServer::SETTING_NAMES_LEGACY, had_legacy ? old_legacy : Variant());
 }
 
 } // namespace TestCallableServer

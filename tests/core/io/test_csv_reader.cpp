@@ -81,11 +81,11 @@ TEST_CASE("[CSVReader] Rows, quotes, header and byte order mark") {
 
 TEST_CASE("[CSVReader] Options: no header, other delimiter") {
 	const String path = write_csv("csv_reader_options.csv", "a;b\nc;d\n");
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter(";");
-	options->set_csv_headers(false);
-	Ref<CSVReader> reader = CSVReader::open(path, options);
+	Ref<CSV> csv_format;
+	csv_format.instantiate();
+	csv_format->set_delimiter(";");
+	csv_format->set_headers(false);
+	Ref<CSVReader> reader = CSVReader::open(path, Ref<SerializerOptions>(), csv_format);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->get_header().is_empty());
 	CHECK(reader->read_rows(10).size() == 2);

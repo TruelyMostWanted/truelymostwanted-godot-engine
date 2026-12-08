@@ -47,6 +47,7 @@
 #include "core/input/input_actions.h"
 #include "core/input/input_map.h"
 #include "core/input/shortcut.h"
+#include "core/io/cfg_format.h"
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
@@ -55,12 +56,14 @@
 #include "core/io/data_table_array.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/data_table_schema.h"
+#include "core/io/data_table_view.h"
 #include "core/io/dir_access.h"
 #include "core/io/dtls_server.h"
 #include "core/io/files_manifest.h"
 #include "core/io/files_manifest_server.h"
 #include "core/io/files_manifest_validation.h"
 #include "core/io/http_client.h"
+#include "core/io/http_server.h"
 #include "core/io/image_loader.h"
 #include "core/io/image_resource_format.h"
 #include "core/io/ini_format.h"
@@ -74,6 +77,7 @@
 #include "core/io/path_prefix_server.h"
 #include "core/io/pck_build_plan.h"
 #include "core/io/pck_extract_result.h"
+#include "core/io/pck_mount_result.h"
 #include "core/io/pck_package.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
@@ -92,12 +96,14 @@
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/resource_uid.h"
+#include "core/io/save_request.h"
 #include "core/io/serializer_options.h"
 #include "core/io/stream_peer_gzip.h"
 #include "core/io/stream_peer_tls.h"
 #include "core/io/streaming_assets_server.h"
 #include "core/io/tcp_server.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/translation_loader_po.h"
 #include "core/io/udp_server.h"
 #include "core/io/uds_server.h"
@@ -113,6 +119,7 @@
 #include "core/math/triangle_mesh.h"
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/object/named_call.h"
 #include "core/object/script_backtrace.h"
 #include "core/object/script_language_extension.h"
@@ -157,6 +164,8 @@ static Ref<ResourceFormatLoaderResourceXML> resource_loader_resource_xml;
 static Ref<ResourceFormatSaverResourceXML> resource_saver_resource_xml;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ini;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_ini;
+static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
+static Ref<ResourceFormatSaverTextData> resource_saver_text_data_cfg;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_csv;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_csv;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_xml;
@@ -199,6 +208,7 @@ static ResourceUID *resource_uid = nullptr;
 static SeedServer *seed_server = nullptr;
 static TextInsertionServer *text_insertion_server = nullptr;
 static CallableServer *callable_server = nullptr;
+static CommandServer *command_server = nullptr;
 static TextLocalizationServer *text_localization_server = nullptr;
 static ResourceLocalizationServer *resource_localization_server = nullptr;
 
@@ -292,6 +302,10 @@ void register_core_types() {
 	GDREGISTER_CLASS(StreamPeerGZIP);
 	GDREGISTER_CLASS(StreamPeerTCP);
 	GDREGISTER_CLASS(TCPServer);
+	GDREGISTER_CLASS(HTTPServer);
+	GDREGISTER_CLASS(HTTPServerRequest);
+	GDREGISTER_CLASS(HTTPServerResponse);
+	GDREGISTER_INTERNAL_CLASS(HTTPServerConnection);
 
 	// IPC using UNIX domain sockets.
 	GDREGISTER_CLASS(StreamPeerUDS);
@@ -356,10 +370,14 @@ void register_core_types() {
 	ResourceSaver::add_resource_format_saver(resource_saver_resource_xml);
 
 	// Plain data files (no type marker) as INI, CSV and XML resources, after the text-tree loaders above.
-	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini", "cfg" });
+	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_ini);
 	resource_saver_text_data_ini.instantiate("INI");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_ini);
+	resource_loader_text_data_cfg.instantiate("CFG", Vector<String>{ "cfg" });
+	ResourceLoader::add_resource_format_loader(resource_loader_text_data_cfg);
+	resource_saver_text_data_cfg.instantiate("CFG");
+	ResourceSaver::add_resource_format_saver(resource_saver_text_data_cfg);
 	resource_loader_text_data_csv.instantiate("CSV", Vector<String>{ "csv", "tsv" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_csv);
 	resource_saver_text_data_csv.instantiate("CSV");
@@ -392,6 +410,13 @@ void register_core_types() {
 	GDREGISTER_CLASS(NamedCalls);
 	GDREGISTER_ABSTRACT_CLASS(CallableServer);
 	callable_server = memnew(CallableServer);
+	GDREGISTER_CLASS(Command);
+	GDREGISTER_CLASS(Commands);
+	GDREGISTER_CLASS(CommandResult);
+	GDREGISTER_CLASS(CheatStep); // Fork: cheat codes of the CommandServer (#647).
+	GDREGISTER_CLASS(CheatCode); // Fork (#647).
+	GDREGISTER_ABSTRACT_CLASS(CommandServer);
+	command_server = memnew(CommandServer);
 	GDREGISTER_CLASS(OptimizedTranslation);
 	GDREGISTER_ABSTRACT_CLASS(LocalizationCatalog);
 	GDREGISTER_CLASS(TextLocalizationCatalog);
@@ -418,11 +443,13 @@ void register_core_types() {
 	GDREGISTER_CLASS(XMLParser);
 	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
 	GDREGISTER_CLASS(XMLWriter);
+	GDREGISTER_CLASS(TextFile);
+	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
 	GDREGISTER_CLASS(JSON);
-	GDREGISTER_ABSTRACT_CLASS(TextDataFormat);
 	GDREGISTER_CLASS(XMLElement);
 	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(INI);
+	GDREGISTER_CLASS(CFG);
 	GDREGISTER_CLASS(CSV);
 	GDREGISTER_ABSTRACT_CLASS(RecordReader);
 	GDREGISTER_CLASS(CSVReader);
@@ -440,6 +467,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(DataOperation);
 	GDREGISTER_CLASS(DataTableArrayIndex);
 	GDREGISTER_CLASS(DataTableReader);
+	GDREGISTER_CLASS(DataTableView);
 	GDREGISTER_CLASS(RegExMatch);
 	GDREGISTER_CLASS(RegEx);
 
@@ -498,6 +526,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(FilesManifestServer);
 	GDREGISTER_CLASS(FilesManifestValidation);
 	GDREGISTER_CLASS(PCKExtractResult);
+	GDREGISTER_CLASS(PCKMountResult);
 	GDREGISTER_CLASS(PCKPackage);
 	GDREGISTER_CLASS(PCKPackageEntry);
 	GDREGISTER_CLASS(PCKBuildPlan);
@@ -513,6 +542,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(CoreBind::ResourceSaver);
 	GDREGISTER_CLASS(ResourceLoadResult);
 	GDREGISTER_CLASS(ResourceSaveResult);
+	GDREGISTER_ABSTRACT_CLASS(SaveRequest);
 	GDREGISTER_CLASS(CoreBind::OS);
 	GDREGISTER_CLASS(CoreBind::Engine);
 	GDREGISTER_CLASS(CoreBind::Special::ClassDB);
@@ -534,8 +564,9 @@ void register_core_types() {
 	_path_prefix_server = memnew(PathPrefixServer);
 	_resource_loader = memnew(CoreBind::ResourceLoader);
 	_resource_saver = memnew(CoreBind::ResourceSaver);
-	_files_manifest_server = memnew(FilesManifestServer);
 	_pck_package_server = memnew(PCKPackageServer);
+	// After the PCKPackageServer: it connects to the pack signals.
+	_files_manifest_server = memnew(FilesManifestServer);
 	// Registers the locked `streaming://` prefix; `setup()` points it at the files later.
 	_streaming_assets_server = memnew(StreamingAssetsServer);
 	_resource_database = memnew(ResourceDatabase);
@@ -557,9 +588,6 @@ void register_core_settings() {
 	// Since in register core types, globals may not be present.
 	GLOBAL_DEF(PropertyInfo(Variant::DICTIONARY, "filesystem/manifests/autoload", PROPERTY_HINT_DICTIONARY_TYPE, "String;String"), Dictionary());
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/resources/preloads", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
-#ifndef DISABLE_DEPRECATED
-	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/resources/preload_lists", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
-#endif
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "network/limits/tcp/connect_timeout_seconds", PROPERTY_HINT_RANGE, "1,1800,1"), (30));
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "network/limits/unix/connect_timeout_seconds", PROPERTY_HINT_RANGE, "1,1800,1"), (30));
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "network/limits/packet_peer_stream/max_buffer_po2", PROPERTY_HINT_RANGE, "8,64,1,or_greater"), (16));
@@ -569,6 +597,10 @@ void register_core_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/document_limit_mb", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:MiB"), 4);
 	// An edit in the data docks that keeps more for undo asks first (DataOperation::estimate_kept_bytes(), #555).
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/undo_confirm_mb", PROPERTY_HINT_RANGE, "0,4096,1,or_greater,suffix:MiB"), 32);
+	// A table file whose estimated size as a DataTable is above this opens as a DataTableView (pages, #557); 0 never pages.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/memory_budget_mb", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 256);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/memory_budget_mb.web", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 64);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/memory_budget_mb.mobile", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 64);
 	GLOBAL_DEF("threading/worker_pool/max_threads", -1);
 	GLOBAL_DEF("threading/worker_pool/low_priority_thread_ratio", 0.3);
 
@@ -577,6 +609,7 @@ void register_core_settings() {
 	StreamingAssetsServer::register_settings();
 	TextInsertionServer::register_settings();
 	CallableServer::register_settings();
+	CommandServer::register_settings();
 	LocalizationServer::register_settings();
 }
 
@@ -601,6 +634,7 @@ void register_core_singletons() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TranslationServer", TranslationServer::get_singleton()));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextInsertionServer", TextInsertionServer::get_singleton(), "TextInsertionServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("CallableServer", CallableServer::get_singleton(), "CallableServer"));
+	Engine::get_singleton()->add_singleton(Engine::Singleton("CommandServer", CommandServer::get_singleton(), "CommandServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextLocalizationServer", TextLocalizationServer::get_singleton(), "TextLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceLocalizationServer", ResourceLocalizationServer::get_singleton(), "ResourceLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("Input", Input::get_singleton()));
@@ -679,6 +713,7 @@ void unregister_core_types() {
 	memdelete(resource_localization_server);
 	memdelete(text_localization_server);
 	memdelete(text_insertion_server);
+	memdelete(command_server);
 	memdelete(callable_server);
 	memdelete(_resource_text_serializer);
 
@@ -738,6 +773,10 @@ void unregister_core_types() {
 	resource_loader_text_data_ini.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_ini);
 	resource_saver_text_data_ini.unref();
+	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_cfg);
+	resource_loader_text_data_cfg.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_cfg);
+	resource_saver_text_data_cfg.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_csv);
 	resource_loader_text_data_csv.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_csv);

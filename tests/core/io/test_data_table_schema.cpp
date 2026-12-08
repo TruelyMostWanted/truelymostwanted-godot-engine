@@ -122,14 +122,14 @@ TEST_CASE("[DataTableSchema] DataTableColumn hint parsing and text conversion") 
 	CHECK(DataTableColumn::value_to_text(Vector2(1, 2)) == "Vector2(1, 2)");
 }
 
-TEST_CASE("[DataTableSchema] create_from_dictionary() and field access") {
+TEST_CASE("[DataTableSchema] create_from_data() and field access") {
 	Dictionary nested;
 	nested["x"] = Variant::INT;
 	Dictionary shape;
 	shape["name"] = Variant::STRING;
 	shape["pos"] = nested;
 	shape["tags"] = Array{ Variant::STRING };
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(shape);
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(shape);
 	REQUIRE(schema->get_columns().size() == 3);
 	CHECK(schema->find_column("pos") == 1);
 	CHECK(schema->get_column("name")->is_required());
@@ -199,7 +199,7 @@ TEST_CASE("[DataTableSchema] JSON records, nested schemas and arrays") {
 	shape["stats"] = stats;
 	shape["tags"] = Array{ Variant::STRING };
 	shape["drops"] = Array{ drop };
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(shape);
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(shape);
 	schema->get_column("id")->set_unique(true);
 
 	Ref<DataTableValidation> result = schema->validate(JSON::parse_string(json));
@@ -294,7 +294,7 @@ TEST_CASE("[DataTableSchema] INI sections as fields, template for every section,
 	section["hp"] = Variant::INT;
 	section["name"] = Variant::STRING;
 	Ref<DataTableColumn> every_section = make_field("section", Variant::DICTIONARY);
-	every_section->set_schema(DataTableSchema::create_from_dictionary(section));
+	every_section->set_schema(DataTableSchema::create_from_data(section));
 	Ref<DataTableSchema> schema;
 	schema.instantiate();
 	schema->set_extra_columns(DataTableSchema::EXTRA_COLUMN_POLICY_MATCH_TEMPLATE);
@@ -324,7 +324,7 @@ TEST_CASE("[DataTableSchema] XML attributes and child elements as fields") {
 	REQUIRE(xml->parse("<items><item id=\"1\"><name>Sword</name></item><item id=\"x\"/></items>") == OK);
 	Dictionary item;
 	item["id"] = Variant::INT;
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(item);
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(item);
 	schema->get_column("id")->set_required(true);
 	Ref<DataTableColumn> name_field = make_field("name", Variant::STRING);
 	schema->add_column(name_field);
@@ -349,7 +349,7 @@ TEST_CASE("[DataTableSchema] resolve_lines() for many JSON records, in and out o
 	Dictionary shape;
 	shape["id"] = Variant::INT;
 	shape["hp"] = Variant::INT;
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(shape);
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(shape);
 	schema->get_column("hp")->set_range(0, 100);
 
 	Ref<DataTableValidation> result = schema->validate(JSON::parse_string(json));

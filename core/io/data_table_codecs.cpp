@@ -187,7 +187,34 @@ Dictionary DataTableRecords::to_map(const Array &p_list, int *r_dropped) {
 	return map;
 }
 
-Variant DataTableRecords::as_records(const Variant &p_container) {
+bool DataTableRecords::is_tree_node(const Variant &p_value) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		for (const Variant &item : Array(p_value)) {
+			if (item.get_type() == Variant::DICTIONARY || item.get_type() == Variant::ARRAY) {
+				return true;
+			}
+		}
+		return false;
+	}
+	return p_value.get_type() == Variant::DICTIONARY;
+}
+
+bool DataTableRecords::is_single_record(const Variant &p_container) {
+	if (p_container.get_type() != Variant::DICTIONARY || Dictionary(p_container).is_empty()) {
+		return false;
+	}
+	for (const KeyValue<Variant, Variant> &entry : Dictionary(p_container)) {
+		if (is_tree_node(entry.value)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+Variant DataTableRecords::as_records(const Variant &p_container, bool p_single_as_row) {
+	if (p_single_as_row && is_single_record(p_container)) {
+		return Array{ p_container };
+	}
 	if (p_container.get_type() == Variant::ARRAY) {
 		Array records;
 		for (const Variant &element : Array(p_container)) {
@@ -313,7 +340,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 	return ERR_INVALID_DATA;
 }
 
-// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`xml_cell_style`). Readers accept both.
+// XML: `<Items><Item><Id>1</Id>...</Item></Items>`, or the cells as attributes (`XML.cell_style`). Readers accept both.
 // A name that is no XML name is written with `_xHHHH_` for each character that is not allowed (`Max HP` is `Max_x0020_HP`);
 // readers undo it.
 
@@ -384,7 +411,7 @@ Error DataTableRecordIO::read_with(const DataTableCodec &p_codec, const String &
 	Ref<RecordReader> reader = p_codec.create_reader();
 	reader->set_table_hint(r_context.table_name);
 	reader->set_extension(r_context.extension);
-	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options) : reader->open_file(p_path, r_context.options);
+	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options, r_context.format) : reader->open_file(p_path, r_context.options, r_context.format);
 	if (err != OK) {
 		r_context.error = reader->get_error_message();
 		return err;
@@ -450,6 +477,18 @@ void DataTable::_register_core_codecs() {
 	ini.extensions = "ini,cfg";
 	ini.text_cells = true;
 	ini.keyed = true;
+	ini.get_table_names = [](const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) -> Error {
+		Ref<INIReader> reader;
+		reader.instantiate();
+		const Error err = reader->open_file(p_path, r_context.options, r_context.format);
+		if (err != OK) {
+			r_context.error = reader->get_error_message();
+			return err;
+		}
+		r_names = reader->get_file_tables();
+		reader->close();
+		return OK;
+	};
 	ini.create_reader = []() -> Ref<RecordReader> { return memnew(INIReader); };
 	ini.create_writer = []() -> Ref<RecordWriter> { return memnew(INIWriter); };
 	register_codec(FORMAT_INI, ini);

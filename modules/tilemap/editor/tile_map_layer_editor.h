@@ -402,6 +402,7 @@ private:
 
 	Control *custom_overlay = nullptr;
 	void _draw_overlay();
+	void _draw_quadrants(const TileMapLayer *p_layer, const Ref<TileSet> &p_tile_set, const Transform2D &p_xform, const Transform2D &p_xform_inv);
 
 	// Vector to keep plugins.
 	Vector<TileMapLayerSubEditorPlugin *> tile_map_editor_plugins;

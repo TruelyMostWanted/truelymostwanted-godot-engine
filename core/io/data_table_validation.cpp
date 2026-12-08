@@ -30,6 +30,7 @@
 
 #include "data_table_validation.h"
 
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -123,7 +124,7 @@ void DataTableValidation::resolve_lines(const String &p_text) {
 		int skip = 0;
 		for (const String &segment : issue.path.split("/")) {
 			if (segment.is_valid_int()) {
-				skip = segment.to_int();
+				skip = NumberText::to_int(segment);
 				continue;
 			}
 			const String key = segment.replace("~1", "/").replace("~0", "~");
@@ -252,6 +253,13 @@ void DataTableValidation::_bind_methods() {
 	BIND_ENUM_CONSTANT(ISSUE_KIND_DUPLICATE_KEY);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_PARSE_ERROR);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_INVALID_LOCALE);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_HEADING_LEVEL_SKIPPED);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_HEADING_DUPLICATE);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_CODE_FENCE_UNCLOSED);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_TABLE_COLUMN_COUNT);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_LINK_BROKEN);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_IMAGE_BROKEN);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_TRAILING_SPACES);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_MAX);
 	BIND_CONSTANT(POSITION_NONE);
 }

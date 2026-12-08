@@ -46,13 +46,33 @@ class TOMLReader : public RecordReader {
 	// The text of the record being read (kept for the next one).
 	LocalVector<uint8_t> slice_bytes;
 
-	bool _header(const LocalVector<uint8_t> &p_line, bool &r_array, Vector<String> &r_parts);
-	void _track_multiline(const LocalVector<uint8_t> &p_line);
-	bool _is_record_start(const LocalVector<uint8_t> &p_line, String *r_key);
+	// The parts of a header line (`[[T]]`, `[T.key]`) as Strings; false if the line is no header (or inside a multi-line string).
+	bool _header(const char *p_begin, const char *p_end, bool &r_array, Vector<String> &r_parts);
+	// The same without Strings: the first two parts as bytes in the line (HEADER_SLOW: a non-ASCII line, _header() reads it).
+	struct HeaderParts {
+		const char *begin[2] = { nullptr, nullptr };
+		const char *end[2] = { nullptr, nullptr };
+		int count = 0;
+		bool array = false;
+	};
+	enum HeaderKind {
+		HEADER_NONE,
+		HEADER_YES,
+		HEADER_SLOW
+	};
+	HeaderKind _scan_header(const char *p_begin, const char *p_end, HeaderParts &r_parts) const;
+	void _track_multiline(const char *p_begin, const char *p_end);
+	bool _is_record_start(const char *p_begin, const char *p_end, String *r_key);
 	Error _read_whole(const String &p_reason);
+	bool _read_flat(const LocalVector<uint8_t> &p_slice);
+	// One `key = value` line (trimmed) of a flat record, or its `[[T]]` header (`r_header` false until then); false if not flat.
+	bool _flat_line(const char *p_begin, const char *p_end, bool &r_header);
+	// The record at the window in the window's memory (plain values only). False: the generic code reads it.
+	bool _read_record_view();
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override;
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;

@@ -1552,6 +1552,9 @@
 		</member>
 		<member name="AccessibilitySettingsServer" type="AccessibilitySettingsServer" setter="" getter="">
 		</member>
+		<member name="AchievementsServer" type="AchievementsServer" setter="" getter="">
+			The [AchievementsServer] singleton.
+		</member>
 		<member name="AudioBusSettingsServer" type="AudioBusSettingsServer" setter="" getter="">
 			The [AudioBusSettingsServer] singleton.
 		</member>
@@ -1574,6 +1577,9 @@
 		</member>
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
+		</member>
+		<member name="CommandServer" type="CommandServer" setter="" getter="">
+			The [CommandServer] singleton.
 		</member>
 		<member name="DisplayServer" type="DisplayServer" setter="" getter="">
 			The [DisplayServer] singleton.
@@ -1731,6 +1737,9 @@
 		</member>
 		<member name="ShadowSettingsServer" type="ShadowSettingsServer" setter="" getter="">
 			The [ShadowSettingsServer] singleton.
+		</member>
+		<member name="StatisticsServer" type="StatisticsServer" setter="" getter="">
+			The [StatisticsServer] singleton.
 		</member>
 		<member name="StreamingAssetsServer" type="StreamingAssetsServer" setter="" getter="">
 			The [StreamingAssetsServer] singleton.

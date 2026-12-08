@@ -45,4 +45,20 @@ String get_temp_path(const String &p_suffix);
 class TestProjectSettingsInternalsAccessor {
 public:
 	static String &resource_path();
+	static bool &using_datapack();
+};
+
+// Mounting a pack through ProjectSettings (PCKPackageServer::mount()) switches `res://` directory access to DirAccessPack
+// for the rest of the run. DirAccessPack cannot remove or rename, so ResourceSaver::set_uid() of later tests left
+// `<file>.uidren` next to their files. While this guard lives, ProjectSettings counts as using a data pack already and
+// keeps the directory access (#721).
+class TestPackMountGuard {
+	bool was_using_datapack = false;
+
+public:
+	TestPackMountGuard() {
+		was_using_datapack = TestProjectSettingsInternalsAccessor::using_datapack();
+		TestProjectSettingsInternalsAccessor::using_datapack() = true;
+	}
+	~TestPackMountGuard() { TestProjectSettingsInternalsAccessor::using_datapack() = was_using_datapack; }
 };

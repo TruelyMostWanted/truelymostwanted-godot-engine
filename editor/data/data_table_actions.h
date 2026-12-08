@@ -37,6 +37,8 @@
 class Button;
 class Control;
 class DataTableContainer;
+class DataTableView;
+class DataTableViewEdit;
 class TextEditorBase;
 class UndoRedo;
 
@@ -68,13 +70,17 @@ class DataTableActions {
 	static void _restore(const Ref<DataFileTable> &p_table, const Variant &p_snapshot);
 	static void _call(const Ref<DataFileTable> &p_table, const Callable &p_callable);
 	// The text change of an edit of a text source as [from, old text, new text], only the part that differs (empty when
-	// the source keeps no text). Undo and redo splice it in when the patched text differs: a reverted cell or a row
-	// that comes back is written by the adapter in its own spelling, the file gets its exact text back.
+	// the source keeps no text; [whole text before] when the edit dropped the text). Undo and redo splice it in when the
+	// patched text differs: a reverted cell or a row that comes back is written by the adapter in its own spelling, the
+	// file gets its exact text back.
 	static Array _text_change(const String &p_before, const String &p_after);
 	static bool _splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
 	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change);
 	// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
 	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change);
+	// An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
+	static void _set_text(const Ref<DataFileTable> &p_table, const String &p_text);
+	static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after);
 	static UndoRedo *_get_history(int p_history_id);
 	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 
@@ -84,6 +90,11 @@ class DataTableActions {
 	static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 	// True when the dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
 	static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+
+	// The edits of a paged file (#557): one DataTableViewEdit per action, applied to the view by row id.
+	static void _view_apply(const Ref<DataTableViewEdit> &p_edit);
+	static void _view_revert(const Ref<DataTableViewEdit> &p_edit);
+	static bool _view_record(int p_history_id, const String &p_name, const Ref<DataTableViewEdit> &p_edit);
 
 public:
 	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
@@ -117,6 +128,14 @@ public:
 	// (and records nothing) when there are none, so the dock can tell the user. A one-cell edit of the cell of the
 	// newest step of the history merges into that step.
 	static bool set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// The edits of a file above the memory budget, shown as a DataTableView (#557): the rows are page rows of the view's
+	// table. The actions keep row ids and the generation of the view, so undo and redo work on rows of other pages, after
+	// a sort or a filter and after a save of the file (the view translates the ids). A value of Variant() erases the cell.
+	static bool view_set_cells(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Inserts an empty row before a page row; returns the page row of the new row, -1 when the view refused it.
+	static int view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row);
+	static void view_remove_rows(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows);
+
 	// Inserts an empty row before `p_row`; returns the row added.
 	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row);
 	static void remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
@@ -125,7 +144,7 @@ public:
 	static void rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
 	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type);
 
-	// The text of a JSON or TextDataFormat resource (CSV included): the kept text, or the encoded data.
+	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
 	static String get_text(const Resource *p_resource);
 	static TextEditorBase *get_text_editor(const Ref<Resource> &p_resource);
 	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works

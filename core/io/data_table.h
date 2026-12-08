@@ -44,6 +44,7 @@
 // column marks absent cells with one bit per row, allocated with its first absent cell.
 struct DataTableChunk;
 class DataOperation;
+class Node;
 
 class DataTable : public Resource {
 	GDCLASS(DataTable, Resource);
@@ -76,16 +77,16 @@ private:
 	static inline DataTableCodec codecs[FORMAT_MAX];
 	static void _register_core_codecs();
 	static void _register_binary_codec();
-	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options);
+	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format = Ref<Resource>());
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
 	// Moves the dense cells of a sink column into the table column of the same type.
 	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
 	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
-	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
+	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const StringName &p_table_name = StringName());
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
 	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
-	static inline thread_local String last_load_error;
+	static thread_local String last_load_error;
 	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
@@ -178,6 +179,10 @@ private:
 
 protected:
 	static void _bind_methods();
+	static void _bind_node_methods(); // data_table_nodes.cpp: the bindings that name Node (#614).
+	// A table of create_from_nodes() with Dictionary cells, as dotted columns for a CSV file (nested_mode DEFAULT writes
+	// flat there); null if the table or the options need no change.
+	Ref<DataTable> _get_flat_node_table(Format p_format, const Ref<SerializerOptions> &p_options) const;
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
 
 public:
@@ -263,27 +268,46 @@ public:
 
 	// Arrays: a typed array of resources (RefCounted classes, scripts) gives one column per stored property, an
 	// Array[Dictionary] or untyped array is a list of records. A schema overrides the columns of the class.
-	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
+	// `p_options` chooses the properties (`property_filter`, `filter_mode`) and how nested resources become cells (`nested_mode`).
+	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
 	Error fill_array(Array p_target) const;
 	// Like save() and load_table() + fill_array(), without the intermediate table.
-	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableValidation> &p_validation = Ref<DataTableValidation>());
+	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableValidation> &p_validation = Ref<DataTableValidation>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+
+	// Node tables (#614, data_table_nodes.cpp). `p_mode` is a Node::NodeTableMode. The first column `node_path` (the key)
+	// holds the path of each node: relative to `p_root` (`p_root` itself is ".") or absolute. The other columns are the
+	// stored properties of the nodes, chosen by the options like create_from_array(); a node without a property leaves
+	// its cell absent.
+	static Ref<DataTable> create_from_nodes(Node *p_root, int p_mode, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_use_relative_paths = true);
+	// The same for the given nodes (they should be `p_root` and its descendants; the paths are relative to `p_root`).
+	static Ref<DataTable> create_from_node_list(Node *p_root, const LocalVector<Node *> &p_nodes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_use_relative_paths = true);
+	// Writes the present cells that differ from the node's value back, finding each row's node by `node_path` (or the
+	// key column) from `p_root`. A missing node is skipped with one warning.
+	Error apply_to_nodes(Node *p_root) const;
 
 	// Formats. The text written is canonical: no comments, the order and indent of the options.
-	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
-	PackedByteArray to_bytes(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
-	static Ref<DataTable> create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<DataTable> create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	PackedByteArray to_bytes(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	static Ref<DataTable> create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	static Ref<DataTable> create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
 	// The format from the file extension. The current schema gives the types of the matching columns.
-	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	// Writes `p_source` (rows streamed by the caller, DataTableView #557) to a file in the format of the path, with the table name and key column of this table. Not bound.
+	Error save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
 	static String take_last_load_error() {
 		const String error = last_load_error;
 		last_load_error = String();
 		return error;
 	}
-	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	// The tables of a file in file order (#728): the INI section prefixes, the SQLite tables. Empty for a format with one
+	// table per file or a file that cannot be read. `table_name` selects one of them for load().
+	static PackedStringArray get_file_table_names(const String &p_path);
+	// C++: one table of a text with several (an INI section prefix, #728), as create_from_text(). Not bound.
+	static Ref<DataTable> create_from_text_table(const String &p_text, Format p_format, const StringName &p_table_name, const Ref<Resource> &p_text_format = Ref<Resource>());
 	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
 	String get_format_issue(Format p_format) const;
 
@@ -300,6 +324,9 @@ public:
 	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
 	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
 	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
+	// The type of a column of cell texts as load() infers it with `infer_types`: INT, FLOAT or BOOL when every text is that
+	// literal (INT and FLOAT make FLOAT), else STRING. Used by the Data Tree for XML attributes (#729).
+	static Variant::Type infer_text_type(const LocalVector<Variant> &p_texts);
 
 	DataTable();
 };

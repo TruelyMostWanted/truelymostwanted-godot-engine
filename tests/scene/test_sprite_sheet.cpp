@@ -33,10 +33,12 @@
 TEST_FORCE_LINK(test_sprite_sheet)
 
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/sprite_frames.h"
 #include "scene/resources/sprite_sheet.h"
+#include "tests/test_tools.h"
 
 namespace TestSpriteSheet {
 
@@ -202,16 +204,16 @@ TEST_CASE("[SceneTree][SpriteSheet] JSON round-trips with order and a prefixed t
 	CHECK(error.contains("\"a\""));
 }
 
-TEST_CASE("[SceneTree][SpriteSheet] to_text uses SerializerOptions and rejects other formats") {
+TEST_CASE("[SceneTree][SpriteSheet] to_text uses a JSON format and rejects other formats") {
 	Ref<ImageTexture> sheet = make_sheet();
 	Ref<SpriteSheet> atlas = make_atlas(sheet);
 
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_indent("\t");
-	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, options).contains("\n\t\"AtlasImages\""));
-	options->set_indent("");
-	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, options);
+	Ref<JSON> json_format;
+	json_format.instantiate();
+	json_format->set_indent("\t");
+	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format).contains("\n\t\"AtlasImages\""));
+	json_format->set_indent("");
+	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format);
 	CHECK_FALSE(one_line.contains("\n"));
 
 	Ref<SpriteSheet> copy = make_atlas(sheet);
@@ -492,6 +494,21 @@ TEST_CASE("[SceneTree][SpriteSheet] Grid rectangles, unique names and add_region
 	CHECK(atlas->make_unique_region_name("bad/") == String());
 	ERR_PRINT_ON;
 	CHECK(atlas->get_region_count() == count);
+}
+
+TEST_CASE("[SceneTree][SpriteSheet] Coordinates beyond 32 bits are parse errors without console output") {
+	ErrorDetector errors;
+	String path;
+	LocalVector<SpriteSheet::Entry> entries;
+	String error;
+	for (const String &x : { String("\"99999999999999999999\""), String("1e300"), String("4294967296"), String("-1e300") }) {
+		const String json = vformat("{\"TexturePath\": \"res://a.png\", \"AtlasImages\": {\"a\": {\"X\": %s, \"Y\": 2, \"Width\": 3, \"Height\": 4}}}", x);
+		CHECK_MESSAGE(SpriteSheet::parse_json(json, path, entries, error) == ERR_PARSE_ERROR, x);
+	}
+	CHECK(SpriteSheet::parse_json("{\"TexturePath\": \"res://a.png\", \"AtlasImages\": {\"a\": {\"X\": \"2147483647\", \"Y\": 2, \"Width\": 3, \"Height\": 4}}}", path, entries, error) == OK);
+	REQUIRE(entries.size() == 1);
+	CHECK(entries[0].rect.position.x == 2147483647);
+	CHECK_FALSE(errors.has_error);
 }
 
 } // namespace TestSpriteSheet

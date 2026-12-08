@@ -467,6 +467,7 @@ TEST_CASE("[SceneTree][Audio][SubtitlePlayer] A rebuild keeps the active segment
 
 	// An edit that changes no segment keeps the subtitle as it is.
 	animation->add_track(Animation::TYPE_VALUE);
+	animation->track_set_path(1, NodePath("Voice:volume_db"));
 	SceneTree::get_singleton()->process(0.0);
 	CHECK(player->get_playback()->get_subtitle() == built);
 	CHECK(built->get_segment_count() == 2);

@@ -44,6 +44,7 @@ class Button;
 class ConfirmationDialog;
 class DataTableContainer;
 class DataTableEditor;
+class DataTableView;
 class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
@@ -181,6 +182,8 @@ private:
 
 	OpenFile *_get_current_file();
 	Ref<DataFileTable> _get_table() const;
+	// The view of the current file when it is above the memory budget (#557): its edits are DataTableActions.view_*().
+	Ref<DataTableView> _get_view() const;
 	Ref<LocalizationCatalog> _get_catalog() const;
 	DataTableEditorExtension *_get_extension(const Ref<Resource> &p_resource) const;
 	void _set_message(const String &p_message);
@@ -303,6 +306,9 @@ class EditorContextMenuPluginDataTable : public EditorContextMenuPlugin {
 	void _open_data_tree(const Dictionary &p_data);
 
 public:
+	// True if the first line of the CSV at p_path is the header Path,Key,Value (a data tree, #729).
+	static bool has_path_header(const String &p_path);
+
 	using EditorContextMenuPlugin::get_options;
 	virtual void get_options(const OptionsData &p_data) override;
 };

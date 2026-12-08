@@ -89,6 +89,7 @@ private:
 		StringName name;
 		int width = 0; // 0: automatic.
 		int auto_width = -1; // -1: not measured yet.
+		mutable int auto_width_rows = -1; // Rows sampled for auto_width; 0: measured without rows, measured again when rows arrive.
 		bool expand = false;
 		bool editable = true;
 		Ref<DataTableColumn> field;
@@ -148,6 +149,7 @@ private:
 	// all rows from the offset.
 	int row_offset = 0;
 	int row_limit = 0;
+	int row_number_offset = 0; // Added to the numbers of the rows (a page of a DataTableView, #557).
 
 	// Selection in table rows, as ranges (select all is one range, whatever the table size). In SELECTION_KIND_CELLS
 	// the selection is the rectangle of view cells from the anchor to the cursor. row_total: the rows the grid
@@ -344,6 +346,9 @@ protected:
 	int _get_view_row_count() const;
 	// After rows were inserted, removed or hidden.
 	virtual void _rows_changed();
+	// True when a subclass hides rows of its own (a folder): _filter_row() is then asked also without filter text.
+	// Call refilter() when what it hides changes. C++ only, not exposed to scripts.
+	virtual bool _has_row_filter() const { return false; }
 	// Called once before _filter_row() is asked for every row of a new filter (sources that search as a whole).
 	// C++ only, not exposed to scripts.
 	virtual void _begin_filter();
@@ -426,12 +431,15 @@ public:
 	void set_filter_column(int p_column);
 	int get_filter_column() const { return filter_column; }
 	void set_filter_case_sensitive(bool p_sensitive);
+	void refilter(); // Asks _filter_row() for every row again. C++ only.
 	bool is_filter_case_sensitive() const { return filter_case_sensitive; }
 	void set_filter(const String &p_text, int p_column = FILTER_ALL_COLUMNS);
 	int get_shown_row_count() const { return _get_view_row_count(); }
 	void set_row_offset(int p_offset);
 	int get_row_offset() const { return row_offset; }
 	void set_row_limit(int p_limit);
+	void set_row_number_offset(int p_offset);
+	int get_row_number_offset() const { return row_number_offset; }
 	int get_row_limit() const { return row_limit; }
 	void set_row_range(int p_offset, int p_limit);
 

@@ -119,14 +119,6 @@
 				Returns the first error found ([constant OK] if there was none). Files that fail to load are skipped; the others are still loaded.
 			</description>
 		</method>
-		<method name="preload_from_list" deprecated="Use [method preload_from] instead.">
-			<return type="int" enum="Error" />
-			<param index="0" name="preloads" type="Preloads" />
-			<param index="1" name="use_threads" type="bool" default="true" />
-			<description>
-				Deprecated alias of [method preload_from].
-			</description>
-		</method>
 		<method name="preload_resource">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />

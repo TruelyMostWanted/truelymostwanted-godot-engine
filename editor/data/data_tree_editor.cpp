@@ -32,11 +32,13 @@
 
 #include "core/input/input_event.h"
 #include "core/io/config_file.h"
+#include "core/io/csv_format.h"
+#include "core/io/data_table_codec.h"
 #include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -63,6 +65,7 @@
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/menu_button.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
@@ -74,10 +77,7 @@
 // DataTreeEditor
 
 String DataTreeEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
 	return String();
@@ -136,13 +136,14 @@ bool DataTreeEditor::_can_edit() {
 }
 
 void DataTreeEditor::_select_container(OpenFile &p_file, const PackedStringArray &p_path) {
-	if (p_file.table.is_valid() && p_file.table->get_location().key == Variant(DataTreeAdapter::join_path(p_path))) {
+	if (p_file.table.is_valid() && p_file.table->get_location().key == Variant(DataTreeAdapter::join_path(p_path)) && p_file.table->get_location().single_as_row != p_file.as_record) {
 		return;
 	}
 	DataFileTable::Location location;
 	location.kind = SNAME("document");
 	location.key = DataTreeAdapter::join_path(p_path);
 	location.name = p_file.adapter->format_path(p_path);
+	location.single_as_row = !p_file.as_record;
 	p_file.table = DataFileTable::create_for(p_file.resource, location);
 	if (p_file.table.is_valid() && p_file.schema.is_valid()) {
 		p_file.table->set_hint_schema(p_file.schema);
@@ -154,6 +155,42 @@ void DataTreeEditor::_select_container(OpenFile &p_file, const PackedStringArray
 			p_file.expanded.push_back(parent);
 		}
 	}
+}
+
+bool DataTreeEditor::is_shown_as_record(const String &p_file) {
+	const PackedStringArray files = EditorSettings::get_singleton()->get_project_metadata("data_tree", "as_record_files", PackedStringArray());
+	return !p_file.is_empty() && files.has(p_file);
+}
+
+void DataTreeEditor::set_shown_as_record(const String &p_file, bool p_as_record) {
+	PackedStringArray files = EditorSettings::get_singleton()->get_project_metadata("data_tree", "as_record_files", PackedStringArray());
+	if (p_file.is_empty() || files.has(p_file) == p_as_record) {
+		return;
+	}
+	if (p_as_record) {
+		files.push_back(p_file);
+	} else {
+		files.erase(p_file);
+	}
+	EditorSettings::get_singleton()->set_project_metadata("data_tree", "as_record_files", files);
+}
+
+void DataTreeEditor::_view_selected(int p_index) {
+	OpenFile *file = _get_current_file();
+	if (!file || file->as_record == (p_index == 1)) {
+		return;
+	}
+	if (file->table.is_null() || !file->table->is_single_record()) {
+		view_button->select(file->as_record ? 1 : 0); // The switch is for a single node only.
+		return;
+	}
+	file->table->flush();
+	file->as_record = p_index == 1;
+	set_shown_as_record(file->resource->get_path(), file->as_record);
+	// A new table: the edits in the history keep the table of the other view.
+	_select_container(*file, DataTreeAdapter::split_path(String(file->table->get_location().key)));
+	tree_dirty = true; // The row counts in the tree.
+	_queue_update();
 }
 
 void DataTreeEditor::_set_message(const String &p_message) {
@@ -184,8 +221,11 @@ String DataTreeEditor::get_rows_suffix(int p_count) {
 	return vformat(TTRN(" (%d row)", " (%d rows)", p_count), p_count);
 }
 
-int DataTreeEditor::get_row_count(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path) {
+int DataTreeEditor::get_row_count(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, bool p_single_as_row) {
 	const Variant data = p_adapter->get_container(p_path);
+	if (p_single_as_row && !Object::cast_to<CSV>(p_adapter->get_resource().ptr()) && DataTableRecords::is_single_record(data)) {
+		return 1;
+	}
 	if (data.get_type() == Variant::ARRAY) {
 		return Array(data).size();
 	}
@@ -213,10 +253,17 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		PackedStringArray child_path = path;
 		child_path.push_back(entry.segment);
 		TreeItem *child = tree->create_item(p_item);
+		ERR_FAIL_NULL(child);
 		child->set_text(0, entry.key);
-		child->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), child_path)));
+		child->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), child_path, !file->as_record)));
 		child->set_icon(0, get_editor_theme_icon(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("Array") : SNAME("Dictionary")));
 		child->set_tooltip_text(0, file->adapter->format_path(child_path));
+		if (entry.issue_count > 0) {
+			// The problems of the format's checks (Markdown): a warning icon, the count and the first message.
+			child->set_icon(0, get_editor_theme_icon(SNAME("NodeWarning")));
+			child->set_suffix(0, child->get_suffix(0) + "  " + vformat(TTRN("(%d issue)", "(%d issues)", entry.issue_count), entry.issue_count));
+			child->set_tooltip_text(0, child->get_tooltip_text(0) + "\n" + entry.issue);
+		}
 		child->set_metadata(0, child_path);
 		child->set_editable(0, named); // List items have no name to change.
 		if (file->table.is_valid() && String(file->table->get_location().key) == DataTreeAdapter::join_path(child_path)) {
@@ -242,7 +289,7 @@ void DataTreeEditor::_build_tree() {
 		TreeItem *root = tree->create_item();
 		const String path = file->resource->get_path();
 		root->set_text(0, path.is_empty() ? vformat(TTR("[unsaved %s]"), file->resource->get_class()) : path.get_file());
-		root->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), PackedStringArray())));
+		root->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), PackedStringArray(), !file->as_record)));
 		root->set_icon(0, EditorNode::get_singleton()->get_object_icon(file->resource.ptr(), "File"));
 		root->set_tooltip_text(0, path);
 		root->set_metadata(0, PackedStringArray());
@@ -269,10 +316,26 @@ void DataTreeEditor::_item_collapsed(TreeItem *p_item) {
 	}
 	const TreeItem *first = p_item->get_first_child();
 	if (first && first->get_metadata(0).get_type() == Variant::NIL) {
-		building = true;
-		_fill_item(p_item);
-		building = false;
+		callable_mp(this, &DataTreeEditor::_fill_expanded).call_deferred(p_item->get_metadata(0));
 	}
+}
+
+void DataTreeEditor::_fill_expanded(const PackedStringArray &p_path) {
+	TreeItem *item = tree->get_root();
+	for (int depth = 0; item && depth < p_path.size(); depth++) {
+		TreeItem *child = item->get_first_child();
+		while (child && PackedStringArray(child->get_metadata(0)) != p_path.slice(0, depth + 1)) {
+			child = child->get_next();
+		}
+		item = child;
+	}
+	const TreeItem *first = item ? item->get_first_child() : nullptr;
+	if (!item || item->is_collapsed() || !first || first->get_metadata(0).get_type() != Variant::NIL) {
+		return; // Rebuilt, collapsed again or already filled.
+	}
+	building = true;
+	_fill_item(item);
+	building = false;
 }
 
 void DataTreeEditor::_tree_item_selected() {
@@ -500,6 +563,16 @@ void DataTreeEditor::_undo_redo(bool p_redo) {
 	const String action = file ? DataTableActions::step_history(file->history_id, p_redo) : String();
 	if (!action.is_empty()) {
 		message = vformat(p_redo ? TTR("Redo: %s") : TTR("Undo: %s"), action);
+		// An undo gives the file its exact text back: while the file keeps its text, nothing is lost any more.
+		const TextDataFile *format = Object::cast_to<TextDataFile>(file->resource.ptr());
+		if (format && !format->get_parsed_text().is_empty()) {
+			if (file->adapter.is_valid()) {
+				file->adapter->clear_text_notice();
+			}
+			if (file->table.is_valid()) {
+				file->table->clear_text_notice();
+			}
+		}
 	}
 	tree_dirty = true;
 	_queue_update();
@@ -515,10 +588,17 @@ void DataTreeEditor::_save() {
 		return;
 	}
 	EditorNode::get_singleton()->save_resource(file->resource);
+	if (file->adapter.is_valid()) {
+		file->adapter->clear_text_notice();
+	}
+	if (file->table.is_valid()) {
+		file->table->clear_text_notice();
+	}
 	TextEditorBase *text_editor = DataTableActions::get_text_editor(file->resource);
 	if (text_editor && !_is_unsaved(*file)) {
 		text_editor->tag_saved_version();
 	}
+	_update_status();
 }
 
 void DataTreeEditor::_close_file(int p_index) {
@@ -618,6 +698,14 @@ void DataTreeEditor::_update_status() {
 		const String key = file->table->get_location().key;
 		parts.push_back(key.is_empty() ? TTR("Top level") : file->adapter->format_path(DataTreeAdapter::split_path(key)));
 	}
+	if (file && file->adapter.is_valid() && file->adapter->get_issue_count() > 0) {
+		parts.push_back(vformat(TTRN("%d issue", "%d issues", file->adapter->get_issue_count()), file->adapter->get_issue_count()));
+	}
+	// The edits of the table are made through an adapter of the table, those of the tree through the one of the file.
+	const String notice = file && file->adapter.is_valid() && !file->adapter->get_text_notice().is_empty() ? file->adapter->get_text_notice() : (file && file->table.is_valid() ? file->table->get_text_notice() : String());
+	if (!notice.is_empty()) {
+		parts.push_back(notice);
+	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();
 }
@@ -664,7 +752,7 @@ void DataTreeEditor::_update() {
 	}
 	tree->set_visible(file != nullptr);
 	if (!file) {
-		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI, CFG or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
 		container->set_empty_text(vformat(TTR("The text can't be parsed: %s"), error));
 	} else {
@@ -676,6 +764,17 @@ void DataTreeEditor::_update() {
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
 	open_table_button->set_disabled(!editable);
+	const bool single = editable && shown->is_single_record();
+	view_button->set_visible(single);
+	view_button->select(file && file->as_record ? 1 : 0);
+	// A single node as one row has no rows to add or remove; its values are columns.
+	int64_t buttons = DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO;
+	if (!single || file->as_record) {
+		buttons |= DataTableContainer::TOOLBAR_ADD_ROW | DataTableContainer::TOOLBAR_REMOVE_ROWS;
+	}
+	if (int64_t(container->get_toolbar_buttons()) != buttons) {
+		container->set_toolbar_buttons(buttons);
+	}
 	save_button->set_disabled(!file);
 	file_menu->set_disabled(!file);
 	schema_picker->set_visible(editable);
@@ -861,6 +960,7 @@ void DataTreeEditor::edit(const Ref<Resource> &p_resource, const Variant &p_docu
 		file.adapter = adapter;
 		file.history_id = DataTableActions::acquire_history(p_resource);
 		file.schema = EditorDataTableSchemaLookup::find_schema(p_resource->get_path());
+		file.as_record = is_shown_as_record(p_resource->get_path());
 		_select_container(file, PackedStringArray());
 		p_resource->connect_changed(callable_mp(this, &DataTreeEditor::_resource_changed));
 		index = open_files.size() - 1;
@@ -972,6 +1072,13 @@ DataTreeEditor::DataTreeEditor() {
 	open_table_button->set_text(TTR("Open as Table"));
 	open_table_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_open_as_table));
 	toolbar->add_child(open_table_button);
+	view_button = memnew(OptionButton);
+	view_button->set_flat(true);
+	view_button->set_tooltip_text(TTR("How a single node with plain values shows: as one row with a column per value, or as one row per value. Saved per file."));
+	view_button->add_item(TTR("As Row"));
+	view_button->add_item(TTR("As Record"));
+	view_button->connect(SceneStringName(item_selected), callable_mp(this, &DataTreeEditor::_view_selected));
+	toolbar->add_child(view_button);
 	save_button = DataTableActions::make_tool_button(TTR("Save the file (Ctrl+S in the dock)."));
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_save));
 	toolbar->add_child(save_button);

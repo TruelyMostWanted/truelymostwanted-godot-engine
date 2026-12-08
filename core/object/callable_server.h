@@ -59,7 +59,6 @@ class CallableServer : public Object {
 	HashSet<StringName> warned;
 	int last_id = 0;
 
-	static bool _is_dead(const Callable &p_callable);
 	// Drops the dead callables of a name, then copies all live ones in call order into r_callables,
 	// or (r_callables null) only the first into r_first; false for an unknown name.
 	bool _collect(const StringName &p_name, LocalVector<Callable> *r_callables, Callable *r_first, bool &r_warn);
@@ -69,11 +68,11 @@ protected:
 	static void _bind_methods();
 
 public:
-	static constexpr const char *SETTING_NAMES = "application/callable_server/declared_call_names";
-	// The key of earlier builds: read when SETTING_NAMES is not set.
-	static constexpr const char *SETTING_NAMES_LEGACY = "application/callable_server/names";
+	static constexpr const char *SETTING_NAMES = "application/callable_server/names";
 
 	static CallableServer *get_singleton() { return singleton; }
+	// True when the object of the callable was freed; such entries are dropped on the next lookup.
+	static bool is_dead(const Callable &p_callable);
 	static void register_settings();
 	// The names declared in the project setting, for Inspector suggestions and warnings.
 	static PackedStringArray get_declared_names();

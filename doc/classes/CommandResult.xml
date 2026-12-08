@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CommandResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The outcome of [method CommandServer.run]: the error code, a readable message and the return value.
+	</brief_description>
+	<description>
+		[method CommandServer.run] returns a [CommandResult] for every line. On success, [member error] is [constant OK] and [member value] holds what the command returned. On failure, [member message] explains what went wrong in words a player can read, for example a missing parameter with the usage of the command.
+		The result is read-only.
+		[codeblocks]
+		[gdscript]
+		var result = CommandServer.run("/item add torch 20")
+		if result.ok:
+			print(result.value)
+		else:
+			print(error_string(result.error), ": ", result.message)
+		[/gdscript]
+		[csharp]
+		CommandResult result = CommandServer.Run("/item add torch 20");
+		if (result.Ok)
+		{
+			GD.Print(result.Value);
+		}
+		else
+		{
+			GD.Print(result.Error, ": ", result.Message);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="error" type="int" setter="" getter="get_error" enum="Error" default="0">
+			[constant OK] when the command ran. Otherwise [constant ERR_PARSE_ERROR] (a quote is not closed), [constant ERR_DOES_NOT_EXIST] (unknown domain, name or subcommand), [constant ERR_UNAUTHORIZED] (the kind of the command is not enabled), [constant ERR_CANT_RESOLVE] (unknown placeholder), [constant ERR_INVALID_DATA] (a word does not convert to the column type), [constant ERR_PARAMETER_RANGE_ERROR] (the value fails the range, enum or pattern of the column), [constant ERR_INVALID_PARAMETER] (a missing required or an extra word), [constant ERR_UNCONFIGURED] (no callable is registered under [member Command.call_name]) or [constant ERR_SCRIPT_FAILED] (the call itself failed). [member message] names the column.
+		</member>
+		<member name="message" type="String" setter="" getter="get_message" default="&quot;&quot;">
+			A readable description of the error, empty on success.
+		</member>
+		<member name="ok" type="bool" setter="" getter="is_ok" default="true">
+			[code]true[/code] when [member error] is [constant OK].
+		</member>
+		<member name="value" type="Variant" setter="" getter="get_value" default="null">
+			The return value of the command, [code]null[/code] on failure or for a command that returns nothing.
+		</member>
+	</members>
+</class>

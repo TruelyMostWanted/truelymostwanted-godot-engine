@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/csv_format.h"
 #include "core/io/record_reader.h"
 #include "core/templates/hash_set.h"
 
@@ -53,17 +54,19 @@ class CSVReader : public RecordReader {
 	PackedStringArray *row_out = nullptr;
 
 	bool _read_cells();
+	bool _read_cells_fast();
 	void _add_column_name(const String &p_header);
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(CSV); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;
 
 public:
-	static Ref<CSVReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<CSVReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<CSVReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	PackedStringArray get_header() const { return header; }
 	PackedStringArray read_row();
 	Array read_rows(int p_count);

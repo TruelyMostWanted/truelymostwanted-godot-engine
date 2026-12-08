@@ -31,8 +31,9 @@
 #include "data_table_actions.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/data_table_view.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
@@ -51,6 +52,159 @@
 static String _data_table_actions_lf(const String &p_text) {
 	return p_text.replace("\r\n", "\n");
 }
+
+// One edit of a DataTableView as an undo step (#557): cells, or rows removed or inserted, by row id. A row id is of the
+// generation the edit was made in; the view translates it when the file was saved since (a row that was removed and saved
+// comes back as a new row under a registered alias). Internal.
+class DataTableViewEdit : public RefCounted {
+	GDSOFTCLASS(DataTableViewEdit, RefCounted);
+
+public:
+	struct CellEdit {
+		int32_t id = 0;
+		int generation = 0;
+		int column = 0;
+		Variant old_value;
+		bool old_present = true;
+		Variant new_value;
+		bool new_present = true;
+	};
+	struct RowEdit {
+		int32_t id = 0;
+		int generation = 0;
+		int view_row = -1; // Where the row was, kept when it is removed.
+		Dictionary values; // What it held, kept when it is removed: a saved removal gives it back as a new row.
+	};
+	struct RowLess {
+		bool operator()(const RowEdit &p_a, const RowEdit &p_b) const { return p_a.view_row < p_b.view_row; }
+	};
+
+	Ref<DataTableView> view;
+	LocalVector<CellEdit> cells;
+	LocalVector<RowEdit> rows;
+	bool is_removal = false; // Rows: apply() removes them (an insert reverts by removing them).
+	Vector<bool> waiting; // Edits that wait for the end of an indexing pass (revert or apply), in order.
+
+	void set_cells(bool p_revert) {
+		for (const CellEdit &cell : cells) {
+			const int id = view->translate_row_id(cell.id, cell.generation);
+			if (id >= 0) {
+				view->set_row_cell(id, cell.column, p_revert ? cell.old_value : cell.new_value, p_revert ? cell.old_present : cell.new_present);
+			}
+		}
+	}
+
+	void remove_rows() {
+		// The ids of the rows in the view, then their view rows in one pass over the view.
+		LocalVector<int> candidates;
+		PackedInt32Array candidate_ids;
+		for (uint32_t i = 0; i < rows.size(); i++) {
+			const int id = view->translate_row_id(rows[i].id, rows[i].generation);
+			if (id >= 0) {
+				candidates.push_back(i);
+				candidate_ids.push_back(id);
+			}
+		}
+		const PackedInt32Array view_rows = view->find_view_rows(candidate_ids);
+		PackedInt32Array ids;
+		for (uint32_t i = 0; i < candidates.size(); i++) {
+			if (view_rows[i] < 0) {
+				continue; // Not in the view (a filter hides it, or it is gone already).
+			}
+			RowEdit &row = rows[candidates[i]];
+			row.view_row = view_rows[i];
+			row.values = view->get_row_values(candidate_ids[i]);
+			ids.push_back(candidate_ids[i]);
+		}
+		view->remove_row_ids(ids);
+	}
+
+	// Gives the rows back, top to bottom, each at the view row it was removed from.
+	void restore_rows() {
+		rows.sort_custom<RowLess>();
+		PackedInt32Array batch_ids;
+		PackedInt32Array batch_rows;
+		for (RowEdit &row : rows) {
+			const int id = view->translate_row_id(row.id, row.generation);
+			if (id >= 0 && view->is_row_removed(id)) {
+				batch_ids.push_back(id);
+				batch_rows.push_back(row.view_row);
+			} else if (id < 0 && row.view_row >= 0) {
+				// Removed and saved: the file has no such row any more; it comes back as a new one.
+				if (!batch_ids.is_empty()) {
+					view->restore_rows(batch_ids, batch_rows);
+					batch_ids.clear();
+					batch_rows.clear();
+				}
+				const int new_id = view->insert_row_at(row.view_row, row.values);
+				if (new_id >= 0) {
+					view->register_row_alias(row.id, row.generation, new_id);
+				}
+			}
+		}
+		if (!batch_ids.is_empty()) {
+			view->restore_rows(batch_ids, batch_rows);
+		}
+	}
+
+	void _run(bool p_revert) {
+		if (!cells.is_empty()) {
+			set_cells(p_revert);
+		} else if (is_removal != p_revert) {
+			remove_rows();
+		} else {
+			restore_rows();
+		}
+	}
+
+	// The view takes an edit when it is ready. A scan of a sort or filter is cancelled (the view keeps its order from before);
+	// an indexing pass after a save cannot be: the edit waits for it. The editor-wide Undo and Redo cannot refuse a step, so
+	// the step is not lost.
+	void _run_when_ready(bool p_revert) {
+		if (view->get_state() == DataTableView::STATE_SCANNING && waiting.is_empty()) {
+			view->cancel();
+		}
+		if (view->get_state() == DataTableView::STATE_READY && waiting.is_empty()) {
+			_run(p_revert);
+			return;
+		}
+		if (view->get_state() == DataTableView::STATE_CLOSED || view->get_state() == DataTableView::STATE_ERROR) {
+			return;
+		}
+		if (waiting.is_empty()) {
+			view->connect(SNAME("state_changed"), callable_mp(this, &DataTableViewEdit::_on_state));
+		}
+		waiting.push_back(p_revert);
+	}
+
+	void _on_state(int p_state) {
+		if (p_state == DataTableView::STATE_INDEXING || p_state == DataTableView::STATE_SCANNING) {
+			return;
+		}
+		view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableViewEdit::_on_state));
+		const Vector<bool> queue = waiting;
+		waiting.clear();
+		if (p_state == DataTableView::STATE_READY) {
+			for (const bool revert : queue) {
+				_run(revert);
+			}
+		}
+	}
+
+	void apply() {
+		_run_when_ready(false);
+	}
+
+	void revert() {
+		_run_when_ready(true);
+	}
+
+	~DataTableViewEdit() {
+		if (!waiting.is_empty() && view.is_valid()) {
+			view->disconnect(SNAME("state_changed"), callable_mp(this, &DataTableViewEdit::_on_state));
+		}
+	}
+};
 
 Variant DataTableActions::_pack(const Variant &p_snapshot) {
 	// A text costs 4 bytes per character as String, about 1 as UTF-8.
@@ -109,7 +263,12 @@ void DataTableActions::_apply(const Ref<DataFileTable> &p_table, const Ref<DataO
 void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change) {
 	p_table->flush();
 	String text;
-	const bool exact = _splice_text(p_table->get_kept_text(), p_text_change, false, text);
+	// An edit that dropped the text keeps the whole text before it: undo gives it back and clears the notice (#581).
+	const bool dropped = p_text_change.size() == 1;
+	if (dropped) {
+		text = p_text_change[0];
+	}
+	const bool exact = dropped ? !text.is_empty() : _splice_text(p_table->get_kept_text(), p_text_change, false, text);
 	if (p_table->get_table()->revert_operation(p_operation) != OK) {
 		return; // Nothing changed: the origins and the file stay as they are.
 	}
@@ -121,6 +280,38 @@ void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<Data
 	if (exact && p_table->get_kept_text() != text) {
 		p_table->set_kept_text(text);
 	}
+	if (dropped && exact) {
+		p_table->clear_text_notice();
+	}
+}
+
+void DataTableActions::_set_text(const Ref<DataFileTable> &p_table, const String &p_text) {
+	p_table->flush();
+	if (p_table->get_kept_text() != p_text) {
+		p_table->set_kept_text(p_text);
+	}
+}
+
+bool DataTableActions::_record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		undo_redo->create_action_for_history(p_name, p_history_id);
+		undo_redo->force_fixed_history();
+		history = undo_redo->get_history_undo_redo(p_history_id);
+	} else {
+		ERR_FAIL_NULL_V(history, false);
+		history->create_action(p_name);
+	}
+	history->add_do_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_after));
+	history->add_undo_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_before));
+	if (undo_redo) {
+		undo_redo->commit_action(false);
+	} else {
+		history->commit_action(false);
+	}
+	last_cells.erase(p_history_id);
+	return true;
 }
 
 UndoRedo *DataTableActions::_get_history(int p_history_id) {
@@ -167,9 +358,9 @@ bool DataTableActions::_merge(int p_history_id, const Ref<DataFileTable> &p_tabl
 		return false;
 	}
 	if (has_text) {
-		// The action holds the same Array: it is updated in place (emptied when the source dropped its text).
+		// The action holds the same Array: it is updated in place ([whole text before] when the source dropped its text).
 		const String after = p_table->get_kept_text();
-		const Array change = after.is_empty() ? Array() : _text_change(before, after);
+		const Array change = after.is_empty() ? Array{ before } : _text_change(before, after);
 		last->text_change.resize(change.size());
 		for (int i = 0; i < change.size(); i++) {
 			last->text_change[i] = change[i];
@@ -337,13 +528,21 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 	if (p_table->get_table()->apply_operation(p_operation) != OK) {
 		return false;
 	}
+	const int rows_applied = p_table->get_row_count();
+	const int columns_applied = p_table->get_column_count();
 	p_table->flush();
 	if (error_before == OK && p_table->get_last_error() != OK) {
 		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
 	}
-	// Only while the source keeps its text before and after (a format that drops it encodes its data on save).
+	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
+		// The source read the file again in another shape (an INI section without keys is no row): the operation
+		// cannot be reverted on this table any more, so the action keeps the text before and after it (#729).
+		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text());
+	}
+	// Only while the source keeps its text (a format without it encodes its data on save). An edit that drops the text
+	// keeps the whole text before it, [text], so undo restores it exactly.
 	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
-	const Array text_change = text_after.is_empty() ? Array() : _text_change(text_before, text_after);
+	const Array text_change = text_before.is_empty() ? Array() : (text_after.is_empty() ? Array{ text_before } : _text_change(text_before, text_after));
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	UndoRedo *history = test_undo_redo;
 	if (undo_redo) {
@@ -422,6 +621,112 @@ void DataTableActions::remove_rows(int p_history_id, const Ref<DataFileTable> &p
 	apply(p_history_id, operation->get_rows().size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, operation, true);
 }
 
+void DataTableActions::_view_apply(const Ref<DataTableViewEdit> &p_edit) {
+	p_edit->apply();
+}
+
+void DataTableActions::_view_revert(const Ref<DataTableViewEdit> &p_edit) {
+	p_edit->revert();
+}
+
+// Records an edit that is applied already as one action of the history (like apply()).
+bool DataTableActions::_view_record(int p_history_id, const String &p_name, const Ref<DataTableViewEdit> &p_edit) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		undo_redo->create_action_for_history(p_name, p_history_id);
+		undo_redo->force_fixed_history();
+		history = undo_redo->get_history_undo_redo(p_history_id);
+	} else {
+		ERR_FAIL_NULL_V(history, false);
+		history->create_action(p_name);
+	}
+	// The bound Ref keeps the edit (and the view) alive while the history refers to it.
+	history->add_do_method(callable_mp_static(&DataTableActions::_view_apply).bind(p_edit));
+	history->add_undo_method(callable_mp_static(&DataTableActions::_view_revert).bind(p_edit));
+	if (undo_redo) {
+		undo_redo->commit_action(false);
+	} else {
+		history->commit_action(false);
+	}
+	last_cells.erase(p_history_id);
+	return true;
+}
+
+bool DataTableActions::view_set_cells(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
+	ERR_FAIL_COND_V(p_view.is_null() || p_page_rows.size() != p_columns.size() || p_page_rows.size() != p_values.size(), false);
+	const Ref<DataTable> page = p_view->get_table();
+	Ref<DataTableViewEdit> edit;
+	edit.instantiate();
+	edit->view = p_view;
+	for (int i = 0; i < p_page_rows.size(); i++) {
+		const int id = p_view->get_row_id(p_page_rows[i]);
+		if (id < 0 || p_columns[i] < 0 || p_columns[i] >= page->get_column_count() || p_page_rows[i] >= page->get_row_count()) {
+			continue;
+		}
+		DataTableViewEdit::CellEdit cell;
+		cell.id = id;
+		cell.generation = p_view->get_generation();
+		cell.column = p_columns[i];
+		cell.old_present = page->has_cell(p_page_rows[i], p_columns[i]);
+		cell.old_value = cell.old_present ? page->get_cell(p_page_rows[i], p_columns[i]) : Variant();
+		cell.new_value = p_values[i];
+		cell.new_present = p_values[i].get_type() != Variant::NIL;
+		// Only the cells whose value (or type) changes.
+		if (cell.old_present == cell.new_present && cell.old_value.get_type() == cell.new_value.get_type() && cell.old_value == cell.new_value) {
+			continue;
+		}
+		edit->cells.push_back(cell);
+	}
+	if (edit->cells.is_empty()) {
+		return false;
+	}
+	edit->apply();
+	return _view_record(p_history_id, p_name.is_empty() ? (edit->cells.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name, edit);
+}
+
+int DataTableActions::view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row) {
+	ERR_FAIL_COND_V(p_view.is_null(), -1);
+	const int id = p_view->insert_row(CLAMP(p_page_row, 0, p_view->get_table()->get_row_count()));
+	if (id < 0) {
+		return -1;
+	}
+	Ref<DataTableViewEdit> edit;
+	edit.instantiate();
+	edit->view = p_view;
+	DataTableViewEdit::RowEdit row;
+	row.id = id;
+	row.generation = p_view->get_generation();
+	row.view_row = p_view->find_view_row(id);
+	edit->rows.push_back(row);
+	_view_record(p_history_id, TTR("Insert Row"), edit);
+	return row.view_row - p_view->get_page() * p_view->get_page_size();
+}
+
+void DataTableActions::view_remove_rows(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows) {
+	ERR_FAIL_COND(p_view.is_null());
+	Ref<DataTableViewEdit> edit;
+	edit.instantiate();
+	edit->view = p_view;
+	edit->is_removal = true;
+	HashSet<int> seen;
+	for (const int page_row : p_page_rows) {
+		const int id = p_view->get_row_id(page_row);
+		if (id >= 0 && !seen.has(id)) {
+			seen.insert(id);
+			DataTableViewEdit::RowEdit row;
+			row.id = id;
+			row.generation = p_view->get_generation();
+			edit->rows.push_back(row);
+		}
+	}
+	if (edit->rows.is_empty()) {
+		return;
+	}
+	edit->apply();
+	_view_record(p_history_id, edit->rows.size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), edit);
+}
+
 void DataTableActions::add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND(p_table.is_null() || p_name.is_empty());
 	const int at = p_at < 0 ? p_table->get_column_count() : MIN(p_at, p_table->get_column_count());
@@ -453,14 +758,12 @@ void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> 
 }
 
 String DataTableActions::get_text(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		const String text = json->get_parsed_text();
-		// Full precision: numbers the edit did not touch keep their value.
-		return text.is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : text;
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
+	}
+	if (const TextFile *file = Object::cast_to<TextFile>(p_resource)) {
+		return file->get_text(); // Markdown (#617).
 	}
 	return String();
 }
@@ -475,18 +778,17 @@ TextEditorBase *DataTableActions::get_text_editor(const Ref<Resource> &p_resourc
 String DataTableActions::take_over_text(const Ref<Resource> &p_resource) {
 	TextEditorBase *text_editor = get_text_editor(p_resource);
 	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
-	JSON *json = Object::cast_to<JSON>(p_resource.ptr());
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource.ptr());
+	TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (text_edit && text_edit->get_text() != _data_table_actions_lf(get_text(p_resource.ptr()))) {
-		if (json) {
-			json->parse(text_edit->get_text(), true);
-			json->emit_changed(); // JSON.parse() emits no `changed`: the table rebuilds with it.
-		} else if (format) {
+		if (format) {
 			format->parse(text_edit->get_text(), true); // Emits `changed`.
 		}
 	}
-	if (json) {
-		return json->get_error_message();
+	if (text_edit && !format) {
+		TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+		if (file && text_edit->get_text() != file->get_text()) {
+			file->set_text(text_edit->get_text()); // Markdown (#617): the text typed since the last idle check.
+		}
 	}
 	return format ? format->get_error_message() : String();
 }

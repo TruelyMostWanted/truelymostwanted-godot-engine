@@ -38,7 +38,7 @@
 		writer.Save("user://inventory.xml");
 		[/csharp]
 		[/codeblocks]
-		[b]Table mode:[/b] [method open] and [method open_buffer] open an [XMLWriter] as a [RecordWriter]: the root element is the table (see [method RecordWriter.set_table_name]), each record one child element (see [method RecordWriter.set_row_name]) with its cells as attributes or child elements ([member SerializerOptions.xml_cell_style]). A writer made with [code]XMLWriter.new()[/code] writes elements only; table mode and element methods are not mixed. In table mode [method RecordWriter.write_comment] writes an XML comment between the records.
+		[b]Table mode:[/b] [method open] and [method open_buffer] open an [XMLWriter] as a [RecordWriter]: the root element is the table (see [method RecordWriter.set_table_name]), each record one child element (see [method RecordWriter.set_row_name]) with its cells as attributes or child elements ([member XML.cell_style]). A writer made with [code]XMLWriter.new()[/code] writes elements only; table mode and element methods are not mixed. In table mode [method RecordWriter.write_comment] writes an XML comment between the records.
 		The methods return [constant OK] on success, or an error (and print it) if a call does not fit the document, for example [method add_attribute] after a child element, or a second root element.
 	</description>
 	<tutorials>
@@ -120,13 +120,17 @@
 			<return type="XMLWriter" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
 			<description>
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="open_buffer" qualifiers="static">
 			<return type="XMLWriter" />
 			<param index="0" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="format" type="XML" default="null" />
 			<description>
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="save" qualifiers="const">

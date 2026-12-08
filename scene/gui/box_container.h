@@ -68,6 +68,9 @@ public:
 	void set_alignment(AlignmentMode p_alignment);
 	AlignmentMode get_alignment() const;
 
+	void set_separation(int p_separation);
+	int get_separation() const;
+
 	void set_vertical(bool p_vertical);
 	bool is_vertical() const;
 

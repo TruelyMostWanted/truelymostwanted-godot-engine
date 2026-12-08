@@ -149,10 +149,13 @@ TEST_CASE("[SceneTree][LocalizedText] Bound controls refresh on locale, value an
 	Window *root = SceneTree::get_singleton()->get_root();
 	Label *label = memnew(Label);
 	Button *button = memnew(Button);
-	RichTextLabel *rich = memnew(RichTextLabel);
 	root->add_child(label);
 	root->add_child(button);
+	// RichTextLabel is registered only with the advanced GUI.
+#ifndef ADVANCED_GUI_DISABLED
+	RichTextLabel *rich = memnew(RichTextLabel);
 	root->add_child(rich);
+#endif // ADVANCED_GUI_DISABLED
 
 	Ref<LocalizedText> greeting = make_text("NPC_GREETING");
 	greeting->bind(label);
@@ -162,14 +165,18 @@ TEST_CASE("[SceneTree][LocalizedText] Bound controls refresh on locale, value an
 	CHECK(label->get_auto_translate_mode() == Node::AUTO_TRANSLATE_MODE_DISABLED);
 	greeting->bind(button);
 	greeting->bind(button, "tooltip_text");
+#ifndef ADVANCED_GUI_DISABLED
 	greeting->bind(rich);
+#endif // ADVANCED_GUI_DISABLED
 	CHECK(button->get_text() == "Hello Ada!");
 	CHECK(button->get_tooltip_text() == "Hello Ada!");
 	// Two properties: the one metadata key holds a dictionary property -> text.
 	const Dictionary button_meta = button->get_meta("localized_text");
 	CHECK(button_meta.size() == 2);
 	CHECK(button_meta["tooltip_text"] == Variant(greeting));
+#ifndef ADVANCED_GUI_DISABLED
 	CHECK(rich->get_text() == "Hello Ada!");
+#endif // ADVANCED_GUI_DISABLED
 
 	SIGNAL_WATCH(greeting.ptr(), SNAME("text_changed"));
 	state.insertion->set_value("player_name", "Bob");
@@ -177,7 +184,9 @@ TEST_CASE("[SceneTree][LocalizedText] Bound controls refresh on locale, value an
 	MessageQueue::get_singleton()->flush();
 	CHECK(label->get_text() == "Hello Bob!");
 	CHECK(button->get_text() == "Hello Bob!");
+#ifndef ADVANCED_GUI_DISABLED
 	CHECK(rich->get_text() == "Hello Bob!");
+#endif // ADVANCED_GUI_DISABLED
 	Array expected;
 	expected.push_back(Array({ "Hello Bob!" })); // A nested initializer list would be flattened.
 	SIGNAL_CHECK("text_changed", expected);
@@ -186,7 +195,9 @@ TEST_CASE("[SceneTree][LocalizedText] Bound controls refresh on locale, value an
 	state.translation_server->set_locale("de");
 	MessageQueue::get_singleton()->flush();
 	CHECK(label->get_text() == "Hallo Bob!");
+#ifndef ADVANCED_GUI_DISABLED
 	CHECK(rich->get_text() == "Hallo Bob!");
+#endif // ADVANCED_GUI_DISABLED
 	greeting->set_context("casual");
 	MessageQueue::get_singleton()->flush();
 	CHECK(label->get_text() == "Na, Bob?");
@@ -210,7 +221,9 @@ TEST_CASE("[SceneTree][LocalizedText] Bound controls refresh on locale, value an
 
 	memdelete(label);
 	memdelete(button);
+#ifndef ADVANCED_GUI_DISABLED
 	memdelete(rich);
+#endif // ADVANCED_GUI_DISABLED
 }
 
 TEST_CASE("[SceneTree][LocalizedText] Metadata bindings follow the tree and the node's channel") {

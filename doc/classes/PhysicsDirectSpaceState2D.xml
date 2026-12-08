@@ -121,6 +121,21 @@
 				If the ray hits a shape, this method returns [code]true[/code] and writes the intersection information into the [PhysicsIntersectRayResult2D] object passed in [param result]. If nothing is hit, it returns [code]false[/code].
 			</description>
 		</method>
+		<method name="intersect_rays_into">
+			<return type="int" />
+			<param index="0" name="parameters" type="PhysicsRayQueryParameters2D" />
+			<param index="1" name="from" type="PackedVector2Array" />
+			<param index="2" name="to" type="PackedVector2Array" />
+			<param index="3" name="result" type="PhysicsIntersectRaysResult2D" />
+			<param index="4" name="exclude_per_ray" type="RID[]" default="[]" />
+			<description>
+				Intersects many rays in a given space with one call. Ray [code]i[/code] goes from entry [code]i[/code] of [param from] to entry [code]i[/code] of [param to]. The mask, the shared exclude set and the flags come from [param parameters]; its [member PhysicsRayQueryParameters2D.from] and [member PhysicsRayQueryParameters2D.to] are ignored.
+				The results are written into [param result]: every array has one entry per ray, and the method returns the number of rays that hit a shape. With zero rays, the arrays are emptied and the method returns [code]0[/code]. Each ray gives the same result as [method intersect_ray_into] with the same parameters.
+				To read the results in GDScript, assign the arrays ([member PhysicsIntersectRaysResult2D.hits], [member PhysicsIntersectRaysResult2D.positions]) to local variables once, which is a little faster than calling [method PhysicsIntersectRaysResult2D.is_hit] and [method PhysicsIntersectRaysResult2D.get_position] for every ray. In C#, the array properties copy every array into a new managed array on each access (about 13 KB for 1,000 rays in 3D); the indexed methods ([code]IsHit()[/code], [code]GetPosition()[/code]) allocate nothing and take about the same time, so prefer them in code that runs every frame.
+				[param exclude_per_ray] is either empty or has one [RID] per ray. Entry [code]i[/code] is excluded for ray [code]i[/code] on top of [member PhysicsRayQueryParameters2D.exclude]. An invalid [RID] excludes nothing. This lets a ray that starts inside its own body (with [member PhysicsRayQueryParameters2D.hit_from_inside]) skip that body.
+				If [param from] and [param to] differ in size, or [param exclude_per_ray] is neither empty nor of the same size, an error is printed, the arrays of [param result] are emptied and the method returns [code]0[/code].
+			</description>
+		</method>
 		<method name="intersect_shape">
 			<return type="Dictionary[]" />
 			<param index="0" name="parameters" type="PhysicsShapeQueryParameters2D" />

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Achievement" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Definition of one achievement: text, icons and the conditions that unlock it.
+	</brief_description>
+	<description>
+		An achievement of an [Achievements] resource. It unlocks when its [member conditions] hold, or by code with [method AchievementsServer.unlock]. It holds no state: [AchievementsServer] owns the unlock state.
+		[member display_name], [member description], [member hidden_text] and [member category] are shown through [method Object.tr], so they can be translation keys.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="category" type="String" setter="set_category" getter="get_category" default="&quot;&quot;">
+			The group of the achievement in an [AchievementView]. Empty: no group title.
+		</member>
+		<member name="conditions" type="AchievementCondition[]" setter="set_conditions" getter="get_conditions" default="[]">
+			The conditions on statistics. Empty: the achievement unlocks only by code.
+		</member>
+		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
+			The text that tells the player what to do.
+		</member>
+		<member name="display_name" type="String" setter="set_display_name" getter="get_display_name" default="&quot;&quot;">
+			The name shown to the player. Empty: the id is shown.
+		</member>
+		<member name="hidden" type="bool" setter="set_hidden" getter="is_hidden" default="false">
+			If [code]true[/code], a locked achievement shows [member hidden_text] instead of its name and description.
+		</member>
+		<member name="hidden_text" type="String" setter="set_hidden_text" getter="get_hidden_text" default="&quot;???&quot;">
+			The name of a [member hidden] achievement while it is locked.
+		</member>
+		<member name="icon" type="Texture2D" setter="set_icon" getter="get_icon">
+			The icon of the achievement. While locked and without [member icon_locked], it is shown darkened.
+		</member>
+		<member name="icon_locked" type="Texture2D" setter="set_icon_locked" getter="get_icon_locked">
+			The icon while the achievement is locked. Empty: [member icon] is shown darkened.
+		</member>
+		<member name="id" type="StringName" setter="set_id" getter="get_id" default="&amp;&quot;&quot;">
+			The id, unique in its [Achievements] resource. A resource with an id adds it as a prefix: [code]meatpack/meat_master[/code].
+		</member>
+		<member name="match_mode" type="int" setter="set_match_mode" getter="get_match_mode" enum="Achievement.Match" default="0">
+			Whether all or any of the [member conditions] must hold.
+		</member>
+		<member name="order" type="int" setter="set_order" getter="get_order" default="0">
+			The position in its [member category] in an [AchievementView], lower first.
+		</member>
+	</members>
+	<constants>
+		<constant name="MATCH_ALL" value="0" enum="Match">
+			Every condition must hold.
+		</constant>
+		<constant name="MATCH_ANY" value="1" enum="Match">
+			One condition is enough.
+		</constant>
+	</constants>
+</class>

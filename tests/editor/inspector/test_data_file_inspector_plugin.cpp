@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/ini_format.h"
@@ -161,8 +162,12 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 	ini->set_path_cache("res://game.ini");
 	CHECK(DataTreeEditor::can_edit(ini.ptr()));
 	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
-	ini->set_path_cache("res://override.cfg");
-	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	// CFG: a flat file in the Data Tree dock, never auto-opened as a table.
+	Ref<CFG> cfg;
+	cfg.instantiate();
+	cfg->set_path_cache("res://override.cfg");
+	CHECK(DataTreeEditor::can_edit(cfg.ptr()));
+	CHECK_FALSE(DataFileTable::can_open_automatically(cfg));
 	// JSON: a tree too, but table-shaped data opens in Data Tables.
 	CHECK(DataTreeEditor::can_edit(json.ptr()));
 	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));

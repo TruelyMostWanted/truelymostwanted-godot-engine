@@ -36,6 +36,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/serializer_options.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -319,7 +320,10 @@ TEST_CASE("[FlowGraph] Round trip through ResourceTextSerializer (JSON)") {
 	Ref<FlowGraph> graph = make_graph(start, branch, end, get);
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	REQUIRE(serializer != nullptr);
-	const String text = serializer->serialize(graph, ResourceTextSerializer::FORMAT_JSON);
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_include_metadata(true);
+	const String text = serializer->serialize(graph, ResourceTextSerializer::FORMAT_JSON, options);
 	CHECK_FALSE(text.is_empty());
 	const Ref<FlowGraph> loaded = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON);
 	check_same_graph(graph, loaded);

@@ -47,6 +47,7 @@
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
 #include "core/templates/local_vector.h"
@@ -60,7 +61,7 @@ static constexpr uint16_t VERSION_MAJOR = 1;
 static constexpr uint16_t VERSION_MINOR = 1;
 static constexpr uint32_t STREAMED = 0xFFFFFFFF;
 static constexpr int64_t INDEX_STEP = 1024;
-// The largest file written (a PackedByteArray of int32 size).
+// The largest file written into memory (a PackedByteArray of int32 size); a file written row by row has no limit.
 static constexpr uint64_t MAX_WRITE_SIZE = INT32_MAX;
 
 enum : uint32_t {
@@ -137,9 +138,19 @@ static float to_float(double p_value) {
 
 struct Writer {
 	LocalVector<uint8_t> data;
+	// With a file the data is stored at the end of a row once it holds FLUSH_SIZE bytes: the file has no size limit.
+	Ref<FileAccess> file;
 	// Set when the file would get larger than MAX_WRITE_SIZE; nothing is written after it.
 	bool overflow = false;
 	uint8_t spare[8] = {};
+
+	static constexpr uint32_t FLUSH_SIZE = 65536;
+	void flush(bool p_force) {
+		if (file.is_valid() && !overflow && (p_force || data.size() >= FLUSH_SIZE) && !data.is_empty()) {
+			file->store_buffer(data.ptr(), data.size());
+			data.clear();
+		}
+	}
 
 	// The returned pointer is valid until the next write. On overflow: `spare` for small sizes, else null.
 	uint8_t *grow(uint64_t p_size) {
@@ -249,7 +260,10 @@ static Variant default_of(Variant::Type p_type) {
 	return value;
 }
 
-static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) {
+// Writes the table into `r_writer`: into memory (up to MAX_WRITE_SIZE), or with a file in the writer row by row. Reads every
+// row of the source in order, twice at most (the number sizes first, then the cells), so a source that streams its rows
+// (the paged view of the Data Table) reads its file twice, not once per column.
+static Error write_table(const DataTableRowSource &p_source, DataTableCodecContext &r_context, Writer &r_writer) {
 	const SerializerOptions::TableLayout layout = r_context.options->get_binary_layout();
 	const bool raw = layout == SerializerOptions::TABLE_LAYOUT_RAW;
 	const int column_count = p_source.get_column_count();
@@ -258,8 +272,13 @@ static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecConte
 	LocalVector<Column> columns;
 	columns.resize(column_count);
 	LocalVector<int> nullable;
-	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::TABLE_LAYOUT_COLUMNS ? FLAG_COLUMN_MAJOR : 0);
+	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::TABLE_LAYOUT_COLUMNS ? uint32_t(FLAG_COLUMN_MAJOR) : 0u);
 	Variant value;
+	// Numbers are 32-bit only when no value changes.
+	LocalVector<uint8_t> int32;
+	LocalVector<uint8_t> float32;
+	int32.resize(column_count);
+	float32.resize(column_count);
 	for (int column = 0; column < column_count; column++) {
 		Column &info = columns[column];
 		info.name = p_source.get_column_name(column);
@@ -268,32 +287,37 @@ static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecConte
 			r_context.error = vformat("The column '%s' holds objects; the binary format stores no objects.", info.name);
 			return ERR_INVALID_DATA;
 		}
+		int32[column] = info.type == Variant::INT;
+		float32[column] = info.type == Variant::FLOAT;
 		if (raw) {
 			info.flags = COLUMN_INT32 | COLUMN_FLOAT32;
-			continue;
 		}
-		// Numbers are 32-bit only when no value changes.
-		bool int32 = info.type == Variant::INT;
-		bool float32 = info.type == Variant::FLOAT;
+	}
+	if (!raw) {
 		for (int row = 0; row < row_count; row++) {
-			if (!p_source.get_cell(row, column, value)) {
-				info.flags |= COLUMN_NULLABLE;
-			} else if (int32 && is_number(value)) {
-				const int64_t number = value;
-				int32 = number >= INT32_MIN && number <= INT32_MAX;
-			} else if (float32 && is_number(value)) {
-				const double number = value;
-				float32 = Math::is_nan(number) || Math::is_inf(number) || (Math::abs(number) <= FLT_MAX && double(float(number)) == number);
+			for (int column = 0; column < column_count; column++) {
+				if (!p_source.get_cell(row, column, value)) {
+					columns[column].flags |= COLUMN_NULLABLE;
+				} else if (int32[column] && is_number(value)) {
+					const int64_t number = value;
+					int32[column] = number >= INT32_MIN && number <= INT32_MAX;
+				} else if (float32[column] && is_number(value)) {
+					const double number = value;
+					float32[column] = Math::is_nan(number) || Math::is_inf(number) || (Math::abs(number) <= FLT_MAX && double(float(number)) == number);
+				}
 			}
 		}
-		info.flags |= (int32 ? COLUMN_INT32 : 0) | (float32 ? COLUMN_FLOAT32 : 0) | (info.name == r_context.key_column ? COLUMN_KEY : 0);
-		if (info.flags & COLUMN_NULLABLE) {
-			flags |= FLAG_HAS_ABSENT;
-			nullable.push_back(column);
+		for (int column = 0; column < column_count; column++) {
+			Column &info = columns[column];
+			info.flags |= (int32[column] ? COLUMN_INT32 : 0) | (float32[column] ? COLUMN_FLOAT32 : 0) | (info.name == r_context.key_column ? COLUMN_KEY : 0);
+			if (info.flags & COLUMN_NULLABLE) {
+				flags |= FLAG_HAS_ABSENT;
+				nullable.push_back(column);
+			}
 		}
 	}
 
-	Writer writer;
+	Writer &writer = r_writer;
 	if (raw) {
 		writer.put_32(row_count);
 	} else {
@@ -313,6 +337,7 @@ static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecConte
 
 	Error err = OK;
 	if (flags & FLAG_COLUMN_MAJOR) {
+		// A column after the other: the whole file is in memory (r_writer has no file).
 		for (int column = 0; column < column_count && err == OK && !writer.overflow; column++) {
 			if (columns[column].flags & COLUMN_NULLABLE) {
 				const uint32_t start = writer.put_bitmap(row_count);
@@ -345,18 +370,71 @@ static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecConte
 					err = writer.put_cell(columns[column], default_of(columns[column].type), r_context.error);
 				}
 			}
+			writer.flush(false);
 		}
 	}
 	if (err != OK) {
 		return err;
 	}
 	if (writer.overflow) {
-		r_context.error = "The table is larger than 2 GiB as a binary file.";
+		r_context.error = writer.file.is_valid() ? "A row is larger than 2 GiB as a binary file." : "The table is larger than 2 GiB as a binary file.";
 		return ERR_OUT_OF_MEMORY;
+	}
+	return OK;
+}
+
+static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) {
+	Writer writer;
+	const Error err = write_table(p_source, r_context, writer);
+	if (err != OK) {
+		return err;
 	}
 	r_bytes.resize(writer.data.size());
 	if (!writer.data.is_empty()) {
 		memcpy(r_bytes.ptrw(), writer.data.ptr(), writer.data.size());
+	}
+	return OK;
+}
+
+// Writes the file row by row through a small buffer (any size, also over 2 GiB), to `<path>.tmp` and renamed. The
+// columns layout needs the whole file in memory: it stays below 2 GiB.
+static Error write_file(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) {
+	const String temp_path = p_path + ".tmp";
+	Error err = OK;
+	Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
+	if (file.is_null()) {
+		r_context.error = vformat("Cannot open \"%s\" for writing.", temp_path);
+		return err;
+	}
+	const bool whole = r_context.options->get_binary_layout() == SerializerOptions::TABLE_LAYOUT_COLUMNS;
+	Writer writer;
+	if (!whole) {
+		writer.file = file;
+	}
+	err = write_table(p_source, r_context, writer);
+	if (err == OK) {
+		if (whole) {
+			file->store_buffer(writer.data.ptr(), writer.data.size());
+		} else {
+			writer.flush(true);
+		}
+	}
+	writer.file.unref();
+	file->flush();
+	const Error file_error = file->get_error();
+	file.unref();
+	if (err == OK && file_error != OK && file_error != ERR_FILE_EOF) {
+		r_context.error = vformat("Cannot write \"%s\".", temp_path);
+		err = ERR_FILE_CANT_WRITE;
+	}
+	if (err != OK) {
+		DirAccess::remove_absolute(temp_path);
+		return err;
+	}
+	if (DirAccess::rename_absolute(temp_path, p_path) != OK) {
+		DirAccess::remove_absolute(temp_path);
+		r_context.error = vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path);
+		return ERR_FILE_CANT_WRITE;
 	}
 	return OK;
 }
@@ -994,6 +1072,7 @@ void DataTable::_register_binary_codec() {
 	binary.extensions = "gdtable";
 	binary.read_bytes = &DataTableBinary::read_bytes;
 	binary.write_bytes = &DataTableBinary::write_bytes;
+	binary.write_file = &DataTableBinary::write_file;
 	binary.read_file = &DataTableBinary::read_file;
 	binary.open_cursor = &DataTableBinary::open_cursor;
 	register_codec(FORMAT_BINARY, binary);

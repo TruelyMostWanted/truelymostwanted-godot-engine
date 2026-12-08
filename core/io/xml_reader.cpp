@@ -119,14 +119,12 @@ XMLReader::Markup XMLReader::_scan_markup(LocalVector<uint8_t> *r_bytes, String 
 
 // The table below another element (the codec's table name is a child of the root): the whole file once.
 Error XMLReader::_read_whole() {
-	Dictionary root;
-	int line = 0;
-	String message;
-	const Error err = XML::parse_text(_read_all_text(), root, message, line);
+	Variant document;
+	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
-		_fail(err, vformat("Line %d: %s", line, message), line);
 		return err;
 	}
+	const Dictionary root = document;
 	Dictionary container = root;
 	const Array children = root.get(XML::KEY_CHILDREN, Array());
 	for (const Variant &child : children) {
@@ -259,7 +257,182 @@ bool XMLReader::_has_next() {
 	}
 }
 
+// Reads a record of the form `<Row><Cell>text</Cell>...</Row>` (no attributes, no nesting, no CDATA, no comments) into
+// `pending`. The row element is the one the first record named.
+XMLReader::ScanResult XMLReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
+	pending.clear();
+	arena.clear();
+	const char *p = p_begin;
+	const int row_length = row_name_utf8.length();
+	if (p >= p_end) {
+		return SCAN_MORE;
+	}
+	if (*p != '<') {
+		return SCAN_GENERIC;
+	}
+	if (p + row_length + 2 > p_end) {
+		return SCAN_MORE;
+	}
+	if (memcmp(p + 1, row_name_utf8.get_data(), row_length) != 0 || p[1 + row_length] != '>') {
+		return SCAN_GENERIC;
+	}
+	p += row_length + 2;
+	while (true) {
+		while (p < p_end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+			p++;
+		}
+		if (p + 1 >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*p != '<') {
+			return SCAN_GENERIC;
+		}
+		if (p[1] == '/') {
+			if (p + row_length + 3 > p_end) {
+				return SCAN_MORE;
+			}
+			if (memcmp(p + 2, row_name_utf8.get_data(), row_length) != 0 || p[2 + row_length] != '>') {
+				return SCAN_GENERIC;
+			}
+			r_used = int(p + row_length + 3 - p_begin);
+			return SCAN_DONE;
+		}
+		PendingCell cell;
+		const char *name = p + 1;
+		const char *q = name;
+		while (q < p_end && (RecordScan::is_word_char(*q) || *q == '-' || *q == '.')) {
+			if (*q == '_' && q + 1 < p_end && q[1] == 'x') {
+				return SCAN_GENERIC; // An escaped name (_x0020_).
+			}
+			q++;
+		}
+		if (q >= p_end) {
+			return SCAN_MORE;
+		}
+		if (*q != '>' || q == name) {
+			return SCAN_GENERIC;
+		}
+		cell.name = name;
+		cell.name_length = uint32_t(q - name);
+		const char *text = q + 1;
+		const char *lt = (const char *)memchr(text, '<', p_end - text);
+		if (lt == nullptr || lt + 1 >= p_end) {
+			return SCAN_MORE;
+		}
+		if (lt[1] != '/') {
+			return SCAN_GENERIC;
+		}
+		if (lt + 3 + cell.name_length > p_end) {
+			return SCAN_MORE;
+		}
+		if (memcmp(lt + 2, name, cell.name_length) != 0 || lt[2 + cell.name_length] != '>') {
+			return SCAN_GENERIC;
+		}
+		bool blank = true;
+		bool entities = false;
+		for (const char *t = text; t < lt; t++) {
+			const char c = *t;
+			if (c == '&') {
+				entities = true;
+			} else if (c == '\r') {
+				return SCAN_GENERIC;
+			}
+			if (uint8_t(c) > ' ') {
+				blank = false;
+			}
+		}
+		cell.kind = PendingCell::TEXT;
+		if (blank) {
+			cell.text = text;
+			cell.length = 0;
+		} else if (!entities) {
+			cell.text = text;
+			cell.length = uint32_t(lt - text);
+		} else {
+			const uint32_t offset = arena.size();
+			const char *t = text;
+			while (t < lt) {
+				const char *amp = (const char *)memchr(t, '&', lt - t);
+				RecordScan::append(arena, t, amp ? amp : lt);
+				if (amp == nullptr) {
+					break;
+				}
+				const char *semicolon = (const char *)memchr(amp, ';', lt - amp);
+				if (semicolon == nullptr) {
+					return SCAN_GENERIC;
+				}
+				const size_t length = semicolon - amp - 1;
+				char decoded;
+				if (length == 3 && memcmp(amp + 1, "amp", 3) == 0) {
+					decoded = '&';
+				} else if (length == 2 && memcmp(amp + 1, "lt", 2) == 0) {
+					decoded = '<';
+				} else if (length == 2 && memcmp(amp + 1, "gt", 2) == 0) {
+					decoded = '>';
+				} else if (length == 4 && memcmp(amp + 1, "quot", 4) == 0) {
+					decoded = '"';
+				} else if (length == 4 && memcmp(amp + 1, "apos", 4) == 0) {
+					decoded = '\'';
+				} else {
+					return SCAN_GENERIC;
+				}
+				arena.push_back(decoded);
+				t = semicolon + 1;
+			}
+			cell.kind = PendingCell::ARENA_TEXT;
+			cell.integer = offset;
+			cell.length = arena.size() - offset;
+		}
+		pending.push_back(cell);
+		p = lt + 3 + cell.name_length;
+	}
+}
+
+// The record at the window, read from the window's memory. False: the generic reader takes the record.
+bool XMLReader::_read_flat() {
+	constexpr int LOOKAHEAD = 4096;
+	if (row_name.is_empty()) {
+		return false; // The first record names the row element.
+	}
+	if (row_name_cached != row_name) {
+		row_name_cached = row_name;
+		row_name_utf8 = row_name.utf8();
+	}
+	int want = LOOKAHEAD;
+	int available = 0;
+	const char *data = window.view(want, available);
+	ScanResult result = SCAN_GENERIC;
+	int used = 0;
+	while (true) {
+		result = _scan_record(data, data + available, used);
+		if (result != SCAN_MORE) {
+			break;
+		}
+		if (available < want || !RecordWindow::grow_want(available, max_record_size, want)) {
+			result = SCAN_GENERIC;
+			break;
+		}
+		data = window.view(want, available);
+	}
+	if (result != SCAN_DONE || used > max_record_size) {
+		pending.clear();
+		arena.clear();
+		return false;
+	}
+	window.advance(used);
+	if (sink) {
+		_pending_flush();
+	} else {
+		pending.clear();
+		arena.clear();
+	}
+	return true;
+}
+
 bool XMLReader::_read_next() {
+	if (fast_scan && window.is_open() && _read_flat()) {
+		return true;
+	}
 	const int start_line = window.line;
 	record_bytes.clear();
 	int depth = 0;
@@ -349,15 +522,15 @@ bool XMLReader::_read_next() {
 	return true;
 }
 
-Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLReader>(p_path, nullptr, p_options);
+Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLReader>(String(), &p_bytes, p_options);
+Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void XMLReader::_bind_methods() {
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options", "format"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options", "format"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 }

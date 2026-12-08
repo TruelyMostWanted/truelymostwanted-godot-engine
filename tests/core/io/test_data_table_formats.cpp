@@ -35,13 +35,17 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/data_table_column.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
+#include "core/io/xml_format.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml, sqlite.
+
+#include <cstdlib>
 
 namespace TestDataTableFormats {
 
@@ -94,10 +98,10 @@ TEST_CASE("[DataTable][Formats] Round trip of every core format with a schema") 
 TEST_CASE("[DataTable][Formats] Written shapes") {
 	const Ref<DataTable> items = make_items();
 	CHECK(items->to_text(DataTable::FORMAT_JSON).begins_with("[\n"));
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_json_root_key(true);
-	CHECK(items->to_text(DataTable::FORMAT_JSON, options).contains("\"Items\": ["));
+	Ref<JSON> json_format;
+	json_format.instantiate();
+	json_format->set_root_key(true);
+	CHECK(items->to_text(DataTable::FORMAT_JSON, Ref<SerializerOptions>(), json_format).contains("\"Items\": ["));
 	CHECK(items->to_text(DataTable::FORMAT_CSV).begins_with("Id,Name,Price,Stackable,Tags\n1,\"Sword, long\",12.5,false,"));
 	const String ini = items->to_text(DataTable::FORMAT_INI);
 	CHECK(ini.contains("[Items.0]"));
@@ -107,9 +111,11 @@ TEST_CASE("[DataTable][Formats] Written shapes") {
 	CHECK(xml.contains("<Items>"));
 	CHECK(xml.contains("<Item>"));
 	CHECK(xml.contains("<Id>1</Id>"));
-	options->set_xml_cell_style(SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES);
-	CHECK(items->to_text(DataTable::FORMAT_XML, options).contains("<Item Id=\"1\""));
-	check_same(DataTable::create_from_text(items->to_text(DataTable::FORMAT_XML, options), DataTable::FORMAT_XML, items->get_schema()), items);
+	Ref<XML> xml_format;
+	xml_format.instantiate();
+	xml_format->set_cell_style(XML::CELL_MARKUP_ATTRIBUTES);
+	CHECK(items->to_text(DataTable::FORMAT_XML, Ref<SerializerOptions>(), xml_format).contains("<Item Id=\"1\""));
+	check_same(DataTable::create_from_text(items->to_text(DataTable::FORMAT_XML, Ref<SerializerOptions>(), xml_format), DataTable::FORMAT_XML, items->get_schema()), items);
 	CHECK(items->get_format_issue(DataTable::FORMAT_JSON).is_empty());
 	CHECK(items->get_format_issue(DataTable::FORMAT_CSV) == "column 'Tags' is nested, CSV is flat");
 	CHECK(items->get_format_issue(DataTable::FORMAT_BINARY).is_empty());
@@ -378,10 +384,10 @@ TEST_CASE("[DataTable][Formats] XML names") {
 	table->add_row(Dictionary{ { "Max HP", 5 }, { "a_xb", "x" }, { "1st", "y" } });
 	CHECK(table->get_format_issue(DataTable::FORMAT_XML).contains("Max HP"));
 	for (const int style : { 0, 1 }) {
-		Ref<SerializerOptions> options;
-		options.instantiate();
-		options->set_xml_cell_style(style == 0 ? SerializerOptions::XML_CELL_MARKUP_ELEMENTS : SerializerOptions::XML_CELL_MARKUP_ATTRIBUTES);
-		const String xml = table->to_text(DataTable::FORMAT_XML, options);
+		Ref<XML> xml_format;
+		xml_format.instantiate();
+		xml_format->set_cell_style(style == 0 ? XML::CELL_MARKUP_ELEMENTS : XML::CELL_MARKUP_ATTRIBUTES);
+		const String xml = table->to_text(DataTable::FORMAT_XML, Ref<SerializerOptions>(), xml_format);
 		CHECK(xml.contains("Max_x0020_HP"));
 		check_same(DataTable::create_from_text(xml, DataTable::FORMAT_XML, table->get_schema()), table);
 	}
@@ -449,6 +455,65 @@ TEST_CASE("[DataTable] Shape rule: containers as records") {
 	CHECK(Dictionary(map["second"])["value"] == Variant(7));
 	// Anything else is returned as it is.
 	CHECK(Variant(DataTableRecords::as_records(5)) == Variant(5));
+	// A single node with plain values (an Array of scalars is a value) is one row with `p_single_as_row` (#729).
+	const Dictionary node = Dictionary{ { "name", "HelloWorld" }, { "age", 32 }, { "tags", Array{ 1, 2 } } };
+	CHECK(DataTableRecords::is_single_record(node));
+	CHECK_FALSE(DataTableRecords::is_single_record(Dictionary()));
+	CHECK_FALSE(DataTableRecords::is_single_record(Dictionary{ { "a", 1 }, { "b", Array{ Dictionary() } } }));
+	CHECK_FALSE(DataTableRecords::is_single_record(Array{ 1 }));
+	const Array row = DataTableRecords::as_records(node, true);
+	REQUIRE(row.size() == 1);
+	CHECK(Dictionary(row[0])["age"] == Variant(32));
+	CHECK(Dictionary(DataTableRecords::as_records(node)).size() == 3);
+}
+
+TEST_CASE("[DataTable] Text type inference of a column") {
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "32", "-4" })) == Variant::INT);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1", "1.5" })) == Variant::FLOAT);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "true", "false" })) == Variant::BOOL);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "007" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1", "x" })) == Variant::STRING);
+}
+
+// The warnings and errors printed while it is alive.
+struct ErrorCollector {
+	Vector<String> messages;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->messages.push_back(String::utf8(p_error) + " " + String::utf8(p_message));
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ErrorCollector() { remove_error_handler(&handler); }
+};
+
+TEST_CASE("[DataTable] A number beyond double or 64 bits infers as text and prints nothing") {
+	ErrorCollector errors;
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1e999" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "-1e999" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1e400" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "99999999999999999999" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "-9223372036854775808", "9223372036854775807" })) == Variant::INT);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1.5", "1e308" })) == Variant::FLOAT);
+	const Ref<DataTable> table = DataTable::create_from_text("a,b,c\n1e999,1.5,99999999999999999999\n-1e999,2.5,1\n", DataTable::FORMAT_CSV);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_type(0) == Variant::STRING);
+	CHECK(table->get_cell(0, 0) == Variant("1e999"));
+	CHECK(table->get_cell(1, 0) == Variant("-1e999"));
+	CHECK(table->get_column_type(1) == Variant::FLOAT);
+	CHECK(table->get_column_type(2) == Variant::STRING);
+	CHECK(table->get_cell(0, 2) == Variant("99999999999999999999"));
+
+	Variant value;
+	CHECK_FALSE(DataTableColumn::text_to_type(Variant::FLOAT, "1e999", value));
+	CHECK_FALSE(DataTableColumn::text_to_type(Variant::INT, "99999999999999999999", value));
+	CHECK(DataTableColumn::text_to_type(Variant::FLOAT, "1e-999", value));
+	CHECK(double(value) == 0.0);
+	CHECK(errors.messages.is_empty());
 }
 
 // The streamed load types a column that no schema types while the cells arrive (#537). The reference below states the rules of
@@ -467,7 +532,8 @@ static Variant::Type reference_literal_type(const String &p_text) {
 	if (p_text.is_valid_int()) {
 		return String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
 	}
-	return p_text.is_valid_float() ? Variant::FLOAT : Variant::STRING;
+	// A number beyond double (`1e999`) writes back as `inf`, so it stays text (#721). The C reader does not print.
+	return p_text.is_valid_float() && Math::is_finite(strtod(p_text.utf8().get_data(), nullptr)) ? Variant::FLOAT : Variant::STRING;
 }
 
 static Variant::Type reference_column_type(const Vector<String> &p_cells) {
@@ -843,7 +909,7 @@ TEST_CASE("[DataTable][Formats] A .gdtable 1.0 file loads and the key flag is ve
 }
 
 TEST_CASE("[DataTable][Formats] The hint schema sets the column order on read") {
-	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	const Ref<DataTableSchema> hint = DataTableSchema::create_from_data(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
 	const Ref<DataTable> table = DataTable::create_from_text("id,name,hp\n1,Archer,40\n", DataTable::FORMAT_CSV, hint);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_column_name(0) == StringName("hp")); // The hint columns swap places, `name` stays between them.
@@ -900,7 +966,7 @@ TEST_CASE("[DataTable][Formats] The key cache follows set_key_column() and renam
 }
 
 TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema alone") {
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
 	shared->set_key_column("id");
 	shared->set_path_cache("res://shared_test_schema.tres");
 	Ref<DataTable> table;
@@ -956,11 +1022,118 @@ TEST_CASE("[DataTable][Formats] Two key flags in a .gdtable file: the first wins
 	CHECK(back->find_row(2) == 1);
 }
 
+TEST_CASE("[DataTable][Formats] INI: one table per section prefix") {
+	const String text = "; audio\n[Audiobus.Master]\nvolume_db=0.0\n\n[Audiobus.Music]\nvolume_db=-6.0\nmuted=true\n\n; the window\n[Window]\nwidth=1280\n";
+	const String path = "user://test_data_table_ini_tables.ini";
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window" }));
+
+	// Empty table_name: the first table, with the section names as String keys.
+	Ref<DataTable> buses;
+	buses.instantiate();
+	REQUIRE(buses->load(path) == OK);
+	CHECK(buses->get_table_name() == StringName("Audiobus"));
+	CHECK(buses->get_row_count() == 2);
+	CHECK(buses->get_key_column() == StringName("Key"));
+	CHECK(buses->get_cell(1, buses->find_column("Key")) == Variant("Music"));
+	CHECK(double(buses->get_cell(1, buses->find_column("volume_db"))) == doctest::Approx(-6.0));
+
+	// A section without a separator: a table with one row and no key column.
+	Ref<DataTable> window;
+	window.instantiate();
+	window->set_table_name("Window");
+	REQUIRE(window->load(path) == OK);
+	CHECK(window->get_table_name() == StringName("Window"));
+	CHECK(window->get_row_count() == 1);
+	CHECK(window->find_column("Key") == -1);
+	CHECK(window->get_cell(0, window->find_column("width")) == Variant(1280));
+
+	// A name that is no table of the file reads the first one, like SQLite.
+	Ref<DataTable> unknown;
+	unknown.instantiate();
+	unknown->set_table_name("Nothing");
+	REQUIRE(unknown->load(path) == OK);
+	CHECK(unknown->get_table_name() == StringName("Audiobus"));
+
+	// Writing one table replaces its sections only: the other table and the comments stay.
+	buses->set_cell(0, buses->find_column("volume_db"), -3.0);
+	REQUIRE(buses->save(path) == OK);
+	const String saved = FileAccess::get_file_as_string(path);
+	CHECK(saved.begins_with("; audio\n[Audiobus.Master]\n"));
+	CHECK(saved.ends_with("\n\n; the window\n[Window]\nwidth=1280\n"));
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window" }));
+	window->set_cell(0, window->find_column("width"), 1920);
+	REQUIRE(window->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path).ends_with("; the window\n[Window]\nwidth=1920\n"));
+	Ref<DataTable> again;
+	again.instantiate();
+	REQUIRE(again->load(path) == OK);
+	CHECK(double(again->get_cell(0, again->find_column("volume_db"))) == doctest::Approx(-3.0));
+
+	// A new table is appended; a list keeps int keys.
+	Ref<DataTable> items = DataTable::create_from_text("[Items.0]\nId=1\n\n[Items.1]\nId=2\n", DataTable::FORMAT_INI);
+	REQUIRE(items.is_valid());
+	CHECK(items->find_column("Key") == -1);
+	CHECK(items->get_row_count() == 2);
+	REQUIRE(items->save(path) == OK);
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window", "Items" }));
+	CHECK(FileAccess::get_file_as_string(path).ends_with("width=1920\n\n[Items.0]\nId=1\n\n[Items.1]\nId=2\n"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[DataTable][Formats] INI: saving one table keeps the comments inside it") {
+	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
+	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";
+	const String text = "; audio settings\n" + master + music + "; the window\n[Window]\n; size\nwidth=1280\n";
+	const String path = "user://test_data_table_ini_comments.ini";
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	Ref<DataTable> buses;
+	buses.instantiate();
+	buses->set_table_name("Audiobus");
+	REQUIRE(buses->load(path) == OK);
+	REQUIRE(buses->get_row_count() == 2);
+
+	// Nothing changed: the text stays byte for byte, `volume_db = 0.0` too.
+	REQUIRE(buses->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == text);
+
+	// A changed value changes its line only; the comment above the key stays.
+	buses->set_cell(1, buses->find_column("volume_db"), -3.0);
+	buses->set_cell(1, buses->find_column("muted"), false);
+	REQUIRE(buses->save(path) == OK);
+	String expected = text.replace("volume_db=-6.0", "volume_db=-3.0").replace("muted=true", "muted=false");
+	CHECK(FileAccess::get_file_as_string(path) == expected);
+
+	// A new row adds its section only.
+	Dictionary sfx;
+	sfx["Key"] = "Sfx";
+	sfx["volume_db"] = -1.0;
+	buses->add_row(sfx);
+	REQUIRE(buses->save(path) == OK);
+	expected = expected.replace("muted=false\n\n; the window", "muted=false\n\n[Audiobus.Sfx]\nvolume_db=-1.0\n\n; the window");
+	CHECK(FileAccess::get_file_as_string(path) == expected);
+
+	// A removed row takes its section with it; the comments of the others stay.
+	buses->remove_rows(0);
+	REQUIRE(buses->save(path) == OK);
+	expected = expected.replace(master, "");
+	CHECK(FileAccess::get_file_as_string(path) == expected);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[DataTable][Formats] A CSV int key is read with a schema") {
 	Dictionary columns;
 	columns["id"] = (int)Variant::INT;
 	columns["hp"] = (int)Variant::INT;
-	const Ref<DataTableSchema> hint = DataTableSchema::create_from_dictionary(columns);
+	const Ref<DataTableSchema> hint = DataTableSchema::create_from_data(columns);
 	hint->set_key_column("id");
 	const Ref<DataTable> table = DataTable::create_from_text("id,hp\n7,10\n12,20\n", DataTable::FORMAT_CSV, hint);
 	REQUIRE(table.is_valid());

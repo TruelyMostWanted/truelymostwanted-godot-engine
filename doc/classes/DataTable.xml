@@ -94,6 +94,14 @@
 				Applies [param operation] (do and redo) and emits the usual signals ([signal cells_changed], [signal rows_inserted], [signal rows_removed], [signal columns_changed]). The operation is checked first: on an error nothing changes. Returns [constant ERR_BUSY] while a background load fills the table (see [method DataTableContainer.load_table]), [constant ERR_ALREADY_IN_USE] if the operation is applied already. Undo it with [method revert_operation].
 			</description>
 		</method>
+		<method name="apply_to_nodes" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="root" type="Node" />
+			<description>
+				Writes the cells of a node table (see [method create_from_nodes]) back to the nodes. Each row's node is found by its [code]node_path[/code] cell from [param root]: a relative path, or an absolute one when [param root] is inside the tree. A table without a [code]node_path[/code] column uses its [member key_column] (a CSV file reads the key column back as [code]Key[/code]). Only present cells whose value differs from the property are set; an absent cell leaves the property unchanged, and a column the node does not have is ignored. A cell is converted to the type of the property; a resource cell is loaded from its path or created from its fields (a [Dictionary]); a dotted column ([code]material.albedo_color[/code]) sets the field of the nested resource.
+				A row whose node does not exist prints one warning and is skipped. Returns [constant ERR_INVALID_DATA] if the table has neither a [code]node_path[/code] column nor a key column.
+			</description>
+		</method>
 		<method name="clear_rows">
 			<return type="void" />
 			<description>
@@ -104,14 +112,24 @@
 			<return type="DataTable" />
 			<param index="0" name="array" type="Array" />
 			<param index="1" name="schema" type="DataTableSchema" default="null" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Creates a table from an [Array]. A typed array of resources ([code]Array[Item][/code], a class or a script) has one column per stored property of the class, in declaration order (without [code]script[/code] and the properties of [Resource]); an empty typed array gives the columns and no rows. [member row_name] is the name of the class. A resource-valued property is the path of the resource; one without a path is an absent cell. An [code]Array[Dictionary][/code] or an untyped array is a list of records, as in [method create_from_records].
 				[param schema] gives the columns instead of the class: each is read from the property or key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
+				[param options] chooses the columns and their layout: [member SerializerOptions.property_filter], [member SerializerOptions.filter_mode] and [member SerializerOptions.nested_mode] select the properties, and the [code]text_format[/code] argument of [method save] gives the text options of the file. [code]null[/code] uses the defaults. The same filter applies to [method save_array]: CSV and INI flatten nested resources by default.
 				[codeblocks]
 				[gdscript]
 				var items: Array[Item] = [Item.new(), Item.new()]
 				var table = DataTable.create_from_array(items)
 				table.save("user://items.csv")
+
+				# Only the price of nested items as a semicolon-separated CSV
+				var csv = CSV.new()
+				csv.delimiter = ";"
+				var options = SerializerOptions.new()
+				options.property_filter = PackedStringArray(["p:name", "p:data.price"])
+				var filtered = DataTable.create_from_array(items, null, options)
+				filtered.save("user://items.csv", null, csv)
 				[/gdscript]
 				[csharp]
 				var table = DataTable.CreateFromArray(items);
@@ -126,8 +144,36 @@
 			<param index="1" name="format" type="int" enum="DataTable.Format" />
 			<param index="2" name="schema" type="DataTableSchema" default="null" />
 			<param index="3" name="options" type="SerializerOptions" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
 			<description>
 				Like [method create_from_text], from bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], UTF-8 text for the text formats.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="create_from_nodes" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="root" type="Node" />
+			<param index="1" name="mode" type="int" enum="Node.NodeTableMode" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="use_relative_paths" type="bool" default="true" />
+			<description>
+				Creates a table with one row per node of [param root] that [param mode] selects (its children or all descendants, with or without [param root] itself), in tree order. The first column [code]node_path[/code] is the [member key_column]: with [param use_relative_paths] the path from [param root] ([code]"."[/code] for [param root] itself), otherwise the absolute path, which needs [param root] inside the tree.
+				The other columns are the stored properties of the nodes, in the order they are first seen (without [code]script[/code]). [member SerializerOptions.property_filter] and [member SerializerOptions.filter_mode] of [param options] choose and order them, as in [method create_from_array]: [code]p:visible[/code] (a property, or a dotted path such as [code]p:material.albedo_color[/code]), [code]c:Control[/code] (the properties a class declares itself, also a script [code]class_name[/code]) and [code]t:Color[/code] (the properties of a [Variant] type). A node without a column's property has an absent cell; a column has the type of its first present value. A resource is a [Dictionary] of its fields ([constant SerializerOptions.NESTED_DEFAULT], [constant SerializerOptions.NESTED_OBJECT]), one column per field ([constant SerializerOptions.NESTED_FLATTEN], e.g. [code]material.albedo_color[/code], up to 4 levels) or its path ([constant SerializerOptions.NESTED_PATH]; a resource without a path is an absent cell). A table has no file format yet, so the default is the object layout; [method save] and [method to_text] of a table made here write it as dotted columns when the file is CSV or TSV and [member SerializerOptions.nested_mode] is default (a loaded CSV applies back with [method apply_to_nodes]). Other tables are not changed. Other objects are absent cells.
+				Write the table back with [method apply_to_nodes]. [method Node.create_node_table] is the short form.
+				[codeblocks]
+				[gdscript]
+				var options = SerializerOptions.new()
+				options.property_filter = PackedStringArray(["p:visible", "c:Node2D"])
+				var table = DataTable.create_from_nodes($Level, Node.NODE_TABLE_DESCENDANTS, options)
+				table.save("user://level.csv")
+				[/gdscript]
+				[csharp]
+				var options = new SerializerOptions();
+				options.PropertyFilter = ["p:visible", "c:Node2D"];
+				var table = DataTable.CreateFromNodes(GetNode("Level"), Node.NodeTableMode.Descendants, options);
+				table.Save("user://level.csv");
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="create_from_records" qualifiers="static">
@@ -143,10 +189,12 @@
 			<param index="1" name="format" type="int" enum="DataTable.Format" />
 			<param index="2" name="schema" type="DataTableSchema" default="null" />
 			<param index="3" name="options" type="SerializerOptions" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
 			<description>
 				Creates a table from [param text] in [param format], or returns [code]null[/code] and prints the error. The columns are those of the file, in order; [member table_name] and [member row_name] are the names found in the file.
 				A column of [param schema] with the same name is copied into the table's schema with its type and rules, and the cells are converted to its type. Other columns get the type of their cells: one type, or [float] for [int] and [float] cells. Text cells (CSV, INI, XML) count as the type of their literal (with [member SerializerOptions.infer_types]); only a text that writes back unchanged is a number or a [bool] (the texts [code]01234[/code], [code]+5[/code], [code]-0[/code], [code]TRUE[/code] and [code]inf[/code] stay [String]s, and an [code]inf[/code] or [code]nan[/code] needs a schema); JSON numbers that are all whole become an [int] column. A cell that does not convert is absent; a warning reports how many.
 				A dictionary of records ([code]{"sword": {...}}[/code]) gives a first column [code]Key[/code] with the dictionary keys, which becomes the schema's [member DataTableSchema.key_column]. Records can be at the root or under one key ([code]{"Items": [...]}[/code]); INI sections can be [code][Items.0][/code] or [code][Items/0][/code]; XML cells can be child elements or attributes. [member key_column] is saved by the formats without dictionaries of records as a marker: CSV leaves the first header cell empty (when the key column is the first column), XML writes the attribute [code]key="Name"[/code] on the root element; the readers take them back. An INI file whose section names are all numbers ([code][Rows.1][/code], [code][Rows.2][/code]) is read as a list of records, so int keys of an INI file are not kept as the key column.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 				[codeblocks]
 				[gdscript]
 				var table = DataTable.create_from_text("[{\"Id\": 1, \"Name\": \"Sword\"}]", DataTable.FORMAT_JSON)
@@ -270,6 +318,20 @@
 				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy.
 			</description>
 		</method>
+		<method name="get_file_table_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the names of the tables in the file at [param path]: the tables of an INI file in file order, the tables of a SQLite database by name. In INI, every section prefix before [code].[/code] or [code]/[/code] is a table ([code][Audiobus.Master][/code] and [code][Audiobus.Music][/code] are the table [code]Audiobus[/code]), and a section without a separator is a table with one row ([code][Window][/code]). Set [member table_name] to one of them before [method load]. Returns an empty array for a format with one table per file, or if the file cannot be read.
+				[codeblock]
+				var names := DataTable.get_file_table_names("user://audio.ini") # ["Audiobus", "Window"]
+				var buses := DataTable.new()
+				buses.table_name = &amp;"Audiobus"
+				buses.load("user://audio.ini")
+				print(buses.get_value("Music", &amp;"volume_db"))
+				[/codeblock]
+			</description>
+		</method>
 		<method name="get_format_issue" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="DataTable.Format" />
@@ -343,8 +405,10 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
 				Replaces the columns and rows with the table of the file at [param path], in the format of its extension ([code].json[/code], [code].csv[/code], [code].tsv[/code], [code].ini[/code], [code].cfg[/code], [code].xml[/code], [code].yaml[/code], [code].yml[/code], [code].toml[/code], [code].gdtable[/code], [code].db[/code], [code].sqlite[/code]). The current [member schema] gives the types of the columns with the same name, as in [method create_from_text]; the table then has its own schema. [member table_name] selects the table of a file with several (SQLite). On an error the table stays unchanged.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="load_array" qualifiers="static">
@@ -353,10 +417,12 @@
 			<param index="1" name="target" type="Array" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
 			<param index="3" name="validation" type="DataTableValidation" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
 			<description>
 				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of your own classes without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
 				A column is matched to a stored property of the element class by name ([code]@export[/code] in GDScript, [code][Export][/code] in C#). Values are written with the setter of the property, so setters and [code]_set()[/code] run. Integer properties with an enum (an enum hint or an enum type) also read the name of a member, in any spelling ([code]"TWO_HANDED"[/code], [code]"two handed"[/code]), or its number.
 				A column without a property, a property without a column and a cell that does not convert are not errors: they are reported once per column, as a warning, or as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN], [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] and [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] in [param validation] if you pass one. [param validation] is ignored when [param target] is an [code]Array[Dictionary][/code] or untyped: records have no properties to compare with. A property that rejects a value (a typed array, a resource of another class, a setter that keeps the old value of another type) counts as a cell that does not convert; a setter that only adjusts the value (a clamp) is accepted. Enum names are matched without case, spaces, underscores and dashes; if two names of one enum are the same after that, the first one is used and a warning is printed. Use [method DataTableArrayIndex.create] to find the loaded elements by a key.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="load_table" qualifiers="static">
@@ -364,8 +430,10 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="schema" type="DataTableSchema" default="null" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="text_format" type="Resource" default="null" />
 			<description>
 				Returns a new table loaded with [method load] from [param path], with the types of [param schema], or [code]null[/code] on an error. The file is read directly, never through the [ResourceLoader] and its cache, so a [code].csv[/code] that is also loaded as a [CSV] stays a [CSV] there. Use this (or [method create_from_text]) to read a data file as a table; the loader returns a [DataTable] only for [code].tres[/code] and [code].res[/code].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="remove_column">
@@ -402,8 +470,10 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
 				Writes the table to [param path] in the format of its extension, as [method to_text] or [method to_bytes]. A [code].tsv[/code] file uses tabs. SQLite writes into the database at [param path]: [member SerializerOptions.sqlite_mode] replaces the table [member table_name] or appends to it; other tables stay. To save a table as a resource, use [method ResourceSaver.save] with [code].tres[/code] or [code].res[/code].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="save_array" qualifiers="static">
@@ -411,8 +481,10 @@
 			<param index="0" name="array" type="Array" />
 			<param index="1" name="path" type="String" />
 			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="text_format" type="Resource" default="null" />
 			<description>
 				Writes [param array] to [param path] in the format of its extension, as [method create_from_array] followed by [method save], but without building the table: the codec reads the cells from the elements. The columns are those of [method create_from_array].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="set_cell">
@@ -471,17 +543,21 @@
 			<return type="PackedByteArray" />
 			<param index="0" name="format" type="int" enum="DataTable.Format" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
 				Returns the table in [param format] as bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], the text of [method to_text] as UTF-8 for the text formats.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="to_text" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="DataTable.Format" />
 			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
-				Returns the table in [param format]. The text is canonical: no comments, the order and indent of [param options]. Absent cells are left out (an empty CSV field, [code]NULL[/code] in SQLite); an empty text in CSV is [code]""[/code]. Cells of other types than [bool], [int], [float], [String], [Array] and [Dictionary] are written as Godot Variant text (e.g. [code]Vector2(1, 2)[/code]); read back with a schema, a table is restored exactly, with these limits: a [float] is written with the shortest text that reads back as the same number (CSV, INI and XML also keep [code]inf[/code] and [code]nan[/code], CSV and XML [code]-0.0[/code]; JSON writes [code]-0.0[/code] as [code]0.0[/code] and [code]nan[/code] as [code]null[/code]; numbers below about [code]1e-307[/code] are not exact); a table with a repeated or absent [code]Key[/code] cannot be written as a dictionary of records (error); CSV and XML are flat, see [method get_format_issue]. In XML, characters that are not allowed in a name are written as [code]_xHHHH_[/code] ([code]Max HP[/code] is [code]Max_x0020_HP[/code]) and read back.
-				The shapes: JSON a list of records (under [member table_name] with [member SerializerOptions.json_root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member SerializerOptions.ini_list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member SerializerOptions.xml_cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table with a [member key_column] (at any position) is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]) and as keyed elements in XML, without the key field in the records; read back without a schema the column is [code]Key[/code]. CSV keeps the key column as a normal column; an empty first header cell ([code],en,de[/code]) is read as the key column [code]Key[/code]. The binary format marks the key column (version 1.1), SQLite writes it as [code]PRIMARY KEY[/code] of a [code]WITHOUT ROWID[/code] table. Text keys become [int] keys when every key is an integer without a leading zero ([code]7[/code], not [code]007[/code]), unless a schema gives the type. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
+				Returns the table in [param format]. The text is canonical: no comments, the order of [param options] and the indent of [param text_format]. Absent cells are left out (an empty CSV field, [code]NULL[/code] in SQLite); an empty text in CSV is [code]""[/code]. Cells of other types than [bool], [int], [float], [String], [Array] and [Dictionary] are written as Godot Variant text (e.g. [code]Vector2(1, 2)[/code]); read back with a schema, a table is restored exactly, with these limits: a [float] is written with the shortest text that reads back as the same number (CSV, INI and XML also keep [code]inf[/code] and [code]nan[/code], CSV and XML [code]-0.0[/code]; JSON writes [code]-0.0[/code] as [code]0.0[/code] and [code]nan[/code] as [code]null[/code]; numbers below about [code]1e-307[/code] are not exact); a table with a repeated or absent [code]Key[/code] cannot be written as a dictionary of records (error); CSV and XML are flat, see [method get_format_issue]. In XML, characters that are not allowed in a name are written as [code]_xHHHH_[/code] ([code]Max HP[/code] is [code]Max_x0020_HP[/code]) and read back.
+				The shapes: JSON a list of records (under [member table_name] with [member JSON.root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member INI.list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member XML.cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table with a [member key_column] (at any position) is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]) and as keyed elements in XML, without the key field in the records; read back without a schema the column is [code]Key[/code]. CSV keeps the key column as a normal column; an empty first header cell ([code],en,de[/code]) is read as the key column [code]Key[/code]. The binary format marks the key column (version 1.1), SQLite writes it as [code]PRIMARY KEY[/code] of a [code]WITHOUT ROWID[/code] table. Text keys become [int] keys when every key is an integer without a leading zero ([code]7[/code], not [code]007[/code]), unless a schema gives the type. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 				[codeblocks]
 				[gdscript]
 				var table = DataTable.load_table("res://data/items.yaml")
@@ -522,7 +598,7 @@
 			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_text]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
 		</member>
 		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
-			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element or a database table. Empty: the format's default.
+			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element, an INI section prefix or a database table. Empty: the format's default. In a file with several tables (INI, SQLite, see [method get_file_table_names]), [method load] reads the table of this name, or the first table when it is empty or no table of the file; [method save] into an INI file that exists changes only the lines of this table whose keys or rows changed and keeps every other line, comments inside the table too.
 		</member>
 	</members>
 	<signals>

@@ -32,9 +32,11 @@
 
 #include "resource_format_toml.h"
 #include "toml.h"
+#include "toml_data_syntax_highlighter.h"
 #include "toml_data_table_codec.h"
 #include "toml_records.h"
 
+#include "core/io/data_table.h"
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -70,6 +72,14 @@ static Error _parse_toml_format(const String &p_text, const String &p_type_hint,
 	return TOML::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
+#ifndef ADVANCED_GUI_DISABLED
+static Ref<DataSyntaxHighlighter> _create_toml_data_highlighter() {
+	Ref<TOMLSyntaxHighlighter> highlighter;
+	highlighter.instantiate();
+	return highlighter;
+}
+#endif // ADVANCED_GUI_DISABLED
+
 void initialize_toml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
@@ -85,6 +95,10 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(TOML);
 	GDREGISTER_CLASS(TOMLReader);
 	GDREGISTER_CLASS(TOMLWriter);
+#ifndef ADVANCED_GUI_DISABLED
+	GDREGISTER_INTERNAL_CLASS(TOMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
+	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_TOML, &_create_toml_data_highlighter);
+#endif // ADVANCED_GUI_DISABLED
 #ifdef TOOLS_ENABLED
 	DataTreeAdapter::register_adapter("TOML", &TOMLTreeAdapter::create);
 #endif // TOOLS_ENABLED
@@ -112,6 +126,7 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_TOML);
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_TOML);
 	unregister_toml_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_toml);

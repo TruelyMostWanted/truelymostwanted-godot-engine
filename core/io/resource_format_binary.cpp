@@ -34,6 +34,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_compressed.h"
 #include "core/io/missing_resource.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/version.h"
@@ -728,6 +729,11 @@ Error ResourceLoaderBinary::load() {
 
 				res = Ref<Resource>(r);
 			}
+		}
+
+		if (!main && !warned_text_file && Object::cast_to<TextFile>(r)) {
+			warned_text_file = true;
+			TextFile::warn_embedded(local_path, t, false);
 		}
 
 		if (r) {
@@ -1991,6 +1997,9 @@ void ResourceFormatSaverBinaryInstance::_find_resources(const Variant &p_variant
 			}
 
 			resource_set.insert(res);
+			if (!p_main && Object::cast_to<TextFile>(res.ptr())) {
+				TextFile::warn_embedded(local_path, res->get_class(), true);
+			}
 
 			List<PropertyInfo> property_list;
 
@@ -2103,9 +2112,6 @@ bool ResourceFormatSaverBinary::is_saving() {
 }
 
 Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
-	BinarySaveGuard guard;
-	Resource::seed_scene_unique_id(p_path.hash());
-
 	Error err;
 	Ref<FileAccess> f;
 	if (p_flags & ResourceSaver::FLAG_COMPRESS) {
@@ -2119,6 +2125,14 @@ Error ResourceFormatSaverBinaryInstance::save(const String &p_path, const Ref<Re
 	}
 
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot create file '%s'.", p_path));
+
+	return save_to_file(f, p_path, p_resource, p_flags);
+}
+
+Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_file, const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
+	const Ref<FileAccess> &f = p_file;
+	BinarySaveGuard guard;
+	Resource::seed_scene_unique_id(p_path.hash());
 
 	relative_paths = p_flags & ResourceSaver::FLAG_RELATIVE_PATHS;
 	skip_editor = p_flags & ResourceSaver::FLAG_OMIT_EDITOR_PROPERTIES;
@@ -2467,6 +2481,15 @@ Error ResourceFormatSaverBinary::save(const Ref<Resource> &p_resource, const Str
 	return saver.save(local_path, p_resource, p_flags);
 }
 
+Error ResourceFormatSaverBinary::save_to_file(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags, const Ref<FileAccess> &p_file, String &r_compression_magic) {
+	ERR_FAIL_COND_V(p_file.is_null(), ERR_INVALID_PARAMETER);
+	String local_path = ProjectSettings::get_singleton()->localize_path(p_path);
+	// Under FLAG_COMPRESS the stream has no "RSRC" header: FileAccessCompressed writes "RSCC" around it.
+	r_compression_magic = (p_flags & ResourceSaver::FLAG_COMPRESS) ? "RSCC" : "";
+	ResourceFormatSaverBinaryInstance saver;
+	return saver.save_to_file(p_file, local_path, p_resource, p_flags);
+}
+
 Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p_uid) {
 	String local_path = ProjectSettings::get_singleton()->localize_path(p_path);
 	ResourceFormatSaverBinaryInstance saver;
@@ -2474,7 +2497,8 @@ Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p
 }
 
 bool ResourceFormatSaverBinary::recognize(const Ref<Resource> &p_resource) const {
-	return true; //all recognized
+	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
+	return !Object::cast_to<TextFile>(p_resource.ptr()); //all others recognized
 }
 
 void ResourceFormatSaverBinary::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
