@@ -39,7 +39,9 @@ SPLIT_LITERAL_IN_LIST = re.compile(r'[{,]\s*"(?:[^"\\\n]|\\.)*"\s+"(?:[^"\\\n]|\
 # P20: an enum cast of `CONSTANT + variable`; with an enum variable GCC rejects the mixed arithmetic (-Werror=enum-conversion).
 ENUM_ARITHMETIC = re.compile(r"\b[A-Z]\w*(?:::[A-Z]\w*)?\(\s*((?:\w+::)*[A-Z][A-Z0-9_]+)\s*[+-]\s*([a-z_]\w*)\s*\)")
 # P22: an index check of a parameter against 2, 4, 8 ...; for an enum with exactly that many values Clang calls it always false.
-ENUM_INDEX_CHECK = re.compile(r"ERR_FAIL_INDEX(?:_V|_MSG|_V_MSG)?\(\s*(p_\w+)\s*,\s*(2|4|8|16|32|64)\s*[,)]")
+ENUM_INDEX_CHECK = re.compile(
+    r"ERR_FAIL_INDEX(?:_V|_MSG|_V_MSG)?\(\s*(p_\w+)\s*,\s*(2|4|8|16|32|64|[A-Z][\w:]*\s*\+\s*1)\s*[,)]"
+)
 INTEGER_TYPES = {"int", "bool", "char", "short", "long", "unsigned", "size_t", "real_t", "float", "double"}
 # P23: `condition ? FLAG : 0` with a flag of an enum whose type is wider than int (GCC -Werror=enum-conversion).
 WIDE_ENUM = re.compile(r"\benum\s*(?:class\s+)?\w*\s*:\s*(?:u?int64_t|uint32_t)\s*\{([^}]*)\}")
@@ -162,7 +164,7 @@ def check(paths: list[Path]) -> list[str]:
                 continue
             line = code.count("\n", 0, m.start()) + 1
             findings.append(
-                f"{path}:{line}: P22 `{kind} {m.group(1)}` checked against {m.group(2)} (Clang: always false for an enum of {m.group(2)} values); write `int({m.group(1)})` or compare with a `_MAX` value"
+                f"{path}:{line}: P22 `{kind} {m.group(1)}` checked against `{m.group(2)}` (Clang: always false when the enum cannot hold that value); write `int({m.group(1)})` or compare with a `_MAX` value"
             )
         for wide in WIDE_ENUM.finditer(code):
             for name in re.findall(r"\b([A-Z][A-Z0-9_]+)\s*(?:=|,)", wide.group(1)):

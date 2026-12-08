@@ -1163,7 +1163,7 @@ Ref<DataTable> DataTable::create_matrix(const Array &p_row_keys, const PackedStr
 
 PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), PackedInt32Array());
-	ERR_FAIL_INDEX_V(p_order, SORT_ORDER_DESCENDING + 1, PackedInt32Array());
+	ERR_FAIL_INDEX_V(int(p_order), SORT_ORDER_DESCENDING + 1, PackedInt32Array());
 	const int rows = get_row_count();
 	LocalVector<Variant> keys;
 	LocalVector<uint8_t> key_present;
@@ -1191,7 +1191,7 @@ PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) con
 
 void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	ERR_FAIL_INDEX(p_column, get_column_count());
-	ERR_FAIL_INDEX(p_order, SORT_ORDER_DESCENDING + 1);
+	ERR_FAIL_INDEX(int(p_order), SORT_ORDER_DESCENDING + 1);
 	const int rows = get_row_count();
 	const int column_count = get_column_count();
 	if (rows < 2) {
