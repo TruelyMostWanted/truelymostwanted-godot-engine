@@ -1056,10 +1056,16 @@ TEST_CASE("[HTTPServer] send_file: files inside file_root with type and length")
 	Client client = connect_client(server);
 	put(client, bytes_of("GET /q?p=sub/data.bin HTTP/1.1\r\nHost: localhost\r\n\r\n"));
 	pump(server, client, [&]() { return client.closed; });
-	const String head = text_of(client.received);
+	// Only the head is text: the body has NUL bytes, which the text conversion would report.
+	int body_start = 0;
+	while (body_start + 4 <= client.received.size() && memcmp(client.received.ptr() + body_start, "\r\n\r\n", 4) != 0) {
+		body_start++;
+	}
+	body_start += 4;
+	const String head = text_of(client.received.slice(0, body_start));
+	CHECK(head.ends_with("\r\n\r\n"));
 	CHECK(head.contains("\r\nContent-Type: application/octet-stream\r\n"));
 	CHECK(head.contains("\r\nContent-Length: 200000\r\n"));
-	const int body_start = head.find("\r\n\r\n") + 4;
 	REQUIRE_EQ(client.received.size() - body_start, 200000);
 	const PackedByteArray expected = make_pattern(200000);
 	CHECK(memcmp(client.received.ptr() + body_start, expected.ptr(), 200000) == 0);
