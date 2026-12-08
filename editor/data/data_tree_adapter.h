@@ -390,6 +390,8 @@ public:
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
+	// New keys of a record go after the key of the previous column the section has (#729).
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override;
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;

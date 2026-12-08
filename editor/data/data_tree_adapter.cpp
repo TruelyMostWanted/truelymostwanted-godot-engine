@@ -2613,6 +2613,52 @@ Error INITreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 	return err;
 }
 
+Error INITreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
+	Variant node;
+	if (p_data.get_type() != Variant::DICTIONARY || !_resolve(p_path, node) || !_is_container(node) || _get_kind(node) != NODE_KIND_NAMED) {
+		return FlatDataTreeAdapter::set_container(p_path, p_data, p_origin);
+	}
+	LocalVector<Entry> before;
+	get_children(p_path, 0, -1, before);
+	HashSet<String> old_keys;
+	for (const Entry &entry : before) {
+		old_keys.insert(entry.segment);
+	}
+	Error first = FlatDataTreeAdapter::set_container(p_path, p_data, p_origin);
+	// The new keys were added at the end of the section: each moves behind the key of its previous column.
+	const Array keys = Dictionary(p_data).keys();
+	for (int c = 0; c < keys.size() && first == OK; c++) {
+		const String key = keys[c];
+		if (old_keys.has(key)) {
+			continue;
+		}
+		LocalVector<Entry> now;
+		get_children(p_path, 0, -1, now);
+		const auto index_of = [&](const String &p_segment) {
+			for (uint32_t i = 0; i < now.size(); i++) {
+				if (now[i].segment == p_segment) {
+					return (int)i;
+				}
+			}
+			return -1;
+		};
+		const int current = index_of(key);
+		int target = -1;
+		for (int p = c - 1; p >= 0 && target < 0; p--) {
+			const int at = index_of(String(keys[p]));
+			target = at >= 0 ? at + 1 : -1;
+		}
+		for (int n = c + 1; n < keys.size() && target < 0; n++) {
+			const int at = index_of(String(keys[n]));
+			target = at;
+		}
+		if (current >= 0 && target >= 0 && target != current) {
+			first = move(_data_tree_adapter_child_path(p_path, key), target);
+		}
+	}
+	return first;
+}
+
 // CSVTreeAdapter
 
 bool CSVTreeAdapter::is_path_form(const Ref<CSV> &p_csv) {
