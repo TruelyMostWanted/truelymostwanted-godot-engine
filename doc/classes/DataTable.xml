@@ -598,7 +598,7 @@
 			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_text]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
 		</member>
 		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
-			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element, an INI section prefix or a database table. Empty: the format's default. In a file with several tables (INI, SQLite, see [method get_file_table_names]), [method load] reads the table of this name, or the first table when it is empty or no table of the file; [method save] into an INI file that exists replaces only the sections of this table and keeps the other lines.
+			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element, an INI section prefix or a database table. Empty: the format's default. In a file with several tables (INI, SQLite, see [method get_file_table_names]), [method load] reads the table of this name, or the first table when it is empty or no table of the file; [method save] into an INI file that exists changes only the lines of this table whose keys or rows changed and keeps every other line, comments inside the table too.
 		</member>
 	</members>
 	<signals>
