@@ -36,15 +36,19 @@
 CallableServer *CallableServer::singleton = nullptr;
 
 void CallableServer::register_settings() {
+	// The list is only for the editor: suggestions in NamedCall and warnings in CallableButton. Calls work without it.
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
 }
 
 PackedStringArray CallableServer::get_declared_names() {
 	const ProjectSettings *project = ProjectSettings::get_singleton();
-	if (!project || !project->has_setting(SETTING_NAMES)) {
+	if (!project) {
 		return PackedStringArray();
 	}
-	return project->get_setting(SETTING_NAMES, PackedStringArray());
+	if (project->has_setting(SETTING_NAMES)) {
+		return project->get_setting(SETTING_NAMES, PackedStringArray());
+	}
+	return project->has_setting(SETTING_NAMES_LEGACY) ? PackedStringArray(project->get_setting(SETTING_NAMES_LEGACY, PackedStringArray())) : PackedStringArray();
 }
 
 bool CallableServer::_is_dead(const Callable &p_callable) {
