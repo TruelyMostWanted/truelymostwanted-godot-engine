@@ -41,6 +41,8 @@ ENUM_ARITHMETIC = re.compile(r"\b[A-Z]\w*(?:::[A-Z]\w*)?\(\s*((?:\w+::)*[A-Z][A-
 # P22: an index check of a parameter against 2, 4, 8 ...; for an enum with exactly that many values Clang calls it always false.
 ENUM_INDEX_CHECK = re.compile(r"ERR_FAIL_INDEX(?:_V|_MSG|_V_MSG)?\(\s*(p_\w+)\s*,\s*(2|4|8|16|32|64)\s*[,)]")
 INTEGER_TYPES = {"int", "bool", "char", "short", "long", "unsigned", "size_t", "real_t", "float", "double"}
+# P23: `condition ? FLAG : 0` with a flag of an enum whose type is wider than int (GCC -Werror=enum-conversion).
+WIDE_ENUM = re.compile(r"\benum\s*(?:class\s+)?\w*\s*:\s*(?:u?int64_t|uint32_t)\s*\{([^}]*)\}")
 # P19: an editor header in a test; export templates build the tests without the editor.
 EDITOR_INCLUDE = re.compile(r'^#include "editor/', re.MULTILINE)
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
@@ -162,6 +164,13 @@ def check(paths: list[Path]) -> list[str]:
             findings.append(
                 f"{path}:{line}: P22 `{kind} {m.group(1)}` checked against {m.group(2)} (Clang: always false for an enum of {m.group(2)} values); write `int({m.group(1)})` or compare with a `_MAX` value"
             )
+        for wide in WIDE_ENUM.finditer(code):
+            for name in re.findall(r"\b([A-Z][A-Z0-9_]+)\s*(?:=|,)", wide.group(1)):
+                for m in re.finditer(rf"\?\s*{name}\s*:\s*0\b|\?\s*0\s*:\s*{name}\b", code):
+                    line = code.count("\n", 0, m.start()) + 1
+                    findings.append(
+                        f"{path}:{line}: P23 `{name}` of a 32/64-bit enum against `0` in `?:` (GCC -Wenum-conversion); write `uint32_t({name}) : 0u`"
+                    )
         for m in MINGW_MACRO_NAMES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
             findings.append(f"{path}:{line}: P3 `{m.group(1)}` is a MinGW macro; rename it (e.g. {m.group(1)}_value)")
