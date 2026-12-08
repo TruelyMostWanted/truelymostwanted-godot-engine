@@ -60,6 +60,25 @@ namespace Godot.Collections
             return result;
         }
 
+        /// <summary>
+        /// Creates a new empty <see cref="Array{T}"/> that can hold
+        /// <paramref name="capacity"/> elements without reallocating.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The <paramref name="capacity"/> is negative.
+        /// </exception>
+        /// <typeparam name="T">The type of the array.</typeparam>
+        /// <param name="capacity">The number of elements to reserve memory for.</param>
+        /// <returns>A new Godot Array.</returns>
+        public static Array<T> WithCapacity<[MustBeVariant] T>(int capacity)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+
+            var result = new Array<T>();
+            result.Reserve(capacity);
+            return result;
+        }
+
         // Like Array.copy_of(): a copy reserves the next power of two of its size.
         internal void ReserveForCopy(int count)
         {
@@ -1233,24 +1252,6 @@ namespace Godot.Collections
         {
             _underlyingArray = new Array();
             SetTypedForUnderlyingArray();
-        }
-
-        /// <summary>
-        /// Creates a new empty <see cref="Array{T}"/> that can hold
-        /// <paramref name="capacity"/> elements without reallocating.
-        /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">
-        /// The <paramref name="capacity"/> is negative.
-        /// </exception>
-        /// <param name="capacity">The number of elements to reserve memory for.</param>
-        /// <returns>A new Godot Array.</returns>
-        public static Array<T> WithCapacity(int capacity)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(capacity);
-
-            var result = new Array<T>();
-            result._underlyingArray.Reserve(capacity);
-            return result;
         }
 
         /// <summary>
