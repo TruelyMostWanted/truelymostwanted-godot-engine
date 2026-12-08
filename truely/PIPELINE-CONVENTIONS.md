@@ -50,6 +50,8 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 | P17 | A nested struct used as a `static inline` array of its outer class has no default member initializers. Static storage is zero. | GCC needs the initializers before the outer class is complete (`data_tree_adapter.h`, #476, release CI 2026-12-08). | yes |
 | P18 | Inside a braced list, write a string as one literal, never as two literals side by side. Octal escapes end a hex escape without a split. | Clang: `-Werror,-Wstring-concatenation` (`test_data_table_view.cpp`, #557, release CI 2026-12-08). | yes |
 | P19 | A test that includes an editor header is inside `#ifdef TOOLS_ENABLED`. | Export templates build the tests without the editor (`test_resource_data_transfer.cpp`, #497, release CI 2026-12-08). | yes |
+| P20 | No arithmetic between two enum types: `Control::FlexAlign(int(Control::FLEX_ALIGN_START) + int(align_items))`. | GCC: `-Werror=enum-conversion` (`flex_container.cpp`, release CI 2026-12-08). | yes |
+| P21 | A header function that sorts a `LocalVector` or `Vector` given by the caller is `_NO_INLINE_` when a caller can pass a list of known size. | GCC `-O3` inlines the sort and reports `-Werror=aggressive-loop-optimizations` in `sort_array.h` (`data_table_row_ranges.h`, release CI 2026-12-08). | - |
 
 ---
 

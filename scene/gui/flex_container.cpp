@@ -173,7 +173,7 @@ void FlexContainer::_resort() {
 
 		Control::FlexAlign align = c->get_flex_align_self();
 		if (align == Control::FLEX_ALIGN_AUTO) {
-			align = Control::FlexAlign(Control::FLEX_ALIGN_START + align_items);
+			align = Control::FlexAlign(int(Control::FLEX_ALIGN_START) + int(align_items));
 		}
 		item.align = align;
 		items.push_back(item);
