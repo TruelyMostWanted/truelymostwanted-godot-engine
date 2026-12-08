@@ -610,6 +610,7 @@ TEST_CASE("[StatisticsServer] Loads statistics.json of a mounted pack only when 
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	// `auto_load_packs` alone loads nothing: the server is not enabled.
 	settings->set_setting(StatisticsServer::SETTING_AUTO_LOAD_PACKS, true);
+	TestPackMountGuard pack_mount_guard; // mount() must not switch `res://` directory access for later tests.
 	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
 	CHECK_FALSE(server->has_statistics("packed"));
 	REQUIRE(PCKPackageServer::get_singleton()->unmount(pack_path) == OK);
