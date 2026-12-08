@@ -32,10 +32,16 @@
 
 TEST_FORCE_LINK(test_physics_intersect_rays)
 
+#ifndef PHYSICS_2D_DISABLED
 #include "servers/physics_2d/direct_states/physics_direct_space_state_2d.h"
+#endif // PHYSICS_2D_DISABLED
+#ifndef PHYSICS_3D_DISABLED
 #include "servers/physics_3d/direct_states/physics_direct_space_state_3d.h"
+#endif // PHYSICS_3D_DISABLED
 
 namespace TestPhysicsIntersectRays {
+
+#ifndef PHYSICS_2D_DISABLED
 
 // Hits every ray whose from.x >= 0. Records whether RID 5 was excluded for each call.
 class MockSpace2D : public PhysicsDirectSpaceState2D {
@@ -61,28 +67,6 @@ public:
 	bool cast_motion(const PS2DT::ShapeParameters &, real_t &, real_t &) override { return false; }
 	bool collide_shape(const PS2DT::ShapeParameters &, Vector2 *, int, int &) override { return false; }
 	bool rest_info(const PS2DT::ShapeParameters &, PS2DT::ShapeRestInfo *) override { return false; }
-};
-
-class MockSpace3D : public PhysicsDirectSpaceState3D {
-public:
-	bool intersect_ray(const PS3DT::RayParameters &p_parameters, PS3DT::RayResult &r_result) override {
-		if (p_parameters.from.x < 0) {
-			return false;
-		}
-		r_result.position = p_parameters.to;
-		r_result.normal = Vector3(0, 1, 0);
-		r_result.rid = RID::from_uint64(100 + (uint64_t)p_parameters.from.x);
-		r_result.collider_id = ObjectID((uint64_t)(1000 + (int)p_parameters.from.x));
-		r_result.shape = 3;
-		r_result.face_index = 7;
-		return true;
-	}
-	int intersect_point(const PS3DT::PointParameters &, PS3DT::ShapeResult *, int) override { return 0; }
-	int intersect_shape(const PS3DT::ShapeParameters &, PS3DT::ShapeResult *, int) override { return 0; }
-	bool cast_motion(const PS3DT::ShapeParameters &, real_t &, real_t &, PS3DT::ShapeRestInfo *) override { return false; }
-	bool collide_shape(const PS3DT::ShapeParameters &, Vector3 *, int, int &) override { return false; }
-	bool rest_info(const PS3DT::ShapeParameters &, PS3DT::ShapeRestInfo *) override { return false; }
-	Vector3 get_closest_point_to_object_volume(RID, const Vector3) const override { return Vector3(); }
 };
 
 static int run_2d(MockSpace2D &p_space, const PackedVector2Array &p_from, const PackedVector2Array &p_to, Ref<PhysicsIntersectRaysResult2D> p_result, const TypedArray<RID> &p_per_ray = TypedArray<RID>()) {
@@ -201,6 +185,32 @@ TEST_CASE("[Servers][Physics2D] intersect_rays_into per-ray exclusion keeps a sh
 	CHECK(query->get_parameters().exclude.size() == 1); // The query object is not modified.
 }
 
+#endif // PHYSICS_2D_DISABLED
+
+#ifndef PHYSICS_3D_DISABLED
+
+class MockSpace3D : public PhysicsDirectSpaceState3D {
+public:
+	bool intersect_ray(const PS3DT::RayParameters &p_parameters, PS3DT::RayResult &r_result) override {
+		if (p_parameters.from.x < 0) {
+			return false;
+		}
+		r_result.position = p_parameters.to;
+		r_result.normal = Vector3(0, 1, 0);
+		r_result.rid = RID::from_uint64(100 + (uint64_t)p_parameters.from.x);
+		r_result.collider_id = ObjectID((uint64_t)(1000 + (int)p_parameters.from.x));
+		r_result.shape = 3;
+		r_result.face_index = 7;
+		return true;
+	}
+	int intersect_point(const PS3DT::PointParameters &, PS3DT::ShapeResult *, int) override { return 0; }
+	int intersect_shape(const PS3DT::ShapeParameters &, PS3DT::ShapeResult *, int) override { return 0; }
+	bool cast_motion(const PS3DT::ShapeParameters &, real_t &, real_t &, PS3DT::ShapeRestInfo *) override { return false; }
+	bool collide_shape(const PS3DT::ShapeParameters &, Vector3 *, int, int &) override { return false; }
+	bool rest_info(const PS3DT::ShapeParameters &, PS3DT::ShapeRestInfo *) override { return false; }
+	Vector3 get_closest_point_to_object_volume(RID, const Vector3) const override { return Vector3(); }
+};
+
 TEST_CASE("[Servers][Physics3D] intersect_rays_into fills hits, face indices and miss values") {
 	MockSpace3D space;
 	Ref<PhysicsIntersectRaysResult3D> result;
@@ -221,5 +231,7 @@ TEST_CASE("[Servers][Physics3D] intersect_rays_into fills hits, face indices and
 	CHECK(result->get_collider_face_indices()[0] == 7);
 	CHECK(result->get_collider_face_indices()[1] == -1);
 }
+
+#endif // PHYSICS_3D_DISABLED
 
 } // namespace TestPhysicsIntersectRays

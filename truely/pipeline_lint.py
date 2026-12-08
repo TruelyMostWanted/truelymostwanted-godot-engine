@@ -47,6 +47,11 @@ INTEGER_TYPES = {"int", "bool", "char", "short", "long", "unsigned", "size_t", "
 WIDE_ENUM = re.compile(r"\benum\s*(?:class\s+)?\w*\s*:\s*(?:u?int64_t|uint32_t)\s*\{([^}]*)\}")
 # P19: an editor header in a test; export templates build the tests without the editor.
 EDITOR_INCLUDE = re.compile(r'^#include "editor/', re.MULTILINE)
+# P24: a physics header in a test; the minimal template builds the tests with disable_physics_2d/3d=yes.
+PHYSICS_INCLUDES = {
+    "PHYSICS_2D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_2d/', re.MULTILINE),
+    "PHYSICS_3D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_3d/', re.MULTILINE),
+}
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 BASE = "HEAD"
@@ -204,6 +209,12 @@ def check(paths: list[Path]) -> list[str]:
             findings.append(
                 f"{path}: P19 test includes an editor header without `#ifdef TOOLS_ENABLED`; export templates build tests without the editor"
             )
+        if len(parts) > 1 and parts[0] == "tests":
+            for macro, include in PHYSICS_INCLUDES.items():
+                if include.search(code) and macro not in code:
+                    findings.append(
+                        f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
+                    )
         if path.suffix == ".cpp" and len(parts) > 2 and parts[0] == "tests" and parts[1] != ".scu":
             folder = "/" + "/".join(parts[1:-1])
             scu = Path("scu_builders.py")
