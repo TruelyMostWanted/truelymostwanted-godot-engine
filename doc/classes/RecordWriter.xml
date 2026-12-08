@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RecordWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Base class of the writers that write a table file record by record.
+	</brief_description>
+	<description>
+		A [RecordWriter] writes a text table file one record at a time, from a [Dictionary] of cells keyed by column name or from an [Array] of values. Memory use is one record and a 64 KiB write buffer, not the size of the document, so it suits tables that are too large to build a [DataTable] or a whole text for. There is one subclass per format: [CSVWriter], [INIWriter], [JSONWriter], [XMLWriter], [YAMLWriter] and [TOMLWriter]. The text is the same that [method DataTable.save] writes in that format. They cannot be created with [code]new()[/code] (except [XMLWriter], which also writes plain XML elements): open one with the static [code]open()[/code] of its subclass, or [code]open_buffer()[/code] to keep the output in memory.
+		[b]Setup:[/b] set the table name, row name, key column and columns first ([method set_table_name], [method set_row_name], [method set_key_column], [method set_columns]); they cannot change after the first record. Without [method set_columns], the columns are the field names of the records in the order they first appear. A cell that a record does not have is absent in the file. With a key column the records are written as a dictionary of records; the keys must be unique, a missing or repeated key is an error.
+		[b]Atomic save:[/b] a file is written to [code]path.tmp[/code] and moved over [code]path[/code] by [method close]. If anything fails before that (an invalid record, a full disk), the temporary file is deleted and the original file is left as it was. Freeing the last reference to a writer closes it. On an error the writer is closed: [method get_error] returns the error, and the writing methods return it.
+		[b]Whole document:[/b] [method close] writes what ends the document (a closing bracket, the closing root element). Call it, and check its result: the file is not complete before.
+		The file is written through [FileAccess], so [code]user://[/code] works on every platform, including the Web export. Nothing is written in a thread.
+		[codeblocks]
+		[gdscript]
+		var writer = JSONWriter.open("user://items.json")
+		for i in 100000:
+			writer.write_record({"Id": i, "Name": "Item %d" % i})
+		if writer.close() != OK:
+			print(writer.get_error_message())
+
+		# In memory.
+		var memory = CSVWriter.open_buffer()
+		memory.write_record({"Id": 1, "Name": "Sword"})
+		memory.close()
+		print(memory.get_text())
+		[/gdscript]
+		[csharp]
+		var writer = JsonWriter.Open("user://items.json");
+		for (int i = 0; i &lt; 100000; i++)
+		{
+		    writer.WriteRecord(new Godot.Collections.Dictionary { { "Id", i }, { "Name", $"Item {i}" } });
+		}
+		if (writer.Close() != Error.Ok)
+		{
+		    GD.Print(writer.GetErrorMessage());
+		}
+
+		// In memory.
+		var memory = CsvWriter.OpenBuffer();
+		memory.WriteRecord(new Godot.Collections.Dictionary { { "Id", 1 }, { "Name", "Sword" } });
+		memory.Close();
+		GD.Print(memory.GetText());
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] A writer should be used by one thread at a time.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes the end of the document, flushes the buffer and replaces the file with the temporary file. Returns [constant OK], or the error that stopped the writer. A closed writer cannot write; [method get_text] and [method get_buffer] work on a closed [code]open_buffer()[/code] writer. Calling [method close] again returns the same result.
+			</description>
+		</method>
+		<method name="get_buffer" qualifiers="const">
+			<return type="PackedByteArray" />
+			<description>
+				Returns the output of an [code]open_buffer()[/code] writer as UTF-8 bytes. Call it after [method close] for the complete document. Prints an error and returns an empty array for a writer that writes a file.
+			</description>
+		</method>
+		<method name="get_columns" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the columns: the ones set with [method set_columns], then the field names found in the records so far.
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="int" enum="Error" />
+			<description>
+				Returns [constant OK], or the error that stopped the writer: [constant ERR_INVALID_DATA] for a record that does not fit (a missing or repeated key, a field that is no column after the header), [constant ERR_INVALID_PARAMETER], or [constant ERR_FILE_CANT_WRITE]. See [method get_error_message].
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the error, or an empty string if there is none.
+			</description>
+		</method>
+		<method name="get_key_column" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the key column, or an empty string if records are written as a list.
+			</description>
+		</method>
+		<method name="get_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path the writer was opened with, or an empty string for [code]open_buffer()[/code].
+			</description>
+		</method>
+		<method name="get_record_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of records written so far.
+			</description>
+		</method>
+		<method name="get_row_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of one record element, for the formats that name it (XML).
+			</description>
+		</method>
+		<method name="get_table_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the table, for the formats that name it (the INI section prefix, the XML root element, the YAML and TOML key, the JSON root key). Empty means the default [code]Items[/code].
+			</description>
+		</method>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the output of an [code]open_buffer()[/code] writer as text. Call it after [method close] for the complete document. Prints an error and returns an empty string for a writer that writes a file.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] until [method close] is called or an error stops the writer.
+			</description>
+		</method>
+		<method name="set_columns">
+			<return type="void" />
+			<param index="0" name="columns" type="PackedStringArray" />
+			<description>
+				Sets the columns and their order (CSV header, INI key order). Call it before the first record. [method write_row] needs it.
+			</description>
+		</method>
+		<method name="set_key_column">
+			<return type="void" />
+			<param index="0" name="column" type="String" />
+			<description>
+				Sets the column whose text is the key of each record: the records are written as a dictionary of records (JSON object, YAML mapping, INI and TOML named sections) with the key column left out of the record. Call it before the first record.
+			</description>
+		</method>
+		<method name="set_row_name">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Sets the name of one record element, for the formats that name it (XML). Call it before the first record.
+			</description>
+		</method>
+		<method name="set_table_name">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Sets the name of the table, for the formats that name it. Call it before the first record.
+			</description>
+		</method>
+		<method name="write_comment">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Writes [param text] as a comment line at the current place of the file, for the formats that have comments (INI, YAML, TOML, XML). Returns [constant ERR_UNAVAILABLE] for CSV and JSON, and for YAML in flow style, [constant ERR_INVALID_PARAMETER] if the text has a line break (or [code]--[/code] in XML).
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Dictionary" />
+			<description>
+				Writes one record: the cells keyed by column name. Fields that are no column yet add a column, until the header of the format is written (CSV: with the first record). Returns [constant OK], or the error that stopped the writer.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes each element of [param records] with [method write_record] ([Dictionary]) or [method write_row] ([Array]) and stops at the first error.
+			</description>
+		</method>
+		<method name="write_row">
+			<return type="int" enum="Error" />
+			<param index="0" name="values" type="Array" />
+			<description>
+				Writes one record from the values in the order of the columns ([method set_columns]); fewer values than columns leave the last cells absent. Returns [constant ERR_INVALID_PARAMETER] if there are more values than columns.
+			</description>
+		</method>
+	</methods>
+</class>

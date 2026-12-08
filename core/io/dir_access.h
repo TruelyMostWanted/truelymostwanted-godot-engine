@@ -119,6 +119,8 @@ public:
 	Error copy_dir(const String &p_from, String p_to, int p_chmod_flags = -1, bool p_copy_links = false);
 	virtual Error copy(const String &p_from, const String &p_to, int p_chmod_flags = -1);
 	virtual Error rename(String p_from, String p_to) = 0;
+	// Moves p_temp over p_target in one step where the platform can; a failure never deletes p_temp. The default is rename().
+	virtual Error replace_file(const String &p_temp, const String &p_target) { return rename(p_temp, p_target); }
 	virtual Error remove(String p_name) = 0;
 
 	virtual bool is_link(String p_file) = 0;

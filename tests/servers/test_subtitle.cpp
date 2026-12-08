@@ -266,6 +266,17 @@ TEST_CASE("[Subtitle][SRT] Writing puts decorations back and applies the offset"
 	CHECK(loaded->get_segment(3)->get_text() == "Who is there?");
 }
 
+TEST_CASE("[Subtitle][SRT] Writing leaves out segments without text") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	subtitle->add_segment(make_segment(1.0, 2.0, "One"));
+	subtitle->add_segment(make_segment(3.0, 4.0, ""));
+	subtitle->add_segment(make_segment(5.0, 6.0, "Two"));
+
+	const String text = subtitle->to_text(Subtitle::FORMAT_SRT);
+	CHECK(text == "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:05,000 --> 00:00:06,000\nTwo\n");
+}
+
 TEST_CASE("[Subtitle][SRT] ResourceLoader and ResourceSaver") {
 	Ref<Subtitle> subtitle;
 	subtitle.instantiate();
@@ -331,6 +342,226 @@ TEST_CASE("[Subtitle] Changes of a segment reach the subtitle") {
 	segment->set_end_time(5.0);
 	SIGNAL_CHECK_FALSE("changed");
 	SIGNAL_UNWATCH(subtitle.ptr(), "changed");
+}
+
+TEST_CASE("[Subtitle] Translatable strings for POT generation") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	subtitle->add_segment(make_segment(0, 1, "Hello"));
+	Ref<SubtitleSegment> spoken = make_segment(1, 2, "Run!");
+	spoken->set_speaker("Anna");
+	spoken->set_translation_context("chase");
+	subtitle->add_segment(spoken);
+	subtitle->add_segment(make_segment(2, 3, ""));
+
+	// Extraction does not depend on auto_translate; empty texts are skipped.
+	// Then one entry per speaker with the context "speaker" (a caption's speaker is not shown, so not listed).
+	Ref<SubtitleSegment> caption = make_segment(3, 4, "Door", SubtitleSegment::KIND_SOUND);
+	caption->set_speaker("Door");
+	subtitle->add_segment(caption);
+	Ref<SubtitleSegment> again = make_segment(4, 5, "Again");
+	again->set_speaker("Anna");
+	subtitle->add_segment(again);
+	const TypedArray<PackedStringArray> strings = subtitle->get_translatable_strings();
+	REQUIRE(strings.size() == 5);
+	CHECK(PackedStringArray(strings[0]) == PackedStringArray({ "Hello", "", "", "" }));
+	CHECK(PackedStringArray(strings[1]) == PackedStringArray({ "Run!", "chase", "", "Speaker: Anna" }));
+	CHECK(PackedStringArray(strings[4]) == PackedStringArray({ "Anna", "speaker", "", "Speaker name" }));
+
+	// A loaded .srt file gives its cue texts.
+	const String path = TestUtils::get_temp_path("subtitle_pot.srt");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string("1\n00:00:01,000 --> 00:00:02,000\nWhere are we?\n\n");
+	file->close();
+	const Ref<Subtitle> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	const TypedArray<PackedStringArray> loaded_strings = loaded->get_translatable_strings();
+	REQUIRE(loaded_strings.size() == 1);
+	CHECK(PackedStringArray(loaded_strings[0])[0] == "Where are we?");
+}
+
+TEST_CASE("[Subtitle] sync_times() maps two points linearly") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	subtitle->add_segment(make_segment(10.0, 12.0, "a"));
+	subtitle->add_segment(make_segment(20.0, 22.0, "b"));
+	subtitle->add_segment(make_segment(30.0, 31.0, "c"));
+	// 10 -> 11 and 30 -> 51: scale 2, everything else in between.
+	subtitle->sync_times(10.0, 11.0, 30.0, 51.0);
+	CHECK(subtitle->get_segment(0)->get_start_time() == doctest::Approx(11.0));
+	CHECK(subtitle->get_segment(0)->get_end_time() == doctest::Approx(15.0));
+	CHECK(subtitle->get_segment(1)->get_start_time() == doctest::Approx(31.0));
+	CHECK(subtitle->get_segment(2)->get_end_time() == doctest::Approx(53.0));
+
+	// Equal times or reversed targets change nothing.
+	ERR_PRINT_OFF;
+	subtitle->sync_times(5.0, 1.0, 5.0, 2.0);
+	subtitle->sync_times(11.0, 20.0, 51.0, 10.0);
+	subtitle->sync_times(11.0, Math::NaN, 51.0, 52.0);
+	subtitle->sync_times(11.0, 12.0, 51.0, Math::INF);
+	ERR_PRINT_ON;
+	CHECK(subtitle->get_segment(0)->get_start_time() == doctest::Approx(11.0));
+}
+
+TEST_CASE("[Subtitle] split_segment() and merge_segments()") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	Ref<SubtitleSegment> segment = make_segment(0.0, 4.0, "First line\nSecond line");
+	segment->set_speaker("Ann");
+	segment->set_kind(SubtitleSegment::KIND_NARRATION);
+	segment->set_placement(SubtitleSegment::PLACEMENT_TOP);
+	segment->set_translation_context("intro");
+	segment->set_off_screen(true);
+	subtitle->add_segment(segment);
+	subtitle->add_segment(make_segment(5.0, 6.0, "next"));
+
+	CHECK(subtitle->split_segment(0, 1.5) == 1);
+	REQUIRE(subtitle->get_segment_count() == 3);
+	CHECK(subtitle->get_segment(0)->get_end_time() == 1.5);
+	CHECK(subtitle->get_segment(0)->get_text() == "First line");
+	CHECK(subtitle->get_segment(1)->get_start_time() == 1.5);
+	CHECK(subtitle->get_segment(1)->get_end_time() == 4.0);
+	CHECK(subtitle->get_segment(1)->get_text() == "Second line");
+	CHECK(subtitle->get_segment(1)->get_speaker() == StringName("Ann"));
+	CHECK(subtitle->get_segment(1)->get_kind() == SubtitleSegment::KIND_NARRATION);
+	CHECK(subtitle->get_segment(1)->get_placement() == SubtitleSegment::PLACEMENT_TOP);
+	CHECK(subtitle->get_segment(1)->get_translation_context() == StringName("intro"));
+	CHECK(subtitle->get_segment(1)->is_off_screen());
+	CHECK(subtitle->get_segment(1) != segment);
+
+	// One line: at the space nearest to the split; one word: all in the first part.
+	subtitle->add_segment(make_segment(10.0, 14.0, "one two three four"));
+	CHECK(subtitle->split_segment(3, 13.0) == 4);
+	CHECK(subtitle->get_segment(3)->get_text() == "one two three");
+	CHECK(subtitle->get_segment(4)->get_text() == "four");
+	subtitle->add_segment(make_segment(20.0, 22.0, "word"));
+	CHECK(subtitle->split_segment(5, 21.0) == 6);
+	CHECK(subtitle->get_segment(5)->get_text() == "word");
+	CHECK(subtitle->get_segment(6)->get_text().is_empty());
+
+	ERR_PRINT_OFF;
+	CHECK(subtitle->split_segment(0, 1.5) == -1); // At the end: not inside.
+	CHECK(subtitle->split_segment(99, 1.0) == -1);
+	CHECK(subtitle->split_segment(1, Math::NaN) == -1);
+	CHECK(subtitle->merge_segments(0, 1) == ERR_INVALID_PARAMETER);
+	CHECK(subtitle->merge_segments(6) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+
+	// Merging undoes the split, the second segment's texts go on new lines.
+	CHECK(subtitle->merge_segments(0) == OK);
+	CHECK(subtitle->get_segment_count() == 6);
+	CHECK(subtitle->get_segment(0) == segment);
+	CHECK(subtitle->get_segment(0)->get_start_time() == 0.0);
+	CHECK(subtitle->get_segment(0)->get_end_time() == 4.0);
+	CHECK(subtitle->get_segment(0)->get_text() == "First line\nSecond line");
+	CHECK(subtitle->merge_segments(1, 3) == OK);
+	CHECK(subtitle->get_segment(1)->get_end_time() == 14.0);
+	CHECK(subtitle->get_segment(1)->get_text() == "next\none two three\nfour");
+	CHECK(subtitle->get_segment_count() == 4);
+
+	// Empty slots inside the range are dropped; out-of-order segments still give the earliest start and latest end.
+	TypedArray<SubtitleSegment> unordered;
+	unordered.push_back(make_segment(5.0, 6.0, "late"));
+	unordered.push_back(Ref<SubtitleSegment>());
+	unordered.push_back(make_segment(1.0, 7.0, "early"));
+	subtitle->set_segments(unordered);
+	CHECK(subtitle->merge_segments(0, 3) == OK);
+	REQUIRE(subtitle->get_segment_count() == 1);
+	CHECK(subtitle->get_segment(0)->get_start_time() == 1.0);
+	CHECK(subtitle->get_segment(0)->get_end_time() == 7.0);
+	CHECK(subtitle->get_segment(0)->get_text() == "late\nearly");
+}
+
+TEST_CASE("[Subtitle] to_data_table() and set_from_data_table() round trip") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	Ref<SubtitleSegment> first = make_segment(1.25, 3.5, "Hello\nworld");
+	first->set_kind(SubtitleSegment::KIND_MUSIC);
+	first->set_speaker("hero");
+	first->set_off_screen(true);
+	first->set_placement(SubtitleSegment::PLACEMENT_TOP);
+	first->set_translation_context("intro");
+	subtitle->add_segment(first);
+	subtitle->add_segment(make_segment(4.0, 5.0, String::utf8("Grüße")));
+
+	Ref<DataTable> table = subtitle->to_data_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_column_count() == 8);
+	CHECK(table->get_column_type(table->find_column("start_time")) == Variant::FLOAT);
+	CHECK(table->get_cell(0, table->find_column("text")) == "Hello\nworld");
+	CHECK(int(table->get_cell(0, table->find_column("kind"))) == SubtitleSegment::KIND_MUSIC);
+	const Ref<DataTableColumn> kind_field = Array(table->get_columns())[table->find_column("kind")];
+	CHECK(kind_field->get_hint() == PROPERTY_HINT_ENUM);
+	CHECK(kind_field->get_hint_string() == "Dialog:0,Narration:1,Sound:2,Reaction:3,Music:4,Lyrics:5,On Screen Text:6");
+	const Ref<DataTableColumn> placement_field = Array(table->get_columns())[table->find_column("placement")];
+	CHECK(placement_field->get_hint_string() == "Auto:0,Bottom:1,Top:2");
+
+	Ref<Subtitle> copy;
+	copy.instantiate();
+	SIGNAL_WATCH(copy.ptr(), "changed");
+	CHECK(copy->set_from_data_table(table) == OK);
+	SIGNAL_CHECK("changed", { {} });
+	SIGNAL_UNWATCH(copy.ptr(), "changed");
+	REQUIRE(copy->get_segment_count() == 2);
+	const Ref<SubtitleSegment> read = copy->get_segment(0);
+	CHECK(read != first);
+	CHECK(read->get_start_time() == 1.25);
+	CHECK(read->get_end_time() == 3.5);
+	CHECK(read->get_text() == "Hello\nworld");
+	CHECK(read->get_kind() == SubtitleSegment::KIND_MUSIC);
+	CHECK(read->get_speaker() == "hero");
+	CHECK(read->is_off_screen());
+	CHECK(read->get_placement() == SubtitleSegment::PLACEMENT_TOP);
+	CHECK(read->get_translation_context() == "intro");
+	CHECK(copy->get_segment(1)->get_text() == String::utf8("Grüße"));
+	CHECK(copy->to_text(Subtitle::FORMAT_SRT) == subtitle->to_text(Subtitle::FORMAT_SRT));
+
+	// Edits of the new segments reach the new subtitle, not the old one.
+	SIGNAL_WATCH(copy.ptr(), "changed");
+	read->set_text("edited");
+	SIGNAL_CHECK("changed", { {} });
+	SIGNAL_UNWATCH(copy.ptr(), "changed");
+	CHECK(first->get_text() == "Hello\nworld");
+}
+
+TEST_CASE("[Subtitle] set_from_data_table() fills gaps with defaults and clamps enums") {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(subtitle->set_from_data_table(Ref<DataTable>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("text", Variant::STRING);
+	table->add_column("kind", Variant::INT);
+	table->add_column("unrelated", Variant::INT);
+	Dictionary row;
+	row["text"] = "only text";
+	row["kind"] = 99;
+	table->add_row(row);
+	Dictionary other_row;
+	other_row["unrelated"] = 1; // A cell of a column that is not a segment property.
+	table->add_row(other_row);
+	CHECK(subtitle->set_from_data_table(table) == OK);
+	REQUIRE(subtitle->get_segment_count() == 2);
+	CHECK(subtitle->get_segment(0)->get_text() == "only text");
+	CHECK(subtitle->get_segment(0)->get_kind() == SubtitleSegment::KIND_ON_SCREEN_TEXT);
+	CHECK(subtitle->get_segment(0)->get_start_time() == 0.0);
+	CHECK(subtitle->get_segment(1)->get_text() == "");
+	CHECK(subtitle->get_segment(1)->get_kind() == SubtitleSegment::KIND_DIALOG);
+
+	// An empty slot becomes an empty row and comes back as an empty slot.
+	TypedArray<SubtitleSegment> slots;
+	slots.push_back(Ref<SubtitleSegment>());
+	subtitle->set_segments(slots);
+	const Ref<DataTable> slot_table = subtitle->to_data_table();
+	CHECK(slot_table->get_row_count() == 1);
+	CHECK_FALSE(slot_table->has_cell(0, 0));
+	CHECK(subtitle->set_from_data_table(slot_table) == OK);
+	CHECK(subtitle->get_segment(0).is_null());
 }
 
 } // namespace TestSubtitle

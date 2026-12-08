@@ -38,11 +38,12 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
+#include "core/templates/hash_set.h"
+#include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
-#include "editor/editor_string_names.h"
-#include "editor/editor_undo_redo_manager.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/pck_package_dock.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
@@ -52,21 +53,12 @@
 #include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
-#include "scene/gui/tree.h"
 #include "scene/scene_string_names.h"
-
-enum {
-	COLUMN_TARGET,
-	COLUMN_SOURCE,
-	COLUMN_SIZE,
-	COLUMN_ENCRYPT,
-	COLUMN_COUNT,
-};
 
 // PCKPackageEditorHelper
 
-String PCKPackageEditorHelper::to_target_path(const String &p_source, const String &p_root) {
-	// A folder is not a target.
+String PCKPackageEditorHelper::to_destination_path(const String &p_source, const String &p_root) {
+	// A folder is not a destination.
 	if (p_source.ends_with("/") || p_source.ends_with("\\")) {
 		return String();
 	}
@@ -79,7 +71,7 @@ String PCKPackageEditorHelper::to_target_path(const String &p_source, const Stri
 		path = path.substr(root.length());
 	}
 	path = path.trim_prefix("res://");
-	// Any other absolute path (`user://`, `C:/`) can't be turned into a target.
+	// Any other absolute path (`user://`, `C:/`) can't be turned into a destination path.
 	if (path.contains("://") || path.get_slice("/", 0).contains(":")) {
 		return String();
 	}
@@ -143,14 +135,14 @@ int PCKPackageEditorHelper::find_file(const Array &p_files, const String &p_targ
 			continue;
 		}
 		const Dictionary entry = p_files[i];
-		if (String(entry.get("path", String())) == p_target) {
+		if (String(entry.get("destination_path", String())) == p_target) {
 			return i;
 		}
 	}
 	return -1;
 }
 
-Array PCKPackageEditorHelper::add_sources(const Array &p_files, const PackedStringArray &p_sources, const String &p_root, bool p_encrypt, int *r_added) {
+Array PCKPackageEditorHelper::add_sources(const Array &p_files, const PackedStringArray &p_sources, const String &p_root, bool p_encrypt, int *r_added, const String &p_prefix) {
 	Array result = p_files.duplicate(true);
 	int added = 0;
 	for (const String &source : p_sources) {
@@ -162,12 +154,13 @@ Array PCKPackageEditorHelper::add_sources(const Array &p_files, const PackedStri
 			source_files.push_back(source_path);
 		}
 		for (const String &file : source_files) {
-			const String target = to_target_path(file, p_root);
+			const String relative = to_destination_path(file, p_root);
+			const String target = relative.is_empty() ? String() : p_prefix + relative;
 			if (target.is_empty() || !is_packable(target)) {
 				continue;
 			}
 			Dictionary entry;
-			entry["path"] = target;
+			entry["destination_path"] = target;
 			entry["source"] = file;
 			if (p_encrypt) {
 				entry["encrypt"] = true;
@@ -190,13 +183,13 @@ Array PCKPackageEditorHelper::add_sources(const Array &p_files, const PackedStri
 Array PCKPackageEditorHelper::remove_files(const Array &p_files, const PackedStringArray &p_targets) {
 	PackedStringArray targets;
 	for (const String &target : p_targets) {
-		targets.push_back(to_target_path(target));
+		targets.push_back(to_destination_path(target));
 	}
 	Array result;
 	for (int i = 0; i < p_files.size(); i++) {
 		if (p_files[i].get_type() == Variant::DICTIONARY) {
 			const Dictionary entry = p_files[i];
-			if (targets.has(String(entry.get("path", String())))) {
+			if (targets.has(String(entry.get("destination_path", String())))) {
 				continue;
 			}
 		}
@@ -206,8 +199,8 @@ Array PCKPackageEditorHelper::remove_files(const Array &p_files, const PackedStr
 }
 
 Array PCKPackageEditorHelper::rename_file(const Array &p_files, const String &p_from, const String &p_to, Error *r_error) {
-	const String from = to_target_path(p_from);
-	const String to = to_target_path(p_to);
+	const String from = to_destination_path(p_from);
+	const String to = to_destination_path(p_to);
 	Error err = OK;
 	const int index = find_file(p_files, from);
 	if (to.is_empty()) {
@@ -223,14 +216,78 @@ Array PCKPackageEditorHelper::rename_file(const Array &p_files, const String &p_
 	Array result = p_files.duplicate(true);
 	if (err == OK && from != to) {
 		Dictionary entry = result[index];
-		entry["path"] = to;
+		entry["destination_path"] = to;
+	}
+	return result;
+}
+
+Array PCKPackageEditorHelper::set_source(const Array &p_files, const String &p_destination, const String &p_source) {
+	Array result = p_files.duplicate(true);
+	const int index = find_file(result, to_destination_path(p_destination));
+	if (index >= 0) {
+		Dictionary entry = result[index];
+		entry.erase("data");
+		entry.erase("from_pack");
+		entry["source"] = p_source;
+	}
+	return result;
+}
+
+Array PCKPackageEditorHelper::move_folder(const Array &p_files, const String &p_from, const String &p_to, Error *r_error) {
+	const String from = p_from.trim_prefix("res://");
+	const String to = p_to.trim_prefix("res://");
+	Error err = OK;
+	if (from.is_empty() || !from.ends_with("/") || !to.ends_with("/") || to.begins_with(from)) {
+		err = ERR_INVALID_PARAMETER;
+	}
+	Array result = p_files.duplicate(true);
+	if (err == OK && from != to) {
+		HashSet<String> kept;
+		for (int i = 0; i < result.size(); i++) {
+			const Dictionary entry = result[i];
+			const String path = entry.get("destination_path", String());
+			if (!path.begins_with(from)) {
+				kept.insert(path);
+			}
+		}
+		for (int i = 0; i < result.size() && err == OK; i++) {
+			Dictionary entry = result[i];
+			const String path = entry.get("destination_path", String());
+			if (path.begins_with(from)) {
+				const String moved = to + path.substr(from.length());
+				if (kept.has(moved)) {
+					err = ERR_ALREADY_EXISTS;
+				}
+				entry["destination_path"] = moved;
+			}
+		}
+	}
+	if (r_error) {
+		*r_error = err;
+	}
+	return err == OK ? result : p_files.duplicate(true);
+}
+
+Array PCKPackageEditorHelper::move_sources(const Array &p_files, const Dictionary &p_moves, int *r_moved) {
+	Array result = p_files.duplicate(true);
+	int moved = 0;
+	for (int i = 0; i < result.size(); i++) {
+		Dictionary entry = result[i];
+		const Variant *new_source = entry.has("source") ? p_moves.getptr(entry["source"]) : nullptr;
+		if (new_source) {
+			entry["source"] = *new_source;
+			moved++;
+		}
+	}
+	if (r_moved) {
+		*r_moved = moved;
 	}
 	return result;
 }
 
 Array PCKPackageEditorHelper::set_encrypt(const Array &p_files, const String &p_target, bool p_encrypt) {
 	Array result = p_files.duplicate(true);
-	const int index = find_file(result, to_target_path(p_target));
+	const int index = find_file(result, to_destination_path(p_target));
 	if (index >= 0) {
 		Dictionary entry = result[index];
 		if (p_encrypt) {
@@ -245,7 +302,7 @@ Array PCKPackageEditorHelper::set_encrypt(const Array &p_files, const String &p_
 PackedStringArray PCKPackageEditorHelper::add_removals(const PackedStringArray &p_removals, const PackedStringArray &p_paths) {
 	PackedStringArray result = p_removals;
 	for (const String &path : p_paths) {
-		const String target = to_target_path(path);
+		const String target = to_destination_path(path);
 		if (!target.is_empty() && !result.has(target)) {
 			result.push_back(target);
 		}
@@ -256,7 +313,7 @@ PackedStringArray PCKPackageEditorHelper::add_removals(const PackedStringArray &
 PackedStringArray PCKPackageEditorHelper::remove_removals(const PackedStringArray &p_removals, const PackedStringArray &p_targets) {
 	PackedStringArray targets;
 	for (const String &target : p_targets) {
-		targets.push_back(to_target_path(target));
+		targets.push_back(to_destination_path(target));
 	}
 	PackedStringArray result;
 	for (const String &removal : p_removals) {
@@ -274,95 +331,33 @@ void PCKPackageEditor::_queue_update() {
 		return;
 	}
 	update_queued = true;
-	callable_mp(this, &PCKPackageEditor::_update_tree).call_deferred();
+	callable_mp(this, &PCKPackageEditor::_update_summary).call_deferred();
 }
 
-void PCKPackageEditor::_update_tree() {
+void PCKPackageEditor::_update_summary() {
 	update_queued = false;
-	tree->clear();
-	tree->set_column_title(COLUMN_TARGET, TTR("Target Path"));
-	tree->set_column_title(COLUMN_SOURCE, read_only ? TTR("MD5") : TTR("Source"));
-	tree->set_column_title(COLUMN_SIZE, TTR("Size"));
-	tree->set_column_title(COLUMN_ENCRYPT, TTR("Encrypt"));
-
-	const Color error_color = get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-	TreeItem *root = tree->create_item();
-	TreeItem *files_item = tree->create_item(root);
-	TreeItem *removals_item = nullptr;
 	int file_count = 0;
 	int removal_count = 0;
 	int missing_count = 0;
+	int encrypted_count = 0;
 	uint64_t total_size = 0;
-
 	for (const KeyValue<String, PCKPackage::Entry> &kv : package->get_entry_map()) {
 		const PCKPackage::Entry &entry = kv.value;
 		if (entry.removal) {
-			if (!removals_item) {
-				removals_item = tree->create_item(root);
-			}
-			TreeItem *item = tree->create_item(removals_item);
-			item->set_text(COLUMN_TARGET, kv.key);
-			item->set_metadata(COLUMN_TARGET, kv.key);
-			item->set_text(COLUMN_SOURCE, TTR("Removed from earlier packs"));
 			removal_count++;
 			continue;
 		}
-
-		TreeItem *item = tree->create_item(files_item);
-		item->set_text(COLUMN_TARGET, kv.key);
-		item->set_metadata(COLUMN_TARGET, kv.key);
-		item->set_editable(COLUMN_TARGET, !read_only);
-		item->set_tooltip_text(COLUMN_TARGET, "res://" + kv.key);
-
-		String source;
-		int64_t size = -1;
-		switch (entry.source_type) {
-			case PCKPackage::SOURCE_FILE: {
-				source = entry.source_path;
-				Ref<FileAccess> f = FileAccess::open(entry.source_path, FileAccess::READ);
-				if (f.is_valid()) {
-					size = f->get_length();
-				} else {
-					item->set_custom_color(COLUMN_SOURCE, error_color);
-					item->set_tooltip_text(COLUMN_SOURCE, vformat(TTR("The source file \"%s\" is missing."), entry.source_path));
-					missing_count++;
-				}
-			} break;
-			case PCKPackage::SOURCE_DATA: {
-				source = TTR("(data in memory)");
-				size = entry.size;
-			} break;
-			case PCKPackage::SOURCE_PACK: {
-				source = vformat(TTR("From pack: %s"), entry.source_path);
-				if (!entry.pending) {
-					size = entry.size;
-				}
-			} break;
-		}
-		if (read_only) {
-			source = String::hex_encode_buffer(entry.md5, 16);
-		}
-		item->set_text(COLUMN_SOURCE, source);
-		if (size >= 0) {
-			item->set_text(COLUMN_SIZE, String::humanize_size((uint64_t)size));
-			total_size += (uint64_t)size;
-		}
-		item->set_text_alignment(COLUMN_SIZE, HORIZONTAL_ALIGNMENT_RIGHT);
-		item->set_cell_mode(COLUMN_ENCRYPT, TreeItem::CELL_MODE_CHECK);
-		item->set_checked(COLUMN_ENCRYPT, entry.encrypted);
-		item->set_editable(COLUMN_ENCRYPT, !read_only);
 		file_count++;
-	}
-
-	files_item->set_text(COLUMN_TARGET, vformat(TTR("Files (%d)"), file_count));
-	if (removals_item) {
-		removals_item->set_text(COLUMN_TARGET, vformat(TTR("Removals (%d)"), removal_count));
-	}
-	for (TreeItem *header : { files_item, removals_item }) {
-		if (header) {
-			for (int i = 0; i < COLUMN_COUNT; i++) {
-				header->set_selectable(i, false);
+		encrypted_count += entry.encrypted ? 1 : 0;
+		if (entry.source_type == PCKPackage::SOURCE_FILE) {
+			Ref<FileAccess> f = FileAccess::open(entry.source_path, FileAccess::READ);
+			if (f.is_valid()) {
+				total_size += f->get_length();
+			} else {
+				missing_count++;
 			}
+		} else if (!entry.pending || entry.source_type == PCKPackage::SOURCE_DATA) {
+			total_size += entry.size;
 		}
 	}
 
@@ -370,61 +365,19 @@ void PCKPackageEditor::_update_tree() {
 	if (read_only) {
 		summary = vformat(TTR("Pack \"%s\" (format %d, engine %s): %d files, %s. Read-only: use \"Create Description...\" to edit a copy."), package->get_pack_path(), package->get_format_version(), package->get_engine_version(), file_count, String::humanize_size(total_size));
 	} else {
-		summary = vformat(TTR("Pack description: %d files, %d removals. Drop files and folders from the FileSystem dock onto the list."), file_count, removal_count);
+		summary = vformat(TTR("Pack description: %d files (%s), %d removals, %d encrypted."), file_count, String::humanize_size(total_size), removal_count, encrypted_count);
 		if (missing_count > 0) {
 			summary += " " + vformat(TTR("%d source files are missing."), missing_count);
 		}
+		summary += " " + TTR("Edit the files in the PCK Package dock.");
 	}
 	summary_label->set_text(summary);
-}
-
-void PCKPackageEditor::_commit(const String &p_action, const Array &p_files, const PackedStringArray &p_removals) {
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(p_action, UndoRedo::MERGE_DISABLE, package.ptr());
-	undo_redo->add_do_property(package.ptr(), "files", p_files);
-	undo_redo->add_do_property(package.ptr(), "removals", p_removals);
-	undo_redo->add_undo_property(package.ptr(), "files", package->get("files"));
-	undo_redo->add_undo_property(package.ptr(), "removals", package->get("removals"));
-	undo_redo->commit_action();
-}
-
-void PCKPackageEditor::_add_sources(const PackedStringArray &p_sources) {
-	int added = 0;
-	const Array files = PCKPackageEditorHelper::add_sources(package->get("files"), p_sources, "res://", false, &added);
-	if (added == 0) {
-		EditorToaster::get_singleton()->popup_str(TTR("No packable files: \".import\" and \".uid\" files, hidden files and \".godot/\" are skipped."), EditorToaster::SEVERITY_WARNING);
-		return;
-	}
-	// A path is either a file or a removal of the pack.
-	const PackedStringArray removals = package->get("removals");
-	PackedStringArray replaced;
-	for (const String &removal : removals) {
-		if (PCKPackageEditorHelper::find_file(files, removal) >= 0) {
-			replaced.push_back(removal);
-		}
-	}
-	_commit(TTR("Add Files to Pack"), files, PCKPackageEditorHelper::remove_removals(removals, replaced));
 }
 
 void PCKPackageEditor::_popup_file_dialog(int p_action) {
 	file_action = FileAction(p_action);
 	file_dialog->clear_filters();
 	switch (file_action) {
-		case FILE_ACTION_ADD_FILES: {
-			file_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
-			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILES);
-			file_dialog->set_title(TTR("Add Files to Pack"));
-		} break;
-		case FILE_ACTION_ADD_FOLDER: {
-			file_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
-			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_DIR);
-			file_dialog->set_title(TTR("Add Folder to Pack"));
-		} break;
-		case FILE_ACTION_ADD_REMOVALS: {
-			file_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
-			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILES);
-			file_dialog->set_title(TTR("Remove Files of Earlier Packs"));
-		} break;
 		case FILE_ACTION_BUILD_PATH: {
 			file_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
 			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
@@ -445,83 +398,11 @@ void PCKPackageEditor::_popup_file_dialog(int p_action) {
 	file_dialog->popup_file_dialog();
 }
 
-void PCKPackageEditor::_files_selected(const PackedStringArray &p_paths) {
-	if (file_action == FILE_ACTION_ADD_FILES) {
-		_add_sources(p_paths);
-	} else if (file_action == FILE_ACTION_ADD_REMOVALS) {
-		// A path is either a file or a removal of the pack.
-		const Array files = PCKPackageEditorHelper::remove_files(package->get("files"), p_paths);
-		_commit(TTR("Add Removals to Pack"), files, PCKPackageEditorHelper::add_removals(package->get("removals"), p_paths));
-	}
-}
-
 void PCKPackageEditor::_file_selected(const String &p_path) {
 	if (file_action == FILE_ACTION_BUILD_PATH) {
 		build_path_edit->set_text(ProjectSettings::get_singleton()->localize_path(p_path));
 	} else if (file_action == FILE_ACTION_CREATE_DESCRIPTION) {
 		_create_description(p_path);
-	}
-}
-
-void PCKPackageEditor::_dir_selected(const String &p_dir) {
-	if (file_action == FILE_ACTION_ADD_FOLDER) {
-		_add_sources(PackedStringArray({ p_dir }));
-	}
-}
-
-void PCKPackageEditor::_remove_selected() {
-	if (read_only) {
-		return;
-	}
-	PackedStringArray files;
-	PackedStringArray removals;
-	for (TreeItem *item = tree->get_next_selected(nullptr); item; item = tree->get_next_selected(item)) {
-		const Variant meta = item->get_metadata(COLUMN_TARGET);
-		if (meta.get_type() != Variant::STRING) {
-			continue;
-		}
-		const String target = meta;
-		const PCKPackage::Entry *entry = package->get_entry_map().getptr(target);
-		if (entry && entry->removal) {
-			removals.push_back(target);
-		} else {
-			files.push_back(target);
-		}
-	}
-	if (files.is_empty() && removals.is_empty()) {
-		return;
-	}
-	_commit(TTR("Remove Files from Pack"), PCKPackageEditorHelper::remove_files(package->get("files"), files), PCKPackageEditorHelper::remove_removals(package->get("removals"), removals));
-}
-
-void PCKPackageEditor::_tree_item_edited() {
-	TreeItem *item = tree->get_edited();
-	if (!item || read_only) {
-		return;
-	}
-	const String target = item->get_metadata(COLUMN_TARGET);
-	const int column = tree->get_edited_column();
-	if (column == COLUMN_TARGET) {
-		const String new_target = item->get_text(COLUMN_TARGET).strip_edges();
-		Error err = OK;
-		const Array files = PCKPackageEditorHelper::rename_file(package->get("files"), target, new_target, &err);
-		if (err != OK) {
-			if (err == ERR_ALREADY_EXISTS) {
-				EditorToaster::get_singleton()->popup_str(vformat(TTR("The pack already has a file \"%s\"."), new_target), EditorToaster::SEVERITY_WARNING);
-			} else {
-				EditorToaster::get_singleton()->popup_str(vformat(TTR("Invalid target path \"%s\"."), new_target), EditorToaster::SEVERITY_WARNING);
-			}
-			_queue_update();
-			return;
-		}
-		if (PCKPackageEditorHelper::to_target_path(new_target) == target) {
-			_queue_update();
-			return;
-		}
-		_commit(TTR("Rename File in Pack"), files, package->get("removals"));
-	} else if (column == COLUMN_ENCRYPT) {
-		const Array files = PCKPackageEditorHelper::set_encrypt(package->get("files"), target, item->is_checked(COLUMN_ENCRYPT));
-		_commit(TTR("Set Encryption of File in Pack"), files, package->get("removals"));
 	}
 }
 
@@ -554,6 +435,12 @@ void PCKPackageEditor::_use_preset_key() {
 	build_status_label->set_text(TTR("No export preset has an encryption key."));
 }
 
+void PCKPackageEditor::_build_progress(const String &p_path, int p_done, int p_total) {
+	if (build_progress) {
+		build_progress->step(p_path, p_done);
+	}
+}
+
 void PCKPackageEditor::_build() {
 	const String target = build_path_edit->get_text().strip_edges();
 	// The key is used once and never kept.
@@ -563,7 +450,14 @@ void PCKPackageEditor::_build() {
 		EditorNode::get_singleton()->show_warning(TTR("Choose the path of the pack to build."));
 		return;
 	}
-	const Error err = PCKPackageServer::get_singleton()->build(package, target, key_text);
+	PCKPackageServer *server = PCKPackageServer::get_singleton();
+	const Callable progress_callable = callable_mp(this, &PCKPackageEditor::_build_progress);
+	build_progress = memnew(EditorProgress("build_pck", TTR("Building Pack"), package->get_entry_map().size()));
+	server->connect(SNAME("build_progress"), progress_callable);
+	const Error err = server->build(package, target, key_text);
+	server->disconnect(SNAME("build_progress"), progress_callable);
+	memdelete(build_progress);
+	build_progress = nullptr;
 	if (err != OK) {
 		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[err]));
 		return;
@@ -599,29 +493,22 @@ void PCKPackageEditor::_create_description(const String &p_path) {
 	}
 }
 
-bool PCKPackageEditor::_can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const {
-	if (read_only || p_data.get_type() != Variant::DICTIONARY) {
-		return false;
-	}
-	const Dictionary drag_data = p_data;
-	const String type = drag_data.get("type", String());
-	return (type == "files" || type == "files_and_dirs") && drag_data.has("files");
-}
-
-void PCKPackageEditor::_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) {
-	if (!_can_drop_data_fw(p_point, p_data, p_from)) {
-		return;
-	}
-	const Dictionary drag_data = p_data;
-	_add_sources(drag_data.get("files", PackedStringArray()));
-}
-
 void PCKPackageEditor::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			// Sources moved, renamed, added or deleted outside of the Inspector.
+			if (EditorFileSystem::get_singleton()) {
+				EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &PCKPackageEditor::_queue_update));
+			}
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (EditorFileSystem::get_singleton()) {
+				EditorFileSystem::get_singleton()->disconnect("filesystem_changed", callable_mp(this, &PCKPackageEditor::_queue_update));
+			}
+		} break;
+
 		case NOTIFICATION_THEME_CHANGED: {
-			add_files_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
-			add_folder_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
-			remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
 			build_button->set_button_icon(get_editor_theme_icon(SNAME("PCKPackage")));
 			_queue_update();
 		} break;
@@ -640,24 +527,6 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 	HFlowContainer *toolbar = memnew(HFlowContainer);
 	add_child(toolbar);
 
-	add_files_button = memnew(Button(TTR("Add Files...")));
-	add_files_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_file_dialog).bind(FILE_ACTION_ADD_FILES));
-	toolbar->add_child(add_files_button);
-
-	add_folder_button = memnew(Button(TTR("Add Folder...")));
-	add_folder_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_file_dialog).bind(FILE_ACTION_ADD_FOLDER));
-	toolbar->add_child(add_folder_button);
-
-	remove_button = memnew(Button(TTR("Remove")));
-	remove_button->set_tooltip_text(TTR("Remove the selected files and removals from the description."));
-	remove_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_remove_selected));
-	toolbar->add_child(remove_button);
-
-	add_removal_button = memnew(Button(TTR("Add Removal...")));
-	add_removal_button->set_tooltip_text(TTR("Files that the pack deletes from earlier packs when it is mounted."));
-	add_removal_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_file_dialog).bind(FILE_ACTION_ADD_REMOVALS));
-	toolbar->add_child(add_removal_button);
-
 	build_button = memnew(Button(TTR("Build Pack...")));
 	build_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_build_dialog));
 	toolbar->add_child(build_button);
@@ -667,34 +536,11 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 	create_description_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_file_dialog).bind(FILE_ACTION_CREATE_DESCRIPTION));
 	toolbar->add_child(create_description_button);
 
-	for (Button *button : { add_files_button, add_folder_button, remove_button, add_removal_button, build_button }) {
-		button->set_visible(!read_only);
-	}
+	build_button->set_visible(!read_only);
 	create_description_button->set_visible(read_only);
 
-	tree = memnew(Tree);
-	tree->set_columns(COLUMN_COUNT);
-	tree->set_column_titles_visible(true);
-	tree->set_hide_root(true);
-	tree->set_select_mode(Tree::SELECT_MULTI);
-	tree->set_column_expand_ratio(COLUMN_TARGET, 3);
-	tree->set_column_expand_ratio(COLUMN_SOURCE, 2);
-	tree->set_column_clip_content(COLUMN_TARGET, true);
-	tree->set_column_clip_content(COLUMN_SOURCE, true);
-	tree->set_column_expand(COLUMN_SIZE, false);
-	tree->set_column_custom_minimum_width(COLUMN_SIZE, 80 * EDSCALE);
-	tree->set_column_expand(COLUMN_ENCRYPT, false);
-	tree->set_column_custom_minimum_width(COLUMN_ENCRYPT, 70 * EDSCALE);
-	tree->set_custom_minimum_size(Size2(0, 300) * EDSCALE);
-	tree->set_v_size_flags(SIZE_EXPAND_FILL);
-	tree->connect("item_edited", callable_mp(this, &PCKPackageEditor::_tree_item_edited));
-	SET_DRAG_FORWARDING_CDU(tree, PCKPackageEditor);
-	add_child(tree);
-
 	file_dialog = memnew(EditorFileDialog);
-	file_dialog->connect("files_selected", callable_mp(this, &PCKPackageEditor::_files_selected));
 	file_dialog->connect("file_selected", callable_mp(this, &PCKPackageEditor::_file_selected));
-	file_dialog->connect("dir_selected", callable_mp(this, &PCKPackageEditor::_dir_selected));
 	add_child(file_dialog);
 
 	build_dialog = memnew(ConfirmationDialog);
@@ -721,6 +567,7 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 
 	Label *key_label = memnew(Label(TTR("Key (64 hexadecimal characters; empty for the key compiled into the engine). It is never stored:")));
 	key_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	key_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
 	build_vb->add_child(key_label);
 	HBoxContainer *key_hb = memnew(HBoxContainer);
 	build_vb->add_child(key_hb);
@@ -735,6 +582,7 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 
 	build_status_label = memnew(Label);
 	build_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	build_status_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
 	build_vb->add_child(build_status_label);
 
 	package->connect_changed(callable_mp(this, &PCKPackageEditor::_queue_update));
@@ -771,7 +619,26 @@ bool EditorInspectorPluginPCKPackage::parse_property(Object *p_object, const Var
 
 // PCKPackageEditorPlugin
 
+void PCKPackageEditorPlugin::edit(Object *p_object) {
+	dock->edit(Ref<PCKPackage>(Object::cast_to<PCKPackage>(p_object)));
+}
+
+bool PCKPackageEditorPlugin::handles(Object *p_object) const {
+	return PCKPackageDock::can_edit(p_object);
+}
+
+void PCKPackageEditorPlugin::make_visible(bool p_visible) {
+	// Never closed here (like the Subtitles dock): it closes with its own close button.
+	if (p_visible) {
+		dock->make_visible();
+	}
+}
+
 PCKPackageEditorPlugin::PCKPackageEditorPlugin() {
+	dock = memnew(PCKPackageDock);
+	EditorDockManager::get_singleton()->add_dock(dock);
+	dock->close();
+
 	Ref<EditorInspectorPluginPCKPackage> plugin;
 	plugin.instantiate();
 	add_inspector_plugin(plugin);

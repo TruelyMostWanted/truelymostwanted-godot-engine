@@ -32,8 +32,10 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
@@ -41,6 +43,7 @@
 #include "core/object/class_db.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/string/char_utils.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
@@ -225,12 +228,12 @@ void SettingsServer::snap_resource_floats(const Ref<Resource> &p_resource) {
 				p_resource->set(info.name, snapped);
 			}
 		} else if (value.get_type() == Variant::ARRAY) {
-			// List entries. Entries with a resource path are shared (like copy_value(), which keeps them) and left alone.
+			// List records. Records with a resource path are shared (like copy_value(), which keeps them) and left alone.
 			const Array list = value;
 			for (int i = 0; i < list.size(); i++) {
-				const Ref<Resource> entry = list[i];
-				if (entry.is_valid() && entry != p_resource && entry->get_path().is_empty()) {
-					snap_resource_floats(entry);
+				const Ref<Resource> record = list[i];
+				if (record.is_valid() && record != p_resource && record->get_path().is_empty()) {
+					snap_resource_floats(record);
 				}
 			}
 		}
@@ -241,7 +244,8 @@ void SettingsServer::snap_resource_floats(const Ref<Resource> &p_resource) {
 // Project settings.
 
 void SettingsServer::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_GENERAL_FOLDER, PROPERTY_HINT_DIR), "user://settings");
+	// No folder picker: PROPERTY_HINT_DIR browses only `res://`, and the folder belongs in `user://` (#404).
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_GENERAL_FOLDER, PROPERTY_HINT_PLACEHOLDER_TEXT, "user://settings"), "user://settings");
 	// Values of ResourceTextSerializer::Format.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_GENERAL_DEFAULT_FORMAT, PROPERTY_HINT_ENUM, "JSON,INI,CSV,XML,TOML,YAML"), ResourceTextSerializer::FORMAT_INI);
 	GLOBAL_DEF(SETTING_ONLY_CHANGED, true);
@@ -276,6 +280,8 @@ void SettingsServer::register_domain_settings(const StringName &p_domain, bool p
 	// Values of ResourceTextSerializer::Format. CSV only for list domains.
 	const String formats = p_csv ? "JSON:0,INI:1,CSV:2,XML:3,TOML:4,YAML:5" : "JSON:0,INI:1,XML:3,TOML:4,YAML:5";
 	GLOBAL_DEF(PropertyInfo(Variant::INT, get_domain_setting_name(p_domain, SETTING_KEY_FORMAT), PROPERTY_HINT_ENUM, formats), ResourceTextSerializer::FORMAT_INI);
+	// The optional project defaults of the domain (read by _initialize()), with a file picker (#404).
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_DEFAULTS_PREFIX + String(p_domain), PROPERTY_HINT_FILE, "*.tres,*.res"), String());
 }
 
 // A format value of the project settings: a Format value, or a format name written by hand into project.godot ("json", "ini", ...).
@@ -374,6 +380,33 @@ Variant SettingsServer::_validate_setting(const StringName &p_name, const Varian
 String SettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
 	const Ref<Resource> storage_defaults = _settings_to_storage_for_format(defaults, p_format);
 	return ResourceTextSerializer::get_type_name(storage_defaults.ptr());
+}
+
+String SettingsServer::_rename_type_names(const String &p_text, const Dictionary &p_names) {
+	if (p_names.is_empty()) {
+		return p_text;
+	}
+	// One pass over the identifiers, so names that swap their meaning (an old name that is the current name of
+	// another class) are not renamed twice.
+	String result;
+	const int length = p_text.length();
+	int i = 0;
+	while (i < length) {
+		const char32_t c = p_text[i];
+		if (is_ascii_identifier_char(c)) {
+			int end = i;
+			while (end < length && is_ascii_identifier_char(p_text[end])) {
+				end++;
+			}
+			const String token = p_text.substr(i, end - i);
+			result += p_names.has(token) ? String(p_names[token]) : token;
+			i = end;
+		} else {
+			result += c;
+			i++;
+		}
+	}
+	return result;
 }
 
 Dictionary SettingsServer::_migrate_settings(int p_from_version, const Dictionary &p_data) {
@@ -1168,18 +1201,21 @@ Error SettingsServer::load() {
 	}
 
 	Error err = OK;
-	const String text = FileAccess::get_file_as_string(read_path, &err);
+	String text = FileAccess::get_file_as_string(read_path, &err);
 	String error;
 	Ref<Resource> loaded;
 	PackedStringArray present;
 	// The extension decides; an unknown extension is read in the format of the domain.
 	const ResourceTextSerializer::Format format = _get_format_for_path(read_path);
+	if (err == OK && format != ResourceTextSerializer::FORMAT_CSV) {
+		text = _rename_type_names(text, _get_legacy_type_names(text));
+	}
 	const String type_name = _get_storage_type_for_text(text, format);
 
 	if (err != OK) {
 		error = vformat("can't read the file (%s)", error_names[err]);
 	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = ResourceTextSerializer::parse_csv(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
+		err = CSV::parse_resource(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
 		if (err == OK) {
 			// CSV holds only the list; the other values keep their defaults.
 			LocalVector<PropertyInfo> infos;
@@ -1205,7 +1241,7 @@ Error SettingsServer::load() {
 				tree = json->get_data();
 			}
 		} else if (format == ResourceTextSerializer::FORMAT_INI || format == ResourceTextSerializer::FORMAT_MAX) {
-			err = ResourceTextSerializer::parse_ini_tree(text, tree, error);
+			err = INI::parse_tree(text, tree, error);
 		} else {
 			// XML, TOML, YAML: the format reads the resource, the tree is taken from it. These files hold all values
 			// (see save()), so every value of the tree is present in the file.
@@ -1314,7 +1350,7 @@ Error SettingsServer::save() {
 		err = ERR_INVALID_DATA;
 		error = "the settings can't be converted to their storage form";
 	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = ResourceTextSerializer::write_csv(storage, options, text, error);
+		err = CSV::write_resource(storage, options, text, error);
 	} else {
 		Ref<Resource> copy = storage == data ? data->duplicate(false) : storage;
 		copy->set_meta(META_SETTINGS_VERSION, get_format_version());
@@ -1336,11 +1372,11 @@ Error SettingsServer::save() {
 			options.defaults = compared_defaults;
 		}
 		if (format == ResourceTextSerializer::FORMAT_JSON) {
-			err = ResourceTextSerializer::write_json(copy, options, text, error);
+			err = JSON::write_resource(copy, options, text, error);
 		} else if (tree_format) {
 			// Plain INI: players and other tools can edit it.
 			options.ini_plain_values = true;
-			err = ResourceTextSerializer::write_ini(copy, options, text, error);
+			err = INI::write_resource(copy, options, text, error);
 		} else {
 			err = ResourceTextSerializer::write_format(format, copy, options, text, error);
 		}

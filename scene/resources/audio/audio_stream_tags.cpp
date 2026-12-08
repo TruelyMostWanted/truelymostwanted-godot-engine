@@ -34,9 +34,12 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/image_loader.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
 #include "scene/resources/image_texture.h"
+#include "servers/subtitle/subtitle.h"
 
 namespace {
 
@@ -453,6 +456,59 @@ const char *const info_fields[] = {
 	"title", "artist", "album", "album_artist", "track_number", "track_count", "disc_number", "disc_count", "year", "genre", "composer", "copyright", "comment"
 };
 
+constexpr const char *COVER_PATH_HINT = "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.bmp,*.tga,*.tres,*.res";
+
+enum PictureFormat {
+	PICTURE_UNKNOWN,
+	PICTURE_PNG,
+	PICTURE_JPEG,
+	PICTURE_WEBP,
+};
+
+PictureFormat get_picture_format(const Vector<uint8_t> &p_data) {
+	const uint8_t *p = p_data.ptr();
+	if (p_data.size() < 12) {
+		return PICTURE_UNKNOWN;
+	} else if (p[0] == 0x89 && p[1] == 'P' && p[2] == 'N' && p[3] == 'G') {
+		return PICTURE_PNG;
+	} else if (p[0] == 0xff && p[1] == 0xd8) {
+		return PICTURE_JPEG;
+	} else if (memcmp(p, "RIFF", 4) == 0 && memcmp(p + 8, "WEBP", 4) == 0) {
+		return PICTURE_WEBP;
+	}
+	return PICTURE_UNKNOWN;
+}
+
+// The bytes of a PNG, JPEG or WebP file are kept as they are (like embedded covers); other images (SVG, BMP, TGA) are
+// decoded from the file and Texture2D resources read from their image, both stored as PNG. Decoding the file itself
+// also works under the dummy renderer (`--headless --import`), where an imported texture has no image.
+Vector<uint8_t> read_cover_file(const String &p_path) {
+	const String path = ResourceUID::ensure_path(p_path);
+	Error err = OK;
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path, &err);
+	if (err == OK && get_picture_format(bytes) != PICTURE_UNKNOWN) {
+		return bytes;
+	}
+	Ref<Image> image;
+	if (err == OK && ImageLoader::recognize(path.get_extension()).is_valid()) {
+		image.instantiate();
+		if (ImageLoader::load_image(path, image) != OK) {
+			image.unref();
+		}
+	} else {
+		const Ref<Texture2D> texture = ResourceLoader::load(path, "Texture2D");
+		image = texture.is_valid() ? texture->get_image() : Ref<Image>();
+	}
+	if (image.is_null() || image->is_empty()) {
+		return Vector<uint8_t>();
+	}
+	if (image->is_compressed()) {
+		image = image->duplicate();
+		image->decompress();
+	}
+	return image->save_png_to_buffer();
+}
+
 } // namespace
 
 int64_t AudioStreamTags::get_id3v2_size(const uint8_t *p_data, int64_t p_size) {
@@ -670,19 +726,21 @@ String AudioStreamTags::get_genre_name(const String &p_genre) {
 }
 
 Ref<Texture2D> AudioStreamTags::decode_picture(const Vector<uint8_t> &p_data) {
-	if (p_data.size() < 12) {
-		return Ref<Texture2D>();
-	}
-	const uint8_t *p = p_data.ptr();
 	Ref<Image> image;
 	image.instantiate();
 	Error err = ERR_FILE_UNRECOGNIZED;
-	if (p[0] == 0x89 && p[1] == 'P' && p[2] == 'N' && p[3] == 'G') {
-		err = image->load_png_from_buffer(p_data);
-	} else if (p[0] == 0xff && p[1] == 0xd8) {
-		err = image->load_jpg_from_buffer(p_data);
-	} else if (memcmp(p, "RIFF", 4) == 0 && memcmp(p + 8, "WEBP", 4) == 0) {
-		err = image->load_webp_from_buffer(p_data);
+	switch (get_picture_format(p_data)) {
+		case PICTURE_PNG:
+			err = image->load_png_from_buffer(p_data);
+			break;
+		case PICTURE_JPEG:
+			err = image->load_jpg_from_buffer(p_data);
+			break;
+		case PICTURE_WEBP:
+			err = image->load_webp_from_buffer(p_data);
+			break;
+		case PICTURE_UNKNOWN:
+			break;
 	}
 	if (err != OK || image->is_empty()) {
 		return Ref<Texture2D>();
@@ -737,6 +795,8 @@ void AudioStreamTags::get_import_options(List<ResourceImporter::ImportOption> *r
 		const bool is_number = i >= 4 && i <= 8;
 		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(is_number ? Variant::INT : Variant::STRING, String("info/") + info_fields[i]), is_number ? Variant(0) : Variant(String())));
 	}
+	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "info/cover", PROPERTY_HINT_FILE, COVER_PATH_HINT), String()));
+	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, SUBTITLE_PATH_HINT), String()));
 }
 
 void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &p_source_file, const HashMap<StringName, Variant> &p_options) {
@@ -752,5 +812,18 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 		if (value && value->booleanize()) {
 			p_stream->set(field, *value);
 		}
+	}
+	const Variant *cover_path = p_options.getptr("info/cover");
+	if (cover_path && !String(*cover_path).is_empty()) {
+		const Vector<uint8_t> cover = read_cover_file(*cover_path);
+		if (cover.is_empty()) {
+			WARN_PRINT(vformat("Cannot read the cover \"%s\" of \"%s\"; the cover of the file is kept.", String(*cover_path), p_source_file));
+		} else {
+			p_stream->set_cover_data(cover);
+		}
+	}
+	const Variant *subtitle_path = p_options.getptr("subtitle_path");
+	if (subtitle_path) {
+		p_stream->set_subtitle_path(*subtitle_path);
 	}
 }

@@ -42,20 +42,7 @@ Ref<HTTPResponse> HTTPResponse::create(HTTPRequest::Result p_result, int p_statu
 	response->body = p_body;
 	response->target = p_target;
 
-	for (const String &line : p_headers) {
-		const int colon = line.find_char(':');
-		if (colon < 1) {
-			continue;
-		}
-		const String name = line.substr(0, colon).strip_edges().to_lower();
-		const String value = line.substr(colon + 1).strip_edges();
-		if (response->headers.has(name)) {
-			// Repeated headers are joined as defined by RFC 9110, section 5.3.
-			response->headers[name] = String(response->headers[name]) + ", " + value;
-		} else {
-			response->headers[name] = value;
-		}
-	}
+	response->headers = HTTPClient::parse_headers(p_headers);
 	return response;
 }
 

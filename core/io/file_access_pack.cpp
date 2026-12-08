@@ -36,9 +36,13 @@
 #include "core/os/os.h"
 #include "core/version.h"
 
-Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key) {
+Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key, PackChanges *r_changes) {
 	for (int i = 0; i < sources.size(); i++) {
-		if (sources[i]->try_open_pack(p_path, p_replace_files, p_offset, p_decryption_key)) {
+		PackChanges *previous = recording;
+		recording = r_changes;
+		const bool opened = sources[i]->try_open_pack(p_path, p_replace_files, p_offset, p_decryption_key);
+		recording = previous;
+		if (opened) {
 			PackInfo info;
 			info.path = p_path;
 			info.replace_files = p_replace_files;
@@ -52,7 +56,28 @@ Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t 
 	return ERR_FILE_UNRECOGNIZED;
 }
 
-Error PackedData::remove_pack(const String &p_path) {
+// Moves a path to one list, so it is in exactly one of `removed` and `restored` once.
+static void _move_path(Vector<String> &r_from, Vector<String> &r_to, const String &p_path) {
+	const int64_t at = r_from.find(p_path);
+	if (at >= 0) {
+		r_from.remove_at(at);
+	}
+	if (!r_to.has(p_path)) {
+		r_to.push_back(p_path);
+	}
+}
+
+Error PackedData::remove_pack(const String &p_path, PackChanges *r_changes) {
+	HashSet<String> before;
+	Vector<String> provided;
+	if (r_changes) {
+		before = get_file_paths();
+		for (const String &path : before) {
+			if (get_pack_of(path) == p_path) {
+				provided.push_back(path);
+			}
+		}
+	}
 	Vector<PackInfo> remaining;
 	bool found = false;
 	for (const PackInfo &info : packs) {
@@ -82,6 +107,24 @@ Error PackedData::remove_pack(const String &p_path) {
 			packs.write[packs.size() - 1].main_pack = true;
 		}
 	}
+	if (r_changes) {
+		// A file the pack provided is served by an earlier pack again, or gone. A file that was not there
+		// before (the pack had removed it) is back.
+		const HashSet<String> after = get_file_paths();
+		r_changes->file_count += provided.size();
+		for (const String &path : provided) {
+			if (after.has(path)) {
+				_move_path(r_changes->removed, r_changes->restored, "res://" + path);
+			} else {
+				_move_path(r_changes->restored, r_changes->removed, "res://" + path);
+			}
+		}
+		for (const String &path : after) {
+			if (!before.has(path)) {
+				_move_path(r_changes->removed, r_changes->restored, "res://" + path);
+			}
+		}
+	}
 	return result;
 }
 
@@ -106,6 +149,16 @@ void PackedData::add_path(const String &p_pkg_path, const String &p_path, uint64
 	PathMD5 pmd5(simplified_path.md5_buffer());
 
 	bool exists = files.has(pmd5);
+
+	if (recording) {
+		const String res_path = "res://" + simplified_path;
+		recording->file_count++;
+		if (!exists) {
+			recording->added.push_back(res_path);
+		} else if (p_replace_files || p_delta) {
+			recording->replaced.push_back(res_path);
+		}
+	}
 
 	PackedFile pf;
 	pf.encrypted = p_encrypted;
@@ -159,6 +212,9 @@ void PackedData::remove_path(const String &p_path) {
 	PathMD5 pmd5(simplified_path.md5_buffer());
 	if (!files.has(pmd5)) {
 		return;
+	}
+	if (recording) {
+		recording->removed.push_back("res://" + simplified_path);
 	}
 
 	// Search for directory.

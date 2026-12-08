@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_text_insertion_server)
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "core/string/text_insertion_server.h"
+#include "core/string/text_insertion_values.h"
 #include "core/string/translation_server.h"
 #include "tests/signal_watcher.h"
 
@@ -98,6 +99,12 @@ TEST_CASE("[TextInsertionServer] Sources: args, providers, values, resources by 
 	Dictionary args;
 	args["title"] = "arg";
 	CHECK(server->insert("{title}", args) == "arg");
+
+	// get_names() lists every source once, sorted.
+	const PackedStringArray names = server->get_names();
+	CHECK(names.has("title"));
+	CHECK(names.has("realm"));
+	CHECK(names.find("title") == names.rfind("title"));
 
 	server->unregister_provider("title");
 	server->remove_value("title");
@@ -255,6 +262,63 @@ TEST_CASE("[TextInsertionServer] insert() time of a parsed template compared to 
 
 	CHECK(result == formatted);
 	MESSAGE(vformat("TextInsertionServer: insert_template() %d ns, insert() (cached) %d ns, String.format() %d ns per call.", (int)template_ns, (int)cached_ns, (int)format_ns).utf8().get_data());
+}
+
+TEST_CASE("[TextInsertionValues] to_data_table() and set_from_data_table() round trip") {
+	Ref<TextInsertionValues> values;
+	values.instantiate();
+	values->set_value("gold", 1250);
+	values->set_value("ratio", 0.5);
+	values->set_value("name", "Anna");
+	values->set_value("empty", "");
+
+	const Ref<DataTable> table = values->to_data_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 4);
+	CHECK(table->find_column("insertion") == 0);
+	CHECK(table->find_column("text") == 1);
+	CHECK(table->get_column_type(0) == Variant::STRING);
+	CHECK(table->get_column_type(1) == Variant::STRING);
+	const PackedInt32Array gold_rows = table->find_rows(0, "gold");
+	REQUIRE(gold_rows.size() == 1);
+	const int gold = gold_rows[0];
+	CHECK(table->get_cell(gold, 1) == String("1250"));
+
+	Ref<TextInsertionValues> copy;
+	copy.instantiate();
+	copy->set_value("stale", 1);
+	REQUIRE(copy->set_from_data_table(table) == OK);
+	CHECK(copy->get_values() == values->get_values());
+	CHECK(copy->get_value("gold").get_type() == Variant::INT);
+	CHECK(copy->get_value("ratio").get_type() == Variant::FLOAT);
+	CHECK(copy->get_value("name") == Variant("Anna"));
+	CHECK_FALSE(copy->has_value("stale"));
+
+	table->set_cell(gold, 1, "7");
+	table->add_row(Dictionary({ { "insertion", "" }, { "text", "skipped" } }));
+	REQUIRE(copy->set_from_data_table(table) == OK);
+	CHECK(copy->get_value("gold") == Variant(7));
+	CHECK(copy->get_values().size() == 4);
+
+	// Other types come back as text; one insertion twice changes nothing.
+	values->set_value("flag", true);
+	values->set_value("point", Vector2(1, 2));
+	const Ref<DataTable> mixed = values->to_data_table();
+	REQUIRE(copy->set_from_data_table(mixed) == OK);
+	CHECK(copy->get_value("flag") == Variant("true"));
+	CHECK(copy->get_value("point").get_type() == Variant::STRING);
+	mixed->add_row(Dictionary({ { "insertion", "name" }, { "text", "Bob" } }));
+	ERR_PRINT_OFF;
+	CHECK(copy->set_from_data_table(mixed) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(copy->get_value("name") == Variant("Anna"));
+
+	Ref<DataTable> wrong;
+	wrong.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(copy->set_from_data_table(wrong) == ERR_INVALID_DATA);
+	CHECK(copy->set_from_data_table(Ref<DataTable>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
 }
 
 } // namespace TestTextInsertionServer

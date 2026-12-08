@@ -32,7 +32,11 @@
 
 #include "resource_format_toml.h"
 #include "toml.h"
+#include "toml_data_syntax_highlighter.h"
+#include "toml_data_table_codec.h"
+#include "toml_records.h"
 
+#include "core/io/data_table.h"
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -42,12 +46,20 @@
 #ifdef TOOLS_ENABLED
 #include "editor/editor_node.h"
 #include "editor/script/script_editor_plugin.h"
+#include "editor/toml_inspector_plugin.h"
 #include "editor/toml_syntax_highlighter.h"
+#include "editor/toml_tree_adapter.h"
 
 static void _register_toml_syntax_highlighter() {
 	Ref<EditorTOMLSyntaxHighlighter> highlighter;
 	highlighter.instantiate();
 	ScriptEditor::get_singleton()->register_syntax_highlighter(highlighter);
+}
+
+static void _register_toml_inspector_plugin() {
+	Ref<EditorInspectorPluginTOML> plugin;
+	plugin.instantiate();
+	EditorInspector::add_inspector_plugin(plugin);
 }
 #endif // TOOLS_ENABLED
 
@@ -60,10 +72,19 @@ static Error _parse_toml_format(const String &p_text, const String &p_type_hint,
 	return TOML::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
+#ifndef ADVANCED_GUI_DISABLED
+static Ref<DataSyntaxHighlighter> _create_toml_data_highlighter() {
+	Ref<TOMLSyntaxHighlighter> highlighter;
+	highlighter.instantiate();
+	return highlighter;
+}
+#endif // ADVANCED_GUI_DISABLED
+
 void initialize_toml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorNode::add_init_callback(&_register_toml_syntax_highlighter);
+		EditorNode::add_init_callback(&_register_toml_inspector_plugin);
 		return;
 	}
 #endif // TOOLS_ENABLED
@@ -72,6 +93,15 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(TOML);
+	GDREGISTER_CLASS(TOMLReader);
+	GDREGISTER_CLASS(TOMLWriter);
+#ifndef ADVANCED_GUI_DISABLED
+	GDREGISTER_INTERNAL_CLASS(TOMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
+	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_TOML, &_create_toml_data_highlighter);
+#endif // ADVANCED_GUI_DISABLED
+#ifdef TOOLS_ENABLED
+	DataTreeAdapter::register_adapter("TOML", &TOMLTreeAdapter::create);
+#endif // TOOLS_ENABLED
 
 	resource_loader_toml.instantiate();
 	ResourceLoader::add_resource_format_loader(resource_loader_toml);
@@ -84,6 +114,9 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	resource_saver_text_data_toml.instantiate("TOML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 
+	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_TOML.
+	register_toml_data_table_codec();
+
 	// ResourceTextSerializer.serialize(resource, FORMAT_TOML) and deserialize(text, FORMAT_TOML).
 	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 }
@@ -93,7 +126,9 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_TOML);
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_TOML);
+	unregister_toml_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_toml);
 	resource_loader_text_data_toml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_toml);

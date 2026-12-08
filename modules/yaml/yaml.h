@@ -33,20 +33,21 @@
 #include "core/io/resource.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/variant/variant.h"
 
 // Reads and writes the YAML 1.2 subset that maps to Variant (https://yaml.org/spec/1.2.2/), and any Resource
 // as YAML on top of the property mapping of ResourceTextSerializer (format FORMAT_YAML).
 // Not supported (rejected with an error): anchors and aliases, merge keys, tags other than !!str, !!int,
 // !!float, !!bool and !!null and complex keys.
-// As a Resource (TextDataFormat), `data` is the tree of the first document; further documents ("---") are
+// As a Resource (TextDataFile), `data` is the tree of the first document; further documents ("---") are
 // kept beside it (get_document()). Values are addressed by paths of keys and array indices separated by "/"
 // ("enemies/0/name"); in a key, "~" is written as "~0" and "/" as "~1" (JSON Pointer, RFC 6901).
-class YAML : public TextDataFormat {
-	GDCLASS(YAML, TextDataFormat);
+class YAML : public TextDataFile {
+	GDCLASS(YAML, TextDataFile);
 
 	Array extra_documents; // Documents after the first one (`data`).
+	String indent = "  ";
 
 	// Finds the container that holds the last part of the path. With p_create, missing dictionaries are created.
 	bool _resolve_parent(const Vector<String> &p_parts, bool p_create, Variant &r_parent) const;
@@ -65,6 +66,10 @@ public:
 	// the first document, r_documents (if given) gets all documents. Mapping keys are always strings. On error,
 	// r_line and r_column (1-based) point at the problem.
 	static Error parse_text(const String &p_text, Variant &r_data, String &r_error, int &r_line, int &r_column, Array *r_documents = nullptr);
+	// Block style: the text of one level (spaces; a tab counts as four). Empty writes flow style on one line.
+	void set_indent(const String &p_indent);
+	String get_indent() const { return indent; }
+
 	// Writes a tree as YAML: block style with `indent` spaces, or flow style on one line if `indent` is empty.
 	static Error write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
 
@@ -91,7 +96,9 @@ public:
 	void remove_document(int p_index);
 
 	static Variant parse_string(const String &p_text);
-	static String stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static String stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
+	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
+	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
+
+	YAML();
 };

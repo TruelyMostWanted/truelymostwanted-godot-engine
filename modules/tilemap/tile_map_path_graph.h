@@ -55,6 +55,7 @@ private:
 	AStarGrid2D::DiagonalMode diagonal_mode = AStarGrid2D::DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES;
 	String cost_data_layer;
 	String blocked_data_layer;
+	String neighbors_data_layer;
 	real_t default_cost = 1.0;
 	bool empty_cells_blocked = true;
 
@@ -70,6 +71,8 @@ public:
 	String get_cost_data_layer() const;
 	void set_blocked_data_layer(const String &p_layer);
 	String get_blocked_data_layer() const;
+	void set_neighbors_data_layer(const String &p_layer);
+	String get_neighbors_data_layer() const;
 	void set_default_cost(real_t p_cost);
 	real_t get_default_cost() const;
 	void set_empty_cells_blocked(bool p_blocked);
@@ -89,6 +92,22 @@ public:
 		BACKEND_MAX,
 	};
 
+	// Bit i: the i-th existing neighbor of the tile shape, in TileSet::CellNeighbor order.
+	enum Neighbors {
+		NEIGHBOR_0 = 1 << 0,
+		NEIGHBOR_1 = 1 << 1,
+		NEIGHBOR_2 = 1 << 2,
+		NEIGHBOR_3 = 1 << 3,
+		NEIGHBOR_4 = 1 << 4,
+		NEIGHBOR_5 = 1 << 5,
+		NEIGHBOR_6 = 1 << 6,
+		NEIGHBOR_7 = 1 << 7,
+		NEIGHBORS_ALL = 0xFF,
+	};
+
+	// Layer metadata with the masks painted in the editor: Dictionary of Vector2i cell -> int mask.
+	static constexpr const char *PAINTED_NEIGHBORS_META = "path_graph_neighbors";
+
 private:
 	Ref<TileMapPathGraphOptions> options;
 	ObjectID layer_id;
@@ -98,15 +117,27 @@ private:
 	// Layer names already warned about, so rebuilds (every undo/redo in the editor) do not repeat the warning.
 	String warned_cost_layer;
 	String warned_blocked_layer;
+	String warned_neighbors_layer;
 	int cost_layer_index = -1;
 	int blocked_layer_index = -1;
+	int neighbors_layer_index = -1;
+	LocalVector<uint8_t> cell_neighbors; // One mask per cell of the region, row by row.
+	TileSet::CellNeighbor bit_neighbors[8] = {}; // The neighbor of each bit, for the shape of the last build.
+	int bit_neighbor_count = 0;
+	uint8_t connected_bits = 0; // Bits the neighbor mode connects (sides, or sides and corners).
+	uint8_t grid_flags[8] = {}; // The AStarGrid2D::Neighbors flag of each bit (grid backend).
 	Ref<AStarGrid2D> astar_grid;
 	Ref<AStar2D> astar;
 
 	static Backend _get_backend_for(const Ref<TileSet> &p_tile_set);
+	static int _get_shape_neighbors(const Ref<TileSet> &p_tile_set, TileSet::CellNeighbor *r_neighbors);
+	static int _resolve_data_layer(const Ref<TileSet> &p_tile_set, const String &p_name, String &r_warned, const char *p_fallback);
 	TileMapLayer *_get_layer_or_null() const;
-	void _compute_cell(const TileMapLayer *p_layer, const Vector2i &p_cell, bool &r_blocked, real_t &r_cost) const;
+	Ref<TileSet> _get_tile_set() const;
+	uint8_t _get_tile_neighbors(const TileData *p_tile_data) const;
+	void _compute_cell(const TileMapLayer *p_layer, const Dictionary &p_painted, const Vector2i &p_cell, bool &r_blocked, real_t &r_cost, uint8_t &r_neighbors) const;
 	void _apply_cell(const Vector2i &p_cell, bool p_blocked, real_t p_cost);
+	void _apply_neighbors(const Vector2i &p_cell, uint8_t p_neighbors);
 
 protected:
 	static void _bind_methods();
@@ -133,6 +164,12 @@ public:
 	real_t get_cell_cost(const Vector2i &p_cell) const;
 	Rect2i get_region() const;
 
+	void set_cell_neighbors(const Vector2i &p_cell, BitField<Neighbors> p_neighbors);
+	BitField<Neighbors> get_cell_neighbors(const Vector2i &p_cell) const;
+	uint8_t get_tile_neighbors(const Vector2i &p_cell) const; // The mask of the tile alone, without a painted or runtime override. For the editor.
+	BitField<Neighbors> get_neighbor_bit(TileSet::CellNeighbor p_neighbor) const;
+	TileSet::CellNeighbor get_bit_neighbor(BitField<Neighbors> p_bit) const;
+
 	void draw_debug(RID p_canvas_item, const Rect2i &p_cells = Rect2i(), const Color &p_blocked_color = Color(1, 0.2, 0.1, 0.5), const Color &p_cost_color = Color(1, 0.8, 0, 0.5)) const;
 
 	Backend get_backend() const;
@@ -144,3 +181,4 @@ public:
 
 VARIANT_ENUM_CAST(TileMapPathGraphOptions::NeighborMode);
 VARIANT_ENUM_CAST(TileMapPathGraph::Backend);
+VARIANT_BITFIELD_CAST(TileMapPathGraph::Neighbors);

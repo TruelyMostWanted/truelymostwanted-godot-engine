@@ -1,0 +1,6 @@
+GDTEST_RUNTIME_ERROR
+~~ WARNING at line 3: (UNSAFE_CAST) Casting "Variant" to "Array" is unsafe.
+~~ WARNING at line 7: (UNSAFE_CAST) Casting "Variant" to "Array" is unsafe.
+>> SCRIPT ERROR at runtime/errors/cast_number_to_array.gd:3 on subtest_int_as_array(): Invalid cast: could not convert value to 'Array'.
+>> SCRIPT ERROR at runtime/errors/cast_number_to_array.gd:7 on subtest_float_as_array(): Invalid cast: could not convert value to 'Array'.
+>> SCRIPT ERROR at runtime/errors/cast_number_to_array.gd:11 on subtest_convert_int_to_array(): Invalid call. Nonexistent GDScript utility function "convert()".

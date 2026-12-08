@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CFG" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A flat settings file of [code]key=value[/code] lines.
+	</brief_description>
+	<description>
+		Reads and writes a flat list of values, for [code].cfg[/code] files. Each line is [code]key=value[/code], the value is written in the [Variant] text syntax, so [code]true[/code], [code]0.8[/code], [code]"text"[/code] and [code]Vector2(1, 2)[/code] keep their type. Lines that start with [code];[/code] or [code]#[/code] are comments and are kept while [member TextDataFile.data] does not change. A [code][section][/code] line is a parse error; use [INI] or [ConfigFile] for sections.
+		[codeblocks]
+		[gdscript]
+		var cfg = CFG.new()
+		cfg.set_value("volume", 0.8)
+		cfg.save("user://settings.cfg")
+		[/gdscript]
+		[csharp]
+		var cfg = new CFG();
+		cfg.SetValue("volume", 0.8);
+		cfg.Save("user://settings.cfg");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="erase_key">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Removes [param key] and its value. Does nothing if the key does not exist.
+			</description>
+		</method>
+		<method name="get_keys" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns all keys, in the order of the file.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="default" type="Variant" default="null" />
+			<description>
+				Returns the value of [param key], or [param default] if the key does not exist.
+			</description>
+		</method>
+		<method name="has_key" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Returns [code]true[/code] if [param key] exists.
+			</description>
+		</method>
+		<method name="set_value">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets [param key] to [param value]. A new key is added at the end of the file.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{}" />
+	</members>
+</class>

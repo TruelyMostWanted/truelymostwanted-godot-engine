@@ -28,6 +28,9 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "core/io/csv_format.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_input_map_settings_server)
@@ -171,8 +174,8 @@ TEST_CASE("[InputMapSettingsServer] The domain is an engine singleton registered
 	CHECK(SettingsServerManager::get_singleton()->get_server("input_map") == server);
 	CHECK(server->get_domain() == StringName("input_map"));
 	CHECK(server->get_apply_phase() == SettingsServer::APPLY_PHASE_SERVERS);
-	CHECK(server->get_list_property() == StringName("actions"));
-	CHECK(server->get_entry_key() == StringName("action"));
+	CHECK(server->get_records_property() == StringName("actions"));
+	CHECK(server->get_record_key() == StringName("action"));
 	CHECK(ProjectSettings::get_singleton()->has_setting(SETTING_SAVE_MODE));
 	CHECK_FALSE(ProjectSettings::get_singleton()->has_setting("settings/input_map/include_builtin_actions"));
 }
@@ -505,7 +508,7 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Every format writes the fields of
 		CHECK_MESSAGE(text.contains("Label"), extension);
 		CHECK_MESSAGE(text.contains("Ctrl"), extension);
 		if (extension == "json") {
-			CHECK(text.contains("InputMapSettingsActions"));
+			CHECK_FALSE(text.contains("$type")); // Plain data: the reader knows the type.
 			CHECK(text.contains("\"input_events\""));
 			CHECK(text.contains("\"key_mode\""));
 			CHECK(text.contains("\"device_id\""));
@@ -610,37 +613,39 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		if (!ResourceTextSerializer::has_format_implementation(ResourceTextSerializer::get_format_for_extension(extension))) {
 			continue;
 		}
-		// A version 2 file: InputMapSettingsRows with one `bindings` text per action, written by the same engine one version earlier.
-		Ref<InputMapSettingsRow> jump_row;
+		// A version 2 file: InputMapSettings with one `bindings` text per action, written by the same engine one version earlier.
+		Ref<InputMapSetting> jump_row;
 		jump_row.instantiate();
 		jump_row->set_action(JUMP);
 		jump_row->set_deadzone(0.4f);
 		jump_row->set_bindings("Key:K; PhysicalKey:Ctrl+J; JoypadButton:B@2; JoypadMotion:LeftY-");
-		Ref<InputMapSettingsRow> fire_row;
+		Ref<InputMapSetting> fire_row;
 		fire_row.instantiate();
 		fire_row->set_action(FIRE);
 		fire_row->set_bindings("MouseButton:Right");
-		TypedArray<InputMapSettingsRow> rows;
+		TypedArray<InputMapSetting> rows;
 		rows.push_back(jump_row);
 		rows.push_back(fire_row);
-		Ref<InputMapSettingsRows> old_file;
+		Ref<InputMapSettings> old_file;
 		old_file.instantiate();
 		old_file->set_actions(rows);
 
 		ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+		options.include_type_marker = true; // Files of the older version carry the type.
+		options.include_format_version = true;
 		String text;
 		String error;
 		Error err = OK;
 		const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
 		if (format == ResourceTextSerializer::FORMAT_CSV) {
-			err = ResourceTextSerializer::write_csv(old_file, options, text, error);
+			err = CSV::write_resource(old_file, options, text, error);
 		} else {
 			old_file->set_meta("settings_version", 2);
 			if (format == ResourceTextSerializer::FORMAT_JSON) {
-				err = ResourceTextSerializer::write_json(old_file, options, text, error);
+				err = JSON::write_resource(old_file, options, text, error);
 			} else if (format == ResourceTextSerializer::FORMAT_INI) {
 				options.ini_plain_values = true;
-				err = ResourceTextSerializer::write_ini(old_file, options, text, error);
+				err = INI::write_resource(old_file, options, text, error);
 			} else {
 				err = ResourceTextSerializer::write_format(format, old_file, options, text, error);
 			}
@@ -672,6 +677,38 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		const String saved = FileAccess::get_file_as_string(path);
 		CHECK_FALSE_MESSAGE(saved.contains("bindings"), extension);
 		CHECK_MESSAGE(saved.contains("Keyboard"), extension);
+	}
+	{
+		// A file of the current layout that names its type: the name of the version 2 type is the start of this one.
+		const String path = temp_file("input_map_v3_typed.json");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(vformat("{\"$type\": \"InputMapSettingsActions\", \"metadata/settings_version\": 3, \"actions\": [{\"action\": \"%s\", \"deadzone\": 0.4}]}", JUMP));
+		file.unref();
+
+		load_project_actions();
+		InputMapSettingsServer *server = memnew(InputMapSettingsServer);
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		server->apply();
+		CHECK(server->get_action_deadzone(JUMP) == doctest::Approx(0.4));
+		memdelete(server);
+	}
+	{
+		// The root type decides, not a name in the text: an action called "InputMapSettings" in a file of the current layout.
+		const String path = temp_file("input_map_v3_named.json");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(vformat("{\"$type\": \"InputMapSettingsActions\", \"metadata/settings_version\": 3, \"actions\": [{\"action\": \"InputMapSettings\", \"deadzone\": 0.3, \"input_events\": []}, {\"action\": \"%s\", \"deadzone\": 0.4}]}", JUMP));
+		file.unref();
+
+		load_project_actions();
+		InputMapSettingsServer *server = memnew(InputMapSettingsServer);
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		server->apply();
+		CHECK(server->get_action_deadzone(JUMP) == doctest::Approx(0.4));
+		memdelete(server);
 	}
 	{
 		// A file of the first layout (InputActions with InputAction.bindings, version 1).
@@ -1014,14 +1051,14 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] A saved action that no longer exi
 		gone->set_action("kb_test_removed");
 		gone->add_event(InputAction::text_to_event("KeyboardLabel:G"));
 		ERR_PRINT_OFF; // Applying warns once that the project has no such action.
-		server->add_entry(gone);
+		server->add_record(gone);
 		ERR_PRINT_ON;
 		CHECK(server->rebind(JUMP, make_pressed_key(Key::W)) == OK);
 		// The file of an older version has no entry for fire.
-		for (int i = server->get_entry_count() - 1; i >= 0; i--) {
-			const Ref<InputAction> row = server->get_entry(i);
+		for (int i = server->get_record_count() - 1; i >= 0; i--) {
+			const Ref<InputAction> row = server->get_record(i);
 			if (row->get_action() == StringName(FIRE)) {
-				server->remove_entry(i);
+				server->remove_record(i);
 			}
 		}
 		CHECK(server->save() == OK);

@@ -7,7 +7,11 @@
 		Builds a pathfinding graph from the cells of a [TileMapLayer] and returns paths as cells or as local positions. Neighbors follow the tile shape, layout, offset axis and coordinate system of the [TileSet]; costs and blocked cells come from custom data layers named in [member options], or from [method _get_cell_cost] and [method _is_cell_blocked].
 		Two backends are used, chosen from the [TileSet] (see [enum Backend]): [AStarGrid2D] for square and diamond isometric maps, [AStar2D] for stacked and stairs isometric, half-offset square and hexagon maps.
 		The graph covers the used rect of the layer ([method get_region]). Blocked cells stay in the graph as solid or disabled points, so changing them is cheap. The layer has no per-cell change signal: call [method update_cells] after changing cells and [method update_all] after larger changes or a change of [member options].
-		To see the graph, use [method draw_debug] at runtime, or the path graph toggle in the toolbar of the TileMap editor, which also previews the path between two Alt+clicked cells.
+		Each cell has a mask of the neighbors it can be left towards ([enum Neighbors]): bit [code]i[/code] is the [code]i[/code]-th existing neighbor of the tile shape in [enum TileSet.CellNeighbor] order (see [method get_neighbor_bit]). A step from a cell to a neighbor is only taken when the cell has the bit of that neighbor, so one cleared bit is a one-way edge (a ledge) and the bit cleared on both cells is a wall between them (a fence). The mask comes from [member TileMapPathGraphOptions.neighbors_data_layer], then from cells painted in the editor (layer metadata [code]path_graph_neighbors[/code], a [Dictionary] of cell to mask), then from [method set_cell_neighbors] at run time.
+		[b]Note:[/b] Masks are bit-ordered per tile shape. A mask painted in the editor or stored in a data layer keeps its bits when the [member TileSet.tile_shape] changes, but the bits then mean other neighbors, so repaint or convert the masks after changing the shape.
+		[b]Note:[/b] The two backends differ for diagonal steps: with the grid backend (square and diamond isometric tiles), a closed side of a cell counts as an obstacle for the diagonal steps next to it, depending on [member TileMapPathGraphOptions.diagonal_mode]. The graph backend (other shapes) only checks the bit of the edge itself.
+		[b]Note:[/b] [method get_cell_neighbors] returns [code]0[/code] before the first build with [method update_all], because the graph has no cells yet.
+		To see the graph, use [method draw_debug] at runtime, or the path graph toggle in the toolbar of the TileMap editor, which also previews the path between two Alt+clicked cells. Its Neighbors mode draws the open exits of each cell as arrows and the closed ones as bars (only when few cells are on screen, zoom in otherwise): click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Tile painting is off while the Neighbors mode is on. A painted mask equal to the mask of the tile itself is not stored.
 		[codeblocks]
 		[gdscript]
 		var graph = TileMapPathGraph.create($Ground)
@@ -136,11 +140,25 @@
 				Returns the backend chosen at the last [method update_all].
 			</description>
 		</method>
+		<method name="get_bit_neighbor" qualifiers="const">
+			<return type="int" enum="TileSet.CellNeighbor" />
+			<param index="0" name="bit" type="int" enum="TileMapPathGraph.Neighbors" is_bitfield="true" />
+			<description>
+				Returns the neighbor of a single [param bit] for the tile shape of the [TileSet], or [code]CELL_NEIGHBOR_MAX[/code] (16) if the shape has no neighbor for it or [param bit] has more than one bit set. The reverse of [method get_neighbor_bit]. Square tiles: bits 0 to 7 are right, bottom right, bottom, bottom left, left, top left, top and top right.
+			</description>
+		</method>
 		<method name="get_cell_cost" qualifiers="const">
 			<return type="float" />
 			<param index="0" name="cell" type="Vector2i" />
 			<description>
 				Returns the cost of entering [param cell], or [code]0[/code] for cells outside [method get_region].
+			</description>
+		</method>
+		<method name="get_cell_neighbors" qualifiers="const">
+			<return type="int" enum="TileMapPathGraph.Neighbors" is_bitfield="true" />
+			<param index="0" name="cell" type="Vector2i" />
+			<description>
+				Returns the neighbors [param cell] can be left towards, or [code]0[/code] for cells outside [method get_region]. See [method set_cell_neighbors].
 			</description>
 		</method>
 		<method name="get_cell_path">
@@ -157,6 +175,13 @@
 			<return type="TileMapLayer" />
 			<description>
 				Returns the layer the graph is built from, or [code]null[/code] if none is set or it was freed.
+			</description>
+		</method>
+		<method name="get_neighbor_bit" qualifiers="const">
+			<return type="int" enum="TileMapPathGraph.Neighbors" is_bitfield="true" />
+			<param index="0" name="neighbor" type="int" enum="TileSet.CellNeighbor" />
+			<description>
+				Returns the bit of [param neighbor] in a cell mask for the tile shape of the [TileSet] (of the last build, or of the layer before the first build), or [code]0[/code] if the shape has no such neighbor. Square and diamond isometric tiles have 8 neighbors (4 sides, 4 corners), half-offset square and hexagon tiles 6 sides.
 			</description>
 		</method>
 		<method name="get_point_path">
@@ -188,6 +213,26 @@
 				Returns the cell of an [AStar2D] point id made by [method cell_to_point_id].
 			</description>
 		</method>
+		<method name="set_cell_neighbors">
+			<return type="void" />
+			<param index="0" name="cell" type="Vector2i" />
+			<param index="1" name="neighbors" type="int" enum="TileMapPathGraph.Neighbors" is_bitfield="true" />
+			<description>
+				Sets the neighbors [param cell] can be left towards, for example for doors and bridges. The value lasts until [method update_cells] or [method update_all] reads the sources of the cell again. Corners only count with [constant TileMapPathGraphOptions.NEIGHBOR_MODE_SIDES_AND_CORNERS]. Emits [signal updated].
+				[codeblocks]
+				[gdscript]
+				var north = graph.get_neighbor_bit(TileSet.CELL_NEIGHBOR_TOP_SIDE)
+				graph.set_cell_neighbors(door_cell, graph.get_cell_neighbors(door_cell) &amp; ~north) # Close north.
+				graph.set_cell_neighbors(door_cell, TileMapPathGraph.NEIGHBORS_ALL) # Open.
+				[/gdscript]
+				[csharp]
+				var north = graph.GetNeighborBit(TileSet.CellNeighbor.TopSide);
+				graph.SetCellNeighbors(doorCell, graph.GetCellNeighbors(doorCell) &amp; ~north); // Close north.
+				graph.SetCellNeighbors(doorCell, TileMapPathGraph.Neighbors.NeighborsAll); // Open.
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="set_layer">
 			<return type="void" />
 			<param index="0" name="layer" type="TileMapLayer" />
@@ -205,7 +250,7 @@
 			<return type="void" />
 			<param index="0" name="cells" type="Vector2i[]" />
 			<description>
-				Recomputes only [param cells] (blocked state and cost) after they were changed in the layer. Cells outside [method get_region] that now hold a tile trigger a full [method update_all]. Emits [signal updated].
+				Recomputes only [param cells] (blocked state, cost and neighbors) after they were changed in the layer. Cells outside [method get_region] that now hold a tile trigger a full [method update_all]. Emits [signal updated].
 			</description>
 		</method>
 	</methods>
@@ -217,7 +262,7 @@
 	<signals>
 		<signal name="updated">
 			<description>
-				Emitted after [method update_all] and [method update_cells], for example to redraw a debug overlay.
+				Emitted after [method update_all], [method update_cells] and [method set_cell_neighbors], for example to redraw a debug overlay.
 			</description>
 		</signal>
 	</signals>
@@ -230,6 +275,33 @@
 		</constant>
 		<constant name="BACKEND_MAX" value="2" enum="Backend">
 			Represents the size of the [enum Backend] enum.
+		</constant>
+		<constant name="NEIGHBOR_0" value="1" enum="Neighbors" is_bitfield="true">
+			The first existing neighbor of the tile shape in [enum TileSet.CellNeighbor] order (square tiles: right).
+		</constant>
+		<constant name="NEIGHBOR_1" value="2" enum="Neighbors" is_bitfield="true">
+			The second existing neighbor of the tile shape (square tiles: bottom right corner).
+		</constant>
+		<constant name="NEIGHBOR_2" value="4" enum="Neighbors" is_bitfield="true">
+			The third existing neighbor of the tile shape (square tiles: bottom).
+		</constant>
+		<constant name="NEIGHBOR_3" value="8" enum="Neighbors" is_bitfield="true">
+			The fourth existing neighbor of the tile shape (square tiles: bottom left corner).
+		</constant>
+		<constant name="NEIGHBOR_4" value="16" enum="Neighbors" is_bitfield="true">
+			The fifth existing neighbor of the tile shape (square tiles: left).
+		</constant>
+		<constant name="NEIGHBOR_5" value="32" enum="Neighbors" is_bitfield="true">
+			The sixth existing neighbor of the tile shape (square tiles: top left corner).
+		</constant>
+		<constant name="NEIGHBOR_6" value="64" enum="Neighbors" is_bitfield="true">
+			The seventh existing neighbor of the tile shape (square tiles: top). Unused by half-offset square and hexagon tiles.
+		</constant>
+		<constant name="NEIGHBOR_7" value="128" enum="Neighbors" is_bitfield="true">
+			The eighth existing neighbor of the tile shape (square tiles: top right corner). Unused by half-offset square and hexagon tiles.
+		</constant>
+		<constant name="NEIGHBORS_ALL" value="255" enum="Neighbors" is_bitfield="true">
+			All neighbors, the default of every cell.
 		</constant>
 	</constants>
 </class>

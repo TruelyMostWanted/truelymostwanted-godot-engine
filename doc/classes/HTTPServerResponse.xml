@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTTPServerResponse" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The answer to one [HTTPServerRequest].
+	</brief_description>
+	<description>
+		[HTTPServerResponse] is passed to a route handler of [method HTTPServer.add_route] and to [signal HTTPServer.request_received]. Set headers with [method set_header] or [method add_header], then answer once with [method send], [method send_text] or [method send_json]. Sending only queues the answer; the server writes it in its next poll, then waits for the next request on the same connection or closes it (see [member HTTPServer.keep_alive]).
+		The response holds its connection, not the server, so a handler may keep it and send later, for example after an [code]await[/code]. Set [member HTTPServer.response_timeout] to [code]0[/code] if that can take longer than its default.
+		[codeblocks]
+		[gdscript]
+		func _on_status(request: HTTPServerRequest, response: HTTPServerResponse):
+			response.set_header("Cache-Control", "no-store")
+			await get_tree().create_timer(1.0).timeout
+			response.send_json(200, {"score": 42})
+		[/gdscript]
+		[csharp]
+		private async void OnStatus(HttpServerRequest request, HttpServerResponse response)
+		{
+			response.SetHeader("Cache-Control", "no-store");
+			await ToSignal(GetTree().CreateTimer(1.0), SceneTreeTimer.SignalName.Timeout);
+			response.SendJson(200, new Godot.Collections.Dictionary { { "score", 42 } });
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_header">
+			<return type="int" enum="Error" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Adds a header line, also if a header with this [param name] exists, for example a second [code]Set-Cookie[/code]. Returns [constant ERR_INVALID_PARAMETER] for a name that is not an HTTP token or a value with a line break or NUL, and [constant ERR_ALREADY_IN_USE] after the response was sent.
+			</description>
+		</method>
+		<method name="is_sent" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] once [method send] or one of its variants returned [constant OK]. This also holds if the client left meanwhile and the write fails later.
+			</description>
+		</method>
+		<method name="send">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="body" type="PackedByteArray" default="PackedByteArray()" />
+			<param index="2" name="content_type" type="String" default="&quot;application/octet-stream&quot;" />
+			<description>
+				Queues the answer with [param status_code] (from [code]200[/code] to [code]599[/code]), [param body] and the [code]Content-Type[/code] [param content_type]. An empty [param content_type] keeps one set with [method set_header]. The server writes [code]Content-Length[/code] and [code]Connection[/code] ([code]keep-alive[/code] or [code]close[/code]) itself; such headers set by the game are dropped. For a [code]HEAD[/code] request only the headers are written.
+				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], once the connection moved on to a later request, after the server answered [code]408[/code] or [code]500[/code] itself, or when the server closed the connection because the peer left while the request was read. A client that leaves while the handler runs is noticed only when the answer is written: [method send] still returns [constant OK], [method is_sent] becomes [code]true[/code], and [signal HTTPServer.request_failed] passes [code]0[/code]. Unlike [method set_header] and [method add_header], which return [constant ERR_ALREADY_IN_USE] after a send, a second [method send] returns [constant ERR_UNAVAILABLE].
+				Returns [constant ERR_INVALID_PARAMETER] for a [param status_code] outside [code]200[/code] to [code]599[/code] or a [param content_type] with a line break.
+			</description>
+		</method>
+		<method name="send_file">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="path" type="String" />
+			<param index="2" name="content_type" type="String" default="&quot;&quot;" />
+			<description>
+				Sends the file at [param path], relative to [member HTTPServer.file_root], without loading it whole: the server reads and writes it in chunks of 64 KiB over the next frames. An empty [param content_type] is taken from the file extension (for example [code]text/html; charset=utf-8[/code] for [code]html[/code], [code]image/png[/code] for [code]png[/code]), else [code]application/octet-stream[/code]. For a [code]HEAD[/code] request only the headers are written.
+				[param path] must stay inside the root: an empty or absolute path (starting with [code]/[/code]), a path with another scheme or a drive (any [code]:[/code]), a backslash or a [code]..[/code] segment returns [constant ERR_FILE_BAD_PATH]. Percent signs are not decoded here; [member HTTPServerRequest.path], [member HTTPServerRequest.parameters] and [member HTTPServerRequest.query] are already decoded. A missing file or a folder returns [constant ERR_FILE_NOT_FOUND], and [constant ERR_UNCONFIGURED] is returned while [member HTTPServer.file_root] is empty. In all these cases the client gets [code]404[/code] without the headers set with [method set_header], nothing is printed, and the response counts as sent.
+				Like [method send], it returns [constant ERR_UNAVAILABLE] if the response can no longer be sent. A file answer may take longer than [member HTTPServer.request_timeout] in total: the timeout restarts with every chunk written.
+				[codeblocks]
+				[gdscript]
+				server.file_root = "res://web"
+				server.add_route(HTTPClient.METHOD_GET, "/files/{name}", func(request: HTTPServerRequest, response: HTTPServerResponse) -&gt; void:
+					response.send_file(200, request.parameters["name"])
+				)
+				[/gdscript]
+				[csharp]
+				server.FileRoot = "res://web";
+				server.AddRoute(HttpClient.Method.Get, "/files/{name}", Callable.From((HttpServerRequest request, HttpServerResponse response) =&gt;
+				{
+					response.SendFile(200, (string)request.Parameters["name"]);
+				}));
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] Files in [code]res://[/code] that Godot imports (such as [code].png[/code]) are not exported as they are; add them to the export filter of non-resource files, or serve them from [code]user://[/code]. Symbolic links inside a [code]user://[/code] root are followed.
+			</description>
+		</method>
+		<method name="send_json">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="data" type="Variant" />
+			<description>
+				Sends [param data] converted with [method JSON.stringify], with the content type [code]application/json[/code]. See [method send].
+			</description>
+		</method>
+		<method name="send_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="status_code" type="int" />
+			<param index="1" name="text" type="String" />
+			<param index="2" name="content_type" type="String" default="&quot;text/plain; charset=utf-8&quot;" />
+			<description>
+				Sends [param text] encoded as UTF-8. See [method send].
+			</description>
+		</method>
+		<method name="set_header">
+			<return type="int" enum="Error" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Sets a header, replacing every header with the same [param name] (compared without case). Returns the same errors as [method add_header].
+			</description>
+		</method>
+	</methods>
+</class>

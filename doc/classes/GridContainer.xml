@@ -9,11 +9,19 @@
 	</description>
 	<tutorials>
 		<link title="Using Containers">$DOCS_URL/tutorials/ui/gui_containers.html</link>
-		<link title="Operating System Testing Demo">https://godotengine.org/asset-library/asset/2789</link>
+		<link title="Operating System Testing Demo">https://store.godotengine.org/asset/godot-foundation/operating-system-testing-demo/</link>
 	</tutorials>
 	<members>
 		<member name="columns" type="int" setter="set_columns" getter="get_columns" default="1">
 			The number of columns in the [GridContainer]. If modified, [GridContainer] reorders its Control-derived children to accommodate the new layout.
+		</member>
+		<member name="h_separation" type="int" setter="set_h_separation" getter="get_h_separation" default="4">
+			The horizontal space between columns, in pixels. Negative values are allowed.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"h_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
+		</member>
+		<member name="v_separation" type="int" setter="set_v_separation" getter="get_v_separation" default="4">
+			The vertical space between rows, in pixels. Negative values are allowed.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"v_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
 		</member>
 	</members>
 	<theme_items>

@@ -138,6 +138,10 @@ TEST_CASE("[FlowGraph][Mermaid] A hand-written flowchart loads") {
 	CHECK(Object::cast_to<FlowEndNode>(graph->get_node(3).ptr()) != nullptr);
 	CHECK(graph->get_node(1)->get_title() == "Door open?");
 	CHECK(graph->get_start_node_id() == 0);
+	// Laid out top down in layers: A, then B, then C and D side by side (D also follows C, but B reaches it first).
+	CHECK(graph->get_node(1)->get_editor_position().y > graph->get_node(0)->get_editor_position().y);
+	CHECK(graph->get_node(2)->get_editor_position().y == graph->get_node(3)->get_editor_position().y);
+	CHECK(graph->get_node(2)->get_editor_position().x != graph->get_node(3)->get_editor_position().x);
 	CHECK(graph->is_nodes_connected(0, "out", 1, "in"));
 	CHECK(graph->is_nodes_connected(1, "true", 2, "in"));
 	CHECK(graph->is_nodes_connected(1, "false", 3, "in"));
@@ -184,11 +188,14 @@ TEST_CASE("[FlowGraph] Round trip through ResourceTextSerializer (JSON, YAML, TO
 	const Ref<FlowGraph> graph = make_full_graph(event_id);
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	REQUIRE(serializer != nullptr);
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_include_metadata(true);
 	for (ResourceTextSerializer::Format format : { ResourceTextSerializer::FORMAT_JSON, ResourceTextSerializer::FORMAT_YAML, ResourceTextSerializer::FORMAT_TOML }) {
 		if (!ResourceTextSerializer::has_format_implementation(format)) {
 			continue; // The module of the format is not built.
 		}
-		const String text = serializer->serialize(graph, format);
+		const String text = serializer->serialize(graph, format, options);
 		CHECK_FALSE(text.is_empty());
 		const Ref<FlowGraph> loaded = serializer->deserialize(text, format);
 		check_same_graph(graph, loaded);

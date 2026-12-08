@@ -34,15 +34,19 @@
 
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/font.h"
 
 void TileMapPathGraphEditor::_toggled(bool p_pressed) {
 	options_picker->set_visible(p_pressed);
+	neighbors_button->set_visible(p_pressed);
+	left_press_consumed = false;
 	path_cell_count = 0;
 	graph_dirty = true;
 	CanvasItemEditor::get_singleton()->update_viewport();
@@ -67,16 +71,167 @@ void TileMapPathGraphEditor::queue_rebuild() {
 	}
 }
 
-bool TileMapPathGraphEditor::forward_canvas_gui_input(const TileMapLayer *p_layer, const Ref<InputEvent> &p_event) {
+int TileMapPathGraphEditor::_get_edges(const Vector2i &p_cell, Vector2i *r_neighbor_cells, int *r_bits) const {
+	// The edges the graph connects: every neighbor of the shape, without corners in the sides mode.
+	const bool corners = graph->get_options()->get_neighbor_mode() == TileMapPathGraphOptions::NEIGHBOR_MODE_SIDES_AND_CORNERS;
+	const Ref<TileSet> tile_set = graph->get_layer()->get_tile_set();
+	int count = 0;
+	for (int i = 0; i < 8; i++) {
+		const TileSet::CellNeighbor neighbor = graph->get_bit_neighbor(1 << i);
+		if (neighbor == TileSet::CELL_NEIGHBOR_MAX) {
+			break;
+		}
+		const Vector2i neighbor_cell = tile_set->get_neighbor_cell(p_cell, neighbor);
+		if ((corners || neighbor % 2 == 0) && graph->get_region().has_point(neighbor_cell)) {
+			r_neighbor_cells[count] = neighbor_cell;
+			r_bits[count] = 1 << i;
+			count++;
+		}
+	}
+	return count;
+}
+
+bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &p_local, bool p_both_sides) {
+	if (graph.is_null() || graph->get_layer() != p_layer) {
+		return false; // Not drawn yet, so no arrows to click.
+	}
+	if (graph_dirty) {
+		graph->set_options(options);
+		graph->update_all();
+		graph_dirty = false;
+	}
+	const Ref<TileSet> tile_set = p_layer->get_tile_set();
+	const Vector2i cell = tile_set->local_to_map(p_local);
+	if (!graph->get_region().has_point(cell) || graph->is_cell_blocked(cell)) {
+		return false; // Blocked cells show no arrows, so they have no exits to toggle.
+	}
+	// The exit is the edge whose direction is closest to the click, seen from the cell center.
+	const Vector2 center = tile_set->map_to_local(cell);
+	const Vector2 direction = (p_local - center).normalized();
+	Vector2i neighbor_cells[8];
+	int bits[8];
+	const int count = _get_edges(cell, neighbor_cells, bits);
+	int best = -1;
+	real_t best_dot = -2;
+	for (int i = 0; i < count; i++) {
+		const real_t dot = direction.dot((tile_set->map_to_local(neighbor_cells[i]) - center).normalized());
+		if (dot > best_dot) {
+			best_dot = dot;
+			best = i;
+		}
+	}
+	if (best < 0 || direction.is_zero_approx()) {
+		return true; // A click in the middle of a cell toggles nothing, but does not paint either.
+	}
+
+	// The cells to change: the clicked one and, for both sides, the neighbor's edge back.
+	Vector2i changed_cells[2] = { cell, Vector2i() };
+	int changed_masks[2];
+	const int mask = int(graph->get_cell_neighbors(cell));
+	const bool open = !(mask & bits[best]);
+	changed_masks[0] = open ? (mask | bits[best]) : (mask & ~bits[best]);
+	int changed_count = 1;
+	if (p_both_sides) {
+		const Vector2i other = neighbor_cells[best];
+		Vector2i other_neighbor_cells[8];
+		int other_bits[8];
+		const int other_count = _get_edges(other, other_neighbor_cells, other_bits);
+		for (int i = 0; i < other_count; i++) {
+			if (other_neighbor_cells[i] == cell) {
+				const int other_mask = int(graph->get_cell_neighbors(other));
+				changed_cells[1] = other;
+				changed_masks[1] = open ? (other_mask | other_bits[i]) : (other_mask & ~other_bits[i]);
+				changed_count = 2;
+			}
+		}
+	}
+
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action(p_both_sides ? TTR("Toggle Path Graph Edge") : TTR("Toggle Path Graph Exit"), UndoRedo::MERGE_DISABLE, p_layer);
+	for (int i = 0; i < changed_count; i++) {
+		// A mask like the tile's own is not stored, so the metadata only holds what differs.
+		const int new_value = changed_masks[i] == int(graph->get_tile_neighbors(changed_cells[i])) ? -1 : changed_masks[i];
+		undo_redo->add_do_method(this, "_set_painted_mask", p_layer, changed_cells[i], new_value);
+		undo_redo->add_undo_method(this, "_set_painted_mask", p_layer, changed_cells[i], _get_painted_mask(p_layer, changed_cells[i]));
+	}
+	undo_redo->commit_action(); // Do, undo and redo all go through _set_painted_mask(), which marks the graph dirty.
+	return true;
+}
+
+int TileMapPathGraphEditor::_get_painted_mask(const TileMapLayer *p_layer, const Vector2i &p_cell) const {
+	if (!p_layer->has_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META)) {
+		return -1;
+	}
+	const Variant meta = p_layer->get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
+	if (meta.get_type() != Variant::DICTIONARY) {
+		return -1;
+	}
+	const Variant *value = Dictionary(meta).getptr(p_cell);
+	return value ? int(*value) : -1;
+}
+
+void TileMapPathGraphEditor::_set_painted_mask(Object *p_layer, const Vector2i &p_cell, int p_mask) {
+	// Undo/redo of one cell: -1 removes the painted mask, and an empty metadata is removed.
+	TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_layer);
+	ERR_FAIL_NULL(layer);
+	const StringName key = TileMapPathGraph::PAINTED_NEIGHBORS_META;
+	Dictionary painted;
+	if (layer->has_meta(key) && layer->get_meta(key).get_type() == Variant::DICTIONARY) {
+		painted = layer->get_meta(key);
+	}
+	if (p_mask < 0) {
+		painted.erase(p_cell);
+	} else {
+		painted[p_cell] = p_mask;
+	}
+	if (painted.is_empty()) {
+		layer->remove_meta(key);
+	} else {
+		layer->set_meta(key, painted);
+	}
+	queue_rebuild(); // version_changed only comes with undo and redo, not with the commit of the action.
+}
+
+void TileMapPathGraphEditor::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("_set_painted_mask", "layer", "cell", "mask"), &TileMapPathGraphEditor::_set_painted_mask);
+}
+
+bool TileMapPathGraphEditor::forward_canvas_gui_input(TileMapLayer *p_layer, const Ref<InputEvent> &p_event) {
+	// A consumed press takes its motion and release too, so the tile tools never see a release or a drag without their press.
+	const Ref<InputEventMouseMotion> mm = p_event;
+	if (mm.is_valid()) {
+		return left_press_consumed && bool(mm->get_button_mask().has_flag(MouseButtonMask::LEFT));
+	}
 	const Ref<InputEventMouseButton> mb = p_event;
-	if (!toggle_button->is_pressed() || !p_layer || p_layer->get_tile_set().is_null() || mb.is_null() || !mb->is_pressed() || !mb->is_alt_pressed() || mb->get_button_index() != MouseButton::LEFT) {
+	if (mb.is_null() || mb->get_button_index() != MouseButton::LEFT) {
+		return false;
+	}
+	if (!mb->is_pressed()) {
+		const bool consumed = left_press_consumed;
+		left_press_consumed = false;
+		return consumed;
+	}
+	if (!toggle_button->is_pressed() || !p_layer || p_layer->get_tile_set().is_null()) {
+		return false;
+	}
+	const bool neighbors_mode = neighbors_button->is_pressed() && !mb->is_alt_pressed();
+	const Transform2D xform = CanvasItemEditor::get_singleton()->get_canvas_transform() * p_layer->get_global_transform_with_canvas();
+	const Vector2 local = xform.affine_inverse().xform(mb->get_position());
+	if (neighbors_mode) {
+		// Neighbors mode: a click toggles the exit towards the clicked edge, Shift+click both directions.
+		// Every left click is consumed here, so the tile tools do not paint while the mode is on.
+		_toggle_exit(p_layer, local, mb->is_shift_pressed());
+		left_press_consumed = true;
+		return true;
+	}
+	if (!mb->is_alt_pressed()) {
 		return false;
 	}
 	// Alt+click: the first click sets the start cell, the second the end cell, a third starts a new path.
-	const Transform2D xform = CanvasItemEditor::get_singleton()->get_canvas_transform() * p_layer->get_global_transform_with_canvas();
 	path_cell_count = path_cell_count % 2 + 1;
-	path_cells[path_cell_count - 1] = p_layer->get_tile_set()->local_to_map(xform.affine_inverse().xform(mb->get_position()));
+	path_cells[path_cell_count - 1] = p_layer->get_tile_set()->local_to_map(local);
 	CanvasItemEditor::get_singleton()->update_viewport();
+	left_press_consumed = true;
 	return true;
 }
 
@@ -106,6 +261,55 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 	graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1));
 	p_overlay->draw_set_transform_matrix(Transform2D());
 
+	// Neighbors mode: one arrow per open exit of each cell on screen, in the cell's half of the edge.
+	// A closed exit is a bar across the edge, so it differs from the red of blocked cells.
+	if (neighbors_button->is_pressed()) {
+		const Rect2i arrow_rect = graph->get_region().intersection(screen_rect.grow(1));
+		if (arrow_rect.get_area() > MAX_ARROW_CELLS) {
+			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
+			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("Label"));
+			const String hint = TTR("Zoom in to see the neighbor arrows.");
+			const Vector2 hint_pos = Vector2(8, 80) * EDSCALE + Vector2(0, font->get_ascent(font_size));
+			p_overlay->draw_string(font, hint_pos + Vector2(1, 1), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8));
+			p_overlay->draw_string(font, hint_pos, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 1));
+		} else {
+			const Color open_color = SceneTree::get_singleton()->get_debug_paths_color();
+			const Color closed_color(1, 0.5, 0, 0.9);
+			const real_t width = 2 * EDSCALE;
+			const Vector2i arrow_end = arrow_rect.get_end();
+			for (int y = arrow_rect.position.y; y < arrow_end.y; y++) {
+				for (int x = arrow_rect.position.x; x < arrow_end.x; x++) {
+					const Vector2i cell(x, y);
+					if (graph->is_cell_blocked(cell)) {
+						continue;
+					}
+					const int mask = int(graph->get_cell_neighbors(cell));
+					const Vector2 center = tile_set->map_to_local(cell);
+					Vector2i neighbor_cells[8];
+					int bits[8];
+					const int count = _get_edges(cell, neighbor_cells, bits);
+					for (int i = 0; i < count; i++) {
+						const Vector2 to_neighbor = tile_set->map_to_local(neighbor_cells[i]) - center;
+						const Vector2 from = p_xform.xform(center + to_neighbor * 0.15f);
+						const Vector2 to = p_xform.xform(center + to_neighbor * 0.45f);
+						if (mask & bits[i]) {
+							const Vector2 head = (from - to).normalized() * 5 * EDSCALE;
+							p_overlay->draw_line(from, to, open_color, width);
+							p_overlay->draw_line(to, to + head.rotated(real_t(Math::PI / 6)), open_color, width);
+							p_overlay->draw_line(to, to + head.rotated(real_t(-Math::PI / 6)), open_color, width);
+						} else {
+							// A bar across the edge, short stem towards the cell.
+							const Vector2 bar_center = to;
+							const Vector2 bar = (to - from).normalized().orthogonal() * 4 * EDSCALE;
+							p_overlay->draw_line(from, to, closed_color, width);
+							p_overlay->draw_line(bar_center - bar, bar_center + bar, closed_color, width * 1.5f);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	// The path preview, with the same query as at runtime.
 	const Color path_color = SceneTree::get_singleton()->get_debug_paths_color();
 	const real_t path_width = SceneTree::get_singleton()->get_debug_paths_width() * EDSCALE;
@@ -134,6 +338,7 @@ void TileMapPathGraphEditor::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
 			toggle_button->set_button_icon(get_editor_theme_icon(SNAME("NavigationAgent2D")));
+			neighbors_button->set_button_icon(get_editor_theme_icon(SNAME("OneWayTile")));
 		} break;
 	}
 }
@@ -153,4 +358,12 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	options_picker->connect("resource_changed", callable_mp(this, &TileMapPathGraphEditor::_options_picked));
 	options_picker->hide();
 	add_child(options_picker);
+
+	neighbors_button = memnew(Button);
+	neighbors_button->set_theme_type_variation(SceneStringName(FlatButton));
+	neighbors_button->set_toggle_mode(true);
+	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (orange bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata."));
+	neighbors_button->connect(SceneStringName(toggled), callable_mp(this, &TileMapPathGraphEditor::queue_rebuild).unbind(1));
+	neighbors_button->hide();
+	add_child(neighbors_button);
 }

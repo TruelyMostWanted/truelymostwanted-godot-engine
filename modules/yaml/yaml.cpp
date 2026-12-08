@@ -197,7 +197,7 @@ bool _resolve_plain(const String &p_text, Variant &r_value, String &r_error) {
 /////////////////////////////////////////////////////////////////////////////
 // Reader.
 
-struct YAMLReader {
+struct YAMLTextParser {
 	String text; // Line breaks normalized to "\n".
 	const char32_t *src = nullptr;
 	int len = 0;
@@ -372,7 +372,7 @@ struct YAMLReader {
 	bool read_plain_flow(String &r_text);
 };
 
-bool YAMLReader::parse(const String &p_text) {
+bool YAMLTextParser::parse(const String &p_text) {
 	text = p_text.replace("\r\n", "\n").replace("\r", "\n");
 	if (!text.is_empty() && text[0] == 0xFEFF) {
 		text = text.substr(1);
@@ -455,7 +455,7 @@ bool YAMLReader::parse(const String &p_text) {
 	}
 }
 
-bool YAMLReader::parse_block_node(int p_parent_indent, bool p_allow_sequence_at_parent, Variant &r_value, int p_depth) {
+bool YAMLTextParser::parse_block_node(int p_parent_indent, bool p_allow_sequence_at_parent, Variant &r_value, int p_depth) {
 	int indent = 0;
 	if (!next_content_line(indent)) {
 		return false;
@@ -476,7 +476,7 @@ bool YAMLReader::parse_block_node(int p_parent_indent, bool p_allow_sequence_at_
 	return true;
 }
 
-bool YAMLReader::parse_node_at(int p_indent, int p_parent_indent, Variant &r_value, int p_depth) {
+bool YAMLTextParser::parse_node_at(int p_indent, int p_parent_indent, Variant &r_value, int p_depth) {
 	if (p_depth > YAML_MAX_DEPTH) {
 		return fail(vformat("The document is nested deeper than %d levels.", YAML_MAX_DEPTH));
 	}
@@ -503,7 +503,7 @@ bool YAMLReader::parse_node_at(int p_indent, int p_parent_indent, Variant &r_val
 	return parse_inline_value(p_parent_indent, r_value, p_depth);
 }
 
-bool YAMLReader::check_mapping_key(bool &r_is_key) {
+bool YAMLTextParser::check_mapping_key(bool &r_is_key) {
 	r_is_key = false;
 	const char32_t c = peek();
 	if (c == '?' && _is_ws_or_end(peek(1))) {
@@ -546,7 +546,7 @@ bool YAMLReader::check_mapping_key(bool &r_is_key) {
 	return true;
 }
 
-bool YAMLReader::parse_key(String &r_key, bool &r_plain) {
+bool YAMLTextParser::parse_key(String &r_key, bool &r_plain) {
 	const char32_t c = peek();
 	r_plain = c != '"' && c != '\'';
 	if (r_plain) {
@@ -570,7 +570,7 @@ bool YAMLReader::parse_key(String &r_key, bool &r_plain) {
 	return true;
 }
 
-bool YAMLReader::parse_block_mapping(int p_indent, Dictionary &r_map, int p_depth) {
+bool YAMLTextParser::parse_block_mapping(int p_indent, Dictionary &r_map, int p_depth) {
 	while (true) {
 		const int key_line = line;
 		const int key_column = column() + 1;
@@ -621,7 +621,7 @@ bool YAMLReader::parse_block_mapping(int p_indent, Dictionary &r_map, int p_dept
 	}
 }
 
-bool YAMLReader::parse_block_sequence(int p_indent, Array &r_array, int p_depth) {
+bool YAMLTextParser::parse_block_sequence(int p_indent, Array &r_array, int p_depth) {
 	while (true) {
 		advance(); // '-'
 		skip_blanks();
@@ -654,7 +654,7 @@ bool YAMLReader::parse_block_sequence(int p_indent, Array &r_array, int p_depth)
 	}
 }
 
-bool YAMLReader::read_tag(String &r_tag) {
+bool YAMLTextParser::read_tag(String &r_tag) {
 	const int from = pos;
 	while (!_is_ws_or_end(peek()) && !_is_flow_indicator(peek())) {
 		advance();
@@ -667,7 +667,7 @@ bool YAMLReader::read_tag(String &r_tag) {
 	return true;
 }
 
-bool YAMLReader::apply_tag(const String &p_tag, const String &p_scalar, bool p_plain, int p_line, int p_column, Variant &r_value) {
+bool YAMLTextParser::apply_tag(const String &p_tag, const String &p_scalar, bool p_plain, int p_line, int p_column, Variant &r_value) {
 	if (p_tag.is_empty() && !p_plain) {
 		r_value = p_scalar;
 		return true;
@@ -702,7 +702,7 @@ bool YAMLReader::apply_tag(const String &p_tag, const String &p_scalar, bool p_p
 	return true;
 }
 
-bool YAMLReader::parse_inline_value(int p_parent_indent, Variant &r_value, int p_depth) {
+bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, int p_depth) {
 	if (p_depth > YAML_MAX_DEPTH) {
 		return fail(vformat("The document is nested deeper than %d levels.", YAML_MAX_DEPTH));
 	}
@@ -762,7 +762,7 @@ bool YAMLReader::parse_inline_value(int p_parent_indent, Variant &r_value, int p
 	return apply_tag(tag, scalar, plain, value_line, value_column, r_value);
 }
 
-bool YAMLReader::read_plain_line(String &r_text) {
+bool YAMLTextParser::read_plain_line(String &r_text) {
 	const int from = pos;
 	int last = pos;
 	while (!at_end() && peek() != '\n') {
@@ -783,7 +783,7 @@ bool YAMLReader::read_plain_line(String &r_text) {
 	return true;
 }
 
-bool YAMLReader::parse_plain_block(int p_parent_indent, String &r_text) {
+bool YAMLTextParser::parse_plain_block(int p_parent_indent, String &r_text) {
 	if (!read_plain_line(r_text)) {
 		return false;
 	}
@@ -844,7 +844,7 @@ bool YAMLReader::parse_plain_block(int p_parent_indent, String &r_text) {
 	}
 }
 
-bool YAMLReader::parse_quoted(String &r_text) {
+bool YAMLTextParser::parse_quoted(String &r_text) {
 	const char32_t quote = peek();
 	const int open_line = line;
 	const int open_column = column() + 1;
@@ -982,7 +982,7 @@ bool YAMLReader::parse_quoted(String &r_text) {
 	return true;
 }
 
-bool YAMLReader::parse_block_scalar(int p_parent_indent, String &r_text) {
+bool YAMLTextParser::parse_block_scalar(int p_parent_indent, String &r_text) {
 	const bool folded = peek() == '>';
 	advance();
 	int chomping = 0; // -1 strip, 0 clip, 1 keep.
@@ -1105,7 +1105,7 @@ bool YAMLReader::parse_block_scalar(int p_parent_indent, String &r_text) {
 	return true;
 }
 
-bool YAMLReader::skip_flow_space(int p_parent_indent, int p_open_line, int p_open_column, bool p_map) {
+bool YAMLTextParser::skip_flow_space(int p_parent_indent, int p_open_line, int p_open_column, bool p_map) {
 	const char *kind = p_map ? "mapping" : "sequence";
 	const char *close = p_map ? "}" : "]";
 	while (true) {
@@ -1139,7 +1139,7 @@ bool YAMLReader::skip_flow_space(int p_parent_indent, int p_open_line, int p_ope
 	}
 }
 
-bool YAMLReader::read_plain_flow(String &r_text) {
+bool YAMLTextParser::read_plain_flow(String &r_text) {
 	const int from = pos;
 	int last = pos;
 	while (!at_end() && peek() != '\n') {
@@ -1162,7 +1162,7 @@ bool YAMLReader::read_plain_flow(String &r_text) {
 	return true;
 }
 
-bool YAMLReader::parse_flow_node(int p_parent_indent, Variant &r_value, int p_depth) {
+bool YAMLTextParser::parse_flow_node(int p_parent_indent, Variant &r_value, int p_depth) {
 	if (p_depth > YAML_MAX_DEPTH) {
 		return fail(vformat("The document is nested deeper than %d levels.", YAML_MAX_DEPTH));
 	}
@@ -1207,7 +1207,7 @@ bool YAMLReader::parse_flow_node(int p_parent_indent, Variant &r_value, int p_de
 	return apply_tag(tag, scalar, plain, value_line, value_column, r_value);
 }
 
-bool YAMLReader::parse_flow_collection(int p_parent_indent, Variant &r_value, int p_depth) {
+bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value, int p_depth) {
 	if (p_depth > YAML_MAX_DEPTH) {
 		return fail(vformat("The document is nested deeper than %d levels.", YAML_MAX_DEPTH));
 	}
@@ -1308,7 +1308,7 @@ bool YAMLReader::parse_flow_collection(int p_parent_indent, Variant &r_value, in
 /////////////////////////////////////////////////////////////////////////////
 // Writer.
 
-struct YAMLWriter {
+struct YAMLTextEmitter {
 	String error;
 	HashSet<const void *> stack;
 	int indent_width = 2;
@@ -1703,7 +1703,7 @@ struct YAMLWriter {
 // YAML.
 
 Error YAML::parse_text(const String &p_text, Variant &r_data, String &r_error, int &r_line, int &r_column, Array *r_documents) {
-	YAMLReader reader;
+	YAMLTextParser reader;
 	if (!reader.parse(p_text)) {
 		r_data = Variant();
 		if (r_documents) {
@@ -1725,7 +1725,7 @@ Error YAML::parse_text(const String &p_text, Variant &r_data, String &r_error, i
 }
 
 Error YAML::write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	YAMLWriter writer;
+	YAMLTextEmitter writer;
 	writer.flow = p_options.indent.is_empty();
 	writer.sort_keys = p_options.sort_keys;
 	int width = 0;
@@ -1808,7 +1808,7 @@ Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_op
 }
 
 Error YAML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options);
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAML *>(this)));
 	Error err = write_text(p_data, options, r_text, r_error);
 	for (int i = 0; i < extra_documents.size() && err == OK; i++) {
 		String document;
@@ -1986,29 +1986,43 @@ Variant YAML::parse_string(const String &p_text) {
 	return result;
 }
 
-String YAML::stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options) {
+String YAML::stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	String text;
 	String error;
-	if (write_text(p_data, ResourceTextSerializer::get_options(p_options), text, error) != OK) {
+	if (write_text(p_data, ResourceTextSerializer::get_options(p_options, p_format), text, error) != OK) {
 		ERR_PRINT(error);
 		return String();
 	}
 	return text;
 }
 
-String YAML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String YAML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_YAML, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_YAML, p_options, p_format);
 }
 
-Ref<Resource> YAML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> YAML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_YAML, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_YAML, p_type_hint, p_options, p_format);
+}
+
+YAML::YAML() {
+	// A new YAML document is an empty mapping ("{}"), not null.
+	_get_data_ref() = Dictionary();
+}
+
+void YAML::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
 }
 
 void YAML::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAML::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &YAML::get_indent);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+
 	ClassDB::bind_method(D_METHOD("get_value", "path", "default"), &YAML::get_value, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("set_value", "path", "value"), &YAML::set_value);
 	ClassDB::bind_method(D_METHOD("has_value", "path"), &YAML::has_value);
@@ -2019,7 +2033,7 @@ void YAML::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_document", "index"), &YAML::remove_document);
 
 	ClassDB::bind_static_method("YAML", D_METHOD("parse_string", "text"), &YAML::parse_string);
-	ClassDB::bind_static_method("YAML", D_METHOD("stringify", "data", "options"), &YAML::stringify, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("YAML", D_METHOD("serialize", "resource", "options"), &YAML::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("YAML", D_METHOD("deserialize", "text", "type_hint", "options"), &YAML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("YAML", D_METHOD("stringify", "data", "options", "format"), &YAML::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+	ClassDB::bind_static_method("YAML", D_METHOD("serialize", "resource", "options", "format"), &YAML::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+	ClassDB::bind_static_method("YAML", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &YAML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
 }

@@ -256,7 +256,7 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 					table->locales.push_back(locale);
 				}
 			}
-			const LocalizationCatalog::Cells &ids = layer.catalog->get_id_cells();
+			const StringColumn &ids = layer.catalog->get_id_cells();
 			for (uint32_t catalog_row = 0; catalog_row < ids.size(); catalog_row++) {
 				const String id = ids.get(catalog_row);
 				const int separator = id.find_char(0x04);
@@ -499,11 +499,9 @@ int LocalizationServer::load_project_catalogs() {
 		manifest_names.push_back(name);
 		PackedStringArray paths;
 		if (manifest_server) {
-			if (manifest_server->has_manifest(name)) {
-				manifest_server->refresh(name);
-			} else {
-				manifest_server->register_manifest(name, files);
-			}
+			// Registered again, not refreshed: the registered copy keeps the file list of the last load, so a changed
+			// setting (marked or converted catalogs) was only seen after a restart (#403). Watching is kept.
+			manifest_server->register_manifest(name, files);
 			paths = manifest_server->get_file_paths(name);
 		} else {
 			paths = files->get_paths();
@@ -530,7 +528,7 @@ void LocalizationServer::_on_manifest_file(const String &p_name, const String &p
 	}
 }
 
-void LocalizationServer::_on_pack(const String &p_path) {
+void LocalizationServer::_on_pack(const String &p_path, const Ref<PCKMountResult> &p_result) {
 	// Several files or packs at once: one reload.
 	if (!reload_queued) {
 		reload_queued = true;

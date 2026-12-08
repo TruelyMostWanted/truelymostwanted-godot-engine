@@ -31,17 +31,19 @@
 #include "localization_catalog.h"
 
 #include "core/config/engine.h"
+#include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include "core/string/plural_rules.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 
 // Binary `.lcat` layout (little-endian): magic, version, kind, row count, locale count; key cells; row extras;
 // locale table (locale, plural rule, translated count, block offset); one block per locale (cells, plural forms).
@@ -50,88 +52,27 @@ static constexpr uint32_t LCAT_MAGIC = 0x5441434c; // "LCAT".
 static constexpr uint32_t LCAT_VERSION = 2; // 2: the channel after the kind (#357).
 static constexpr const char *CATALOG_ENTRY = "?catalog";
 
-/////////////////////////////////////////////////////////////////////////////
-// Cells.
-
-String LocalizationCatalog::Cells::get(uint32_t p_row) const {
-	const uint32_t length = get_length(p_row);
-	return length == 0 ? String() : String::utf8(bytes.ptr() + offsets[p_row], (int)length);
-}
-
-bool LocalizationCatalog::Cells::equals(uint32_t p_row, const CharString &p_utf8) const {
-	const uint32_t length = get_length(p_row);
-	return length == (uint32_t)p_utf8.length() && (length == 0 || memcmp(bytes.ptr() + offsets[p_row], p_utf8.get_data(), length) == 0);
-}
-
-void LocalizationCatalog::Cells::set(uint32_t p_row, const char *p_utf8, uint32_t p_length) {
-	const uint32_t start = offsets[p_row];
-	const uint32_t end = offsets[p_row + 1];
-	const uint32_t tail = bytes.size() - end;
-	const int64_t delta = int64_t(p_length) - int64_t(end - start);
-	if (delta > 0) {
-		bytes.resize(bytes.size() + uint32_t(delta));
-	}
-	if (delta != 0 && tail > 0) {
-		memmove(bytes.ptr() + start + p_length, bytes.ptr() + end, tail);
-	}
-	if (delta < 0) {
-		bytes.resize(bytes.size() - uint32_t(-delta));
-	}
-	if (p_length > 0) {
-		memcpy(bytes.ptr() + start, p_utf8, p_length);
-	}
-	if (delta != 0) {
-		for (uint32_t i = p_row + 1; i < offsets.size(); i++) {
-			offsets[i] = uint32_t(int64_t(offsets[i]) + delta);
-		}
-	}
-}
-
-void LocalizationCatalog::Cells::append(const char *p_utf8, uint32_t p_length) {
-	const uint32_t start = bytes.size();
-	if (p_length > 0) {
-		bytes.resize(start + p_length);
-		memcpy(bytes.ptr() + start, p_utf8, p_length);
-	}
-	offsets.push_back(bytes.size());
-}
-
-void LocalizationCatalog::Cells::remove(uint32_t p_row) {
-	set(p_row, nullptr, 0);
-	offsets.remove_at(p_row + 1);
-}
-
-static String _read_cells(const Ref<FileAccess> &p_file, uint32_t p_rows, LocalizationCatalog::Cells &r_cells) {
+static String _read_cells(const Ref<FileAccess> &p_file, uint32_t p_rows, StringColumn &r_cells) {
 	const uint64_t offsets_size = uint64_t(p_rows + 1) * sizeof(uint32_t);
 	if (p_rows == UINT32_MAX || p_file->get_position() + offsets_size > p_file->get_length()) {
 		return "Unexpected end of file.";
 	}
-	r_cells.offsets.resize(p_rows + 1);
-	p_file->get_buffer((uint8_t *)r_cells.offsets.ptr(), offsets_size);
-	if (r_cells.offsets[0] != 0) {
-		return "Invalid cell offsets.";
-	}
-	for (uint32_t i = 1; i <= p_rows; i++) {
-		if (r_cells.offsets[i] < r_cells.offsets[i - 1]) {
-			return "Invalid cell offsets.";
-		}
-	}
-	const uint32_t total = r_cells.offsets[p_rows];
+	LocalVector<uint32_t> offsets;
+	offsets.resize(p_rows + 1);
+	p_file->get_buffer((uint8_t *)offsets.ptr(), offsets_size);
+	const uint32_t total = offsets[p_rows];
 	if (p_file->get_position() + total > p_file->get_length()) {
 		return "Unexpected end of file.";
 	}
-	r_cells.bytes.resize(total);
+	LocalVector<char> bytes;
+	bytes.resize(total);
 	if (total > 0) {
-		p_file->get_buffer((uint8_t *)r_cells.bytes.ptr(), total);
+		p_file->get_buffer((uint8_t *)bytes.ptr(), total);
+	}
+	if (!r_cells.set_compact_data(std::move(offsets), std::move(bytes))) {
+		return "Invalid cell offsets.";
 	}
 	return String();
-}
-
-static void _write_cells(const Ref<FileAccess> &p_file, const LocalizationCatalog::Cells &p_cells) {
-	p_file->store_buffer((const uint8_t *)p_cells.offsets.ptr(), p_cells.offsets.size() * sizeof(uint32_t));
-	if (p_cells.bytes.size() > 0) {
-		p_file->store_buffer((const uint8_t *)p_cells.bytes.ptr(), p_cells.bytes.size());
-	}
 }
 
 static String _read_plural_forms(const Ref<FileAccess> &p_file, uint32_t p_rows, HashMap<uint32_t, Vector<String>> &r_forms) {
@@ -160,6 +101,40 @@ static void _remove_row(HashMap<uint32_t, T> &r_map, uint32_t p_row) {
 		}
 	}
 	r_map = result;
+}
+
+// The row a row lands on when the row `p_from` moves to `p_to`.
+static uint32_t _moved_row(uint32_t p_row, uint32_t p_from, uint32_t p_to) {
+	if (p_row == p_from) {
+		return p_to;
+	}
+	if (p_from < p_to && p_row > p_from && p_row <= p_to) {
+		return p_row - 1;
+	}
+	if (p_to < p_from && p_row >= p_to && p_row < p_from) {
+		return p_row + 1;
+	}
+	return p_row;
+}
+
+template <typename T>
+static void _move_row(HashMap<uint32_t, T> &r_map, uint32_t p_from, uint32_t p_to) {
+	HashMap<uint32_t, T> result;
+	for (const KeyValue<uint32_t, T> &E : r_map) {
+		result.insert(_moved_row(E.key, p_from, p_to), E.value);
+	}
+	r_map = result;
+}
+
+static void _move_cell(StringColumn &r_cells, uint32_t p_from, uint32_t p_to) {
+	LocalVector<char> cell;
+	cell.resize(r_cells.get_length(p_from));
+	if (!cell.is_empty()) {
+		memcpy(cell.ptr(), r_cells.get_ptr(p_from), cell.size());
+	}
+	r_cells.remove_rows(p_from, 1);
+	r_cells.insert_rows(p_to, 1);
+	r_cells.set(p_to, cell.ptr(), cell.size());
 }
 
 static void _split_id(const String &p_id, String &r_key, String &r_context) {
@@ -241,7 +216,7 @@ void LocalizationCatalog::_index_insert(uint32_t p_row) {
 		return;
 	}
 	const uint32_t mask = index.size() - 1;
-	uint32_t slot = hash_murmur3_buffer(ids.bytes.ptr() + ids.offsets[p_row], ids.get_length(p_row)) & mask;
+	uint32_t slot = hash_murmur3_buffer(ids.get_ptr(p_row), ids.get_length(p_row)) & mask;
 	while (index[slot] != 0) {
 		slot = (slot + 1) & mask;
 	}
@@ -267,7 +242,7 @@ int LocalizationCatalog::_find_row(const CharString &p_id) const {
 	const uint32_t mask = index.size() - 1;
 	uint32_t slot = hash_murmur3_buffer(p_id.get_data(), p_id.length()) & mask;
 	while (index[slot] != 0) {
-		if (ids.equals(index[slot] - 1, p_id)) {
+		if (ids.equals(index[slot] - 1, p_id.get_data(), (uint32_t)p_id.length())) {
 			return index[slot] - 1;
 		}
 		slot = (slot + 1) & mask;
@@ -284,7 +259,7 @@ Error LocalizationCatalog::_load_column(uint32_t p_column) const {
 		}
 	}
 	// Read outside of the lock (no printing under a lock); a concurrent load of the same column only wastes time.
-	Cells cells;
+	StringColumn cells;
 	HashMap<uint32_t, Vector<String>> plural_forms;
 	String error;
 	Ref<FileAccess> file = FileAccess::open(source_path, FileAccess::READ);
@@ -303,8 +278,7 @@ Error LocalizationCatalog::_load_column(uint32_t p_column) const {
 		if (column->loaded) {
 			return OK;
 		}
-		column->cells.offsets = std::move(cells.offsets);
-		column->cells.bytes = std::move(cells.bytes);
+		column->cells = std::move(cells);
 		column->plural_forms = std::move(plural_forms);
 		column->loaded = true;
 	}
@@ -351,7 +325,7 @@ LocalizationCatalog::LocaleColumn *LocalizationCatalog::_get_or_add_column(const
 	ERR_FAIL_COND_V(find_locale(p_locale) >= 0, nullptr); // Exists but failed to load.
 	column = memnew(LocaleColumn);
 	column->locale = p_locale;
-	column->cells.offsets.resize_initialized(ids.size() + 1);
+	column->cells.resize(ids.size());
 	columns.push_back(column);
 	emit_changed();
 	return column;
@@ -359,12 +333,13 @@ LocalizationCatalog::LocaleColumn *LocalizationCatalog::_get_or_add_column(const
 
 void LocalizationCatalog::_set_cell(LocaleColumn *p_column, uint32_t p_row, const String &p_value) {
 	ERR_FAIL_NULL(p_column);
-	const CharString utf8 = p_value.utf8();
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size()); // A failed add_key() gives row -1.
 	const bool had_text = p_column->cells.get_length(p_row) > 0;
-	p_column->cells.set(p_row, utf8.get_data(), utf8.length());
-	if (had_text && utf8.length() == 0) {
+	p_column->cells.set(p_row, p_value);
+	const bool has_text = p_column->cells.get_length(p_row) > 0;
+	if (had_text && !has_text) {
 		p_column->translated--;
-	} else if (!had_text && utf8.length() > 0) {
+	} else if (!had_text && has_text) {
 		p_column->translated++;
 	}
 	p_column->block_offset = 0; // Changed: no longer the block of the file.
@@ -372,6 +347,7 @@ void LocalizationCatalog::_set_cell(LocaleColumn *p_column, uint32_t p_row, cons
 
 void LocalizationCatalog::_set_plural_forms(LocaleColumn *p_column, uint32_t p_row, const PackedStringArray &p_forms) {
 	ERR_FAIL_NULL(p_column);
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size());
 	_set_cell(p_column, p_row, p_forms.is_empty() ? String() : p_forms[0]);
 	if (p_forms.size() > 1) {
 		p_column->plural_forms[p_row] = p_forms;
@@ -381,6 +357,7 @@ void LocalizationCatalog::_set_plural_forms(LocaleColumn *p_column, uint32_t p_r
 }
 
 void LocalizationCatalog::_set_row_extra(uint32_t p_row, const String &p_value) {
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size());
 	if (p_value.is_empty()) {
 		row_extras.erase(p_row);
 	} else {
@@ -440,9 +417,21 @@ int LocalizationCatalog::add_key(const StringName &p_key, const StringName &p_co
 	}
 	_detach_columns();
 	row = ids.size();
-	ids.append(id.get_data(), id.length());
+	bool added = ids.append(id.get_data(), id.length());
 	for (LocaleColumn *column : columns) {
-		column->cells.append(nullptr, 0);
+		added = added && column->cells.append(nullptr, 0);
+	}
+	if (!added) {
+		// The column is full: undo the rows that were added.
+		for (LocaleColumn *column : columns) {
+			if (column->cells.size() > (uint32_t)row) {
+				column->cells.remove_rows(row, 1);
+			}
+		}
+		if (ids.size() > (uint32_t)row) {
+			ids.remove_rows(row, 1);
+		}
+		return -1;
 	}
 	_index_insert(row);
 	emit_changed();
@@ -455,18 +444,54 @@ void LocalizationCatalog::remove_key(const StringName &p_key, const StringName &
 		return;
 	}
 	_detach_columns();
-	ids.remove(row);
+	ids.remove_rows(row, 1);
 	for (LocaleColumn *column : columns) {
 		if (column->cells.get_length(row) > 0) {
 			column->translated--;
 		}
-		column->cells.remove(row);
+		column->cells.remove_rows(row, 1);
 		_remove_row(column->plural_forms, row);
 	}
 	_remove_row(row_extras, row);
 	for (NoteColumn &note_column : note_columns) {
 		_remove_row(note_column.notes, row);
 	}
+	_rebuild_index();
+	emit_changed();
+}
+
+void LocalizationCatalog::move_key(const StringName &p_key, int p_to_row, const StringName &p_context) {
+	const int row = find_key(p_key, p_context);
+	ERR_FAIL_COND_MSG(row < 0, vformat("The localization catalog has no key \"%s\" with the context \"%s\".", p_key, p_context));
+	ERR_FAIL_INDEX(p_to_row, get_key_count());
+	if (row == p_to_row) {
+		return;
+	}
+	_detach_columns();
+	_move_cell(ids, row, p_to_row);
+	for (LocaleColumn *column : columns) {
+		_move_cell(column->cells, row, p_to_row);
+		_move_row(column->plural_forms, row, p_to_row);
+	}
+	_move_row(row_extras, row, p_to_row);
+	for (NoteColumn &note_column : note_columns) {
+		_move_row(note_column.notes, row, p_to_row);
+	}
+	_rebuild_index();
+	emit_changed();
+}
+
+void LocalizationCatalog::rename_key(const StringName &p_key, const StringName &p_new_key, const StringName &p_context, const StringName &p_new_context) {
+	const int row = find_key(p_key, p_context);
+	ERR_FAIL_COND_MSG(row < 0, vformat("The localization catalog has no key \"%s\" with the context \"%s\".", p_key, p_context));
+	ERR_FAIL_COND_MSG(p_new_key == StringName(), "A key can't be empty.");
+	if (p_new_key == p_key && p_new_context == p_context) {
+		return;
+	}
+	ERR_FAIL_COND_MSG(has_key(p_new_key, p_new_context), vformat("The localization catalog has the key \"%s\" with the context \"%s\" already.", p_new_key, p_new_context));
+	// Only the id changes: the rows of the locale columns (also unloaded ones) stay the same.
+	const CharString id = _make_id(p_new_key, p_new_context);
+	ids.set(row, id.get_data(), id.length());
 	_rebuild_index();
 	emit_changed();
 }
@@ -534,7 +559,7 @@ void LocalizationCatalog::unload_locale(const String &p_locale) {
 	LocaleColumn *column = columns[index_of_column];
 	ERR_FAIL_COND_MSG(source_path.is_empty() || column->block_offset == 0, vformat("Locale '%s' can't be unloaded: it was changed or not loaded from a .lcat file.", p_locale));
 	MutexLock lock(load_mutex);
-	column->cells = Cells();
+	column->cells.clear();
 	column->plural_forms.clear();
 	column->loaded = false;
 }
@@ -562,7 +587,7 @@ PackedInt32Array LocalizationCatalog::get_missing_rows(const String &p_locale) c
 }
 
 void LocalizationCatalog::clear() {
-	ids = Cells();
+	ids.clear();
 	index.clear();
 	for (LocaleColumn *column : columns) {
 		memdelete(column);
@@ -595,6 +620,7 @@ LocalizationCatalog::NoteColumn *LocalizationCatalog::_get_note_column(const Str
 }
 
 void LocalizationCatalog::_set_note(uint32_t p_row, NoteColumn *p_column, const String &p_note) {
+	ERR_FAIL_UNSIGNED_INDEX(p_row, ids.size());
 	if (p_note.is_empty()) {
 		p_column->notes.erase(p_row);
 	} else {
@@ -651,6 +677,13 @@ Dictionary LocalizationCatalog::_get_data() const {
 		meta["plural_rules"] = rules;
 	}
 	meta["channel"] = channel;
+	if (!note_columns.is_empty()) {
+		Array notes; // An Array: text formats write a PackedStringArray as "PackedStringArray(...)" (#346).
+		for (const NoteColumn &note_column : note_columns) {
+			notes.push_back(String(note_column.name)); // Also the columns without notes yet (#403).
+		}
+		meta["notes"] = notes;
+	}
 	data[CATALOG_ENTRY] = meta;
 
 	for (uint32_t row = 0; row < ids.size(); row++) {
@@ -752,6 +785,204 @@ void LocalizationCatalog::set_entry(const StringName &p_key, const Dictionary &p
 	emit_changed();
 }
 
+// The note columns of a table: `notes` is the default one, the others are `_<name>`.
+static bool _is_note_table_column(const String &p_name) {
+	return p_name == "notes" || p_name.begins_with("_");
+}
+
+static String _get_note_table_column(const StringName &p_name) {
+	return p_name == StringName("notes") ? String("notes") : "_" + String(p_name);
+}
+
+static String _get_note_field(const String &p_name) {
+	return p_name.begins_with("_") ? p_name : "_" + p_name;
+}
+
+Ref<DataTable> LocalizationCatalog::to_data_table() const {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_table_name(SNAME("catalog"));
+	table->set_row_name(SNAME("key"));
+	ERR_FAIL_COND_V(_load_all_columns() != OK, Ref<DataTable>());
+	const String extra_name = _get_extra_name();
+	table->add_column(SNAME("key"), Variant::STRING);
+	table->add_column(SNAME("context"), Variant::STRING);
+	table->add_column(extra_name, Variant::STRING);
+	for (const LocaleColumn *column : columns) {
+		table->add_column(column->locale, Variant::STRING);
+	}
+	// `notes` is always there.
+	table->add_column(SNAME("notes"), Variant::STRING);
+	for (const NoteColumn &note_column : note_columns) {
+		if (note_column.name != StringName("notes")) {
+			table->add_column(_get_note_table_column(note_column.name), Variant::STRING);
+		}
+	}
+	for (uint32_t row = 0; row < ids.size(); row++) {
+		String key, context;
+		_split_id(ids.get(row), key, context);
+		Dictionary record;
+		record["key"] = key;
+		if (!context.is_empty()) {
+			record["context"] = context;
+		}
+		const String extra = _get_row_extra(row);
+		if (!extra.is_empty()) {
+			record[extra_name] = extra;
+		}
+		for (const NoteColumn &note_column : note_columns) {
+			const String *note = note_column.notes.getptr(row);
+			if (note) {
+				record[_get_note_table_column(note_column.name)] = *note;
+			}
+		}
+		int form_count = 1;
+		for (const LocaleColumn *column : columns) {
+			const Vector<String> *forms = column->plural_forms.getptr(row);
+			if (forms) {
+				form_count = MAX(form_count, (int)forms->size());
+				record[column->locale] = (*forms)[0];
+			} else if (column->cells.get_length(row) > 0) {
+				record[column->locale] = column->cells.get(row);
+			}
+		}
+		table->add_row(record);
+		for (int form = 1; form < form_count; form++) {
+			Dictionary form_record;
+			form_record["key"] = key;
+			if (!context.is_empty()) {
+				form_record["context"] = context;
+			}
+			form_record[extra_name] = String::num_int64(form);
+			for (const LocaleColumn *column : columns) {
+				const Vector<String> *forms = column->plural_forms.getptr(row);
+				if (forms && form < (int)forms->size()) {
+					form_record[column->locale] = (*forms)[form];
+				}
+			}
+			table->add_row(form_record);
+		}
+	}
+	return table;
+}
+
+int LocalizationCatalog::get_plural_form_number(const String &p_plural) {
+	return p_plural.is_valid_int() ? MAX(0, (int)p_plural.to_int()) : 0;
+}
+
+Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	const int key_column = p_table->find_column(SNAME("key"));
+	ERR_FAIL_COND_V_MSG(key_column < 0, ERR_INVALID_DATA, "The table needs the column \"key\".");
+	const int context_column = p_table->find_column(SNAME("context"));
+	const int extra_column = p_table->find_column(_get_extra_name());
+	const auto cell_text = [&](int p_row, int p_column) {
+		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
+	};
+	// Check the rows before anything changes. The plural form of each row: 0 a key, 1 and more a further form of the
+	// key above, -1 a row without a key.
+	LocalVector<int> row_forms;
+	HashSet<String> key_ids;
+	String last_key, last_context;
+	bool has_base = false;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const String key = cell_text(row, key_column);
+		const String context = cell_text(row, context_column);
+		const int form = key.is_empty() ? -1 : get_plural_form_number(cell_text(row, extra_column));
+		if (form > 0 && has_base && key == last_key && context == last_context) {
+			row_forms.push_back(form);
+			continue;
+		}
+		row_forms.push_back(key.is_empty() ? -1 : 0);
+		if (!key.is_empty()) {
+			ERR_FAIL_COND_V_MSG(key_ids.has(context + "" + key), ERR_INVALID_DATA, vformat("The table has the key \"%s\"%s twice (row %d).", key, context.is_empty() ? String() : vformat(" with the context \"%s\"", context), row));
+			key_ids.insert(context + "" + key);
+			last_key = key;
+			last_context = context;
+			has_base = true;
+		}
+	}
+	HashMap<String, String> plural_rules;
+	for (const LocaleColumn *column : columns) {
+		plural_rules[column->locale] = column->plural_rule;
+	}
+	clear();
+	// The locale columns and the note columns of the table, in the order of the table; the default note column only with a note.
+	LocalVector<int> locale_table_columns;
+	LocalVector<LocaleColumn *> locale_columns;
+	LocalVector<int> note_table_columns;
+	for (int column = 0; column < p_table->get_column_count(); column++) {
+		if (column == key_column || column == context_column || column == extra_column) {
+			continue;
+		}
+		const String column_name = p_table->get_column_name(column);
+		if (_is_note_table_column(column_name)) {
+			note_table_columns.push_back(column);
+			bool used = column_name != "notes";
+			for (int row = 0; row < p_table->get_row_count() && !used; row++) {
+				used = p_table->has_cell(row, column);
+			}
+			if (used) {
+				_get_note_column(_get_note_field(column_name));
+			}
+		} else if (!column_name.is_empty() && column_name != (_get_extra_name() == "plural" ? "type" : "plural")) {
+			LocaleColumn *locale_column = _get_or_add_column(column_name);
+			locale_column->plural_rule = plural_rules.has(column_name) ? plural_rules[column_name] : String();
+			locale_table_columns.push_back(column);
+			locale_columns.push_back(locale_column);
+		}
+	}
+	// The forms of the current key per locale, written when the next key starts.
+	LocalVector<Vector<String>> forms;
+	forms.resize(locale_columns.size());
+	int current_row = -1;
+	const auto write_forms = [&]() {
+		for (uint32_t idx = 0; current_row >= 0 && idx < locale_columns.size(); idx++) {
+			if (forms[idx].size() > 1) {
+				_set_plural_forms(locale_columns[idx], current_row, forms[idx]);
+			} else if (forms[idx].size() == 1) {
+				_set_cell(locale_columns[idx], current_row, forms[idx][0]);
+			}
+			forms[idx].clear();
+		}
+	};
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		const int form = row_forms[row];
+		if (form < 0) {
+			continue;
+		}
+		if (form == 0) {
+			write_forms();
+			current_row = add_key(cell_text(row, key_column), cell_text(row, context_column));
+			ERR_FAIL_COND_V(current_row < 0, ERR_OUT_OF_MEMORY);
+			_set_row_extra(current_row, cell_text(row, extra_column));
+			for (int column : note_table_columns) {
+				const String note = cell_text(row, column);
+				NoteColumn *note_column = note.is_empty() ? nullptr : _get_note_column(_get_note_field(p_table->get_column_name(column)));
+				if (note_column) {
+					_set_note(current_row, note_column, note);
+				}
+			}
+		}
+		for (uint32_t idx = 0; idx < locale_columns.size(); idx++) {
+			if (p_table->has_cell(row, locale_table_columns[idx])) {
+				Vector<String> &cell_forms = forms[idx];
+				while (cell_forms.size() < form) {
+					cell_forms.push_back(String());
+				}
+				if (cell_forms.size() == form) {
+					cell_forms.push_back(cell_text(row, locale_table_columns[idx]));
+				} else {
+					cell_forms.set(form, cell_text(row, locale_table_columns[idx]));
+				}
+			}
+		}
+	}
+	write_forms();
+	emit_changed();
+	return OK;
+}
+
 static String _detect_csv_delimiter(const String &p_text);
 
 LocalVector<int> LocalizationCatalog::_get_csv_key_lines(const String &p_text, const String &p_delimiter) {
@@ -780,8 +1011,8 @@ LocalVector<int> LocalizationCatalog::_get_csv_key_lines(const String &p_text, c
 	return lines;
 }
 
-Ref<DataValidation> LocalizationCatalog::validate(const Ref<DataValidationOptions> &p_options) const {
-	Ref<DataValidation> result;
+Ref<DataTableValidation> LocalizationCatalog::validate(const Ref<DataTableValidationOptions> &p_options) const {
+	Ref<DataTableValidation> result;
 	result.instantiate();
 	result->apply_options(p_options);
 	const auto entry_name = [this](uint32_t p_row) {
@@ -796,14 +1027,14 @@ Ref<DataValidation> LocalizationCatalog::validate(const Ref<DataValidationOption
 		}
 		const int at = duplicate.rfind_char('@');
 		const int row = at < 0 ? find_key(duplicate) : find_key(duplicate.left(at), duplicate.substr(at + 1));
-		const int row_or_none = row < 0 ? DataValidation::POSITION_NONE : row;
-		result->add_issue(DataValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate), StringName(), DataValidation::join_path(String(), duplicate), row_or_none);
+		const int row_or_none = row < 0 ? DataTableValidation::POSITION_NONE : row;
+		result->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate), StringName(), DataTableValidation::join_path(String(), duplicate), row_or_none);
 	}
 	const Vector<String> languages = TranslationServer::get_singleton()->get_all_languages();
 	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
 		const String &locale = columns[i]->locale;
 		if (TranslationServer::get_singleton()->standardize_locale(locale) != locale || !languages.has(locale.get_slicec('_', 0))) {
-			result->add_issue(DataValidation::ISSUE_KIND_INVALID_LOCALE, vformat("\"%s\" is not a known locale code.", locale), locale, locale, DataValidation::POSITION_NONE, i);
+			result->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, vformat("\"%s\" is not a known locale code.", locale), locale, locale, DataTableValidation::POSITION_NONE, i);
 		}
 	}
 	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
@@ -815,7 +1046,7 @@ Ref<DataValidation> LocalizationCatalog::validate(const Ref<DataValidationOption
 		for (uint32_t row = 0; row < ids.size() && !result->is_full(); row++) {
 			if (column->cells.get_length(row) == 0) {
 				const String entry = entry_name(row);
-				result->add_issue(DataValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale), column->locale, DataValidation::join_path(String(), entry), row, i);
+				result->add_issue(DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale), column->locale, DataTableValidation::join_path(String(), entry), row, i);
 			}
 		}
 	}
@@ -871,6 +1102,10 @@ void LocalizationCatalog::_set_data(const Dictionary &p_data) {
 		if (column) {
 			column->plural_rule = kv.value;
 		}
+	}
+	const PackedStringArray note_names = meta.get("notes", PackedStringArray());
+	for (const String &note_name : note_names) {
+		_get_note_column("_" + note_name);
 	}
 
 	for (const KeyValue<Variant, Variant> &kv : p_data) {
@@ -946,6 +1181,10 @@ static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_n
 	Dictionary meta;
 	meta["locales"] = locales.is_empty() ? Variant(Array()) : Variant(locales.split(","));
 	meta["plural_rules"] = rules;
+	const String notes = root_attributes.get("notes", String());
+	if (!notes.is_empty()) {
+		meta["notes"] = notes.split(",");
+	}
 	data[CATALOG_ENTRY] = meta;
 	return data;
 }
@@ -1000,7 +1239,7 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 			Dictionary text_attributes;
 			text_attributes["locale"] = locale;
 			PackedStringArray forms;
-			if (field.value.get_type() == Variant::ARRAY) {
+			if (field.value.get_type() == Variant::ARRAY || field.value.get_type() == Variant::PACKED_STRING_ARRAY) {
 				forms = field.value;
 			} else {
 				forms.push_back(field.value);
@@ -1016,6 +1255,10 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 	Dictionary root_attributes;
 	const PackedStringArray locales = meta.get("locales", Array());
 	root_attributes["locales"] = String(",").join(locales);
+	const PackedStringArray notes = meta.get("notes", PackedStringArray());
+	if (!notes.is_empty()) {
+		root_attributes["notes"] = String(",").join(notes);
+	}
 	Dictionary root = _make_xml_element("catalog", root_attributes);
 	root[XML::KEY_CHILDREN] = children;
 	return root;
@@ -1029,10 +1272,15 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 	ERR_FAIL_COND_V_MSG(p_rows.is_empty(), ERR_INVALID_DATA, "The CSV text has no header row.");
 	const PackedStringArray header_row = p_rows[0];
 	CSV::TranslationHeader header;
-	Ref<DataValidation> issues;
+	Ref<DataTableValidation> issues;
 	issues.instantiate();
 	CSV::check_translation_header(header_row, header, issues.ptr());
-	ERR_FAIL_COND_V_MSG(!header.has_known_language, ERR_INVALID_DATA, "No column of the CSV header row starts with a known language code: this is not a localization table.");
+	// A header with only the key, `?` and `_` columns is an empty catalog, not a data table (#346).
+	bool has_locale_columns = false;
+	for (int i = 1; i < header_row.size() && !has_locale_columns; i++) {
+		has_locale_columns = !header_row[i].begins_with("?") && !header_row[i].begins_with("_");
+	}
+	ERR_FAIL_COND_V_MSG(has_locale_columns && !header.has_known_language, ERR_INVALID_DATA, "No column of the CSV header row starts with a known language code: this is not a localization table.");
 
 	// Text catalogs: the `?plural` column holds the plural key and starts plural rows. Resource catalogs: `?type`.
 	const bool plurals = _get_kind() == KIND_TEXT;
@@ -1137,12 +1385,16 @@ Array LocalizationCatalog::_get_rows() const {
 	bool has_extra = !row_extras.is_empty();
 	bool has_rules = false;
 	for (uint32_t row = 0; row < ids.size() && !has_context; row++) {
-		has_context = ids.get_length(row) > 0 && memchr(ids.bytes.ptr() + ids.offsets[row], 0x04, ids.get_length(row)) != nullptr;
+		has_context = ids.get_length(row) > 0 && memchr(ids.get_ptr(row), 0x04, ids.get_length(row)) != nullptr;
 	}
 	for (const LocaleColumn *column : columns) {
 		has_extra = has_extra || (_get_kind() == KIND_TEXT && !column->plural_forms.is_empty());
 		has_rules = has_rules || !column->plural_rule.is_empty();
 	}
+	// A new, empty catalog: the template of a localization table, with the context column and the tool locale
+	// (the editor's language) as its first locale (#346).
+	const bool is_new = ids.size() == 0 && columns.is_empty() && note_columns.is_empty();
+	has_context = has_context || is_new;
 	PackedStringArray header;
 	header.push_back("keys");
 	const int context_column = has_context ? (int)header.size() : -1;
@@ -1156,6 +1408,10 @@ Array LocalizationCatalog::_get_rows() const {
 	const int first_locale = (int)header.size();
 	for (const LocaleColumn *column : columns) {
 		header.push_back(column->locale);
+	}
+	if (is_new) {
+		const String tool_locale = TranslationServer::get_singleton()->get_tool_locale();
+		header.push_back(tool_locale.is_empty() ? String("en") : tool_locale);
 	}
 	const int first_note = (int)header.size();
 	for (const NoteColumn &note_column : note_columns) {
@@ -1233,59 +1489,57 @@ static String _detect_csv_delimiter(const String &p_text) {
 	return delimiter;
 }
 
-// JSON is not a TextDataFormat (null; handled by the callers). CSV is read and written as rows: no header mode.
-static Ref<TextDataFormat> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options, const String &p_text = String()) {
-	Ref<SerializerOptions> options = p_options;
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		options = p_options.is_valid() ? Ref<SerializerOptions>(p_options->duplicate()) : Ref<SerializerOptions>(memnew(SerializerOptions));
-		options->set_csv_headers(false);
-		if (p_options.is_null() && !p_text.is_empty()) {
-			options->set_csv_delimiter(_detect_csv_delimiter(p_text));
+// CSV is read and written as rows: no header mode. A new JSON indents with a tab, as catalogs always did.
+static Ref<TextDataFile> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format, const String &p_text = String()) {
+	Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(p_format, p_text_format);
+	const Ref<JSON> json = format;
+	if (json.is_valid() && Ref<JSON>(p_text_format).is_null()) {
+		json->set_indent("\t");
+	}
+	const Ref<CSV> csv = format;
+	if (csv.is_valid()) {
+		csv->set_headers(false);
+		if (p_text_format.is_null() && !p_text.is_empty()) {
+			csv->set_delimiter(_detect_csv_delimiter(p_text));
 		}
 	}
-	return ResourceTextSerializer::create_data_format(p_format, options);
+	return format;
 }
 
-Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) {
+Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) {
 	Variant data;
 	Error err = OK;
 	String error;
 	int line = 0;
-	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
-		Ref<JSON> json;
-		json.instantiate();
-		err = json->parse(p_text);
-		data = json->get_data();
-		error = json->get_error_message();
-		line = json->get_error_line();
-	} else {
-		const Ref<TextDataFormat> format = _create_text_format(p_format, p_options, p_text);
-		ERR_FAIL_COND_V(format.is_null(), ERR_UNAVAILABLE);
-		err = format->parse(p_text);
-		data = format->get_data();
-		error = format->get_error_message();
-		line = format->get_error_line();
-	}
+	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format, p_text);
+	ERR_FAIL_COND_V(format.is_null(), ERR_UNAVAILABLE);
+	err = format->parse(p_text);
+	data = format->get_data();
+	error = format->get_error_message();
+	line = format->get_error_line();
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (line %d): %s", line, error));
 	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		return _load_rows(data);
+		err = _load_rows(data);
+	} else {
+		ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
+		_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
 	}
-	ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
-	_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
-	return OK;
+	// Built by appending (here and in _set_data()): drop the spare capacity. The catalog is not shared yet.
+	ids.compact();
+	for (LocaleColumn *column : columns) {
+		column->cells.compact();
+	}
+	return err;
 }
 
-String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) const {
+String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
 	Variant data;
 	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
 		data = _get_rows();
 	} else {
 		data = p_format == ResourceTextSerializer::FORMAT_XML ? _data_to_xml(_get_data(), _get_extra_name()) : _get_data();
 	}
-	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
-		return JSON::stringify(data, p_options.is_valid() ? ResourceTextSerializer::get_options(p_options).indent : String("\t"), false);
-	}
-	const Ref<TextDataFormat> format = _create_text_format(p_format, p_options);
+	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format);
 	ERR_FAIL_COND_V(format.is_null(), String());
 	format->set_data(data);
 	String text, error;
@@ -1341,7 +1595,7 @@ Error LocalizationCatalog::_write_binary(const Ref<FileAccess> &p_file) {
 	p_file->store_pascal_string(channel);
 	p_file->store_32(ids.size());
 	p_file->store_32(columns.size());
-	_write_cells(p_file, ids);
+	ids.write_to(p_file);
 	p_file->store_32(row_extras.size());
 	for (const KeyValue<uint32_t, String> &E : row_extras) {
 		p_file->store_32(E.key);
@@ -1361,7 +1615,7 @@ Error LocalizationCatalog::_write_binary(const Ref<FileAccess> &p_file) {
 	store_table();
 	for (uint32_t i = 0; i < columns.size(); i++) {
 		block_offsets[i] = p_file->get_position();
-		_write_cells(p_file, columns[i]->cells);
+		columns[i]->cells.write_to(p_file);
 		p_file->store_32(columns[i]->plural_forms.size());
 		for (const KeyValue<uint32_t, Vector<String>> &E : columns[i]->plural_forms) {
 			p_file->store_32(E.key);
@@ -1440,6 +1694,8 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_key_count"), &LocalizationCatalog::get_key_count);
 	ClassDB::bind_method(D_METHOD("add_key", "key", "context"), &LocalizationCatalog::add_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("remove_key", "key", "context"), &LocalizationCatalog::remove_key, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("move_key", "key", "to_row", "context"), &LocalizationCatalog::move_key, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("rename_key", "key", "new_key", "context", "new_context"), &LocalizationCatalog::rename_key, DEFVAL(StringName()), DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("has_key", "key", "context"), &LocalizationCatalog::has_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("find_key", "key", "context"), &LocalizationCatalog::find_key, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("get_key", "row"), &LocalizationCatalog::get_key);
@@ -1460,10 +1716,12 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_note_columns"), &LocalizationCatalog::get_note_columns);
 	ClassDB::bind_method(D_METHOD("get_entry", "key", "context"), &LocalizationCatalog::get_entry, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("set_entry", "key", "entry", "context"), &LocalizationCatalog::set_entry, DEFVAL(StringName()));
-	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataValidationOptions>()));
+	ClassDB::bind_method(D_METHOD("to_data_table"), &LocalizationCatalog::to_data_table);
+	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &LocalizationCatalog::set_from_data_table);
+	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
-	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "options"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &LocalizationCatalog::to_text, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "text_format"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &LocalizationCatalog::to_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &LocalizationCatalog::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &LocalizationCatalog::save_to_file);
 
@@ -1764,7 +2022,8 @@ StringName ResourceLocalizationCatalog::get_row_channel(int p_row) const {
 		_split_id(get_id_cells().get(p_row), key, context);
 		type = ResourceLoader::get_resource_type(key); // Once per key and key table, like add_translation_remaps().
 	}
-	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("AudioStream"))) {
+	// Videos carry the voice too (#486): they follow the voice language.
+	if (!type.is_empty() && (ClassDB::is_parent_class(type, SNAME("AudioStream")) || ClassDB::is_parent_class(type, SNAME("VideoStream")))) {
 		return SNAME("audio");
 	}
 	if (!type.is_empty() && ClassDB::is_parent_class(type, SNAME("Subtitle"))) {
@@ -1863,12 +2122,26 @@ String ResourceFormatLoaderLocalizationCatalog::get_resource_type(const String &
 Error ResourceFormatSaverLocalizationCatalog::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
 	Ref<LocalizationCatalog> catalog = p_resource;
 	ERR_FAIL_COND_V(catalog.is_null(), ERR_INVALID_PARAMETER);
-	return catalog->save_to_file(p_path);
+	const Error err = catalog->save_to_file(p_path);
+	if (err == OK && Engine::get_singleton()->is_editor_hint() && p_path.get_extension().to_lower() == "csv") {
+		// The editor would import a new CSV as Translation (#403): a catalog CSV is kept as it is, like "Keep File".
+		Ref<ConfigFile> import_config;
+		import_config.instantiate();
+		if (import_config->load(p_path + ".import") != OK || String(import_config->get_value("remap", "importer", String())) != "keep") {
+			import_config->clear();
+			import_config->set_value("remap", "importer", "keep");
+			import_config->save(p_path + ".import");
+		}
+	}
+	return err;
 }
 
 void ResourceFormatSaverLocalizationCatalog::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
 	if (recognize(p_resource)) {
-		p_extensions->push_back(LocalizationCatalog::BINARY_EXTENSION);
+		// `lcat` first: the default of save dialogs.
+		for (const String &extension : LocalizationCatalog::get_file_extensions()) {
+			p_extensions->push_back(extension);
+		}
 	}
 }
 
