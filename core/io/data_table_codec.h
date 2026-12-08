@@ -148,6 +148,9 @@ struct DataTableCodec {
 	// Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure. Null
 	// function: DataTableReader reads the whole file once.
 	DataTableRowCursor *(*open_cursor)(const String &p_path, DataTableCodecContext &r_context) = nullptr;
+	// The tables of a file in file order (INI section prefixes, SQLite tables), for DataTable.get_file_table_names() (#728).
+	// Null: the format holds one table per file.
+	Error (*get_table_names)(const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) = nullptr;
 	// The record reader and writer of a text format (new instances): files, bytes and text are
 	// read and written through them, and DataTableReader streams the file with the reader.
 	Ref<RecordReader> (*create_reader)() = nullptr;

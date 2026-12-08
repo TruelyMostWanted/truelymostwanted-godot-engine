@@ -117,6 +117,8 @@ protected:
 	// column takes the type of the hint schema when all its cells convert, else its file type from `p_types`. With
 	// `p_text_cells`, an empty text is an absent cell in a column that is not text.
 	void _fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows, bool p_text_cells = false);
+	// New rows without a Key in the first column get one ("new_key", "new_key_2"), so a row can be added before its Key is typed.
+	void _name_new_keys();
 	// JSON.set_data() or TextDataFile.set_data() with the (edited) data of the file.
 	void _commit_data(const Variant &p_data);
 	// The text of a JSON or TextDataFile resource, and the resource parsed from such a text (then reloaded).

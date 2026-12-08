@@ -246,15 +246,49 @@ TEST_CASE("[EditorDataTable] CSV") {
 	CHECK(csv->get_cell(0, 1) == "Archer");
 }
 
-TEST_CASE("[EditorDataTable] Document of INI: sections and lists") {
-	const String text = "; heroes\n[knight]\nhp=100\n\n[archer]\nhp=80\nbow=true\n";
+TEST_CASE("[EditorDataTable] INI: an edit of one table keeps the comments inside it") {
+	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
+	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";
+	const String text = "; audio settings\n" + master + music + "; the window\n[Window]\n; size\nwidth=1280\n";
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse(text, true) == OK);
 	const Vector<Location> locations = DataFileTable::find_tables(ini);
-	REQUIRE(locations.size() == 1);
-	CHECK(String(locations[0].key).is_empty());
+	REQUIRE(locations.size() == 2);
+	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	REQUIRE(table->get_row_count() == 2);
+
+	// A changed value changes its line only.
+	table->get_table()->set_cell(1, table->find_column("volume_db"), -3.0);
+	table->flush();
+	String expected = text.replace("volume_db=-6.0", "volume_db=-3.0");
+	CHECK(ini->get_parsed_text() == expected);
+
+	// A removed row takes its section with it; the comments of the others stay.
+	table->get_table()->remove_rows(0);
+	table->flush();
+	expected = expected.replace(master, "");
+	CHECK(ini->get_parsed_text() == expected);
+
+	// The one-row table keeps the comment above its key.
+	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	window->get_table()->set_cell(0, window->find_column("width"), 1920);
+	window->flush();
+	CHECK(ini->get_parsed_text() == expected.replace("width=1280", "width=1920"));
+}
+
+TEST_CASE("[EditorDataTable] INI: one table per section prefix") {
+	const String text = "; heroes\n[Heroes.knight]\nhp=100\n\n[Heroes.archer]\nhp=80\nbow=true\n\n; the window\n[Window]\nwidth=1280\n";
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse(text, true) == OK);
+	const Vector<Location> locations = DataFileTable::find_tables(ini);
+	REQUIRE(locations.size() == 2);
+	CHECK(locations[0].kind == StringName("ini"));
+	CHECK(locations[0].key == Variant("Heroes"));
 	CHECK(locations[0].row_count == 2);
+	CHECK(locations[1].key == Variant("Window"));
+	CHECK(locations[1].row_count == 1);
 	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
 
 	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
@@ -268,23 +302,32 @@ TEST_CASE("[EditorDataTable] Document of INI: sections and lists") {
 	const Variant snapshot = table->get_undo_snapshot();
 	CHECK(snapshot == Variant(text));
 
-	// The Key column renames the section in its place; the comments and blank lines of the file stay.
+	// The Key column renames the section; the other table and the comments of the file stay.
 	table->get_table()->set_cell(1, 0, "ranger");
 	table->flush();
-	CHECK(ini->get_sections() == PackedStringArray({ "knight", "ranger" }));
-	CHECK(int(ini->get_value("ranger", "hp")) == 80);
+	CHECK(ini->get_sections() == PackedStringArray({ "Heroes.knight", "Heroes.ranger", "Window" }));
+	CHECK(int(ini->get_value("Heroes.ranger", "hp")) == 80);
 	table->get_table()->set_cell(0, 1, 120);
 	table->flush();
-	CHECK(int(ini->get_value("knight", "hp")) == 120);
-	CHECK(ini->get_parsed_text().begins_with("; heroes\n[knight]\nhp=120\n"));
+	CHECK(int(ini->get_value("Heroes.knight", "hp")) == 120);
+	CHECK(ini->get_parsed_text().begins_with("; heroes\n[Heroes.knight]\nhp=120\n"));
+	CHECK(ini->get_parsed_text().ends_with("\n\n; the window\n[Window]\nwidth=1280\n"));
 	table->get_table()->insert_row(1);
 	table->flush();
-	CHECK(ini->has_section("new_key"));
+	CHECK(ini->has_section("Heroes.new_key"));
 	CHECK(table->restore_undo_snapshot(snapshot));
 	CHECK(ini->get_parsed_text() == text);
 	CHECK(table->get_cell(1, 0) == Variant("archer"));
 
-	// A list: renumbered after a removal.
+	// The one-row table stays one section.
+	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	CHECK(window->get_row_count() == 1);
+	CHECK(window->find_column("Key") == -1);
+	window->get_table()->set_cell(0, window->find_column("width"), 1920);
+	window->flush();
+	CHECK(ini->get_parsed_text() == text.replace("width=1280", "width=1920"));
+
+	// A list keeps its separator: renumbered after a removal.
 	Ref<INI> items;
 	items.instantiate();
 	REQUIRE(items->parse("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
@@ -302,7 +345,7 @@ TEST_CASE("[EditorDataTable] Document of INI: sections and lists") {
 	list->flush();
 	CHECK(String(items->get_value("items/1", "name")) == "bow");
 
-	ini->set_value("knight", "mp", 5);
+	ini->set_value("Heroes.knight", "mp", 5);
 	table->reload();
 	CHECK(table->find_column("mp") != -1);
 }
@@ -401,7 +444,7 @@ TEST_CASE("[EditorDataTable] An edit of one container keeps the rest of every fi
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse("; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
-	Ref<DataFileTable> items = open_table(ini);
+	Ref<DataFileTable> items = open_table(ini, 1); // The tables player and items.
 	REQUIRE(items->get_row_count() == 2);
 	items->get_table()->set_cell(1, 0, "bow");
 	items->flush();
