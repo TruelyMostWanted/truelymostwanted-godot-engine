@@ -45,6 +45,11 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 | P12 | Do not use identifiers that are macros in system headers of a platform: `PAGE_SIZE`/`PAGESIZE` (`limits.h` of Emscripten/musl), `linux`/`unix` (GCC/Clang). Name constants with a file prefix (`SQLITE_TABLE_PAGE_ROWS`). | Web editor: `expected unqualified-id` at `static constexpr int PAGE_SIZE` (#419, release dry run 2026-11-28). | yes |
 | P13 | A new test folder under `tests/` goes into the test list of `scu_builders.py`. | SCU builds compile only the listed folders: `undefined symbol: ForceLink::force_link_test_...` in the sanitizer editor (#436, #443; CI 2026-11-28). | yes |
 | P14 | A variable that is only read in one `#ifdef` branch (for example `THREADS_ENABLED`) gets `[[maybe_unused]]` or moves into the branch. | Web without threads: `unused variable` with `-Werror` (`files_manifest.cpp`, CI 2026-11-28). | - |
+| P15 | A range-for over values of a class type binds a reference: `for (const String &path : { a, b })`. A list of string literals stays `const char *` (P2). | Clang: `-Werror,-Wrange-loop-construct`, every iteration copies (`test_data_table.cpp`, release CI 2026-12-08). | yes |
+| P16 | A `static inline SafeNumeric<T>` or `SafeFlag` member gets an initializer: `live_count{ 0 }`. | GCC finds no default constructor for the bare declaration (`data_table_codec.h`, release CI 2026-12-08). | yes |
+| P17 | A nested struct used as a `static inline` array of its outer class has no default member initializers. Static storage is zero. | GCC needs the initializers before the outer class is complete (`data_tree_adapter.h`, #476, release CI 2026-12-08). | yes |
+| P18 | Inside a braced list, write a string as one literal, never as two literals side by side. Octal escapes end a hex escape without a split. | Clang: `-Werror,-Wstring-concatenation` (`test_data_table_view.cpp`, #557, release CI 2026-12-08). | yes |
+| P19 | A test that includes an editor header is inside `#ifdef TOOLS_ENABLED`. | Export templates build the tests without the editor (`test_resource_data_transfer.cpp`, #497, release CI 2026-12-08). | yes |
 
 ---
 

@@ -779,7 +779,7 @@ TEST_CASE("[DataTable] Text columns keep the readable layout for text formats, t
 	const String tres_text = FileAccess::get_file_as_string(tres_path);
 	CHECK(tres_text.contains("PackedStringArray("));
 	CHECK_FALSE(tres_text.contains("PackedByteArray("));
-	for (const String path : { res_path, tres_path }) {
+	for (const String &path : { res_path, tres_path }) {
 		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 		DirAccess::remove_absolute(path);
 		REQUIRE(loaded.is_valid());
@@ -876,7 +876,7 @@ TEST_CASE("[DataTable] Text columns: 0 rows, a whole absent column, old layout, 
 TEST_CASE("[DataTable] 20k text rows round trip through .res and .tres") {
 	Ref<DataTable> table = make_text_table(20000);
 	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
-	for (const String path : { String("user://test_data_table_20k.res"), String("user://test_data_table_20k.tres") }) {
+	for (const String &path : { String("user://test_data_table_20k.res"), String("user://test_data_table_20k.tres") }) {
 		REQUIRE(ResourceSaver::save(table, path) == OK);
 		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 		DirAccess::remove_absolute(path);

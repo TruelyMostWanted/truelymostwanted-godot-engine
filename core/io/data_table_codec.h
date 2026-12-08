@@ -119,7 +119,7 @@ public:
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) = 0;
 	// The cursors alive: every cursor must be freed (checked by the unit tests).
-	static inline SafeNumeric<int> live_count;
+	static inline SafeNumeric<int> live_count{ 0 };
 	DataTableRowCursor() { live_count.increment(); }
 	virtual ~DataTableRowCursor() { live_count.decrement(); }
 };
