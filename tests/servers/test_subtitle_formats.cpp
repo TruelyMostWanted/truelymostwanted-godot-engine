@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_subtitle_formats)
 
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "servers/subtitle/subtitle.h"
@@ -247,6 +248,22 @@ TEST_CASE("[Subtitle][Formats] Round trip through every format and through Resou
 	CHECK(source->save_to_file(TestUtils::get_temp_path("subtitle.txt")) == ERR_FILE_UNRECOGNIZED);
 	CHECK(unknown->load_from_file(TestUtils::get_temp_path("subtitle.txt")) == ERR_FILE_UNRECOGNIZED);
 	ERR_PRINT_ON;
+}
+
+TEST_CASE("[Subtitle] The save dialog offers only subtitle extensions") {
+	// The extension list of "Save As" comes from ResourceSaver; .tres and .res must not be in it (#233).
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	List<String> extensions;
+	ResourceSaver::get_recognized_extensions(subtitle, &extensions);
+	CHECK(extensions.find("srt") != nullptr);
+	CHECK(extensions.find("vtt") != nullptr);
+	CHECK(extensions.find("tres") == nullptr);
+	CHECK(extensions.find("res") == nullptr);
+
+	const String tres_path = TestUtils::get_temp_path("subtitle_refused.tres");
+	CHECK(ResourceSaver::save(subtitle, tres_path) != OK);
+	CHECK_FALSE(FileAccess::exists(tres_path));
 }
 
 } // namespace TestSubtitleFormats
