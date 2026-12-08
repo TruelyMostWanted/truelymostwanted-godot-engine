@@ -936,6 +936,10 @@ void DataTableEditor::_update_status() {
 		if (!counts.is_empty()) {
 			parts.push_back(counts);
 		}
+		// An edit that could not keep the comments of the file says so, as in the Data Tree dock (#477, #729).
+		if (!file->table->get_text_notice().is_empty()) {
+			parts.push_back(file->table->get_text_notice());
+		}
 	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();
@@ -1316,6 +1320,9 @@ void DataTableEditor::_resource_saved(Object *p_resource) {
 		EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 		if (undo_redo->has_history(open_files[idx].history_id)) {
 			undo_redo->set_history_as_saved(open_files[idx].history_id);
+		}
+		if (open_files[idx].table.is_valid()) {
+			open_files[idx].table->clear_text_notice(); // The saved file is the encoded data now.
 		}
 		const String path = open_files[idx].resource->get_path();
 		const LocalizationCatalog *catalog = Object::cast_to<LocalizationCatalog>(p_resource);

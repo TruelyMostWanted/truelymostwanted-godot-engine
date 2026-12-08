@@ -1058,10 +1058,16 @@ static bool _data_tree_adapter_splice_text(TextDataFile *p_format, const PackedS
 }
 
 Error DataTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
-	if (p_path.is_empty()) {
-		return _set_root(p_data);
-	}
 	TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
+	if (p_path.is_empty()) {
+		// The data as a whole is encoded again (TOML, a root table of mixed rows): its comments are gone (#477, #729).
+		const String text_before = format ? format->get_parsed_text() : String();
+		const Error err = _set_root(p_data);
+		if (err == OK && !text_before.is_empty() && format->get_parsed_text() != text_before) {
+			_set_lost_notice();
+		}
+		return err;
+	}
 	bool formatting_lost = false;
 	if (format && _data_tree_adapter_splice_text(format, p_path, p_data, formatting_lost)) {
 		if (formatting_lost) {
