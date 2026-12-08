@@ -200,6 +200,7 @@ private:
 	void _cell_activated(int p_row, int p_column);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	void _row_add_requested(int p_row);
+	void _row_drop_requested(int p_row, int p_column, const Variant &p_value);
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _column_title_clicked(int p_column, const Vector2 &p_position, int p_mouse_button);
 	void _column_menu_id_pressed(int p_id);

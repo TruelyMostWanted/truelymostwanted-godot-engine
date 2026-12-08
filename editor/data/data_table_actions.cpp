@@ -597,11 +597,11 @@ bool DataTableActions::set_cells(int p_history_id, const Ref<DataFileTable> &p_t
 	return apply(p_history_id, action, p_table, operation, rows.size() > 1);
 }
 
-int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row) {
+int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values) {
 	ERR_FAIL_COND_V(p_table.is_null(), -1);
 	const int row = CLAMP(p_row, 0, p_table->get_row_count());
 	TypedArray<Dictionary> rows;
-	rows.push_back(Dictionary());
+	rows.push_back(p_values);
 	apply(p_history_id, TTR("Insert Row"), p_table, DataOperation::insert_rows(row, rows));
 	return row;
 }
