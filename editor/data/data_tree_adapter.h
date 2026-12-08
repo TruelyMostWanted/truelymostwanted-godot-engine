@@ -458,6 +458,8 @@ class XMLTreeAdapter : public DataTreeAdapter {
 	Ref<XMLElement> _view(const Dictionary &p_element) const;
 	// The record of an element (its attributes and text-only children), or its text.
 	Variant _get_item_data(const Variant &p_node) const;
+	// The path of the container that p_path shows: the document (the empty path) shows its root element (#729).
+	PackedStringArray _container_path(const PackedStringArray &p_path) const;
 
 protected:
 	virtual Variant _get_root() const override;

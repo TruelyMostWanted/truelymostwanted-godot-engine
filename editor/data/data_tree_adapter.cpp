@@ -3275,9 +3275,18 @@ Variant XMLTreeAdapter::_get_item_data(const Variant &p_node) const {
 	return record;
 }
 
+PackedStringArray XMLTreeAdapter::_container_path(const PackedStringArray &p_path) const {
+	if (!p_path.is_empty()) {
+		return p_path;
+	}
+	LocalVector<Child> roots;
+	_collect(_get_root(), roots);
+	return roots.size() == 1 ? PackedStringArray({ roots[0].segment }) : p_path;
+}
+
 Variant XMLTreeAdapter::get_container(const PackedStringArray &p_path) const {
 	Variant node;
-	if (!_resolve(p_path, node) || node.get_type() != Variant::DICTIONARY) {
+	if (!_resolve(_container_path(p_path), node) || node.get_type() != Variant::DICTIONARY) {
 		return Variant();
 	}
 	if (!_is_list(node)) {
@@ -3295,7 +3304,7 @@ Variant XMLTreeAdapter::get_container(const PackedStringArray &p_path) const {
 Error XMLTreeAdapter::set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin) {
 	Variant node;
 	Ref<XML> xml = resource;
-	if (xml.is_null() || !_resolve(p_path, node) || node.get_type() != Variant::DICTIONARY) {
+	if (xml.is_null() || !_resolve(_container_path(p_path), node) || node.get_type() != Variant::DICTIONARY) {
 		return ERR_DOES_NOT_EXIST;
 	}
 	Dictionary element = node;

@@ -126,6 +126,8 @@ class DataTreeEditor : public EditorDock {
 	void _fill_item(TreeItem *p_item);
 	void _build_tree();
 	void _item_collapsed(TreeItem *p_item);
+	// Fills an expanded item after the Tree's mouse event: the Tree creates no items during one.
+	void _fill_expanded(const PackedStringArray &p_path);
 	void _tree_item_selected();
 	void _tree_item_activated();
 	void _tree_item_edited();

@@ -498,6 +498,59 @@ TEST_CASE("[DataTreeEditor][XML] A single element is one row with typed cells") 
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[DataTreeEditor][XML] The example of #729: the file, its list and its element show the row") {
+	// The dock's path: the row count of a tree label (get_row_count()) and the table of the selected item
+	// (DataFileTable::create_for() with the "document" location), for the file root, `Nodes` and its one `Node`.
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse(R"(<Nodes><Node name="HelloWorld" age="32" level="34" experience="4290"/></Nodes>)") == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(xml);
+	REQUIRE(adapter.is_valid());
+	CHECK(adapter->get_kind(PackedStringArray({ "Nodes" })) == DataTreeAdapter::NODE_KIND_INDEXED); // `Nodes` is the plural of `Node`.
+
+	const PackedStringArray paths[] = { PackedStringArray(), PackedStringArray({ "Nodes" }), PackedStringArray({ "Nodes", "0" }) };
+	for (const PackedStringArray &path : paths) {
+		INFO("path: ", String("/").join(path));
+		CHECK(DataTreeEditor::get_row_count(adapter.ptr(), path) == 1);
+		Ref<DataFileTable> table = open_values(xml, path);
+		REQUIRE(table.is_valid());
+		REQUIRE(table->get_row_count() == 1);
+		REQUIRE(table->get_column_count() == 4);
+		CHECK(table->get_column_name(0) == StringName("name"));
+		CHECK(table->get_column_name(1) == StringName("age"));
+		CHECK(table->get_column_name(2) == StringName("level"));
+		CHECK(table->get_column_name(3) == StringName("experience"));
+		CHECK(table->get_cell(0, 0) == Variant("HelloWorld"));
+		CHECK(table->get_column_type(1) == Variant::INT);
+		CHECK(table->get_cell(0, 1) == Variant(32));
+		CHECK(table->get_cell(0, 2) == Variant(34));
+		CHECK(table->get_cell(0, 3) == Variant(4290));
+	}
+	// Only the element itself is a single node with the As Row / As Record switch; the file and the list are lists.
+	CHECK_FALSE(open_values(xml, PackedStringArray())->is_single_record());
+	CHECK_FALSE(open_values(xml, PackedStringArray({ "Nodes" }))->is_single_record());
+	CHECK(open_values(xml, PackedStringArray({ "Nodes", "0" }))->is_single_record());
+	CHECK(DataTreeEditor::get_row_count(adapter.ptr(), PackedStringArray({ "Nodes", "0" }), false) == 4);
+
+	// An edit at the file root writes into the root element's list.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<DataFileTable> root = open_values(xml, PackedStringArray());
+	CHECK(DataTableActions::set_cells(0, root, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 33 }));
+	const Ref<XMLElement> element = xml->find_first("Node");
+	REQUIRE(element.is_valid());
+	CHECK(element->get_attribute("age") == "33");
+	CHECK(element->get_attribute("experience") == "4290");
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+
+	// Two elements: the file and the list are tables of two rows.
+	REQUIRE(xml->parse(R"(<Nodes><Node name="A" age="1"/><Node name="B" age="2"/></Nodes>)") == OK);
+	const Ref<DataTreeAdapter> two = DataTreeAdapter::create_for(xml);
+	CHECK(DataTreeEditor::get_row_count(two.ptr(), PackedStringArray()) == 2);
+	CHECK(open_values(xml, PackedStringArray())->get_row_count() == 2);
+}
+
 TEST_CASE("[DataTreeEditor] A single JSON object or INI section is one row; edits keep the text") {
 	Ref<JSON> json;
 	json.instantiate();

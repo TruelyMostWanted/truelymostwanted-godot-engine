@@ -180,15 +180,15 @@ void DataTreeEditor::_view_selected(int p_index) {
 	if (!file || file->as_record == (p_index == 1)) {
 		return;
 	}
-	if (file->table.is_valid()) {
-		file->table->flush();
+	if (file->table.is_null() || !file->table->is_single_record()) {
+		view_button->select(file->as_record ? 1 : 0); // The switch is for a single node only.
+		return;
 	}
+	file->table->flush();
 	file->as_record = p_index == 1;
 	set_shown_as_record(file->resource->get_path(), file->as_record);
-	if (file->table.is_valid()) {
-		// A new table: the edits in the history keep the table of the other view.
-		_select_container(*file, DataTreeAdapter::split_path(String(file->table->get_location().key)));
-	}
+	// A new table: the edits in the history keep the table of the other view.
+	_select_container(*file, DataTreeAdapter::split_path(String(file->table->get_location().key)));
 	tree_dirty = true; // The row counts in the tree.
 	_queue_update();
 }
@@ -253,6 +253,7 @@ void DataTreeEditor::_fill_item(TreeItem *p_item) {
 		PackedStringArray child_path = path;
 		child_path.push_back(entry.segment);
 		TreeItem *child = tree->create_item(p_item);
+		ERR_FAIL_NULL(child);
 		child->set_text(0, entry.key);
 		child->set_suffix(0, get_rows_suffix(get_row_count(file->adapter.ptr(), child_path, !file->as_record)));
 		child->set_icon(0, get_editor_theme_icon(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("Array") : SNAME("Dictionary")));
@@ -315,10 +316,26 @@ void DataTreeEditor::_item_collapsed(TreeItem *p_item) {
 	}
 	const TreeItem *first = p_item->get_first_child();
 	if (first && first->get_metadata(0).get_type() == Variant::NIL) {
-		building = true;
-		_fill_item(p_item);
-		building = false;
+		callable_mp(this, &DataTreeEditor::_fill_expanded).call_deferred(p_item->get_metadata(0));
 	}
+}
+
+void DataTreeEditor::_fill_expanded(const PackedStringArray &p_path) {
+	TreeItem *item = tree->get_root();
+	for (int depth = 0; item && depth < p_path.size(); depth++) {
+		TreeItem *child = item->get_first_child();
+		while (child && PackedStringArray(child->get_metadata(0)) != p_path.slice(0, depth + 1)) {
+			child = child->get_next();
+		}
+		item = child;
+	}
+	const TreeItem *first = item ? item->get_first_child() : nullptr;
+	if (!item || item->is_collapsed() || !first || first->get_metadata(0).get_type() != Variant::NIL) {
+		return; // Rebuilt, collapsed again or already filled.
+	}
+	building = true;
+	_fill_item(item);
+	building = false;
 }
 
 void DataTreeEditor::_tree_item_selected() {
