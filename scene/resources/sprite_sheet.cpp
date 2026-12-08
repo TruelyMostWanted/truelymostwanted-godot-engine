@@ -30,9 +30,12 @@
 
 #include "sprite_sheet.h"
 
+#include "core/io/csv_format.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/resource_uid.h"
@@ -56,33 +59,36 @@ static const char *INI_SECTION_ATLAS = "Atlas";
 /////////////////////////////////////////////////////////////////////////////
 // Helpers.
 
-// Reads an integer from a JSON number, an INI integer or a numeric string.
+// Reads an integer from a JSON number, an INI integer or a numeric string. A value beyond 32 bits (or a float beyond
+// 64 bits, where the cast is undefined) does not convert (#721).
 static bool _variant_to_int(const Variant &p_value, int &r_value) {
+	int64_t number = 0;
 	switch (p_value.get_type()) {
 		case Variant::INT: {
-			r_value = int(int64_t(p_value));
-			return true;
-		}
+			number = p_value;
+		} break;
 		case Variant::FLOAT: {
 			const double value = p_value;
-			if (Math::floor(value) != value) {
+			if (Math::floor(value) != value || !NumberText::float_to_int(value, number)) {
 				return false;
 			}
-			r_value = int(value);
-			return true;
-		}
+		} break;
 		case Variant::STRING:
 		case Variant::STRING_NAME: {
 			const String text = String(p_value).strip_edges();
 			if (!text.is_valid_int()) {
 				return false;
 			}
-			r_value = int(text.to_int());
-			return true;
-		}
+			number = NumberText::to_int(text);
+		} break;
 		default:
 			return false;
 	}
+	if (number < INT32_MIN || number > INT32_MAX) {
+		return false;
+	}
+	r_value = int(number);
+	return true;
 }
 
 // Reads the keys X, Y, Width, Height and the optional MarginX, MarginY, SourceWidth, SourceHeight of one sprite.
@@ -189,7 +195,7 @@ int SpriteSheet::split_trailing_number(const String &p_name, String &r_base) {
 	if (digits.length() > 9) {
 		return 999999999;
 	}
-	return int(digits.to_int());
+	return int(NumberText::to_int(digits));
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -956,7 +962,7 @@ String SpriteSheet::_write_json(const String &p_indent) const {
 
 Error SpriteSheet::parse_csv(const String &p_text, String &r_texture_path, LocalVector<Entry> &r_entries, String &r_error) {
 	r_entries.clear();
-	const Vector<Vector<String>> rows = ResourceTextSerializer::parse_csv_rows(p_text, ',');
+	const Vector<Vector<String>> rows = CSV::parse_rows(p_text, ',');
 	if (rows.size() < 2 || rows[0].size() < 2 || rows[0][0].strip_edges() != KEY_TEXTURE_PATH) {
 		r_error = vformat("The first row must be \"%s,<path>\" and the second row the column names.", KEY_TEXTURE_PATH);
 		return ERR_PARSE_ERROR;
@@ -1015,7 +1021,7 @@ String SpriteSheet::_write_csv() const {
 	Vector<String> first_row;
 	first_row.push_back(KEY_TEXTURE_PATH);
 	first_row.push_back(_get_written_texture_path());
-	String text = ResourceTextSerializer::write_csv_row(first_row, ',');
+	String text = CSV::write_row(first_row, ',');
 
 	Vector<String> header;
 	header.push_back(KEY_NAME);
@@ -1029,7 +1035,7 @@ String SpriteSheet::_write_csv() const {
 		header.push_back(KEY_SOURCE_WIDTH);
 		header.push_back(KEY_SOURCE_HEIGHT);
 	}
-	text += ResourceTextSerializer::write_csv_row(header, ',');
+	text += CSV::write_row(header, ',');
 
 	for (const KeyValue<StringName, Region> &E : regions) {
 		const Rect2i &rect = E.value.rect;
@@ -1046,7 +1052,7 @@ String SpriteSheet::_write_csv() const {
 			row.push_back(itos(rect.size.x + margin.size.x));
 			row.push_back(itos(rect.size.y + margin.size.y));
 		}
-		text += ResourceTextSerializer::write_csv_row(row, ',');
+		text += CSV::write_row(row, ',');
 	}
 	return text;
 }
@@ -1057,7 +1063,7 @@ String SpriteSheet::_write_csv() const {
 Error SpriteSheet::parse_ini(const String &p_text, String &r_texture_path, LocalVector<Entry> &r_entries, String &r_error) {
 	r_entries.clear();
 	LocalVector<ResourceTextSerializer::Section> sections;
-	if (ResourceTextSerializer::parse_ini_sections(p_text, sections, r_error) != OK) {
+	if (INI::parse_sections(p_text, sections, r_error) != OK) {
 		return ERR_PARSE_ERROR;
 	}
 	bool has_header = false;
@@ -1246,10 +1252,10 @@ Error SpriteSheet::load_from_text(const String &p_text, ResourceTextSerializer::
 	return _load_entries(err, path, entries, error, ResourceTextSerializer::get_format_display_name(p_format));
 }
 
-String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options) const {
+String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
 	switch (p_format) {
 		case ResourceTextSerializer::FORMAT_JSON:
-			return _write_json(ResourceTextSerializer::get_options(p_options).indent);
+			return _write_json(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), p_text_format).indent);
 		case ResourceTextSerializer::FORMAT_CSV:
 			return _write_csv();
 		case ResourceTextSerializer::FORMAT_INI:
@@ -1330,7 +1336,7 @@ void SpriteSheet::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create_sprite_frames", "prefix", "fps"), &SpriteSheet::create_sprite_frames, DEFVAL(String()), DEFVAL(5.0));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &SpriteSheet::load_from_text);
-	ClassDB::bind_method(D_METHOD("to_text", "format", "options"), &SpriteSheet::to_text, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &SpriteSheet::to_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("import_texture_packer_json", "json", "base_dir"), &SpriteSheet::import_texture_packer_json, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &SpriteSheet::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &SpriteSheet::save_to_file);

@@ -72,6 +72,7 @@ class TOMLReader : public RecordReader {
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override;
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;

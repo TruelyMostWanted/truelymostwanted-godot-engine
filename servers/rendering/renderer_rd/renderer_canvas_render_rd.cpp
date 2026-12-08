@@ -676,6 +676,8 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 		State::Buffer state_buffer;
 
 		Size2i ssize = texture_storage->render_target_get_size(p_to_render_target);
+		command_cull_screen_rect = Rect2(Point2(), ssize).grow(COMMAND_CULL_MARGIN);
+		command_cull_canvas_transform = p_canvas_transform;
 
 		Transform3D screen_transform;
 		screen_transform.translate_local(-(ssize.width / 2.0f), -(ssize.height / 2.0f), 0.0f);
@@ -2232,9 +2234,12 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 				current_batch->material_data = material_data;
 			}
 
+			// A material can move vertices in its shader, so only items with the default shader cull their commands.
+			const bool cull_commands = material.is_null();
+
 			if (ci->repeat_source_item == nullptr || ci->repeat_size == Vector2()) {
 				Transform2D base_transform = p_canvas_transform_inverse * ci->final_transform;
-				_record_item_commands(ci, p_to_render_target, base_transform, current_clip, p_lights, batch_broken, r_sdf_used, current_batch);
+				_record_item_commands(ci, p_to_render_target, base_transform, current_clip, p_lights, batch_broken, r_sdf_used, current_batch, cull_commands);
 			} else {
 				Point2 start_pos = ci->repeat_size * -(ci->repeat_times / 2);
 				Point2 offset;
@@ -2247,7 +2252,7 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 						Transform2D base_transform = ci->final_transform;
 						base_transform.columns[2] += ci->repeat_source_item->final_transform.basis_xform(offset);
 						base_transform = p_canvas_transform_inverse * base_transform;
-						_record_item_commands(ci, p_to_render_target, base_transform, current_clip, p_lights, batch_broken, r_sdf_used, current_batch);
+						_record_item_commands(ci, p_to_render_target, base_transform, current_clip, p_lights, batch_broken, r_sdf_used, current_batch, cull_commands);
 					}
 				}
 			}
@@ -2341,7 +2346,7 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 	state.canvas_instance_batches.clear();
 }
 
-void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTarget p_render_target, const Transform2D &p_base_transform, Item *&r_current_clip, Light *p_lights, bool &r_batch_broken, bool &r_sdf_used, Batch *&r_current_batch) {
+void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTarget p_render_target, const Transform2D &p_base_transform, Item *&r_current_clip, Light *p_lights, bool &r_batch_broken, bool &r_sdf_used, Batch *&r_current_batch, bool p_cull_commands) {
 	const RSE::CanvasItemTextureFilter texture_filter = p_item->texture_filter == RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT ? default_filter : p_item->texture_filter;
 	const RSE::CanvasItemTextureRepeat texture_repeat = p_item->texture_repeat == RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT ? default_repeat : p_item->texture_repeat;
 
@@ -2397,6 +2402,15 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 		r_current_batch->use_lighting = use_lighting;
 	}
 
+	// Skip rect commands that are fully off screen, unless the whole item is on screen.
+	// For repeat items global_rect_cache is the merged rect of all repeats, so "enclosed" means no cull (safe).
+	Rect2 cull_rect;
+	bool cull = p_cull_commands && !command_cull_screen_rect.encloses(p_item->global_rect_cache) && get_command_cull_rect(command_cull_screen_rect, command_cull_canvas_transform * base_transform, cull_rect);
+
+	// Consecutive rects mostly share one texture (tiles, glyphs): reuse the last texture lookup.
+	TextureState last_rect_tex_state;
+	TextureInfo *last_rect_tex_info = nullptr;
+
 	const Item::Command *c = p_item->commands;
 	while (c) {
 		if (skipping && c->type != Item::Command::TYPE_ANIMATION_SLICE) {
@@ -2407,6 +2421,10 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 		switch (c->type) {
 			case Item::Command::TYPE_RECT: {
 				const Item::CommandRect *rect = static_cast<const Item::CommandRect *>(c);
+
+				if (cull && !cull_rect.intersects(rect->rect.abs())) {
+					break;
+				}
 
 				// 1: If commands are different, start a new batch.
 				if (r_current_batch->command_type != Item::Command::TYPE_RECT) {
@@ -2442,10 +2460,15 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 
 				bool has_msdf = bool(rect->flags & CANVAS_RECT_MSDF);
 				TextureState tex_state(rect->texture, texture_filter, rect_repeat, has_msdf, use_linear_colors);
-				TextureInfo *tex_info = texture_info_map.getptr(tex_state);
-				if (!tex_info) {
-					tex_info = &texture_info_map.insert(tex_state, TextureInfo())->value;
-					_prepare_batch_texture_info(rect->texture, tex_state, tex_info);
+				TextureInfo *tex_info = last_rect_tex_info;
+				if (!tex_info || !(tex_state == last_rect_tex_state)) {
+					tex_info = texture_info_map.getptr(tex_state);
+					if (!tex_info) {
+						tex_info = &texture_info_map.insert(tex_state, TextureInfo())->value;
+						_prepare_batch_texture_info(rect->texture, tex_state, tex_info);
+					}
+					last_rect_tex_state = tex_state;
+					last_rect_tex_info = tex_info;
 				}
 
 				if (has_msdf != r_current_batch->use_msdf || rect->px_range != r_current_batch->msdf_pix_range || rect->outline != r_current_batch->msdf_outline) {
@@ -2860,6 +2883,9 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 				const Item::CommandTransform *transform = static_cast<const Item::CommandTransform *>(c);
 				draw_transform = transform->xform;
 				_update_transform_2d_to_mat2x3(base_transform * transform->xform, template_instance.world);
+				if (cull) {
+					cull = get_command_cull_rect(command_cull_screen_rect, command_cull_canvas_transform * base_transform * draw_transform, cull_rect);
+				}
 			} break;
 
 			case Item::Command::TYPE_CLIP_IGNORE: {

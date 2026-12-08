@@ -65,104 +65,19 @@ void AudioDeviceSettings::_bind_methods() {
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// AudioBusSettings.
+// AudioBusSetting.
 
-void AudioBusSettings::set_bus_name(const String &p_name) {
-	bus_name = p_name;
-	emit_changed();
-}
+uint32_t AudioBusSetting::written_values = AudioBusSetting::STORED_ALL;
 
-String AudioBusSettings::get_bus_name() const {
-	return bus_name;
-}
-
-void AudioBusSettings::set_volume_db(float p_volume_db) {
-	// Hand-edited files and set_entry_value() bypass the validation of the server, so the value is clamped here.
-	volume_db = Math::is_nan(p_volume_db) ? 0.0f : CLAMP(p_volume_db, MIN_VOLUME_DB, MAX_VOLUME_DB);
-	emit_changed();
-}
-
-float AudioBusSettings::get_volume_db() const {
-	return volume_db;
-}
-
-void AudioBusSettings::set_volume_linear(float p_volume_linear) {
-	set_volume_db(p_volume_linear > 0.0f ? Math::linear_to_db(p_volume_linear) : MIN_VOLUME_DB);
-}
-
-float AudioBusSettings::get_volume_linear() const {
-	return volume_db <= MIN_VOLUME_DB ? 0.0f : Math::db_to_linear(volume_db);
-}
-
-void AudioBusSettings::set_mute(bool p_mute) {
-	mute = p_mute;
-	emit_changed();
-}
-
-bool AudioBusSettings::is_mute() const {
-	return mute;
-}
-
-void AudioBusSettings::set_solo(bool p_solo) {
-	solo = p_solo;
-	emit_changed();
-}
-
-bool AudioBusSettings::is_solo() const {
-	return solo;
-}
-
-void AudioBusSettings::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_bus_name", "name"), &AudioBusSettings::set_bus_name);
-	ClassDB::bind_method(D_METHOD("get_bus_name"), &AudioBusSettings::get_bus_name);
-	ClassDB::bind_method(D_METHOD("set_volume_db", "volume_db"), &AudioBusSettings::set_volume_db);
-	ClassDB::bind_method(D_METHOD("get_volume_db"), &AudioBusSettings::get_volume_db);
-	ClassDB::bind_method(D_METHOD("set_volume_linear", "volume_linear"), &AudioBusSettings::set_volume_linear);
-	ClassDB::bind_method(D_METHOD("get_volume_linear"), &AudioBusSettings::get_volume_linear);
-	ClassDB::bind_method(D_METHOD("set_mute", "mute"), &AudioBusSettings::set_mute);
-	ClassDB::bind_method(D_METHOD("is_mute"), &AudioBusSettings::is_mute);
-	ClassDB::bind_method(D_METHOD("set_solo", "solo"), &AudioBusSettings::set_solo);
-	ClassDB::bind_method(D_METHOD("is_solo"), &AudioBusSettings::is_solo);
-
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "bus_name"), "set_bus_name", "get_bus_name");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,0.1,suffix:dB"), "set_volume_db", "get_volume_db");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "mute"), "set_mute", "is_mute");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "solo"), "set_solo", "is_solo");
-}
-
-/////////////////////////////////////////////////////////////////////////////
-// AudioBusListSettings.
-
-void AudioBusListSettings::set_buses(const TypedArray<AudioBusSettings> &p_buses) {
-	buses = p_buses;
-	emit_changed();
-}
-
-TypedArray<AudioBusSettings> AudioBusListSettings::get_buses() const {
-	return buses;
-}
-
-void AudioBusListSettings::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_buses", "buses"), &AudioBusListSettings::set_buses);
-	ClassDB::bind_method(D_METHOD("get_buses"), &AudioBusListSettings::get_buses);
-
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "buses", PROPERTY_HINT_ARRAY_TYPE, "AudioBusSettings"), "set_buses", "get_buses");
-}
-
-/////////////////////////////////////////////////////////////////////////////
-// AudioBusSettingsRow.
-
-uint32_t AudioBusSettingsRow::written_values = AudioBusSettingsRow::STORED_ALL;
-
-void AudioBusSettingsRow::set_written_values(uint32_t p_values) {
+void AudioBusSetting::set_written_values(uint32_t p_values) {
 	written_values = p_values & STORED_ALL;
 }
 
-uint32_t AudioBusSettingsRow::get_written_values() {
+uint32_t AudioBusSetting::get_written_values() {
 	return written_values;
 }
 
-void AudioBusSettingsRow::_validate_property(PropertyInfo &p_property) const {
+void AudioBusSetting::_validate_property(PropertyInfo &p_property) const {
 	uint32_t value = 0;
 	if (p_property.name == "volume_db") {
 		value = STORED_VOLUME;
@@ -177,58 +92,69 @@ void AudioBusSettingsRow::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
-void AudioBusSettingsRow::set_bus_name(const String &p_name) {
+bool AudioBusSetting::has_value(StoredValue p_value) const {
+	return (present & p_value) != 0;
+}
+
+void AudioBusSetting::set_bus_name(const String &p_name) {
 	bus_name = p_name;
 	emit_changed();
 }
 
-String AudioBusSettingsRow::get_bus_name() const {
+String AudioBusSetting::get_bus_name() const {
 	return bus_name;
 }
 
-void AudioBusSettingsRow::set_volume_db(float p_volume_db) {
-	volume_db = Math::is_nan(p_volume_db) ? 0.0f : CLAMP(p_volume_db, AudioBusSettings::MIN_VOLUME_DB, AudioBusSettings::MAX_VOLUME_DB);
+void AudioBusSetting::set_volume_db(float p_volume_db) {
+	// Hand-edited files and set_record_value() bypass the validation of the server, so the value is clamped here.
+	volume_db = Math::is_nan(p_volume_db) ? 0.0f : CLAMP(p_volume_db, MIN_VOLUME_DB, MAX_VOLUME_DB);
 	present |= STORED_VOLUME;
 	emit_changed();
 }
 
-float AudioBusSettingsRow::get_volume_db() const {
+float AudioBusSetting::get_volume_db() const {
 	return volume_db;
 }
 
-void AudioBusSettingsRow::set_mute(bool p_mute) {
+void AudioBusSetting::set_volume_linear(float p_volume_linear) {
+	set_volume_db(p_volume_linear > 0.0f ? Math::linear_to_db(p_volume_linear) : MIN_VOLUME_DB);
+}
+
+float AudioBusSetting::get_volume_linear() const {
+	return volume_db <= MIN_VOLUME_DB ? 0.0f : Math::db_to_linear(volume_db);
+}
+
+void AudioBusSetting::set_mute(bool p_mute) {
 	mute = p_mute;
 	present |= STORED_MUTE;
 	emit_changed();
 }
 
-bool AudioBusSettingsRow::is_mute() const {
+bool AudioBusSetting::is_mute() const {
 	return mute;
 }
 
-void AudioBusSettingsRow::set_solo(bool p_solo) {
+void AudioBusSetting::set_solo(bool p_solo) {
 	solo = p_solo;
 	present |= STORED_SOLO;
 	emit_changed();
 }
 
-bool AudioBusSettingsRow::is_solo() const {
+bool AudioBusSetting::is_solo() const {
 	return solo;
 }
 
-bool AudioBusSettingsRow::has_value(StoredValue p_value) const {
-	return (present & p_value) != 0;
-}
-
-void AudioBusSettingsRow::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_bus_name", "name"), &AudioBusSettingsRow::set_bus_name);
-	ClassDB::bind_method(D_METHOD("get_bus_name"), &AudioBusSettingsRow::get_bus_name);
-	ClassDB::bind_method(D_METHOD("set_volume_db", "volume_db"), &AudioBusSettingsRow::set_volume_db);
-	ClassDB::bind_method(D_METHOD("get_volume_db"), &AudioBusSettingsRow::get_volume_db);
-	ClassDB::bind_method(D_METHOD("set_mute", "mute"), &AudioBusSettingsRow::set_mute);
-	ClassDB::bind_method(D_METHOD("is_mute"), &AudioBusSettingsRow::is_mute);
-	ClassDB::bind_method(D_METHOD("set_solo", "solo"), &AudioBusSettingsRow::set_solo);
-	ClassDB::bind_method(D_METHOD("is_solo"), &AudioBusSettingsRow::is_solo);
+void AudioBusSetting::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_bus_name", "name"), &AudioBusSetting::set_bus_name);
+	ClassDB::bind_method(D_METHOD("get_bus_name"), &AudioBusSetting::get_bus_name);
+	ClassDB::bind_method(D_METHOD("set_volume_db", "volume_db"), &AudioBusSetting::set_volume_db);
+	ClassDB::bind_method(D_METHOD("get_volume_db"), &AudioBusSetting::get_volume_db);
+	ClassDB::bind_method(D_METHOD("set_volume_linear", "volume_linear"), &AudioBusSetting::set_volume_linear);
+	ClassDB::bind_method(D_METHOD("get_volume_linear"), &AudioBusSetting::get_volume_linear);
+	ClassDB::bind_method(D_METHOD("set_mute", "mute"), &AudioBusSetting::set_mute);
+	ClassDB::bind_method(D_METHOD("is_mute"), &AudioBusSetting::is_mute);
+	ClassDB::bind_method(D_METHOD("set_solo", "solo"), &AudioBusSetting::set_solo);
+	ClassDB::bind_method(D_METHOD("is_solo"), &AudioBusSetting::is_solo);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "bus_name"), "set_bus_name", "get_bus_name");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,0.1,suffix:dB"), "set_volume_db", "get_volume_db");
@@ -237,20 +163,20 @@ void AudioBusSettingsRow::_bind_methods() {
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// AudioBusSettingsRows.
+// AudioBusSettings.
 
-void AudioBusSettingsRows::set_buses(const TypedArray<AudioBusSettingsRow> &p_buses) {
+void AudioBusSettings::set_buses(const TypedArray<AudioBusSetting> &p_buses) {
 	buses = p_buses;
 	emit_changed();
 }
 
-TypedArray<AudioBusSettingsRow> AudioBusSettingsRows::get_buses() const {
+TypedArray<AudioBusSetting> AudioBusSettings::get_buses() const {
 	return buses;
 }
 
-void AudioBusSettingsRows::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_buses", "buses"), &AudioBusSettingsRows::set_buses);
-	ClassDB::bind_method(D_METHOD("get_buses"), &AudioBusSettingsRows::get_buses);
+void AudioBusSettings::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_buses", "buses"), &AudioBusSettings::set_buses);
+	ClassDB::bind_method(D_METHOD("get_buses"), &AudioBusSettings::get_buses);
 
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "buses", PROPERTY_HINT_ARRAY_TYPE, "AudioBusSettingsRow"), "set_buses", "get_buses");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "buses", PROPERTY_HINT_ARRAY_TYPE, "AudioBusSetting"), "set_buses", "get_buses");
 }

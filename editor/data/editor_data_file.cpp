@@ -37,6 +37,7 @@
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
+#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/data/data_file_table.h"
@@ -46,7 +47,7 @@ bool EditorDataFile::is_large(const String &p_path) {
 		return false;
 	}
 	const String type = ResourceLoader::get_resource_type(p_path);
-	if (type != "JSON" && !ClassDB::is_parent_class(type, "TextDataFormat")) {
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return false; // .gdtable, SQLite, translation CSVs and catalogs load as they are.
 	}
 	return FileAccess::get_size(p_path) > DataTableLoadTask::get_document_limit();
@@ -54,16 +55,17 @@ bool EditorDataFile::is_large(const String &p_path) {
 
 // The layout of the file: its text formats keep it when the table is saved. A compact JSON file stays one line, an indented one
 // keeps its indent (the first indented line of the first 64 KiB). Other formats use the writer's own layout.
-Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
-	Ref<SerializerOptions> options;
-	options.instantiate();
+Ref<Resource> EditorDataFile::_detect_layout(const String &p_path) {
+	Ref<Resource> layout;
+	Ref<JSON> json_format;
+	Ref<XML> xml_format;
 	const String extension = p_path.get_extension().to_lower();
 	if (extension != "json" && extension != "xml") {
-		return options;
+		return Ref<Resource>();
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	if (file.is_null()) {
-		return options;
+		return Ref<Resource>();
 	}
 	const Vector<uint8_t> head = file->get_buffer(64 * 1024);
 	const int64_t size = head.size();
@@ -86,10 +88,19 @@ Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
 		}
 	}
 	// No line break in the first 64 KiB (or only a final one): compact.
-	if (indent.is_empty() && newlines <= 1 && size > 0) {
-		options->set_indent(String());
-	} else if (!indent.is_empty()) {
-		options->set_indent(indent);
+	const bool has_indent = (indent.is_empty() && newlines <= 1 && size > 0) || !indent.is_empty();
+	if (extension == "json") {
+		json_format.instantiate();
+		layout = json_format;
+		if (has_indent) {
+			json_format->set_indent(indent);
+		}
+	} else {
+		xml_format.instantiate();
+		layout = xml_format;
+		if (has_indent) {
+			xml_format->set_indent(indent);
+		}
 	}
 	// The separators: a space after the first ":" and the first "," outside a string (Python's json.dumps writes both).
 	if (extension == "json") {
@@ -115,24 +126,24 @@ Ref<SerializerOptions> EditorDataFile::_detect_options(const String &p_path) {
 				spacing |= head[i + 1] == ' ' ? JSON::SPACE_AFTER_COMMA : 0;
 			}
 		}
-		options->set_json_spacing(spacing);
+		json_format->set_spacing(spacing);
 	}
-	return options;
+	return layout;
 }
 
 Ref<EditorDataFile> EditorDataFile::open(const String &p_path) {
 	Ref<EditorDataFile> file;
 	file.instantiate();
 	file->path = p_path;
-	file->options = _detect_options(p_path);
+	file->layout = _detect_layout(p_path);
 	file->file_table.instantiate();
 	file->table = file->file_table->get_table();
 	// Above the memory budget the file is paged: the table of the view is the page (CSV, JSON, binary rows). A file that
 	// cannot be paged (not table-shaped) loads as before, which reports the error.
-	if (DataTableView::needs_view(p_path, file->options)) {
+	if (DataTableView::needs_view(p_path)) {
 		Ref<DataTableView> view;
 		view.instantiate();
-		if (view->open(p_path, file->options) == OK) {
+		if (view->open(p_path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), file->layout) == OK) {
 			file->view = view;
 			file->file_table->use_table(view->get_table());
 			file->table = view->get_table();
@@ -214,16 +225,16 @@ Error EditorDataFile::save() {
 	const Ref<DataTable> snapshot = table->create_snapshot();
 	saving = true;
 #ifdef THREADS_ENABLED
-	save_task = WorkerThreadPool::get_singleton()->add_task(callable_mp_static(&EditorDataFile::_save_run).bind(snapshot, path, options, get_instance_id()), true, "Save table file");
+	save_task = WorkerThreadPool::get_singleton()->add_task(callable_mp_static(&EditorDataFile::_save_run).bind(snapshot, path, layout, get_instance_id()), true, "Save table file");
 #else
 	// Without threads (Web) the save runs on the main thread: one frame later, so "Saving" shows first.
-	callable_mp_static(&EditorDataFile::_save_run).call_deferred(snapshot, path, options, get_instance_id());
+	callable_mp_static(&EditorDataFile::_save_run).call_deferred(snapshot, path, layout, get_instance_id());
 #endif
 	return OK;
 }
 
-void EditorDataFile::_save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<SerializerOptions> &p_options, ObjectID p_file) {
-	const Error err = p_snapshot->save(p_path, p_options);
+void EditorDataFile::_save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<Resource> &p_layout, ObjectID p_file) {
+	const Error err = p_snapshot->save(p_path, Ref<SerializerOptions>(), p_layout);
 	callable_mp_static(&EditorDataFile::_save_end).call_deferred(p_file, err);
 }
 

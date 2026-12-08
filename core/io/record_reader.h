@@ -32,8 +32,10 @@
 
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/record_scan.h"
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
@@ -50,7 +52,7 @@ class RecordWindow {
 public:
 	static constexpr int CHUNK_SIZE = 65536;
 	// Open record files (readers and writers): every one must be closed again (checked by the unit tests).
-	static inline SafeNumeric<int> live_count;
+	static inline SafeNumeric<int> live_count{ 0 };
 
 	Ref<FileAccess> file;
 	LocalVector<uint8_t> chunk;
@@ -138,6 +140,8 @@ private:
 
 	// Parse-once fallback: the records of the whole file (Dictionaries, with the field Key when keyed).
 	Array fallback_records;
+	// The format instance given to open (its text properties, like the CSV delimiter); null = a new instance of the format.
+	Ref<TextDataFile> format_source;
 
 	// read_record(): a sink that builds one Dictionary.
 	class DictionarySink : public DataTableRowSink {
@@ -174,6 +178,7 @@ protected:
 	RecordWindow window;
 	String path;
 	Ref<SerializerOptions> options;
+	ResourceTextSerializer::Options text_options; // The mapping options and the text options of the format instance.
 	int64_t max_record_size = DEFAULT_MAX_RECORD_SIZE;
 	// The table the caller asks for (C++, the codecs): a root key, a root element or an INI section prefix.
 	String table_hint;
@@ -216,6 +221,11 @@ protected:
 	Error _fall_back(const Variant &p_document, const String &p_reason);
 	// The file as one String (parse-once fallback), from the start.
 	String _read_all_text();
+	// A new instance of the format of this reader (JSON, CSV, INI, XML, YAML, TOML).
+	virtual Ref<TextDataFile> _new_format() const = 0;
+	// The whole document as a tree, read by the format's document parser: the parser of parse_document() and of the
+	// parse-once fallback. On an error, the reader fails with the line of the parser.
+	Error _parse_document_text(const String &p_text, Variant &r_document);
 	bool _check_size(int64_t p_size);
 	// Calls `p_each(begin, end, line)` for every line from the window position on, in the window's memory without a copy
 	// (`end` is before the "\n" and a "\r" in front of it; `line` is the 1-based line number). `p_each` returns false to stop,
@@ -309,13 +319,13 @@ protected:
 	// The fields of a record Dictionary; with `p_key`, the field Key first.
 	void _field_record(const Dictionary &p_record, const Variant *p_key = nullptr);
 
-	Error _open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options);
+	Error _open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 
 	template <typename T>
-	static Ref<T> _open_as(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options) {
+	static Ref<T> _open_as(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>()) {
 		Ref<T> reader;
 		reader.instantiate();
-		const Error err = reader->_open(p_path, p_bytes, p_options);
+		const Error err = reader->_open(p_path, p_bytes, p_options, p_format);
 		ERR_FAIL_COND_V_MSG(err != OK, Ref<T>(), vformat("Cannot open \"%s\" with %s: %s", p_bytes ? String("the buffer") : p_path, T::get_class_static(), reader->error_message));
 		return reader;
 	}
@@ -329,8 +339,9 @@ public:
 	// C++ (codecs): the table to choose and the file extension, before opening with open_file() or open_bytes().
 	void set_table_hint(const String &p_table) { table_hint = p_table; }
 	void set_extension(const String &p_extension) { extension = p_extension; }
-	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options);
-	Error open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options);
+	// `p_format`: a JSON, CSV, INI, XML or YAML instance that sets the text; null = the project settings.
+	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
+	Error open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 	// Reads the next record into the sink: add_row(), then add_column() and set_text()/set_cell() for its fields.
 	Error read_into(DataTableRowSink &r_sink);
 	bool is_keyed() const { return keyed; }
@@ -350,6 +361,9 @@ public:
 	String get_error_message() const { return error_message; }
 	int get_error_line() const { return error_line; }
 
+	// The whole file or buffer as one tree (Dictionary or Array), read by the same document parser the reader hands its
+	// nested records and its parse-once fallback to. The record position does not change. Null on an error.
+	Variant parse_document();
 	Dictionary read_record();
 	Array read_records(int p_count);
 	Error skip_records(int p_count);
@@ -365,7 +379,11 @@ class INIReader : public RecordReader {
 	GDCLASS(INIReader, RecordReader);
 
 	String prefix;
+	// The selected table is a list of `[prefix.id]` sections; false: the one section `[prefix]` (a one-row table).
 	bool listed = false;
+	// The tables of the file in file order (pass 1 of _start()): one per section prefix before '.' or '/', one per
+	// section without a separator (#728).
+	PackedStringArray file_tables;
 
 	CharString prefix_utf8;
 	// The last line given to _classify_line() was told from its bytes (not by the String code).
@@ -392,13 +410,18 @@ class INIReader : public RecordReader {
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(INI); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;
 
 public:
-	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	// C++: the tables of the opened file in file order (DataTable.get_file_table_names()).
+	PackedStringArray get_file_tables() const { return file_tables; }
+	// The table of a section name: the text before the first '.' or '/', or the whole name.
+	static String get_section_table(const String &p_section);
 };
 
 // A JSON table: an array of records, or a dictionary of records, at the root or under one root key.
@@ -426,13 +449,14 @@ class JSONReader : public RecordReader {
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(JSON); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;
 
 public:
-	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 };
 
 // The rows of a RecordReader as a DataTableReader cursor (#528): the column indices are the cursor's own.

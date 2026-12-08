@@ -30,8 +30,11 @@
 
 #pragma once
 
+#include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
@@ -70,6 +73,7 @@ private:
 protected:
 	String path;
 	Ref<SerializerOptions> options;
+	Ref<Resource> format; // The JSON, CSV, INI, XML or YAML instance that sets the text.
 	ResourceTextSerializer::Options text_options;
 	String extension;
 	String table_name;
@@ -119,20 +123,20 @@ protected:
 	// New columns may come with a record after the first one.
 	virtual bool _columns_fixed() const { return false; }
 
-	Error _open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options);
+	Error _open(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 	template <typename T>
-	static Ref<T> _open_as(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options) {
+	static Ref<T> _open_as(const String &p_path, bool p_buffer, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>()) {
 		Ref<T> writer;
 		writer.instantiate();
-		const Error err = writer->_open(p_path, p_buffer, p_options);
+		const Error err = writer->_open(p_path, p_buffer, p_options, p_format);
 		ERR_FAIL_COND_V_MSG(err != OK, Ref<T>(), vformat("Cannot open \"%s\" with %s: %s", p_path, T::get_class_static(), writer->error_message));
 		return writer;
 	}
 
 public:
 	// C++ (codecs): open a file or a buffer on an existing writer, with the file extension ("tsv").
-	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension = String());
-	Error open_bytes(const Ref<SerializerOptions> &p_options);
+	Error open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const String &p_extension = String(), const Ref<Resource> &p_format = Ref<Resource>());
+	Error open_bytes(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
 	// C++: the cells of a row straight from a table, without a Dictionary.
 	Error write_row_from(const DataTableRowSource &p_source, int p_row);
 	// C++: the key column of a table whose format has no dictionary of records: CSV leaves the first header cell empty, XML
@@ -169,7 +173,7 @@ public:
 	virtual ~RecordWriter() override;
 };
 
-// CSV (RFC 4180): a header row from the columns (SerializerOptions.csv_headers), then one line per record. An absent cell
+// CSV (RFC 4180): a header row from the columns (CSV.headers), then one line per record. An absent cell
 // is an empty field, an empty text is "".
 class CSVWriter : public RecordWriter {
 	GDCLASS(CSVWriter, RecordWriter);
@@ -185,31 +189,69 @@ protected:
 	virtual bool _columns_fixed() const override { return _is_begun(); }
 
 public:
-	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	virtual ~CSVWriter() override { close(); }
 };
 
-// INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and SerializerOptions.ini_list_separator).
+// INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and INI.list_separator). A file that exists
+// keeps its other tables (#728): the sections of this table are replaced where the first of them was, every other line
+// stays. The separator of the file's sections is kept; a table that was one section `[Window]` stays one while it has one
+// row and no key column. A section that was in the file keeps its lines: only the lines of changed, added and removed keys
+// change, its comments and blank lines stay (as the Data Tree's INI edits, #578).
 class INIWriter : public RecordWriter {
 	GDCLASS(INIWriter, RecordWriter);
 
 	LocalVector<int> order;
 	uint32_t ordered_columns = 0;
+	String rest; // The lines of the file after this table's sections, written by _write_end().
+	bool one_section = false; // The file had the table as one section `[Window]`.
+	String held; // one_section: the first record with its header `[Window]`, until a second record or the end.
+	String held_body; // one_section: the first record's keys as new text, if a second record follows.
+	String base_text; // set_base_text(): the text the table is written into (buffer mode).
+	bool has_base_text = false;
+	HashMap<String, int> old_sections; // The sections of this table in the file: the index in `old_blocks`.
+	LocalVector<Vector<String>> old_blocks;
+	int rest_after = -1; // The block of the file directly above `rest`.
+	int last_block = -2; // The block written last (-1: a new section).
+	bool last_blank = false; // The text written last ends with a blank line.
+
+	String _section_of_record() const;
+	String _patch_block(const Vector<String> &p_lines, const LocalVector<int> &p_columns) const;
+	void _write_block(const String &p_text, int p_block);
 
 protected:
 	static void _bind_methods();
+	virtual Error _write_begin() override;
 	virtual Error _write_record() override;
+	virtual Error _write_end() override;
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	// C++: an INI text split around the sections of a table (the prefix before '.' or '/', or a section without one).
+	struct TableText {
+		String before; // Up to the first section of the table (the end of the text if none), with the comment lines directly above it.
+		String rest; // Every other line after it.
+		String separator; // The separator of the table's first listed section, empty if none.
+		bool one_section = false; // The table is one section `[name]`.
+		LocalVector<String> names; // The table's sections in file order, each with its lines in `blocks`:
+		LocalVector<Vector<String>> blocks; // the comment lines directly above its header (not for the first), the header, its keys, the lines up to the next section.
+		int rest_after = -1; // The block directly above the first line of `rest`, -1 if none.
+	};
+	// C++: false if the text has no section of the table.
+	static bool split_table_text(const String &p_text, const String &p_table, TableText &r_text);
+	// C++: the text the table is written into in buffer mode, like the file that exists in file mode (the Data Tables dock).
+	void set_base_text(const String &p_text) {
+		base_text = p_text;
+		has_base_text = true;
+	}
 	virtual ~INIWriter() override { close(); }
 };
 
 // JSON: `[ {...}, ... ]`, or `{ "key": {...}, ... }` with a key column; under the table name with
-// SerializerOptions.json_root_key. Each record is written with JSON.stringify().
+// JSON.root_key. Each record is written with JSON.stringify().
 class JSONWriter : public RecordWriter {
 	GDCLASS(JSONWriter, RecordWriter);
 
@@ -227,7 +269,7 @@ protected:
 	virtual Error _write_end() override;
 
 public:
-	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 	virtual ~JSONWriter() override { close(); }
 };

@@ -92,7 +92,7 @@ public:
 	const DataTableColumn *get_column_field(const PackedStringArray &p_header, int p_column) const;
 	Variant convert_value(const StringName &p_column_name, const String &p_text) const;
 
-	static Ref<DataTableSchema> create_from_dictionary(const Dictionary &p_dictionary);
+	static Ref<DataTableSchema> create_from_data(const Dictionary &p_dictionary);
 	// One optional field per property that ResourceTextSerializer writes (nested built-in resources and typed
 	// arrays of resource classes get nested schemas); extra fields are allowed for the type marker.
 	static Ref<DataTableSchema> create_from_resource(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());

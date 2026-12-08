@@ -44,6 +44,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/file_access_zip.h"
+#include "core/io/http_server.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
 #include "core/io/resource_database.h"
@@ -52,6 +53,7 @@
 #include "core/io/resource_saver.h"
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -72,7 +74,9 @@
 #include "main/performance.h"
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
@@ -898,6 +902,9 @@ void Main::test_cleanup() {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
 	PropertyListHelper::clear_base_helpers();
 
@@ -4699,6 +4706,10 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
+			// Truely (#651, #659): the player's statistics and `statistics/definitions` (with `statistics/enabled`), before the autoloads.
+			StatisticsServer::get_singleton()->start();
+			// Truely (#652, #659): unlock state and `achievements/definitions` (with `achievements/enabled`).
+			AchievementsServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
@@ -5277,6 +5288,9 @@ bool Main::iteration() {
 	}
 	message_queue->flush();
 
+	GodotProfileZoneGrouped(_profile_zone, "HTTPServer::poll_listening_servers");
+	HTTPServer::poll_listening_servers();
+
 #ifndef NAVIGATION_2D_DISABLED
 	GodotProfileZoneGrouped(_profile_zone, "process 2D navigation");
 	NavigationServer2D::get_singleton()->process(process_step * time_scale);
@@ -5327,6 +5341,18 @@ bool Main::iteration() {
 
 	GodotProfileZoneGrouped(_profile_zone, "AudioServer::update");
 	AudioServer::get_singleton()->update();
+
+	// Truely (#645): emits the queued log lines of the console on the main thread.
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->flush_output();
+	}
+	// Truely (#651): saves the statistics when the auto save interval is due.
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->process();
+	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
+	}
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5460,6 +5486,12 @@ void Main::cleanup(bool p_force) {
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
 	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.
+	}
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.
+	}
 
 	GDExtensionManager::get_singleton()->shutdown();
 
@@ -5474,6 +5506,7 @@ void Main::cleanup(bool p_force) {
 		ResourceDatabase::get_singleton()->finish();
 	}
 	ResourceLoader::clear_thread_load_tasks();
+	ResourceSaver::clear_threaded_save_tasks();
 
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();
@@ -5486,6 +5519,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
 	PropertyListHelper::clear_base_helpers();
 

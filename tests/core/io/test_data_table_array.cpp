@@ -38,6 +38,9 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/object/class_db.h"
+#include "core/templates/local_vector.h"
+
+#include "modules/modules_enabled.gen.h" // For yaml, toml.
 
 namespace TestDataTableArray {
 
@@ -397,7 +400,9 @@ TEST_CASE("[DataTable][Array] A file never sets the script or the internals of a
 	table->add_row(Dictionary{ { "item_name", "a" }, { "script", "res://other.gd" }, { "resource_name", "named" } });
 	TypedArray<ArrayTestItem> items;
 	ErrorCollector errors;
+	ERR_PRINT_OFF;
 	CHECK(table->fill_array(items) == OK);
+	ERR_PRINT_ON;
 	REQUIRE(items.size() == 1);
 	const Ref<ArrayTestItem> item = items[0];
 	CHECK(item->get_item_name() == "a");
@@ -461,9 +466,16 @@ static TypedArray<RowTestItem> make_rows() {
 
 TEST_CASE("[DataTable][Array] load_array fills every field of an item class in every format") {
 	const TypedArray<RowTestItem> rows = make_rows();
-	for (const char *extension : { "json", "csv", "ini", "xml", "yaml", "toml", "gdtable" }) {
+	LocalVector<String> extensions = { "json", "csv", "ini", "xml", "gdtable" };
+#ifdef MODULE_YAML_ENABLED
+	extensions.push_back("yaml");
+#endif
+#ifdef MODULE_TOML_ENABLED
+	extensions.push_back("toml");
+#endif
+	for (const String &extension : extensions) {
 		INFO(extension);
-		const String path = String("user://test_data_table_rows.") + extension;
+		const String path = "user://test_data_table_rows." + extension;
 		REQUIRE(DataTable::save_array(rows, path) == OK);
 		TypedArray<RowTestItem> back;
 		ErrorCollector errors;
@@ -544,7 +556,9 @@ TEST_CASE("[DataTable][Array] Missing and extra columns go into the validation a
 	// Without a validation the extra column is a warning, the missing ones are silent.
 	TypedArray<RowTestItem> again;
 	ErrorCollector warnings;
+	ERR_PRINT_OFF;
 	REQUIRE(DataTable::load_array("user://test_data_table_rows_columns.csv", again) == OK);
+	ERR_PRINT_ON;
 	CHECK(warnings.messages.size() == 1);
 }
 
@@ -609,7 +623,9 @@ TEST_CASE("[DataTable][Array] Enum names that are the same after normalizing kee
 	file.unref();
 	TypedArray<ArrayTestReturning> items;
 	ErrorCollector errors;
+	ERR_PRINT_OFF;
 	REQUIRE(DataTable::load_array("user://test_data_table_rows_enum.csv", items) == OK);
+	ERR_PRINT_ON;
 	REQUIRE(items.size() == 1);
 	CHECK(Ref<ArrayTestReturning>(items[0])->get_kind() == 0); // "A_B" is the first.
 	CHECK(errors.messages.size() == 1);

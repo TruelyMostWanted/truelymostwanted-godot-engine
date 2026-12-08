@@ -37,9 +37,11 @@
 #include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -83,8 +85,12 @@
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
-#include "scene/resources/text_file.h"
 #include "servers/display/display_server.h"
+
+// A TextFile that is no data file: a CSV opened as text in the script editor. Data files are TextFiles too (#612).
+static bool _is_plain_text_file(const Object *p_object) {
+	return Object::cast_to<TextFile>(p_object) && !Object::cast_to<TextDataFile>(p_object);
+}
 
 // A catalog validates by key; its table has more rows (the plural forms of a key) and the columns of the keys first.
 static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalog> &p_catalog, const Ref<DataFileTable> &p_table) {
@@ -113,10 +119,7 @@ static Ref<DataTableValidation> _get_catalog_issues(const Ref<LocalizationCatalo
 }
 
 String DataTableEditor::_get_error(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		return json->get_error_message();
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		return format->get_error_message();
 	}
 	return String();
@@ -143,15 +146,15 @@ bool DataTableEditor::is_translation_csv(const CSV *p_csv) {
 
 bool DataTableEditor::can_edit(const Object *p_object) {
 	// A CSV opened as TextFile (a translation CSV in the script editor) is parsed by the dock.
-	if (const TextFile *text_file = Object::cast_to<TextFile>(p_object)) {
-		return text_file->get_path().get_extension().to_lower() == "csv";
+	if (_is_plain_text_file(p_object)) {
+		return Object::cast_to<TextFile>(p_object)->get_path().get_extension().to_lower() == "csv";
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
 	return resource && !DataFileTable::find_tables(Ref<Resource>(const_cast<Resource *>(resource))).is_empty();
 }
 
 bool DataTableEditor::can_open_automatically(const Object *p_object) {
-	if (Object::cast_to<TextFile>(p_object)) {
+	if (_is_plain_text_file(p_object)) {
 		return can_edit(p_object);
 	}
 	const Resource *resource = Object::cast_to<Resource>(p_object);
@@ -213,7 +216,7 @@ void DataTableEditor::_set_message(const String &p_message) {
 void DataTableEditor::_sync_from_text_file() {
 	// A CSV opened as TextFile: the text editor saved a new text.
 	OpenFile *file = _get_current_file();
-	const Ref<TextFile> text_file = file ? Ref<TextFile>(file->resource) : Ref<TextFile>();
+	const Ref<TextFile> text_file = file && _is_plain_text_file(file->resource.ptr()) ? Ref<TextFile>(file->resource) : Ref<TextFile>();
 	if (text_file.is_valid() && file->text_csv.is_valid() && text_file->get_text() != file->synced_text) {
 		file->synced_text = text_file->get_text();
 		file->text_csv->parse(file->synced_text, true);
@@ -697,7 +700,7 @@ void DataTableEditor::_export(const String &p_path) {
 				EditorNode::get_singleton()->show_warning(vformat(TTR("The row key \"%s\" is not an integer."), key));
 				return;
 			}
-			row_keys.push_back(int_keys ? Variant(key.to_int()) : Variant(key));
+			row_keys.push_back(int_keys ? Variant(NumberText::to_int(key)) : Variant(key));
 		}
 		for (int row = 1; row_keys.is_empty() && row <= int(matrix_rows->get_value()); row++) {
 			row_keys.push_back(int_keys ? Variant(row) : Variant(vformat("row_%d", row)));
@@ -865,7 +868,7 @@ void DataTableEditor::_update_side_bar() {
 			file_item->select(0);
 		}
 		// A file with one table of its own (a CSV, a catalog) is that table.
-		const bool named = file.locations.size() > 1 || (file.locations.size() == 1 && (file.locations[0].kind == SNAME("document") || file.locations[0].kind == SNAME("sqlite")));
+		const bool named = file.locations.size() > 1 || (file.locations.size() == 1 && (file.locations[0].kind == SNAME("document") || file.locations[0].kind == SNAME("ini") || file.locations[0].kind == SNAME("sqlite")));
 		for (int table_idx = 0; named && table_idx < file.locations.size(); table_idx++) {
 			const DataFileTable::Location &location = file.locations[table_idx];
 			const String id = _get_table_id(location);
@@ -934,6 +937,10 @@ void DataTableEditor::_update_status() {
 		if (!counts.is_empty()) {
 			parts.push_back(counts);
 		}
+		// An edit that could not keep the comments of the file says so, as in the Data Tree dock (#477, #729).
+		if (!file->table->get_text_notice().is_empty()) {
+			parts.push_back(file->table->get_text_notice());
+		}
 	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();
@@ -948,6 +955,9 @@ void DataTableEditor::_show_error(Error p_error) {
 			break;
 		case ERR_INVALID_DATA:
 			message = TTR("The file's format cannot hold this edit, it was not applied.");
+			break;
+		case ERR_INVALID_PARAMETER:
+			message = TTR("This table is a single section or node of the file: it keeps its one row, rows are not added or removed.");
 			break;
 		default:
 			message = TTR("The edit was not applied. The resource says why in the console.");
@@ -1312,6 +1322,9 @@ void DataTableEditor::_resource_saved(Object *p_resource) {
 		if (undo_redo->has_history(open_files[idx].history_id)) {
 			undo_redo->set_history_as_saved(open_files[idx].history_id);
 		}
+		if (open_files[idx].table.is_valid()) {
+			open_files[idx].table->clear_text_notice(); // The saved file is the encoded data now.
+		}
 		const String path = open_files[idx].resource->get_path();
 		const LocalizationCatalog *catalog = Object::cast_to<LocalizationCatalog>(p_resource);
 		if (catalog) {
@@ -1443,19 +1456,16 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
 		file.history_id = DataTableActions::acquire_history(p_resource);
-		const Ref<TextFile> text_file = p_resource;
+		const Ref<TextFile> text_file = _is_plain_text_file(p_resource.ptr()) ? Ref<TextFile>(p_resource) : Ref<TextFile>();
 		if (text_file.is_valid()) {
 			// Translation CSVs open as TextFile: parsed with the delimiter of their import settings.
 			Ref<ConfigFile> import_config;
 			import_config.instantiate();
-			Ref<SerializerOptions> options;
-			options.instantiate();
+			file.text_csv.instantiate();
 			if (import_config->load(path + ".import") == OK) {
 				const int delimiter = (int)import_config->get_value("params", "delimiter", 0);
-				options->set_csv_delimiter(delimiter == 1 ? ";" : (delimiter == 2 ? "\t" : ","));
+				file.text_csv->set_delimiter(delimiter == 1 ? ";" : (delimiter == 2 ? "\t" : ","));
 			}
-			file.text_csv.instantiate();
-			file.text_csv->set_options(options);
 			file.synced_text = text_file->get_text();
 			file.text_csv->parse(file.synced_text, true);
 		}
@@ -1828,9 +1838,8 @@ void EditorContextMenuPluginDataTable::_open_data_table(const Dictionary &p_data
 		return;
 	}
 	String message = vformat(TTR("\"%s\" has no table-shaped data."), selected[0].get_file());
-	const JSON *json = Object::cast_to<JSON>(resource.ptr());
-	const TextDataFormat *format = Object::cast_to<TextDataFormat>(resource.ptr());
-	const String error = json ? json->get_error_message() : (format ? format->get_error_message() : String());
+	const TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr());
+	const String error = format ? format->get_error_message() : String();
 	if (resource.is_null() || !error.is_empty()) {
 		message = vformat(TTR("\"%s\" can't be parsed: %s"), selected[0].get_file(), error);
 	}
@@ -1866,12 +1875,30 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 		add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 		return;
 	}
-	if (type != "JSON" && !ClassDB::is_parent_class(type, "TextDataFormat")) {
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return;
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));
 	add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
-	add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+	// A CSV has a data tree only in path form: the first line is read, the file is not loaded.
+	if (!ClassDB::is_parent_class(type, "CSV") || has_path_header(selected[0])) {
+		add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+	}
+}
+
+bool EditorContextMenuPluginDataTable::has_path_header(const String &p_path) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return false;
+	}
+	const String line = file->get_line().trim_prefix(String::chr(0xFEFF)).strip_edges();
+	for (const String &delimiter : { String(","), String(";"), String("\t") }) {
+		const PackedStringArray header = line.split(delimiter);
+		if (header.size() == 3 && header[0].strip_edges().to_lower() == "path" && header[1].strip_edges().to_lower() == "key" && header[2].strip_edges().to_lower() == "value") {
+			return true; // CSVTreeAdapter::is_path_form() on the loaded file.
+		}
+	}
+	return false;
 }
 
 void DataTableEditorPlugin::edit(Object *p_object) {

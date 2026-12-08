@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_data_table)
 
+#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_format_binary.h"
@@ -272,7 +273,7 @@ TEST_CASE("[DataTable] Column type changes and schema changes") {
 	CHECK(table->get_cell(0, 1) == Variant("40"));
 
 	// A new schema keeps the cells of fields with the same name.
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
 	table->set_schema(shared);
 	CHECK(table->get_schema() == shared);
 	CHECK(table->get_column_count() == 2);
@@ -353,7 +354,7 @@ TEST_CASE("[DataTable] Records round trip") {
 
 TEST_CASE("[DataTable] CSV conversion") {
 	const String text = "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",lots\n";
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
 	ERR_PRINT_OFF;
 	Ref<DataTable> table = DataTable::create_from_text(text, DataTable::FORMAT_CSV, schema);
 	ERR_PRINT_ON;
@@ -371,10 +372,10 @@ TEST_CASE("[DataTable] CSV conversion") {
 
 	CHECK(table->to_text(DataTable::FORMAT_CSV) == "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",\n");
 
-	Ref<SerializerOptions> no_headers;
-	no_headers.instantiate();
-	no_headers->set_csv_headers(false);
-	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), no_headers);
+	Ref<CSV> csv_format;
+	csv_format.instantiate();
+	csv_format->set_headers(false);
+	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), Ref<SerializerOptions>(), csv_format);
 	CHECK(unnamed->get_column_name(1) == StringName("column_2"));
 	CHECK(unnamed->get_cell(0, 1) == Variant("b"));
 }
@@ -441,7 +442,7 @@ TEST_CASE("[DataTable] A shallow copy does not share the table's own schema") {
 	CHECK(table->get_column_name(0) == StringName("id"));
 
 	// A schema saved in a file is shared on purpose.
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_dictionary(Dictionary{ { "id", (int)Variant::INT } });
+	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::INT } });
 	shared->set_path_cache("res://shared_units_schema.tres");
 	table->set_schema(shared);
 	Ref<DataTable> shared_copy = table->duplicate(false);
@@ -778,7 +779,7 @@ TEST_CASE("[DataTable] Text columns keep the readable layout for text formats, t
 	const String tres_text = FileAccess::get_file_as_string(tres_path);
 	CHECK(tres_text.contains("PackedStringArray("));
 	CHECK_FALSE(tres_text.contains("PackedByteArray("));
-	for (const String path : { res_path, tres_path }) {
+	for (const String &path : { res_path, tres_path }) {
 		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 		DirAccess::remove_absolute(path);
 		REQUIRE(loaded.is_valid());
@@ -875,7 +876,7 @@ TEST_CASE("[DataTable] Text columns: 0 rows, a whole absent column, old layout, 
 TEST_CASE("[DataTable] 20k text rows round trip through .res and .tres") {
 	Ref<DataTable> table = make_text_table(20000);
 	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
-	for (const String path : { String("user://test_data_table_20k.res"), String("user://test_data_table_20k.tres") }) {
+	for (const String &path : { String("user://test_data_table_20k.res"), String("user://test_data_table_20k.tres") }) {
 		REQUIRE(ResourceSaver::save(table, path) == OK);
 		Ref<DataTable> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 		DirAccess::remove_absolute(path);

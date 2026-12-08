@@ -58,6 +58,7 @@ git switch -c 03-feature-path-prefix-server
 - **When CI runs:** the full CI runs only **on `truely-godot-engine-releases`**, when `truely-godot-engine` gets there by `release.ps1` (fast-forward). Merges into `truely-godot-engine` and feature branches start no CI. There, the local Windows build with Mono and the checks in GDScript and C# count.
 - **Red on `truely-godot-engine-releases`:** fix it on the feature branch (or a bug branch), merge into `truely-godot-engine`, release again.
 - **By hand:** `gh workflow run runner.yml --ref <branch>` (also on a feature branch, when a platform is in doubt).
+- **Before pushing `truely-godot-engine-releases`,** run `python truely/ci_local.py --full` on `truely-godot-engine` (MinGW GCC/Clang builds, minimal template, `precision=double`, each with its unit tests, and the C# assemblies with `--werror`; see [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 1). All builds and tests must be PASS. The quick variant runs as the pre-commit hook `truely-ci-local` on every commit.
 - **Before a batch,** run `--doctool --headless` locally on `truely-godot-engine`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
 - **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
   - one fix commit (`... (#N)`) on `<nn>-feature-…`,
@@ -139,27 +140,21 @@ Each folder separates the **example** (hands-on, the snippets of the guide) from
 
 ```
 godot-custom-build-project/
-├── AGENTS.md / CLAUDE.md / README.md
-├── documentation/
-├── external-projects/
-├── godot-exports/                       export target (not versioned)
-└── godot-project/                       res://
-    ├── project.godot
-    ├── GodotCustomBuildProject.csproj   Godot.NET.Sdk from the local NuGet folder
-    ├── nuget.config                     Godot packages only from ../../nuget-local
-    ├── checks/                          FeatureTest (GDScript and C#), new-feature.ps1, run-checks.ps1
-    ├── _feature-template/               template for new feature folders
-    └── path-prefixes/
-        ├── scripts/gd/                  Example.gd (snippets of the guide), Test.gd (whole API)
-        ├── scripts/cs/                  Example.cs, Test.cs (the same in C#)
-        ├── scenes/                      example_gd.tscn, example_cs.tscn, test_gd.tscn, test_cs.tscn
-        └── resources/                   example resources for the inspector and test data
+├── AGENTS.md / README.md / MIGRATION.md
+├── guides/                              ONE Godot project: the examples of every wiki guide
+│   └── path-prefixes/                   scripts/gd/Example.gd, scripts/cs/Example.cs, scenes/example_*.tscn
+├── unit-tests/                          one Godot project per feature (project.godot + .csproj)
+│   └── path-prefixes/                   scripts/gd/Test.gd, scripts/cs/Test.cs, scenes/test_*.tscn
+├── shared/checks/                       FeatureTest base (GDScript and C#) and shared fixtures
+├── benchmarks/                          own small projects, not part of -All
+├── templates/                           template for new feature folders
+└── tools/                               new-feature.ps1, run-checks.ps1, use-engine.ps1
 ```
 
-Create a new feature folder:
+Create a new feature (guide sample and unit-test project):
 
 ```powershell
-./godot-project/checks/new-feature.ps1 -Name path-prefixes
+./tools/new-feature.ps1 -Name path-prefixes -Issues 3
 ```
 
 If an issue changes an existing feature, example and test go into the existing guide folder.
@@ -191,10 +186,10 @@ If an issue changes an existing feature, example and test go into the existing g
 - Every scene runs headless and ends with **exit code 0 (passed) or 1 (failed)**.
 
 ```powershell
-./godot-project/checks/run-checks.ps1 -Godot P:/Projects/GitHub/truelymostwanted-godot-engine/bin/godot.windows.editor.x86_64.mono.exe -Feature path-prefixes
+./tools/run-checks.ps1 -Godot P:/Projects/GitHub/truelymostwanted-godot-engine/bin/godot.windows.editor.x86_64.mono.exe -Feature path-prefixes
 ```
 
-- `run-checks.ps1` first builds the C# project (`dotnet build`), imports the project, runs tests and examples (`-Only test|example`, time limit per scene) and prints a table.
+- `run-checks.ps1` builds and imports only the projects of the feature (its unit-test project and the guides), runs tests and examples (`-Only test|example`, time limit per scene) and prints a table.
 - Post the results (passed, failed, findings) as a comment in the engine issue.
 
 ---

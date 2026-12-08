@@ -379,13 +379,13 @@ void ActionMapEditor::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (InputIconServer::get_singleton()) {
-				InputIconServer::get_singleton()->connect("icon_set_changed", callable_mp(this, &ActionMapEditor::_on_input_icons_changed).unbind(1), CONNECT_DEFERRED);
+				InputIconServer::get_singleton()->connect("icon_theme_changed", callable_mp(this, &ActionMapEditor::_on_input_icons_changed).unbind(1), CONNECT_DEFERRED);
 			}
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
 			if (InputIconServer::get_singleton()) {
-				InputIconServer::get_singleton()->disconnect("icon_set_changed", callable_mp(this, &ActionMapEditor::_on_input_icons_changed).unbind(1));
+				InputIconServer::get_singleton()->disconnect("icon_theme_changed", callable_mp(this, &ActionMapEditor::_on_input_icons_changed).unbind(1));
 			}
 		} break;
 
@@ -584,7 +584,7 @@ void ActionMapEditor::update_action_list(const Vector<ActionInfo> &p_action_info
 				event_item->set_icon(0, get_editor_theme_icon(SNAME("JoyAxis")));
 			}
 
-			// Custom icon of the project's InputIconSet (#198), limited to the editor icon size.
+			// Custom icon of the project's InputIconTheme (#198), limited to the editor icon size.
 			if (InputIconServer::get_singleton()) {
 				const Ref<Texture2D> custom_icon = InputIconServer::get_singleton()->get_icon(event);
 				if (custom_icon.is_valid()) {

@@ -238,14 +238,14 @@ bool TOMLReader::_is_record_start(const char *p_begin, const char *p_end, String
 	return key != record_key;
 }
 
+Ref<TextDataFile> TOMLReader::_new_format() const {
+	return memnew(TOML);
+}
+
 Error TOMLReader::_read_whole(const String &p_reason) {
-	Dictionary document;
-	String message;
-	int line = 0;
-	int column = 0;
-	const Error err = TOML::parse_text(_read_all_text(), document, message, line, column);
+	Variant document;
+	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
-		_fail(err, vformat("Line %d: %s", line, message), line);
 		return err;
 	}
 	return _fall_back(document, p_reason);

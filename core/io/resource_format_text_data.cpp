@@ -32,19 +32,19 @@
 
 #include "core/config/engine.h"
 #include "core/io/file_access.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/class_db.h"
 
-static Ref<TextDataFormat> _instantiate_format(const StringName &p_class) {
+static Ref<TextFile> _instantiate_format(const StringName &p_class) {
 	Object *object = ClassDB::instantiate(p_class);
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(object);
-	if (format == nullptr) {
+	TextFile *file = Object::cast_to<TextFile>(object);
+	if (file == nullptr) {
 		if (object) {
 			memdelete(object);
 		}
-		ERR_FAIL_V_MSG(Ref<TextDataFormat>(), vformat("\"%s\" is not a TextDataFormat class.", p_class));
+		ERR_FAIL_V_MSG(Ref<TextFile>(), vformat("\"%s\" is not a TextFile class.", p_class));
 	}
-	return Ref<TextDataFormat>(format);
+	return Ref<TextFile>(file);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -78,10 +78,20 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 		return Ref<Resource>();
 	}
 
-	Ref<TextDataFormat> format = _instantiate_format(format_class);
-	ERR_FAIL_COND_V(format.is_null(), Ref<Resource>());
+	const Ref<TextFile> file = _instantiate_format(format_class);
+	ERR_FAIL_COND_V(file.is_null(), Ref<Resource>());
+	const Ref<TextDataFile> format = file;
+	if (format.is_null()) {
+		// A plain text file (like Markdown): the text is all it holds.
+		file->set_file_path(p_path);
+		file->set_text(text);
+		if (r_error) {
+			*r_error = OK;
+		}
+		return file;
+	}
 	const bool editor = Engine::get_singleton()->is_editor_hint();
-	format->apply_path_options(p_path);
+	format->apply_path_defaults(p_path);
 	// Only the editor keeps the text (comments and formatting survive saving); games do not keep a second copy.
 	err = format->parse(text, editor);
 	if (err != OK) {
@@ -128,14 +138,19 @@ String ResourceFormatLoaderTextData::get_resource_type(const String &p_path) con
 /////////////////////////////////////////////////////////////////////////////
 // Saver.
 
-ResourceFormatSaverTextData::ResourceFormatSaverTextData(const StringName &p_class) {
+ResourceFormatSaverTextData::ResourceFormatSaverTextData(const StringName &p_class, const Vector<String> &p_extensions) {
 	format_class = p_class;
+	extensions = p_extensions;
 }
 
 Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
-	const Ref<TextDataFormat> format = p_resource;
-	ERR_FAIL_COND_V(format.is_null(), ERR_INVALID_PARAMETER);
-	format->apply_path_options(p_path);
+	const Ref<TextFile> text_file = p_resource;
+	ERR_FAIL_COND_V(text_file.is_null(), ERR_INVALID_PARAMETER);
+	const Ref<TextDataFile> format = p_resource;
+	if (format.is_null()) {
+		return text_file->save(p_path);
+	}
+	format->apply_path_defaults(p_path);
 	String text;
 	String message;
 	Error err = format->get_save_text(text, message);
@@ -150,9 +165,16 @@ Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const S
 }
 
 void ResourceFormatSaverTextData::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
-	const Ref<TextDataFormat> format = p_resource;
-	if (recognize(p_resource) && format.is_valid()) {
+	if (!recognize(p_resource)) {
+		return;
+	}
+	const Ref<TextDataFile> format = p_resource;
+	if (format.is_valid()) {
 		format->get_recognized_extensions_list(p_extensions);
+		return;
+	}
+	for (const String &extension : extensions) {
+		p_extensions->push_back(extension);
 	}
 }
 

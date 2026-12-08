@@ -53,22 +53,22 @@ class EditorDataFile : public RefCounted {
 	Ref<DataTableLoadTask> load;
 	Ref<DataTableView> view; // Set for a file above the memory budget; then there is no load task.
 	bool view_load_signaled = false;
-	Ref<SerializerOptions> options; // The layout of the file, kept when it is saved.
+	Ref<Resource> layout; // A JSON or XML instance with the layout of the file, kept when it is saved.
 	Error load_error = OK;
 	WorkerThreadPool::TaskID save_task = WorkerThreadPool::INVALID_TASK_ID;
 	bool saving = false;
 
-	static Ref<SerializerOptions> _detect_options(const String &p_path);
+	static Ref<Resource> _detect_layout(const String &p_path);
 	void _load_end(Error p_error);
 	void _view_state_changed(int p_state);
-	static void _save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<SerializerOptions> &p_options, ObjectID p_file);
+	static void _save_run(const Ref<DataTable> &p_snapshot, const String &p_path, const Ref<Resource> &p_layout, ObjectID p_file);
 	static void _save_end(ObjectID p_file, Error p_error);
 
 protected:
 	static void _bind_methods();
 
 public:
-	// A table file (JSON or a TextDataFormat) larger than the document limit.
+	// A table file (JSON or a TextDataFile) larger than the document limit.
 	static bool is_large(const String &p_path);
 	// Starts loading the file; null if it cannot be loaded (check_path() error). Errors of the file arrive in load_finished.
 	static Ref<EditorDataFile> open(const String &p_path);

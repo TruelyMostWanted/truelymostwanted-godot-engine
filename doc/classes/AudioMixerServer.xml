@@ -160,13 +160,6 @@
 				Runs all registered commands whose [member AudioCommand.group] is [param group], in the order they were registered, for example all ambience commands of a forest. Every command runs even if one fails; returns the first error, or [constant ERR_DOES_NOT_EXIST] if no registered command has that group.
 			</description>
 		</method>
-		<method name="execute_list" deprecated="Use [method execute_commands] instead.">
-			<return type="int" enum="Error" />
-			<param index="0" name="commands" type="AudioCommands" />
-			<description>
-				Deprecated alias of [method execute_commands].
-			</description>
-		</method>
 		<method name="execute_named">
 			<return type="int" enum="Error" />
 			<param index="0" name="command_name" type="StringName" />

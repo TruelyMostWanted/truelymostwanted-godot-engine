@@ -123,11 +123,11 @@ public:
 	bool is_using_accumulated_input() const;
 
 	// Helpers (opt-in).
-	Vector2 apply_to_vector(Device p_device, const Vector2 &p_vector) const;
+	Vector2 apply_to_direction(Device p_device, const Vector2 &p_vector) const;
 	Vector2 apply_to_mouse_motion(const Vector2 &p_relative);
 	void reset_mouse_smoothing();
 	Vector2 apply_to_stick(const Vector2 &p_axis) const;
-	Vector2 get_look_vector(const Ref<InputEvent> &p_event);
+	Vector2 get_look_direction(const Ref<InputEvent> &p_event);
 	bool is_player_event(const Ref<InputEvent> &p_event) const;
 	void vibrate(int p_device, float p_weak_magnitude, float p_strong_magnitude, float p_duration = 0);
 	bool is_toggle_action(const StringName &p_action) const;

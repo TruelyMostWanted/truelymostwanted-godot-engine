@@ -39,6 +39,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
@@ -46,8 +47,10 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/control.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/timer_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
@@ -935,12 +938,26 @@ void SceneTree::_notification(int p_notification) {
 		case NOTIFICATION_APPLICATION_PAUSED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_ENTERED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_EXITED: {
+			// Truely (#651): mobile systems may end a paused app without a quit.
+			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && StatisticsServer::get_singleton()) {
+				StatisticsServer::get_singleton()->save_on_suspend();
+			}
+			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && AchievementsServer::get_singleton()) {
+				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
+			}
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
 		} break;
 
 		case NOTIFICATION_APPLICATION_FOCUS_IN:
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+			// Truely (#651): the web has no visibilitychange hook; focus loss of the canvas is the closest event.
+			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && StatisticsServer::get_singleton()) {
+				StatisticsServer::get_singleton()->save_on_suspend();
+			}
+			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && AchievementsServer::get_singleton()) {
+				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
+			}
 			if (Input::get_singleton()) {
 				Input::get_singleton()->application_focused = p_notification == NOTIFICATION_APPLICATION_FOCUS_IN;
 
@@ -948,6 +965,9 @@ void SceneTree::_notification(int p_notification) {
 				// unfocused joypad setting is disabled, but keyboard state still needs
 				// to be released after focus loss.
 				Input::get_singleton()->release_pressed_events();
+			}
+			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && CommandServer::get_singleton()) {
+				CommandServer::get_singleton()->reset_cheat_input(); // Truely (#647).
 			}
 
 			// Pass these to nodes, since they are mirrored.

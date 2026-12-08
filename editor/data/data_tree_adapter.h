@@ -68,6 +68,8 @@ public:
 		Variant data; // The node in the format's data (internal; use get_value() for the value).
 		NodeKind kind = NODE_KIND_VALUE;
 		int child_count = 0;
+		int issue_count = 0; // Problems the format found in this node (Markdown checks); the dock shows a warning icon.
+		String issue; // The first of them.
 	};
 
 	typedef Ref<DataTreeAdapter> (*CreateFunc)(const Ref<Resource> &p_resource);
@@ -76,8 +78,9 @@ public:
 
 private:
 	struct Factory {
-		const char *class_name = nullptr;
-		CreateFunc create = nullptr;
+		// No default member initializers: GCC rejects them in a static inline array of this nested type. Static storage is zero.
+		const char *class_name;
+		CreateFunc create;
 	};
 	static constexpr int MAX_FACTORIES = 8;
 	static inline Factory factories[MAX_FACTORIES];
@@ -140,7 +143,7 @@ protected:
 	virtual void _commit() {}
 	// A node as plain data (copies): an INDEXED node as an Array, a NAMED one as a Dictionary, nested the same way.
 	virtual Variant _get_data(const Variant &p_node) const;
-	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFormat.set_data().
+	// Replaces the data of the format as a whole (the container of the empty path): JSON.set_data(), TextDataFile.set_data().
 	virtual Error _set_root(const Variant &p_data);
 
 	// Text-preserving edits (#477, #577): a subclass locates the entry of an edit in the kept text of the format,
@@ -163,6 +166,8 @@ protected:
 	virtual bool _is_same_data(const Variant &p_a, const Variant &p_b) const;
 	// Emits `changed` of the resource.
 	void _emit_changed();
+	// An edit could not keep the text of the file: sets the notice (comments and formatting are rewritten on save).
+	void _set_lost_notice();
 
 	// The text to patch in: the kept text, or the text of the running batch. False: nothing to patch (no kept text,
 	// or an earlier edit of the batch failed).
@@ -204,6 +209,8 @@ public:
 	// Set when an edit could not keep the text of the file (comments and formatting are rewritten on save); empty
 	// otherwise. clear_text_notice() after a save.
 	String get_text_notice() const { return text_notice; }
+	// The problems the format found in the whole file (shown in the dock status); 0 for the formats without checks.
+	virtual int get_issue_count() const { return 0; }
 	void clear_text_notice() { text_notice = String(); }
 
 	// Sets the format resource; create_for() calls it.
@@ -305,7 +312,9 @@ protected:
 	// For _build_flat(): adds p_value under p_key in the container named p_container_name.
 	void _add_flat(const String &p_container_name, const String &p_key, const Variant &p_value) const;
 	// The name in the file of the container at p_path: its segments joined with "/".
-	static String _get_container_name(const PackedStringArray &p_path);
+	virtual String _get_container_name(const PackedStringArray &p_path) const;
+	// The segments of a container name in the file: split at "/".
+	virtual Vector<String> _split_container_name(const String &p_name) const { return p_name.split("/"); }
 	// True if the tree was built, so the given node is a container of it.
 	bool _is_container(const Variant &p_node) const;
 
@@ -331,11 +340,15 @@ public:
 };
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
-// the first section are top-level values. Values keep their Variant type.
+// the first section are top-level values. Values keep their Variant type. A section whose group (the prefix before the
+// first separator, INIReader::get_section_table(), #728) ends at a "." is split at "." ("[Audiobus.Master]" is the row
+// Master of Audiobus, #729); its name in the file is kept, and a new section in such a group is joined with ".".
 // While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
-// (the edits of the former INI dock, #424): comments, blank lines and formatting stay. Other edits (moves) and an
-// INI without kept text write the whole file. Keys with `=`, a leading `#` or a line break and section names with a
-// line break are refused (ERR_INVALID_DATA): they would not read back as written.
+// (the edits of the former INI dock, #424): comments, blank lines and formatting stay; so they do when a key, a
+// section or a list item is moved (#578): the comment lines directly above a key or a header move with it. An edit
+// that cannot be done in the text, and an INI without kept text, write the whole file (and set the notice). Keys with
+// `=`, a leading `#` or a line break and section names with a line break are refused (ERR_INVALID_DATA): they would
+// not read back as written.
 class INITreeAdapter : public FlatDataTreeAdapter {
 	GDCLASS(INITreeAdapter, FlatDataTreeAdapter);
 
@@ -355,8 +368,20 @@ class INITreeAdapter : public FlatDataTreeAdapter {
 	bool _edit_text(INITextChange p_change, const String &p_section, const String &p_key, const String &p_to, const Variant &p_value);
 	// True if p_path is a container under a named container (not a list item): its section can be edited as text.
 	bool _is_named_section(const PackedStringArray &p_path) const;
+	// True if the INI keeps text that parsed without an error.
+	bool _has_kept_text() const;
+	// Sets the notice when an edit that succeeded (p_error) could not keep the text that p_had_text says was kept.
+	void _note_lost_text(bool p_had_text, Error p_error = OK);
+	// Moves the node at p_path to p_index among its siblings in the kept text, after checking that the new text reads as
+	// the moved tree. False (nothing done) when it cannot; true also when the node already is at p_index.
+	bool _move_text(const PackedStringArray &p_path, int p_index);
+
+	mutable HashMap<String, String> section_names; // join_path() of a "." section -> its name in the file.
+	mutable HashSet<String> dot_groups; // The groups whose sections are split at ".".
 
 protected:
+	virtual String _get_container_name(const PackedStringArray &p_path) const override;
+	virtual Vector<String> _split_container_name(const String &p_name) const override;
 	virtual void _build_flat() const override;
 	virtual void _write_flat(const Vector<String> &p_names, const Vector<Dictionary> &p_values) override;
 	virtual void _decorate(Entry &r_entry, int p_depth) const override;
@@ -366,9 +391,22 @@ public:
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
+	// New keys of a record go after the key of the previous column the section has (#729).
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override;
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
+	virtual Error move(const PackedStringArray &p_path, int p_index) override;
+};
+
+// CFG: one flat Dictionary of keys to Variant values, no sections. Edits write the whole file (it has no comments
+// to keep).
+class CFGTreeAdapter : public DataTreeAdapter {
+	GDCLASS(CFGTreeAdapter, DataTreeAdapter);
+
+protected:
+	virtual Variant _get_root() const override;
+	virtual void _commit() override;
 };
 
 // CSV in path form (header Path,Key,Value): one row per value, Path is the container ("This/Is/A", empty at the
@@ -423,6 +461,8 @@ class XMLTreeAdapter : public DataTreeAdapter {
 	Ref<XMLElement> _view(const Dictionary &p_element) const;
 	// The record of an element (its attributes and text-only children), or its text.
 	Variant _get_item_data(const Variant &p_node) const;
+	// The path of the container that p_path shows: the document (the empty path) shows its root element (#729).
+	PackedStringArray _container_path(const PackedStringArray &p_path) const;
 
 protected:
 	virtual Variant _get_root() const override;

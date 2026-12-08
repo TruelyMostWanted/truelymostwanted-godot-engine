@@ -34,38 +34,14 @@
 #include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
-#include "scene/gui/dialogs.h"
 
 class Button;
+class ConfirmationDialog;
 class EditorFileDialog;
 struct EditorProgress;
 class Label;
 class LineEdit;
 class PCKPackageDock;
-
-// Asks for the pack file and the key and builds a pack description with `PCKPackageServer`.
-// Shared by the Inspector and the PCK Package dock.
-class PCKPackageBuildDialog : public ConfirmationDialog {
-	GDCLASS(PCKPackageBuildDialog, ConfirmationDialog);
-
-	Ref<PCKPackage> package;
-	EditorFileDialog *file_dialog = nullptr;
-	LineEdit *path_edit = nullptr;
-	LineEdit *key_edit = nullptr;
-	Label *status_label = nullptr;
-	EditorProgress *progress = nullptr;
-
-	void _popup_browse();
-	void _path_selected(const String &p_path);
-	void _use_preset_key();
-	void _build_progress(const String &p_path, int p_done, int p_total);
-	void _build();
-
-public:
-	void popup_for(const Ref<PCKPackage> &p_package);
-
-	PCKPackageBuildDialog();
-};
 
 // Edits of a pack description, as pure functions on its storage properties: `files` (an array of dictionaries
 // with `destination_path` and one of `source`, `data` or `from_pack`, plus `encrypt`) and `removals` (destination paths).
@@ -109,6 +85,7 @@ class PCKPackageEditor : public VBoxContainer {
 	GDCLASS(PCKPackageEditor, VBoxContainer);
 
 	enum FileAction {
+		FILE_ACTION_BUILD_PATH,
 		FILE_ACTION_CREATE_DESCRIPTION,
 	};
 
@@ -121,9 +98,13 @@ class PCKPackageEditor : public VBoxContainer {
 	Button *create_description_button = nullptr;
 
 	EditorFileDialog *file_dialog = nullptr;
-	FileAction file_action = FILE_ACTION_CREATE_DESCRIPTION;
+	FileAction file_action = FILE_ACTION_BUILD_PATH;
 
-	PCKPackageBuildDialog *build_dialog = nullptr;
+	ConfirmationDialog *build_dialog = nullptr;
+	LineEdit *build_path_edit = nullptr;
+	LineEdit *build_key_edit = nullptr;
+	Label *build_status_label = nullptr;
+	EditorProgress *build_progress = nullptr;
 
 	void _queue_update();
 	void _update_summary();
@@ -131,6 +112,10 @@ class PCKPackageEditor : public VBoxContainer {
 	void _popup_file_dialog(int p_action);
 	void _file_selected(const String &p_path);
 
+	void _popup_build_dialog();
+	void _use_preset_key();
+	void _build_progress(const String &p_path, int p_done, int p_total);
+	void _build();
 	void _create_description(const String &p_path);
 
 protected:

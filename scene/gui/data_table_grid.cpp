@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "core/io/csv_format.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
@@ -69,11 +70,11 @@ static bool _data_table_grid_enum_items(const Ref<DataTableColumn> &p_field, Pac
 		String item_name = item.strip_edges();
 		if (colon >= 0 && !text) {
 			item_name = item.substr(0, colon).strip_edges();
-			next = item.substr(colon + 1).strip_edges().to_int();
+			next = NumberText::to_int(item.substr(colon + 1).strip_edges());
 		}
 		r_names.push_back(item_name);
 		r_values.push_back(text ? Variant(item_name) : Variant(next));
-		next++;
+		next = int64_t(uint64_t(next) + 1); // Wraps instead of overflowing (#721).
 	}
 	return !r_names.is_empty();
 }
@@ -178,6 +179,11 @@ void DataTableGrid::_rows_changed() {
 	extent_first = -1;
 	_clamp_row_range();
 	text_cache.clear();
+	for (ColumnView &view : column_views) {
+		if (view.auto_width_rows == 0) {
+			view.auto_width = -1; // Measured without rows: fit the content now.
+		}
+	}
 	hovered_view_row = -1;
 	_free_accessibility_rows();
 	_queue_layout();
@@ -1809,12 +1815,12 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		spin->set_step(type == Variant::INT ? 1 : 0.001);
 		const Vector<String> range = hint_string.split(",");
 		if (field.is_valid() && field->get_hint() == PROPERTY_HINT_RANGE && range.size() >= 2) {
-			spin->set_min(range[0].to_float());
-			spin->set_max(range[1].to_float());
+			spin->set_min(NumberText::to_float(range[0]));
+			spin->set_max(NumberText::to_float(range[1]));
 			spin->set_allow_greater(false);
 			spin->set_allow_lesser(false);
 			if (range.size() >= 3 && range[2].is_valid_float()) {
-				spin->set_step(range[2].to_float());
+				spin->set_step(NumberText::to_float(range[2]));
 			}
 		} else if (type == Variant::FLOAT) {
 			// No limits; the arrows step by 0.001 (a range relative to a far minimum would round away the decimals). The
@@ -2112,7 +2118,7 @@ PackedInt32Array DataTableGrid::_get_type_choices(int p_column) const {
 
 bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const Variant &p_value) {
 	ERR_FAIL_COND_V(table.is_null(), false);
-	ERR_FAIL_INDEX_V(p_action, COLUMN_ACTION_ROW_HEADER + 1, false);
+	ERR_FAIL_INDEX_V(int(p_action), COLUMN_ACTION_ROW_HEADER + 1, false);
 	Variant value = p_value;
 	switch (p_action) {
 		case COLUMN_ACTION_RENAME: {
@@ -2522,13 +2528,13 @@ void DataTableGrid::_copy_selection() const {
 		}
 		csv_rows.push_back(cells);
 	}
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter("\t");
-	options->set_csv_headers(false);
+	Ref<CSV> tab_format;
+	tab_format.instantiate();
+	tab_format->set_delimiter("\t");
+	tab_format->set_headers(false);
 	String text;
 	String error;
-	if (CSV::write_text(csv_rows, options, text, error) == OK) {
+	if (CSV::write_text(csv_rows, Ref<SerializerOptions>(), tab_format, text, error) == OK) {
 		DisplayServer::get_singleton()->clipboard_set(text);
 	}
 }
@@ -2558,14 +2564,14 @@ void DataTableGrid::_paste() {
 	if (table.is_null() || cursor_row < 0 || cursor_column < 0) {
 		return;
 	}
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_csv_delimiter("\t");
-	options->set_csv_headers(false);
+	Ref<CSV> tab_format;
+	tab_format.instantiate();
+	tab_format->set_delimiter("\t");
+	tab_format->set_headers(false);
 	Array csv_rows;
 	String error;
 	int line = 0;
-	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), options, csv_rows, error, line) != OK) {
+	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), Ref<SerializerOptions>(), tab_format, csv_rows, error, line) != OK) {
 		return;
 	}
 	int first_view_row = get_view_row(cursor_row);
@@ -3105,7 +3111,7 @@ void DataTableGrid::set_editable(bool p_editable) {
 }
 
 void DataTableGrid::set_select_mode(SelectionKind p_mode) {
-	ERR_FAIL_INDEX(p_mode, SELECTION_KIND_NONE + 1);
+	ERR_FAIL_INDEX(int(p_mode), SELECTION_KIND_NONE + 1);
 	if (select_mode == p_mode) {
 		return;
 	}
@@ -3133,7 +3139,7 @@ void DataTableGrid::set_sortable(bool p_sortable) {
 }
 
 void DataTableGrid::set_row_header(RowHeaderMode p_row_header) {
-	ERR_FAIL_INDEX(p_row_header, ROW_HEADER_NONE + 1);
+	ERR_FAIL_INDEX(int(p_row_header), ROW_HEADER_NONE + 1);
 	row_header = p_row_header;
 	if (cursor_column >= 0) {
 		cursor_column = _skip_header_column(cursor_column, 1);
@@ -3172,7 +3178,7 @@ void DataTableGrid::set_sort_column(int p_column) {
 }
 
 void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
-	ERR_FAIL_INDEX(p_order, DataTable::SORT_ORDER_DESCENDING + 1);
+	ERR_FAIL_INDEX(int(p_order), DataTable::SORT_ORDER_DESCENDING + 1);
 	cancel_cell_edit();
 	sort_order = p_order;
 	sort_dirty = true;

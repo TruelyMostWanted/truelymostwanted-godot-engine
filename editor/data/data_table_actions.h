@@ -70,13 +70,17 @@ class DataTableActions {
 	static void _restore(const Ref<DataFileTable> &p_table, const Variant &p_snapshot);
 	static void _call(const Ref<DataFileTable> &p_table, const Callable &p_callable);
 	// The text change of an edit of a text source as [from, old text, new text], only the part that differs (empty when
-	// the source keeps no text). Undo and redo splice it in when the patched text differs: a reverted cell or a row
-	// that comes back is written by the adapter in its own spelling, the file gets its exact text back.
+	// the source keeps no text; [whole text before] when the edit dropped the text). Undo and redo splice it in when the
+	// patched text differs: a reverted cell or a row that comes back is written by the adapter in its own spelling, the
+	// file gets its exact text back.
 	static Array _text_change(const String &p_before, const String &p_after);
 	static bool _splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
 	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change);
 	// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
 	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change);
+	// An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
+	static void _set_text(const Ref<DataFileTable> &p_table, const String &p_text);
+	static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after);
 	static UndoRedo *_get_history(int p_history_id);
 	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 
@@ -140,7 +144,7 @@ public:
 	static void rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
 	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type);
 
-	// The text of a JSON or TextDataFormat resource (CSV included): the kept text, or the encoded data.
+	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
 	static String get_text(const Resource *p_resource);
 	static TextEditorBase *get_text_editor(const Ref<Resource> &p_resource);
 	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works

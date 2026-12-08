@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/pck_mount_result.h"
 #include "core/object/object.h"
 #include "core/os/thread.h"
 #include "core/string/localization_catalog.h"
@@ -137,7 +138,7 @@ private:
 	void _on_fallback_locale_changed(const String &p_locale);
 	void _update_locales(bool p_all);
 	void _on_manifest_file(const String &p_name, const String &p_path);
-	void _on_pack(const String &p_path);
+	void _on_pack(const String &p_path, const Ref<PCKMountResult> &p_result = Ref<PCKMountResult>());
 	void _reload_project_catalogs();
 
 protected:

@@ -119,14 +119,12 @@ XMLReader::Markup XMLReader::_scan_markup(LocalVector<uint8_t> *r_bytes, String 
 
 // The table below another element (the codec's table name is a child of the root): the whole file once.
 Error XMLReader::_read_whole() {
-	Dictionary root;
-	int line = 0;
-	String message;
-	const Error err = XML::parse_text(_read_all_text(), root, message, line);
+	Variant document;
+	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
-		_fail(err, vformat("Line %d: %s", line, message), line);
 		return err;
 	}
+	const Dictionary root = document;
 	Dictionary container = root;
 	const Array children = root.get(XML::KEY_CHILDREN, Array());
 	for (const Variant &child : children) {
@@ -524,15 +522,15 @@ bool XMLReader::_read_next() {
 	return true;
 }
 
-Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLReader>(p_path, nullptr, p_options);
+Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<XMLReader>(String(), &p_bytes, p_options);
+Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void XMLReader::_bind_methods() {
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options", "format"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options", "format"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 }

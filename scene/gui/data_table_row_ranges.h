@@ -262,7 +262,8 @@ public:
 	}
 
 	// Adds the rows in p_rows (any order, duplicates allowed); p_rows is sorted in place.
-	void add_rows(LocalVector<int32_t> &r_rows) {
+	// Not inlined: with a list of known size GCC -O3 reports the insertion sort as undefined (-Waggressive-loop-optimizations).
+	_NO_INLINE_ void add_rows(LocalVector<int32_t> &r_rows) {
 		r_rows.sort();
 		int i = 0;
 		while (i < int(r_rows.size())) {

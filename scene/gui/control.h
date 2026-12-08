@@ -333,13 +333,29 @@ private:
 		StringName theme_type_variation;
 
 		bool bulk_theme_override = false;
-		Theme::ThemeIconMap theme_icon_override;
-		Theme::ThemeStyleMap theme_style_override;
-		Theme::ThemeFontMap theme_font_override;
-		Theme::ThemeFontSizeMap theme_font_size_override;
-		Theme::ThemeColorMap theme_color_override;
-		Theme::ThemeConstantMap theme_constant_override;
-		Theme::ThemeSoundMap theme_sound_override;
+
+		// Truely (#664): the override maps are rarely used, so they are created on the first override.
+		struct ThemeOverrides {
+			Theme::ThemeIconMap theme_icon_override;
+			Theme::ThemeStyleMap theme_style_override;
+			Theme::ThemeFontMap theme_font_override;
+			Theme::ThemeFontSizeMap theme_font_size_override;
+			Theme::ThemeColorMap theme_color_override;
+			Theme::ThemeConstantMap theme_constant_override;
+			Theme::ThemeSoundMap theme_sound_override;
+		};
+		ThemeOverrides *theme_overrides = nullptr;
+
+		const ThemeOverrides &theme_overrides_r() const {
+			static const ThemeOverrides empty;
+			return theme_overrides ? *theme_overrides : empty;
+		}
+		ThemeOverrides &theme_overrides_w() {
+			if (!theme_overrides) {
+				theme_overrides = memnew(ThemeOverrides);
+			}
+			return *theme_overrides;
+		}
 
 		mutable HashMap<StringName, Theme::ThemeIconMap> theme_icon_cache;
 		mutable HashMap<StringName, Theme::ThemeStyleMap> theme_style_cache;

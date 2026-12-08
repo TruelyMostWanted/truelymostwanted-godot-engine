@@ -35,7 +35,7 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
-// Settings of one validation run (DataTableSchema.validate(), TextDataFormat.validate()).
+// Settings of one validation run (DataTableSchema.validate(), TextDataFile.validate()).
 class DataTableValidationOptions : public Resource {
 	GDCLASS(DataTableValidationOptions, Resource);
 
@@ -72,6 +72,13 @@ public:
 		ISSUE_KIND_DUPLICATE_KEY,
 		ISSUE_KIND_PARSE_ERROR,
 		ISSUE_KIND_INVALID_LOCALE,
+		ISSUE_KIND_HEADING_LEVEL_SKIPPED, // Markdown (#617): the next kinds are reported by Markdown.validate().
+		ISSUE_KIND_HEADING_DUPLICATE,
+		ISSUE_KIND_CODE_FENCE_UNCLOSED,
+		ISSUE_KIND_TABLE_COLUMN_COUNT,
+		ISSUE_KIND_LINK_BROKEN,
+		ISSUE_KIND_IMAGE_BROKEN,
+		ISSUE_KIND_TRAILING_SPACES,
 		ISSUE_KIND_MAX,
 	};
 

@@ -529,6 +529,7 @@
 /tests/**/SConstruct                          @godotengine/tests @godotengine/buildsystem
 /tests/**/SCsub                               @godotengine/tests @godotengine/buildsystem
 /tests/editor/                                @godotengine/editor @godotengine/tests
+/tests/editor/doc/                            @godotengine/editor @godotengine/documentation @godotengine/tests
 
 # Thirdparty
 
@@ -568,6 +569,12 @@
 /modules/flow_graph/doc_classes/              @TruelyMostWanted @godotengine/documentation
 /modules/flow_graph/editor/                   @TruelyMostWanted @godotengine/editor
 /modules/flow_graph/tests/                    @TruelyMostWanted @godotengine/tests
+/modules/markdown/                            @TruelyMostWanted
+/modules/markdown/**/*.py                     @TruelyMostWanted @godotengine/buildsystem
+/modules/markdown/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
+/modules/markdown/doc_classes/                @TruelyMostWanted @godotengine/documentation
+/modules/markdown/editor/                     @TruelyMostWanted @godotengine/editor
+/modules/markdown/tests/                      @TruelyMostWanted @godotengine/tests
 /thirdparty/sqlite/                           @TruelyMostWanted @godotengine/buildsystem
 /servers/settings/                            @TruelyMostWanted
 /servers/settings/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem

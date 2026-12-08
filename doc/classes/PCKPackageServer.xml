@@ -122,6 +122,7 @@
 				Returns [constant ERR_FILE_NOT_FOUND] if the file does not exist and [constant ERR_FILE_UNRECOGNIZED] if it is not a pack this engine can mount (for example a pack of a newer engine version). These errors are not printed, so that games can probe for optional packs.
 				Returns [constant ERR_CYCLIC_LINK] and prints an error if [param replace_files] is [code]true[/code] and [param path] is a [code]res://[/code] path that the pack itself contains: the pack would replace itself, and every later open of the pack would read from it again.
 				[b]Note:[/b] Encrypted packs are mounted with the script encryption key compiled into the engine.
+				[b]Note:[/b] Without a main pack (in the editor and in tool scripts), mounting switches [code]res://[/code] to the directory access of packs, as [method ProjectSettings.load_resource_pack] does, so renaming or removing files in [code]res://[/code] fails afterwards.
 			</description>
 		</method>
 		<method name="open">
@@ -178,14 +179,22 @@
 		</signal>
 		<signal name="pack_mounted">
 			<param index="0" name="path" type="String" />
+			<param index="1" name="result" type="PCKMountResult" />
 			<description>
-				Emitted on the main thread after the pack [param path] was mounted with [method mount] or [method ProjectSettings.load_resource_pack].
+				Emitted on the main thread after the pack [param path] was mounted with [method mount] or [method ProjectSettings.load_resource_pack]. [param result] lists the files the pack added, replaced and removed. The lists are collected while the pack is read, so the signal costs no second scan. Cached resources of replaced files are already handled (see [member ProjectSettings.application/packs/replaced_resources]).
 			</description>
 		</signal>
 		<signal name="pack_unmounted">
 			<param index="0" name="path" type="String" />
+			<param index="1" name="result" type="PCKMountResult" />
 			<description>
-				Emitted on the main thread after the pack [param path] was unmounted with [method unmount].
+				Emitted on the main thread after the pack [param path] was unmounted with [method unmount]. [param result] lists the files that disappeared ([member PCKMountResult.removed_files]) and the files that an earlier pack or a removal of the unmounted pack gave back ([member PCKMountResult.restored_files]).
+			</description>
+		</signal>
+		<signal name="resources_reloaded">
+			<param index="0" name="paths" type="PackedStringArray" />
+			<description>
+				Emitted on the main thread, right after [signal pack_mounted] or [signal pack_unmounted], when cached resources were reloaded or evicted because a pack changed their file. [param paths] are the [code]res://[/code] paths of these resources. Not emitted when [member ProjectSettings.application/packs/replaced_resources] is [code]Keep[/code] or no replaced file was cached.
 			</description>
 		</signal>
 	</signals>
@@ -198,6 +207,15 @@
 		</constant>
 		<constant name="EXTRACT_RENAME" value="2" enum="ExtractPolicy">
 			[method extract] writes files that already exist in the target folder under a free name ([code]a_2.txt[/code], [code]a_3.txt[/code], …) and lists them in [member PCKExtractResult.renamed].
+		</constant>
+		<constant name="REPLACED_KEEP" value="0" enum="ReplacedResources">
+			Cached resources keep their old content when a pack replaces their file. Value [code]Keep[/code] of [member ProjectSettings.application/packs/replaced_resources].
+		</constant>
+		<constant name="REPLACED_RELOAD" value="1" enum="ReplacedResources">
+			Cached resources are reloaded in place with [code]Resource.reload_from_file()[/code]. Value [code]Reload[/code] (default).
+		</constant>
+		<constant name="REPLACED_EVICT" value="2" enum="ReplacedResources">
+			Cached resources are removed from the cache (their path is cleared), so the next [method ResourceLoader.load] reads the new file. Value [code]Evict[/code].
 		</constant>
 	</constants>
 </class>

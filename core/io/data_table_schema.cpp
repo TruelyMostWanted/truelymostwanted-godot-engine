@@ -30,6 +30,7 @@
 
 #include "data_table_schema.h"
 
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
@@ -300,7 +301,7 @@ Variant DataTableSchema::convert_value(const StringName &p_column_name, const St
 	return value;
 }
 
-Ref<DataTableSchema> DataTableSchema::create_from_dictionary(const Dictionary &p_dictionary) {
+Ref<DataTableSchema> DataTableSchema::create_from_data(const Dictionary &p_dictionary) {
 	Ref<DataTableSchema> schema;
 	schema.instantiate();
 	for (const KeyValue<Variant, Variant> &entry : p_dictionary) {
@@ -315,11 +316,11 @@ Ref<DataTableSchema> DataTableSchema::create_from_dictionary(const Dictionary &p
 			field->set_value_type(Variant::Type((int)shape));
 		} else if (shape.get_type() == Variant::DICTIONARY) {
 			field->set_value_type(Variant::DICTIONARY);
-			field->set_schema(create_from_dictionary(shape));
+			field->set_schema(create_from_data(shape));
 		} else if (elements.size() == 1) {
 			field->set_value_type(Variant::ARRAY);
 			if (elements[0].get_type() == Variant::DICTIONARY) {
-				field->set_element_schema(create_from_dictionary(elements[0]));
+				field->set_element_schema(create_from_data(elements[0]));
 			} else {
 				field->set_element_type(Variant::Type((int)elements[0]));
 			}
@@ -358,7 +359,7 @@ static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array
 		const int colon = p_info.hint_string.find_char(':');
 		const String type_part = (colon > 0 ? p_info.hint_string.substr(0, colon) : p_info.hint_string).get_slicec('/', 0);
 		if (type_part.is_valid_int()) {
-			element_type = Variant::Type(type_part.to_int());
+			element_type = Variant::Type(NumberText::to_int(type_part));
 			element_class = colon > 0 ? p_info.hint_string.substr(colon + 1) : String();
 		} else if (Variant::get_type_by_name(type_part) != Variant::VARIANT_MAX) {
 			element_type = Variant::get_type_by_name(type_part);
@@ -561,7 +562,7 @@ void DataTableSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_column", "index"), &DataTableSchema::remove_column);
 	ClassDB::bind_method(D_METHOD("validate", "data", "options"), &DataTableSchema::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 	ClassDB::bind_method(D_METHOD("convert_value", "column_name", "text"), &DataTableSchema::convert_value);
-	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_dictionary", "dictionary"), &DataTableSchema::create_from_dictionary);
+	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_data", "dictionary"), &DataTableSchema::create_from_data);
 	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_resource", "resource", "options"), &DataTableSchema::create_from_resource, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTableSchema", D_METHOD("create_from_class", "type"), &DataTableSchema::create_from_class);
 

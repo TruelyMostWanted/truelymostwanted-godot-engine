@@ -175,7 +175,7 @@ int64_t DataOperation::_column_bytes(const DataTable::Column &p_column) {
 }
 
 int64_t DataOperation::get_memory_usage() const {
-	int64_t bytes = sizeof(DataOperation) + (rows.size() + columns.size()) * sizeof(int32_t) + (values.size() + old_values.size()) * sizeof(Variant);
+	int64_t bytes = sizeof(DataOperation) + (rows.size() + columns.size()) * sizeof(int32_t) + values.size() * sizeof(Variant);
 	if (!extra) {
 		return bytes;
 	}
@@ -295,13 +295,14 @@ void DataOperation::_apply_cells(DataTable *p_table, bool p_revert) {
 	if (rows.is_empty()) {
 		return;
 	}
+	const uint32_t count = rows.size();
 	if (!p_revert) {
-		old_values.resize(rows.size());
-		for (uint32_t i = 0; i < rows.size(); i++) {
-			old_values[i] = p_table->_has_cell(rows[i], columns[i]) ? p_table->_get_cell(rows[i], columns[i]) : Variant();
+		values.resize(count * 2);
+		for (uint32_t i = 0; i < count; i++) {
+			values[count + i] = p_table->_has_cell(rows[i], columns[i]) ? p_table->_get_cell(rows[i], columns[i]) : Variant();
 		}
 	}
-	const LocalVector<Variant> &cells = p_revert ? old_values : values;
+	const Variant *cells = values.ptr() + (p_revert ? count : 0);
 	int first_row = rows[0];
 	int last_row = rows[0];
 	int first_column = columns[0];

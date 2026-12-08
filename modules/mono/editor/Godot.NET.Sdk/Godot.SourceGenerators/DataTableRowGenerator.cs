@@ -50,7 +50,8 @@ namespace Godot.SourceGenerators
             if (context.IsGodotSourceGeneratorDisabled("DataTableRow"))
                 return;
 
-            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            // A partial class has one declaration per part; I key by the full name (a HashSet of symbols trips RS1024).
+            var seen = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var tree in context.Compilation.SyntaxTrees)
             {
@@ -64,7 +65,7 @@ namespace Godot.SourceGenerators
                     if (model.GetDeclaredSymbol(cds) is not INamedTypeSymbol symbol || !HasAttribute(symbol, RowAttribute))
                         continue;
 
-                    if (!seen.Add(symbol))
+                    if (!seen.Add(symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
                         continue;
 
                     if (cds is not ClassDeclarationSyntax || !cds.IsPartial() || symbol.IsGenericType ||

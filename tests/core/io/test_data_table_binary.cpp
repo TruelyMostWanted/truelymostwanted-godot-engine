@@ -43,7 +43,7 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/object/callable_mp.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For sqlite.
+#include "modules/modules_enabled.gen.h" // For sqlite, yaml and toml.
 
 namespace TestDataTableBinary {
 
@@ -774,12 +774,25 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 		CHECK(reader->get_row_index() == 1);
 	}
 	flyweight_stop_after = -1;
-	CHECK(formats_tested >= 5);
+	// JSON, CSV, XML and binary are in core (INI is skipped above); YAML, TOML and SQLite come from modules.
+	int formats_expected = 4;
+#ifdef MODULE_YAML_ENABLED
+	formats_expected++;
+#endif // MODULE_YAML_ENABLED
+#ifdef MODULE_TOML_ENABLED
+	formats_expected++;
+#endif // MODULE_TOML_ENABLED
+#ifdef MODULE_SQLITE_ENABLED
+	formats_expected++;
+#endif // MODULE_SQLITE_ENABLED
+	CHECK(formats_tested == formats_expected);
 }
 
+#ifdef DEBUG_ENABLED
 static bool callback_without_argument() {
 	return false;
 }
+#endif // DEBUG_ENABLED
 
 TEST_CASE("[DataTableReader] read_each_into() reports a callback that cannot be called") {
 	Ref<DataTable> table;
@@ -794,10 +807,13 @@ TEST_CASE("[DataTableReader] read_each_into() reports a callback that cannot be 
 	REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
 	Ref<DataTableColumn> target;
 	target.instantiate();
+#ifdef DEBUG_ENABLED
+	// I can run this only in debug builds: a release build does not check the argument count of a callable_mp.
 	ERR_PRINT_OFF;
 	CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&callback_without_argument)) == 1);
 	ERR_PRINT_ON;
 	CHECK_FALSE(reader->is_eof());
+#endif // DEBUG_ENABLED
 }
 
 TEST_CASE("[DataTableReader] read_columns() reads typed pages with absent bitmaps") {

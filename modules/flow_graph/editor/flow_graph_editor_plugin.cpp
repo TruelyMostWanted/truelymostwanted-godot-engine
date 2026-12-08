@@ -34,6 +34,7 @@
 #include "../flow_graph_debugger.h"
 #include "../flow_nodes.h"
 
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -125,7 +126,8 @@ Color FlowGraphEditor::_slot_color(const Ref<FlowPort> &p_port) {
 
 // Graph elements are named "n<node id>" and "f<frame index>".
 int FlowGraphEditor::_element_id(const StringName &p_name) {
-	return String(p_name).substr(1).to_int();
+	const int64_t id = NumberText::to_int(String(p_name).substr(1));
+	return id >= 0 && id <= INT32_MAX ? int(id) : FlowGraph::NODE_ID_NONE;
 }
 
 Vector2 FlowGraphEditor::_to_graph_position(const Vector2 &p_local) const {

@@ -47,7 +47,7 @@ PackedStringArray CallableServer::get_declared_names() {
 	return project->get_setting(SETTING_NAMES, PackedStringArray());
 }
 
-bool CallableServer::_is_dead(const Callable &p_callable) {
+bool CallableServer::is_dead(const Callable &p_callable) {
 	if (p_callable.is_custom()) {
 		// A custom callable reports no object once its object is freed, so only its own check can tell.
 		return !p_callable.is_valid();
@@ -63,7 +63,7 @@ bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> *r
 	LocalVector<Entry> *list = entries.getptr(p_name);
 	if (list) {
 		for (uint32_t i = 0; i < list->size();) {
-			if (_is_dead((*list)[i].callable)) {
+			if (is_dead((*list)[i].callable)) {
 				list->remove_at(i);
 				continue;
 			}
@@ -186,7 +186,7 @@ bool CallableServer::has(const StringName &p_name) const {
 		return false;
 	}
 	for (const Entry &entry : *list) {
-		if (!_is_dead(entry.callable)) {
+		if (!is_dead(entry.callable)) {
 			return true;
 		}
 	}
@@ -199,7 +199,7 @@ TypedArray<Callable> CallableServer::get_callables(const StringName &p_name) con
 	const LocalVector<Entry> *list = entries.getptr(p_name);
 	if (list) {
 		for (const Entry &entry : *list) {
-			if (!_is_dead(entry.callable)) {
+			if (!is_dead(entry.callable)) {
 				result.push_back(entry.callable);
 			}
 		}
@@ -213,7 +213,7 @@ PackedStringArray CallableServer::get_names() const {
 		MutexLock lock(mutex);
 		for (const KeyValue<StringName, LocalVector<Entry>> &kv : entries) {
 			for (const Entry &entry : kv.value) {
-				if (!_is_dead(entry.callable)) {
+				if (!is_dead(entry.callable)) {
 					result.push_back(kv.key);
 					break;
 				}

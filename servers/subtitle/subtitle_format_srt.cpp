@@ -30,6 +30,7 @@
 
 #include "subtitle_format_srt.h"
 
+#include "core/io/number_text.h"
 #include "core/string/char_utils.h"
 
 static const char32_t MUSIC_NOTE = 0x266A; // ♪
@@ -105,11 +106,11 @@ bool SubtitleFormatSRT::parse_time(const String &p_text, double &r_seconds) {
 	}
 	double seconds = 0.0;
 	for (const String &part : parts) {
-		seconds = seconds * 60.0 + double(part.to_int());
+		seconds = seconds * 60.0 + double(NumberText::to_int(part));
 	}
 	if (!fraction.is_empty()) {
 		// "5" is half a second, "500" too: the digits are a decimal fraction.
-		seconds += double(fraction.to_int()) / Math::pow(10.0, double(fraction.length()));
+		seconds += double(NumberText::to_int(fraction)) / Math::pow(10.0, double(fraction.length()));
 	}
 	r_seconds = seconds;
 	return true;

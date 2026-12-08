@@ -33,7 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/data_table_view.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
@@ -263,7 +263,12 @@ void DataTableActions::_apply(const Ref<DataFileTable> &p_table, const Ref<DataO
 void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change) {
 	p_table->flush();
 	String text;
-	const bool exact = _splice_text(p_table->get_kept_text(), p_text_change, false, text);
+	// An edit that dropped the text keeps the whole text before it: undo gives it back and clears the notice (#581).
+	const bool dropped = p_text_change.size() == 1;
+	if (dropped) {
+		text = p_text_change[0];
+	}
+	const bool exact = dropped ? !text.is_empty() : _splice_text(p_table->get_kept_text(), p_text_change, false, text);
 	if (p_table->get_table()->revert_operation(p_operation) != OK) {
 		return; // Nothing changed: the origins and the file stay as they are.
 	}
@@ -275,6 +280,38 @@ void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<Data
 	if (exact && p_table->get_kept_text() != text) {
 		p_table->set_kept_text(text);
 	}
+	if (dropped && exact) {
+		p_table->clear_text_notice();
+	}
+}
+
+void DataTableActions::_set_text(const Ref<DataFileTable> &p_table, const String &p_text) {
+	p_table->flush();
+	if (p_table->get_kept_text() != p_text) {
+		p_table->set_kept_text(p_text);
+	}
+}
+
+bool DataTableActions::_record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		undo_redo->create_action_for_history(p_name, p_history_id);
+		undo_redo->force_fixed_history();
+		history = undo_redo->get_history_undo_redo(p_history_id);
+	} else {
+		ERR_FAIL_NULL_V(history, false);
+		history->create_action(p_name);
+	}
+	history->add_do_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_after));
+	history->add_undo_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_before));
+	if (undo_redo) {
+		undo_redo->commit_action(false);
+	} else {
+		history->commit_action(false);
+	}
+	last_cells.erase(p_history_id);
+	return true;
 }
 
 UndoRedo *DataTableActions::_get_history(int p_history_id) {
@@ -321,9 +358,9 @@ bool DataTableActions::_merge(int p_history_id, const Ref<DataFileTable> &p_tabl
 		return false;
 	}
 	if (has_text) {
-		// The action holds the same Array: it is updated in place (emptied when the source dropped its text).
+		// The action holds the same Array: it is updated in place ([whole text before] when the source dropped its text).
 		const String after = p_table->get_kept_text();
-		const Array change = after.is_empty() ? Array() : _text_change(before, after);
+		const Array change = after.is_empty() ? Array{ before } : _text_change(before, after);
 		last->text_change.resize(change.size());
 		for (int i = 0; i < change.size(); i++) {
 			last->text_change[i] = change[i];
@@ -491,13 +528,21 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 	if (p_table->get_table()->apply_operation(p_operation) != OK) {
 		return false;
 	}
+	const int rows_applied = p_table->get_row_count();
+	const int columns_applied = p_table->get_column_count();
 	p_table->flush();
 	if (error_before == OK && p_table->get_last_error() != OK) {
 		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
 	}
-	// Only while the source keeps its text before and after (a format that drops it encodes its data on save).
+	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
+		// The source read the file again in another shape (an INI section without keys is no row): the operation
+		// cannot be reverted on this table any more, so the action keeps the text before and after it (#729).
+		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text());
+	}
+	// Only while the source keeps its text (a format without it encodes its data on save). An edit that drops the text
+	// keeps the whole text before it, [text], so undo restores it exactly.
 	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
-	const Array text_change = text_after.is_empty() ? Array() : _text_change(text_before, text_after);
+	const Array text_change = text_before.is_empty() ? Array() : (text_after.is_empty() ? Array{ text_before } : _text_change(text_before, text_after));
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	UndoRedo *history = test_undo_redo;
 	if (undo_redo) {
@@ -713,14 +758,12 @@ void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> 
 }
 
 String DataTableActions::get_text(const Resource *p_resource) {
-	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
-		const String text = json->get_parsed_text();
-		// Full precision: numbers the edit did not touch keep their value.
-		return text.is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : text;
-	}
-	if (const TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource)) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
 		const String text = format->get_parsed_text();
 		return text.is_empty() ? format->encode_to_text() : text;
+	}
+	if (const TextFile *file = Object::cast_to<TextFile>(p_resource)) {
+		return file->get_text(); // Markdown (#617).
 	}
 	return String();
 }
@@ -735,18 +778,17 @@ TextEditorBase *DataTableActions::get_text_editor(const Ref<Resource> &p_resourc
 String DataTableActions::take_over_text(const Ref<Resource> &p_resource) {
 	TextEditorBase *text_editor = get_text_editor(p_resource);
 	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
-	JSON *json = Object::cast_to<JSON>(p_resource.ptr());
-	TextDataFormat *format = Object::cast_to<TextDataFormat>(p_resource.ptr());
+	TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (text_edit && text_edit->get_text() != _data_table_actions_lf(get_text(p_resource.ptr()))) {
-		if (json) {
-			json->parse(text_edit->get_text(), true);
-			json->emit_changed(); // JSON.parse() emits no `changed`: the table rebuilds with it.
-		} else if (format) {
+		if (format) {
 			format->parse(text_edit->get_text(), true); // Emits `changed`.
 		}
 	}
-	if (json) {
-		return json->get_error_message();
+	if (text_edit && !format) {
+		TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+		if (file && text_edit->get_text() != file->get_text()) {
+			file->set_text(text_edit->get_text()); // Markdown (#617): the text typed since the last idle check.
+		}
 	}
 	return format ? format->get_error_message() : String();
 }

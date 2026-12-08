@@ -32,6 +32,7 @@
 
 #include "core/io/file_access_memory.h"
 #include "core/io/ini_format.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/record_scan.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
@@ -227,6 +228,40 @@ String RecordReader::_read_all_text() {
 	const int64_t read = int64_t(file->get_buffer(bytes.ptr(), bytes.size()));
 	window.rewind_to_start();
 	return String::utf8((const char *)bytes.ptr(), int(read));
+}
+
+Error RecordReader::_parse_document_text(const String &p_text, Variant &r_document) {
+	// A copy of the given format: parsing sets its data, layout and error, the caller's instance stays as it is.
+	Ref<TextDataFile> parser = format_source.is_valid() ? Ref<TextDataFile>(format_source->duplicate()) : _new_format();
+	parser->apply_path_defaults(path.is_empty() ? "document." + extension : path);
+	const Error err = parser->parse(p_text);
+	if (err != OK) {
+		const int error_at = parser->get_error_line() + (Object::cast_to<JSON>(parser.ptr()) ? 1 : 0); // JSON keeps Godot's 0-based error line, the message counts from 1.
+		_fail(err, vformat("Line %d: %s", error_at, parser->get_error_message()), error_at);
+		return err;
+	}
+	r_document = parser->get_data();
+	return OK;
+}
+
+Variant RecordReader::parse_document() {
+	ERR_FAIL_COND_V_MSG(!opened, Variant(), "Open a file or a buffer first.");
+	String text;
+	if (from_bytes) {
+		text = _read_all_text(); // Reads the buffer, the window stays where it is.
+	} else {
+		Error err = OK;
+		text = FileAccess::get_file_as_string(path, &err);
+		if (err != OK) {
+			_fail(err, vformat("Cannot read \"%s\".", path), 0);
+			return Variant();
+		}
+	}
+	Variant document;
+	if (_parse_document_text(text, document) != OK) {
+		return Variant();
+	}
+	return document;
 }
 
 void RecordReader::_fall_back_records(const Array &p_records, const String &p_reason) {
@@ -467,12 +502,14 @@ Error RecordReader::_reopen() {
 	return OK;
 }
 
-Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options) {
+Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	close();
 	options = p_options;
 	if (options.is_null()) {
 		options.instantiate();
 	}
+	text_options = ResourceTextSerializer::get_options(options, p_format);
+	format_source = Ref<TextDataFile>(Object::cast_to<TextDataFile>(p_format.ptr()));
 	max_record_size = options->get_max_record_size() > 0 ? options->get_max_record_size() : DEFAULT_MAX_RECORD_SIZE;
 	path = p_path;
 	from_bytes = p_bytes != nullptr;
@@ -497,12 +534,12 @@ Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, 
 	return err;
 }
 
-Error RecordReader::open_file(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open(p_path, nullptr, p_options);
+Error RecordReader::open_file(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open(p_path, nullptr, p_options, p_format);
 }
 
-Error RecordReader::open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open(String(), &p_bytes, p_options);
+Error RecordReader::open_bytes(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	return _open(String(), &p_bytes, p_options, p_format);
 }
 
 void RecordReader::close() {
@@ -660,6 +697,7 @@ RecordReader::~RecordReader() {
 
 void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("close"), &RecordReader::close);
+	ClassDB::bind_method(D_METHOD("parse_document"), &RecordReader::parse_document);
 	ClassDB::bind_method(D_METHOD("is_open"), &RecordReader::is_open);
 	ClassDB::bind_method(D_METHOD("get_path"), &RecordReader::get_path);
 	ClassDB::bind_method(D_METHOD("is_eof"), &RecordReader::is_eof);
@@ -679,49 +717,19 @@ void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("count_records"), &RecordReader::count_records);
 }
 
-// INIReader: lines straight from the window; values like ConfigFile (ResourceTextSerializer::ini_text_to_value()).
+// INIReader: lines straight from the window; values like ConfigFile (INI::text_to_value()).
 
 INIReader::LineKind INIReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
-	const char *begin = p_begin;
-	const char *end = p_end;
-	while (begin < end && uint8_t(*begin) <= ' ') {
-		begin++;
-	}
-	if (begin == end || *begin == ';' || *begin == '#') {
-		return LINE_SKIP;
-	}
-	if (*begin == '[') {
-		const char *stop = end;
-		while (stop > begin && uint8_t(stop[-1]) <= ' ') {
-			stop--;
-		}
-		if (stop - begin < 2 || stop[-1] != ']') {
-			return LINE_SLOW;
-		}
-		const char *inner = begin + 1;
-		const char *inner_end = stop - 1;
-		while (inner < inner_end && uint8_t(*inner) <= ' ') {
-			inner++;
-		}
-		while (inner_end > inner && uint8_t(inner_end[-1]) <= ' ') {
-			inner_end--;
-		}
-		for (const char *c = inner; c < inner_end; c++) {
-			if (uint8_t(*c) >= 0x80) {
-				return LINE_SLOW;
-			}
-		}
-		r_name = inner;
-		r_name_end = inner_end;
-		return LINE_SECTION;
-	}
-	if (uint8_t(*begin) < 0x80) {
-		const char *equal = (const char *)memchr(begin, '=', end - begin);
-		if (equal != nullptr && equal != begin) {
+	switch (KeyValueScanner::classify_bytes(p_begin, p_end, r_name, r_name_end)) {
+		case KeyValueScanner::KIND_SKIP:
+			return LINE_SKIP;
+		case KeyValueScanner::KIND_SECTION:
+			return LINE_SECTION;
+		case KeyValueScanner::KIND_ENTRY:
 			return LINE_KEY;
-		}
+		default:
+			return LINE_SLOW;
 	}
-	return LINE_SLOW;
 }
 
 INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end) {
@@ -733,29 +741,28 @@ INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p
 			return kind;
 		}
 	}
-	const String text = String::utf8(p_begin, int(p_end - p_begin)).strip_edges();
-	if (text.is_empty() || text[0] == ';' || text[0] == '#') {
-		return LINE_SKIP;
-	}
-	if (text[0] == '[') {
-		if (!text.ends_with("]")) {
-			_fail(ERR_PARSE_ERROR, vformat("Line %d: ']' expected.", p_line), p_line);
+	String name;
+	String value;
+	String scan_error;
+	switch (KeyValueScanner::classify(String::utf8(p_begin, int(p_end - p_begin)), p_line == 1, name, value, scan_error)) {
+		case KeyValueScanner::KIND_SKIP:
+			return LINE_SKIP;
+		case KeyValueScanner::KIND_SECTION: {
+			const CharString name_utf8 = name.utf8();
+			name_scratch.clear();
+			if (name_utf8.length() > 0) {
+				RecordScan::append(name_scratch, name_utf8.get_data(), name_utf8.get_data() + name_utf8.length());
+			}
+			r_name = name_scratch.ptr();
+			r_name_end = r_name + name_scratch.size();
+			return LINE_SECTION;
+		}
+		case KeyValueScanner::KIND_ENTRY:
+			return LINE_KEY;
+		default:
+			_fail(ERR_PARSE_ERROR, vformat("Line %d: %s", p_line, scan_error), p_line);
 			return LINE_ERROR;
-		}
-		const CharString name = text.substr(1, text.length() - 2).strip_edges().utf8();
-		name_scratch.clear();
-		if (name.length() > 0) {
-			RecordScan::append(name_scratch, name.get_data(), name.get_data() + name.length());
-		}
-		r_name = name_scratch.ptr();
-		r_name_end = r_name + name_scratch.size();
-		return LINE_SECTION;
 	}
-	if (text.find_char('=') <= 0) {
-		_fail(ERR_PARSE_ERROR, vformat("Line %d: 'key=value' expected.", p_line), p_line);
-		return LINE_ERROR;
-	}
-	return LINE_KEY;
 }
 
 bool INIReader::_read_line_bytes(int &r_line) {
@@ -773,13 +780,14 @@ bool INIReader::_read_line_bytes(int &r_line) {
 bool INIReader::_section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const {
 	r_sub = p_name_end;
 	r_sub_end = p_name_end;
-	if (!listed) {
-		r_id = p_name;
-		r_id_end = p_name_end;
-		return p_name_end > p_name;
-	}
 	const size_t prefix_length = prefix_utf8.length();
 	const size_t length = size_t(p_name_end - p_name);
+	if (!listed) {
+		// A one-row table: only the section named like the table.
+		r_id = p_name;
+		r_id_end = p_name_end;
+		return length > 0 && length == prefix_length && memcmp(p_name, prefix_utf8.get_data(), prefix_length) == 0;
+	}
 	if (length <= prefix_length + 1 || memcmp(p_name, prefix_utf8.get_data(), prefix_length) != 0 || (p_name[prefix_length] != '.' && p_name[prefix_length] != '/')) {
 		return false;
 	}
@@ -813,42 +821,78 @@ static bool _ini_is_int(const char *p_begin, const char *p_end) {
 	return true;
 }
 
+String INIReader::get_section_table(const String &p_section) {
+	for (int i = 0; i < p_section.length(); i++) {
+		if (p_section[i] == '.' || p_section[i] == '/') {
+			return i > 0 ? p_section.substr(0, i) : p_section;
+		}
+	}
+	return p_section;
+}
+
 Error INIReader::_start() {
-	// Pass 1 over the section lines: the prefix of the listed sections (the codec rules: the table name, or the first
-	// section with a '.' or '/'). Pass 2: numbered ids, the records together, the record count. Both read the bytes of the
-	// window; no String is made for a plain section line.
-	prefix = table_hint;
-	prefix_utf8 = prefix.utf8();
-	listed = false;
+	// Pass 1 over the section lines: the tables of the file (#728), one per prefix before '.' or '/' (a list of records) and
+	// one per section without a separator (a one-row table). The table is the table name, else the first one; a name that
+	// is no table of the file reads the first one too (the SQLite rule). Pass 2: numbered ids, the records together, the
+	// record count. Both read the bytes of the window; no String is made for a plain section line.
+	file_tables.clear();
+	HashMap<String, bool> table_listed; // Table name -> one of its sections has a separator.
+	LocalVector<char> last_table; // The table of the last section line, as bytes.
+	bool has_last_table = false;
+	bool last_listed = false;
 	_for_each_line([&](const char *p_begin, const char *p_end, int p_line) {
+		if (fast_scan) {
+			const char *first = p_begin;
+			while (first < p_end && uint8_t(*first) <= ' ') {
+				first++;
+			}
+			if (first < p_end && *first != '[') {
+				return true; // No section line, a key or a comment: pass 2 checks it.
+			}
+		}
 		const char *name = nullptr;
 		const char *name_end = nullptr;
 		const LineKind kind = _classify_line(p_begin, p_end, p_line, name, name_end);
 		if (kind == LINE_ERROR) {
 			return false;
 		}
-		if (kind != LINE_SECTION) {
+		if (kind != LINE_SECTION || name == name_end) {
 			return true;
 		}
 		const char *separator = name;
 		while (separator < name_end && *separator != '.' && *separator != '/') {
 			separator++;
 		}
-		if (separator > name && separator < name_end) {
-			listed = true;
-			if (prefix.is_empty()) {
-				prefix = String::utf8(name, int(separator - name));
-				prefix_utf8 = prefix.utf8();
-			}
-			if (size_t(separator - name) == prefix_utf8.length() && memcmp(name, prefix_utf8.get_data(), prefix_utf8.length()) == 0) {
-				return false;
-			}
+		const bool has_separator = separator > name && separator < name_end;
+		const size_t length = size_t((has_separator ? separator : name_end) - name);
+		if (has_last_table && has_separator == last_listed && last_table.size() == length && memcmp(last_table.ptr(), name, length) == 0) {
+			return true; // The next section of the same table: no String.
+		}
+		last_table.resize(length);
+		memcpy(last_table.ptr(), name, length);
+		has_last_table = true;
+		last_listed = has_separator;
+		const String table = String::utf8(name, int(length));
+		bool *found = table_listed.getptr(table);
+		if (found == nullptr) {
+			file_tables.push_back(table);
+			table_listed.insert(table, has_separator);
+		} else if (has_separator) {
+			*found = true;
 		}
 		return true;
 	});
 	if (error != OK) {
 		return error;
 	}
+	prefix = String();
+	if (!table_hint.is_empty() && table_listed.has(table_hint)) {
+		prefix = table_hint;
+	} else if (!file_tables.is_empty()) {
+		prefix = file_tables[0];
+	}
+	prefix_utf8 = prefix.utf8();
+	listed = !prefix.is_empty() && table_listed[prefix];
 	window.rewind_to_start();
 	bool numbered = listed;
 	bool together = true;
@@ -908,8 +952,8 @@ Error INIReader::_start() {
 		return error;
 	}
 	window.rewind_to_start();
-	keyed = !numbered;
-	if (listed) {
+	keyed = listed && !numbered;
+	if (!prefix.is_empty()) {
 		table_name = prefix;
 	}
 	if (together) {
@@ -922,10 +966,9 @@ Error INIReader::_start() {
 	String parse_error;
 	const Error err = INI::parse_text(_read_all_text(), sections, parse_error, error_at);
 	if (err != OK) {
-		_fail(err, parse_error, error_at);
+		_fail(err, parse_error.begins_with("Line ") || error_at <= 0 ? parse_error : vformat("Line %d: %s", error_at, parse_error), error_at);
 		return err;
 	}
-	LocalVector<String> ids;
 	Array rows;
 	HashMap<String, int> row_of_id;
 	for (const KeyValue<Variant, Variant> &entry : sections) {
@@ -1215,16 +1258,11 @@ bool INIReader::_read_next() {
 		if (!in_record) {
 			continue;
 		}
-		const String line_text = String::utf8((const char *)record_bytes.ptr(), record_bytes.size()).strip_edges();
-		const int equal = line_text.find_char('=');
-		String key = line_text.substr(0, equal).strip_edges();
-		if (key.begins_with("\"")) {
-			const Variant parsed = ResourceTextSerializer::ini_text_to_value(key);
-			if (parsed.get_type() == Variant::STRING) {
-				key = parsed;
-			}
-		}
-		const Variant value = ResourceTextSerializer::ini_text_to_value(line_text.substr(equal + 1));
+		String key;
+		String value_text;
+		String scan_error;
+		KeyValueScanner::classify(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()), false, key, value_text, scan_error);
+		const Variant value = INI::text_to_value(value_text);
 		if (current_sub.is_empty()) {
 			_field_value(key, value);
 		} else {
@@ -1237,17 +1275,17 @@ bool INIReader::_read_next() {
 	return true;
 }
 
-Ref<INIReader> INIReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIReader>(p_path, nullptr, p_options);
+Ref<INIReader> INIReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<INIReader> INIReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<INIReader>(String(), &p_bytes, p_options);
+Ref<INIReader> INIReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void INIReader::_bind_methods() {
-	ClassDB::bind_static_method("INIReader", D_METHOD("open", "path", "options"), &INIReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("INIReader", D_METHOD("open_buffer", "bytes", "options"), &INIReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("INIReader", D_METHOD("open", "path", "options", "format"), &INIReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+	ClassDB::bind_static_method("INIReader", D_METHOD("open_buffer", "bytes", "options", "format"), &INIReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
 }
 
 // JSONReader: a boundary scanner finds one record, JSON parses it.
@@ -1745,7 +1783,7 @@ bool JSONReader::_read_next() {
 	if (sink) {
 		const Error err = parser->parse(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()));
 		if (err != OK) {
-			const int error_at = line + MAX(parser->get_error_line() - 1, 0);
+			const int error_at = line + parser->get_error_line(); // JSON::get_error_line() is 0-based.
 			_fail(err, vformat("Line %d: %s", error_at, parser->get_error_message()), error_at);
 			return false;
 		}
@@ -1759,17 +1797,17 @@ bool JSONReader::_read_next() {
 	return true;
 }
 
-Ref<JSONReader> JSONReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONReader>(p_path, nullptr, p_options);
+Ref<JSONReader> JSONReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<JSONReader> JSONReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<JSONReader>(String(), &p_bytes, p_options);
+Ref<JSONReader> JSONReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONReader>(String(), &p_bytes, p_options, p_format);
 }
 
 void JSONReader::_bind_methods() {
-	ClassDB::bind_static_method("JSONReader", D_METHOD("open", "path", "options"), &JSONReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("JSONReader", D_METHOD("open_buffer", "bytes", "options"), &JSONReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("JSONReader", D_METHOD("open", "path", "options", "format"), &JSONReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+	ClassDB::bind_static_method("JSONReader", D_METHOD("open_buffer", "bytes", "options", "format"), &JSONReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
 }
 
 // RecordReaderCursor.
