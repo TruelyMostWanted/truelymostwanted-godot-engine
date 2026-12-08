@@ -503,6 +503,50 @@ TEST_CASE("[Audio][AudioStreamTags] load_info of an MP3 reads the ID3 tags and t
 	CHECK(info->get_bitrate() == 128000);
 	CHECK(info->get_length() == doctest::Approx((mp3.size() - tag_size) * 8.0 / 128000));
 }
+
+TEST_CASE("[Audio][AudioStreamTags] Import options show the file values as placeholders, empty stays from file") {
+	Bytes mp3 = id3v23_sample();
+	for (int i = 0; i < 3; i++) {
+		add_bytes(mp3, { 0xff, 0xfb, 0x90, 0x64 });
+		mp3.resize_initialized(mp3.size() + 413);
+	}
+	const String path = TestUtils::get_temp_path("track_info_options.mp3");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(mp3.ptr(), mp3.size());
+	file->close();
+
+	List<ResourceImporter::ImportOption> options;
+	AudioStreamTags::get_import_options(path, &options);
+	HashMap<StringName, Variant> values;
+	bool found_title = false;
+	bool found_track = false;
+	for (const ResourceImporter::ImportOption &option : options) {
+		values[option.option.name] = option.default_value;
+		if (option.option.name == "info/title") {
+			found_title = true;
+			CHECK(option.option.hint == PROPERTY_HINT_PLACEHOLDER_TEXT);
+			CHECK(option.option.hint_string == U"Grüße aus 東京");
+			CHECK(option.default_value == "");
+		} else if (option.option.name == "info/track_number") {
+			found_track = true;
+			CHECK(option.option.hint_string == "3");
+		}
+	}
+	CHECK(found_title);
+	CHECK(found_track);
+
+	// Empty options keep the file values; typed text overrides, numbers are parsed.
+	Ref<AudioStream> stream = AudioStream::load_info(path);
+	REQUIRE(stream.is_valid());
+	values["info/title"] = "Override";
+	values["info/track_number"] = "7";
+	AudioStreamTags::apply_import_options(stream.ptr(), path, values);
+	CHECK(stream->get_title() == "Override");
+	CHECK(stream->get_track_number() == 7);
+	CHECK(stream->get_artist() == U"Café");
+	CHECK(stream->get_year() == 2001);
+}
 #endif
 
 } // namespace TestAudioStreamTags

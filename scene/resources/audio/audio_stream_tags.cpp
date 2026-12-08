@@ -732,11 +732,24 @@ Ref<AudioStream> AudioStreamTags::load_info(const String &p_path) {
 	return stream;
 }
 
-void AudioStreamTags::get_import_options(List<ResourceImporter::ImportOption> *r_options) {
+void AudioStreamTags::get_import_options(const String &p_path, List<ResourceImporter::ImportOption> *r_options) {
+	// The values read from the file are shown as placeholder text, so the Import dock is not empty
+	// while an empty field still means "from the file" on every reimport.
+	Ref<AudioStream> info;
+	if (!p_path.is_empty() && FileAccess::exists(p_path)) {
+		info = load_info(p_path);
+	}
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::BOOL, "info/read_file_tags"), true));
 	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
-		const bool is_number = i >= 4 && i <= 8;
-		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(is_number ? Variant::INT : Variant::STRING, String("info/") + info_fields[i]), is_number ? Variant(0) : Variant(String())));
+		String placeholder;
+		if (info.is_valid()) {
+			const Variant value = info->get(info_fields[i]);
+			placeholder = value.get_type() == Variant::INT ? (int64_t(value) > 0 ? String::num_int64(value) : String()) : String(value);
+			placeholder = placeholder.replace("
+", " ").replace(",", ";"); // "," separates hint fields.
+		}
+		// Numbers are text options too: an integer property cannot show a placeholder.
+		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, String("info/") + info_fields[i], PROPERTY_HINT_PLACEHOLDER_TEXT, placeholder), String()));
 	}
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, SUBTITLE_PATH_HINT), String()));
 }
@@ -751,7 +764,15 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 	}
 	for (const char *field : info_fields) {
 		const Variant *value = p_options.getptr(StringName(String("info/") + field));
-		if (value && value->booleanize()) {
+		if (!value || !value->booleanize()) {
+			continue;
+		}
+		if (value->get_type() == Variant::STRING && p_stream->get(field).get_type() == Variant::INT) {
+			const String text = *value;
+			if (text.is_valid_int()) {
+				p_stream->set(field, text.to_int());
+			}
+		} else {
 			p_stream->set(field, *value);
 		}
 	}
