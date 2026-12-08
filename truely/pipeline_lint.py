@@ -57,6 +57,17 @@ PHYSICS_INCLUDES = {
     "PHYSICS_2D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_2d/', re.MULTILINE),
     "PHYSICS_3D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_3d/', re.MULTILINE),
 }
+# P26: a YAML/TOML format in a test; the minimal template builds the tests with modules_enabled_by_default=no.
+MODULE_FORMAT = re.compile(r'"\.?(?:yaml|yml|toml)"|\bFORMAT_(?:YAML|TOML)\b')
+MODULE_FORMAT_MACRO = re.compile(r"MODULE_(?:YAML|TOML)_ENABLED")
+# A line that only maps names (compares them, a `case` label, an extension lookup) or expects the format to be missing.
+MODULE_FORMAT_NAME_ONLY = re.compile(
+    r'(?:==|!=)\s*(?:[\w:]+::)?(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML)\b)'
+    r'|(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML))\s*(?:==|!=)|^\s*case\b|\w*extension\w*\(|\bERR_UNAVAILABLE\b'
+)
+# A block that checks the format at run time or registers its own implementation in the slot.
+MODULE_FORMAT_RUNTIME = re.compile(r"\bhas_format_implementation\(|\bregister_(?:format|codec)\(")
+BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 BASE = "HEAD"
@@ -75,8 +86,9 @@ def _blank_raw_strings(text: str) -> str:
 def _open_string_lines(text: str) -> list[int]:
     """P1: lines where a string literal is still open at the end (a tool wrote a real line break for \\n)."""
     found = []
+    carried = None  # A string continued by a backslash line splice (valid C++) stays open on the next line.
     for number, line in enumerate(_blank_raw_strings(text).split("\n"), 1):
-        in_string = None
+        in_string, carried = carried, None
         i = 0
         while i < len(line):
             c = line[i]
@@ -93,7 +105,9 @@ def _open_string_lines(text: str) -> list[int]:
                     continue
                 in_string = c
             i += 1
-        if in_string == '"' and not line.rstrip().endswith("\\"):
+        if in_string == '"' and line.rstrip().endswith("\\"):
+            carried = in_string
+        elif in_string == '"':
             found.append(number)
     return found
 
@@ -123,6 +137,57 @@ def _added_text(path: Path) -> str:
         if added:
             return added
     return ""
+
+
+def _top_level_blocks(code: str) -> list[tuple[int, int]]:
+    """Spans of the top-level `{...}` blocks (functions, TEST_CASEs); namespace braces do not count."""
+    spans, depth, start = [], 0, 0
+    for m in BLOCK_TOKEN.finditer(code):
+        token = m.group(0)
+        if token == "{":
+            before = code[max(0, m.start() - 80) : m.start()]
+            if depth == 0 and re.search(r'(?:namespace\s*\w*|extern\s+"C")\s*$', before):
+                continue
+            if depth == 0:
+                start = m.start()
+            depth += 1
+        elif token == "}" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                spans.append((start, m.end()))
+    return spans
+
+
+def _module_format_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded, stack = [], []
+    for line in lines:
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if directive:
+            kind, condition = directive.groups()
+            if kind in ("if", "ifdef", "ifndef"):
+                stack.append(condition)
+            elif kind == "elif" and stack:
+                stack[-1] += " " + condition
+            elif kind == "endif" and stack:
+                stack.pop()
+        guarded.append(any(MODULE_FORMAT_MACRO.search(c) for c in stack))
+    blocks = _top_level_blocks(code)
+    offset = 0
+    for number, line in enumerate(lines, 1):
+        start, offset = offset, offset + len(line) + 1
+        m = MODULE_FORMAT.search(line)
+        if not m or guarded[number - 1] or MODULE_FORMAT_NAME_ONLY.search(line):
+            continue
+        block = next((code[a:b] for a, b in blocks if a <= start < b), "")
+        if MODULE_FORMAT_RUNTIME.search(block):
+            continue
+        findings.append(
+            f"{path}:{number}: P26 `{m.group(0)}` in a test without `#ifdef MODULE_YAML_ENABLED`/`MODULE_TOML_ENABLED`"
+            " or a `has_format_implementation()` check; the minimal template builds the tests without these modules"
+        )
+    return findings
 
 
 def check(paths: list[Path]) -> list[str]:
@@ -225,6 +290,8 @@ def check(paths: list[Path]) -> list[str]:
                     findings.append(
                         f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
                     )
+        if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
+            findings += _module_format_findings(path, code)
         if path.suffix == ".cpp" and len(parts) > 2 and parts[0] == "tests" and parts[1] != ".scu":
             folder = "/" + "/".join(parts[1:-1])
             scu = Path("scu_builders.py")
