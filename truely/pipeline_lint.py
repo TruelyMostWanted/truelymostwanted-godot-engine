@@ -23,6 +23,21 @@ SYSTEM_MACRO_NAMES = re.compile(r"\b(PAGE_SIZE|PAGESIZE)\b|\b(?:float|double|int
 STATIC_FUNCTION = re.compile(r"^static\s+(?:inline\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\(", re.MULTILINE)
 # P5: a local variable that is only the target of std::move (-Wunused-but-set-variable in Clang).
 MOVE_TARGET = re.compile(r"^\s*(\w+)\s*=\s*std::move\(", re.MULTILINE)
+# P15: range-for that copies each element of a range of the same class type (-Werror=range-loop-construct in Clang).
+RANGE_FOR_COPY = re.compile(
+    r"for\s*\(\s*const\s+(String|StringName|NodePath|Variant|Dictionary|Array|Packed\w+Array|(?:Ref|Vector|LocalVector)<[^>]+>)"
+    r"\s+\w+\s*:\s*\{(?!\s*[\"'\d-])"
+)
+# P16: a static inline SafeNumeric/SafeFlag member without an initializer (GCC finds no default constructor).
+STATIC_INLINE_SAFE = re.compile(r"static\s+inline\s+(Safe(?:Numeric<[^>]+>|Flag))\s+(\w+)\s*;")
+# P17: a static inline array of a nested struct that has default member initializers (GCC rejects it).
+STATIC_INLINE_ARRAY = re.compile(r"static\s+inline\s+(\w+)\s+\w+\s*\[")
+MEMBER_INITIALIZER = re.compile(r"^\s*[\w:<>\s\*&]+\s+\w+\s*=\s*[^;()]+;", re.MULTILINE)
+# P18: two string literals side by side inside a braced list (-Werror=string-concatenation in Clang).
+ARRAY_INITIALIZER = re.compile(r"\[\w*\]\s*=\s*\{[^;]*\}\s*;")
+SPLIT_LITERAL_IN_LIST = re.compile(r'[{,]\s*"(?:[^"\\\n]|\\.)*"\s+"(?:[^"\\\n]|\\.)*"\s*[,}]')
+# P19: an editor header in a test; export templates build the tests without the editor.
+EDITOR_INCLUDE = re.compile(r'^#include "editor/', re.MULTILINE)
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 BASE = "HEAD"
@@ -105,6 +120,29 @@ def check(paths: list[Path]) -> list[str]:
             findings.append(
                 f"{path}:{line}: P2 `const {m.group(1)} &` over a list of string literals; iterate `const char *`"
             )
+        for m in RANGE_FOR_COPY.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P15 range-for copies every `{m.group(1)}` (Clang -Wrange-loop-construct); bind `const {m.group(1)} &`"
+            )
+        for m in STATIC_INLINE_SAFE.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P16 `static inline {m.group(1)} {m.group(2)};` has no initializer (GCC); write `{m.group(2)}{{ 0 }}` or `{{ false }}`"
+            )
+        for m in STATIC_INLINE_ARRAY.finditer(code):
+            body = re.search(rf"\bstruct\s+{re.escape(m.group(1))}\s*\{{(.*?)\n\s*\}};", code[: m.start()], re.DOTALL)
+            if body and MEMBER_INITIALIZER.search(body.group(1)):
+                line = code.count("\n", 0, m.start()) + 1
+                findings.append(
+                    f"{path}:{line}: P17 static inline array of nested `{m.group(1)}` with default member initializers (GCC); drop them, static storage is zero"
+                )
+        for array in ARRAY_INITIALIZER.finditer(code):
+            for m in SPLIT_LITERAL_IN_LIST.finditer(array.group(0)):
+                line = code.count("\n", 0, array.start() + m.start()) + 1
+                findings.append(
+                    f"{path}:{line}: P18 two string literals side by side in an array (Clang -Wstring-concatenation); write one literal"
+                )
         for m in MINGW_MACRO_NAMES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
             findings.append(f"{path}:{line}: P3 `{m.group(1)}` is a MinGW macro; rename it (e.g. {m.group(1)}_value)")
@@ -132,6 +170,10 @@ def check(paths: list[Path]) -> list[str]:
             if path.resolve().is_relative_to(Path.cwd().resolve())
             else ()
         )
+        if len(parts) > 1 and parts[0] == "tests" and EDITOR_INCLUDE.search(code) and "TOOLS_ENABLED" not in code:
+            findings.append(
+                f"{path}: P19 test includes an editor header without `#ifdef TOOLS_ENABLED`; export templates build tests without the editor"
+            )
         if path.suffix == ".cpp" and len(parts) > 2 and parts[0] == "tests" and parts[1] != ".scu":
             folder = "/" + "/".join(parts[1:-1])
             scu = Path("scu_builders.py")

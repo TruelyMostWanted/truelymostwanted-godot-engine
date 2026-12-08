@@ -52,7 +52,7 @@ class RecordWindow {
 public:
 	static constexpr int CHUNK_SIZE = 65536;
 	// Open record files (readers and writers): every one must be closed again (checked by the unit tests).
-	static inline SafeNumeric<int> live_count;
+	static inline SafeNumeric<int> live_count{ 0 };
 
 	Ref<FileAccess> file;
 	LocalVector<uint8_t> chunk;
