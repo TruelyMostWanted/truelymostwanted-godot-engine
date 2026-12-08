@@ -962,8 +962,9 @@ Error HTTPServer::listen(int p_port, const String &p_bind_address, const Ref<TLS
 	const IPAddress bind_address(p_bind_address);
 	ERR_FAIL_COND_V_MSG(!bind_address.is_valid() && !bind_address.is_wildcard(), ERR_INVALID_PARAMETER, vformat("\"%s\" is not an IP address or \"*\".", p_bind_address));
 	if (p_tls_options.is_valid()) {
-		ERR_FAIL_COND_V_MSG(!StreamPeerTLS::is_available(), ERR_UNAVAILABLE, "HTTPServer cannot listen with TLS: this build has no TLS support.");
+		// Client options are wrong in every build, so they are reported before a missing TLS.
 		ERR_FAIL_COND_V_MSG(!p_tls_options->is_server(), ERR_INVALID_PARAMETER, "HTTPServer needs server TLS options: create them with TLSOptions.server().");
+		ERR_FAIL_COND_V_MSG(!StreamPeerTLS::is_available(), ERR_UNAVAILABLE, "HTTPServer cannot listen with TLS: this build has no TLS support.");
 	}
 
 	if (!allowed_hosts_set && !_is_loopback(bind_address)) {
