@@ -586,6 +586,8 @@ TEST_CASE("[AchievementsServer] A pack with achievements that are loaded already
 	clear_servers();
 }
 
+#ifndef ADVANCED_GUI_DISABLED
+// The achievement controls are registered only with the advanced GUI.
 TEST_CASE("[SceneTree][AchievementItem][AchievementProgressBar] Show an achievement and follow the signals") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	StatisticsServer *statistics = StatisticsServer::get_singleton();
@@ -680,5 +682,6 @@ TEST_CASE("[SceneTree][AchievementPopup] Shows unlocks one after another") {
 	memdelete(popup);
 	clear_servers();
 }
+#endif // ADVANCED_GUI_DISABLED
 
 } // namespace TestAchievementsServer

@@ -48,6 +48,8 @@ TEST_FORCE_LINK(test_statistics_server)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For the text servers.
+
 namespace TestStatisticsServer {
 
 // statistic_changed has four arguments: SignalWatcher takes up to three.
@@ -660,6 +662,8 @@ TEST_CASE("[StatisticsServer] start() and the auto saves need statistics/enabled
 	clear_server();
 }
 
+#ifndef ADVANCED_GUI_DISABLED
+// StatisticLabel and StatisticsView are registered only with the advanced GUI.
 TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows statistic_changed") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
@@ -701,10 +705,14 @@ TEST_CASE("[SceneTree][StatisticsView] Lists the statistics read-only") {
 	CHECK(double(table->get_cell(1, 1)) == doctest::Approx(1.5));
 	CHECK(view->is_column_expand(0));
 	CHECK_FALSE(view->is_column_expand(1));
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
+	// Widths follow the measured text; the dummy text server measures every text as empty.
 	register_statistic(server, make_statistic("a_much_longer_statistic_name_for_the_width"));
 	CHECK(view->get_column_width(0) > view->get_column_width(1));
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 	memdelete(view);
 	clear_server();
 }
+#endif // ADVANCED_GUI_DISABLED
 
 } // namespace TestStatisticsServer

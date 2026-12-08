@@ -79,14 +79,17 @@ TEST_CASE("[SceneTree][ContainerSeparation] Getter outside the tree returns the 
 	CHECK(flow->get_h_separation() == _default_constant("h_separation", "HFlowContainer"));
 	CHECK(flow->get_v_separation() == _default_constant("v_separation", "HFlowContainer"));
 
+#ifndef ADVANCED_GUI_DISABLED
+	// SplitContainer is not registered without the advanced GUI.
 	HSplitContainer *split = memnew(HSplitContainer);
 	CHECK(split->get_separation() == _default_constant("separation", "HSplitContainer"));
+	memdelete(split);
+#endif // ADVANCED_GUI_DISABLED
 
 	MarginContainer *margin = memnew(MarginContainer);
 	CHECK(margin->get_margin_left() == 0);
 
 	memdelete(margin);
-	memdelete(split);
 	memdelete(flow);
 	memdelete(grid);
 	memdelete(hbox);
@@ -111,9 +114,12 @@ TEST_CASE("[SceneTree][ContainerSeparation] Setter writes the theme constant ove
 	flow->set_h_separation(-2);
 	CHECK_MESSAGE(flow->get_h_separation() == -2, "Negative values are legal.");
 
+#ifndef ADVANCED_GUI_DISABLED
 	VSplitContainer *split = memnew(VSplitContainer);
 	split->set_separation(20);
 	CHECK(split->get_separation() == 20);
+	memdelete(split);
+#endif // ADVANCED_GUI_DISABLED
 
 	MarginContainer *margin = memnew(MarginContainer);
 	margin->set_margin_left(1);
@@ -124,7 +130,6 @@ TEST_CASE("[SceneTree][ContainerSeparation] Setter writes the theme constant ove
 	CHECK(margin->get_margin_bottom() == 4);
 
 	memdelete(margin);
-	memdelete(split);
 	memdelete(flow);
 	memdelete(grid);
 	memdelete(vbox);
