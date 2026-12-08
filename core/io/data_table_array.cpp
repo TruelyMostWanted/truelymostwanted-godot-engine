@@ -94,14 +94,140 @@ Ref<RefCounted> _array_instantiate(const ArrayKind &p_kind, String &r_error) {
 	return element;
 }
 
-// A resource cell is the path of the resource; one without a path is absent.
-bool _array_object_to_cell(const Variant &p_value, Variant &r_value) {
-	const Ref<Resource> resource = p_value;
-	if (resource.is_null() || resource->get_path().is_empty()) {
-		return false;
+constexpr int ARRAY_NESTING_MAX = 8; // A resource that holds itself is cut here.
+
+// The stored properties of an object that a file may hold: not the script, the metadata or the internals of Resource.
+bool _array_is_data_property(const PropertyInfo &p_info) {
+	return (p_info.usage & PROPERTY_USAGE_STORAGE) && !(p_info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_INTERNAL)) && p_info.name != StringName("script") && !String(p_info.name).begins_with("metadata/") && !ClassDB::has_property(Resource::get_class_static(), p_info.name);
+}
+
+// A value as a file holds it: a resource in a file is its path, a built-in resource (sub-resource, no path) is a
+// Dictionary of its stored properties; arrays and dictionaries are converted inside. Null stays null.
+Variant _array_to_cell_value(const Variant &p_value, int p_depth = 0) {
+	switch (p_value.get_type()) {
+		case Variant::OBJECT: {
+			const Ref<Resource> resource = p_value;
+			if (resource.is_null()) {
+				return Variant();
+			}
+			if (!resource->is_built_in()) {
+				return resource->get_path();
+			}
+			if (p_depth >= ARRAY_NESTING_MAX) {
+				return Variant();
+			}
+			Dictionary record;
+			List<PropertyInfo> properties;
+			resource->get_property_list(&properties);
+			for (const PropertyInfo &info : properties) {
+				if (!_array_is_data_property(info)) {
+					continue;
+				}
+				const Variant value = _array_to_cell_value(resource->get(info.name), p_depth + 1);
+				if (value.get_type() != Variant::NIL) {
+					record[String(info.name)] = value;
+				}
+			}
+			return record;
+		}
+		case Variant::ARRAY: {
+			Array converted;
+			for (const Variant &element : p_value.operator Array()) {
+				converted.push_back(_array_to_cell_value(element, p_depth));
+			}
+			return converted;
+		}
+		case Variant::DICTIONARY: {
+			Dictionary converted;
+			for (const KeyValue<Variant, Variant> &entry : p_value.operator Dictionary()) {
+				converted[entry.key] = _array_to_cell_value(entry.value, p_depth);
+			}
+			return converted;
+		}
+		default:
+			return p_value;
 	}
-	r_value = resource->get_path();
-	return true;
+}
+
+// The reverse of the above for a property: a Dictionary becomes a built-in resource of the class of the property, an
+// array typed with a class gets its elements the same way. Anything else stays as it is.
+Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, int p_depth = 0);
+
+Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p_class, int p_depth) {
+	ArrayKind kind;
+	kind.records = false;
+	kind.native = p_class;
+	kind.class_name = p_class;
+	if (ScriptServer::is_global_class(p_class)) {
+		kind.script = ResourceLoader::load(ScriptServer::get_global_class_path(p_class), "Script");
+		if (kind.script.is_null()) {
+			return Ref<RefCounted>();
+		}
+		kind.native = kind.script->get_instance_base_type();
+	}
+	String error;
+	Ref<RefCounted> element = _array_instantiate(kind, error);
+	if (element.is_null() || p_depth >= ARRAY_NESTING_MAX) {
+		return element;
+	}
+	List<PropertyInfo> properties;
+	element->get_property_list(&properties);
+	for (const PropertyInfo &info : properties) {
+		const Variant *cell = _array_is_data_property(info) ? p_record.getptr(String(info.name)) : nullptr;
+		if (cell == nullptr) {
+			continue;
+		}
+		const Variant value = _array_from_cell_value(*cell, info, element->get(info.name), p_depth + 1);
+		element->set(info.name, value);
+	}
+	return element;
+}
+
+Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, int p_depth) {
+	if (p_info.type == Variant::OBJECT && p_value.get_type() == Variant::DICTIONARY) {
+		return _array_make_resource(p_value, p_info.hint_string.get_slicec(',', 0), p_depth);
+	}
+	if (p_info.type == Variant::ARRAY && p_value.get_type() == Variant::ARRAY && p_current.get_type() == Variant::ARRAY) {
+		const Array current = p_current;
+		if (current.get_typed_builtin() != Variant::OBJECT) {
+			return p_value;
+		}
+		ArrayKind kind;
+		_array_get_kind(current, kind);
+		Array typed;
+		typed.set_typed(current.get_typed_builtin(), current.get_typed_class_name(), current.get_typed_script());
+		for (const Variant &element : p_value.operator Array()) {
+			Variant item = element;
+			if (element.get_type() == Variant::DICTIONARY) {
+				item = _array_make_resource(element, kind.class_name, p_depth);
+			} else if (element.get_type() == Variant::STRING || element.get_type() == Variant::STRING_NAME) {
+				item = ResourceLoader::load(element);
+			}
+			if (item.get_type() == Variant::OBJECT) {
+				typed.push_back(item);
+			}
+		}
+		return typed;
+	}
+	return p_value;
+}
+
+// The schema of a typed array of resources, with the columns of resources open to both forms of a resource cell: a
+// path (resource in a file) or a Dictionary (built-in resource).
+Ref<DataTableSchema> _array_make_schema(const Array &p_array) {
+	Ref<DataTableSchema> schema = DataTableSchema::create_from_class(p_array);
+	if (schema.is_null()) {
+		return schema;
+	}
+	const TypedArray<DataTableColumn> columns = schema->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataTableColumn> column = columns[i];
+		if (column->get_value_type() == Variant::STRING && column->get_hint() == PROPERTY_HINT_FILE_PATH) {
+			column->set_value_type(Variant::NIL);
+			column->set_hint(PROPERTY_HINT_NONE);
+		}
+	}
+	return schema;
 }
 
 // The rows of an array, as a codec writes them.
@@ -202,7 +328,9 @@ class ArrayRowSource : public DataTableRowSource {
 			type = sample.get_type();
 		}
 		const Ref<Resource> resource = sample.get_type() == Variant::OBJECT ? Ref<Resource>(sample) : Ref<Resource>();
-		if (resource.is_valid()) {
+		if (resource.is_valid() && !resource->is_built_in()) {
+			type = Variant::STRING; // A resource in a file is one column with its path, never flattened.
+		} else if (resource.is_valid()) {
 			if (p_flatten && p_depth >= MAX_FLATTEN_DEPTH && !depth_warned) {
 				depth_warned = true;
 				WARN_PRINT(vformat("Nested resources are flattened up to %d levels; the column \"%s\" holds the resource path.", MAX_FLATTEN_DEPTH, p_path));
@@ -288,6 +416,11 @@ class ArrayRowSource : public DataTableRowSource {
 		if (resource.is_null()) {
 			return false;
 		}
+		if (!resource->is_built_in()) {
+			// A resource in a file is its path (never the imported file behind it).
+			r_value = resource->get_path();
+			return true;
+		}
 		if (nested == SerializerOptions::NESTED_OBJECT) {
 			Dictionary tree;
 			String error;
@@ -305,7 +438,9 @@ class ArrayRowSource : public DataTableRowSource {
 			r_value = tree;
 			return true;
 		}
-		return _array_object_to_cell(p_value, r_value);
+		// A sub-resource that is no column of its own: a Dictionary of its stored properties.
+		r_value = _array_to_cell_value(resource);
+		return true;
 	}
 
 public:
@@ -322,7 +457,7 @@ public:
 		class_name = kind.class_name;
 		Ref<DataTableSchema> schema = p_schema;
 		if (schema.is_null() && !records) {
-			schema = DataTableSchema::create_from_class(p_array);
+			schema = _array_make_schema(p_array);
 			ERR_FAIL_COND_V(schema.is_null(), ERR_INVALID_PARAMETER);
 		}
 		if (schema.is_valid()) {
@@ -424,6 +559,9 @@ public:
 		}
 		if (value.get_type() == Variant::OBJECT) {
 			return _object_to_cell(value, p_column, r_value);
+		}
+		if (value.get_type() == Variant::ARRAY || value.get_type() == Variant::DICTIONARY) {
+			value = _array_to_cell_value(value); // Resources inside: paths and records.
 		}
 		if (value.get_type() == Variant::NIL) {
 			return false;
@@ -679,6 +817,9 @@ public:
 				const String path = p_value;
 				value = path.is_empty() ? Variant() : Variant(ResourceLoader::load(path));
 				converted = path.is_empty() || value.get_type() == Variant::OBJECT;
+			} else if (cell_type == Variant::DICTIONARY) {
+				value = _array_from_cell_value(p_value, properties[column.name], Variant());
+				converted = value.get_type() == Variant::OBJECT;
 			}
 		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
 			value = *enum_value; // An enum by name.
@@ -687,6 +828,9 @@ public:
 			converted = DataTableColumn::coerce(column.type, DataTableColumn::value_to_text(p_value), value);
 		} else {
 			converted = DataTableColumn::coerce(column.type, p_value, value);
+			if (converted && column.type == Variant::ARRAY) {
+				value = _array_from_cell_value(value, properties[column.name], current->get(column.name));
+			}
 		}
 		if (!converted) {
 			_fail(column);
@@ -793,7 +937,7 @@ Ref<DataTable> DataTable::create_from_array(const Array &p_array, const Ref<Data
 	if (!source.is_customized() && (p_schema.is_valid() || source.class_name != StringName())) {
 		Ref<DataTableSchema> schema = p_schema;
 		if (schema.is_null()) {
-			schema = DataTableSchema::create_from_class(p_array);
+			schema = _array_make_schema(p_array);
 		}
 		table->set_schema(schema);
 	} else {
