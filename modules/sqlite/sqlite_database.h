@@ -69,8 +69,6 @@ protected:
 	static void _bind_methods();
 
 public:
-	virtual bool uses_own_file_formats() const override { return true; }
-
 	// Maps an SQLite result code to an engine Error.
 	static Error sqlite_result_to_error(int p_result);
 

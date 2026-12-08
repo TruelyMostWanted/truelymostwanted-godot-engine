@@ -91,6 +91,7 @@
 #include "core/io/resource_format_text_tree.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_result.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
@@ -438,6 +439,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
 	GDREGISTER_CLASS(XMLWriter);
 	GDREGISTER_CLASS(TextFile);
+	ResourceOwnFormats::add_class("TextFile");
 	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
 	GDREGISTER_CLASS(JSON);
 	GDREGISTER_CLASS(XMLElement);
