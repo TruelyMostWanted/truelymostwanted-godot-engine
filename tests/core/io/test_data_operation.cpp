@@ -98,8 +98,8 @@ TEST_CASE("[DataOperation] Cells: apply, revert, redo, absent cells") {
 	CHECK(double(table->get_cell(0, 2)) == 1.5);
 	CHECK(table->apply_operation(op) == OK);
 	CHECK(double(table->get_cell(1, 2)) == 9.25);
-	// The concept's < 200 B is for one cell (see the next case); each more cell adds 2 indices and 2 values (56 B, 88 B with precision=double).
-	CHECK(own_bytes(op) - int64_t(2 * sizeof(int32_t) + 2 * sizeof(Variant)) < 200);
+	// The concept's < 200 B is for one cell (see the next case); each more cell adds 56 B (2 indices, 2 values).
+	CHECK(own_bytes(op) - 56 < 200);
 }
 
 TEST_CASE("[DataOperation] Merge keeps the first old value") {
