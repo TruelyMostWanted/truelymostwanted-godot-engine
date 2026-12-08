@@ -306,6 +306,9 @@ class EditorContextMenuPluginDataTable : public EditorContextMenuPlugin {
 	void _open_data_tree(const Dictionary &p_data);
 
 public:
+	// True if the first line of the CSV at p_path is the header Path,Key,Value (a data tree, #729).
+	static bool has_path_header(const String &p_path);
+
 	using EditorContextMenuPlugin::get_options;
 	virtual void get_options(const OptionsData &p_data) override;
 };

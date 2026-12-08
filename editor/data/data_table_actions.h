@@ -78,6 +78,9 @@ class DataTableActions {
 	static void _apply(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change);
 	// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
 	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change);
+	// An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
+	static void _set_text(const Ref<DataFileTable> &p_table, const String &p_text);
+	static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after);
 	static UndoRedo *_get_history(int p_history_id);
 	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 

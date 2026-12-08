@@ -37,6 +37,8 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/record_reader.h"
+#include "core/io/record_writer.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
@@ -283,16 +285,62 @@ public:
 // A container of a data file at a path of its data tree (kind "document"): JSON, YAML and TOML (a list of records, or a
 // dictionary of records), INI sections and lists, XML list elements, a path CSV. The rows follow the shape rule of
 // DataTableRecords::as_records() and are read with DataTableRecords::read_records(): an Array is one row per element,
-// a Dictionary one row per entry with its key in the column `Key`, plain elements are the column `value`. The table is
-// written back with DataTableRecords::write() into the container of the path (DataTreeAdapter::set_container()), so the
-// rest of the file stays.
+// a Dictionary one row per entry with its key in the column `Key`, plain elements are the column `value`; a single node
+// with plain values is one row (Location::single_as_row, #729). The table is written back with DataTableRecords::write()
+// into the container of the path (DataTreeAdapter::set_container()), so the rest of the file stays.
 class DocumentFile : public DataFileTable {
 	GDCLASS(DocumentFile, DataFileTable);
 
 	Ref<DataTreeAdapter> adapter;
 	PackedStringArray path;
 	LocalVector<bool> plain; // Per row of the last load or write: the element was no record.
+	// Per key of a Dictionary, kept over reloads: a removed row that undo puts back has a stale origin, its key still says
+	// whether its value was plain (`title: Sample` stays a scalar, #729).
+	HashMap<String, bool> plain_by_key;
 	bool keyed = false; // The container is a Dictionary: its keys are the column `Key`.
+	bool single_record = false; // The container is a single node with plain values (DataTableRecords::is_single_record()).
+	bool single = false; // ... shown as one row (Location::single_as_row).
+
+	// XML keeps every value as text: a column whose texts all write back unchanged as one literal type (`32`, `true`,
+	// `1.5`, as `infer_types` reads a CSV) takes that type; `007`, `1.50` or an empty text keep the column a String (#729).
+	static void _infer_text_columns(DataFileTableSink &r_sink) {
+		for (uint32_t column = 0; column < r_sink.names.size(); column++) {
+			if (r_sink.types[column] != Variant::STRING) {
+				continue;
+			}
+			const String key = r_sink.names[column];
+			LocalVector<Variant> texts;
+			for (const Variant &row : r_sink.rows) {
+				const Variant *text = Dictionary(row).getptr(key);
+				if (text) {
+					texts.push_back(*text);
+				}
+			}
+			const Variant::Type type = DataTable::infer_text_type(texts);
+			if (type == Variant::STRING || texts.is_empty()) {
+				continue;
+			}
+			LocalVector<Variant> values;
+			for (const Variant &text : texts) {
+				Variant value;
+				if (!DataTable::convert_cell(type, text, value) || DataTableColumn::value_to_text(value) != String(text)) {
+					break;
+				}
+				values.push_back(value);
+			}
+			if (values.size() != texts.size()) {
+				continue;
+			}
+			r_sink.types[column] = type;
+			uint32_t next = 0;
+			for (const Variant &row : r_sink.rows) {
+				Dictionary record = row;
+				if (record.has(key)) {
+					record[key] = values[next++];
+				}
+			}
+		}
+	}
 
 	static bool _is_table(const DataTreeAdapter::Entry &p_entry, const LocalVector<DataTreeAdapter::Entry> &p_children, bool p_allow_map) {
 		if (p_children.is_empty()) {
@@ -364,21 +412,30 @@ protected:
 		}
 		path = DataTreeAdapter::split_path(String(location.key));
 		const Variant container = adapter.is_valid() ? adapter->get_container(path) : Variant();
+		// A path CSV stays as it is: one row per value.
+		single_record = !Object::cast_to<CSV>(resource.ptr()) && DataTableRecords::is_single_record(container);
+		single = single_record && location.single_as_row;
 		plain.clear();
-		if (container.get_type() == Variant::ARRAY) {
+		if (single) {
+			plain.push_back(false);
+		} else if (container.get_type() == Variant::ARRAY) {
 			for (const Variant &element : Array(container)) {
 				plain.push_back(element.get_type() != Variant::DICTIONARY);
 			}
 		} else if (container.get_type() == Variant::DICTIONARY) {
 			for (const KeyValue<Variant, Variant> &kv : Dictionary(container)) {
 				plain.push_back(kv.value.get_type() != Variant::DICTIONARY);
+				plain_by_key[String(kv.key)] = plain[plain.size() - 1];
 			}
 		}
 		DataFileTableSink sink;
 		DataTableCodecContext context;
-		const Variant records = DataTableRecords::as_records(container);
+		const Variant records = DataTableRecords::as_records(container, single);
 		if (records.get_type() == Variant::ARRAY || records.get_type() == Variant::DICTIONARY) {
 			DataTableRecords::read_records(records, context, sink);
+		}
+		if (Object::cast_to<XML>(resource.ptr())) {
+			_infer_text_columns(sink);
 		}
 		keyed = context.key_column == StringName(DataTableCodecContext::KEY_COLUMN);
 		if (keyed) {
@@ -411,6 +468,10 @@ protected:
 			reload_after_commit = true;
 			return;
 		}
+		if (single) {
+			_commit_single(data);
+			return;
+		}
 		// The codec gives one record per row; anything else would shift the rows against their origin.
 		const int record_count = keyed ? Dictionary(data).size() : Array(data).size();
 		if (record_count != table->get_row_count() || (int)origin.size() < table->get_row_count()) {
@@ -429,12 +490,16 @@ protected:
 		const Array keys = keyed ? Dictionary(data).keys() : Array();
 		for (int row = 0; row < table->get_row_count(); row++) {
 			const Dictionary record = keyed ? Dictionary(Dictionary(data)[keys[row]]) : Dictionary(Array(data)[row]);
-			const bool was_plain = origin[row] >= 0 && origin[row] < (int)plain.size() ? plain[origin[row]] : all_plain;
+			bool was_plain = origin[row] >= 0 && origin[row] < (int)plain.size() ? plain[origin[row]] : all_plain;
+			if (const bool *by_key = keyed ? plain_by_key.getptr(String(keys[row])) : nullptr) {
+				was_plain = *by_key;
+			}
 			const bool unwrap = was_plain && (record.is_empty() || (record.size() == 1 && record.has(DataTableRecords::VALUE_COLUMN)));
 			const Variant element = unwrap ? record.get(DataTableRecords::VALUE_COLUMN, Variant()) : Variant(record);
 			next_plain.push_back(unwrap);
 			if (keyed) {
 				map[keys[row]] = element;
+				plain_by_key[String(keys[row])] = unwrap;
 			} else {
 				list.push_back(element);
 			}
@@ -490,52 +555,64 @@ protected:
 				}
 				continue;
 			}
-			const Dictionary before_record = before;
-			const Dictionary after_record = after;
-			for (const KeyValue<Variant, Variant> &kv : after_record) {
-				PackedStringArray cell_path = row_path;
-				cell_path.push_back(String(kv.key));
-				if (!before_record.has(kv.key)) {
-					result = adapter->add_value(row_path, String(kv.key), kv.value);
-				} else if (before_record[kv.key] != kv.value) {
-					result = adapter->set_value(cell_path, kv.value);
-				}
-				if (result != OK) {
-					break;
-				}
-			}
-			for (const Variant &key : before_record.keys()) {
-				if (result == OK && !after_record.has(key)) {
-					PackedStringArray cell_path = row_path;
-					cell_path.push_back(String(key));
-					result = adapter->remove(cell_path);
-				}
-			}
+			result = _patch_record(row_path, before, after);
 		}
 		adapter->end_batch();
 		return result == OK;
 	}
 
-	// New rows without a Key get one, so a row can be added before its Key is typed.
-	void _name_new_keys() {
-		HashSet<String> used;
-		for (int row = 0; row < table->get_row_count(); row++) {
-			if (table->has_cell(row, 0)) {
-				used.insert(DataTableColumn::value_to_text(table->get_cell(row, 0)));
+	// The values of the record at p_path that differ, are new or are gone, each as a tree edit (JSON, YAML).
+	Error _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after) {
+		for (const KeyValue<Variant, Variant> &kv : p_after) {
+			PackedStringArray cell_path = p_path;
+			cell_path.push_back(String(kv.key));
+			Error result = OK;
+			if (!p_before.has(kv.key)) {
+				result = adapter->add_value(p_path, String(kv.key), kv.value);
+			} else if (p_before[kv.key] != kv.value) {
+				result = adapter->set_value(cell_path, kv.value);
+			}
+			if (result != OK) {
+				return result;
 			}
 		}
-		loading = true; // Not an edit of the user.
-		for (int row = 0; row < table->get_row_count(); row++) {
-			if (!table->has_cell(row, 0)) {
-				String key = "new_key";
-				for (int count = 2; used.has(key); count++) {
-					key = "new_key_" + itos(count);
+		for (const Variant &key : p_before.keys()) {
+			if (!p_after.has(key)) {
+				PackedStringArray cell_path = p_path;
+				cell_path.push_back(String(key));
+				const Error result = adapter->remove(cell_path);
+				if (result != OK) {
+					return result;
 				}
-				used.insert(key);
-				table->set_cell(row, 0, key);
 			}
 		}
-		loading = false;
+		return OK;
+	}
+
+	// A single node shown as one row: its record is the container. JSON and YAML patch the values that differ, the other
+	// formats take the record with set_container() (XML attributes, INI keys, TOML keys keep their text).
+	void _commit_single(const Variant &p_data) {
+		const Array rows = p_data;
+		const Variant old_data = adapter->get_container(path);
+		if (rows.size() != 1 || old_data.get_type() != Variant::DICTIONARY) {
+			last_error = ERR_INVALID_PARAMETER; // A single node is one row: no row is added or removed.
+			reload_after_commit = true;
+			return;
+		}
+		const Dictionary record = rows[0];
+		const String class_name = resource->get_class();
+		Error err = OK;
+		if (class_name == "JSON" || class_name == "YAML") {
+			adapter->begin_batch();
+			err = _patch_record(path, old_data, record);
+			adapter->end_batch();
+		} else {
+			err = adapter->set_container(path, record);
+		}
+		if (err != OK) {
+			last_error = err;
+		}
+		reload_after_commit = reload_after_commit || err != OK || Dictionary(old_data).keys() != record.keys();
 	}
 
 public:
@@ -543,8 +620,8 @@ public:
 
 	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
 		Resource *res = p_resource.ptr();
-		if (Object::cast_to<CSV>(res)) {
-			return; // Data CSVs are tables as a whole ("csv"); a path CSV is a tree, opened by its path.
+		if (Object::cast_to<CSV>(res) || Object::cast_to<INI>(res)) {
+			return; // Data CSVs are tables as a whole ("csv"), INI tables are section prefixes ("ini"); a path CSV is a tree.
 		}
 		// YAML (a module, so called by name): with several documents, a table edit would encode the first document
 		// only and the others would be lost.
@@ -559,17 +636,9 @@ public:
 	}
 
 	// A Dictionary, or an Array that holds a container, is a node of the data tree (an Array of scalars is one value).
-	static bool _is_nested(const Variant &p_value) {
-		if (p_value.get_type() == Variant::ARRAY) {
-			for (const Variant &item : Array(p_value)) {
-				if (item.get_type() == Variant::DICTIONARY || item.get_type() == Variant::ARRAY) {
-					return true;
-				}
-			}
-			return false;
-		}
-		return p_value.get_type() == Variant::DICTIONARY;
-	}
+	static bool _is_nested(const Variant &p_value) { return DataTableRecords::is_tree_node(p_value); }
+
+	virtual bool is_single_record() const override { return single_record; }
 
 	// A nested container is no value of the row: it is a table of its own, opened from the tree.
 	virtual PackedStringArray get_cell_path(int p_row, int p_column) const override {
@@ -589,6 +658,128 @@ public:
 	}
 	virtual bool is_cell_read_only(int p_row, int p_column) const override {
 		return is_column_read_only(p_column) || (table->has_cell(p_row, p_column) && _is_nested(table->get_cell(p_row, p_column)));
+	}
+
+	virtual Variant get_undo_snapshot() override {
+		flush();
+		return _get_text();
+	}
+	virtual bool restore_undo_snapshot(const Variant &p_snapshot) override { return _set_text(p_snapshot); }
+};
+
+// A table of an INI file (kind "ini", #728): the sections of one prefix before '.' or '/' (`[Audiobus.Master]`, a String
+// or int Key per section) or one section without a separator (`[Window]`, one row), read with the INI codec of DataTable.
+// The table is written back into the kept text with INIWriter: only the lines of changed keys and sections change, every
+// other line stays, comments inside the table too.
+class INITableFile : public DataFileTable {
+	GDCLASS(INITableFile, DataFileTable);
+
+	bool keyed = false;
+	bool one_section = false; // The table is one section without a separator (`[Window]`): one row, always.
+
+protected:
+	virtual void _load() override {
+		one_section = false;
+		if (const Ref<INI> ini = resource; ini.is_valid()) {
+			const String name = String(location.key);
+			for (const String &section : ini->get_sections()) {
+				if (section == name) {
+					one_section = true;
+				} else if (!section.is_empty() && INIReader::get_section_table(section) == name) {
+					one_section = false;
+					break;
+				}
+			}
+		}
+		const Ref<DataTable> source = DataTable::create_from_text_table(_get_text(), DataTable::FORMAT_INI, String(location.key), resource);
+		LocalVector<StringName> names;
+		LocalVector<Variant::Type> types;
+		Array rows;
+		if (source.is_valid()) {
+			for (int column = 0; column < source->get_column_count(); column++) {
+				names.push_back(source->get_column_name(column));
+				types.push_back(source->get_column_type(column));
+			}
+			for (int row = 0; row < source->get_row_count(); row++) {
+				Dictionary record;
+				for (int column = 0; column < source->get_column_count(); column++) {
+					if (source->has_cell(row, column)) {
+						record[String(names[column])] = source->get_cell(row, column);
+					}
+				}
+				rows.push_back(record);
+			}
+		}
+		_fill(names, types, rows);
+		keyed = source.is_valid() && source->get_key_column() == StringName(DataTableCodecContext::KEY_COLUMN) && table->find_column(DataTableCodecContext::KEY_COLUMN) != -1;
+		if (keyed) {
+			table->set_key_column(DataTableCodecContext::KEY_COLUMN); // The keys become the row header.
+		}
+	}
+
+	virtual void _commit() override {
+		if (one_section && table->get_row_count() != 1) {
+			// One section is one row: a second row would split it into `[Window.0]` and `[Window.1]`, no row would remove
+			// it. The dock reads the file again, the edit is undone and not recorded.
+			last_error = ERR_INVALID_PARAMETER;
+			reload_after_commit = true;
+			return;
+		}
+		const Ref<INI> ini = resource;
+		keyed = keyed && table->get_column_count() > 0 && table->get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN);
+		if (keyed) {
+			_name_new_keys();
+		}
+		DataTableCodecContext context;
+		context.options.instantiate();
+		context.table_name = String(location.key);
+		context.key_column = keyed ? StringName(DataTableCodecContext::KEY_COLUMN) : StringName();
+		Ref<INIWriter> writer;
+		writer.instantiate();
+		Error err = writer->open_bytes(context.options, ini);
+		if (err == OK) {
+			writer->set_base_text(_get_text());
+			err = DataTableRecordIO::write(*writer.ptr(), DataFileTableSource(*table.ptr()), context, keyed);
+		}
+		if (err != OK || ini.is_null() || ini->parse(writer->get_text(), true) != OK) {
+			// A Key that is missing or taken: the dock reloads the file, the edit is undone.
+			last_error = context.error.contains("repeated") ? ERR_ALREADY_EXISTS : ERR_INVALID_DATA;
+		}
+		// Renamed and new sections are read again in the order of the file.
+		reload_after_commit = true;
+	}
+
+public:
+	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
+		const Ref<INI> ini = p_resource;
+		if (ini.is_null()) {
+			return;
+		}
+		// The tables in the order of their first section; a list counts its records, not its sub-sections.
+		PackedStringArray names;
+		HashMap<String, HashSet<String>> ids; // Table -> the ids of its sections ("" for the section `[name]`).
+		for (const String &section : ini->get_sections()) {
+			if (section.is_empty()) {
+				continue; // The keys before the first section.
+			}
+			const String name = INIReader::get_section_table(section);
+			if (!ids.has(name)) {
+				names.push_back(name);
+				ids.insert(name, HashSet<String>());
+			}
+			const String id = section.length() > name.length() ? section.substr(name.length() + 1).get_slicec('.', 0).get_slicec('/', 0) : String();
+			ids[name].insert(id);
+		}
+		for (const String &name : names) {
+			const HashSet<String> &table_ids = ids[name];
+			const bool one_section = table_ids.size() == 1 && table_ids.has(String());
+			Location location;
+			location.kind = SNAME("ini");
+			location.key = name;
+			location.name = name;
+			location.row_count = one_section ? 1 : table_ids.size() - (table_ids.has(String()) ? 1 : 0);
+			r_locations.push_back(location);
+		}
 	}
 
 	virtual Variant get_undo_snapshot() override {
@@ -712,6 +903,7 @@ void DataFileTable::_register_builtin_sources() {
 	registered = true;
 	register_source("csv", &CSVFile::find, &_data_file_table_create<CSVFile>);
 	register_source("document", &DocumentFile::find, &_data_file_table_create<DocumentFile>);
+	register_source("ini", &INITableFile::find, &_data_file_table_create<INITableFile>);
 	register_source("resource", &ResourceTableFile::find, &_data_file_table_create<ResourceTableFile>);
 	register_source("datatable", &DataTableResourceFile::find, &_data_file_table_create<DataTableResourceFile>);
 }
@@ -969,6 +1161,28 @@ void DataFileTable::_commit_data(const Variant &p_data) {
 	if (TextDataFile *format = Object::cast_to<TextDataFile>(resource.ptr())) {
 		format->set_data(p_data);
 	}
+}
+
+// New rows without a Key get one, so a row can be added before its Key is typed.
+void DataFileTable::_name_new_keys() {
+	HashSet<String> used;
+	for (int row = 0; row < table->get_row_count(); row++) {
+		if (table->has_cell(row, 0)) {
+			used.insert(DataTableColumn::value_to_text(table->get_cell(row, 0)));
+		}
+	}
+	loading = true; // Not an edit of the user.
+	for (int row = 0; row < table->get_row_count(); row++) {
+		if (!table->has_cell(row, 0)) {
+			String key = "new_key";
+			for (int count = 2; used.has(key); count++) {
+				key = "new_key_" + itos(count);
+			}
+			used.insert(key);
+			table->set_cell(row, 0, key);
+		}
+	}
+	loading = false;
 }
 
 String DataFileTable::_get_text() const {

@@ -1022,11 +1022,13 @@ TEST_CASE("[YAML][DataTreeAdapter] A flow file and a file of two documents give 
 	}
 }
 
-// The table of the dock at the top level of p_yaml, edited through DataTableActions like the dock does.
+// The table of the dock at the top level of p_yaml, edited through DataTableActions like the dock does. One row per
+// entry ("As Record"): a single node with plain values would be one row (#729).
 static Ref<DataFileTable> _make_root_table(const Ref<YAML> &p_yaml) {
 	DataFileTable::Location location;
 	location.kind = SNAME("document");
 	location.key = String();
+	location.single_as_row = false;
 	return DataFileTable::create_for(p_yaml, location);
 }
 
@@ -1210,13 +1212,13 @@ TEST_CASE("[YAML][DataTreeAdapter] A table cell edit of a nested map patches onl
 	CHECK(yaml->get_parsed_text() == text.replace("mp: 5", "mp: 6"));
 	CHECK(table->get_text_notice().is_empty());
 
-	// The table of the map itself: its rows are plain values, the same line is patched.
+	// The table of the map itself: a single node with plain values is one row (#729), the same line is patched.
 	Ref<DataFileTable> knight = _make_table(yaml, "stats/knight");
 	REQUIRE(knight.is_valid());
-	REQUIRE(knight->get_row_count() == 2);
-	const int value_column = knight->find_column("value");
-	REQUIRE(value_column >= 0);
-	CHECK(DataTableActions::set_cells(0, knight, PackedInt32Array({ 1 }), PackedInt32Array({ value_column }), Array{ 7 }));
+	REQUIRE(knight->get_row_count() == 1);
+	const int knight_mp = knight->find_column("mp");
+	REQUIRE(knight_mp >= 0);
+	CHECK(DataTableActions::set_cells(0, knight, PackedInt32Array({ 0 }), PackedInt32Array({ knight_mp }), Array{ 7 }));
 	CHECK(yaml->get_parsed_text() == text.replace("mp: 5", "mp: 7"));
 	CHECK(knight->get_text_notice().is_empty());
 
