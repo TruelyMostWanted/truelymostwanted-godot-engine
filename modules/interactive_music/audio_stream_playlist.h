@@ -126,6 +126,7 @@ private:
 	double track_start = 0.0; // Start of the current track in the playlist, in play order.
 	SafeNumeric<int> current_index{ -1 };
 	SafeNumeric<uint32_t> track_serial;
+	bool track_started = false; // A track started since the last _publish_track().
 	SafeNumeric<float> track_position;
 	SafeNumeric<float> playlist_position;
 	void _update_track_start();

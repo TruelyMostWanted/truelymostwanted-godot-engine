@@ -223,4 +223,47 @@ TEST_CASE("[Audio][AudioStreamPlaylist] Position in the playlist follows the pla
 	playback->stop();
 }
 
+TEST_CASE("[Audio][AudioStreamPlaylist] The track serial changes once per track, together with the index") {
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	playlist->set_loop(true);
+	playlist->add_stream(make_track(0.05));
+	playlist->add_stream(make_track(0.05));
+	Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	REQUIRE(playback.is_valid());
+
+	// I read the track info like AudioStreamPlayerInternal::process() does and record one entry per track change.
+	Vector<int> changes;
+	uint32_t last_serial = 0;
+	bool seen = false;
+	const auto poll = [&]() {
+		AudioStreamPlayback::TrackInfo info;
+		if (playback->get_track_info(info) && info.index >= 0 && (!seen || info.serial != last_serial)) {
+			seen = true;
+			last_serial = info.serial;
+			changes.push_back(info.index);
+		}
+	};
+
+	playback->start(0.0);
+	poll();
+	poll();
+
+	// 12 blocks of 0.01 s cross two track changes: 0 -> 1 at 0.05 s, 1 -> 0 at 0.1 s.
+	const int rate = int(AudioServer::get_singleton()->get_mix_rate());
+	Vector<AudioFrame> buffer;
+	buffer.resize(rate);
+	for (int block = 0; block < 12; block++) {
+		playback->mix(buffer.ptrw(), 1.0f, int(rate * 0.01));
+		poll();
+		poll();
+	}
+	playback->stop();
+
+	REQUIRE(changes.size() == 3);
+	CHECK(changes[0] == 0);
+	CHECK(changes[1] == 1);
+	CHECK(changes[2] == 0);
+}
+
 } // namespace TestAudioStreamPlaylist
