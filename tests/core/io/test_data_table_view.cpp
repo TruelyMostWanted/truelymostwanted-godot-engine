@@ -43,8 +43,7 @@ TEST_FORCE_LINK(test_data_table_view)
 
 namespace TestDataTableView {
 
-static const char *NAMES[] = { "banana", "Apple", "apple", "\xC3\xA9"
-														   "clair",
+static const char *NAMES[] = { "banana", "Apple", "apple", "\303\251clair",
 	"zebra", "common_prefix_b", "common_prefix_a", "common_prefix_a", "common_pre", "Zulu", "common_prefix_a2", "mango" };
 static constexpr int NAME_COUNT = 12;
 
