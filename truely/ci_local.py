@@ -24,7 +24,7 @@ folder that contains bin/), then PATH.
   minimal-template      the "Minimal template" flags of linux_builds.yml, then `--headless --test`
   gcc-editor-double     MinGW GCC editor, dev_build scu_build precision=double, then `--headless --test`
   clang-editor          MinGW Clang editor, dev_build (build only)
-  csharp-assemblies     in the checkout itself: --generate-mono-glue with the Mono editor of bin/, then
+  csharp-assemblies     in the checkout itself: --generate-mono-glue and --validate-conversion-3to4 with the Mono editor of bin/, then
                         build_assemblies.py --werror (the CI step "Build .NET solutions"); skipped without
                         a Mono editor binary
 
@@ -319,6 +319,13 @@ def csharp_check(root: Path, regenerate: bool) -> tuple[str, list[str]]:
         command = [str(exes[-1]), "--headless", "--generate-mono-glue", "modules/mono/glue"]
         if run_logged(command, root, log, 900, env) != 0:
             return "FAIL (glue generation)", error_lines(log)
+        # The CI step "Test project converter": a new class or method of ours must not clash with renames_map_3_to_4.
+        note(f"{CSHARP_BUILD}: --validate-conversion-3to4 (log {log})")
+        with tempfile.TemporaryDirectory() as project:
+            (Path(project) / "project.godot").write_text("", encoding="utf-8")
+            command = [str(exes[-1]), "--headless", "--validate-conversion-3to4"]
+            if run_logged(command, Path(project), log, 300, env) != 0:
+                return "FAIL (validate-conversion-3to4)", error_lines(log)
     elif not (root / "modules/mono/glue/GodotSharp/GodotSharp/Generated").is_dir():
         return "SKIP (no generated glue: run --full or --generate-mono-glue once)", []
     note(f"{CSHARP_BUILD}: build_assemblies.py --werror (log {log})")
