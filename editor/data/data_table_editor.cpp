@@ -1872,7 +1872,25 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));
 	add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
-	add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+	// A CSV has a data tree only in path form: the first line is read, the file is not loaded.
+	if (!ClassDB::is_parent_class(type, "CSV") || has_path_header(selected[0])) {
+		add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+	}
+}
+
+bool EditorContextMenuPluginDataTable::has_path_header(const String &p_path) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return false;
+	}
+	const String line = file->get_line().trim_prefix(String::chr(0xFEFF)).strip_edges();
+	for (const String &delimiter : { String(","), String(";"), String("\t") }) {
+		const PackedStringArray header = line.split(delimiter);
+		if (header.size() == 3 && header[0].strip_edges().to_lower() == "path" && header[1].strip_edges().to_lower() == "key" && header[2].strip_edges().to_lower() == "value") {
+			return true; // CSVTreeAdapter::is_path_form() on the loaded file.
+		}
+	}
+	return false;
 }
 
 void DataTableEditorPlugin::edit(Object *p_object) {
