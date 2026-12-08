@@ -32,7 +32,6 @@
 
 #include "../sqlite_column.h"
 #include "../sqlite_statement.h"
-#include "database_editor.h"
 
 #include "core/io/file_access.h"
 
@@ -66,7 +65,7 @@ void SQLiteTableFile::find(const Ref<Resource> &p_resource, Vector<Location> &r_
 		return;
 	}
 	PackedStringArray names = connection->get_table_names();
-	names.append_array(DatabaseEditor::get_view_names(connection));
+	names.append_array(SQLiteTableFile::get_view_names(connection));
 	for (const String &db_table : names) {
 		Location found;
 		found.kind = SNAME("sqlite");
@@ -77,6 +76,112 @@ void SQLiteTableFile::find(const Ref<Resource> &p_resource, Vector<Location> &r_
 		r_locations.push_back(found);
 	}
 	connection->close();
+}
+
+Error SQLiteTableFile::apply_changes(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<String> &p_key_columns, const Array &p_changes, Variant &r_failed_row, String &r_message) {
+	ERR_FAIL_COND_V(p_database.is_null() || p_key_columns.is_empty() || p_changes.size() != 3, ERR_INVALID_PARAMETER);
+	const Dictionary changed_rows = p_changes[0];
+	const Dictionary deleted_rows = p_changes[1];
+	const Array new_rows = p_changes[2];
+	r_failed_row = Variant();
+	r_message = String();
+
+	const String table_sql = _sqlite_table_file_quote(p_table);
+	String where;
+	for (const String &key : p_key_columns) {
+		// IS also matches NULL keys, which rowid tables allow in the primary key.
+		where += (where.is_empty() ? "" : " AND ") + _sqlite_table_file_quote(key) + " IS ?";
+	}
+
+	// Inside the caller's transaction (Save of several tables), the caller commits or rolls back.
+	const bool own_transaction = !p_database->is_in_transaction();
+	Error err = own_transaction ? p_database->begin_transaction() : OK;
+	for (const KeyValue<Variant, Variant> &row : deleted_rows) {
+		if (err != OK) {
+			break;
+		}
+		err = p_database->execute("DELETE FROM " + table_sql + " WHERE " + where + ";", row.key);
+		r_failed_row = row.key;
+	}
+	for (const KeyValue<Variant, Variant> &row : changed_rows) {
+		const Dictionary values = row.value;
+		if (err != OK) {
+			break;
+		}
+		if (deleted_rows.has(row.key) || values.is_empty()) {
+			continue;
+		}
+		String assignments;
+		Array params;
+		for (const KeyValue<Variant, Variant> &value : values) {
+			assignments += (assignments.is_empty() ? "" : ", ") + _sqlite_table_file_quote(value.key) + " = ?";
+			params.push_back(value.value);
+		}
+		params.append_array(row.key);
+		err = p_database->execute("UPDATE " + table_sql + " SET " + assignments + " WHERE " + where + ";", params);
+		r_failed_row = row.key;
+	}
+	for (int i = 0; err == OK && i < new_rows.size(); i++) {
+		const Dictionary values = new_rows[i];
+		String names;
+		String marks;
+		Array params;
+		for (const KeyValue<Variant, Variant> &value : values) {
+			names += (names.is_empty() ? "" : ", ") + _sqlite_table_file_quote(value.key);
+			marks += marks.is_empty() ? "?" : ", ?";
+			params.push_back(value.value);
+		}
+		const String sql = values.is_empty() ? "INSERT INTO " + table_sql + " DEFAULT VALUES;" : vformat("INSERT INTO %s (%s) VALUES (%s);", table_sql, names, marks);
+		err = p_database->execute(sql, params);
+		r_failed_row = i;
+	}
+	if (err == OK && own_transaction) {
+		err = p_database->commit();
+		r_failed_row = Variant();
+	}
+	if (err != OK) {
+		r_message = p_database->get_last_error_message();
+		if (own_transaction) {
+			p_database->rollback();
+		}
+		return err;
+	}
+	r_failed_row = Variant();
+	return OK;
+}
+
+Vector<String> SQLiteTableFile::get_key_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table) {
+	Vector<String> keys;
+	ERR_FAIL_COND_V(p_database.is_null(), keys);
+	PackedStringArray names;
+	const TypedArray<Dictionary> info = p_database->query("SELECT name, pk FROM pragma_table_info(?) ORDER BY pk;", varray(p_table));
+	for (int i = 0; i < info.size(); i++) {
+		const Dictionary row = info[i];
+		names.push_back(String(row["name"]).to_lower());
+		if (int64_t(row["pk"]) > 0) {
+			keys.push_back(String(row["name"]));
+		}
+	}
+	if (keys.is_empty()) {
+		// A column named "rowid" hides the rowid; SQLite has two more names for it.
+		for (const String alias : { "rowid", "_rowid_", "oid" }) {
+			if (!names.has(alias)) {
+				keys.push_back(alias);
+				break;
+			}
+		}
+	}
+	return keys;
+}
+
+PackedStringArray SQLiteTableFile::get_view_names(const Ref<SQLiteDatabase> &p_database) {
+	PackedStringArray names;
+	ERR_FAIL_COND_V(p_database.is_null(), names);
+	const TypedArray<Dictionary> info = p_database->query("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'view' ORDER BY name;");
+	for (int i = 0; i < info.size(); i++) {
+		names.push_back(String(Dictionary(info[i])["name"]));
+	}
+	return names;
 }
 
 String SQLiteTableFile::_get_path(const Ref<Resource> &p_resource) {
@@ -111,9 +216,9 @@ void SQLiteTableFile::_load() {
 	Array rows;
 	const Ref<SQLiteDatabase> connection = _open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
 	if (connection.is_valid()) {
-		view = DatabaseEditor::get_view_names(connection).has(sql_table);
+		view = SQLiteTableFile::get_view_names(connection).has(sql_table);
 		if (!view) {
-			key_columns = DatabaseEditor::get_key_columns(connection, sql_table);
+			key_columns = SQLiteTableFile::get_key_columns(connection, sql_table);
 		}
 		// pragma_table_info() lists the columns of views too.
 		const TypedArray<Dictionary> info = connection->query("SELECT name, type FROM pragma_table_info(?) ORDER BY cid;", varray(sql_table));
@@ -210,6 +315,50 @@ bool SQLiteTableFile::has_changes() const {
 	return !updates.is_empty() || !deleted.is_empty() || !inserts.is_empty();
 }
 
+Error SQLiteTableFile::save_tables(const String &p_path, const Vector<Ref<DataFileTable>> &p_tables, String &r_message, String &r_failed_table) {
+	r_message = String();
+	r_failed_table = String();
+	const Ref<SQLiteDatabase> connection = _open(p_path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+	if (connection.is_null()) {
+		r_message = TTR("The database can't be opened for writing.");
+		return ERR_CANT_OPEN;
+	}
+	Error err = connection->begin_transaction();
+	if (err == OK) {
+		// Foreign keys are checked at COMMIT: the tables are written in any order.
+		err = connection->execute("PRAGMA defer_foreign_keys = ON;");
+	}
+	for (const Ref<DataFileTable> &opened : p_tables) {
+		SQLiteTableFile *file = Object::cast_to<SQLiteTableFile>(opened.ptr());
+		if (err != OK || !file) {
+			break;
+		}
+		err = file->save_changes(r_message, connection);
+		r_failed_table = err != OK ? opened->get_location().name : r_failed_table;
+	}
+	if (err == OK) {
+		err = connection->commit();
+	}
+	if (err != OK) {
+		if (r_message.is_empty()) {
+			r_message = connection->get_last_error_message();
+		}
+		if (connection->is_in_transaction()) {
+			connection->rollback();
+		}
+	}
+	connection->close();
+	if (err == OK) {
+		for (const Ref<DataFileTable> &opened : p_tables) {
+			SQLiteTableFile *file = Object::cast_to<SQLiteTableFile>(opened.ptr());
+			if (file) {
+				file->discard_changes();
+			}
+		}
+	}
+	return err;
+}
+
 Error SQLiteTableFile::save_changes(String &r_message, const Ref<SQLiteDatabase> &p_connection) {
 	r_message = String();
 	Dictionary updates;
@@ -230,7 +379,7 @@ Error SQLiteTableFile::save_changes(String &r_message, const Ref<SQLiteDatabase>
 	changes.push_back(deletes);
 	changes.push_back(inserts);
 	Variant failed;
-	const Error err = DatabaseEditor::apply_changes(connection, sql_table, key_columns, changes, failed, r_message);
+	const Error err = SQLiteTableFile::apply_changes(connection, sql_table, key_columns, changes, failed, r_message);
 	if (!p_connection.is_valid()) {
 		connection->close();
 	}

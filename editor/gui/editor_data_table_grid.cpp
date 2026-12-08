@@ -38,8 +38,9 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 
+// The edited cell is set before its editor exists: the property editor reads the value while it is created.
 bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
-	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
+	if (p_name != StringName(CELL_PROPERTY) || get_edit_column() < 0) {
 		return false;
 	}
 	r_ret = get_cell_edit_value();
@@ -47,7 +48,7 @@ bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 bool EditorDataTableGrid::_set(const StringName &p_name, const Variant &p_value) {
-	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
+	if (p_name != StringName(CELL_PROPERTY) || get_edit_column() < 0) {
 		return false;
 	}
 	set_cell_edit_value(p_value);
@@ -102,6 +103,29 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	return property;
 }
 
+// The source is the one of the shown table (not between the table and the source being set).
+bool EditorDataTableGrid::_has_source() const {
+	return file.is_valid() && file->get_table() == get_table();
+}
+
+bool EditorDataTableGrid::_is_cell_editable(int p_row, int p_column) const {
+	return !_has_source() || !file->is_cell_read_only(p_row, p_column);
+}
+
+String EditorDataTableGrid::_get_cell_text(int p_row, int p_column) const {
+	const Ref<DataTable> source = get_table();
+	if (source.is_valid() && _has_source() && source->has_cell(p_row, p_column) && file->is_cell_read_only(p_row, p_column)) {
+		const Variant value = source->get_cell(p_row, p_column);
+		if (value.get_type() == Variant::DICTIONARY) {
+			return vformat(TTRN("{%d key}", "{%d keys}", Dictionary(value).size()), Dictionary(value).size());
+		}
+		if (value.get_type() == Variant::ARRAY) {
+			return vformat(TTRN("[%d item]", "[%d items]", Array(value).size()), Array(value).size());
+		}
+	}
+	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
 Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	const Ref<DataTable> source = get_table();
 	if (source.is_null()) {
@@ -153,6 +177,9 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 		return tooltip;
 	}
 	const DataFileTable *source = file.ptr();
+	if (source && !source->get_cell_path(p_row, p_column).is_empty()) {
+		return TTR("Nested data, read-only. Double-click selects it in the Data Tree.");
+	}
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementPopup" inherits="PanelContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Shows unlocked achievements one after another.
+	</brief_description>
+	<description>
+		Shows each [signal AchievementsServer.achievement_unlocked] as an [AchievementItem] in a [member corner] of its parent area for [member duration] seconds, then the next one. Hidden while there is nothing to show (in a running game). Place it in a full-rect [Control] or a [CanvasLayer], so its anchors can place it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_current_achievement" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the id of the achievement on screen, or an empty id.
+			</description>
+		</method>
+		<method name="get_queued_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of achievements that wait to be shown.
+			</description>
+		</method>
+		<method name="show_achievement">
+			<return type="void" />
+			<param index="0" name="id" type="StringName" />
+			<description>
+				Queues an achievement; it shows when the ones before it are done.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="corner" type="int" setter="set_corner" getter="get_corner" enum="Corner" default="2">
+			The corner of the parent area the popup appears in.
+		</member>
+		<member name="duration" type="float" setter="set_duration" getter="get_duration" default="4.0">
+			The seconds each achievement is shown.
+		</member>
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
+		<member name="show_synced" type="bool" setter="set_show_synced" getter="is_showing_synced" default="false">
+			If [code]true[/code], unlocks from [method AchievementsServer.sync_unlock] are shown too.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="margin" data_type="constant" type="int" default="16">
+			The distance to the corner.
+		</theme_item>
+	</theme_items>
+</class>

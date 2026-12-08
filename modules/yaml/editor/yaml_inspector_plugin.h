@@ -34,25 +34,9 @@
 
 class YAML;
 
-// The inspector view of a YAML file: the tree of YAMLTreeAdapter; a file with several documents ("---") shows
-// every document as a top-level row "Document N" of type "Document" and their number in the summary.
-class YAMLInspectorView : public DataFileInspectorView {
-	GDCLASS(YAMLInspectorView, DataFileInspectorView);
-
-	int _get_document_count() const;
-
-public:
-	// "N documents" with several documents, else the type and size of `data`.
-	virtual String get_summary_text(const Variant &p_data) const override;
-
-	YAMLInspectorView(const Ref<Resource> &p_resource) :
-			DataFileInspectorView(p_resource) {}
-};
-
 class EditorInspectorPluginYAML : public EditorInspectorPluginDataFile {
 	GDCLASS(EditorInspectorPluginYAML, EditorInspectorPluginDataFile);
 
 public:
-	virtual DataFileInspectorView *create_view(const Ref<Resource> &p_resource) const override;
 	virtual bool can_handle(Object *p_object) override;
 };

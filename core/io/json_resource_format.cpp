@@ -92,11 +92,11 @@ Error ResourceFormatSaverJSON::save(const Ref<Resource> &p_resource, const Strin
 	Ref<JSON> json = p_resource;
 	ERR_FAIL_COND_V(json.is_null(), ERR_INVALID_PARAMETER);
 
-	String source = json->get_parsed_text().is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : json->get_parsed_text();
-	// Truely: a new JSON (no data) is saved as an empty object, not as "null".
-	if (json->get_parsed_text().is_empty() && json->get_data().get_type() == Variant::NIL) {
-		source = "{}\n";
-	}
+	// The same text as JSON.save() and get_text(): the kept text, or the data encoded with the indent and spacing of the JSON.
+	String source;
+	String message;
+	Error save_err = json->get_save_text(source, message);
+	ERR_FAIL_COND_V_MSG(save_err != OK, save_err, vformat("Can't save JSON as '%s': %s", p_path, message));
 
 	Error err;
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);

@@ -49,9 +49,15 @@
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
+#include "scene/gui/achievement_item.h"
+#include "scene/gui/achievement_popup.h"
+#include "scene/gui/achievement_progress_bar.h"
+#include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
+#include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/callable_button.h"
 #include "scene/gui/center_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
@@ -59,11 +65,15 @@
 #include "scene/gui/color_picker.h"
 #include "scene/gui/color_picker_shape.h"
 #include "scene/gui/color_rect.h"
+#include "scene/gui/command_console.h"
+#include "scene/gui/command_line.h"
 #include "scene/gui/control.h"
+#include "scene/gui/data_edit.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/file_dialog.h"
+#include "scene/gui/flex_container.h"
 #include "scene/gui/flow_container.h"
 #include "scene/gui/foldable_container.h"
 #include "scene/gui/graph_edit.h"
@@ -93,6 +103,8 @@
 #include "scene/gui/slider.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/statistic_label.h"
+#include "scene/gui/statistics_view.h"
 #include "scene/gui/subtitle_label.h"
 #include "scene/gui/subviewport_container.h"
 #include "scene/gui/tab_bar.h"
@@ -104,6 +116,7 @@
 #include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/gui/virtual_joystick.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/cutscene_player.h"
@@ -120,6 +133,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/status_indicator.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/main/timer.h"
@@ -128,6 +142,10 @@
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
+#include "scene/resources/achievement.h"
+#include "scene/resources/achievement_condition.h"
+#include "scene/resources/achievement_state.h"
+#include "scene/resources/achievements.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
@@ -149,6 +167,7 @@
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/compressed_texture_resource_format.h"
 #include "scene/resources/curve_texture.h"
+#include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/external_texture.h"
@@ -160,13 +179,16 @@
 #include "scene/resources/image_texture.h"
 #include "scene/resources/image_texture_resource_format.h"
 #include "scene/resources/immediate_mesh.h"
-#include "scene/resources/input_icon_set.h"
+#include "scene/resources/input_icon_theme.h"
 #include "scene/resources/label_settings.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh_data_tool.h"
 #include "scene/resources/mesh_texture.h"
 #include "scene/resources/multimesh.h"
 #include "scene/resources/sprite_sheet.h"
+#include "scene/resources/statistic.h"
+#include "scene/resources/statistic_state.h"
+#include "scene/resources/statistics.h"
 #if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
 #include "scene/resources/navigation_mesh.h"
 #endif // !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
@@ -221,6 +243,7 @@
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/line_2d.h"
 #include "scene/2d/marker_2d.h"
+#include "scene/2d/mask_2d.h"
 #include "scene/2d/mesh_instance_2d.h"
 #include "scene/2d/multimesh_instance_2d.h"
 #include "scene/2d/parallax_2d.h"
@@ -414,6 +437,8 @@ static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimerServer *timer_server = nullptr;
+static StatisticsServer *statistics_server = nullptr;
+static AchievementsServer *achievements_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
 static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
@@ -567,6 +592,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Control);
 	GDREGISTER_VIRTUAL_CLASS(BaseButton);
 	GDREGISTER_CLASS(Button);
+	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
 	GDREGISTER_CLASS(Label);
 	GDREGISTER_VIRTUAL_CLASS(Range);
 	GDREGISTER_ABSTRACT_CLASS(ScrollBar);
@@ -605,6 +631,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CenterContainer);
 	GDREGISTER_CLASS(ScrollContainer);
 	GDREGISTER_CLASS(PanelContainer);
+	GDREGISTER_CLASS(FlexContainer);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
@@ -633,12 +660,22 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CodeEdit);
 	GDREGISTER_CLASS(SyntaxHighlighter);
 	GDREGISTER_CLASS(CodeHighlighter);
+	GDREGISTER_CLASS(DataEdit); // Fork: CodeEdit that checks JSON, CSV, INI, XML, YAML and TOML while typing (#584).
+	// Runtime highlighters of DataEdit, created by DataSyntaxHighlighter::create() (#584).
+	GDREGISTER_INTERNAL_CLASS(DataSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(DataCodeSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(JSONSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(INISyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(DataLineStateSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(CSVSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(XMLSyntaxHighlighter);
 
 	GDREGISTER_ABSTRACT_CLASS(TreeItem);
 	GDREGISTER_CLASS(MenuBar);
 	GDREGISTER_CLASS(MenuButton);
 	GDREGISTER_CLASS(OptionButton);
 	GDREGISTER_CLASS(LocaleOptionButton);
+	GDREGISTER_CLASS(AudioDeviceOptionButton);
 	GDREGISTER_CLASS(SpinBox);
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
@@ -646,6 +683,14 @@ void register_scene_types() {
 	GDREGISTER_CLASS(SubtitleLabel); // Fork: subtitle display (#324).
 	GDREGISTER_CLASS(DataTableGrid); // Fork: virtualized table control (#479).
 	GDREGISTER_CLASS(DataTableContainer); // Fork: toolbar, search and status bar around DataTableGrid (#527).
+	GDREGISTER_CLASS(CommandLine); // Fork: LineEdit that runs CommandServer lines (#650).
+	GDREGISTER_CLASS(CommandConsole); // Fork: in-app console control on CommandServer (#650).
+	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
+	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
+	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
+	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
+	GDREGISTER_CLASS(AchievementProgressBar); // Fork: progress of one achievement (#652).
+	GDREGISTER_CLASS(AchievementPopup); // Fork: shows unlocks one after another (#652).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
 
@@ -904,6 +949,7 @@ void register_scene_types() {
 #ifndef _2D_DISABLED
 	GDREGISTER_CLASS(Node2D);
 	GDREGISTER_CLASS(CanvasGroup);
+	GDREGISTER_CLASS(Mask2D);
 	GDREGISTER_CLASS(CPUParticles2D);
 	GDREGISTER_CLASS(GPUParticles2D);
 	GDREGISTER_CLASS(Sprite2D);
@@ -1117,12 +1163,19 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StyleBoxFlat);
 	GDREGISTER_CLASS(StyleBoxLine);
 	GDREGISTER_CLASS(Theme);
-	GDREGISTER_CLASS(InputIconSet);
+	GDREGISTER_CLASS(InputIconTheme);
 	GDREGISTER_CLASS(ProgressBarStyle);
 	GDREGISTER_CLASS(LocalizedText);
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
+	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
+	GDREGISTER_CLASS(StatisticState); // Fork: read-only copy of the state of one statistic (#651).
+	GDREGISTER_CLASS(AchievementCondition); // Fork: condition of an achievement on a statistic (#652).
+	GDREGISTER_CLASS(Achievement); // Fork: definition of one achievement (#652).
+	GDREGISTER_CLASS(Statistics); // Fork: statistic definitions of a game or pack (#659).
+	GDREGISTER_CLASS(Achievements); // Fork: achievements of a game or pack (#659).
+	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);
@@ -1490,6 +1543,14 @@ void unregister_scene_types() {
 		memdelete(timer_server);
 		timer_server = nullptr;
 	}
+	if (achievements_server) {
+		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
+		achievements_server = nullptr;
+	}
+	if (statistics_server) {
+		memdelete(statistics_server);
+		statistics_server = nullptr;
+	}
 	LocalizedText::finish();
 
 	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
@@ -1577,6 +1638,9 @@ void unregister_scene_types() {
 	ColorPickerShape::finish_shaders();
 	BlitMaterial::cleanup_shader();
 	GraphEdit::finish_shaders();
+#ifndef _2D_DISABLED
+	Mask2D::finish_shaders();
+#endif // _2D_DISABLED
 	SceneStringNames::free();
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Unregister Types");
@@ -1612,6 +1676,14 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(TimerServer);
 	timer_server = memnew(TimerServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TimerServer", TimerServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
+	statistics_server = memnew(StatisticsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("StatisticsServer", StatisticsServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(AchievementsServer); // Fork: achievements on top of StatisticsServer (#652).
+	achievements_server = memnew(AchievementsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("AchievementsServer", AchievementsServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

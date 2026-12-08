@@ -32,23 +32,6 @@
 
 #include "core/io/ini_format.h"
 
-String INIInspectorView::get_summary_text(const Variant &p_data) const {
-	const Dictionary sections = p_data;
-	int key_count = 0;
-	for (const KeyValue<Variant, Variant> &kv : sections) {
-		key_count += Dictionary(kv.value).size();
-	}
-	return vformat(TTRN("%d section", "%d sections", sections.size()), sections.size()) + ", " + vformat(TTRN("%d key", "%d keys", key_count), key_count);
-}
-
-INIInspectorView::INIInspectorView(const Ref<Resource> &p_resource) :
-		DataFileInspectorView(p_resource) {
-}
-
-DataFileInspectorView *EditorInspectorPluginINI::create_view(const Ref<Resource> &p_resource) const {
-	return memnew(INIInspectorView(p_resource));
-}
-
 bool EditorInspectorPluginINI::can_handle(Object *p_object) {
 	return Object::cast_to<INI>(p_object) != nullptr;
 }

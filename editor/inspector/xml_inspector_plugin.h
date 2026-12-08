@@ -32,24 +32,9 @@
 
 #include "editor/inspector/data_file_inspector_plugin.h"
 
-// The inspector view of an XML file: the root element and its child nodes in the summary, an element tree
-// (tag as key, `@attribute` and `#text` nodes as children) instead of the raw `name/attributes/children`
-// dictionaries, and the Data Tables dock for children of one tag.
-class XMLInspectorView : public DataFileInspectorView {
-	GDCLASS(XMLInspectorView, DataFileInspectorView);
-
-public:
-	// "Root element <tag>, N child nodes" of XML data (the root element).
-	virtual String get_summary_text(const Variant &p_data) const override;
-
-	XMLInspectorView(const Ref<Resource> &p_resource) :
-			DataFileInspectorView(p_resource) {}
-};
-
 class EditorInspectorPluginXML : public EditorInspectorPluginDataFile {
 	GDCLASS(EditorInspectorPluginXML, EditorInspectorPluginDataFile);
 
 public:
-	virtual DataFileInspectorView *create_view(const Ref<Resource> &p_resource) const override;
 	virtual bool can_handle(Object *p_object) override;
 };

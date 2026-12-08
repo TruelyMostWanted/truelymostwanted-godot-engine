@@ -35,7 +35,6 @@
 #include "scene/gui/box_container.h"
 
 class Button;
-class DatabaseEditor;
 class Label;
 class Tree;
 
@@ -70,8 +69,6 @@ public:
 // Opens database files in the Database dock; adds the table overview to the Inspector.
 class SQLiteEditorPlugin : public EditorPlugin {
 	GDCLASS(SQLiteEditorPlugin, EditorPlugin);
-
-	DatabaseEditor *database_editor = nullptr;
 
 public:
 	virtual String get_plugin_name() const override { return "SQLite"; }

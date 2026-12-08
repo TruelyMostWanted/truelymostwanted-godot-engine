@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataTableReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Reads a table file row by row.
+	</brief_description>
+	<description>
+		[DataTableReader] reads a table file in any [enum DataTable.Format] one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), the text formats ([constant DataTable.FORMAT_CSV], JSON, INI, XML, YAML and TOML, through a [RecordReader]) and [constant DataTable.FORMAT_SQLITE] stream from the file: memory use is one row (one record for a text format) and a read buffer (a buffer per column for the column layout), not the size of the file. A few layouts of the text formats cannot be cut into records and are parsed whole once ([method RecordReader.is_streamed]).
+		The cells have the types of their columns, as with [method DataTable.load]: the types the file declares, or the types of the [DataTableSchema] passed to [method open]. Text cells of untyped columns (CSV) become numbers or bools with [member SerializerOptions.infer_types], cell by cell. A cell that does not convert to its column type is absent from the row.
+		The file is read through [FileAccess], so [code]res://[/code], [code]user://[/code] and packed files work on every platform, including the Web export. Nothing is read in a thread. [method close], a new [method open], an error and freeing the reader release the file.
+		[codeblocks]
+		[gdscript]
+		var reader := DataTableReader.new()
+		if reader.open("user://items.gdtable") == OK:
+		    while not reader.is_eof():
+		        var row := reader.read_row()
+		        print(row["Name"])
+		[/gdscript]
+		[csharp]
+		var reader = new DataTableReader();
+		if (reader.Open("user://items.gdtable") == Error.Ok)
+		{
+		    while (!reader.IsEof())
+		    {
+		        var row = reader.ReadRow();
+		        GD.Print(row["Name"]);
+		    }
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file and frees the buffers. [method is_eof] returns [code]true[/code] afterwards.
+			</description>
+		</method>
+		<method name="get_absent_cells" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the absent cells of [param column] among the rows of the last [method read_columns] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Valid until the next call of [method read_columns], which replaces it.
+			</description>
+		</method>
+		<method name="get_columns" qualifiers="const">
+			<return type="DataTableColumn[]" />
+			<description>
+				Returns the columns found so far: a copy of the schema column of the same name, else a new column with the type the file declares ([constant @GlobalScope.TYPE_NIL] for a Variant column).
+			</description>
+		</method>
+		<method name="get_key_column" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the column that holds the row keys of the file (the key column of [member DataTable.key_column]), or an empty name if the file has none. Keyed JSON, YAML, TOML, XML and INI files, CSV files with an empty first header cell, SQLite tables [code]WITHOUT ROWID[/code] and [code].gdtable[/code]/binary files with a key column declare one. Valid after [method open].
+			</description>
+		</method>
+		<method name="get_row_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of rows, or [code]-1[/code] if the file does not tell before its end (the text formats, a streamed [code].gdtable[/code]). Returns [code]0[/code] when the reader is closed.
+			</description>
+		</method>
+		<method name="get_row_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the index of the next row that [method read_row] returns.
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if there are no more rows, or the reader is closed.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] between a successful [method open] and [method close] or a read error.
+			</description>
+		</method>
+		<method name="open">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="schema" type="DataTableSchema" default="null" />
+			<param index="3" name="text_format" type="Resource" default="null" />
+			<description>
+				Opens the file at [param path] in the format of its extension and closes the previous file. [param options] are the options of [method DataTable.load] ([code]null[/code]: the defaults). [param schema] gives the types of the columns of the same name, and the columns of a [constant SerializerOptions.TABLE_LAYOUT_RAW] file. Returns [constant ERR_CANT_OPEN] and prints an error if the file cannot be read.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="read_columns">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Reads up to [param count] rows (fewer at the end of the file) as one array per column, in the order of [method get_columns]: a [PackedInt64Array] for an [int] column, a [PackedFloat64Array] for a [float] column, a [PackedByteArray] of [code]0[/code] and [code]1[/code] for a [bool] column, a [PackedStringArray] for a [String] column and an [Array] for any other column. An absent cell holds the default of the type; [method get_absent_cells] tells which cells are absent. Call it again for the next page: the memory stays bounded by one page, and there is no [Dictionary] per row. If a row cannot be read, an error is printed, the reader is closed and the page holds the rows before it; check [method is_eof].
+			</description>
+		</method>
+		<method name="read_each_into">
+			<return type="int" />
+			<param index="0" name="target" type="Object" />
+			<param index="1" name="callback" type="Callable" />
+			<param index="2" name="count" type="int" default="-1" />
+			<description>
+				Reads the remaining rows (at most [param count], [code]-1[/code] for all) into the one object [param target] and calls [param callback] with it after each row. This allocates no object per row. [b]Do not keep [param target] (or let the callback store it)[/b]: the next row overwrites its properties, so copy what you need. A cell the row does not have resets its property to the value it had before the first row. If the callback returns [code]true[/code], reading stops after that row. Returns the number of rows read.
+			</description>
+		</method>
+		<method name="read_object">
+			<return type="int" enum="Error" />
+			<param index="0" name="target" type="Object" />
+			<description>
+				Reads the next row and sets the property of [param target] for each cell that is present in the row. Returns [constant ERR_FILE_EOF] at the end of the file.
+			</description>
+		</method>
+		<method name="read_row">
+			<return type="Dictionary" />
+			<description>
+				Reads the next row: the present cells keyed by column name. Returns an empty [Dictionary] at the end, and also for a row whose cells are all absent: use [method is_eof] to tell them apart. On a read error, prints it, closes the reader and returns an empty [Dictionary].
+			</description>
+		</method>
+		<method name="read_rows">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<param index="1" name="max_rows" type="int" default="4096" />
+			<param index="2" name="max_usec" type="int" default="0" />
+			<description>
+				Reads up to [param max_rows] rows into [param table], and stops after [param max_usec] microseconds if that is greater than [code]0[/code]. Missing columns are added; their types follow the cells (an int and a float give a float, a number or bool with a String gives a String) and are set before the rows arrive. Each call emits one [code]rows_inserted[/code] signal of [DataTable]. Returns [constant OK] when more rows follow, [constant ERR_FILE_EOF] at the end, or the error code of a read error; the rows read before an error stay in [param table] and the reader closes.
+			</description>
+		</method>
+		<method name="seek_row">
+			<return type="int" enum="Error" />
+			<param index="0" name="row" type="int" />
+			<description>
+				Moves to [param row], so the next [method read_row] returns it. Binary rows jump to the nearest known 1024th row and read forward from there; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end; the reader then stays at its row. If the file cannot be read up to [param row], prints the error and closes the reader.
+			</description>
+		</method>
+	</methods>
+</class>

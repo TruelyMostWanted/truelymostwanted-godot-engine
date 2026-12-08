@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CallableServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Calls functions by name: code registers [Callable]s under a name, other code calls the name without knowing them.
+	</brief_description>
+	<description>
+		[CallableServer] connects code that does not know each other. A shop registers [code]shop/buy[/code], and a menu, a debug panel, a mod or a [CallableButton] calls [code]shop/buy[/code] without a reference to the shop. Several callables may share a name, for example the shop and an analytics system.
+		Names are [StringName]s; a [code]/[/code] groups them ([code]shop/buy[/code], [code]debug/give_gold[/code]). Declare the names of a project in [member ProjectSettings.application/callable_server/names] to get Inspector suggestions and warnings for typos.
+		[b]Order:[/b] a lower [code]priority[/code] runs first, like [member Node.process_priority]. Callables with the same priority run in registration order.
+		[b]Lifetime:[/b] a callable of an object that was freed is removed on the next lookup. A lambda that uses [code]self[/code] reports its object and is removed when that object is freed; a lambda without [code]self[/code] or a static function reports no object, so it never expires and [method unregister_all] does not remove it. Remove such callables with the id that [method register_callable] returned.
+		[b]Duplicates:[/b] registering the same callable twice under one name is an error, like [method Object.connect]; the second registration returns [code]0[/code]. Callables that differ only in their bound values compare equal in Godot, so register such callables as lambdas or under different names.
+		[b]Threads:[/b] the server may be used from any thread. The callables run on the calling thread, outside the internal lock, so a callable may register or unregister other callables. The called code must be thread-safe itself.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			var id = CallableServer.register_callable(&amp;"shop/buy", buy_item, -10)
+			CallableServer.call_named(&amp;"shop/buy", [1001, 2]) # Result of the first callable.
+			CallableServer.call_all_named(&amp;"shop/buy", [1001, 2]) # Array with every result.
+			CallableServer.unregister_callable(&amp;"shop/buy", id)
+
+		func buy_item(item_id, count):
+			return item_id * count
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			int id = CallableServer.RegisterCallable("shop/buy", Callable.From&lt;int, int, int&gt;(BuyItem), -10);
+			CallableServer.CallNamed("shop/buy", new Godot.Collections.Array { 1001, 2 });
+			CallableServer.UnregisterCallable("shop/buy", id);
+		}
+
+		private int BuyItem(int itemId, int count) =&gt; itemId * count;
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="call_all_named">
+			<return type="Array" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="arguments" type="Array" default="[]" />
+			<description>
+				Calls every callable registered under [param name] with [param arguments], in priority order, on a snapshot taken at the start (a callable that is unregistered during the call still runs once, and one registered during the call does not run), and returns their results in the same order. A callable that fails, for example because of a wrong argument count, prints an error and adds [code]null[/code]. Returns an empty [Array] and warns once if no callable is registered under [param name].
+			</description>
+		</method>
+		<method name="call_named">
+			<return type="Variant" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="arguments" type="Array" default="[]" />
+			<description>
+				Calls only the first callable registered under [param name] (the lowest priority) with [param arguments] and returns its result. Returns [code]null[/code] and warns once if no callable is registered under [param name].
+			</description>
+		</method>
+		<method name="get_callables" qualifiers="const">
+			<return type="Callable[]" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the callables registered under [param name], in the order they are called.
+			</description>
+		</method>
+		<method name="get_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns every name that has at least one callable, sorted.
+			</description>
+		</method>
+		<method name="has" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if at least one callable is registered under [param name].
+			</description>
+		</method>
+		<method name="register_callable">
+			<return type="int" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="callable" type="Callable" />
+			<param index="2" name="priority" type="int" default="0" />
+			<description>
+				Registers [param callable] under [param name] and returns an id for [method unregister_callable]. A lower [param priority] runs first; the same priority keeps the registration order. Returns [code]0[/code] and prints an error if [param name] is empty, [param callable] is null or [param callable] is already registered under [param name].
+			</description>
+		</method>
+		<method name="unregister_all">
+			<return type="int" />
+			<param index="0" name="object" type="Object" />
+			<description>
+				Removes every callable of [param object] under every name and returns how many were removed. Call it in [method Node._exit_tree] if the object stays alive but should no longer be called.
+			</description>
+		</method>
+		<method name="unregister_callable">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="id_or_callable" type="Variant" />
+			<description>
+				Removes one callable from [param name], either by the id that [method register_callable] returned or by the [Callable] itself. Returns [code]true[/code] if a callable was removed.
+			</description>
+		</method>
+	</methods>
+</class>

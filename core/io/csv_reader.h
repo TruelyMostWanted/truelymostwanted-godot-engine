@@ -30,74 +30,44 @@
 
 #pragma once
 
-#include "core/io/file_access.h"
-#include "core/io/serializer_options.h"
-#include "core/object/ref_counted.h"
-#include "core/templates/local_vector.h"
-#include "core/variant/array.h"
-#include "core/variant/dictionary.h"
+#include "core/io/csv_format.h"
+#include "core/io/record_reader.h"
+#include "core/templates/hash_set.h"
 
-// Reads a CSV file (UTF-8, RFC 4180, same rules as CSV) row by row from a file buffer, so memory stays
-// bounded by one row and the read buffer, not by the file. A sparse index (one entry per INDEX_STEP rows,
-// filled while reading) lets seek_row() jump close to a row, which paging needs. Not a Resource.
-class CSVReader : public RefCounted {
-	GDCLASS(CSVReader, RefCounted);
+// Reads a CSV file (UTF-8, RFC 4180, the rules of the CSV codec) record by record. Each record is one row: a Dictionary
+// of its cells keyed by the header (read_record()), or all cells as text (read_row()). An empty cell that is not quoted
+// is absent, "" is an empty text; blank lines are skipped (in a table of one column they are rows without a cell). Empty
+// header names become column_N, repeated ones name_2, name_3, ...
+class CSVReader : public RecordReader {
+	GDCLASS(CSVReader, RecordReader);
 
-	static constexpr int BUFFER_SIZE = 65536;
-	static constexpr int INDEX_STEP = 1024;
-
-	Ref<FileAccess> file;
-	String path;
 	PackedStringArray header;
+	LocalVector<CharString> column_names;
+	HashSet<String> used_names;
+	String duplicates;
 	char32_t delimiter = ',';
+	uint32_t column_count = 0;
 
-	// Read buffer: buffer_start is the file offset of buffer[0].
-	LocalVector<uint8_t> buffer;
-	int64_t buffer_start = 0;
-	int buffer_length = 0;
-	int buffer_position = 0;
+	// The cells of the last record: their ends in record_bytes and whether they were quoted.
+	LocalVector<uint32_t> cell_ends;
+	LocalVector<uint8_t> cell_quoted;
+	PackedStringArray *row_out = nullptr;
 
-	int line = 1; // 1-based line of the next byte.
-	int row_index = 0; // Data rows read or skipped so far.
-	int row_total = -1; // Known once the end of the file was reached.
-	bool eof = false;
-
-	Error error = OK;
-	String error_message;
-	int error_line = 0;
-
-	// Offset and line of rows 0, INDEX_STEP, 2 * INDEX_STEP, ... that were reached.
-	LocalVector<int64_t> index_positions;
-	LocalVector<int> index_lines;
-
-	int _peek();
-	int _next_byte();
-	void _jump(int64_t p_position, int p_line);
-	bool _read_record(PackedStringArray *r_cells);
-	void _fail(Error p_error, const String &p_message, int p_line);
-	Error _skip(int p_count);
+	bool _read_cells();
+	bool _read_cells_fast();
+	void _add_column_name(const String &p_header);
 
 protected:
 	static void _bind_methods();
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(CSV); }
+	virtual Error _start() override;
+	virtual bool _has_next() override;
+	virtual bool _read_next() override;
 
 public:
-	static Ref<CSVReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	void close();
-	bool is_open() const { return file.is_valid(); }
-	String get_path() const { return path; }
+	static Ref<CSVReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	PackedStringArray get_header() const { return header; }
-
-	bool is_eof() const { return eof; }
-	int get_row_index() const { return row_index; }
-	int get_line() const { return line; }
-	Error get_error() const { return error; }
-	String get_error_message() const { return error_message; }
-	int get_error_line() const { return error_line; }
-
 	PackedStringArray read_row();
 	Array read_rows(int p_count);
-	Dictionary read_record();
-	Error skip_rows(int p_count);
-	Error seek_row(int p_row);
-	int count_rows();
 };

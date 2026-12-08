@@ -30,14 +30,16 @@
 
 #pragma once
 
-#include "core/object/ref_counted.h"
+#include "core/io/record_writer.h"
+#include "core/io/xml_format.h"
 #include "core/string/ustring.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 
-// Writes XML text element by element: the counterpart of XMLParser.
-class XMLWriter : public RefCounted {
-	GDCLASS(XMLWriter, RefCounted);
+// Writes XML text element by element (the counterpart of XMLParser), or a table record by record: the root element is the
+// table, each record one element with its cells as child elements or attributes (XML.cell_style).
+class XMLWriter : public RecordWriter {
+	GDCLASS(XMLWriter, RecordWriter);
 
 	struct Element {
 		String name;
@@ -46,19 +48,31 @@ class XMLWriter : public RefCounted {
 		bool has_text = false;
 	};
 
-	String output;
 	LocalVector<Element> stack;
 	String indent = "  ";
 	bool start_tag_open = false;
 	bool root_closed = false;
 
+	// Record mode: the start tag of the root element is not closed yet (an empty table is `<Items/>`).
+	bool root_tag_open = false;
+	LocalVector<String> escaped_columns;
+
 	void _close_start_tag();
 	void _begin_node();
+	void _close_root_tag();
+	void _write_cell_text(const String &p_text);
 
 protected:
 	static void _bind_methods();
+	virtual Error _write_begin() override;
+	virtual Error _write_record() override;
+	virtual Error _write_end() override;
+	virtual Error _write_comment(const String &p_text) override;
 
 public:
+	static Ref<XMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<XMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+
 	static bool is_valid_name(const String &p_name);
 	static String escape_text(const String &p_text);
 	static String escape_attribute(const String &p_value);
@@ -71,7 +85,6 @@ public:
 	Error add_attribute(const String &p_name, const String &p_value);
 	Error write_text(const String &p_text);
 	Error write_cdata(const String &p_text);
-	Error write_comment(const String &p_text);
 	Error write_element(const String &p_name, const String &p_text = String());
 	Error end_element();
 	Error end_all();
@@ -81,4 +94,7 @@ public:
 	PackedByteArray get_output_buffer() const;
 	Error save(const String &p_path) const;
 	void clear();
+
+	XMLWriter();
+	virtual ~XMLWriter() override { close(); }
 };

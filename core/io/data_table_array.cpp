@@ -31,9 +31,14 @@
 // DataTable and arrays (#497): a typed array of resources is a table with one column per stored property, an
 // Array[Dictionary] is a list of records.
 
+#include "core/io/data_table_array.h"
+
 #include "core/io/data_table.h"
+#include "core/io/property_filter.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
+#include "core/object/method_bind.h"
 #include "core/object/ref_counted.h"
 #include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
@@ -89,140 +94,14 @@ Ref<RefCounted> _array_instantiate(const ArrayKind &p_kind, String &r_error) {
 	return element;
 }
 
-constexpr int ARRAY_NESTING_MAX = 8; // A resource that holds itself is cut here.
-
-// The stored properties of an object that a file may hold: not the script, the metadata or the internals of Resource.
-bool _array_is_data_property(const PropertyInfo &p_info) {
-	return (p_info.usage & PROPERTY_USAGE_STORAGE) && !(p_info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_INTERNAL)) && p_info.name != StringName("script") && !String(p_info.name).begins_with("metadata/") && !ClassDB::has_property(Resource::get_class_static(), p_info.name);
-}
-
-// A value as a file holds it: a resource in a file is its path, a built-in resource (sub-resource, no path) is a
-// Dictionary of its stored properties; arrays and dictionaries are converted inside. Null stays null.
-Variant _array_to_cell_value(const Variant &p_value, int p_depth = 0) {
-	switch (p_value.get_type()) {
-		case Variant::OBJECT: {
-			const Ref<Resource> resource = p_value;
-			if (resource.is_null()) {
-				return Variant();
-			}
-			if (!resource->is_built_in()) {
-				return resource->get_path();
-			}
-			if (p_depth >= ARRAY_NESTING_MAX) {
-				return Variant();
-			}
-			Dictionary record;
-			List<PropertyInfo> properties;
-			resource->get_property_list(&properties);
-			for (const PropertyInfo &info : properties) {
-				if (!_array_is_data_property(info)) {
-					continue;
-				}
-				const Variant value = _array_to_cell_value(resource->get(info.name), p_depth + 1);
-				if (value.get_type() != Variant::NIL) {
-					record[String(info.name)] = value;
-				}
-			}
-			return record;
-		}
-		case Variant::ARRAY: {
-			Array converted;
-			for (const Variant &element : p_value.operator Array()) {
-				converted.push_back(_array_to_cell_value(element, p_depth));
-			}
-			return converted;
-		}
-		case Variant::DICTIONARY: {
-			Dictionary converted;
-			for (const KeyValue<Variant, Variant> &entry : p_value.operator Dictionary()) {
-				converted[entry.key] = _array_to_cell_value(entry.value, p_depth);
-			}
-			return converted;
-		}
-		default:
-			return p_value;
+// A resource cell is the path of the resource; one without a path is absent.
+bool _array_object_to_cell(const Variant &p_value, Variant &r_value) {
+	const Ref<Resource> resource = p_value;
+	if (resource.is_null() || resource->get_path().is_empty()) {
+		return false;
 	}
-}
-
-// The reverse of the above for a property: a Dictionary becomes a built-in resource of the class of the property, an
-// array typed with a class gets its elements the same way. Anything else stays as it is.
-Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, int p_depth = 0);
-
-Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p_class, int p_depth) {
-	ArrayKind kind;
-	kind.records = false;
-	kind.native = p_class;
-	kind.class_name = p_class;
-	if (ScriptServer::is_global_class(p_class)) {
-		kind.script = ResourceLoader::load(ScriptServer::get_global_class_path(p_class), "Script");
-		if (kind.script.is_null()) {
-			return Ref<RefCounted>();
-		}
-		kind.native = kind.script->get_instance_base_type();
-	}
-	String error;
-	Ref<RefCounted> element = _array_instantiate(kind, error);
-	if (element.is_null() || p_depth >= ARRAY_NESTING_MAX) {
-		return element;
-	}
-	List<PropertyInfo> properties;
-	element->get_property_list(&properties);
-	for (const PropertyInfo &info : properties) {
-		const Variant *cell = _array_is_data_property(info) ? p_record.getptr(String(info.name)) : nullptr;
-		if (cell == nullptr) {
-			continue;
-		}
-		const Variant value = _array_from_cell_value(*cell, info, element->get(info.name), p_depth + 1);
-		element->set(info.name, value);
-	}
-	return element;
-}
-
-Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, int p_depth) {
-	if (p_info.type == Variant::OBJECT && p_value.get_type() == Variant::DICTIONARY) {
-		return _array_make_resource(p_value, p_info.hint_string.get_slicec(',', 0), p_depth);
-	}
-	if (p_info.type == Variant::ARRAY && p_value.get_type() == Variant::ARRAY && p_current.get_type() == Variant::ARRAY) {
-		const Array current = p_current;
-		if (current.get_typed_builtin() != Variant::OBJECT) {
-			return p_value;
-		}
-		ArrayKind kind;
-		_array_get_kind(current, kind);
-		Array typed;
-		typed.set_typed(current.get_typed_builtin(), current.get_typed_class_name(), current.get_typed_script());
-		for (const Variant &element : p_value.operator Array()) {
-			Variant item = element;
-			if (element.get_type() == Variant::DICTIONARY) {
-				item = _array_make_resource(element, kind.class_name, p_depth);
-			} else if (element.get_type() == Variant::STRING || element.get_type() == Variant::STRING_NAME) {
-				item = ResourceLoader::load(element);
-			}
-			if (item.get_type() == Variant::OBJECT) {
-				typed.push_back(item);
-			}
-		}
-		return typed;
-	}
-	return p_value;
-}
-
-// The schema of a typed array of resources, with the columns of resources open to both forms of a resource cell: a
-// path (resource in a file) or a Dictionary (built-in resource).
-Ref<DataTableSchema> _array_make_schema(const Array &p_array) {
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_class(p_array);
-	if (schema.is_null()) {
-		return schema;
-	}
-	const TypedArray<DataTableColumn> columns = schema->get_columns();
-	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
-		if (column->get_value_type() == Variant::STRING && column->get_hint() == PROPERTY_HINT_FILE_PATH) {
-			column->set_value_type(Variant::NIL);
-			column->set_hint(PROPERTY_HINT_NONE);
-		}
-	}
-	return schema;
+	r_value = resource->get_path();
+	return true;
 }
 
 // The rows of an array, as a codec writes them.
@@ -232,12 +111,210 @@ class ArrayRowSource : public DataTableRowSource {
 	bool non_string_keys = false; // Some record has a key that is no String or StringName: found by its text.
 	LocalVector<StringName> names;
 	LocalVector<Variant::Type> types;
+	// Per column, the path into nested resources (`data.price`); empty for a property of the element itself.
+	LocalVector<LocalVector<StringName>> parts;
+	SerializerOptions::NestedLayout nested = SerializerOptions::NESTED_DEFAULT;
+	ResourceTextSerializer::Options text_options;
+	bool customized = false; // The columns come from a filter or a nested mode, not from the class.
+	// Per column, the class a nested resource is declared as, to write `$type` only when the real type differs.
+	LocalVector<StringName> declared;
+	bool depth_warned = false;
+	bool field_warned = false;
+	static constexpr int MAX_FLATTEN_DEPTH = 4; // Levels of nested resources that become columns.
+
+	// The first value at `p_parts` of the elements that has one: the type and the nested resource of a column.
+	Variant _sample(const LocalVector<StringName> &p_parts) const {
+		for (const Variant &element : array) {
+			Variant current = element;
+			for (const StringName &part : p_parts) {
+				Object *object = current.get_type() == Variant::OBJECT ? current.operator Object *() : nullptr;
+				if (object == nullptr) {
+					current = Variant();
+					break;
+				}
+				current = object->get(part);
+			}
+			if (current.get_type() != Variant::NIL) {
+				return current;
+			}
+		}
+		return Variant();
+	}
+
+	// The declared resource class of the property at `p_parts`, from the property list of its parent.
+	StringName _declared_class(const LocalVector<StringName> &p_parts) const {
+		LocalVector<StringName> parent_parts;
+		for (uint32_t i = 0; i + 1 < p_parts.size(); i++) {
+			parent_parts.push_back(p_parts[i]);
+		}
+		const StringName property = p_parts[p_parts.size() - 1];
+		Object *parent = nullptr;
+		if (parent_parts.is_empty()) {
+			for (const Variant &element : array) {
+				if (element.get_type() == Variant::OBJECT) {
+					parent = element.operator Object *();
+					break;
+				}
+			}
+		} else {
+			const Variant sample = _sample(parent_parts);
+			parent = sample.get_type() == Variant::OBJECT ? sample.operator Object *() : nullptr;
+		}
+		if (parent == nullptr) {
+			return StringName();
+		}
+		List<PropertyInfo> list;
+		parent->get_property_list(&list);
+		for (const PropertyInfo &info : list) {
+			if (info.name == property && info.hint == PROPERTY_HINT_RESOURCE_TYPE) {
+				return StringName(info.hint_string);
+			}
+		}
+		return StringName();
+	}
+
+	void _add_column(const String &p_path, const HashMap<String, Variant::Type> &p_base, const HashSet<String> &p_excluded, bool p_flatten, int p_depth, LocalVector<StringName> &r_names, LocalVector<Variant::Type> &r_types, LocalVector<LocalVector<StringName>> &r_parts, LocalVector<StringName> &r_declared) {
+		LocalVector<StringName> path_parts;
+		for (const String &part : p_path.split(".")) {
+			path_parts.push_back(part);
+		}
+		const Variant sample = _sample(path_parts);
+		if (path_parts.size() > 1 && !field_warned) {
+			LocalVector<StringName> parent_parts;
+			for (uint32_t i = 0; i + 1 < path_parts.size(); i++) {
+				parent_parts.push_back(path_parts[i]);
+			}
+			const Variant parent = _sample(parent_parts);
+			if (parent.get_type() == Variant::OBJECT && parent.operator Object *() != nullptr) {
+				bool valid = false;
+				parent.operator Object *()->get(path_parts[path_parts.size() - 1], &valid);
+				if (!valid) {
+					field_warned = true;
+					WARN_PRINT(vformat("The property filter entry \"%s\": the nested resource has no field \"%s\".", p_path, path_parts[path_parts.size() - 1]));
+				}
+			}
+		}
+		Variant::Type type = Variant::NIL;
+		if (path_parts.size() == 1) {
+			const Variant::Type *base = p_base.getptr(p_path);
+			type = base != nullptr ? *base : Variant::NIL;
+		} else if (DataTableColumn::is_data_type(sample.get_type())) {
+			type = sample.get_type();
+		}
+		const Ref<Resource> resource = sample.get_type() == Variant::OBJECT ? Ref<Resource>(sample) : Ref<Resource>();
+		if (resource.is_valid()) {
+			if (p_flatten && p_depth >= MAX_FLATTEN_DEPTH && !depth_warned) {
+				depth_warned = true;
+				WARN_PRINT(vformat("Nested resources are flattened up to %d levels; the column \"%s\" holds the resource path.", MAX_FLATTEN_DEPTH, p_path));
+			}
+			if (p_flatten && p_depth < MAX_FLATTEN_DEPTH) {
+				LocalVector<PropertyInfo> properties;
+				ResourceTextSerializer::get_serialized_properties(resource.ptr(), properties);
+				for (const PropertyInfo &info : properties) {
+					const String sub = p_path + "." + info.name;
+					if (ClassDB::has_property("Resource", info.name) || p_excluded.has(sub)) {
+						continue;
+					}
+					_add_column(sub, p_base, p_excluded, p_flatten, p_depth + 1, r_names, r_types, r_parts, r_declared);
+				}
+				return;
+			}
+			type = nested == SerializerOptions::NESTED_OBJECT ? Variant::DICTIONARY : (path_parts.size() == 1 ? type : Variant::STRING);
+		}
+		r_names.push_back(p_path);
+		r_types.push_back(type);
+		r_parts.push_back(path_parts);
+		r_declared.push_back(resource.is_valid() ? _declared_class(path_parts) : StringName());
+	}
+
+	// The columns of the options: the filter chooses and orders the properties, the nested mode turns nested resources into
+	// columns of their fields (flatten), a Dictionary (object) or a path.
+	void _apply_options(const Ref<SerializerOptions> &p_options, bool p_flatten_default) {
+		nested = p_options.is_valid() ? p_options->get_nested_mode() : SerializerOptions::NESTED_DEFAULT;
+		const bool flatten = !records && (nested == SerializerOptions::NESTED_FLATTEN || (nested == SerializerOptions::NESTED_DEFAULT && p_flatten_default));
+		const PackedStringArray filter = p_options.is_valid() ? p_options->get_property_filter() : PackedStringArray();
+		if (!flatten && filter.is_empty() && nested != SerializerOptions::NESTED_OBJECT) {
+			return;
+		}
+		text_options = ResourceTextSerializer::get_options(p_options);
+		text_options.include_type_marker = false;
+		text_options.include_format_version = false;
+		LocalVector<PropertyFilter::Property> available;
+		HashMap<String, Variant::Type> base;
+		for (uint32_t i = 0; i < names.size(); i++) {
+			PropertyFilter::Property property;
+			property.name = names[i];
+			property.type = types[i];
+			available.push_back(property);
+			base.insert(property.name, property.type);
+		}
+		LocalVector<String> columns;
+		HashSet<String> excluded;
+		if (!PropertyFilter::select(available, filter, p_options.is_valid() ? p_options->get_filter_mode() : SerializerOptions::FILTER_INCLUDE_ONLY, columns, excluded)) {
+			for (const PropertyFilter::Property &property : available) {
+				columns.push_back(property.name);
+			}
+		}
+		LocalVector<StringName> new_names;
+		LocalVector<Variant::Type> new_types;
+		LocalVector<LocalVector<StringName>> new_parts;
+		LocalVector<StringName> new_declared;
+		if (records) {
+			// The keys of the records: the filter chooses and orders them (a nested field of a record is no column).
+			HashSet<String> seen;
+			for (const String &column : columns) {
+				const String key = column.get_slicec('.', 0);
+				const Variant::Type *type = base.getptr(key);
+				if (type != nullptr && !seen.has(key)) {
+					seen.insert(key);
+					new_names.push_back(key);
+					new_types.push_back(*type);
+				}
+			}
+		} else {
+			for (const String &column : columns) {
+				_add_column(column, base, excluded, flatten, 0, new_names, new_types, new_parts, new_declared);
+			}
+		}
+		names = new_names;
+		types = new_types;
+		parts = new_parts;
+		declared = new_declared;
+		customized = true;
+	}
+
+	bool _object_to_cell(const Variant &p_value, int p_column, Variant &r_value) const {
+		const Ref<Resource> resource = p_value;
+		if (resource.is_null()) {
+			return false;
+		}
+		if (nested == SerializerOptions::NESTED_OBJECT) {
+			Dictionary tree;
+			String error;
+			// The type marker only when the resource is not of the declared class (polymorphism).
+			ResourceTextSerializer::Options options = text_options;
+			StringName actual = resource->get_class();
+			const Ref<Script> script = resource->get_script();
+			if (script.is_valid() && script->get_global_name() != StringName()) {
+				actual = script->get_global_name();
+			}
+			options.include_type_marker = p_column >= int(declared.size()) || declared[p_column] == StringName() || declared[p_column] != actual;
+			if (ResourceTextSerializer::encode_resource(resource, options, true, tree, error) != OK) {
+				return false;
+			}
+			r_value = tree;
+			return true;
+		}
+		return _array_object_to_cell(p_value, r_value);
+	}
 
 public:
 	StringName class_name;
 
+	bool is_customized() const { return customized; }
+
 	// `p_schema` overrides the columns: the stored properties of the class, or the keys of the records.
-	Error init(const Array &p_array, const Ref<DataTableSchema> &p_schema) {
+	Error init(const Array &p_array, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_flatten_default = false) {
 		array = p_array;
 		ArrayKind kind;
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_array, kind), ERR_INVALID_PARAMETER, "The array must be typed with a class or Dictionary, or untyped.");
@@ -245,7 +322,7 @@ public:
 		class_name = kind.class_name;
 		Ref<DataTableSchema> schema = p_schema;
 		if (schema.is_null() && !records) {
-			schema = _array_make_schema(p_array);
+			schema = DataTableSchema::create_from_class(p_array);
 			ERR_FAIL_COND_V(schema.is_null(), ERR_INVALID_PARAMETER);
 		}
 		if (schema.is_valid()) {
@@ -263,6 +340,7 @@ public:
 					non_string_keys = non_string_keys || (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME);
 				}
 			}
+			_apply_options(p_options, p_flatten_default && p_schema.is_null());
 			return OK;
 		}
 		// Records: the union of the keys; a column has the type of its values if all agree, else it holds any Variant.
@@ -288,6 +366,7 @@ public:
 				}
 			}
 		}
+		_apply_options(p_options, false);
 		return OK;
 	}
 
@@ -325,14 +404,26 @@ public:
 			if (object == nullptr) {
 				return false;
 			}
-			bool valid = false;
-			value = object->get(names[p_column], &valid);
-			if (!valid) {
-				return false;
+			if (p_column < int(parts.size()) && parts[p_column].size() > 1) {
+				// A field of a nested resource: a missing resource on the way leaves the cell absent.
+				const LocalVector<StringName> &path = parts[p_column];
+				for (uint32_t i = 0; i + 1 < path.size() && object != nullptr; i++) {
+					object = Variant(object->get(path[i])).get_type() == Variant::OBJECT ? object->get(path[i]).operator Object *() : nullptr;
+				}
+				if (object == nullptr) {
+					return false;
+				}
+				value = object->get(path[path.size() - 1]);
+			} else {
+				bool valid = false;
+				value = object->get(p_column < int(parts.size()) ? parts[p_column][0] : names[p_column], &valid);
+				if (!valid) {
+					return false;
+				}
 			}
 		}
-		if (value.get_type() == Variant::OBJECT || value.get_type() == Variant::ARRAY || value.get_type() == Variant::DICTIONARY) {
-			value = _array_to_cell_value(value);
+		if (value.get_type() == Variant::OBJECT) {
+			return _object_to_cell(value, p_column, r_value);
 		}
 		if (value.get_type() == Variant::NIL) {
 			return false;
@@ -346,38 +437,178 @@ public:
 	}
 };
 
+// Lower case without spaces, underscores and dashes: "TWO_HANDED", "TwoHanded" and "Two Handed" are the same enum name.
+String _array_enum_key(const String &p_name) {
+	return p_name.strip_edges().to_lower().replace(" ", "").replace("_", "").replace("-", "");
+}
+
 // Adds the cells it gets to new elements of a typed array of resources. A column without a property is ignored, a cell
-// that does not convert to the property type is left at its default; both are reported once per column.
+// that does not convert to the property type is left at its default; both are reported once per column (as warnings, or
+// as issues of the validation when there is one). The typed cells of binary files go straight to the property: the
+// native setter by ptrcall (int, float, bool), `Object::set()` for script classes (it honors setters and `_set()`).
 class ArrayFiller : public DataTableRowSink {
 	struct Column {
 		StringName name;
 		Variant::Type type = Variant::NIL;
 		bool ignored = false;
+		LocalVector<StringName> path; // `data.price`: the field of a nested resource; empty for a property.
 		int failures = 0;
 		int first_row = 0;
+		Dictionary enum_values; // Normalized name to value; empty if the property is no enum.
+		const MethodBind *setter = nullptr; // A native setter that takes exactly the type of the property.
 	};
 
 	ArrayKind kind;
 	Array result;
-	HashMap<StringName, PropertyInfo> property_infos;
+	HashMap<StringName, PropertyInfo> properties;
 	LocalVector<Column> columns;
 	Ref<RefCounted> current;
+	Ref<DataTableValidation> validation;
 	int rows = 0;
 	String error;
 
+	const MethodBind *_find_setter(const StringName &p_property, Variant::Type p_type) const {
+		if (kind.script.is_valid() || (p_type != Variant::INT && p_type != Variant::FLOAT && p_type != Variant::BOOL && p_type != Variant::STRING)) {
+			return nullptr;
+		}
+		for (StringName class_name = kind.native; class_name != StringName(); class_name = ClassDB::get_parent_class(class_name)) {
+			const StringName setter = ClassDB::get_property_setter(class_name, p_property);
+			if (setter == StringName()) {
+				continue;
+			}
+			bool valid = false;
+			const bool indexed = ClassDB::get_property_index(class_name, p_property, &valid) != -1 && valid;
+			const MethodBind *bind = ClassDB::get_method(class_name, setter);
+			if (indexed || bind == nullptr || bind->is_vararg() || bind->is_static() || bind->has_return() || bind->get_argument_count() != 1 || bind->get_argument_type(0) != p_type) {
+				return nullptr;
+			}
+			return bind;
+		}
+		return nullptr;
+	}
+
+	void _fail(Column &r_column) {
+		if (r_column.failures++ == 0) {
+			r_column.first_row = rows - 1;
+		}
+	}
+
+	// A property can reject a value (a typed array, a resource of another class). A setter that adjusts the value
+	// (a clamp) is accepted: the type stays.
+	void _check(Column &r_column, const Variant &p_value) {
+		if (p_value.get_type() != Variant::NIL && current->get(r_column.name).get_type() != p_value.get_type()) {
+			_fail(r_column);
+		}
+	}
+
+	void _write(Column &r_column, const Variant &p_value) {
+		if (r_column.setter != nullptr) {
+			const Variant *args[1] = { &p_value };
+			Callable::CallError call_error;
+			r_column.setter->call(current.ptr(), args, 1, call_error);
+			if (call_error.error == Callable::CallError::CALL_OK) {
+				return;
+			}
+		}
+		current->set(r_column.name, p_value);
+	}
+
+	// Writes `p_value` into the field at the path of a column, creating the nested resources on the way.
+	void _set_nested(Column &r_column, const Variant &p_value) {
+		Object *object = current.ptr();
+		for (uint32_t i = 0; i + 1 < r_column.path.size(); i++) {
+			Variant child = object->get(r_column.path[i]);
+			if (child.get_type() != Variant::OBJECT || child.operator Object *() == nullptr) {
+				// The class is the declared type of the property in the parent, at every level.
+				String class_name;
+				if (i == 0) {
+					const PropertyInfo *known = properties.getptr(r_column.path[0]);
+					class_name = known != nullptr ? known->hint_string : String();
+				} else {
+					List<PropertyInfo> parent_properties;
+					object->get_property_list(&parent_properties);
+					for (const PropertyInfo &info : parent_properties) {
+						if (info.name == r_column.path[i]) {
+							class_name = info.hint_string;
+							break;
+						}
+					}
+				}
+				// A script class is made by its own `new()` (its typed properties accept only such an object).
+				Variant created;
+				if (ScriptServer::is_global_class(class_name)) {
+					const Ref<Script> script = ResourceLoader::load(ScriptServer::get_global_class_path(class_name), "Script");
+					if (script.is_valid()) {
+						Callable::CallError call_error;
+						created = script->callp(SNAME("new"), nullptr, 0, call_error);
+						if (call_error.error != Callable::CallError::CALL_OK) {
+							created = Variant();
+						}
+					}
+				} else if (ClassDB::class_exists(class_name)) {
+					Object *native = ClassDB::instantiate(class_name);
+					created = native != nullptr ? Variant(native) : Variant();
+				}
+				if (created.get_type() != Variant::OBJECT || created.operator Object *() == nullptr) {
+					_fail(r_column);
+					return;
+				}
+				object->set(r_column.path[i], created);
+				child = object->get(r_column.path[i]);
+			}
+			object = child.operator Object *();
+			if (object == nullptr) {
+				_fail(r_column);
+				return;
+			}
+		}
+		const StringName &field = r_column.path[r_column.path.size() - 1];
+		const Variant::Type target = object->get(field).get_type();
+		Variant value = p_value;
+		if (target != Variant::NIL && target != p_value.get_type() && !DataTableColumn::coerce(target, p_value, value)) {
+			_fail(r_column);
+			return;
+		}
+		object->set(field, value);
+	}
+
+	// For the types a native setter takes by pointer; the caller checked that the column has the type of `p_value`.
+	template <typename T>
+	void _write_ptr(Column &r_column, const T &p_value) {
+		const Variant variant = p_value;
+		if (r_column.setter != nullptr) {
+			const void *args[1] = { &p_value };
+			r_column.setter->ptrcall(current.ptr(), args, nullptr);
+		} else {
+			current->set(r_column.name, variant);
+		}
+		_check(r_column, variant);
+	}
+
 public:
+	// The stored properties of the class in order: the columns of layouts without a header (binary RAW).
+	Dictionary get_expected_columns() const {
+		Dictionary expected;
+		for (const KeyValue<StringName, PropertyInfo> &entry : properties) {
+			expected[String(entry.key)] = int(entry.value.type);
+		}
+		return expected;
+	}
+
+	void set_validation(const Ref<DataTableValidation> &p_validation) { validation = p_validation; }
+
 	Error init(const Array &p_target) {
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_target, kind) || kind.records, ERR_INVALID_PARAMETER, "The target must be an array typed with a class.");
 		ERR_FAIL_COND_V_MSG(p_target.is_read_only(), ERR_LOCKED, "The target array is read-only.");
 		result.set_typed(p_target.get_element_type());
 		const Ref<RefCounted> sample = _array_instantiate(kind, error);
 		ERR_FAIL_COND_V_MSG(sample.is_null(), ERR_CANT_CREATE, error);
-		List<PropertyInfo> properties;
-		sample->get_property_list(&properties);
-		for (const PropertyInfo &info : properties) {
+		List<PropertyInfo> list;
+		sample->get_property_list(&list);
+		for (const PropertyInfo &info : list) {
 			// Never the script or the internals of Resource, also when a file has such a column.
-			if (_array_is_data_property(info)) {
-				property_infos.insert(info.name, info);
+			if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != StringName("script") && !String(info.name).begins_with("metadata/") && !ClassDB::has_property(Resource::get_class_static(), info.name)) {
+				properties.insert(info.name, info);
 			}
 		}
 		return OK;
@@ -391,9 +622,32 @@ public:
 		}
 		Column column;
 		column.name = p_name;
-		const PropertyInfo *info = property_infos.getptr(p_name);
+		if (String(p_name).contains_char('.')) {
+			// A field of a nested resource, written by `set()` along the path; the resource is created when it is missing.
+			for (const String &part : String(p_name).split(".")) {
+				column.path.push_back(part);
+			}
+			column.ignored = !properties.has(column.path[0]);
+			columns.push_back(column);
+			return columns.size() - 1;
+		}
+		const PropertyInfo *info = properties.getptr(p_name);
 		column.ignored = info == nullptr;
 		column.type = info != nullptr ? info->type : Variant::NIL;
+		if (info != nullptr) {
+			column.setter = _find_setter(p_name, info->type);
+			Dictionary values;
+			if (info->type == Variant::INT && ResourceTextSerializer::get_enum_values(*info, values)) {
+				for (const KeyValue<Variant, Variant> &entry : values) {
+					const String key = _array_enum_key(entry.key);
+					if (column.enum_values.has(key)) {
+						WARN_PRINT(vformat("The enum names \"%s\" of \"%s\" are the same after normalizing; the first one is used.", entry.key, p_name));
+						continue;
+					}
+					column.enum_values[key] = entry.value;
+				}
+			}
+		}
 		columns.push_back(column);
 		return columns.size() - 1;
 	}
@@ -412,48 +666,114 @@ public:
 		if (column.ignored || current.is_null()) {
 			return;
 		}
+		if (!column.path.is_empty()) {
+			_set_nested(column, p_value);
+			return;
+		}
 		Variant value;
+		const Variant *enum_value = nullptr;
 		bool converted = false;
+		const Variant::Type cell_type = p_value.get_type();
 		if (column.type == Variant::OBJECT) {
-			const Variant::Type cell_type = p_value.get_type();
 			if (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) {
 				const String path = p_value;
 				value = path.is_empty() ? Variant() : Variant(ResourceLoader::load(path));
 				converted = path.is_empty() || value.get_type() == Variant::OBJECT;
-			} else if (cell_type == Variant::DICTIONARY) {
-				value = _array_from_cell_value(p_value, property_infos[column.name], Variant());
-				converted = value.get_type() == Variant::OBJECT;
 			}
-		} else if ((column.type == Variant::STRING || column.type == Variant::STRING_NAME) && p_value.get_type() != Variant::STRING && p_value.get_type() != Variant::STRING_NAME) {
+		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
+			value = *enum_value; // An enum by name.
+			converted = true;
+		} else if ((column.type == Variant::STRING || column.type == Variant::STRING_NAME) && cell_type != Variant::STRING && cell_type != Variant::STRING_NAME) {
 			converted = DataTableColumn::coerce(column.type, DataTableColumn::value_to_text(p_value), value);
 		} else {
 			converted = DataTableColumn::coerce(column.type, p_value, value);
-			if (converted && column.type == Variant::ARRAY) {
-				value = _array_from_cell_value(value, property_infos[column.name], current->get(column.name));
-			}
 		}
 		if (!converted) {
-			if (column.failures++ == 0) {
-				column.first_row = rows - 1;
-			}
+			_fail(column);
 			return;
 		}
-		current->set(column.name, value);
-		// A property can reject a value (a typed array, a resource of another class, a setter).
-		if (value.get_type() != Variant::NIL && !current->get(column.name).hash_compare(value)) {
-			if (column.failures++ == 0) {
-				column.first_row = rows - 1;
-			}
+		_write(column, value);
+		_check(column, value);
+	}
+
+	virtual void set_int(int p_column, int64_t p_value) override {
+		ERR_FAIL_INDEX(p_column, (int)columns.size());
+		Column &column = columns[p_column];
+		if (column.ignored || current.is_null()) {
+			return;
 		}
+		if (column.type == Variant::INT) {
+			_write_ptr(column, p_value);
+		} else if (column.type == Variant::FLOAT) {
+			_write_ptr(column, double(p_value));
+		} else {
+			set_cell(p_column, p_value);
+		}
+	}
+
+	virtual void set_float(int p_column, double p_value) override {
+		ERR_FAIL_INDEX(p_column, (int)columns.size());
+		Column &column = columns[p_column];
+		if (column.ignored || current.is_null() || column.type != Variant::FLOAT) {
+			set_cell(p_column, p_value);
+			return;
+		}
+		_write_ptr(column, p_value);
+	}
+
+	virtual void set_bool(int p_column, bool p_value) override {
+		ERR_FAIL_INDEX(p_column, (int)columns.size());
+		Column &column = columns[p_column];
+		if (column.ignored || current.is_null() || column.type != Variant::BOOL) {
+			set_cell(p_column, p_value);
+			return;
+		}
+		_write_ptr(column, p_value);
+	}
+
+	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) override {
+		ERR_FAIL_INDEX(p_column, (int)columns.size());
+		Column &column = columns[p_column];
+		const String text = String::utf8(p_utf8, p_length);
+		if (column.ignored || current.is_null() || column.type != Variant::STRING) {
+			set_cell(p_column, text);
+			return;
+		}
+		_write(column, text);
+		_check(column, text);
 	}
 
 	// Reports what was left out; moves the elements into `r_target`. Returns the error of the instantiation, if any.
 	Error finish(Array r_target) {
-		for (const Column &column : columns) {
+		const bool report = validation.is_valid();
+		for (uint32_t i = 0; i < columns.size(); i++) {
+			const Column &column = columns[i];
 			if (column.ignored) {
-				WARN_PRINT(vformat("The column \"%s\" has no property in %s; it is ignored.", column.name, kind.class_name));
+				const String message = vformat("The column \"%s\" has no property in %s; it is ignored.", column.name, kind.class_name);
+				if (report) {
+					validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, message, column.name, String(), DataTableValidation::POSITION_NONE, i);
+				} else {
+					WARN_PRINT(message);
+				}
 			} else if (column.failures > 0) {
-				WARN_PRINT(vformat("The column \"%s\": %d cells do not convert to %s or are rejected by the property, and keep its default (first: row %d).", column.name, column.failures, Variant::get_type_name(column.type), column.first_row));
+				const String message = vformat("The column \"%s\": %d cells do not convert to %s or are rejected by the property, and keep its default (first: row %d).", column.name, column.failures, Variant::get_type_name(column.type), column.first_row);
+				if (report) {
+					validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, message, column.name, String(), column.first_row, i);
+				} else {
+					WARN_PRINT(message);
+				}
+			}
+		}
+		if (report) {
+			// A property the file has no column for keeps its default.
+			for (const KeyValue<StringName, PropertyInfo> &entry : properties) {
+				bool found = false;
+				for (const Column &column : columns) {
+					found = found || column.name == entry.key;
+				}
+				if (!found) {
+					validation->add_issue(DataTableValidation::ISSUE_KIND_MISSING_COLUMN, vformat("The file has no column for the property \"%s\" of %s; it keeps its default.", entry.key, kind.class_name), entry.key);
+				}
 			}
 		}
 		ERR_FAIL_COND_V_MSG(!error.is_empty(), ERR_CANT_CREATE, error);
@@ -465,15 +785,15 @@ public:
 
 } // namespace
 
-Ref<DataTable> DataTable::create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema) {
+Ref<DataTable> DataTable::create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
 	ArrayRowSource source;
-	ERR_FAIL_COND_V(source.init(p_array, p_schema) != OK, Ref<DataTable>());
+	ERR_FAIL_COND_V(source.init(p_array, p_schema, p_options) != OK, Ref<DataTable>());
 	Ref<DataTable> table;
 	table.instantiate();
-	if (p_schema.is_valid() || source.class_name != StringName()) {
+	if (!source.is_customized() && (p_schema.is_valid() || source.class_name != StringName())) {
 		Ref<DataTableSchema> schema = p_schema;
 		if (schema.is_null()) {
-			schema = _array_make_schema(p_array);
+			schema = DataTableSchema::create_from_class(p_array);
 		}
 		table->set_schema(schema);
 	} else {
@@ -532,23 +852,25 @@ Error DataTable::fill_array(Array p_target) const {
 	return filler.finish(p_target);
 }
 
-Error DataTable::save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options) {
+Error DataTable::save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	ArrayRowSource source;
-	Error err = source.init(p_array, Ref<DataTableSchema>());
+	// CSV and INI have no nested values: a nested resource becomes columns of its fields unless the options say otherwise.
+	const String extension = p_path.get_extension().to_lower();
+	Error err = source.init(p_array, Ref<DataTableSchema>(), p_options, extension == "csv" || extension == "tsv" || extension == "ini");
 	if (err != OK) {
 		return err;
 	}
-	DataTableCodecContext context = _make_context(p_options);
+	DataTableCodecContext context = _make_context(p_options, p_text_format);
 	context.row_name = source.class_name;
 	return _write_file(p_path, context, source);
 }
 
-Error DataTable::load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options) {
+Error DataTable::load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options, const Ref<DataTableValidation> &p_validation, const Ref<Resource> &p_text_format) {
 	ArrayKind kind;
 	ERR_FAIL_COND_V_MSG(!_array_get_kind(p_target, kind), ERR_INVALID_PARAMETER, "The target must be an array typed with a class or Dictionary, or untyped.");
 	if (kind.records) {
 		// The table infers the types of the cells of untyped formats.
-		const Ref<DataTable> table = load_table(p_path, Ref<DataTableSchema>(), p_options);
+		const Ref<DataTable> table = load_table(p_path, Ref<DataTableSchema>(), p_options, p_text_format);
 		return table.is_null() ? ERR_PARSE_ERROR : table->fill_array(p_target);
 	}
 	ArrayFiller filler;
@@ -556,7 +878,9 @@ Error DataTable::load_array(const String &p_path, Array p_target, const Ref<Seri
 	if (err != OK) {
 		return err;
 	}
-	DataTableCodecContext context = _make_context(p_options);
+	filler.set_validation(p_validation);
+	DataTableCodecContext context = _make_context(p_options, p_text_format);
+	context.expected_columns = filler.get_expected_columns();
 	const DataTableCodec *codec = nullptr;
 	err = _read_file(p_path, context, filler, codec);
 	if (err != OK) {
@@ -566,4 +890,79 @@ Error DataTable::load_array(const String &p_path, Array p_target, const Ref<Seri
 		WARN_PRINT(context.warning);
 	}
 	return filler.finish(p_target);
+}
+
+void DataTableArrayIndex::_build() {
+	index.clear();
+	built_size = array.size();
+	for (int i = 0; i < built_size; i++) {
+		Object *object = array[i];
+		if (object == nullptr) {
+			continue;
+		}
+		bool valid = false;
+		const Variant key = object->get(key_column, &valid);
+		if (valid && !index.has(String(key))) {
+			index.insert(String(key), i); // The first element of a key wins.
+		}
+	}
+	built = true;
+}
+
+int DataTableArrayIndex::_find(const String &p_key) {
+	if (p_key.is_empty()) {
+		return -1;
+	}
+	for (int attempt = 0; attempt < 2; attempt++) {
+		if (!built || built_size != array.size()) {
+			_build();
+		}
+		const int *found = index.getptr(p_key);
+		if (found == nullptr) {
+			return -1;
+		}
+		// An element changed since the index was built: build again once.
+		Object *object = nullptr;
+		if (*found < array.size()) {
+			object = array[*found];
+		}
+		if (object != nullptr && String(object->get(key_column)) == p_key) {
+			return *found;
+		}
+		built = false;
+	}
+	return -1;
+}
+
+Ref<DataTableArrayIndex> DataTableArrayIndex::create(const Array &p_array, const StringName &p_key_column) {
+	ArrayKind kind;
+	ERR_FAIL_COND_V_MSG(!_array_get_kind(p_array, kind) || kind.records, Ref<DataTableArrayIndex>(), "The array must be typed with a class.");
+	StringName column = p_key_column;
+	if (column == StringName()) {
+		const Ref<DataTableSchema> schema = DataTableSchema::create_from_class(p_array);
+		column = schema.is_valid() ? schema->get_key_column() : StringName();
+	}
+	ERR_FAIL_COND_V_MSG(column == StringName(), Ref<DataTableArrayIndex>(), "No key column: pass one, or set the key column of the schema of the class.");
+	Ref<DataTableArrayIndex> result;
+	result.instantiate();
+	result->array = p_array;
+	result->key_column = column;
+	return result;
+}
+
+Variant DataTableArrayIndex::get_by_key(const Variant &p_key) {
+	const int found = p_key.get_type() == Variant::NIL ? -1 : _find(String(p_key));
+	return found == -1 ? Variant() : Variant(array[found]);
+}
+
+bool DataTableArrayIndex::has_key(const Variant &p_key) {
+	return p_key.get_type() != Variant::NIL && _find(String(p_key)) != -1;
+}
+
+void DataTableArrayIndex::_bind_methods() {
+	ClassDB::bind_static_method("DataTableArrayIndex", D_METHOD("create", "array", "key_column"), &DataTableArrayIndex::create, DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("get_key_column"), &DataTableArrayIndex::get_key_column);
+	ClassDB::bind_method(D_METHOD("get_by_key", "key"), &DataTableArrayIndex::get_by_key);
+	ClassDB::bind_method(D_METHOD("has_key", "key"), &DataTableArrayIndex::has_key);
+	ClassDB::bind_method(D_METHOD("rebuild"), &DataTableArrayIndex::rebuild);
 }

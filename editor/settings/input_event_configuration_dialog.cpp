@@ -302,7 +302,7 @@ void InputEventConfigurationDialog::_search_term_updated(const String &) {
 	_update_input_list();
 }
 
-// Sets the custom icon of the project's InputIconSet (#198) on an item of the input list, if there is one.
+// Sets the custom icon of the project's InputIconTheme (#198) on an item of the input list, if there is one.
 static void _set_custom_input_icon(TreeItem *p_item, const Ref<InputEvent> &p_event, int p_icon_size) {
 	if (InputIconServer::get_singleton() == nullptr) {
 		return;

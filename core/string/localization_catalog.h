@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
@@ -190,13 +191,25 @@ public:
 	// Replaces the extra field, notes and texts of the key (added if missing) with those of `p_entry`.
 	void set_entry(const StringName &p_key, const Dictionary &p_entry, const StringName &p_context = StringName());
 
+	// The catalog as a table, all columns Strings: `key`, `context`, `plural` (`type` in a resource catalog), one
+	// column per locale, the default note column `notes` and `_<name>` for every other note column. A key with plural
+	// forms continues in extra rows with the same key and `plural` = 1, 2, ... holding the further forms; the first row
+	// holds the plural key. Empty cells are absent.
+	Ref<DataTable> to_data_table() const;
+	// The number in the `plural` cell of a further plural form row (1, 2, ...), else 0.
+	static int get_plural_form_number(const String &p_plural);
+	// Replaces the keys, texts and notes with the rows of a table of this shape. The locale columns of the table are the
+	// locales (the plural rules of the ones that stay are kept). A row without a key is skipped. A key twice
+	// (with the same context) gives ERR_INVALID_DATA and changes nothing.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
+
 	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that
 	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// CSV text without options uses the delimiter (`,`, `;` or tab) found in its header row.
-	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	String to_text(ResourceTextSerializer::Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const;
+	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>());
+	String to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>()) const;
 	Error load_from_file(const String &p_path);
 	Error save_to_file(const String &p_path);
 

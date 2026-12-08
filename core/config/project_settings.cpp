@@ -595,7 +595,7 @@ bool ProjectSettings::load_resource_pack(const String &p_pack, bool p_replace_fi
 	return ProjectSettings::_load_resource_pack(p_pack, p_replace_files, p_offset, false);
 }
 
-bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack) {
+bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack, PackChanges *r_changes) {
 	if (PackedData::get_singleton()->is_disabled()) {
 		return false;
 	}
@@ -614,7 +614,7 @@ bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_f
 		using_datapack = true;
 	}
 
-	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset) == OK;
+	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset, Vector<uint8_t>(), r_changes) == OK;
 	if (!ok) {
 		return false;
 	}
@@ -1763,6 +1763,8 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF("application/config/custom_user_dir_name", "");
 	GLOBAL_DEF("application/config/project_settings_override", "");
 	GLOBAL_DEF("application/config/disable_project_settings_override", false);
+	// What PCKPackageServer does with cached resources whose file a mounted pack replaced.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/packs/replaced_resources", PROPERTY_HINT_ENUM, "Keep,Reload,Evict"), 1);
 
 	GLOBAL_DEF("application/run/main_loop_type", "SceneTree");
 	GLOBAL_DEF("application/config/auto_accept_quit", true);

@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTTPServer" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A small HTTP server for plain HTTP, polled by the engine every frame.
+	</brief_description>
+	<description>
+		[HTTPServer] answers HTTP/1.0 and HTTP/1.1 requests on one port, for example OAuth callbacks, local tool APIs or a remote control from a phone on the same network. It is built on [TCPServer]. HTTP/1.1 connections stay open for further requests (see [member keep_alive]); a body is read only with [code]Content-Length[/code].
+		Register a handler per method and path with [method add_route]. A handler receives an [HTTPServerRequest] and an [HTTPServerResponse] and answers with [method HTTPServerResponse.send] or its variants. It may keep the response and send later, for example after an [code]await[/code]. Requests that match no route go to [signal request_received], or get [code]404[/code] if nothing is connected to it.
+		While the server listens, the engine polls it once per frame after [method MainLoop._process], so no [method poll] call is needed. All listening servers share a budget of 2 ms per frame; a running handler is never cut. Handlers and [method poll] run on the main thread only. Keep the server in a variable while it listens; in C++ and GDExtension, hold it in a [code]Ref[/code], because a server never held by one is only served by [method poll].
+		[codeblocks]
+		[gdscript]
+		var server := HTTPServer.new()
+
+		func _ready():
+			server.add_route(HTTPClient.METHOD_GET, "/callback", _on_callback)
+			var error := server.listen(8080)
+			if error != OK:
+				print("Could not listen: ", error_string(error))
+
+		func _on_callback(request: HTTPServerRequest, response: HTTPServerResponse):
+			response.send_text(200, "Signed in as %s" % request.query.get("code", ""))
+		[/gdscript]
+		[csharp]
+		private HttpServer _server = new HttpServer();
+
+		public override void _Ready()
+		{
+			_server.AddRoute(HttpClient.Method.Get, "/callback", Callable.From&lt;HttpServerRequest, HttpServerResponse&gt;(OnCallback));
+			Error error = _server.Listen(8080);
+			if (error != Error.Ok)
+			{
+				GD.Print("Could not listen: ", error);
+			}
+		}
+
+		private void OnCallback(HttpServerRequest request, HttpServerResponse response)
+		{
+			string code = request.Query.TryGetValue("code", out Variant value) ? value.AsString() : "";
+			response.SendText(200, $"Signed in as {code}");
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Security:[/b] the server binds to [code]127.0.0.1[/code] by default and only serves requests whose [code]Host[/code] header is in [member allowed_hosts]. A non-loopback bind is meant for trusted networks only. [member max_connections_per_address] keeps one client from taking every connection.
+		[b]HTTPS:[/b] pass [TLSOptions] from [method TLSOptions.server] to [method listen]. The game creates the key and certificate itself, for example with [method Crypto.generate_rsa] and [method Crypto.generate_self_signed_certificate], or loads its own. [member HTTPServerRequest.secure] is [code]true[/code] for requests that arrived over TLS.
+		[b]Note:[/b] Not available on the web, where [method listen] returns [constant ERR_UNAVAILABLE] and [method is_available] returns [code]false[/code]. On Android the export needs the [code]INTERNET[/code] permission; on Android and iOS the server only runs while the app is in the foreground. A sandboxed macOS export needs [code]codesign/entitlements/app_sandbox/network_server[/code] in its export preset.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_route">
+			<return type="void" />
+			<param index="0" name="method" type="int" enum="HTTPClient.Method" />
+			<param index="1" name="pattern" type="String" />
+			<param index="2" name="callable" type="Callable" />
+			<description>
+				Calls [param callable] with an [HTTPServerRequest] and an [HTTPServerResponse] for every request with [param method] whose path matches [param pattern]. The pattern starts with [code]/[/code]; a segment written as [code]{name}[/code] matches any non-empty path segment and puts it into [member HTTPServerRequest.parameters] under [code]name[/code], for example [code]"/items/{id}"[/code]. A [code]{name}[/code] never spans a [code]/[/code], and an exact segment wins over [code]{name}[/code].
+				A second call with the same [param method] and [param pattern] replaces the handler. A [constant HTTPClient.METHOD_HEAD] request uses the [constant HTTPClient.METHOD_GET] route unless a route for [constant HTTPClient.METHOD_HEAD] exists; the body is dropped. A path that matches with another method gets [code]405[/code] with an [code]Allow[/code] header, except for [constant HTTPClient.METHOD_OPTIONS], which goes to [signal request_received].
+				If calling [param callable] fails, the server answers [code]500[/code]. A script error inside the handler cannot be told apart from a handler that keeps the response, so it gets [code]500[/code] only after [member response_timeout]; with a [member response_timeout] of [code]0[/code], the client waits until [method stop].
+			</description>
+		</method>
+		<method name="get_local_port" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the port the server listens on, or [code]0[/code] if it does not listen, so [code]get_local_port() != 0[/code] tells whether the server listens. After [code]listen(0)[/code], this is the port the system chose.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns [code]false[/code] on the web, where no socket can listen, and [code]true[/code] on every other platform.
+			</description>
+		</method>
+		<method name="listen">
+			<return type="int" enum="Error" />
+			<param index="0" name="port" type="int" />
+			<param index="1" name="bind_address" type="String" default="&quot;127.0.0.1&quot;" />
+			<param index="2" name="tls_options" type="TLSOptions" default="null" />
+			<description>
+				Starts listening on [param port] ([code]0[/code] lets the system choose one, see [method get_local_port]) and [param bind_address], an IP address or [code]"*"[/code] for every interface. Returns [constant ERR_ALREADY_IN_USE] if the server already listens, [constant ERR_UNAVAILABLE] on the web, or the error of [method TCPServer.listen].
+				With [param tls_options], every connection is HTTPS. Create them with [method TLSOptions.server]; client options give [constant ERR_INVALID_PARAMETER]. Returns [constant ERR_UNAVAILABLE] if this build has no TLS support (no TLS module). The TLS handshake runs in the poll without blocking and counts against [member request_timeout]. A client that fails or stalls in the handshake, or sends plain HTTP to this port, is closed without an answer and [signal request_failed] passes [code]0[/code]. A client that starts TLS and then fails prints the TLS module's handshake error.
+				[codeblocks]
+				[gdscript]
+				var crypto := Crypto.new()
+				var key := crypto.generate_rsa(2048)
+				var certificate := crypto.generate_self_signed_certificate(key, "CN=localhost")
+				var error := server.listen(8443, "127.0.0.1", TLSOptions.server(key, certificate))
+				[/gdscript]
+				[csharp]
+				var crypto = new Crypto();
+				CryptoKey key = crypto.GenerateRsa(2048);
+				X509Certificate certificate = crypto.GenerateSelfSignedCertificate(key, "CN=localhost");
+				Error error = server.Listen(8443, "127.0.0.1", TlsOptions.Server(key, certificate));
+				[/csharp]
+				[/codeblocks]
+				Binding to an address other than a loopback address while [member allowed_hosts] still has its default prints a warning, because clients on the network send another [code]Host[/code] and get [code]403[/code].
+			</description>
+		</method>
+		<method name="poll">
+			<return type="void" />
+			<description>
+				Accepts new connections, reads requests, calls handlers and writes answers. The engine calls this every frame for every listening server, so calling it yourself is only needed for an answer within the same frame. Unlike the engine poll, this call has no time budget. Fails if called from another thread than the main thread.
+			</description>
+		</method>
+		<method name="remove_route">
+			<return type="void" />
+			<param index="0" name="method" type="int" enum="HTTPClient.Method" />
+			<param index="1" name="pattern" type="String" />
+			<description>
+				Removes the route added with [method add_route] for [param method] and [param pattern].
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops listening and closes every connection. [method HTTPServerResponse.send] on a response of this server returns [constant ERR_UNAVAILABLE] afterwards. The server also stops when its last reference is dropped, including inside one of its own handlers.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="allowed_hosts" type="PackedStringArray" setter="set_allowed_hosts" getter="get_allowed_hosts" default="PackedStringArray(&quot;localhost&quot;, &quot;127.0.0.1&quot;)">
+			The host names a request's [code]Host[/code] header may have, compared without case and without the port. Other requests get [code]403[/code]. This protects a loopback server against DNS rebinding from a web page. An empty array turns the check off.
+		</member>
+		<member name="file_root" type="String" setter="set_file_root" getter="get_file_root" default="&quot;&quot;">
+			The [code]res://[/code] or [code]user://[/code] folder that [method HTTPServerResponse.send_file] serves from; no path can leave it. Empty turns [method HTTPServerResponse.send_file] off. A response keeps the root it had when its request arrived.
+		</member>
+		<member name="keep_alive" type="bool" setter="set_keep_alive" getter="is_keep_alive" default="true">
+			If [code]true[/code], a connection waits for the next request after an answer and answers with [code]Connection: keep-alive[/code]. A client's [code]Connection: close[/code], an HTTP/1.0 request without [code]Connection: keep-alive[/code], the last request allowed by [member max_requests_per_connection] and every answer the server gives itself (except [code]404[/code] and [code]405[/code]) still close the connection. Kept connections count against [member max_connections]. Requests sent back to back on one connection (pipelining) are answered in order.
+		</member>
+		<member name="keep_alive_timeout" type="float" setter="set_keep_alive_timeout" getter="get_keep_alive_timeout" default="5.0">
+			Seconds a kept connection may stay idle after an answer; then it is closed without a status and without [signal request_failed]. Once the next request starts, [member request_timeout] applies. Must be above [code]0[/code].
+		</member>
+		<member name="max_body_size" type="int" setter="set_max_body_size" getter="get_max_body_size" default="1048576">
+			The largest request body in bytes. A request with a larger [code]Content-Length[/code] gets [code]413[/code] before its body is read. The server reads at most what already arrived before it closes the connection, so a client still sending a large body may get a connection reset instead of the [code]413[/code]; clients that send large bodies should use [code]Expect: 100-continue[/code].
+		</member>
+		<member name="max_connections" type="int" setter="set_max_connections" getter="get_max_connections" default="32">
+			The number of connections served at the same time. Further clients wait in the system's listen backlog without an answer until a connection is closed.
+		</member>
+		<member name="max_connections_per_address" type="int" setter="set_max_connections_per_address" getter="get_max_connections_per_address" default="8">
+			The number of open connections one client address may have, kept connections included. A further connection from that address is closed at once without a status, while its other connections keep working; other addresses are not affected. [signal request_failed] reports such a connection with [code]0[/code], at most once per address and second. [code]0[/code] turns the limit off. All clients behind one NAT router or proxy share an address.
+		</member>
+		<member name="max_header_size" type="int" setter="set_max_header_size" getter="get_max_header_size" default="8192">
+			The largest size in bytes of the request line plus all headers. A larger request gets [code]431[/code], also for a long path. The head is checked while it arrives, so a malformed line within the limit gets [code]400[/code] even if the head would exceed the limit later.
+		</member>
+		<member name="max_requests_per_connection" type="int" setter="set_max_requests_per_connection" getter="get_max_requests_per_connection" default="100">
+			The number of requests answered on one connection when [member keep_alive] is on. The answer to the last one has [code]Connection: close[/code]. Must be at least [code]1[/code].
+		</member>
+		<member name="request_timeout" type="float" setter="set_request_timeout" getter="get_request_timeout" default="10.0">
+			Seconds from accepting a connection, or from the first byte of a further request on a kept connection, until the request is complete; a slower client gets [code]408[/code]. The same time applies from [method HTTPServerResponse.send] until the answer is written; after that, the connection is closed and [signal request_failed] passes [code]0[/code]. Must be above [code]0[/code].
+		</member>
+		<member name="response_timeout" type="float" setter="set_response_timeout" getter="get_response_timeout" default="30.0">
+			Seconds from calling a handler until it sends; after that, the server answers [code]500[/code]. [code]0[/code] turns the timeout off, for handlers that wait longer for something.
+		</member>
+	</members>
+	<signals>
+		<signal name="request_failed">
+			<param index="0" name="remote_address" type="String" />
+			<param index="1" name="status_code" type="int" />
+			<description>
+				Emitted when the server answers without calling a handler: [code]400[/code], [code]403[/code], [code]408[/code], [code]411[/code], [code]413[/code], [code]431[/code], [code]500[/code], [code]501[/code] or [code]505[/code]. [param status_code] is [code]0[/code] when an answer could not be written, within [member request_timeout] or because the client left, and the connection was closed; also when a TLS handshake failed or did not end within [member request_timeout], and when a connection above [member max_connections_per_address] was closed (at most once per address and second). Not emitted for [code]404[/code] and [code]405[/code].
+			</description>
+		</signal>
+		<signal name="request_received">
+			<param index="0" name="request" type="HTTPServerRequest" />
+			<param index="1" name="response" type="HTTPServerResponse" />
+			<description>
+				Emitted for a request that matched no route, so the game can route it itself. Answer with [param response] as in a route handler. If nothing is connected, the server answers [code]404[/code].
+			</description>
+		</signal>
+	</signals>
+</class>
