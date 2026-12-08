@@ -660,7 +660,7 @@ public partial struct Variant : IDisposable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Variant CreateFrom<[MustBeVariant] TKey, [MustBeVariant] TValue>(Collections.Dictionary<TKey, TValue> from) =>
-        CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromDictionary(from));
+        CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromData(from));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Variant CreateFrom<[MustBeVariant] T>(Collections.Array<T> from) =>
@@ -945,7 +945,7 @@ public partial struct Variant : IDisposable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator Variant(Collections.Dictionary from) =>
-        CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromDictionary(from));
+        CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromData(from));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator Variant(Collections.Array from) =>

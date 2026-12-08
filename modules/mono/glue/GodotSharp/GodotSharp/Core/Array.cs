@@ -42,6 +42,33 @@ namespace Godot.Collections
         }
 
         /// <summary>
+        /// Constructs a new empty <see cref="Array"/> that can hold
+        /// <paramref name="capacity"/> elements without reallocating.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The <paramref name="capacity"/> is negative.
+        /// </exception>
+        /// <param name="capacity">The number of elements to reserve memory for.</param>
+        /// <returns>A new Godot Array.</returns>
+        public Array(int capacity) : this()
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+
+            var self = (godot_array)NativeValue;
+            NativeFuncs.godotsharp_array_reserve(ref self, capacity);
+        }
+
+        // Like Array.copy_of(): a copy reserves the next power of two of its size.
+        internal void ReserveForCopy(int count)
+        {
+            if (count <= 0)
+                return;
+
+            var self = (godot_array)NativeValue;
+            NativeFuncs.godotsharp_array_reserve(ref self, (int)Math.Min(System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count), int.MaxValue));
+        }
+
+        /// <summary>
         /// Constructs a new <see cref="Array"/> from the given collection's elements.
         /// </summary>
         /// <exception cref="ArgumentNullException">
@@ -52,6 +79,8 @@ namespace Godot.Collections
         public Array(IEnumerable<Variant> collection) : this()
         {
             ArgumentNullException.ThrowIfNull(collection);
+
+            ReserveForCopy(collection.TryGetNonEnumeratedCount(out int count) ? count : 0);
 
             foreach (Variant element in collection)
                 Add(element);
@@ -339,6 +368,71 @@ namespace Godot.Collections
 
             var self = (godot_array)NativeValue;
             return NativeFuncs.godotsharp_array_resize(ref self, newSize);
+        }
+
+        /// <summary>
+        /// Gets or sets the number of elements the array can hold without reallocating.
+        /// Setting a value reserves exactly that capacity; it never shrinks the array,
+        /// use <see cref="TrimExcess"/> for that.
+        /// Removing elements can give a reserved capacity back.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only (setter only).
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The value is smaller than <see cref="Count"/>.
+        /// </exception>
+        public int Capacity
+        {
+            get
+            {
+                var self = (godot_array)NativeValue;
+                return NativeFuncs.godotsharp_array_capacity(ref self);
+            }
+            set
+            {
+                ThrowIfReadOnly();
+                ArgumentOutOfRangeException.ThrowIfLessThan(value, Count);
+
+                var self = (godot_array)NativeValue;
+                NativeFuncs.godotsharp_array_set_capacity(ref self, value);
+            }
+        }
+
+        /// <summary>
+        /// Ensures that the array can hold at least <paramref name="capacity"/>
+        /// elements without reallocating. Never shrinks the array.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The <paramref name="capacity"/> is negative.
+        /// </exception>
+        /// <param name="capacity">The number of elements to reserve memory for.</param>
+        /// <returns><see cref="Error.Ok"/> if successful, or an error code.</returns>
+        public Error Reserve(int capacity)
+        {
+            ThrowIfReadOnly();
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+
+            var self = (godot_array)NativeValue;
+            return NativeFuncs.godotsharp_array_reserve(ref self, capacity);
+        }
+
+        /// <summary>
+        /// Reduces the <see cref="Capacity"/> to <see cref="Count"/>, freeing unused memory.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns><see cref="Error.Ok"/> if successful, or an error code.</returns>
+        public Error TrimExcess()
+        {
+            ThrowIfReadOnly();
+
+            var self = (godot_array)NativeValue;
+            return NativeFuncs.godotsharp_array_trim_excess(ref self);
         }
 
         /// <summary>
@@ -1140,6 +1234,21 @@ namespace Godot.Collections
         }
 
         /// <summary>
+        /// Constructs a new empty <see cref="Array{T}"/> that can hold
+        /// <paramref name="capacity"/> elements without reallocating.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The <paramref name="capacity"/> is negative.
+        /// </exception>
+        /// <param name="capacity">The number of elements to reserve memory for.</param>
+        /// <returns>A new Godot Array.</returns>
+        public Array(int capacity)
+        {
+            _underlyingArray = new Array(capacity);
+            SetTypedForUnderlyingArray();
+        }
+
+        /// <summary>
         /// Constructs a new <see cref="Array{T}"/> from the given collection's elements.
         /// </summary>
         /// <exception cref="ArgumentNullException">
@@ -1153,6 +1262,7 @@ namespace Godot.Collections
 
             _underlyingArray = new Array();
             SetTypedForUnderlyingArray();
+            _underlyingArray.ReserveForCopy(collection.TryGetNonEnumeratedCount(out int count) ? count : 0);
 
             foreach (T element in collection)
                 Add(element);
@@ -1319,6 +1429,53 @@ namespace Godot.Collections
         public Error Resize(int newSize)
         {
             return _underlyingArray.Resize(newSize);
+        }
+
+        /// <summary>
+        /// Gets or sets the number of elements the array can hold without reallocating.
+        /// Setting a value reserves exactly that capacity; it never shrinks the array,
+        /// use <see cref="TrimExcess"/> for that.
+        /// Removing elements can give a reserved capacity back.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only (setter only).
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The value is smaller than <see cref="Count"/>.
+        /// </exception>
+        public int Capacity
+        {
+            get => _underlyingArray.Capacity;
+            set => _underlyingArray.Capacity = value;
+        }
+
+        /// <summary>
+        /// Ensures that the array can hold at least <paramref name="capacity"/>
+        /// elements without reallocating. Never shrinks the array.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The <paramref name="capacity"/> is negative.
+        /// </exception>
+        /// <param name="capacity">The number of elements to reserve memory for.</param>
+        /// <returns><see cref="Error.Ok"/> if successful, or an error code.</returns>
+        public Error Reserve(int capacity)
+        {
+            return _underlyingArray.Reserve(capacity);
+        }
+
+        /// <summary>
+        /// Reduces the <see cref="Capacity"/> to <see cref="Count"/>, freeing unused memory.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns><see cref="Error.Ok"/> if successful, or an error code.</returns>
+        public Error TrimExcess()
+        {
+            return _underlyingArray.TrimExcess();
         }
 
         /// <summary>

@@ -145,7 +145,7 @@ TEST_CASE("[ResourceFormatPck] Pack descriptions in .tres") {
 	description->set("files", description->get("files")); // Round trip through the storage property.
 	Array stored_files = description->get("files");
 	Dictionary from_pack;
-	from_pack["path"] = "new/b.txt";
+	from_pack["destination_path"] = "new/b.txt";
 	from_pack["from_pack"] = "old/b.txt";
 	stored_files.push_back(from_pack);
 	description->set("files", stored_files);
@@ -166,7 +166,7 @@ TEST_CASE("[ResourceFormatPck] Pack descriptions in .tres") {
 	const Ref<PCKPackageEntry> removal_entry = entries[3];
 	REQUIRE(removal_entry.is_valid());
 	CHECK(removal_entry->is_removal());
-	CHECK(removal_entry->get_path() == "res://old/c.txt");
+	CHECK(removal_entry->get_destination_path() == "res://old/c.txt");
 
 	// Saved as text and loaded again: the same description, without the key.
 	REQUIRE(ResourceSaver::save(description, description_path) == OK);

@@ -465,6 +465,9 @@ void FlowContainer::_notification(int p_what) {
 }
 
 void FlowContainer::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "h_separation" || p_property.name == "v_separation") {
+		_strip_theme_constant_property_storage(p_property);
+	}
 	if (is_fixed && p_property.name == "vertical") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
@@ -502,6 +505,22 @@ FlowContainer::LastWrapAlignmentMode FlowContainer::get_last_wrap_alignment() co
 	return last_wrap_alignment;
 }
 
+void FlowContainer::set_h_separation(int p_separation) {
+	_set_theme_constant_property(SNAME("h_separation"), p_separation);
+}
+
+int FlowContainer::get_h_separation() const {
+	return _get_theme_constant_property(SNAME("h_separation"));
+}
+
+void FlowContainer::set_v_separation(int p_separation) {
+	_set_theme_constant_property(SNAME("v_separation"), p_separation);
+}
+
+int FlowContainer::get_v_separation() const {
+	return _get_theme_constant_property(SNAME("v_separation"));
+}
+
 void FlowContainer::set_vertical(bool p_vertical) {
 	ERR_FAIL_COND_MSG(is_fixed, "Can't change orientation of " + get_class() + ".");
 	vertical = p_vertical;
@@ -536,6 +555,10 @@ void FlowContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_alignment"), &FlowContainer::get_alignment);
 	ClassDB::bind_method(D_METHOD("set_last_wrap_alignment", "last_wrap_alignment"), &FlowContainer::set_last_wrap_alignment);
 	ClassDB::bind_method(D_METHOD("get_last_wrap_alignment"), &FlowContainer::get_last_wrap_alignment);
+	ClassDB::bind_method(D_METHOD("set_h_separation", "separation"), &FlowContainer::set_h_separation);
+	ClassDB::bind_method(D_METHOD("get_h_separation"), &FlowContainer::get_h_separation);
+	ClassDB::bind_method(D_METHOD("set_v_separation", "separation"), &FlowContainer::set_v_separation);
+	ClassDB::bind_method(D_METHOD("get_v_separation"), &FlowContainer::get_v_separation);
 	ClassDB::bind_method(D_METHOD("set_vertical", "vertical"), &FlowContainer::set_vertical);
 	ClassDB::bind_method(D_METHOD("is_vertical"), &FlowContainer::is_vertical);
 	ClassDB::bind_method(D_METHOD("set_reverse_fill", "reverse_fill"), &FlowContainer::set_reverse_fill);
@@ -551,6 +574,8 @@ void FlowContainer::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "alignment", PROPERTY_HINT_ENUM, "Begin,Center,End"), "set_alignment", "get_alignment");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "last_wrap_alignment", PROPERTY_HINT_ENUM, "Inherit,Begin,Center,End"), "set_last_wrap_alignment", "get_last_wrap_alignment");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "h_separation", PROPERTY_HINT_NONE, "suffix:px"), "set_h_separation", "get_h_separation");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "v_separation", PROPERTY_HINT_NONE, "suffix:px"), "set_v_separation", "get_v_separation");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "vertical"), "set_vertical", "is_vertical");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "reverse_fill"), "set_reverse_fill", "is_reverse_fill");
 

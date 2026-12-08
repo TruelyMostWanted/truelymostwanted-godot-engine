@@ -1,0 +1,655 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataTable" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A table of typed columns described by a [DataTableSchema], stored column by column.
+	</brief_description>
+	<description>
+		A [DataTable] holds rows and columns of data, for example the items of a game, the rows of a [CSV] file or the records of a JSON array. Each column is a [DataTableColumn] of [member schema]: its name, its [enum Variant.Type] and its rules. Cells are converted to the column type when they are set: text and numbers convert, as [code]"42"[/code] or [code]42.0[/code] in an [int] column, and any value becomes text in a [String] column.
+		Cells are stored per column (Structure of Arrays): an [int], [float] or [bool] column is one packed array, a [String] or [StringName] column is one block of UTF-8 text plus a 4-byte offset per row (the storage of [LocalizationCatalog]), any other type (and a column without a fixed type, [constant TYPE_NIL]) is an [Array]. [method get_column_values] returns a numeric column without copying it, for fast reads in games.
+		[b]Performance:[/b] a text cell costs its UTF-8 bytes plus 4 bytes instead of a [String] of 4 bytes per character with its own allocation (about a quarter of the memory for 40 characters of Latin text). Reading a text cell decodes it into a new [String]; reading a [StringName] cell also interns it, so read a [StringName] column once and keep the values when you look them up often.
+		A row does not need to have every cell. A cell that is not set is absent: [method has_cell] returns [code]false[/code], [method get_cell] returns [code]null[/code], and [method get_row] and [member rows] leave its key out. So records with optional keys keep their shape in a round trip, and [code]null[/code] stays a value of its own in a column without a fixed type.
+		A [code].gdtable[/code] file (the binary table format) is a [DataTable] resource: [method @GDScript.load] and [method ResourceLoader.load] return the table, [method ResourceSaver.save] writes it, and the FileSystem dock lists it and opens it in the Data Table dock. The other table files ([code].csv[/code], [code].json[/code], ...) keep their own resource types; read them with [method load_table].
+		[codeblocks]
+		[gdscript]
+		var table = DataTable.new()
+		table.table_name = &amp;"Units"
+		table.add_columns({ &amp;"id": TYPE_INT, &amp;"name": TYPE_STRING, &amp;"hp": TYPE_INT })
+		table.rows = [
+			{ "id": 1, "name": "Archer", "hp": 40 },
+			{ "id": 2, "name": "Knight" }, # hp is absent.
+		]
+		table.add_row({ "id": 3, "name": "Mage", "hp": 30 })
+		table.set_cell(1, table.find_column(&amp;"hp"), 55)
+
+		table.schema.key_column = &amp;"id"
+		print(table.get_row(table.find_row(3))["name"]) # Mage
+		var hp_values = table.get_column_values(table.find_column(&amp;"hp")) # PackedInt64Array(40, 55, 30)
+		table.rows_inserted.connect(func(row, count): print("%d rows inserted at %d" % [count, row]))
+		[/gdscript]
+		[csharp]
+		var table = new DataTable { TableName = "Units" };
+		table.AddColumns(new Godot.Collections.Dictionary
+		{
+			{ "id", (int)Variant.Type.Int },
+			{ "name", (int)Variant.Type.String },
+			{ "hp", (int)Variant.Type.Int },
+		});
+		table.AddRows(new Godot.Collections.Array&lt;Godot.Collections.Dictionary&gt;
+		{
+			new() { { "id", 1 }, { "name", "Archer" }, { "hp", 40 } },
+			new() { { "id", 2 }, { "name", "Knight" } }, // hp is absent.
+		});
+		table.AddRow(new Godot.Collections.Dictionary { { "id", 3 }, { "name", "Mage" }, { "hp", 30 } });
+		table.SetCell(1, table.FindColumn("hp"), 55);
+
+		table.Schema.KeyColumn = "id";
+		GD.Print(table.GetRow(table.FindRow(3))["name"]); // Mage
+		long[] hpValues = table.GetColumnValues(table.FindColumn("hp")).AsInt64Array(); // [40, 55, 30]
+		table.RowsInserted += (row, count) =&gt; GD.Print($"{count} rows inserted at {row}");
+		[/csharp]
+		[/codeblocks]
+		[b]Signals:[/b] every change emits one of [signal cells_changed], [signal rows_inserted], [signal rows_removed] or [signal columns_changed], and then [signal Resource.changed]. A view connects to the specific signals to update only what changed.
+		[b]Columns and schema:[/b] a new table has no [member schema] ([code]null[/code]); the first column ([method add_column], [method add_columns] or [member columns]) creates the table's own schema. Assign a saved [DataTableSchema] to share the columns between tables. Changing the columns (through [member columns] or the schema: adding, removing or retyping a [DataTableColumn]) updates the table: cells follow their column, or a column of the same name.
+		[b]Conversion:[/b] [method create_from_records] and [member rows] convert from and to an [Array] of [Dictionary] records. [method create_from_array] and [method fill_array] do the same for a typed array of resources ([code]Array[Item][/code]); [method save_array] and [method load_array] read and write such an array as a file, without the table.
+		[b]Formats:[/b] [method to_text], [method to_bytes], [method save] and [method create_from_text], [method create_from_bytes], [method load], [method load_table] write and read the table as JSON, CSV, INI, XML, YAML, TOML and SQLite, one codec per format (YAML, TOML and SQLite come from their modules). [method get_format_issue] tells whether a table fits a format.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_column">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="type" type="int" enum="Variant.Type" default="0" />
+			<param index="2" name="at" type="int" default="-1" />
+			<description>
+				Adds a column named [param name] of type [param type] at the position [param at] ([code]-1[/code]: at the end). Its cells are absent in every row. [constant TYPE_NIL] makes a column that holds any [Variant]. A new [DataTableColumn] is added to [member schema]; set its rules (range, enum, required) through [method DataTableSchema.get_column].
+				Prints an error if the name is empty or already used, or if [param type] is not a data type ([constant TYPE_OBJECT], [constant TYPE_RID], [constant TYPE_CALLABLE] and [constant TYPE_SIGNAL] are not).
+			</description>
+		</method>
+		<method name="add_columns">
+			<return type="void" />
+			<param index="0" name="columns" type="Dictionary" />
+			<description>
+				Adds one column per entry of [param columns], a [Dictionary] of column name and [enum Variant.Type], at the end and in order, like [method add_column]. If a key is not a [String], a name is empty or already used, or a type is not a data type, prints an error and adds no column.
+			</description>
+		</method>
+		<method name="add_row">
+			<return type="void" />
+			<param index="0" name="values" type="Dictionary" default="{}" />
+			<description>
+				Adds a row at the end. [param values] maps column names to values; the cells of the other columns are absent. Values are converted to the column type (text and numbers convert); a value that does not convert, and a key that is not a column, prints an error and is left out.
+			</description>
+		</method>
+		<method name="add_rows">
+			<return type="void" />
+			<param index="0" name="rows" type="Dictionary[]" />
+			<description>
+				Appends one row per [Dictionary] of [param rows], like [method add_row], and emits [signal rows_inserted] once.
+			</description>
+		</method>
+		<method name="apply_operation">
+			<return type="int" enum="Error" />
+			<param index="0" name="operation" type="DataOperation" />
+			<description>
+				Applies [param operation] (do and redo) and emits the usual signals ([signal cells_changed], [signal rows_inserted], [signal rows_removed], [signal columns_changed]). The operation is checked first: on an error nothing changes. Returns [constant ERR_BUSY] while a background load fills the table (see [method DataTableContainer.load_table]), [constant ERR_ALREADY_IN_USE] if the operation is applied already. Undo it with [method revert_operation].
+			</description>
+		</method>
+		<method name="apply_to_nodes" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="root" type="Node" />
+			<description>
+				Writes the cells of a node table (see [method create_from_nodes]) back to the nodes. Each row's node is found by its [code]node_path[/code] cell from [param root]: a relative path, or an absolute one when [param root] is inside the tree. A table without a [code]node_path[/code] column uses its [member key_column] (a CSV file reads the key column back as [code]Key[/code]). Only present cells whose value differs from the property are set; an absent cell leaves the property unchanged, and a column the node does not have is ignored. A cell is converted to the type of the property; a resource cell is loaded from its path or created from its fields (a [Dictionary]); a dotted column ([code]material.albedo_color[/code]) sets the field of the nested resource.
+				A row whose node does not exist prints one warning and is skipped. Returns [constant ERR_INVALID_DATA] if the table has neither a [code]node_path[/code] column nor a key column.
+			</description>
+		</method>
+		<method name="clear_rows">
+			<return type="void" />
+			<description>
+				Removes every row and keeps the columns. Emits [signal rows_removed] if the table had rows.
+			</description>
+		</method>
+		<method name="create_from_array" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="array" type="Array" />
+			<param index="1" name="schema" type="DataTableSchema" default="null" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Creates a table from an [Array]. A typed array of resources ([code]Array[Item][/code], a class or a script) has one column per stored property of the class, in declaration order (without [code]script[/code] and the properties of [Resource]); an empty typed array gives the columns and no rows. [member row_name] is the name of the class. A resource-valued property is the path of the resource; one without a path is an absent cell. An [code]Array[Dictionary][/code] or an untyped array is a list of records, as in [method create_from_records].
+				[param schema] gives the columns instead of the class: each is read from the property or key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
+				[param options] chooses the columns and their layout: [member SerializerOptions.property_filter], [member SerializerOptions.filter_mode] and [member SerializerOptions.nested_mode] select the properties, and the [code]text_format[/code] argument of [method save] gives the text options of the file. [code]null[/code] uses the defaults. The same filter applies to [method save_array]: CSV and INI flatten nested resources by default.
+				[codeblocks]
+				[gdscript]
+				var items: Array[Item] = [Item.new(), Item.new()]
+				var table = DataTable.create_from_array(items)
+				table.save("user://items.csv")
+
+				# Only the price of nested items as a semicolon-separated CSV
+				var csv = CSV.new()
+				csv.delimiter = ";"
+				var options = SerializerOptions.new()
+				options.property_filter = PackedStringArray(["p:name", "p:data.price"])
+				var filtered = DataTable.create_from_array(items, null, options)
+				filtered.save("user://items.csv", null, csv)
+				[/gdscript]
+				[csharp]
+				var table = DataTable.CreateFromArray(items);
+				table.Save("user://items.csv");
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="create_from_bytes" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="format" type="int" enum="DataTable.Format" />
+			<param index="2" name="schema" type="DataTableSchema" default="null" />
+			<param index="3" name="options" type="SerializerOptions" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
+			<description>
+				Like [method create_from_text], from bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], UTF-8 text for the text formats.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="create_from_nodes" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="root" type="Node" />
+			<param index="1" name="mode" type="int" enum="Node.NodeTableMode" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="use_relative_paths" type="bool" default="true" />
+			<description>
+				Creates a table with one row per node of [param root] that [param mode] selects (its children or all descendants, with or without [param root] itself), in tree order. The first column [code]node_path[/code] is the [member key_column]: with [param use_relative_paths] the path from [param root] ([code]"."[/code] for [param root] itself), otherwise the absolute path, which needs [param root] inside the tree.
+				The other columns are the stored properties of the nodes, in the order they are first seen (without [code]script[/code]). [member SerializerOptions.property_filter] and [member SerializerOptions.filter_mode] of [param options] choose and order them, as in [method create_from_array]: [code]p:visible[/code] (a property, or a dotted path such as [code]p:material.albedo_color[/code]), [code]c:Control[/code] (the properties a class declares itself, also a script [code]class_name[/code]) and [code]t:Color[/code] (the properties of a [Variant] type). A node without a column's property has an absent cell; a column has the type of its first present value. A resource is a [Dictionary] of its fields ([constant SerializerOptions.NESTED_DEFAULT], [constant SerializerOptions.NESTED_OBJECT]), one column per field ([constant SerializerOptions.NESTED_FLATTEN], e.g. [code]material.albedo_color[/code], up to 4 levels) or its path ([constant SerializerOptions.NESTED_PATH]; a resource without a path is an absent cell). A table has no file format yet, so the default is the object layout; [method save] and [method to_text] of a table made here write it as dotted columns when the file is CSV or TSV and [member SerializerOptions.nested_mode] is default (a loaded CSV applies back with [method apply_to_nodes]). Other tables are not changed. Other objects are absent cells.
+				Write the table back with [method apply_to_nodes]. [method Node.create_node_table] is the short form.
+				[codeblocks]
+				[gdscript]
+				var options = SerializerOptions.new()
+				options.property_filter = PackedStringArray(["p:visible", "c:Node2D"])
+				var table = DataTable.create_from_nodes($Level, Node.NODE_TABLE_DESCENDANTS, options)
+				table.save("user://level.csv")
+				[/gdscript]
+				[csharp]
+				var options = new SerializerOptions();
+				options.PropertyFilter = ["p:visible", "c:Node2D"];
+				var table = DataTable.CreateFromNodes(GetNode("Level"), Node.NodeTableMode.Descendants, options);
+				table.Save("user://level.csv");
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="create_from_records" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Creates a table from an [Array] of [Dictionary] records, such as a parsed JSON, YAML or TOML array. The columns are the keys of all records, in the order they first appear. A column gets the type of its values if they all have the same type; otherwise (also for [int] and [float] values together) it holds any [Variant], so every value keeps its type. Keys that are not [String]s (YAML and TOML can have [int] keys) become [String] column names. A key that a record does not have is an absent cell, so [member rows] gives back the same records.
+			</description>
+		</method>
+		<method name="create_from_text" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="format" type="int" enum="DataTable.Format" />
+			<param index="2" name="schema" type="DataTableSchema" default="null" />
+			<param index="3" name="options" type="SerializerOptions" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
+			<description>
+				Creates a table from [param text] in [param format], or returns [code]null[/code] and prints the error. The columns are those of the file, in order; [member table_name] and [member row_name] are the names found in the file.
+				A column of [param schema] with the same name is copied into the table's schema with its type and rules, and the cells are converted to its type. Other columns get the type of their cells: one type, or [float] for [int] and [float] cells. Text cells (CSV, INI, XML) count as the type of their literal (with [member SerializerOptions.infer_types]); only a text that writes back unchanged is a number or a [bool] (the texts [code]01234[/code], [code]+5[/code], [code]-0[/code], [code]TRUE[/code] and [code]inf[/code] stay [String]s, and an [code]inf[/code] or [code]nan[/code] needs a schema); JSON numbers that are all whole become an [int] column. A cell that does not convert is absent; a warning reports how many.
+				A dictionary of records ([code]{"sword": {...}}[/code]) gives a first column [code]Key[/code] with the dictionary keys, which becomes the schema's [member DataTableSchema.key_column]. Records can be at the root or under one key ([code]{"Items": [...]}[/code]); INI sections can be [code][Items.0][/code] or [code][Items/0][/code]; XML cells can be child elements or attributes. [member key_column] is saved by the formats without dictionaries of records as a marker: CSV leaves the first header cell empty (when the key column is the first column), XML writes the attribute [code]key="Name"[/code] on the root element; the readers take them back. An INI file whose section names are all numbers ([code][Rows.1][/code], [code][Rows.2][/code]) is read as a list of records, so int keys of an INI file are not kept as the key column.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+				[codeblocks]
+				[gdscript]
+				var table = DataTable.create_from_text("[{\"Id\": 1, \"Name\": \"Sword\"}]", DataTable.FORMAT_JSON)
+				print(table.get_cell(0, 1)) # Sword
+				[/gdscript]
+				[csharp]
+				var table = DataTable.CreateFromText("[{\"Id\": 1, \"Name\": \"Sword\"}]", DataTable.Format.Json);
+				GD.Print(table.GetCell(0, 1)); // Sword
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="create_matrix" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="row_keys" type="Array" />
+			<param index="1" name="column_keys" type="PackedStringArray" />
+			<param index="2" name="type" type="int" enum="Variant.Type" />
+			<param index="3" name="default" type="Variant" default="null" />
+			<param index="4" name="key_column" type="StringName" default="&amp;&quot;&quot;" />
+			<param index="5" name="key_type" type="int" enum="Variant.Type" default="4" />
+			<description>
+				Creates a matrix table: a [member key_column] named [param key_column] ([code]Key[/code] if empty) of [param key_type] with one row per entry of [param row_keys], and one column of [param type] per entry of [param column_keys]. Every cell is [param default], or absent if it is [code]null[/code]. The table's own schema has [constant DataTableSchema.EXTRA_COLUMN_POLICY_MATCH_TEMPLATE] with an [member DataTableSchema.extra_column_template] of [param type], so [method set_value] adds columns of that type. [param key_type] must be [constant TYPE_STRING] or [constant TYPE_INT]; otherwise an error is printed and [code]null[/code] is returned.
+				[codeblocks]
+				[gdscript]
+				var levels := DataTable.create_matrix(range(1, 51), ["hp", "attack"], TYPE_INT, 0, &amp;"Level", TYPE_INT)
+				levels.set_value(10, &amp;"hp", 420)
+				[/gdscript]
+				[csharp]
+				var levels = DataTable.CreateMatrix(new Godot.Collections.Array { 1, 2, 3 }, ["hp", "attack"], Variant.Type.Int, 0, "Level", Variant.Type.Int);
+				levels.SetValue(2, "hp", 420);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="erase_cell">
+			<return type="void" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Makes the cell absent: [method has_cell] returns [code]false[/code] and the key is left out of [method get_row]. Does nothing if the cell is already absent.
+			</description>
+		</method>
+		<method name="fill_array" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="target" type="Array" />
+			<description>
+				Clears [param target] and adds one element per row. The element type comes from the typed [param target]: a class or script gives one new instance per row whose properties are set from the cells; [code]Array[Dictionary][/code] and an untyped array get one record per row (an absent cell leaves its key out).
+				A cell that is absent, and a property without a column, keep the default of the property. A cell is converted to the type of its property (text and whole numbers convert; the path of a resource is loaded); one that does not convert keeps the default. A column without a property is ignored. Each case prints one warning per column, not per cell.
+				Returns [constant ERR_INVALID_PARAMETER] if [param target] is typed with something else than a class, a script or [Dictionary], [constant ERR_LOCKED] if it is read-only, and [constant ERR_CANT_CREATE] if the class cannot be instantiated (not a [RefCounted], abstract).
+			</description>
+		</method>
+		<method name="find_column" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the index of the column named [param name], or [code]-1[/code].
+			</description>
+		</method>
+		<method name="find_row" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Returns the first row whose cell in the [member DataTableSchema.key_column] of [member schema] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys; every change of rows, cells or columns drops it, so lookups between changes are fast, but a loop that alternates changes and lookups rebuilds it every time (it costs one pass over the rows, and a copy of the key column is kept until the next change). Prints an error if the schema has no key column or the table has no column of that name.
+				[b]Note:[/b] Not thread-safe: the index is built inside this method. Call it once before several threads read the table.
+			</description>
+		</method>
+		<method name="find_rows" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Returns the rows whose cell in [param column] equals [param value], converted to the column type first. Absent cells never match.
+			</description>
+		</method>
+		<method name="get_absent_cells" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the absent cells of [param column] as a bitmap: bit [code]row % 64[/code] of word [code]row / 64[/code] is set if the row has no cell. Empty if all cells are present. Use it with [method get_column_values], whose absent cells hold the default of the type.
+			</description>
+		</method>
+		<method name="get_cell" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the value of the cell, or [code]null[/code] if it is absent. Use [method has_cell] to tell an absent cell from a [code]null[/code] value in a column without a fixed type.
+			</description>
+		</method>
+		<method name="get_column_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of columns, the number of columns of [member schema].
+			</description>
+		</method>
+		<method name="get_column_name" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the name of the column, the [member DataTableColumn.name] of its column.
+			</description>
+		</method>
+		<method name="get_column_type" qualifiers="const">
+			<return type="int" enum="Variant.Type" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the type of the column. [constant TYPE_NIL] means the column holds any [Variant].
+			</description>
+		</method>
+		<method name="get_column_types" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the columns as a [Dictionary] of column name and [enum Variant.Type], in column order. The short form of [member columns], the same shape as [method add_columns] takes.
+			</description>
+		</method>
+		<method name="get_column_values" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the cells of [param column] as one array: a [PackedInt64Array] for an [int] column, a [PackedFloat64Array] for a [float] column, a [PackedStringArray] for a [String] column, a [PackedByteArray] of [code]0[/code] and [code]1[/code] for a [bool] column, and an [Array] for any other column. Absent cells hold the default value of the type ([code]0[/code], [code]""[/code], [code]null[/code]).
+				For a table in memory, a numeric or [bool] column is shared with the table until the next change of the column: that change copies the column once while you still hold the returned array. A text column is decoded into a new [PackedStringArray] (an [Array] of [StringName] for a [StringName] column), and an [Array] column is always a copy.
+			</description>
+		</method>
+		<method name="get_format_issue" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="int" enum="DataTable.Format" />
+			<description>
+				Returns an empty [String] if the table fits [param format]; otherwise why not: the format has no codec in this build, or a column is nested ([Array], [Dictionary]) and the format is flat (CSV, XML, SQLite store such cells as text), e.g. [code]column 'stats' is nested, CSV is flat[/code]; a column name that is no XML name ([code]Max HP[/code]; it is written escaped); or the table has a [member key_column] and a row has no key or a repeated one, so the table cannot be written as a dictionary of records (JSON, YAML, TOML, INI).
+			</description>
+		</method>
+		<method name="get_row" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="row" type="int" />
+			<description>
+				Returns the present cells of the row as a [Dictionary] of column names ([String]) and values, in column order. Absent cells are left out.
+			</description>
+		</method>
+		<method name="get_row_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of rows.
+			</description>
+		</method>
+		<method name="get_sorted_rows" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="order" type="int" enum="DataTable.SortOrder" default="0" />
+			<description>
+				Returns the row indices in the order of the cells of [param column], without changing the data. The order is the one of [method sort_rows]: stable, absent cells last in both orders. [DataTableGrid] uses it to sort its view.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="row_key" type="Variant" />
+			<param index="1" name="column" type="StringName" />
+			<param index="2" name="default" type="Variant" default="null" />
+			<description>
+				Returns the cell of the row whose [member key_column] cell is [param row_key] in the column [param column], or [param default] if there is no such row, no such column, or the cell is absent. [param row_key] is converted to the type of the key column, so [code]3[/code] and [code]"3"[/code] find the same row. Uses the index of [method find_row]: fast after the first call.
+			</description>
+		</method>
+		<method name="has_cell" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns [code]true[/code] if the cell is present, [code]false[/code] if it is absent.
+			</description>
+		</method>
+		<method name="has_value" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="row_key" type="Variant" />
+			<param index="1" name="column" type="StringName" />
+			<description>
+				Returns [code]true[/code] if the row of [param row_key] has a cell in the column [param column]. See [method get_value].
+			</description>
+		</method>
+		<method name="insert_row">
+			<return type="void" />
+			<param index="0" name="at" type="int" />
+			<param index="1" name="values" type="Dictionary" default="{}" />
+			<description>
+				Inserts a row at [param at] (up to [method get_row_count]) with the cells in [param values], like [method add_row]. The rows at and after [param at] move down. A source that adds rows only at its end (a localization catalog, a database table in the editor) refuses other rows and changes nothing.
+			</description>
+		</method>
+		<method name="insert_rows">
+			<return type="void" />
+			<param index="0" name="at" type="int" />
+			<param index="1" name="rows" type="Dictionary[]" />
+			<description>
+				Inserts one row per [Dictionary] of [param rows] at [param at] (up to [method get_row_count]), like [method insert_row], and emits [signal rows_inserted] once. The rows at and after [param at] move down.
+			</description>
+		</method>
+		<method name="load">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
+			<description>
+				Replaces the columns and rows with the table of the file at [param path], in the format of its extension ([code].json[/code], [code].csv[/code], [code].tsv[/code], [code].ini[/code], [code].cfg[/code], [code].xml[/code], [code].yaml[/code], [code].yml[/code], [code].toml[/code], [code].gdtable[/code], [code].db[/code], [code].sqlite[/code]). The current [member schema] gives the types of the columns with the same name, as in [method create_from_text]; the table then has its own schema. [member table_name] selects the table of a file with several (SQLite). On an error the table stays unchanged.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="load_array" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Array" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="validation" type="DataTableValidation" default="null" />
+			<param index="4" name="text_format" type="Resource" default="null" />
+			<description>
+				Reads the file at [param path] into [param target], as [method load_table] followed by [method fill_array], but for a typed array of your own classes without building the table: each row becomes an element while the file is read. [param target] is cleared only if the file reads. For [code]Array[Dictionary][/code] and untyped arrays the cell types are inferred like in [method load_table].
+				A column is matched to a stored property of the element class by name ([code]@export[/code] in GDScript, [code][Export][/code] in C#). Values are written with the setter of the property, so setters and [code]_set()[/code] run. Integer properties with an enum (an enum hint or an enum type) also read the name of a member, in any spelling ([code]"TWO_HANDED"[/code], [code]"two handed"[/code]), or its number.
+				A column without a property, a property without a column and a cell that does not convert are not errors: they are reported once per column, as a warning, or as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN], [constant DataTableValidation.ISSUE_KIND_MISSING_COLUMN] and [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] in [param validation] if you pass one. [param validation] is ignored when [param target] is an [code]Array[Dictionary][/code] or untyped: records have no properties to compare with. A property that rejects a value (a typed array, a resource of another class, a setter that keeps the old value of another type) counts as a cell that does not convert; a setter that only adjusts the value (a clamp) is accepted. Enum names are matched without case, spaces, underscores and dashes; if two names of one enum are the same after that, the first one is used and a warning is printed. Use [method DataTableArrayIndex.create] to find the loaded elements by a key.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="load_table" qualifiers="static">
+			<return type="DataTable" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="schema" type="DataTableSchema" default="null" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="text_format" type="Resource" default="null" />
+			<description>
+				Returns a new table loaded with [method load] from [param path], with the types of [param schema], or [code]null[/code] on an error. The file is read directly, never through the [ResourceLoader] and its cache, so a [code].csv[/code] that is also loaded as a [CSV] stays a [CSV] there. Use this (or [method create_from_text]) to read a data file as a table; the loader returns a [DataTable] only for [code].tres[/code] and [code].res[/code].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="remove_column">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Removes the column and its cells, and its column from [member schema].
+			</description>
+		</method>
+		<method name="remove_rows">
+			<return type="void" />
+			<param index="0" name="at" type="int" />
+			<param index="1" name="count" type="int" default="1" />
+			<description>
+				Removes [param count] rows starting at [param at]. Prints an error if a row is out of range.
+			</description>
+		</method>
+		<method name="rename_column">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="name" type="StringName" />
+			<description>
+				Renames the column (its column in [member schema]). Prints an error if the name is empty or used by another column.
+			</description>
+		</method>
+		<method name="revert_operation">
+			<return type="int" enum="Error" />
+			<param index="0" name="operation" type="DataOperation" />
+			<description>
+				Undoes [param operation], which must be the last operation applied to this table (LIFO). Returns [constant ERR_INVALID_DATA] if the row or column count changed since it was applied, [constant ERR_DOES_NOT_EXIST] if it is not applied, and [constant ERR_BUSY] while a background load fills the table. Emits the same signals as the edit.
+			</description>
+		</method>
+		<method name="save" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
+			<description>
+				Writes the table to [param path] in the format of its extension, as [method to_text] or [method to_bytes]. A [code].tsv[/code] file uses tabs. SQLite writes into the database at [param path]: [member SerializerOptions.sqlite_mode] replaces the table [member table_name] or appends to it; other tables stay. To save a table as a resource, use [method ResourceSaver.save] with [code].tres[/code] or [code].res[/code].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="save_array" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="array" type="Array" />
+			<param index="1" name="path" type="String" />
+			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="3" name="text_format" type="Resource" default="null" />
+			<description>
+				Writes [param array] to [param path] in the format of its extension, as [method create_from_array] followed by [method save], but without building the table: the codec reads the cells from the elements. The columns are those of [method create_from_array].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="set_cell">
+			<return type="void" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Sets the cell to [param value], converted to the column type (for example the text [code]"42"[/code] or the float [code]42.0[/code] in an [int] column; any value becomes text in a [String] column). Prints an error and keeps the cell if the value does not convert. To make a cell absent, use [method erase_cell].
+			</description>
+		</method>
+		<method name="set_column_type">
+			<return type="DataTableValidation" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="type" type="int" enum="Variant.Type" />
+			<description>
+				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataTableValidation] lists them as [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
+			</description>
+		</method>
+		<method name="set_column_values">
+			<return type="int" enum="Error" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="values" type="Variant" />
+			<param index="2" name="absent" type="PackedInt64Array" default="PackedInt64Array()" />
+			<description>
+				Replaces all cells of [param column] with [param values], without a [Dictionary] per row. The array has the type [method get_column_values] returns for the column: [PackedInt64Array] for an [int] column, [PackedFloat64Array] for [float], [PackedByteArray] of [code]0[/code] and [code]1[/code] for [bool], [PackedStringArray] for [String] and [Array] for any other column. [param absent] is a bitmap as [method get_absent_cells] returns it: a set bit makes that cell absent. A table without rows takes its rows from the array (the other columns get absent cells); else the array must have one value per row. Returns [constant ERR_INVALID_PARAMETER] for a wrong array type and [constant ERR_PARAMETER_RANGE_ERROR] for a wrong size.
+			</description>
+		</method>
+		<method name="set_row">
+			<return type="void" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="values" type="Dictionary" />
+			<description>
+				Replaces the cells of the row with [param values]: the cells of columns that [param values] does not have become absent.
+			</description>
+		</method>
+		<method name="set_value">
+			<return type="void" />
+			<param index="0" name="row_key" type="Variant" />
+			<param index="1" name="column" type="StringName" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Sets the cell of the row whose [member key_column] cell is [param row_key] in the column [param column]. A new key adds a row. An unknown column is added with the type of the [member DataTableSchema.extra_column_template] when the schema has [constant DataTableSchema.EXTRA_COLUMN_POLICY_MATCH_TEMPLATE] (a matrix, see [method create_matrix]); otherwise an error is printed. Prints an error if the table has no key column.
+			</description>
+		</method>
+		<method name="sort_rows">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="order" type="int" enum="DataTable.SortOrder" default="0" />
+			<description>
+				Sorts the rows by the cells of [param column]. The sort is stable: rows with equal cells keep their order. Absent cells come last in both orders. In a column without a fixed type, values of different types are ordered by type.
+				This changes the data. To show the rows in another order without changing them, use [method get_sorted_rows].
+			</description>
+		</method>
+		<method name="to_bytes" qualifiers="const">
+			<return type="PackedByteArray" />
+			<param index="0" name="format" type="int" enum="DataTable.Format" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
+			<description>
+				Returns the table in [param format] as bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], the text of [method to_text] as UTF-8 for the text formats.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="to_text" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="int" enum="DataTable.Format" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
+			<description>
+				Returns the table in [param format]. The text is canonical: no comments, the order of [param options] and the indent of [param text_format]. Absent cells are left out (an empty CSV field, [code]NULL[/code] in SQLite); an empty text in CSV is [code]""[/code]. Cells of other types than [bool], [int], [float], [String], [Array] and [Dictionary] are written as Godot Variant text (e.g. [code]Vector2(1, 2)[/code]); read back with a schema, a table is restored exactly, with these limits: a [float] is written with the shortest text that reads back as the same number (CSV, INI and XML also keep [code]inf[/code] and [code]nan[/code], CSV and XML [code]-0.0[/code]; JSON writes [code]-0.0[/code] as [code]0.0[/code] and [code]nan[/code] as [code]null[/code]; numbers below about [code]1e-307[/code] are not exact); a table with a repeated or absent [code]Key[/code] cannot be written as a dictionary of records (error); CSV and XML are flat, see [method get_format_issue]. In XML, characters that are not allowed in a name are written as [code]_xHHHH_[/code] ([code]Max HP[/code] is [code]Max_x0020_HP[/code]) and read back.
+				The shapes: JSON a list of records (under [member table_name] with [member JSON.root_key]); CSV a header and one line per row; INI one section per row ([code][Items.0][/code], separator [member INI.list_separator]); XML [code]&lt;Items&gt;&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;...[/code] or attributes ([member XML.cell_style]); YAML [code]Items:[/code] with a list; TOML [code][[Items]][/code]; SQLite a [code]CREATE TABLE[/code] and one [code]INSERT[/code] per row. A table with a [member key_column] (at any position) is written as a dictionary of records in JSON, YAML, TOML and INI ([code][Items.sword][/code]) and as keyed elements in XML, without the key field in the records; read back without a schema the column is [code]Key[/code]. CSV keeps the key column as a normal column; an empty first header cell ([code],en,de[/code]) is read as the key column [code]Key[/code]. The binary format marks the key column (version 1.1), SQLite writes it as [code]PRIMARY KEY[/code] of a [code]WITHOUT ROWID[/code] table. Text keys become [int] keys when every key is an integer without a leading zero ([code]7[/code], not [code]007[/code]), unless a schema gives the type. Without [member table_name], the list is [code]Rows[/code], without [member row_name] the XML row is [code]Row[/code].
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+				[codeblocks]
+				[gdscript]
+				var table = DataTable.load_table("res://data/items.yaml")
+				table.save("user://items.toml")
+				print(table.to_text(DataTable.FORMAT_CSV))
+				[/gdscript]
+				[csharp]
+				var table = DataTable.LoadTable("res://data/items.yaml");
+				table.Save("user://items.toml");
+				GD.Print(table.ToText(DataTable.Format.Csv));
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="validate" qualifiers="const">
+			<return type="DataTableValidation" />
+			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
+			<description>
+				Validates the rows against the rules of [member schema] (required columns, unique values, ranges, enums, patterns) and returns every issue with its row. See [method DataTableSchema.validate]. If [member DataTableSchema.key_column] is set, a row without a key is an [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED] issue and a repeated key a [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY] issue, also when the column is not marked unique.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="columns" type="DataTableColumn[]" setter="set_columns" getter="get_columns" default="[]">
+			The columns of the table, in order: the [member DataTableSchema.columns] of [member schema]. Setting them prints an error and changes nothing if an entry is [code]null[/code] or two columns have the same name; otherwise it sets the columns of the schema (creating the table's own schema if it has none); cells of a column that stays, or of a column with the same name, are kept and converted. The getter returns a copy of the list, so change it and assign it back.
+			[b]Note:[/b] Not saved on its own: the columns are saved with [member schema].
+		</member>
+		<member name="key_column" type="StringName" setter="set_key_column" getter="get_key_column">
+			The column whose cells are the row keys: [method find_row], [method get_value] and the row header of [DataTableGrid] use it, and keyed formats write it as a dictionary of records. A proxy to [member DataTableSchema.key_column] of [member schema]: without a schema the table's own schema is created, and a saved schema shared with other tables is duplicated first, so the other tables do not change. Only [String], [StringName], [int] and untyped columns can be key columns; an unknown column or another type prints an error. Empty: no key column. [method rename_column] keeps it on the renamed column.
+		</member>
+		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
+			The name of one row, such as [code]Item[/code]. Formats that name each row use it, such as an XML element per row. Empty: the format's default.
+		</member>
+		<member name="rows" type="Dictionary[]" setter="set_rows" getter="get_rows">
+			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]; it is not atomic: if a row has a value that does not convert, an error is printed and that cell stays absent, and a row key that is not a column is ignored. For scripts: the cells are stored per column, so reading this property builds every record.
+		</member>
+		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
+			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records], [method create_from_text]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
+		</member>
+		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
+			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element or a database table. Empty: the format's default.
+		</member>
+	</members>
+	<signals>
+		<signal name="cells_changed">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="row_count" type="int" />
+			<param index="3" name="column_count" type="int" />
+			<description>
+				Emitted when the cells of a block changed (set, erased or reordered): [param row_count] rows from [param row] and [param column_count] columns from [param column].
+			</description>
+		</signal>
+		<signal name="columns_changed">
+			<description>
+				Emitted when a column was added, removed, renamed or retyped, or when [member schema] changed. The cells of every row may have moved.
+			</description>
+		</signal>
+		<signal name="rows_inserted">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="count" type="int" />
+			<description>
+				Emitted after [param count] rows were inserted at [param row].
+			</description>
+		</signal>
+		<signal name="rows_removed">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="count" type="int" />
+			<description>
+				Emitted after [param count] rows starting at [param row] were removed.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SORT_ORDER_ASCENDING" value="0" enum="SortOrder">
+			Smallest value first.
+		</constant>
+		<constant name="SORT_ORDER_DESCENDING" value="1" enum="SortOrder">
+			Largest value first.
+		</constant>
+		<constant name="FORMAT_JSON" value="0" enum="Format">
+			JSON: a list of records.
+		</constant>
+		<constant name="FORMAT_CSV" value="1" enum="Format">
+			CSV: a header line and one line per row ([code].csv[/code], [code].tsv[/code]).
+		</constant>
+		<constant name="FORMAT_INI" value="2" enum="Format">
+			INI: one section per row ([code].ini[/code], [code].cfg[/code]).
+		</constant>
+		<constant name="FORMAT_XML" value="3" enum="Format">
+			XML: a root element with one element per row.
+		</constant>
+		<constant name="FORMAT_YAML" value="4" enum="Format">
+			YAML: the table name with a list of records (module [code]yaml[/code]).
+		</constant>
+		<constant name="FORMAT_TOML" value="5" enum="Format">
+			TOML: an array of tables (module [code]toml[/code]).
+		</constant>
+		<constant name="FORMAT_BINARY" value="6" enum="Format">
+			Binary table file [code].gdtable[/code]: a header with the columns and their types, then the cells row by row or column by column ([member SerializerOptions.binary_layout]). Read it row by row with [DataTableReader].
+		</constant>
+		<constant name="FORMAT_SQLITE" value="7" enum="Format">
+			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).
+		</constant>
+		<constant name="FORMAT_MAX" value="8" enum="Format">
+			The number of formats.
+		</constant>
+	</constants>
+</class>

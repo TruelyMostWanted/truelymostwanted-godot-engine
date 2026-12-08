@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_sprite_sheet)
 
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/sprite_frames.h"
@@ -133,6 +134,22 @@ TEST_CASE("[SceneTree][SpriteSheet] Handed-out AtlasTextures stay linked to the 
 	CHECK(atlas->get_region_texture("Missing").is_null());
 	ERR_PRINT_ON;
 	CHECK(atlas->get_region_count() == 3);
+
+	// set_regions() keeps regions outside the texture, so undo can restore them.
+	TypedDictionary<StringName, Rect2i> regions = atlas->get_regions();
+	atlas->set_regions(regions);
+	CHECK(atlas->get_region_count() == 3);
+	CHECK(atlas->get_region_texture("Gold") == coin);
+
+	// A region that comes back under its name (undo of a delete, an import) gets its texture again.
+	atlas->set_regions(TypedDictionary<StringName, Rect2i>());
+	CHECK(atlas->get_region_count() == 0);
+	atlas->set_regions(regions);
+	CHECK(atlas->get_region_texture("Gold") == coin);
+	atlas->remove_region("Gold");
+	CHECK(atlas->set_region("Gold", Rect2i(0, 0, 4, 4)) == OK);
+	CHECK(atlas->get_region_texture("Gold") == coin);
+	CHECK(coin->get_region() == Rect2(0, 0, 4, 4));
 }
 
 TEST_CASE("[SceneTree][SpriteSheet] Works with GradientTexture2D") {
@@ -186,16 +203,16 @@ TEST_CASE("[SceneTree][SpriteSheet] JSON round-trips with order and a prefixed t
 	CHECK(error.contains("\"a\""));
 }
 
-TEST_CASE("[SceneTree][SpriteSheet] to_text uses SerializerOptions and rejects other formats") {
+TEST_CASE("[SceneTree][SpriteSheet] to_text uses a JSON format and rejects other formats") {
 	Ref<ImageTexture> sheet = make_sheet();
 	Ref<SpriteSheet> atlas = make_atlas(sheet);
 
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_indent("\t");
-	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, options).contains("\n\t\"AtlasImages\""));
-	options->set_indent("");
-	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, options);
+	Ref<JSON> json_format;
+	json_format.instantiate();
+	json_format->set_indent("\t");
+	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format).contains("\n\t\"AtlasImages\""));
+	json_format->set_indent("");
+	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format);
 	CHECK_FALSE(one_line.contains("\n"));
 
 	Ref<SpriteSheet> copy = make_atlas(sheet);

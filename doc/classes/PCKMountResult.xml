@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PCKMountResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The files a pack added, replaced or removed when it was mounted or unmounted.
+	</brief_description>
+	<description>
+		Sent with [signal PCKPackageServer.pack_mounted] and [signal PCKPackageServer.pack_unmounted]. All paths start with [code]res://[/code]. The lists are collected while the engine reads the pack, so there is no second scan of the pack. The result is read-only.
+		[codeblocks]
+		[gdscript]
+		PCKPackageServer.pack_mounted.connect(func(path, result):
+		    print(path, ": ", result.file_count, " files")
+		    print("new: ", result.added_files)
+		    print("replaced: ", result.replaced_files)
+		)
+		[/gdscript]
+		[csharp]
+		PckPackageServer.Singleton.PackMounted += (path, result) =&gt;
+		{
+		    GD.Print(path, ": ", result.FileCount, " files");
+		    GD.Print("new: ", result.AddedFiles);
+		    GD.Print("replaced: ", result.ReplacedFiles);
+		};
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="added_files" type="PackedStringArray" setter="" getter="get_added_files" default="PackedStringArray()">
+			Files that did not exist before the pack was mounted.
+		</member>
+		<member name="file_count" type="int" setter="" getter="get_file_count" default="0">
+			The number of files the pack lists (mount) or provided (unmount). Files it only lists but does not replace ([member replace_files] is [code]false[/code]) are counted too.
+		</member>
+		<member name="offset" type="int" setter="" getter="get_offset" default="0">
+			The position of the pack inside its file. Only set when mounting.
+		</member>
+		<member name="path" type="String" setter="" getter="get_path" default="&quot;&quot;">
+			The path of the pack as given to [method PCKPackageServer.mount] or [method PCKPackageServer.unmount].
+		</member>
+		<member name="removed_files" type="PackedStringArray" setter="" getter="get_removed_files" default="PackedStringArray()">
+			On mount: files the pack removed with removal entries. On unmount: files that disappeared from [code]res://[/code].
+		</member>
+		<member name="replace_files" type="bool" setter="" getter="get_replace_files" default="false">
+			The value of the [code skip-lint]replace_files[/code] argument used when mounting. Only set when mounting.
+		</member>
+		<member name="replaced_files" type="PackedStringArray" setter="" getter="get_replaced_files" default="PackedStringArray()">
+			Files that existed before and now come from this pack. Only set when mounting.
+		</member>
+		<member name="restored_files" type="PackedStringArray" setter="" getter="get_restored_files" default="PackedStringArray()">
+			Only set when unmounting: files that are served again by an earlier pack, or that the unmounted pack had removed.
+		</member>
+	</members>
+</class>

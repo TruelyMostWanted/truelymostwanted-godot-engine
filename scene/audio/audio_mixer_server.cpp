@@ -160,25 +160,7 @@ void AudioMixerServer::_preload_entry(Channel &p_channel, int p_index) {
 }
 
 float AudioMixerServer::_apply_curve(const Fade &p_fade) {
-	const float t = p_fade.time > 0.0 ? (float)CLAMP(p_fade.elapsed / p_fade.time, 0.0, 1.0) : 1.0f;
-	float shape = t;
-	switch (p_fade.curve) {
-		case FADE_CURVE_LINEAR: {
-			shape = t;
-		} break;
-		case FADE_CURVE_EASE_IN: {
-			shape = t * t;
-		} break;
-		case FADE_CURVE_EASE_OUT: {
-			shape = 1.0f - (1.0f - t) * (1.0f - t);
-		} break;
-		case FADE_CURVE_EQUAL_POWER: {
-			// Rising gains follow sin, falling gains follow cos, so the summed power of a cross-fade stays 1.
-			const float angle = t * (float)Math::PI * 0.5f;
-			shape = p_fade.to >= p_fade.from ? Math::sin(angle) : 1.0f - Math::cos(angle);
-		} break;
-	}
-	return p_fade.from + (p_fade.to - p_fade.from) * shape;
+	return p_fade.get_value();
 }
 
 ObjectID AudioMixerServer::_current_scene_id() {
@@ -1157,19 +1139,19 @@ Error AudioMixerServer::execute(const Ref<AudioCommand> &p_command) {
 	return command_registry->execute(p_command);
 }
 
-Error AudioMixerServer::execute_list(const Ref<AudioCommandList> &p_list) {
+Error AudioMixerServer::execute_commands(const Ref<AudioCommands> &p_commands) {
 	MIXER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-	return command_registry->execute_list(p_list);
+	return command_registry->execute_commands(p_commands);
 }
 
-Error AudioMixerServer::register_commands(const Ref<AudioCommandList> &p_list) {
+Error AudioMixerServer::register_commands(const Ref<AudioCommands> &p_commands) {
 	MIXER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-	return command_registry->register_commands(p_list);
+	return command_registry->register_commands(p_commands);
 }
 
-void AudioMixerServer::unregister_commands(const Ref<AudioCommandList> &p_list) {
+void AudioMixerServer::unregister_commands(const Ref<AudioCommands> &p_commands) {
 	MIXER_THREAD_GUARD();
-	command_registry->unregister_commands(p_list);
+	command_registry->unregister_commands(p_commands);
 }
 
 bool AudioMixerServer::has_command(const StringName &p_name) const {
@@ -1274,9 +1256,9 @@ void AudioMixerServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_active_utterance_count"), &AudioMixerServer::get_active_utterance_count);
 
 	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioMixerServer::execute);
-	ClassDB::bind_method(D_METHOD("execute_list", "list"), &AudioMixerServer::execute_list);
-	ClassDB::bind_method(D_METHOD("register_commands", "list"), &AudioMixerServer::register_commands);
-	ClassDB::bind_method(D_METHOD("unregister_commands", "list"), &AudioMixerServer::unregister_commands);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioMixerServer::execute_commands);
+	ClassDB::bind_method(D_METHOD("register_commands", "commands"), &AudioMixerServer::register_commands);
+	ClassDB::bind_method(D_METHOD("unregister_commands", "commands"), &AudioMixerServer::unregister_commands);
 	ClassDB::bind_method(D_METHOD("has_command", "command_name"), &AudioMixerServer::has_command);
 	ClassDB::bind_method(D_METHOD("execute_named", "command_name"), &AudioMixerServer::execute_named);
 	ClassDB::bind_method(D_METHOD("execute_group", "group"), &AudioMixerServer::execute_group);

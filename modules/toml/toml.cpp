@@ -45,7 +45,7 @@ static constexpr int TOML_MAX_DEPTH = 512;
 
 namespace {
 
-struct TOMLReader {
+struct TOMLTextParser {
 	const char32_t *src = nullptr;
 	int len = 0;
 	int pos = 0;
@@ -178,12 +178,13 @@ struct TOMLReader {
 	bool parse_array(Variant &r_value, int p_depth);
 	bool parse_inline_table(Variant &r_value, int p_depth);
 	bool parse_number_or_date(Variant &r_value);
+	bool parse_plain_number(int p_start, Variant &r_value) const;
 	bool parse_date_time(Variant &r_value);
 	bool parse_number(const String &p_token, Variant &r_value);
 	int read_digits(int p_count);
 };
 
-bool TOMLReader::parse(const String &p_text) {
+bool TOMLTextParser::parse(const String &p_text) {
 	src = p_text.ptr();
 	len = p_text.length();
 	current = root;
@@ -230,7 +231,7 @@ static String _join_key(const LocalVector<String> &p_parts, uint32_t p_count) {
 	return result;
 }
 
-bool TOMLReader::parse_header() {
+bool TOMLTextParser::parse_header() {
 	advance(); // [
 	const bool array = peek() == '[';
 	if (array) {
@@ -315,7 +316,7 @@ bool TOMLReader::parse_header() {
 	return true;
 }
 
-bool TOMLReader::parse_key(LocalVector<String> &r_parts) {
+bool TOMLTextParser::parse_key(LocalVector<String> &r_parts) {
 	while (true) {
 		skip_ws();
 		String part;
@@ -352,7 +353,7 @@ bool TOMLReader::parse_key(LocalVector<String> &r_parts) {
 	}
 }
 
-bool TOMLReader::assign(Dictionary &p_table, const LocalVector<String> &p_parts, const Variant &p_value) {
+bool TOMLTextParser::assign(Dictionary &p_table, const LocalVector<String> &p_parts, const Variant &p_value) {
 	Dictionary table = p_table;
 	for (uint32_t i = 0; i + 1 < p_parts.size(); i++) {
 		Variant *value = table.getptr(p_parts[i]);
@@ -379,7 +380,31 @@ bool TOMLReader::assign(Dictionary &p_table, const LocalVector<String> &p_parts,
 	return true;
 }
 
-bool TOMLReader::parse_key_value(Dictionary &p_table) {
+bool TOMLTextParser::parse_key_value(Dictionary &p_table) {
+	// One bare key (`name = value`), the usual line: no list of key parts. Anything else starts again below.
+	const int key_start = pos;
+	if (is_bare_key_char(peek())) {
+		while (is_bare_key_char(peek())) {
+			pos++;
+		}
+		const int key_end = pos;
+		skip_ws();
+		if (peek() == '=') {
+			const String key = String::utf32(Span(src + key_start, key_end - key_start));
+			advance();
+			skip_ws();
+			Variant value;
+			if (!parse_value(value, 0)) {
+				return false;
+			}
+			if (p_table.has(key)) {
+				return fail(vformat("The key '%s' is defined twice.", key));
+			}
+			p_table[key] = value;
+			return true;
+		}
+		pos = key_start;
+	}
 	LocalVector<String> parts;
 	if (!parse_key(parts)) {
 		return false;
@@ -397,7 +422,7 @@ bool TOMLReader::parse_key_value(Dictionary &p_table) {
 	return assign(p_table, parts, value);
 }
 
-bool TOMLReader::parse_value(Variant &r_value, int p_depth) {
+bool TOMLTextParser::parse_value(Variant &r_value, int p_depth) {
 	if (p_depth > TOML_MAX_DEPTH) {
 		return fail("The value is nested too deeply.");
 	}
@@ -448,7 +473,7 @@ bool TOMLReader::parse_value(Variant &r_value, int p_depth) {
 	return fail(vformat("Unexpected character '%s' at the start of a value.", String::chr(c)));
 }
 
-bool TOMLReader::parse_escape(String &r_text) {
+bool TOMLTextParser::parse_escape(String &r_text) {
 	advance(); // Backslash.
 	const char32_t c = peek();
 	switch (c) {
@@ -499,7 +524,12 @@ bool TOMLReader::parse_escape(String &r_text) {
 	return true;
 }
 
-bool TOMLReader::parse_basic_string(String &r_text) {
+// A character that ends a run of plain characters in a one-line string (never a line break that is counted).
+static bool _is_string_stop(char32_t p_c, char32_t p_quote) {
+	return p_c == p_quote || p_c == '\\' || p_c == '\n' || p_c == '\r' || (p_c < 0x20 && p_c != '\t') || p_c == 0x7F;
+}
+
+bool TOMLTextParser::parse_basic_string(String &r_text) {
 	advance(); // "
 	while (true) {
 		const char32_t c = peek();
@@ -519,12 +549,16 @@ bool TOMLReader::parse_basic_string(String &r_text) {
 		if ((c < 0x20 && c != '\t') || c == 0x7F) {
 			return fail("Control characters must be escaped in strings.");
 		}
-		r_text += c;
-		advance();
+		// The run of plain characters up to the next quote, backslash, line break or control character in one append.
+		const int start = pos++;
+		while (pos < len && !_is_string_stop(src[pos], '"')) {
+			pos++;
+		}
+		r_text += String::utf32(Span(src + start, pos - start));
 	}
 }
 
-bool TOMLReader::parse_literal_string(String &r_text) {
+bool TOMLTextParser::parse_literal_string(String &r_text) {
 	advance(); // '
 	while (true) {
 		const char32_t c = peek();
@@ -538,12 +572,15 @@ bool TOMLReader::parse_literal_string(String &r_text) {
 		if ((c < 0x20 && c != '\t') || c == 0x7F) {
 			return fail("Control characters are not allowed in literal strings.");
 		}
-		r_text += c;
-		advance();
+		const int start = pos++;
+		while (pos < len && !_is_string_stop(src[pos], '\'')) {
+			pos++;
+		}
+		r_text += String::utf32(Span(src + start, pos - start));
 	}
 }
 
-bool TOMLReader::parse_multiline_basic_string(String &r_text) {
+bool TOMLTextParser::parse_multiline_basic_string(String &r_text) {
 	for (int i = 0; i < 3; i++) {
 		advance();
 	}
@@ -604,7 +641,7 @@ bool TOMLReader::parse_multiline_basic_string(String &r_text) {
 	}
 }
 
-bool TOMLReader::parse_multiline_literal_string(String &r_text) {
+bool TOMLTextParser::parse_multiline_literal_string(String &r_text) {
 	for (int i = 0; i < 3; i++) {
 		advance();
 	}
@@ -643,7 +680,7 @@ bool TOMLReader::parse_multiline_literal_string(String &r_text) {
 	}
 }
 
-bool TOMLReader::parse_array(Variant &r_value, int p_depth) {
+bool TOMLTextParser::parse_array(Variant &r_value, int p_depth) {
 	advance(); // [
 	Array array;
 	while (true) {
@@ -677,7 +714,7 @@ bool TOMLReader::parse_array(Variant &r_value, int p_depth) {
 	return true;
 }
 
-bool TOMLReader::parse_inline_table(Variant &r_value, int p_depth) {
+bool TOMLTextParser::parse_inline_table(Variant &r_value, int p_depth) {
 	advance(); // {
 	Dictionary table;
 	skip_ws();
@@ -721,7 +758,7 @@ bool TOMLReader::parse_inline_table(Variant &r_value, int p_depth) {
 }
 
 // Reads exactly p_count digits; returns -1 if they are missing.
-int TOMLReader::read_digits(int p_count) {
+int TOMLTextParser::read_digits(int p_count) {
 	int value = 0;
 	for (int i = 0; i < p_count; i++) {
 		if (!is_digit(peek())) {
@@ -733,7 +770,7 @@ int TOMLReader::read_digits(int p_count) {
 	return value;
 }
 
-bool TOMLReader::parse_date_time(Variant &r_value) {
+bool TOMLTextParser::parse_date_time(Variant &r_value) {
 	const int start = pos;
 	bool has_date = false;
 	bool has_time = false;
@@ -808,7 +845,53 @@ bool TOMLReader::parse_date_time(Variant &r_value) {
 	return true;
 }
 
-bool TOMLReader::parse_number_or_date(Variant &r_value) {
+// A decimal integer of up to 18 digits or a decimal float without exponent (`-12`, `0`, `3.25`) from src[p_start, pos), the
+// plain forms of parse_number() without its Strings. False for everything else (signs, underscores, exponents, long numbers,
+// leading zeros), which parse_number() reads or rejects.
+bool TOMLTextParser::parse_plain_number(int p_start, Variant &r_value) const {
+	int at = p_start;
+	const bool negative = src[at] == '-';
+	if (negative) {
+		at++;
+	}
+	const int first = at;
+	while (at < pos && src[at] >= '0' && src[at] <= '9') {
+		at++;
+	}
+	const int integer_digits = at - first;
+	if (integer_digits == 0 || (integer_digits > 1 && src[first] == '0')) {
+		return false;
+	}
+	if (at == pos) {
+		if (integer_digits > 18) {
+			return false;
+		}
+		int64_t number = 0;
+		for (int i = first; i < pos; i++) {
+			number = number * 10 + (src[i] - '0');
+		}
+		r_value = negative ? -number : number;
+		return true;
+	}
+	if (src[at] != '.' || at + 1 >= pos || pos - first >= 31) {
+		return false;
+	}
+	for (int i = at + 1; i < pos; i++) {
+		if (src[i] < '0' || src[i] > '9') {
+			return false;
+		}
+	}
+	char32_t number[32];
+	for (int i = first; i < pos; i++) {
+		number[i - first] = src[i];
+	}
+	number[pos - first] = 0;
+	const double value = String::to_float(number);
+	r_value = negative ? -value : value;
+	return true;
+}
+
+bool TOMLTextParser::parse_number_or_date(Variant &r_value) {
 	// Dates start with four digits and '-', times with two digits and ':'.
 	if ((is_digit(peek(0)) && is_digit(peek(1)) && is_digit(peek(2)) && is_digit(peek(3)) && peek(4) == '-') ||
 			(is_digit(peek(0)) && is_digit(peek(1)) && peek(2) == ':')) {
@@ -817,6 +900,9 @@ bool TOMLReader::parse_number_or_date(Variant &r_value) {
 	const int start = pos;
 	while (is_ascii_alphanumeric_char(peek()) || peek() == '_' || peek() == '.' || peek() == '+' || peek() == '-') {
 		advance();
+	}
+	if (is_value_end(peek()) && parse_plain_number(start, r_value)) {
+		return true;
 	}
 	const String token = String::utf32(Span(src + start, pos - start));
 	if (!is_value_end(peek())) {
@@ -869,7 +955,7 @@ static bool _strip_digits(const String &p_text, int p_base, String &r_digits) {
 	return true;
 }
 
-bool TOMLReader::parse_number(const String &p_token, Variant &r_value) {
+bool TOMLTextParser::parse_number(const String &p_token, Variant &r_value) {
 	String text = p_token;
 	bool negative = false;
 	bool has_sign = false;
@@ -985,7 +1071,7 @@ bool TOMLReader::parse_number(const String &p_token, Variant &r_value) {
 /////////////////////////////////////////////////////////////////////////////
 // Writer.
 
-struct TOMLWriter {
+struct TOMLTextEmitter {
 	String error;
 	HashSet<const void *> stack;
 
@@ -994,7 +1080,7 @@ struct TOMLWriter {
 			return false;
 		}
 		for (int i = 0; i < p_key.length(); i++) {
-			if (!TOMLReader::is_bare_key_char(p_key[i])) {
+			if (!TOMLTextParser::is_bare_key_char(p_key[i])) {
 				return false;
 			}
 		}
@@ -1102,10 +1188,10 @@ struct TOMLWriter {
 	bool write_table(const Dictionary &p_table, const String &p_path, String &r_text);
 };
 
-bool TOMLWriter::write_value(const Variant &p_value, const String &p_where, String &r_text) {
+bool TOMLTextEmitter::write_value(const Variant &p_value, const String &p_where, String &r_text) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
-			// TOML has no null.
+			// TOML has no null (null keys of tables are left out; in arrays, null is written as "").
 			r_text += "\"\"";
 			return true;
 		case Variant::BOOL:
@@ -1175,14 +1261,15 @@ bool TOMLWriter::write_value(const Variant &p_value, const String &p_where, Stri
 	return false;
 }
 
-bool TOMLWriter::write_table(const Dictionary &p_table, const String &p_path, String &r_text) {
+bool TOMLTextEmitter::write_table(const Dictionary &p_table, const String &p_path, String &r_text) {
 	const String where = p_path.is_empty() ? String("root") : p_path;
 	if (!enter(p_table.id(), where)) {
 		return false;
 	}
 	// Plain keys first: TOML does not allow keys of a table after the header of one of its sub-tables.
 	for (const KeyValue<Variant, Variant> &kv : p_table) {
-		if (is_table(kv.value) || is_table_array(kv.value)) {
+		// TOML has no null: a null key is left out, so it reads back as missing (not as "").
+		if (is_table(kv.value) || is_table_array(kv.value) || kv.value.get_type() == Variant::NIL) {
 			continue;
 		}
 		r_text += key(kv.key) + " = ";
@@ -1228,7 +1315,7 @@ bool TOMLWriter::write_table(const Dictionary &p_table, const String &p_path, St
 // TOML.
 
 Error TOML::parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column) {
-	TOMLReader reader;
+	TOMLTextParser reader;
 	if (!reader.parse(p_text)) {
 		r_data = Dictionary();
 		r_error = reader.error;
@@ -1244,7 +1331,7 @@ Error TOML::parse_text(const String &p_text, Dictionary &r_data, String &r_error
 }
 
 Error TOML::write_text(const Dictionary &p_data, String &r_text, String &r_error) {
-	TOMLWriter writer;
+	TOMLTextEmitter writer;
 	String text;
 	if (!writer.write_table(p_data, String(), text)) {
 		r_error = writer.error;
@@ -1302,9 +1389,142 @@ Error TOML::parse_resource(const String &p_text, const String &p_type_hint, Ref<
 	return ResourceTextSerializer::decode_resource(tree, hint, r_resource, r_error);
 }
 
-Error TOML::parse(const String &p_text) {
-	const Error err = parse_text(p_text, data, error_message, error_line, error_column);
+Error TOML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
+	Dictionary parsed;
+	const Error err = parse_text(p_text, parsed, r_error, r_line, r_column);
+	r_data = parsed;
 	return err;
+}
+
+Error TOML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
+	return write_text(p_data, r_text, r_error);
+}
+
+Vector<String> TOML::split_table_path(const String &p_path) {
+	Vector<String> parts;
+	if (p_path.is_empty()) {
+		return parts;
+	}
+	String current;
+	for (int i = 0; i < p_path.length(); i++) {
+		const char32_t c = p_path[i];
+		if (c == '\\' && i + 1 < p_path.length()) {
+			current += p_path[i + 1];
+			i++;
+		} else if (c == '.') {
+			parts.push_back(current);
+			current = String();
+		} else {
+			current += c;
+		}
+	}
+	parts.push_back(current);
+	return parts;
+}
+
+String TOML::escape_table_name(const String &p_name) {
+	return p_name.replace("\\", "\\\\").replace(".", "\\.");
+}
+
+bool TOML::_resolve_table(Dictionary p_root, const String &p_path, bool p_create, Dictionary &r_table) {
+	Dictionary table = p_root;
+	for (const String &part : split_table_path(p_path)) {
+		Variant next = table.get(part, Variant());
+		if (next.get_type() != Variant::DICTIONARY) {
+			if (!p_create || next.get_type() != Variant::NIL) {
+				return false;
+			}
+			next = Dictionary();
+			table[part] = next;
+		}
+		table = next;
+	}
+	r_table = table;
+	return true;
+}
+
+void TOML::_collect_tables(const Dictionary &p_table, const String &p_prefix, PackedStringArray &r_paths) {
+	for (const KeyValue<Variant, Variant> &kv : p_table) {
+		if (kv.value.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const String path = p_prefix.is_empty() ? escape_table_name(kv.key) : p_prefix + "." + escape_table_name(kv.key);
+		r_paths.push_back(path);
+		_collect_tables(kv.value, path, r_paths);
+	}
+}
+
+void TOML::set_value(const String &p_table_path, const String &p_key, const Variant &p_value) {
+	Dictionary table;
+	if (p_value.get_type() == Variant::NIL) {
+		// TOML has no null: null erases the key.
+		if (_resolve_table(get_data(), p_table_path, false, table) && table.erase(p_key)) {
+			_mark_data_changed();
+		}
+		return;
+	}
+	ERR_FAIL_COND_MSG(!_resolve_table(get_data(), p_table_path, true, table), vformat("\"%s\" is not a table path: a part of it is a value.", p_table_path));
+	table[p_key] = p_value;
+	_mark_data_changed();
+}
+
+Variant TOML::get_value(const String &p_table_path, const String &p_key, const Variant &p_default) const {
+	Dictionary table;
+	if (!_resolve_table(get_data(), p_table_path, false, table)) {
+		return p_default;
+	}
+	return table.get(p_key, p_default);
+}
+
+bool TOML::has_table(const String &p_table_path) const {
+	Dictionary table;
+	return _resolve_table(get_data(), p_table_path, false, table);
+}
+
+bool TOML::has_table_key(const String &p_table_path, const String &p_key) const {
+	Dictionary table;
+	return _resolve_table(get_data(), p_table_path, false, table) && table.has(p_key);
+}
+
+PackedStringArray TOML::get_tables() const {
+	PackedStringArray paths;
+	_collect_tables(get_data(), String(), paths);
+	return paths;
+}
+
+PackedStringArray TOML::get_table_keys(const String &p_table_path) const {
+	PackedStringArray keys;
+	Dictionary table;
+	ERR_FAIL_COND_V_MSG(!_resolve_table(get_data(), p_table_path, false, table), keys, vformat("Cannot get keys from nonexistent table \"%s\".", p_table_path));
+	for (const KeyValue<Variant, Variant> &kv : table) {
+		keys.push_back(kv.key);
+	}
+	return keys;
+}
+
+void TOML::erase_table(const String &p_table_path) {
+	const Vector<String> parts = split_table_path(p_table_path);
+	ERR_FAIL_COND_MSG(parts.is_empty(), "The root table can't be erased; use clear() instead.");
+	String parent_path;
+	for (int i = 0; i < parts.size() - 1; i++) {
+		parent_path += (i == 0 ? "" : ".") + escape_table_name(parts[i]);
+	}
+	Dictionary parent;
+	const String &table_name = parts[parts.size() - 1];
+	ERR_FAIL_COND_MSG(!_resolve_table(get_data(), parent_path, false, parent) || parent.get(table_name, Variant()).get_type() != Variant::DICTIONARY, vformat("Cannot erase nonexistent table \"%s\".", p_table_path));
+	parent.erase(table_name);
+	_mark_data_changed();
+}
+
+void TOML::erase_table_key(const String &p_table_path, const String &p_key) {
+	Dictionary table;
+	ERR_FAIL_COND_MSG(!_resolve_table(get_data(), p_table_path, false, table) || !table.has(p_key), vformat("Cannot erase nonexistent key \"%s\" from table \"%s\".", p_key, p_table_path));
+	table.erase(p_key);
+	_mark_data_changed();
+}
+
+TOML::TOML() {
+	_get_data_ref() = Dictionary();
 }
 
 Dictionary TOML::parse_string(const String &p_text) {
@@ -1351,11 +1571,14 @@ Ref<Resource> TOML::deserialize(const String &p_text, const StringName &p_type_h
 }
 
 void TOML::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("parse", "text"), &TOML::parse);
-	ClassDB::bind_method(D_METHOD("get_data"), &TOML::get_data);
-	ClassDB::bind_method(D_METHOD("get_error_message"), &TOML::get_error_message);
-	ClassDB::bind_method(D_METHOD("get_error_line"), &TOML::get_error_line);
-	ClassDB::bind_method(D_METHOD("get_error_column"), &TOML::get_error_column);
+	ClassDB::bind_method(D_METHOD("set_value", "table_path", "key", "value"), &TOML::set_value);
+	ClassDB::bind_method(D_METHOD("get_value", "table_path", "key", "default"), &TOML::get_value, DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("has_table", "table_path"), &TOML::has_table);
+	ClassDB::bind_method(D_METHOD("has_table_key", "table_path", "key"), &TOML::has_table_key);
+	ClassDB::bind_method(D_METHOD("get_tables"), &TOML::get_tables);
+	ClassDB::bind_method(D_METHOD("get_table_keys", "table_path"), &TOML::get_table_keys);
+	ClassDB::bind_method(D_METHOD("erase_table", "table_path"), &TOML::erase_table);
+	ClassDB::bind_method(D_METHOD("erase_table_key", "table_path", "key"), &TOML::erase_table_key);
 
 	ClassDB::bind_static_method("TOML", D_METHOD("parse_string", "text"), &TOML::parse_string);
 	ClassDB::bind_static_method("TOML", D_METHOD("stringify", "data"), &TOML::stringify);

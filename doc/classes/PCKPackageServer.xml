@@ -10,7 +10,7 @@
 		# Inspect a pack without mounting it.
 		var package := PCKPackageServer.open("user://mods/level_pack.pck")
 		for entry in package.get_entries():
-			print(entry.path, " ", entry.size)
+			print(entry.destination_path, " ", entry.size)
 		print(PCKPackageServer.read_file(package, "res://levels/readme.txt").get_string_from_utf8())
 
 		# Mount it, use it, unmount it.
@@ -23,7 +23,7 @@
 		PckPackage package = PckPackageServer.Open("user://mods/level_pack.pck");
 		foreach (PckPackageEntry entry in package.GetEntries())
 		{
-		    GD.Print(entry.Path, " ", entry.Size);
+		    GD.Print(entry.DestinationPath, " ", entry.Size);
 		}
 		GD.Print(PckPackageServer.ReadFile(package, "res://levels/readme.txt").GetStringFromUtf8());
 
@@ -43,12 +43,12 @@
 		<method name="build">
 			<return type="int" enum="Error" />
 			<param index="0" name="package" type="PCKPackage" />
-			<param index="1" name="target_path" type="String" />
+			<param index="1" name="destination_path" type="String" />
 			<param index="2" name="key" type="String" default="&quot;&quot;" />
 			<description>
-				Writes [param package] as a new pack to [param target_path], using [PCKPacker]. The pack uses the current format, [member PCKPackage.alignment] and [member PCKPackage.encrypted_directory]. Encrypted entries stay encrypted and are encrypted again with [param key]; an empty [param key] uses the key of the package (see [method PCKPackage.set_key]), or the key compiled into the engine. [code]ResourceSaver.save(package, "user://x.pck")[/code] calls this method with an empty [param key].
+				Writes [param package] as a new pack to [param destination_path], using [PCKPacker]. The pack uses the current format, [member PCKPackage.alignment] and [member PCKPackage.encrypted_directory]. Encrypted entries stay encrypted and are encrypted again with [param key]; an empty [param key] uses the key of the package (see [method PCKPackage.set_key]), or the key compiled into the engine. [code]ResourceSaver.save(package, "user://x.pck")[/code] calls this method with an empty [param key]. [signal build_progress] is emitted after each entry.
 				Building onto the pack the package was read from, or onto its [member PCKPackage.base_pack], is allowed: the new pack is written to a temporary file first, then replaces the old one. A package that was read from that pack is read again from the new file.
-				Returns [constant ERR_BUSY] if [param target_path] is mounted (unmount it first), [constant ERR_FILE_NOT_FOUND] if source files added with [method PCKPackage.add_file] are missing (all of them are listed in the error, and nothing is written), and [constant ERR_UNAVAILABLE] if the package has delta patches, which can't be rebuilt.
+				Returns [constant ERR_BUSY] if [param destination_path] is mounted (unmount it first), [constant ERR_FILE_NOT_FOUND] if source files added with [method PCKPackage.add_file] are missing (all of them are listed in the error, and nothing is written), and [constant ERR_UNAVAILABLE] if the package has delta patches, which can't be rebuilt.
 			</description>
 		</method>
 		<method name="extract">
@@ -160,6 +160,14 @@
 		</method>
 	</methods>
 	<signals>
+		<signal name="build_progress">
+			<param index="0" name="path" type="String" />
+			<param index="1" name="done" type="int" />
+			<param index="2" name="total" type="int" />
+			<description>
+				Emitted by [method build] after each file and removal written to the pack. [param path] is the path in the pack ([code]res://…[/code]), [param done] the number of entries written so far and [param total] the number of entries. Emitted on the main thread: when [method build] runs on another thread, the signal is deferred.
+			</description>
+		</signal>
 		<signal name="extract_progress">
 			<param index="0" name="path" type="String" />
 			<param index="1" name="done" type="int" />
@@ -170,14 +178,22 @@
 		</signal>
 		<signal name="pack_mounted">
 			<param index="0" name="path" type="String" />
+			<param index="1" name="result" type="PCKMountResult" />
 			<description>
-				Emitted on the main thread after the pack [param path] was mounted with [method mount] or [method ProjectSettings.load_resource_pack].
+				Emitted on the main thread after the pack [param path] was mounted with [method mount] or [method ProjectSettings.load_resource_pack]. [param result] lists the files the pack added, replaced and removed. The lists are collected while the pack is read, so the signal costs no second scan. Cached resources of replaced files are already handled (see [member ProjectSettings.application/packs/replaced_resources]).
 			</description>
 		</signal>
 		<signal name="pack_unmounted">
 			<param index="0" name="path" type="String" />
+			<param index="1" name="result" type="PCKMountResult" />
 			<description>
-				Emitted on the main thread after the pack [param path] was unmounted with [method unmount].
+				Emitted on the main thread after the pack [param path] was unmounted with [method unmount]. [param result] lists the files that disappeared ([member PCKMountResult.removed_files]) and the files that an earlier pack or a removal of the unmounted pack gave back ([member PCKMountResult.restored_files]).
+			</description>
+		</signal>
+		<signal name="resources_reloaded">
+			<param index="0" name="paths" type="PackedStringArray" />
+			<description>
+				Emitted on the main thread, right after [signal pack_mounted] or [signal pack_unmounted], when cached resources were reloaded or evicted because a pack changed their file. [param paths] are the [code]res://[/code] paths of these resources. Not emitted when [member ProjectSettings.application/packs/replaced_resources] is [code]Keep[/code] or no replaced file was cached.
 			</description>
 		</signal>
 	</signals>
@@ -190,6 +206,15 @@
 		</constant>
 		<constant name="EXTRACT_RENAME" value="2" enum="ExtractPolicy">
 			[method extract] writes files that already exist in the target folder under a free name ([code]a_2.txt[/code], [code]a_3.txt[/code], …) and lists them in [member PCKExtractResult.renamed].
+		</constant>
+		<constant name="REPLACED_KEEP" value="0" enum="ReplacedResources">
+			Cached resources keep their old content when a pack replaces their file. Value [code]Keep[/code] of [member ProjectSettings.application/packs/replaced_resources].
+		</constant>
+		<constant name="REPLACED_RELOAD" value="1" enum="ReplacedResources">
+			Cached resources are reloaded in place with [code]Resource.reload_from_file()[/code]. Value [code]Reload[/code] (default).
+		</constant>
+		<constant name="REPLACED_EVICT" value="2" enum="ReplacedResources">
+			Cached resources are removed from the cache (their path is cleared), so the next [method ResourceLoader.load] reads the new file. Value [code]Evict[/code].
 		</constant>
 	</constants>
 </class>

@@ -273,7 +273,7 @@ bool InputSettingsServer::is_using_accumulated_input() const {
 /////////////////////////////////////////////////////////////////////////////
 // Helpers. They read the pending values, so a slider in an options menu takes effect while it is dragged.
 
-Vector2 InputSettingsServer::apply_to_vector(Device p_device, const Vector2 &p_vector) const {
+Vector2 InputSettingsServer::apply_to_direction(Device p_device, const Vector2 &p_vector) const {
 	ERR_FAIL_INDEX_V(int(p_device), int(DEVICE_MAX), p_vector);
 	Vector2 result = p_vector * get_sensitivity(p_device);
 	if (is_x_inverted(p_device)) {
@@ -286,7 +286,7 @@ Vector2 InputSettingsServer::apply_to_vector(Device p_device, const Vector2 &p_v
 }
 
 Vector2 InputSettingsServer::apply_to_mouse_motion(const Vector2 &p_relative) {
-	const Vector2 motion = apply_to_vector(DEVICE_MOUSE, p_relative);
+	const Vector2 motion = apply_to_direction(DEVICE_MOUSE, p_relative);
 	const float smoothing = get_mouse_smoothing();
 	if (smoothing <= 0.0f) {
 		smoothed_mouse_motion = motion;
@@ -309,10 +309,10 @@ Vector2 InputSettingsServer::apply_to_stick(const Vector2 &p_axis) const {
 		return Vector2();
 	}
 	const float scaled = MIN((length - deadzone) / (1.0f - deadzone), 1.0f);
-	return apply_to_vector(DEVICE_GAMEPAD, p_axis / length * scaled);
+	return apply_to_direction(DEVICE_GAMEPAD, p_axis / length * scaled);
 }
 
-Vector2 InputSettingsServer::get_look_vector(const Ref<InputEvent> &p_event) {
+Vector2 InputSettingsServer::get_look_direction(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouseMotion> mouse_motion = p_event;
 	if (mouse_motion.is_valid()) {
 		// The motion on the screen: independent of the stretch settings of the window.
@@ -484,11 +484,11 @@ void InputSettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_use_accumulated_input", "enable"), &InputSettingsServer::set_use_accumulated_input);
 	ClassDB::bind_method(D_METHOD("is_using_accumulated_input"), &InputSettingsServer::is_using_accumulated_input);
 
-	ClassDB::bind_method(D_METHOD("apply_to_vector", "device", "vector"), &InputSettingsServer::apply_to_vector);
+	ClassDB::bind_method(D_METHOD("apply_to_direction", "device", "vector"), &InputSettingsServer::apply_to_direction);
 	ClassDB::bind_method(D_METHOD("apply_to_mouse_motion", "relative"), &InputSettingsServer::apply_to_mouse_motion);
 	ClassDB::bind_method(D_METHOD("reset_mouse_smoothing"), &InputSettingsServer::reset_mouse_smoothing);
 	ClassDB::bind_method(D_METHOD("apply_to_stick", "axis"), &InputSettingsServer::apply_to_stick);
-	ClassDB::bind_method(D_METHOD("get_look_vector", "event"), &InputSettingsServer::get_look_vector);
+	ClassDB::bind_method(D_METHOD("get_look_direction", "event"), &InputSettingsServer::get_look_direction);
 	ClassDB::bind_method(D_METHOD("is_player_event", "event"), &InputSettingsServer::is_player_event);
 	ClassDB::bind_method(D_METHOD("vibrate", "device", "weak_magnitude", "strong_magnitude", "duration"), &InputSettingsServer::vibrate, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("is_toggle_action", "action"), &InputSettingsServer::is_toggle_action);

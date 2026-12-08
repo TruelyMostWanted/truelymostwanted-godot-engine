@@ -36,10 +36,13 @@ TEST_FORCE_LINK(test_tts_persona_settings_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/tts_persona_settings.h"
 #include "servers/settings/tts_persona_settings_server.h"
 #include "servers/tts/tts_server.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestTTSPersonaSettingsServer {
@@ -88,8 +91,8 @@ TEST_CASE("[TTSPersonaSettingsServer] The domain is an engine singleton register
 	CHECK(SettingsServerManager::get_singleton()->get_server("tts_personas") == server);
 	CHECK(server->get_domain() == StringName("tts_personas"));
 	CHECK(server->get_apply_phase() == SettingsServer::APPLY_PHASE_SERVERS);
-	CHECK(server->get_list_property() == StringName("personas"));
-	CHECK(server->get_entry_key() == StringName("persona_name"));
+	CHECK(server->get_records_property() == StringName("personas"));
+	CHECK(server->get_record_key() == StringName("persona_name"));
 
 	CHECK(server->get_file_path() == "user://settings/tts_personas.ini");
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_CSV);
@@ -105,7 +108,7 @@ TEST_CASE("[TTSPersonaSettingsServer] The player's personas override the game's 
 
 	TTSPersonaSettingsServer *server = memnew(TTSPersonaSettingsServer);
 	// Empty defaults: only what the player changes is stored.
-	CHECK(server->get_entry_count() == 0);
+	CHECK(server->get_record_count() == 0);
 	CHECK(server->get_persona_names().is_empty());
 	CHECK(server->get_default_persona().is_empty());
 
@@ -150,7 +153,7 @@ TEST_CASE("[TTSPersonaSettingsServer] The player's personas override the game's 
 	server->add_persona(make_persona("", "", "", 1.0));
 	server->set_default_persona("nobody");
 	ERR_PRINT_ON;
-	CHECK(server->get_entry_count() == 2);
+	CHECK(server->get_record_count() == 2);
 
 	// The player's default persona wins over the game's default persona.
 	CHECK(tts_server->get_default_persona_name() == StringName("narrator"));
@@ -189,7 +192,7 @@ TEST_CASE("[TTSPersonaSettingsServer] The player's personas override the game's 
 
 	// Reset: all personas of the player are gone, the game's personas stay.
 	server->reset_to_defaults();
-	CHECK(server->get_entry_count() == 0);
+	CHECK(server->get_record_count() == 0);
 	CHECK(tts_server->get_persona_overrides().is_empty());
 	CHECK_FALSE(tts_server->has_persona("helper"));
 	CHECK(tts_server->has_persona("narrator"));
@@ -259,7 +262,66 @@ TEST_CASE("[TTSPersonaSettingsServer] A saved persona is available in TTSServer 
 	}
 }
 
-TEST_CASE("[TTSPersonaSettingsServer] Hand-edited entries are clamped, the first default wins") {
+static String write_typed(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_resource) {
+	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+	options.include_type_marker = true; // Files of the older version carry the type.
+	String text;
+	String error;
+	Error err = OK;
+	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
+		err = JSON::write_resource(p_resource, options, text, error);
+	} else if (p_format == ResourceTextSerializer::FORMAT_INI) {
+		options.ini_plain_values = true;
+		err = INI::write_resource(p_resource, options, text, error);
+	} else {
+		err = ResourceTextSerializer::write_format(p_format, p_resource, options, text, error);
+	}
+	REQUIRE_MESSAGE(err == OK, error);
+	return text;
+}
+
+TEST_CASE("[TTSPersonaSettingsServer] Files with the type names before the rename load without a warning") {
+	TestSetup setup;
+	TTSServer *tts_server = TTSServer::get_singleton();
+	for (int format_index = 0; format_index < ResourceTextSerializer::FORMAT_MAX; format_index++) {
+		const ResourceTextSerializer::Format format = ResourceTextSerializer::Format(format_index);
+		if (format == ResourceTextSerializer::FORMAT_CSV || !ResourceTextSerializer::has_format_implementation(format)) {
+			continue; // CSV has no type tag.
+		}
+		const String extension = ResourceTextSerializer::get_format_file_extension(format);
+		const String path = temp_file("old_names." + extension);
+		Ref<TTSPersonaSetting> helper;
+		helper.instantiate();
+		helper->set_persona_name("helper");
+		helper->set_voice("Some Voice");
+		helper->set_language("fr");
+		TypedArray<TTSPersonaSetting> personas;
+		personas.push_back(helper);
+		Ref<TTSPersonaSettings> file;
+		file.instantiate();
+		file->set_personas(personas);
+		// The file as an older version wrote it: TTSPersonaListSettings holding TTSPersonaSettings.
+		String text = write_typed(format, file);
+		text = text.replace("TTSPersonaSettings", "@@FILE@@").replace("TTSPersonaSetting", "TTSPersonaSettings").replace("@@FILE@@", "TTSPersonaListSettings");
+		CHECK_MESSAGE(text.contains("TTSPersonaListSettings"), extension);
+		Ref<FileAccess> out = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(out.is_valid());
+		out->store_string(text);
+		out.unref();
+
+		tts_server->clear_persona_overrides();
+		ErrorDetector errors;
+		TTSPersonaSettingsServer *server = memnew(TTSPersonaSettingsServer);
+		server->set_file_path(path);
+		server->startup();
+		CHECK_MESSAGE(!errors.has_error, extension);
+		CHECK_MESSAGE(server->get_persona_names() == PackedStringArray({ "helper" }), extension);
+		memdelete(server);
+		tts_server->clear_persona_overrides();
+	}
+}
+
+TEST_CASE("[TTSPersonaSettingsServer] Hand-edited records are clamped, the first default wins") {
 	TestSetup setup;
 	TTSServer *tts_server = TTSServer::get_singleton();
 	const String path = temp_file("hand_edited.csv");
@@ -271,7 +333,7 @@ TEST_CASE("[TTSPersonaSettingsServer] Hand-edited entries are clamped, the first
 	TTSPersonaSettingsServer *server = memnew(TTSPersonaSettingsServer);
 	server->set_file_path(path);
 	server->startup();
-	REQUIRE(server->get_entry_count() == 2);
+	REQUIRE(server->get_record_count() == 2);
 	CHECK(int(server->get_persona_value("first", "volume")) == 100);
 	CHECK(float(server->get_persona_value("second", "rate")) == doctest::Approx(10.0));
 	CHECK(tts_server->get_default_persona_name() == StringName("first"));

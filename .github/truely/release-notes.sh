@@ -3,14 +3,17 @@
 #
 # Usage: .github/truely/release-notes.sh <sha> <tag> <config> [<previous-tag>]
 #   sha           the commit the release is built from
-#   tag           the new release tag, e.g. truely-godot4.8-beta5-a1b2c3d
+#   tag           the new release tag, e.g. truely-v0.1.0-godot4.8-beta5
 #   config        the Godot base, e.g. 4.8.beta5
 #   previous-tag  optional, overrides the search for the previous release (any revision works)
 #
 # Needs git (full history with tags) and gh (GH_TOKEN or GITHUB_TOKEN in CI). The repository comes
 # from GITHUB_REPOSITORY, else from the origin remote.
 #
-# Changes: the first-parent commits since the previous truely-godot* tag (without one: the last
+# The Truely version comes from truely/version.txt at <sha> (and at the previous release).
+#
+# Changes: the first-parent commits since the previous release tag, truely-v* or the older
+# truely-godot* (without one: the last
 # 50), merge commits and "[skip ci]" commits left out. The issue number "(#N)" at the end of each
 # subject is looked up with gh and grouped by category (Godot's topic groups) and type (Feature,
 # Enhancement, Bugfix) with the rules of .github/truely/changelog-categories.tsv.
@@ -26,7 +29,8 @@ if [ -z "$REPO" ]; then
 fi
 URL="https://github.com/$REPO"
 
-# Previous release: the newest truely-godot* tag reachable from SHA that does not point at SHA itself.
+# Previous release: the newest release tag (truely-v*, before #265 truely-godot*) reachable from SHA
+# that does not point at SHA itself.
 PREV="${4:-}"
 [ -n "$PREV" ] || while read -r t; do
 	[ -n "$t" ] || continue
@@ -34,7 +38,7 @@ PREV="${4:-}"
 		PREV="$t"
 		break
 	fi
-done < <(git tag --merged "$SHA" --sort=-committerdate --list 'truely-godot*')
+done < <(git tag --merged "$SHA" --sort=-committerdate --list 'truely-v*' 'truely-godot*')
 
 if [ -n "$PREV" ]; then
 	RANGE=("$PREV..$SHA")
@@ -132,11 +136,28 @@ base_of() {
 	fi
 }
 
+# Truely version (truely/version.txt) at a revision; empty before #265.
+truely_of() {
+	git show "$1:truely/version.txt" 2>/dev/null | tr -d '[:space:]' || true
+}
+
 NOW="$(base_of "$SHA")"
 HASH="${SHA:0:9}"
+TRUELY="$(truely_of "$SHA")"
 
-printf 'Truely Godot Engine at commit [`%s`](%s/commit/%s), based on Godot %s.\n' "${SHA:0:7}" "$URL" "$SHA" "$NOW"
-printf 'Version string: `%s.truely.%s` (Mono: `%s.mono.truely.%s`).\n\n' "$CONFIG" "$HASH" "$CONFIG" "$HASH"
+if [ -n "$TRUELY" ]; then
+	printf '**Truely v%s**, based on Godot %s, at commit [`%s`](%s/commit/%s).\n' "$TRUELY" "$NOW" "${SHA:0:7}" "$URL" "$SHA"
+	if [ -n "$PREV" ]; then
+		BEFORE_TRUELY="$(truely_of "$PREV")"
+		if [ -n "$BEFORE_TRUELY" ] && [ "$BEFORE_TRUELY" != "$TRUELY" ]; then
+			printf 'Truely v%s → v%s.\n' "$BEFORE_TRUELY" "$TRUELY"
+		fi
+	fi
+	printf 'In the engine: `Engine.get_version_info()["truely_version"]`, `--truely-version`.\n'
+else
+	printf 'Truely Godot Engine at commit [`%s`](%s/commit/%s), based on Godot %s.\n' "${SHA:0:7}" "$URL" "$SHA" "$NOW"
+fi
+printf 'Version string: `%s.truely.%s` (.NET: `%s.mono.truely.%s`, Godot naming for the .NET build).\n\n' "$CONFIG" "$HASH" "$CONFIG" "$HASH"
 
 printf '## Changes\n\n'
 if [ -n "$PREV" ]; then
@@ -187,13 +208,27 @@ if [ "${#carried[@]}" -gt 0 ]; then
 fi
 
 cat <<EOF
+## Downloads
+
+The same set of files as a Godot release. \`*\` stands for the release name (\`Truely-v<truely>_Godot<godot>-<status>_<hash>\`); the .NET (C#) files end in \`_dotnet\`.
+
+| Platform | Editor | Editor, .NET |
+|---|---|---|
+| Windows x86_64, x86_32, arm64 | \`*_windows-x86_64.zip\`, \`*_windows-x86_32.zip\`, \`*_windows-arm64.zip\` | \`*_windows-<arch>_dotnet.zip\` |
+| Linux x86_64, x86_32, arm64, arm32 | \`*_linux-x86_64.zip\`, \`*_linux-x86_32.zip\`, \`*_linux-arm64.zip\`, \`*_linux-arm32.zip\` | \`*_linux-<arch>_dotnet.zip\` |
+| macOS (Intel and Apple Silicon) | \`*_macos-universal.zip\` | \`*_macos-universal_dotnet.zip\` |
+| Android, Horizon OS, PICO OS | \`*_android-editor.apk\`, \`*_android-editor-horizonos.apk\`, \`*_android-editor-picoos.apk\` | – |
+| Web | \`*_web-editor.zip\` | – |
+| **Export templates** | \`*_export-templates.tpz\`: Windows and Linux (all architectures), macOS, Android (APKs and \`android_source.zip\`), iOS, Web (with and without threads and GDExtension) | \`*_export-templates_dotnet.tpz\`: the same without Web |
+| **Checksums** | \`SHA512-SUMS.txt\` (\`sha512sum -c SHA512-SUMS.txt\`) | |
+
 ## Install
 
-- **Editors:** \`*_win64.zip\`, \`*_linux.x86_64.zip\`, \`*_macos.universal.zip\`, and the same with \`mono_\` for C#. Unzip and keep the folder together.
-- **Self-contained:** every editor folder contains a \`._sc_\` file. Settings, caches and export templates stay in that folder, so this build and the official Godot of the same version never overwrite each other's templates.
-- **Export templates:** \`*_export_templates.tpz\` and \`*_mono_export_templates.tpz\` (Windows, Linux, macOS, Web with and without threads). In the editor: Editor → Manage Export Templates → Install from File.
-- **macOS:** the builds are not signed or notarized. First start: right-click Godot.app → Open. For the self-contained mode, run \`xattr -dr com.apple.quarantine <folder>\` once, otherwise macOS starts the app from a random path and does not find \`._sc_\`.
-- **Mono (C#):** needs the .NET SDK 10 or newer. The editor brings its own Godot NuGet packages (\`GodotSharp/Tools/nupkgs\`). The Web export has no C# support.
+- **Desktop editors:** unzip and keep the folder together.
+- **Self-contained:** every desktop editor folder contains a \`._sc_\` file. Settings, caches and export templates stay in that folder, so this build and the official Godot of the same version never overwrite each other's templates.
+- **Export templates:** in the editor: Editor → Manage Export Templates → Install from File, then pick the \`.tpz\` of the same variant as the editor.
+- **Unsigned:** no file is signed for a store. macOS: first start with right-click Godot.app → Open; for the self-contained mode, run \`xattr -dr com.apple.quarantine <folder>\` once, otherwise macOS starts the app from a random path and does not find \`._sc_\`. Android: the editor APKs carry a debug key; allow installing from unknown sources. iOS: sign the exported Xcode project with your own team.
+- **.NET (C#):** needs the .NET SDK 10 or newer. The editor brings its own Godot NuGet packages (\`GodotSharp/Tools/nupkgs\`). The Web export has no C# support.
 
 EOF
 if [ -n "$PREV" ]; then

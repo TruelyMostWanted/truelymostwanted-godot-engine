@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Cutscene" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Describes a linear, skippable sequence: an animation of the current scene, an animation of a scene instanced for it, or a pre-rendered video.
+	</brief_description>
+	<description>
+		A cutscene takes over the screen, plays a linear sequence and then returns control. This resource only describes what to play; the timeline stays in the [Animation] or the [VideoStream], and a [CutscenePlayer] plays it, skips it and points its [SubtitlePlayer] at the clock. Voices of a scene animation are audio keys (their subtitles come from the audio streams), actions are method and value tracks. Branching belongs in a [FlowGraph]: graph, cutscene, choice, cutscene.
+		The source follows from the properties (see [method get_source]): [member video_path] plays a video, else [member scene_path] instances a scene and plays [member animation] on its first [AnimationPlayer], else [member animation] plays on [member CutscenePlayer.animation_player] in the current scene.
+		[codeblocks]
+		[gdscript]
+		var ending := Cutscene.new()
+		ending.video_path = "res://cutscenes/ending.ogv"
+		ending.video_audio_locales = PackedStringArray(["en", "de", "fr"]) # One audio track per voice language.
+		ending.skip_hold_time = 1.0
+		$CutscenePlayer.cutscene = ending
+		$CutscenePlayer.play()
+		[/gdscript]
+		[csharp]
+		var ending = new Cutscene();
+		ending.VideoPath = "res://cutscenes/ending.ogv";
+		ending.VideoAudioLocales = ["en", "de", "fr"]; // One audio track per voice language.
+		ending.SkipHoldTime = 1.0;
+		GetNode&lt;CutscenePlayer&gt;("CutscenePlayer").Cutscene = ending;
+		GetNode&lt;CutscenePlayer&gt;("CutscenePlayer").Play();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_length" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the length in seconds of the video, or of the scene's animation (read from the packed scene without instancing it; with an empty [member animation], the [member AnimationPlayer.autoplay] animation). Returns [code]-1.0[/code] for [constant SOURCE_ANIMATION] (only the [AnimationPlayer] of the current scene knows it) or when it is unknown. Loads the file if it is not loaded yet: meant for tools and previews.
+			</description>
+		</method>
+		<method name="get_source" qualifiers="const">
+			<return type="int" enum="Cutscene.Source" />
+			<description>
+				Returns what this cutscene plays: [constant SOURCE_VIDEO] if [member video_path] is set, else [constant SOURCE_SCENE] if [member scene_path] is set, else [constant SOURCE_ANIMATION] if [member animation] is set, else [constant SOURCE_NONE].
+			</description>
+		</method>
+		<method name="get_video_audio_track" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the audio track of the video for the current voice language ([method TranslationServer.get_locale_for] with [code]&amp;"audio"[/code]): the first locale of its locale chain (the locale, its parents, the closest locale, the fallback) that is listed in [member video_audio_locales], else [code]0[/code]. Returns [code]-1[/code] if [member video_audio_locales] is empty; [CutscenePlayer] then leaves [member VideoStreamPlayer.audio_track] as it is.
+			</description>
+		</method>
+		<method name="validate" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the problems of this cutscene, empty if there are none: nothing to play, a [member scene_path] and a [member video_path] at once (the video wins), [member video_audio_locales] without a video, empty or duplicate locales.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animation" type="StringName" setter="set_animation" getter="get_animation" default="&amp;&quot;&quot;">
+			The animation to play: on [member CutscenePlayer.animation_player] for [constant SOURCE_ANIMATION], or on the first [AnimationPlayer] of the instanced scene for [constant SOURCE_SCENE] (empty: its [member AnimationPlayer.autoplay] animation).
+		</member>
+		<member name="scene_path" type="String" setter="set_scene_path" getter="get_scene_path" default="&quot;&quot;">
+			The path of a [PackedScene] ([code]uid://[/code] or [code]res://[/code]) that is instanced for the cutscene and freed after it. [method CutscenePlayer.prepare] builds it in slices with [method LoadRequest.add_scene].
+		</member>
+		<member name="skip_hold_time" type="float" setter="set_skip_hold_time" getter="get_skip_hold_time" default="0.0">
+			The seconds [member CutscenePlayer.skip_action] must be held to skip; [code]0.0[/code] skips on press. While it is held, [signal CutscenePlayer.skip_progress] reports the ratio for a "hold to skip" ring.
+		</member>
+		<member name="skippable" type="bool" setter="set_skippable" getter="is_skippable" default="true">
+			If [code]false[/code], neither [member CutscenePlayer.skip_action] nor [method CutscenePlayer.skip] skips this cutscene.
+		</member>
+		<member name="video_audio_locales" type="PackedStringArray" setter="set_video_audio_locales" getter="get_video_audio_locales" default="PackedStringArray()">
+			The locale of each audio track of a multi-track video, by track index. The voice language picks [member VideoStreamPlayer.audio_track] (see [method get_video_audio_track]), so one video file serves every voice language. If empty, the video path itself can be localized: [VideoStream] paths follow the [code]&amp;"audio"[/code] channel of [ResourceLocalizationServer].
+		</member>
+		<member name="video_path" type="String" setter="set_video_path" getter="get_video_path" default="&quot;&quot;">
+			The path of a [VideoStream] ([code]uid://[/code] or [code]res://[/code]) played on [member CutscenePlayer.video_player]. Its subtitles come from its [member VideoStream.subtitle_path] or a sidecar file.
+		</member>
+	</members>
+	<constants>
+		<constant name="SOURCE_NONE" value="0" enum="Source">
+			Nothing to play.
+		</constant>
+		<constant name="SOURCE_ANIMATION" value="1" enum="Source">
+			An animation of the current scene, on [member CutscenePlayer.animation_player].
+		</constant>
+		<constant name="SOURCE_SCENE" value="2" enum="Source">
+			An animation of a scene that is instanced under [member CutscenePlayer.scene_parent] for the cutscene.
+		</constant>
+		<constant name="SOURCE_VIDEO" value="3" enum="Source">
+			A pre-rendered video, on [member CutscenePlayer.video_player].
+		</constant>
+		<constant name="SOURCE_MAX" value="4" enum="Source">
+			Represents the size of the [enum Source] enum.
+		</constant>
+	</constants>
+</class>

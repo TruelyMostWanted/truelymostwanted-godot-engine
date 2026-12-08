@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAMLWriter" inherits="RecordWriter" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes a YAML table file record by record.
+	</brief_description>
+	<description>
+		[YAMLWriter] writes a YAML file: [code]Items:[/code] with a block sequence of records, or a mapping keyed by the key column ([method RecordWriter.set_key_column]). Each record is emitted by [YAML] the same way as in a whole document. An empty [member YAML.indent] writes flow style, which is one line and has no comments. [method RecordWriter.write_comment] writes a [code]# text[/code] line.
+		[codeblocks]
+		[gdscript]
+		var writer = YAMLWriter.open("user://items.yaml")
+		writer.write_record({"Name": "Sword", "Level": 3})
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = YamlWriter.Open("user://items.yaml");
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "Name", "Sword" }, { "Level", 3 } });
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+		See [RecordWriter] for the writing methods, the temporary file and errors.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="open" qualifiers="static">
+			<return type="YAMLWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="YAML" default="null" />
+			<description>
+				Opens [param path] for writing. The records go to [code]path.tmp[/code]; [method RecordWriter.close] replaces the file at [param path] with it. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened.
+				[param format]: A [YAML] whose properties set the text, for example [member YAML.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="open_buffer" qualifiers="static">
+			<return type="YAMLWriter" />
+			<param index="0" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="format" type="YAML" default="null" />
+			<description>
+				Opens a writer that keeps the output in memory: read it with [method RecordWriter.get_text] or [method RecordWriter.get_buffer] after [method RecordWriter.close].
+				[param format]: A [YAML] whose properties set the text, for example [member YAML.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -202,6 +202,9 @@ public:
 	void set_dragger_visibility(DraggerVisibility p_visibility);
 	DraggerVisibility get_dragger_visibility() const;
 
+	void set_separation(int p_separation);
+	int get_separation() const;
+
 	void set_vertical(bool p_vertical);
 	bool is_vertical() const;
 

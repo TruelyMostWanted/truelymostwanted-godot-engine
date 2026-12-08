@@ -50,6 +50,7 @@
 
 class TileMapLayer;
 class TileMapLayerEditor;
+class TileMapPathGraphEditor;
 class TileSetSourceItemList;
 class GridContainer;
 class ConfirmationDialog;
@@ -378,16 +379,17 @@ class TileMapLayerEditor : public EditorDock {
 private:
 	bool tile_map_layer_changed_needs_update = false;
 
-	// truely-godot-engine: converting painted cells after `tile_layout` or `coordinate_axes` of the TileSet changed.
+	// truely-godot-engine: converting painted cells after `tile_layout` or the coordinate system of the TileSet changed.
 	ObjectID known_tile_set_id;
 	TileSet::TileLayout known_tile_layout = TileSet::TILE_LAYOUT_STACKED;
-	TileSet::CoordinateAxes known_coordinate_axes = TileSet::COORDINATE_AXES_DEFAULT;
+	TileSet::CoordinateSystem known_coordinate_system;
 	TileSet::TileLayout convert_from_layout = TileSet::TILE_LAYOUT_STACKED;
-	TileSet::CoordinateAxes convert_from_axes = TileSet::COORDINATE_AXES_DEFAULT;
+	TileSet::CoordinateSystem convert_from_system;
 	ConfirmationDialog *convert_cells_dialog = nullptr;
 	Vector<TileMapLayer *> _get_layers_with_tile_set(const Ref<TileSet> &p_tile_set) const;
 	void _check_coordinate_settings();
 	void _convert_cells_confirmed();
+	void _sync_coordinate_settings();
 
 	ObjectID edited_tile_map_layer_id;
 	bool is_multi_node_edit = false;
@@ -400,6 +402,7 @@ private:
 
 	Control *custom_overlay = nullptr;
 	void _draw_overlay();
+	void _draw_quadrants(const TileMapLayer *p_layer, const Ref<TileSet> &p_tile_set, const Transform2D &p_xform, const Transform2D &p_xform_inv);
 
 	// Vector to keep plugins.
 	Vector<TileMapLayerSubEditorPlugin *> tile_map_editor_plugins;
@@ -433,6 +436,8 @@ private:
 	Button *toggle_grid_button = nullptr;
 	void _on_grid_toggled(bool p_pressed);
 
+	TileMapPathGraphEditor *path_graph_editor = nullptr; // truely-godot-engine: path graph overlay.
+
 	enum {
 		ADVANCED_MENU_REPLACE_WITH_PROXIES,
 		ADVANCED_MENU_EXTRACT_TILE_MAP_LAYERS,
@@ -463,6 +468,7 @@ private:
 	void _move_tile_map_array_element(Object *p_undo_redo, Object *p_edited, const String &p_array_prefix, int p_from_index, int p_to_pos);
 
 protected:
+	static void _bind_methods();
 	void _notification(int p_what);
 	void _draw_shape(Control *p_control, Rect2 p_region, TileSet::TileShape p_shape, TileSet::TileOffsetAxis p_offset_axis, Color p_color);
 	virtual void update_layout(DockLayout p_layout, int p_slot) override;

@@ -30,6 +30,7 @@
 
 #include "xml_writer.h"
 
+#include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 
@@ -69,7 +70,7 @@ String XMLWriter::get_indent() const {
 
 void XMLWriter::_close_start_tag() {
 	if (start_tag_open) {
-		output += ">";
+		_write(">");
 		start_tag_open = false;
 	}
 }
@@ -84,21 +85,21 @@ void XMLWriter::_begin_node() {
 	if (inline_node || indent.is_empty()) {
 		return;
 	}
-	if (!output.is_empty() && !output.ends_with("\n")) {
-		output += "\n";
+	if (bytes_written > 0 && last_byte != '\n') {
+		_write("\n");
 	}
-	output += indent.repeat(stack.size());
+	_write(indent.repeat(stack.size()));
 }
 
 Error XMLWriter::write_declaration(const String &p_version, const String &p_encoding) {
-	ERR_FAIL_COND_V_MSG(!output.is_empty(), ERR_ALREADY_EXISTS, "The XML declaration must come first.");
-	output += "<?xml version=\"" + escape_attribute(p_version) + "\"";
+	ERR_FAIL_COND_V_MSG(bytes_written > 0, ERR_ALREADY_EXISTS, "The XML declaration must come first.");
+	_write("<?xml version=\"" + escape_attribute(p_version) + "\"");
 	if (!p_encoding.is_empty()) {
-		output += " encoding=\"" + escape_attribute(p_encoding) + "\"";
+		_write(" encoding=\"" + escape_attribute(p_encoding) + "\"");
 	}
-	output += "?>";
+	_write("?>");
 	if (!indent.is_empty()) {
-		output += "\n";
+		_write("\n");
 	}
 	return OK;
 }
@@ -107,7 +108,7 @@ Error XMLWriter::begin_element(const String &p_name) {
 	ERR_FAIL_COND_V_MSG(!is_valid_name(p_name), ERR_INVALID_PARAMETER, vformat("'%s' is not a valid XML element name.", p_name));
 	ERR_FAIL_COND_V_MSG(stack.is_empty() && root_closed, ERR_ALREADY_EXISTS, "An XML document has only one root element.");
 	_begin_node();
-	output += "<" + p_name;
+	_write("<" + p_name);
 	Element element;
 	element.name = p_name;
 	stack.push_back(element);
@@ -121,14 +122,14 @@ Error XMLWriter::add_attribute(const String &p_name, const String &p_value) {
 	Element &element = stack[stack.size() - 1];
 	ERR_FAIL_COND_V_MSG(element.attributes.has(p_name), ERR_ALREADY_EXISTS, vformat("The attribute '%s' is already set.", p_name));
 	element.attributes.push_back(p_name);
-	output += " " + p_name + "=\"" + escape_attribute(p_value) + "\"";
+	_write(" " + p_name + "=\"" + escape_attribute(p_value) + "\"");
 	return OK;
 }
 
 Error XMLWriter::write_text(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(stack.is_empty(), ERR_UNCONFIGURED, "Text must be inside an element.");
 	_close_start_tag();
-	output += escape_text(p_text);
+	_write(escape_text(p_text));
 	stack[stack.size() - 1].has_text = true;
 	return OK;
 }
@@ -137,15 +138,23 @@ Error XMLWriter::write_cdata(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(stack.is_empty(), ERR_UNCONFIGURED, "CDATA must be inside an element.");
 	_close_start_tag();
 	// "]]>" can't appear inside CDATA: split it over two sections.
-	output += "<![CDATA[" + p_text.replace("]]>", "]]]]><![CDATA[>") + "]]>";
+	_write("<![CDATA[" + p_text.replace("]]>", "]]]]><![CDATA[>") + "]]>");
 	stack[stack.size() - 1].has_text = true;
 	return OK;
 }
 
-Error XMLWriter::write_comment(const String &p_text) {
+Error XMLWriter::_write_comment(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(p_text.contains("--") || p_text.ends_with("-"), ERR_INVALID_PARAMETER, "An XML comment can't contain \"--\" or end with \"-\".");
+	if (record_mode) {
+		_close_root_tag();
+		if (!text_options.indent.is_empty()) {
+			_write("\n" + text_options.indent);
+		}
+		_write("<!--" + p_text + "-->");
+		return OK;
+	}
 	_begin_node();
-	output += "<!--" + p_text + "-->";
+	_write("<!--" + p_text + "-->");
 	return OK;
 }
 
@@ -165,18 +174,18 @@ Error XMLWriter::end_element() {
 	const Element element = stack[stack.size() - 1];
 	stack.resize(stack.size() - 1);
 	if (start_tag_open) {
-		output += "/>";
+		_write("/>");
 		start_tag_open = false;
 	} else {
 		if (element.has_children && !element.has_text && !indent.is_empty()) {
-			output += "\n" + indent.repeat(stack.size());
+			_write("\n" + indent.repeat(stack.size()));
 		}
-		output += "</" + element.name + ">";
+		_write("</" + element.name + ">");
 	}
 	if (stack.is_empty()) {
 		root_closed = true;
 		if (!indent.is_empty()) {
-			output += "\n";
+			_write("\n");
 		}
 	}
 	return OK;
@@ -199,9 +208,9 @@ int XMLWriter::get_depth() const {
 String XMLWriter::get_output() const {
 	if (start_tag_open) {
 		// Show the open start tag as it will be written.
-		return output + ">";
+		return get_text() + ">";
 	}
-	return output;
+	return get_text();
 }
 
 PackedByteArray XMLWriter::get_output_buffer() const {
@@ -211,23 +220,165 @@ PackedByteArray XMLWriter::get_output_buffer() const {
 Error XMLWriter::save(const String &p_path) const {
 	ERR_FAIL_COND_V_MSG(!stack.is_empty(), ERR_UNCONFIGURED, vformat("Can't save '%s': %d element(s) are still open; call end_all() first.", p_path, int(stack.size())));
 	Error err = OK;
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	Ref<FileAccess> target = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't open the file '%s' for writing.", p_path));
-	file->store_string(output);
-	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
+	target->store_string(get_text());
+	if (target->get_error() != OK && target->get_error() != ERR_FILE_EOF) {
 		return ERR_CANT_CREATE;
 	}
 	return OK;
 }
 
 void XMLWriter::clear() {
-	output = String();
+	if (is_open() && !_is_buffer_mode()) {
+		ERR_FAIL_MSG("clear() works on a buffer writer; this writer writes the file, close() it first.");
+	}
+	if (is_open()) {
+		_clear_output();
+	} else {
+		open_bytes(options, format);
+		record_mode = false;
+	}
 	stack.clear();
 	start_tag_open = false;
 	root_closed = false;
 }
 
+// Record mode: the layout of the DataTable XML codec (`<Items><Item><Id>1</Id></Item></Items>`).
+
+void XMLWriter::_close_root_tag() {
+	if (root_tag_open) {
+		_write_ascii(">");
+		root_tag_open = false;
+	}
+}
+
+void XMLWriter::_write_cell_text(const String &p_text) {
+	if (p_text.is_empty()) {
+		return;
+	}
+	if (p_text.strip_edges().is_empty()) {
+		// Whitespace-only text would be read as indentation; CDATA keeps it. "]]>" can't appear inside CDATA.
+		_write("<![CDATA[" + p_text.replace("]]>", "]]]]><![CDATA[>") + "]]>");
+		return;
+	}
+	_write(escape_text(p_text));
+}
+
+Error XMLWriter::_write_begin() {
+	if (!record_mode) {
+		return OK;
+	}
+	if (text_options.xml_declaration) {
+		_write_ascii("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+		if (!text_options.indent.is_empty()) {
+			_write_ascii("\n");
+		}
+	}
+	_write("<" + DataTableXml::escape_name(_get_table_name_or_default()));
+	if (!marked_key.is_empty()) {
+		_write(" key=\"" + escape_attribute(DataTableXml::escape_name(marked_key)) + "\""); // The column of the row keys.
+	}
+	root_tag_open = true;
+	return OK;
+}
+
+Error XMLWriter::_write_record() {
+	if (escaped_columns.size() != columns.size()) {
+		escaped_columns.clear();
+		for (const String &column : columns) {
+			escaped_columns.push_back(DataTableXml::escape_name(column));
+		}
+	}
+	_close_root_tag();
+	const String &indent_text = text_options.indent;
+	const String row = DataTableXml::escape_name(_get_row_name_or_default());
+	String text = indent_text.is_empty() ? String() : "\n" + indent_text;
+	text += "<" + row;
+	if (text_options.xml_cell_attributes) {
+		LocalVector<int> order;
+		for (uint32_t column = 0; column < columns.size(); column++) {
+			if (present[column]) {
+				order.push_back(column);
+			}
+		}
+		if (text_options.sort_keys) {
+			// Few attributes: insertion sort by name.
+			for (uint32_t i = 1; i < order.size(); i++) {
+				for (uint32_t j = i; j > 0 && escaped_columns[order[j]] < escaped_columns[order[j - 1]]; j--) {
+					SWAP(order[j], order[j - 1]);
+				}
+			}
+		}
+		for (const int column : order) {
+			text += " " + escaped_columns[column] + "=\"" + escape_attribute(DataTableColumn::value_to_text(cells[column])) + "\"";
+		}
+		_write(text + "/>");
+		return OK;
+	}
+	bool has_cells = false;
+	for (uint32_t column = 0; column < columns.size(); column++) {
+		if (!present[column]) {
+			continue;
+		}
+		if (!has_cells) {
+			has_cells = true;
+			text += ">";
+		}
+		if (!indent_text.is_empty()) {
+			text += "\n" + indent_text + indent_text;
+		}
+		text += "<" + escaped_columns[column] + ">";
+		_write(text);
+		_write_cell_text(DataTableColumn::value_to_text(cells[column]));
+		text = "</" + escaped_columns[column] + ">";
+	}
+	if (!has_cells) {
+		_write(text + "/>");
+		return OK;
+	}
+	if (!indent_text.is_empty()) {
+		text += "\n" + indent_text;
+	}
+	_write(text + "</" + row + ">");
+	return OK;
+}
+
+Error XMLWriter::_write_end() {
+	if (!record_mode) {
+		return OK;
+	}
+	if (root_tag_open) {
+		root_tag_open = false;
+		_write_ascii("/>");
+	} else {
+		if (!text_options.indent.is_empty()) {
+			_write_ascii("\n");
+		}
+		_write("</" + DataTableXml::escape_name(_get_table_name_or_default()) + ">");
+	}
+	if (!text_options.indent.is_empty()) {
+		_write_ascii("\n");
+	}
+	return OK;
+}
+
+Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLWriter>(p_path, false, p_options, p_format);
+}
+
+Ref<XMLWriter> XMLWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLWriter>(String(), true, p_options, p_format);
+}
+
+XMLWriter::XMLWriter() {
+	open_bytes(Ref<SerializerOptions>());
+	record_mode = false;
+}
+
 void XMLWriter::_bind_methods() {
+	ClassDB::bind_static_method("XMLWriter", D_METHOD("open", "path", "options", "format"), &XMLWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLWriter", D_METHOD("open_buffer", "options", "format"), &XMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("is_valid_name", "name"), &XMLWriter::is_valid_name);
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_text", "text"), &XMLWriter::escape_text);
 	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_attribute", "value"), &XMLWriter::escape_attribute);
@@ -240,7 +391,6 @@ void XMLWriter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_attribute", "name", "value"), &XMLWriter::add_attribute);
 	ClassDB::bind_method(D_METHOD("write_text", "text"), &XMLWriter::write_text);
 	ClassDB::bind_method(D_METHOD("write_cdata", "text"), &XMLWriter::write_cdata);
-	ClassDB::bind_method(D_METHOD("write_comment", "text"), &XMLWriter::write_comment);
 	ClassDB::bind_method(D_METHOD("write_element", "name", "text"), &XMLWriter::write_element, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("end_element"), &XMLWriter::end_element);
 	ClassDB::bind_method(D_METHOD("end_all"), &XMLWriter::end_all);

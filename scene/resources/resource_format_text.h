@@ -70,6 +70,7 @@ private:
 	};
 
 	bool is_scene = false;
+	bool warned_text_file = false;
 	int format_version;
 	String res_type;
 

@@ -50,7 +50,9 @@
 #include "core/io/resource_format_callable.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -58,7 +60,11 @@
 #include "core/os/time.h"
 #include "core/profiling/profiling.h"
 #include "core/register_core_types.h"
+#include "core/string/resource_localization_server.h"
+#include "core/string/text_insertion_server.h"
+#include "core/string/text_localization_server.h"
 #include "core/string/translation_server.h"
+#include "core/truely_version.h"
 #include "core/variant/variant_parser.h"
 #include "core/version.h"
 #include "drivers/register_driver_types.h"
@@ -67,7 +73,9 @@
 #include "main/performance.h"
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
@@ -84,7 +92,7 @@
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/settings/settings_server_manager.h"
-#include "servers/settings/video_window_settings_server.h"
+#include "servers/settings/window_settings_server.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
 
@@ -339,6 +347,15 @@ static String get_full_version_string() {
 	return String(GODOT_VERSION_FULL_BUILD) + hash;
 }
 
+// Truely: the startup header shows the Godot base without the build name ("truely"), which the Truely version already says.
+static String get_header_version_string() {
+	String hash = String(GODOT_VERSION_HASH);
+	if (!hash.is_empty()) {
+		hash = "." + hash.left(9);
+	}
+	return String(GODOT_VERSION_FULL_CONFIG) + hash;
+}
+
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
 static Vector<String> get_files_with_extension(const String &p_root, const String &p_extension) {
 	Vector<String> paths;
@@ -399,15 +416,15 @@ void Main::print_header(bool p_rich) {
 	if (GODOT_VERSION_TIMESTAMP > 0) {
 		// Version timestamp available.
 		if (p_rich) {
-			Engine::get_singleton()->print_header_rich("\u001b[38;5;39m" + String(GODOT_VERSION_NAME) + "\u001b[0m v" + get_full_version_string() + " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC) - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
+			Engine::get_singleton()->print_header_rich(String(TRUELY_VERSION_FULL_NAME " - ") + "\u001b[38;5;39m" + String(GODOT_VERSION_NAME) + "\u001b[0m v" + get_header_version_string() + " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC) - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
 		} else {
-			Engine::get_singleton()->print_header(String(GODOT_VERSION_NAME) + " v" + get_full_version_string() + " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC) - " + String(GODOT_VERSION_WEBSITE));
+			Engine::get_singleton()->print_header(String(TRUELY_VERSION_FULL_NAME " - ") + String(GODOT_VERSION_NAME) + " v" + get_header_version_string() + " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC) - " + String(GODOT_VERSION_WEBSITE));
 		}
 	} else {
 		if (p_rich) {
-			Engine::get_singleton()->print_header_rich("\u001b[38;5;39m" + String(GODOT_VERSION_NAME) + "\u001b[0m v" + get_full_version_string() + " - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
+			Engine::get_singleton()->print_header_rich(String(TRUELY_VERSION_FULL_NAME " - ") + "\u001b[38;5;39m" + String(GODOT_VERSION_NAME) + "\u001b[0m v" + get_header_version_string() + " - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
 		} else {
-			Engine::get_singleton()->print_header(String(GODOT_VERSION_NAME) + " v" + get_full_version_string() + " - " + String(GODOT_VERSION_WEBSITE));
+			Engine::get_singleton()->print_header(String(TRUELY_VERSION_FULL_NAME " - ") + String(GODOT_VERSION_NAME) + " v" + get_header_version_string() + " - " + String(GODOT_VERSION_WEBSITE));
 		}
 	}
 }
@@ -514,6 +531,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_title("General options");
 	print_help_option("-h, --help", "Display this help message.\n");
 	print_help_option("--version", "Display the version string.\n");
+	print_help_option("--truely-version", "Display the Truely version number (truely/version.txt), e.g. \"0.1.0\".\n");
 	print_help_option("-v, --verbose", "Use verbose stdout mode.\n");
 	print_help_option("-q, --quiet", "Quiet mode, silences stdout messages. Errors are still displayed.\n");
 	print_help_option("--no-header", "Do not print engine version and rendering driver/method header on startup.\n");
@@ -877,6 +895,16 @@ void Main::test_cleanup() {
 	// Callables of formats registered with register_extension_loader()/register_extension_saver() reference scripts: release them before the languages finish.
 	ResourceFormatLoaderCallable::unregister_all();
 	ResourceFormatSaverCallable::unregister_all();
+	// Truely (#386): provider and modifier Callables of TextInsertionServer reference scripts as well.
+	if (TextInsertionServer::get_singleton()) {
+		TextInsertionServer::get_singleton()->finish();
+	}
+	if (CallableServer::get_singleton()) {
+		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
+	}
 	PropertyListHelper::clear_base_helpers();
 
 #ifdef TOOLS_ENABLED
@@ -1208,6 +1236,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 		} else if (arg == "--version") {
 			print_line(get_full_version_string());
+			exit_err = ERR_HELP; // Hack to force an early exit in `main()` with a success code.
+			goto error;
+
+		} else if (arg == "--truely-version") {
+			print_line(TRUELY_VERSION_NUMBER);
 			exit_err = ERR_HELP; // Hack to force an early exit in `main()` with a success code.
 			goto error;
 
@@ -3372,9 +3405,9 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 	if (!editor && !project_manager) { // Player settings, phase 1: before the DisplayServer exists.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_PRE_DISPLAY);
-		if (VideoWindowSettingsServer::get_singleton() && !init_embed_parent_window_id) { // The stored main window (#20).
-			VideoWindowSettingsServer::BootWindow boot_window = { window_mode, window_vsync_mode, window_flags, window_size };
-			VideoWindowSettingsServer::get_singleton()->get_boot_window(boot_window);
+		if (WindowSettingsServer::get_singleton() && !init_embed_parent_window_id) { // The stored main window (#20).
+			WindowSettingsServer::BootWindow boot_window = { window_mode, window_vsync_mode, window_flags, window_size };
+			WindowSettingsServer::get_singleton()->get_boot_window(boot_window);
 			window_mode = boot_window.mode;
 			window_vsync_mode = boot_window.vsync_mode;
 			window_flags = boot_window.flags;
@@ -3517,8 +3550,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 			return err;
 		}
 
-		if (!editor && !project_manager && VideoWindowSettingsServer::get_singleton() && !init_embed_parent_window_id) {
-			VideoWindowSettingsServer::get_singleton()->on_display_server_created(); // Stored screen and position, before the window is shown (#20).
+		if (!editor && !project_manager && WindowSettingsServer::get_singleton() && !init_embed_parent_window_id) {
+			WindowSettingsServer::get_singleton()->on_display_server_created(); // Stored screen and position, before the window is shown (#20).
 		}
 
 #ifdef TOOLS_ENABLED
@@ -3911,6 +3944,10 @@ Error Main::setup2(bool p_show_boot_logo) {
 		}
 	}
 	OS::get_singleton()->benchmark_end_measure("Startup", "Scene");
+
+	// After the scene types and modules: `.tres` catalogs and the TOML/YAML formats can be loaded.
+	TextLocalizationServer::get_singleton()->load_project_catalogs();
+	ResourceLocalizationServer::get_singleton()->load_project_catalogs();
 
 #ifdef TOOLS_ENABLED
 	ClassDB::set_current_api(ClassDB::API_EDITOR);
@@ -4506,6 +4543,16 @@ int Main::start() {
 		}
 	}
 
+	// Truely (#399): a scene splash runs before the main scene (also when the editor runs it with `--scene`);
+	// its SplashScreen root changes to the main scene. Not for headless runs, dedicated servers and `--quit-after`.
+	if (!editor && !project_manager && !cmdline_tool && script.is_empty() && !game_path.is_empty() && quit_after == 0 &&
+			DisplayServer::get_singleton()->get_name() != NULL_DISPLAY_DRIVER && !OS::get_singleton()->has_feature("dedicated_server")) {
+		const String splash_scene = GLOBAL_GET("application/boot_splash/scene");
+		if (!splash_scene.is_empty() && ResourceUID::ensure_path(game_path) == ResourceUID::ensure_path(String(GLOBAL_GET("application/run/main_scene")))) {
+			game_path = ResourceUID::ensure_path(splash_scene);
+		}
+	}
+
 #ifdef TOOLS_ENABLED
 	if (!editor && !project_manager && !cmdline_tool && script.is_empty() && game_path.is_empty()) {
 		// If we end up here, it means we didn't manage to detect what we want to run.
@@ -4656,8 +4703,12 @@ int Main::start() {
 		ResourceSaver::add_custom_savers();
 
 		if (!project_manager && !editor) { // game
-			// `filesystem/resources/preload_lists`: before the autoloads, which may use the stored resources.
-			ResourceDatabase::get_singleton()->preload_project_lists();
+			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
+			ResourceDatabase::get_singleton()->preload_project_preloads();
+			// Truely (#651, #659): the player's statistics and `statistics/definitions` (with `statistics/enabled`), before the autoloads.
+			StatisticsServer::get_singleton()->start();
+			// Truely (#652, #659): unlock state and `achievements/definitions` (with `achievements/enabled`).
+			AchievementsServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
@@ -5287,6 +5338,18 @@ bool Main::iteration() {
 	GodotProfileZoneGrouped(_profile_zone, "AudioServer::update");
 	AudioServer::get_singleton()->update();
 
+	// Truely (#645): emits the queued log lines of the console on the main thread.
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->flush_output();
+	}
+	// Truely (#651): saves the statistics when the auto save interval is due.
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->process();
+	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
+	}
+
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
 	}
@@ -5419,6 +5482,12 @@ void Main::cleanup(bool p_force) {
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
 	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.
+	}
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.
+	}
 
 	GDExtensionManager::get_singleton()->shutdown();
 
@@ -5439,6 +5508,16 @@ void Main::cleanup(bool p_force) {
 	// Callables of formats registered with register_extension_loader()/register_extension_saver() reference scripts: release them before the languages finish.
 	ResourceFormatLoaderCallable::unregister_all();
 	ResourceFormatSaverCallable::unregister_all();
+	// Truely (#386): provider and modifier Callables of TextInsertionServer reference scripts as well.
+	if (TextInsertionServer::get_singleton()) {
+		TextInsertionServer::get_singleton()->finish();
+	}
+	if (CallableServer::get_singleton()) {
+		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
+	}
 	PropertyListHelper::clear_base_helpers();
 
 	// Remove the lock file if the engine exits successfully. Some automated processes such as

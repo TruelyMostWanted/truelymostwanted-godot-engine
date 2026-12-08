@@ -147,12 +147,12 @@ struct VariantObjectClassChecker {
 template <typename T>
 class Ref;
 
+// The callers strip `const` and `&` first, so the checker sees `Ref<T>`, not `const Ref<T> &`.
 template <typename T>
-struct VariantObjectClassChecker<const Ref<T> &> {
+struct VariantObjectClassChecker<Ref<T>> {
 	static _FORCE_INLINE_ bool check(const Variant &p_variant) {
 		Object *obj = p_variant;
-		const Ref<T> node = p_variant;
-		return node.ptr() || !obj;
+		return !obj || Object::cast_to<T>(obj);
 	}
 };
 

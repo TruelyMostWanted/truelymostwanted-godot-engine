@@ -691,6 +691,8 @@ public:
 	static Variant::Type get_constructor_argument_type(Variant::Type p_type, int p_constructor, int p_argument);
 	static String get_constructor_argument_name(Variant::Type p_type, int p_constructor, int p_argument);
 	static void construct(Variant::Type p_type, Variant &r_base, const Variant **p_args, int p_argcount, Callable::CallError &r_error);
+	// Converts one value to p_type. Unlike construct(), a number never converts to an Array (Array(capacity) is not a conversion).
+	static void construct_conversion(Variant::Type p_type, Variant &r_base, const Variant *p_value, Callable::CallError &r_error);
 
 	static void get_constructor_list(Type p_type, List<MethodInfo> *r_list); //convenience
 

@@ -65,6 +65,7 @@ class ResourceLoaderBinary {
 
 	bool using_named_scene_ids = false;
 	bool using_uids = false;
+	bool warned_text_file = false;
 	String script_class;
 	bool use_sub_threads = false;
 	float *progress = nullptr;
@@ -184,6 +185,9 @@ class ResourceFormatSaverBinary : public ResourceFormatSaver {
 
 public:
 	static inline ResourceFormatSaverBinary *singleton = nullptr;
+	// True while a binary save runs on this thread. A resource may then return a compact form of a property that a
+	// text format keeps readable (DataTable::_get_data(), #534).
+	static bool is_saving();
 	virtual Error save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags = 0) override;
 	virtual Error set_uid(const String &p_path, ResourceUID::ID p_uid) override;
 	virtual bool recognize(const Ref<Resource> &p_resource) const override;

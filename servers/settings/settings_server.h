@@ -56,6 +56,8 @@ enum ApplyPhase {
 
 VARIANT_ENUM_CAST_EXT(SettingsServerEnums::ApplyPhase, SettingsServer::ApplyPhase);
 
+class Viewport;
+
 // Base of all settings servers (one engine singleton per domain: audio, language, video, ...).
 // Keeps three copies of the domain's settings resource: the defaults, the applied state and the
 // pending (edited) state. Loads and saves the player's file in `user://settings/`, pushes changed
@@ -80,6 +82,14 @@ public:
 
 	// The finest step of a [float] setting: at most three decimals.
 	static constexpr double FLOAT_STEP = 0.001;
+
+	// The viewports a graphics settings server with per-viewport values gives them to (#251). The root viewport and
+	// the viewports passed to add_viewport() get them with every target.
+	enum ViewportTargetMode {
+		VIEWPORT_TARGET_ROOT_ONLY,
+		VIEWPORT_TARGET_GROUP, // Also the viewports in the server's group.
+		VIEWPORT_TARGET_ALL_VIEWPORTS, // Also every viewport in ViewportServer.
+	};
 
 	enum SettingFlags {
 		SETTING_FLAG_NONE = 0,
@@ -124,6 +134,7 @@ private:
 	bool save_queued = false;
 	bool unsaved = false;
 	bool format_warned = false;
+	bool legacy_file_loaded = false; // load() read the file of the old domain name: startup() writes the new file.
 	String format_warned_path; // The last path whose extension gave no usable format (warned once).
 	mutable String file_name_warned; // The last invalid `settings/<domain>/file_name` (warned once).
 
@@ -163,7 +174,7 @@ protected:
 	virtual Variant _validate_setting(const StringName &p_name, const Variant &p_value) const;
 	virtual Dictionary _migrate_settings(int p_from_version, const Dictionary &p_data);
 	// Text format of the file when no file path is set: _get_configured_format(), or INI if the domain can't use it
-	// (CSV is only for ListSettingsServer, a format whose module is missing).
+	// (CSV is only for RecordSettingsServer, a format whose module is missing).
 	virtual ResourceTextSerializer::Format _get_file_format();
 	// `settings/<domain>/format` with `settings/<domain>/override_format`, otherwise `settings/general/default_format`.
 	ResourceTextSerializer::Format _get_configured_format() const;
@@ -178,6 +189,15 @@ protected:
 	// The type name of the storage form that a file with this text is read as (a CSV header of an older layout can
 	// name another type). By default the type of _settings_to_storage_for_format() of the defaults.
 	virtual String _get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const;
+	// The file name (without extension) the domain used before it was renamed (#243). If the settings file does not
+	// exist yet, load() reads this file from the same folder once; startup() then writes the new file. Empty: none.
+	virtual String _get_legacy_file_name() const { return String(); }
+	// The type names that older files of the domain use, old name -> current name (#499). load() renames these
+	// names as whole words in a file of a text format with a type tag before it reads it, so an old file loads
+	// without the "unknown type" warning. The text is given for a domain whose old names mean something else in the
+	// current layout. Empty: none. CSV has no type tag and is not renamed.
+	virtual Dictionary _get_legacy_type_names(const String &p_text) const { return Dictionary(); }
+	static String _rename_type_names(const String &p_text, const Dictionary &p_names);
 
 	GDVIRTUAL0RC(StringName, _get_domain)
 	GDVIRTUAL0RC(int, _get_format_version)
@@ -196,15 +216,22 @@ protected:
 	// changes in APPLY_MODE_MANUAL. Domains emit their typed signals here. The default calls the script virtual _value_applied().
 	virtual void _notify_value_applied(const StringName &p_name, const Variant &p_value);
 
-	// For ListSettingsServer: the pending value was changed in place; emits `value_changed` and applies it in APPLY_MODE_IMMEDIATE.
+	// For RecordSettingsServer: the pending value was changed in place; emits `value_changed` and applies it in APPLY_MODE_IMMEDIATE.
 	void notify_value_changed(const StringName &p_name);
 	// Pending settings without starting the lazy initialization again.
 	Ref<Resource> get_pending_settings() const;
 	// Checks a value against the range or enum hint of the property `p_name` of `p_object`. Returns the clamped
 	// value, or the current value of the property if the value is not one of the enum values.
 	Variant validate_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value) const;
-	// Called by load() after the values of the file are set on `p_settings` and validated (ListSettingsServer validates its entries).
+	// Called by load() after the values of the file are set on `p_settings` and validated (RecordSettingsServer validates its records).
 	virtual void _validate_loaded_settings(const Ref<Resource> &p_settings) {}
+
+	// For the graphics settings servers with per-viewport values: the root viewport, the viewports in `r_extra`
+	// (freed ones are removed from it) and, by `p_target`, the viewports in `p_group` or every viewport in
+	// ViewportServer. Each viewport once, the root first.
+	static LocalVector<Viewport *> _get_target_viewports(ViewportTargetMode p_target, const StringName &p_group, LocalVector<ObjectID> &r_extra);
+	// Whether a viewport that enters the tree is a target by `p_target` alone (not as root or extra viewport).
+	static bool _is_viewport_targeted(ViewportTargetMode p_target, const StringName &p_group, const Viewport *p_viewport);
 
 public:
 	// Stored values of a settings resource (no `resource_*`, `script` or `metadata/*`).
@@ -221,7 +248,7 @@ public:
 	static void get_float_step(const PropertyInfo &p_info, double &r_step, double &r_offset);
 	// `p_value` of the property `p_name` of `p_object`, a [float] property snapped to its step (other values unchanged).
 	static Variant snap_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value);
-	// Snaps every [float] value of a settings resource and of the resources in its Array values (list entries).
+	// Snaps every [float] value of a settings resource and of the resources in its Array values (list records).
 	static void snap_resource_floats(const Ref<Resource> &p_resource);
 
 	static void register_settings();
@@ -303,4 +330,5 @@ public:
 };
 
 VARIANT_ENUM_CAST(SettingsServer::ApplyMode);
+VARIANT_ENUM_CAST(SettingsServer::ViewportTargetMode);
 VARIANT_BITFIELD_CAST(SettingsServer::SettingFlags);
