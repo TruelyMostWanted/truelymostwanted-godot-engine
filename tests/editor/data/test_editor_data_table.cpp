@@ -277,6 +277,27 @@ TEST_CASE("[EditorDataTable] INI: an edit of one table keeps the comments inside
 	CHECK(ini->get_parsed_text() == expected.replace("width=1280", "width=1920"));
 }
 
+TEST_CASE("[EditorDataTable] INI: new keys follow the column order, not the order of the edits") {
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("[Audiobus.Music]\nvolume_db=-6.0\nmute=true\nsolo=false\nbus=2\n\n[Audiobus.Master]\n; first\nvolume_db=0.0\nbus=1\n", true) == OK);
+	const Vector<Location> locations = DataFileTable::find_tables(ini);
+	REQUIRE(locations.size() == 1);
+	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	const int mute = table->find_column("mute");
+	const int solo = table->find_column("solo");
+	REQUIRE(mute >= 0);
+	REQUIRE(solo > mute);
+	REQUIRE(table->find_column("bus") > solo);
+	// The Master row lacks both; the later column is set first, both go before `bus`, in column order.
+	const int master = table->get_table()->find_row("Master");
+	REQUIRE(master >= 0);
+	table->get_table()->set_cell(master, solo, true);
+	table->get_table()->set_cell(master, mute, false);
+	table->flush();
+	CHECK(ini->get_parsed_text().ends_with("[Audiobus.Master]\n; first\nvolume_db=0.0\nmute=false\nsolo=true\nbus=1\n"));
+}
+
 TEST_CASE("[EditorDataTable] INI: one table per section prefix") {
 	const String text = "; heroes\n[Heroes.knight]\nhp=100\n\n[Heroes.archer]\nhp=80\nbow=true\n\n; the window\n[Window]\nwidth=1280\n";
 	Ref<INI> ini;
@@ -366,7 +387,7 @@ TEST_CASE("[EditorDataTable] Document of XML: list elements") {
 	REQUIRE(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("id"));
 	CHECK(table->get_column_name(1) == StringName("hp"));
-	CHECK(table->get_cell(0, 1) == Variant("100"));
+	CHECK(table->get_cell(0, 1) == Variant(100)); // Texts that write back unchanged are typed (#729).
 	CHECK_FALSE(table->has_cell(1, 1));
 	CHECK(xml->get_parsed_text() == text);
 	const Variant snapshot = table->get_undo_snapshot();

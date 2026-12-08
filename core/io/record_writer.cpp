@@ -659,11 +659,43 @@ String INIWriter::_patch_block(const Vector<String> &p_lines, const LocalVector<
 		result.push_back(p_lines[i]);
 	}
 	const String cr = header >= 0 && p_lines[header].ends_with("\r") ? "\r" : "";
-	int at = insert_at < 0 ? result.size() : insert_at;
-	for (const int column : p_columns) {
-		if (!written.has(columns[column])) {
-			result.insert(at++, columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + cr);
+	// The line of a key in the result, -1 if the section has none.
+	const auto line_of = [&](const String &p_key) -> int {
+		for (int i = header + 1; header >= 0 && i < result.size(); i++) {
+			String name;
+			String value;
+			String scan_error;
+			const KeyValueScanner::Kind kind = KeyValueScanner::classify(result[i].trim_suffix("\r"), false, name, value, scan_error);
+			if (kind == KeyValueScanner::KIND_ENTRY && name == p_key) {
+				return i;
+			}
 		}
+		return -1;
+	};
+	// A new key goes after the key of the previous column the section has, else before the one of the next column.
+	for (int c = 0; c < (int)p_columns.size(); c++) {
+		const String &key = columns[p_columns[c]];
+		if (written.has(key)) {
+			continue;
+		}
+		int at = insert_at < 0 ? result.size() : insert_at;
+		bool placed = false;
+		for (int p = c - 1; p >= 0 && !placed; p--) {
+			const int line = line_of(columns[p_columns[p]]);
+			if (line >= 0) {
+				at = line + 1;
+				placed = true;
+			}
+		}
+		for (int n = c + 1; n < (int)p_columns.size() && !placed; n++) {
+			const int line = line_of(columns[p_columns[n]]);
+			if (line >= 0) {
+				at = line;
+				placed = true;
+			}
+		}
+		result.insert(at, key.property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[p_columns[c]]), text_options.ini_plain_values) + cr);
+		written.insert(key);
 	}
 	return String("\n").join(result) + "\n";
 }

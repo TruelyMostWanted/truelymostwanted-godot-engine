@@ -66,6 +66,9 @@ public:
 		Variant key;
 		String name;
 		int row_count = 0;
+		// A document container that is a single node with plain values (DataTableRecords::is_single_record()) is one row,
+		// its keys the columns; false: one row per value (`Key`, `value`), "As Record" of the Data Tree (#729).
+		bool single_as_row = true;
 	};
 
 	typedef void (*FindFunc)(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
@@ -183,6 +186,8 @@ public:
 	// pattern, so the schema is found for the file once it is listed in `filesystem/data/schema_files`.
 	Ref<DataTableSchema> create_schema(const String &p_file_path) const;
 
+	// True when the table is a single node with plain values (see Location::single_as_row), in either view.
+	virtual bool is_single_record() const { return false; }
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells.
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }

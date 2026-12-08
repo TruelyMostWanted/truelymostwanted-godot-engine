@@ -427,6 +427,21 @@ TEST_CASE("[DataTreeAdapter][JSON] A root Array of scalars lists its items, a sc
 	CHECK(adapter->get_child_count(PackedStringArray()) == 0);
 }
 
+TEST_CASE("[DataTreeAdapter][INI] A record's new keys follow its key order (#729)") {
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("[Window]\n; size\nwidth=1\nheight=2\n", true) == OK);
+	const Ref<Adapter> adapter = Adapter::create_for(ini);
+	Dictionary record;
+	record["width"] = 1;
+	record["mode"] = 3;
+	record["vsync"] = true;
+	record["height"] = 2;
+	CHECK(adapter->set_container(path_of({ "Window" }), record) == OK);
+	// `mode` and `vsync` follow `width`, not the end; the comment stays.
+	CHECK(ini->get_parsed_text() == "[Window]\n; size\nwidth=1\nmode=3\nvsync=true\nheight=2\n");
+}
+
 TEST_CASE("[DataTreeAdapter][INI] Section names stay verbatim on whole-tree writes") {
 	Ref<INI> ini;
 	ini.instantiate();

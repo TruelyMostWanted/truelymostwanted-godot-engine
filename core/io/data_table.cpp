@@ -2350,6 +2350,10 @@ bool DataTable::convert_read_cell(Variant::Type p_type, const Variant &p_value, 
 	return _data_table_to_cell(p_type, p_value, r_value);
 }
 
+Variant::Type DataTable::infer_text_type(const LocalVector<Variant> &p_texts) {
+	return _data_table_infer_type(p_texts, true, false, true);
+}
+
 // The columns of a schema as the expected columns of a codec (binary RAW).
 static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataTableSchema> &p_schema) {
 	if (p_schema.is_null()) {

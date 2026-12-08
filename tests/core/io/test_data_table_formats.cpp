@@ -452,6 +452,24 @@ TEST_CASE("[DataTable] Shape rule: containers as records") {
 	CHECK(Dictionary(map["second"])["value"] == Variant(7));
 	// Anything else is returned as it is.
 	CHECK(Variant(DataTableRecords::as_records(5)) == Variant(5));
+	// A single node with plain values (an Array of scalars is a value) is one row with `p_single_as_row` (#729).
+	const Dictionary node = Dictionary{ { "name", "HelloWorld" }, { "age", 32 }, { "tags", Array{ 1, 2 } } };
+	CHECK(DataTableRecords::is_single_record(node));
+	CHECK_FALSE(DataTableRecords::is_single_record(Dictionary()));
+	CHECK_FALSE(DataTableRecords::is_single_record(Dictionary{ { "a", 1 }, { "b", Array{ Dictionary() } } }));
+	CHECK_FALSE(DataTableRecords::is_single_record(Array{ 1 }));
+	const Array row = DataTableRecords::as_records(node, true);
+	REQUIRE(row.size() == 1);
+	CHECK(Dictionary(row[0])["age"] == Variant(32));
+	CHECK(Dictionary(DataTableRecords::as_records(node)).size() == 3);
+}
+
+TEST_CASE("[DataTable] Text type inference of a column") {
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "32", "-4" })) == Variant::INT);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1", "1.5" })) == Variant::FLOAT);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "true", "false" })) == Variant::BOOL);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "007" })) == Variant::STRING);
+	CHECK(DataTable::infer_text_type(LocalVector<Variant>({ "1", "x" })) == Variant::STRING);
 }
 
 // The streamed load types a column that no schema types while the cells arrive (#537). The reference below states the rules of

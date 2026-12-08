@@ -417,6 +417,22 @@ TEST_CASE("[DataTableEditor] Modules register extensions before the dock exists"
 	CHECK(DataTableEditor::get_extension_count() == before);
 }
 
+TEST_CASE("[DataTableEditor] Only a path CSV offers the Data Tree dock") {
+	const String data = TestUtils::get_temp_path("data_tree_data.csv");
+	const String path_form = TestUtils::get_temp_path("data_tree_path.csv");
+	const String semicolon = TestUtils::get_temp_path("data_tree_semicolon.csv");
+	FileAccess::open(data, FileAccess::WRITE)->store_string("name,hp\nknight,100\n");
+	FileAccess::open(path_form, FileAccess::WRITE)->store_string("Path,Key,Value\nHero,hp,100\n");
+	FileAccess::open(semicolon, FileAccess::WRITE)->store_string("path; key; value\n");
+	CHECK_FALSE(EditorContextMenuPluginDataTable::has_path_header(data));
+	CHECK(EditorContextMenuPluginDataTable::has_path_header(path_form));
+	CHECK(EditorContextMenuPluginDataTable::has_path_header(semicolon));
+	CHECK_FALSE(EditorContextMenuPluginDataTable::has_path_header(data + ".missing"));
+	for (const String &file : { data, path_form, semicolon }) {
+		DirAccess::remove_absolute(file);
+	}
+}
+
 TEST_CASE("[DataTableEditor] A table file above the document limit loads as a read-only table") {
 	const String path = TestUtils::get_temp_path("large.json");
 	{

@@ -285,6 +285,35 @@ void DataTableActions::_revert(const Ref<DataFileTable> &p_table, const Ref<Data
 	}
 }
 
+void DataTableActions::_set_text(const Ref<DataFileTable> &p_table, const String &p_text) {
+	p_table->flush();
+	if (p_table->get_kept_text() != p_text) {
+		p_table->set_kept_text(p_text);
+	}
+}
+
+bool DataTableActions::_record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after) {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
+	if (undo_redo) {
+		undo_redo->create_action_for_history(p_name, p_history_id);
+		undo_redo->force_fixed_history();
+		history = undo_redo->get_history_undo_redo(p_history_id);
+	} else {
+		ERR_FAIL_NULL_V(history, false);
+		history->create_action(p_name);
+	}
+	history->add_do_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_after));
+	history->add_undo_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_before));
+	if (undo_redo) {
+		undo_redo->commit_action(false);
+	} else {
+		history->commit_action(false);
+	}
+	last_cells.erase(p_history_id);
+	return true;
+}
+
 UndoRedo *DataTableActions::_get_history(int p_history_id) {
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (!undo_redo) {
@@ -499,9 +528,16 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 	if (p_table->get_table()->apply_operation(p_operation) != OK) {
 		return false;
 	}
+	const int rows_applied = p_table->get_row_count();
+	const int columns_applied = p_table->get_column_count();
 	p_table->flush();
 	if (error_before == OK && p_table->get_last_error() != OK) {
 		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
+	}
+	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
+		// The source read the file again in another shape (an INI section without keys is no row): the operation
+		// cannot be reverted on this table any more, so the action keeps the text before and after it (#729).
+		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text());
 	}
 	// Only while the source keeps its text (a format without it encodes its data on save). An edit that drops the text
 	// keeps the whole text before it, [text], so undo restores it exactly.
