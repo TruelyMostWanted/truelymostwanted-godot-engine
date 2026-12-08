@@ -229,12 +229,12 @@ bool DataTableActions::set_cells(int p_history_id, const Ref<DataFileTable> &p_t
 	return run(p_history_id, action, p_table, callable_mp_static(&DataTableActions::_set_cells).bind(p_table, rows, columns, values), callable_mp_static(&DataTableActions::_set_cells).bind(p_table, rows, columns, old_values));
 }
 
-int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row) {
+int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values) {
 	ERR_FAIL_COND_V(p_table.is_null(), -1);
 	const int row = CLAMP(p_row, 0, p_table->get_row_count());
 	const PackedInt32Array rows = { row };
 	Array values;
-	values.push_back(Dictionary());
+	values.push_back(p_values);
 	run(p_history_id, TTR("Insert Row"), p_table, callable_mp_static(&DataTableActions::_insert_rows).bind(p_table, rows, values), callable_mp_static(&DataTableActions::_remove_rows).bind(p_table, rows));
 	return row;
 }

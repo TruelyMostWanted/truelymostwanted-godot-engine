@@ -90,8 +90,8 @@ public:
 	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; returns false
 	// (and records nothing) when there are none, so the dock can tell the user.
 	static bool set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
-	// Inserts an empty row before `p_row`; returns the row added.
-	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row);
+	// Inserts a row before `p_row` (empty, or with `p_values` by column name); returns the row added.
+	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
 	static void remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
 	static void add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
 	static void remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);

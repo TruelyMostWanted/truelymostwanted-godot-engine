@@ -891,6 +891,8 @@ TEST_CASE("[SceneTree][DataTableGrid] SELECT_MODE_NONE selects nothing") {
 	memdelete(grid);
 }
 
+static void _ignore_row_drop(int p_row, int p_column, const Variant &p_value) {}
+
 static Ref<DataTable> make_drop_table() {
 	Ref<DataTable> table;
 	table.instantiate();
@@ -911,6 +913,29 @@ static Ref<DataTable> make_drop_table() {
 	table->add_row(row);
 	table->add_row(row);
 	return table;
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] A drop that no cell takes requests a new row") {
+	Ref<DataTable> table = make_drop_table();
+	DataTableGrid *grid = make_grid(table);
+	const Point2 below_rows = grid->get_cell_rect(1, 0).get_center() + Point2(0, 400);
+	const Point2 count_cell = grid->get_cell_rect(1, 3).get_center();
+
+	// Without a connection the drop is refused, as before.
+	CHECK_FALSE(grid->can_drop_data(below_rows, "res://a/b.tres"));
+	CHECK_FALSE(grid->can_drop_data(count_cell, "res://a/b.tres"));
+
+	SIGNAL_WATCH(grid, "row_drop_requested");
+	grid->connect("row_drop_requested", callable_mp_static(&_ignore_row_drop));
+	CHECK(grid->can_drop_data(count_cell, "res://a/b.tres"));
+	CHECK_FALSE(grid->can_drop_data(below_rows, "plain text"));
+	grid->drop_data(below_rows, "res://a/b.tres");
+	Array args;
+	args.push_back(Array({ 2, 0, "res://a/b.tres" }));
+	SIGNAL_CHECK("row_drop_requested", args);
+	CHECK(table->get_row_count() == 2); // The grid does not add the row itself.
+	SIGNAL_UNWATCH(grid, "row_drop_requested");
+	memdelete(grid);
 }
 
 TEST_CASE("[SceneTree][DataTableGrid] A dropped path is written to the cell if the column takes it") {
