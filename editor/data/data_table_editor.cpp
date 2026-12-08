@@ -956,7 +956,7 @@ void DataTableEditor::_show_error(Error p_error) {
 			message = TTR("The file's format cannot hold this edit, it was not applied.");
 			break;
 		case ERR_INVALID_PARAMETER:
-			message = TTR("This table is one section of the file: it keeps its one row, rows are not added or removed.");
+			message = TTR("This table is a single section or node of the file: it keeps its one row, rows are not added or removed.");
 			break;
 		default:
 			message = TTR("The edit was not applied. The resource says why in the console.");
