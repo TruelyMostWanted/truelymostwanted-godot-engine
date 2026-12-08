@@ -363,7 +363,8 @@ void DataTableContainer::_show_goto() {
 void DataTableContainer::_goto_submitted(const String &p_text) {
 	const int count = grid->get_shown_row_count();
 	if (count > 0) {
-		const int row = grid->get_table_row(CLAMP(NumberText::to_int(p_text) - 1, 0, count - 1));
+		// I clamp before subtracting one: the text can be INT64_MIN.
+		const int row = grid->get_table_row(int(CLAMP(NumberText::to_int(p_text), int64_t(1), int64_t(count)) - 1));
 		grid->select_row(row);
 		grid->ensure_cell_visible(row, MAX(grid->get_selected_cell().x, 0));
 	}

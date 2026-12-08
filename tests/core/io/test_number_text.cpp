@@ -72,6 +72,11 @@ TEST_CASE("[NumberText] to_float() gives an infinity instead of a warning") {
 	CHECK(NumberText::to_float("1e999") == Math::INF);
 	CHECK(NumberText::to_float("-1e999") == -Math::INF);
 	CHECK(NumberText::to_float("0e999") == 0.0);
+	CHECK(NumberText::to_float("0e400") == 0.0);
+	CHECK_FALSE(std::signbit(NumberText::to_float("0e400")));
+	CHECK(NumberText::to_float("-0e400") == 0.0);
+	CHECK(std::signbit(NumberText::to_float("-0e400")));
+	CHECK(NumberText::to_float("0.000e999") == 0.0);
 	CHECK(NumberText::to_float("1e-999") == 0.0);
 	double value = 0.0;
 	CHECK_FALSE(NumberText::to_float(" 1e999", value));
@@ -144,7 +149,12 @@ TEST_CASE("[NumberText][InputAction] Binding texts with numbers beyond 64 bits")
 	CHECK(InputAction::text_to_event(vformat("Keyboard:#%s", TOO_BIG)).is_valid() == InputAction::text_to_event("Keyboard:#4294967295").is_valid());
 	CHECK(InputAction::text_to_event(vformat("Gamepad:%s", TOO_BIG)).is_null());
 	CHECK(InputAction::text_to_event("Gamepad:4294967296").is_null()); // Not button 0.
-	CHECK(InputAction::text_to_event(vformat("Gamepad:A@%s", TOO_BIG)).is_valid() == InputAction::text_to_event("Gamepad:A@2147483647").is_valid());
+	// A device or key beyond int is not one: cut to int, 4294967296 is device 0 and 4294967297 key 1.
+	CHECK(InputAction::text_to_event("Gamepad:A@2147483647").is_valid());
+	CHECK(InputAction::text_to_event(vformat("Gamepad:A@%s", TOO_BIG)).is_null());
+	CHECK(InputAction::text_to_event("Gamepad:A@4294967296").is_null());
+	CHECK(InputAction::text_to_event("Key:#1").is_valid());
+	CHECK(InputAction::text_to_event("Key:#4294967297").is_null());
 	CHECK_FALSE(errors.has_error);
 }
 

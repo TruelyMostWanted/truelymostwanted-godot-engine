@@ -266,7 +266,8 @@ InputIconServer::InputIconFamily InputIconServer::get_device_family(int p_device
 	}
 	const Dictionary info = input->get_joy_info(p_device);
 	const String vendor = info.get("vendor_id", String());
-	return get_family_for_joy_name(input->get_joy_name(p_device), vendor.is_valid_int() ? int(NumberText::to_int(vendor)) : -1);
+	const int64_t vendor_id = vendor.is_valid_int() ? NumberText::to_int(vendor) : -1;
+	return get_family_for_joy_name(input->get_joy_name(p_device), vendor_id >= 0 && vendor_id <= INT32_MAX ? int(vendor_id) : -1);
 }
 
 InputIconServer::InputIconFamily InputIconServer::get_family_for_joy_name(const String &p_joy_name, int p_vendor_id) {

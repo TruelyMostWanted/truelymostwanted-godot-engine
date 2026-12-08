@@ -868,7 +868,7 @@ Ref<DataTable> LocalizationCatalog::to_data_table() const {
 }
 
 int LocalizationCatalog::get_plural_form_number(const String &p_plural) {
-	return p_plural.is_valid_int() ? MAX(0, (int)NumberText::to_int(p_plural)) : 0;
+	return p_plural.is_valid_int() ? int(CLAMP(NumberText::to_int(p_plural), int64_t(0), int64_t(INT32_MAX))) : 0;
 }
 
 Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {

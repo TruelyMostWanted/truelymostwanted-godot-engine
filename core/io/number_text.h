@@ -81,9 +81,11 @@ inline bool to_float(const String &p_text, double &r_value) {
 	}
 	int64_t digits = 0;
 	int64_t point = -1;
+	bool zero = true;
 	for (;; c++) {
 		if (*c >= '0' && *c <= '9') {
 			digits++;
+			zero = zero && *c == '0';
 		} else if (*c == '.' && point < 0) {
 			point = digits;
 		} else {
@@ -116,6 +118,11 @@ inline bool to_float(const String &p_text, double &r_value) {
 	}
 	if (exponent > 511) {
 		return false;
+	}
+	if (zero) {
+		// to_float() multiplies the zero by a power of ten that is an infinity for `0e400`, which is a NaN.
+		r_value = negative ? -0.0 : 0.0;
+		return true;
 	}
 	r_value = p_text.to_float();
 	return Math::is_finite(r_value);

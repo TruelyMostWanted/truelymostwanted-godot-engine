@@ -30,7 +30,6 @@
 
 #include "http_server.h"
 
-#include "core/io/number_text.h"
 #include "core/io/stream_peer_socket.h"
 #include "core/io/stream_peer_tls.h"
 #include "core/object/class_db.h"
@@ -766,7 +765,7 @@ int HTTPServer::_parse_head(const Ref<HTTPServerConnection> &p_connection, int p
 				return 400;
 			}
 		}
-		content_length = NumberText::to_int(length_text);
+		content_length = length_text.to_int();
 	}
 	const int question = target.find_char('?');
 	const String raw_path = question < 0 ? target : target.substr(0, question);

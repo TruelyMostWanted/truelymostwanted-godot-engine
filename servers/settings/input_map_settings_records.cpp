@@ -93,8 +93,9 @@ Ref<InputMapSettingsEvent> InputMapSettingsEvent::from_text(const String &p_text
 }
 
 int InputMapSettingsEvent::get_device_number() const {
-	if (device_id.is_valid_int() && NumberText::to_int(device_id) >= 0) {
-		return int(NumberText::to_int(device_id));
+	const int64_t device_number = device_id.is_valid_int() ? NumberText::to_int(device_id) : -1;
+	if (device_number >= 0 && device_number <= INT32_MAX) {
+		return int(device_number);
 	}
 	return -1;
 }

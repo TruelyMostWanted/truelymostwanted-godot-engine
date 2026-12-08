@@ -546,8 +546,10 @@ struct MermaidReader {
 		int next_id = 0;
 		for (MermaidNode &node : nodes) {
 			const String number = node.id.trim_prefix("n");
-			if (number != node.id && number.is_valid_int() && !used_ids.has(NumberText::to_int(number))) {
-				node.graph_id = NumberText::to_int(number);
+			// A number beyond int (or INT32_MAX, which leaves no next id) gets the next free id like any other id.
+			const int64_t id = number != node.id && number.is_valid_int() ? NumberText::to_int(number) : INT64_MAX;
+			if (id >= INT32_MIN && id < INT32_MAX && !used_ids.has(int(id))) {
+				node.graph_id = int(id);
 				used_ids.insert(node.graph_id);
 				next_id = MAX(next_id, node.graph_id + 1);
 			}

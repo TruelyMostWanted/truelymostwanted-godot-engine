@@ -117,11 +117,11 @@ Error parse_path(const String &p_path, PackedStringArray &r_names, int &r_weight
 	for (const String &option : spec.substr(query + 1).split("&", false)) {
 		const String key = option.get_slice("=", 0);
 		const String value = option.get_slice("=", 1);
-		const int number = value.is_valid_int() ? NumberText::to_int(value) : -1;
+		const int64_t number = value.is_valid_int() ? NumberText::to_int(value) : -1;
 		if (key == "weight" && number >= 100 && number <= 999) {
-			r_weight = number;
+			r_weight = int(number);
 		} else if (key == "stretch" && number >= 50 && number <= 200) {
-			r_stretch = number;
+			r_stretch = int(number);
 		} else if (key == "italic" && (value == "true" || value == "1" || value == "false" || value == "0")) {
 			r_italic = value == "true" || value == "1";
 		} else {

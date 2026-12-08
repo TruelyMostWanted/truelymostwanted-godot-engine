@@ -1152,6 +1152,25 @@ TEST_CASE("[YAML][DataTreeAdapter] A sub-container edit sets the notice when the
 	}
 }
 
+TEST_CASE("[YAML][DataTreeAdapter] A list index beyond int does not edit item 0 (#721)") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a:\n  - x: 1\n  - x: 2\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	Dictionary item;
+	item["x"] = 9;
+	// "4294967296" cut to int is 0.
+	ERR_PRINT_OFF;
+	CHECK(adapter->set_container(PackedStringArray({ "a", "4294967296" }), item, PackedInt32Array()) != OK);
+	ERR_PRINT_ON;
+	const Array a = Dictionary(yaml->get_data())["a"];
+	REQUIRE(a.size() == 2);
+	CHECK(int(Dictionary(a[0])["x"]) == 1);
+	CHECK(int(Dictionary(a[1])["x"]) == 2);
+	CHECK(adapter->set_container(PackedStringArray({ "a", "1" }), item, PackedInt32Array()) == OK);
+	CHECK(int(Dictionary(Array(Dictionary(yaml->get_data())["a"])[1])["x"]) == 9);
+}
+
 TEST_CASE("[YAML][DataTreeAdapter] Undo of a table edit that dropped the text restores the exact text") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;

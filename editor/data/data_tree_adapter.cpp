@@ -859,8 +859,8 @@ static bool _data_tree_adapter_set_nested(const Variant &p_node, const PackedStr
 	}
 	if (p_node.get_type() == Variant::ARRAY && segment.is_valid_int()) {
 		Array array = p_node;
-		const int index = NumberText::to_int(segment);
-		if (index < 0 || index >= array.size()) {
+		const int index = _data_tree_adapter_index_of(segment, array.size());
+		if (index < 0) {
 			return false;
 		}
 		if (last) {
@@ -1974,6 +1974,12 @@ static bool _ini_tree_bad_name(const String &p_name, bool p_section) {
 	return p_name.contains_char('\n') || p_name.contains_char('\r') || (!p_section && (p_name.contains_char('=') || p_name.begins_with("#")));
 }
 
+// The list index a key or section segment p_text is, -1 if none: a whole number from 0 to INT32_MAX. A number
+// beyond int is not an index, so "4294967296" does not become item 0.
+static int _ini_tree_index(const String &p_text) {
+	return _data_tree_adapter_index_of(p_text, INT32_MAX);
+}
+
 // The index of the item of list p_list that section p_section is (or is under), -1 if none: "L/2", "L/2/x" and "L.2"
 // are item 2 of "L"; an empty p_list is the top level ("2", "2/x").
 static int _ini_tree_item_of(const String &p_section, const String &p_list) {
@@ -1982,7 +1988,7 @@ static int _ini_tree_item_of(const String &p_section, const String &p_list) {
 		return -1;
 	}
 	const String item = _ini_tree_first_segment(p_section.substr(prefix.length()));
-	return item.is_valid_int() ? NumberText::to_int(item) : -1;
+	return _ini_tree_index(item);
 }
 
 // Removes the lines marked in r_remove, but keeps the comment lines directly above a header that stays: they
@@ -2197,14 +2203,17 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 		} break;
 		case INI_TEXT_REMOVE_ITEM: {
 			// Item p_key of list p_section: its key line or its sections go, the later items move down by one.
-			const int item = NumberText::to_int(p_key);
+			const int item = _ini_tree_index(p_key);
+			if (item < 0) {
+				return false;
+			}
 			LocalVector<bool> remove;
 			remove.resize(info.size());
 			for (uint32_t i = 0; i < info.size(); i++) {
 				remove[i] = false;
 				const String line = lines[i].trim_suffix("\r");
 				if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == p_section && info[i].key.is_valid_int()) {
-					const int index = NumberText::to_int(info[i].key);
+					const int index = _ini_tree_index(info[i].key);
 					remove[i] = index == item;
 					if (index > item) {
 						const int start = line.length() - line.strip_edges(true, false).length();
@@ -2296,7 +2305,7 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 	const String segment = p_path[p_path.size() - 1];
 	const bool is_list = _get_kind(parent) == NODE_KIND_INDEXED;
 	// A list is numbered by its keys, whatever the order of its entries.
-	int from = is_list && segment.is_valid_int() ? NumberText::to_int(segment) : -1;
+	int from = is_list ? _ini_tree_index(segment) : -1;
 	Vector<String> order;
 	HashSet<String> sections; // The siblings that are containers.
 	for (uint32_t i = 0; i < siblings.size(); i++) {
@@ -2335,8 +2344,8 @@ bool INITreeAdapter::_move_text(const PackedStringArray &p_path, int p_index) {
 		for (int i = 0; i < (int)lines.size(); i++) {
 			const String line = lines[i].trim_suffix("\r");
 			if (info[i].kind == INITreeTextLine::KIND_KEY && info[i].section == section && info[i].key.is_valid_int()) {
-				const int index = NumberText::to_int(info[i].key);
-				const int moved = _ini_tree_moved_index(index, from, to);
+				const int index = _ini_tree_index(info[i].key);
+				const int moved = index < 0 ? index : _ini_tree_moved_index(index, from, to);
 				if (moved != index) {
 					const int start = line.length() - line.strip_edges(true, false).length();
 					const int equal = line.find_char('=');

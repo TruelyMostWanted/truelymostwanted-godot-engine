@@ -436,10 +436,12 @@ static PropertyInfo _get_element_info(const PropertyInfo &p_array_info, const Va
 		const int colon = hint.find_char(':');
 		const String prefix = colon > 0 ? hint.substr(0, colon) : String();
 		const String type_part = prefix.get_slicec('/', 0);
-		if (colon > 0 && type_part.is_valid_int()) {
-			element.type = Variant::Type(NumberText::to_int(type_part));
-			if (prefix.contains_char('/')) {
-				element.hint = PropertyHint(NumberText::to_int(prefix.get_slicec('/', 1)));
+		const int64_t type = colon > 0 && type_part.is_valid_int() ? NumberText::to_int(type_part) : -1;
+		if (type >= 0 && type < Variant::VARIANT_MAX) {
+			element.type = Variant::Type(type);
+			const int64_t property_hint = prefix.contains_char('/') ? NumberText::to_int(prefix.get_slicec('/', 1)) : -1;
+			if (property_hint >= 0 && property_hint < PROPERTY_HINT_MAX) {
+				element.hint = PropertyHint(property_hint);
 			}
 			element.hint_string = hint.substr(colon + 1);
 		} else if (element.type == Variant::OBJECT && element.class_name == StringName()) {

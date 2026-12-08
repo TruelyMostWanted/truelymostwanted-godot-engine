@@ -273,9 +273,13 @@ bool DataTableColumn::text_to_type(Variant::Type p_type, const String &p_text, V
 			return false;
 		}
 		case Variant::INT:
-			if (text.is_valid_int() && NumberText::int_fits(text)) {
-				r_value = text.to_int();
-				return true;
+			if (text.is_valid_int()) {
+				// to_int() clamps a number beyond 64 bits to a limit: only a limit needs the digit count.
+				const int64_t number = NumberText::to_int(text);
+				if ((number != INT64_MAX && number != INT64_MIN) || NumberText::int_fits(text)) {
+					r_value = number;
+					return true;
+				}
 			}
 			return false;
 		case Variant::FLOAT:

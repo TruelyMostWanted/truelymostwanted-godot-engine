@@ -389,9 +389,15 @@ Variant YAMLTreeAdapter::_get_root() const {
 	return documents;
 }
 
+// The number (from 1) of the document at path segment p_segment, without an overflow for a segment of INT64_MAX.
+static int64_t _yaml_tree_document_number(const String &p_segment) {
+	const int64_t index = NumberText::to_int(p_segment);
+	return index < INT64_MAX ? index + 1 : index;
+}
+
 void YAMLTreeAdapter::_decorate(Entry &r_entry, int p_depth) const {
 	if (p_depth == 1 && _get_document_count() > 1) {
-		r_entry.key = vformat(TTR("Document %d"), NumberText::to_int(r_entry.segment) + 1);
+		r_entry.key = vformat(TTR("Document %d"), _yaml_tree_document_number(r_entry.segment));
 		r_entry.type = TTR("Document");
 	}
 }
@@ -509,7 +515,7 @@ String YAMLTreeAdapter::format_path(const PackedStringArray &p_path) const {
 	if (_get_document_count() <= 1 || p_path.is_empty()) {
 		return join_path(p_path);
 	}
-	return vformat(TTR("%s (document %d)"), join_path(p_path.slice(1)), NumberText::to_int(p_path[0]) + 1);
+	return vformat(TTR("%s (document %d)"), join_path(p_path.slice(1)), _yaml_tree_document_number(p_path[0]));
 }
 
 Error YAMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
