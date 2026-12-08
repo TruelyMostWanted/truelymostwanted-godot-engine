@@ -31,9 +31,15 @@
 #include "resource_text_serializer.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/missing_resource.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_text_serializer_internal.h"
+#include "core/io/text_data_file.h"
+#include "core/io/xml_format.h"
 #include "core/math/aabb.h"
 #include "core/math/basis.h"
 #include "core/math/color.h"
@@ -54,10 +60,10 @@
 ResourceTextSerializer *ResourceTextSerializer::singleton = nullptr;
 
 // Reserved keys. Property names cannot start with `$` in GDScript or C#, so these never collide with properties.
-static constexpr const char *KEY_TYPE = "$type";
+static constexpr const char *KEY_TYPE = ResourceTextSerializer::KEY_TYPE;
 static constexpr const char *KEY_FORMAT_VERSION = "$format_version";
 static constexpr const char *KEY_SCRIPT = "$script";
-static constexpr const char *SECTION_ROOT = "root";
+static constexpr const char *SECTION_ROOT = ResourceTextSerializer::SECTION_ROOT;
 
 static constexpr const char *SETTING_INDENT = "filesystem/resources/text_formats/indent";
 static constexpr const char *SETTING_ENUMS_AS_NAMES = "filesystem/resources/text_formats/enums_as_names";
@@ -65,7 +71,9 @@ static constexpr const char *SETTING_SORT_KEYS = "filesystem/resources/text_form
 static constexpr const char *SETTING_FULL_PRECISION_FLOATS = "filesystem/resources/text_formats/full_precision_floats";
 static constexpr const char *SETTING_CSV_DELIMITER = "filesystem/resources/text_formats/csv_delimiter";
 static constexpr const char *SETTING_CSV_HEADERS = "filesystem/resources/text_formats/csv_headers";
-static constexpr const char *SETTING_INI_PLAIN_VALUES = "filesystem/resources/text_formats/ini_plain_values";
+static constexpr const char *SETTING_INI_VALUE_STYLE = "filesystem/resources/text_formats/ini_value_style";
+// Bool setting before ini_value_style; still read if a project.godot has it and ini_value_style is the default.
+static constexpr const char *SETTING_INI_PLAIN_VALUES_LEGACY = "filesystem/resources/text_formats/ini_plain_values";
 static constexpr const char *SETTING_XML_DECLARATION = "filesystem/resources/text_formats/xml_declaration";
 
 // Set while a resource is encoded with SerializerOptions.full_precision_floats (see _plain_real()).
@@ -100,8 +108,15 @@ void ResourceTextSerializer::register_settings() {
 	GLOBAL_DEF(SETTING_FULL_PRECISION_FLOATS, false);
 	GLOBAL_DEF(SETTING_CSV_DELIMITER, ",");
 	GLOBAL_DEF(SETTING_CSV_HEADERS, true);
-	GLOBAL_DEF(SETTING_INI_PLAIN_VALUES, false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(INI::VALUE_SYNTAX_GODOT_VARIANT));
 	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
+}
+
+ResourceTextSerializer::Options ResourceTextSerializer::get_file_options() {
+	Options options = get_default_options();
+	options.include_type_marker = true;
+	options.include_format_version = true;
+	return options;
 }
 
 ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
@@ -128,8 +143,11 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	if (settings->has_setting(SETTING_CSV_HEADERS)) {
 		options.csv_headers = settings->get_setting_with_override(SETTING_CSV_HEADERS);
 	}
-	if (settings->has_setting(SETTING_INI_PLAIN_VALUES)) {
-		options.ini_plain_values = settings->get_setting_with_override(SETTING_INI_PLAIN_VALUES);
+	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(INI::VALUE_SYNTAX_GODOT_VARIANT);
+	if (ini_style != INI::VALUE_SYNTAX_GODOT_VARIANT) {
+		options.ini_plain_values = ini_style == INI::VALUE_SYNTAX_PLAIN;
+	} else if (settings->has_setting(SETTING_INI_PLAIN_VALUES_LEGACY)) {
+		options.ini_plain_values = settings->get_setting_with_override(SETTING_INI_PLAIN_VALUES_LEGACY);
 	}
 	if (settings->has_setting(SETTING_XML_DECLARATION)) {
 		options.xml_declaration = settings->get_setting_with_override(SETTING_XML_DECLARATION);
@@ -137,34 +155,47 @@ ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
 	return options;
 }
 
-ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options) {
+// Text options of the format resources (JSON.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
+// YAML module is not known here, so its indent is read by property name.
+static void _apply_format_options(ResourceTextSerializer::Options &r_options, const Ref<Resource> &p_format) {
+	if (p_format.is_null()) {
+		return;
+	}
+	if (const JSON *json = Object::cast_to<JSON>(p_format.ptr())) {
+		r_options.indent = json->get_indent();
+		r_options.json_root_key = json->is_root_key();
+		r_options.json_spacing = json->get_spacing();
+	} else if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
+		r_options.csv_delimiter = csv->get_delimiter();
+		r_options.csv_headers = csv->has_headers();
+	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {
+		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
+		r_options.ini_list_separator = ini->get_list_separator();
+	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
+		r_options.indent = xml->get_indent();
+		r_options.xml_declaration = xml->has_declaration();
+		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
+	} else if (p_format->is_class("YAML")) {
+		r_options.indent = p_format->get("indent");
+	}
+}
+
+ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
 	if (p_options.is_null()) {
-		return get_default_options();
+		Options defaults = get_default_options();
+		_apply_format_options(defaults, p_format);
+		return defaults;
 	}
 	// Read through the getters once per call, so the formats never call Object::get().
 	Options options;
-	options.indent = p_options->get_indent();
 	options.enums_as_names = p_options->is_enums_as_names();
 	options.defaults = p_options->get_defaults();
-	options.include_type_marker = p_options->is_include_type_marker();
+	options.include_type_marker = p_options->is_include_metadata();
+	options.include_format_version = p_options->is_include_metadata();
 	options.sort_keys = p_options->is_sort_keys();
 	options.full_precision_floats = p_options->is_full_precision_floats();
-	options.csv_delimiter = p_options->get_csv_delimiter();
-	options.csv_headers = p_options->is_csv_headers();
-	options.ini_plain_values = p_options->get_ini_value_style() == SerializerOptions::INI_VALUE_STYLE_PLAIN;
-	options.xml_declaration = p_options->is_xml_declaration();
+	_apply_format_options(options, p_format);
 	return options;
-}
-
-static char32_t _csv_delimiter(const ResourceTextSerializer::Options &p_options) {
-	if (p_options.csv_delimiter.length() != 1) {
-		return ',';
-	}
-	const char32_t c = p_options.csv_delimiter[0];
-	if (c == '"' || c == '\n' || c == '\r') {
-		return ',';
-	}
-	return c;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -174,11 +205,13 @@ bool ResourceTextSerializer::is_resource_type(const String &p_type) {
 	if (p_type.is_empty()) {
 		return false;
 	}
-	if (ClassDB::class_exists(p_type)) {
-		return ClassDB::is_parent_class(p_type, Resource::get_class_static());
+	// Renamed classes of old files.
+	const String type_name = ClassDB::get_compatibility_remapped_class(p_type);
+	if (ClassDB::class_exists(type_name)) {
+		return ClassDB::is_parent_class(type_name, Resource::get_class_static());
 	}
-	if (ScriptServer::is_global_class(p_type)) {
-		return ClassDB::is_parent_class(ScriptServer::get_global_class_native_base(p_type), Resource::get_class_static());
+	if (ScriptServer::is_global_class(type_name)) {
+		return ClassDB::is_parent_class(ScriptServer::get_global_class_native_base(type_name), Resource::get_class_static());
 	}
 	return false;
 }
@@ -238,36 +271,37 @@ static Ref<Resource> _instantiate_script(const Ref<Script> &p_script, String &r_
 }
 
 Ref<Resource> ResourceTextSerializer::instantiate_type(const String &p_type, String &r_error) {
-	if (ClassDB::class_exists(p_type)) {
-		if (!ClassDB::is_parent_class(p_type, Resource::get_class_static())) {
-			r_error = vformat("'%s' is not a Resource class.", p_type);
+	const String type_name = ClassDB::get_compatibility_remapped_class(p_type); // Renamed classes of old files.
+	if (ClassDB::class_exists(type_name)) {
+		if (!ClassDB::is_parent_class(type_name, Resource::get_class_static())) {
+			r_error = vformat("'%s' is not a Resource class.", type_name);
 			return Ref<Resource>();
 		}
-		if (!ClassDB::can_instantiate(p_type)) {
-			r_error = vformat("'%s' can't be instantiated (abstract or not exposed).", p_type);
+		if (!ClassDB::can_instantiate(type_name)) {
+			r_error = vformat("'%s' can't be instantiated (abstract or not exposed).", type_name);
 			return Ref<Resource>();
 		}
-		Object *object = ClassDB::instantiate(p_type);
+		Object *object = ClassDB::instantiate(type_name);
 		Resource *resource = Object::cast_to<Resource>(object);
 		if (resource == nullptr) {
 			if (object != nullptr) {
 				memdelete(object);
 			}
-			r_error = vformat("Can't create an instance of '%s'.", p_type);
+			r_error = vformat("Can't create an instance of '%s'.", type_name);
 			return Ref<Resource>();
 		}
 		return Ref<Resource>(resource);
 	}
-	if (ScriptServer::is_global_class(p_type)) {
-		const String path = ScriptServer::get_global_class_path(p_type);
+	if (ScriptServer::is_global_class(type_name)) {
+		const String path = ScriptServer::get_global_class_path(type_name);
 		const Ref<Script> script = ResourceLoader::load(path, Script::get_class_static());
 		if (script.is_null()) {
-			r_error = vformat("Can't load the script '%s' of class '%s'.", path, p_type);
+			r_error = vformat("Can't load the script '%s' of class '%s'.", path, type_name);
 			return Ref<Resource>();
 		}
 		return _instantiate_script(script, r_error);
 	}
-	r_error = vformat("Unknown type '%s'.", p_type);
+	r_error = vformat("Unknown type '%s'.", type_name);
 	return Ref<Resource>();
 }
 
@@ -312,6 +346,10 @@ static void _get_serialized_properties(const Object *p_object, LocalVector<Prope
 			r_properties.push_back(info);
 		}
 	}
+}
+
+void ResourceTextSerializer::get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+	_get_serialized_properties(p_object, r_properties);
 }
 
 typedef Pair<String, int64_t> EnumValue;
@@ -362,6 +400,22 @@ static bool _get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValue> 
 		return !r_values.is_empty();
 	}
 	return false;
+}
+
+bool ResourceTextSerializer::is_enum_property(const PropertyInfo &p_info) {
+	LocalVector<EnumValue> values;
+	return _get_enum_values(p_info, values);
+}
+
+bool ResourceTextSerializer::get_enum_values(const PropertyInfo &p_info, Dictionary &r_values) {
+	LocalVector<EnumValue> values;
+	if (!_get_enum_values(p_info, values)) {
+		return false;
+	}
+	for (const EnumValue &value : values) {
+		r_values[value.first] = value.second;
+	}
+	return true;
 }
 
 // Element type of an Array property: from the typed array value, and enum names from the hint ("2/2:A,B").
@@ -867,184 +921,12 @@ static Array _split_plain_list(const String &p_text, LocalVector<bool> &r_quoted
 	return result;
 }
 
-/////////////////////////////////////////////////////////////////////////////
-// INI value syntax.
-
-static bool _ini_is_keyword(const String &p_text) {
-	return p_text == "true" || p_text == "false" || p_text == "null" || p_text == "inf" || p_text == "-inf" || p_text == "inf_neg" || p_text == "nan";
-}
-
-static bool _ini_looks_like_constructor(const String &p_text) {
-	const int open = p_text.find_char('(');
-	return open > 0 && p_text.substr(0, open).is_valid_ascii_identifier();
-}
-
-// Values that the INI reader hands to VariantParser instead of keeping them as text.
-static bool _ini_is_typed_syntax(const String &p_text) {
-	if (p_text.is_empty()) {
-		return false;
-	}
-	const char32_t first = p_text[0];
-	if (first == '"' || first == '[' || first == '{') {
-		return true;
-	}
-	if (p_text.begins_with("&\"") || p_text.begins_with("^\"")) {
-		return true;
-	}
-	return _ini_is_keyword(p_text) || p_text.is_valid_int() || p_text.is_valid_float() || _ini_looks_like_constructor(p_text);
-}
-
-static String _ini_quote(const String &p_text) {
-	return "\"" + p_text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
-}
-
-static Variant _ini_parse_value(const String &p_raw) {
-	const String text = p_raw.strip_edges();
-	if (text.is_empty()) {
-		return String();
-	}
-	if (text.is_valid_int()) {
-		return text.to_int();
-	}
-	if (text == "true") {
-		return true;
-	}
-	if (text == "false") {
-		return false;
-	}
-	if (text == "null") {
-		return Variant();
-	}
-	if (text.is_valid_float()) {
-		return text.to_float();
-	}
-	if (_ini_is_typed_syntax(text)) {
-		VariantParser::StreamString stream;
-		stream.s = text;
-		String error;
-		int line = 0;
-		Variant value;
-		if (VariantParser::parse(&stream, value, error, line) == OK) {
-			return value;
-		}
-	}
-	return text;
-}
-
-static String _ini_number(double p_value) {
-	const String text = String::num_scientific(p_value);
-	if (text.contains_char('.') || text.contains_char('e') || text.contains_char('n') || text.contains_char('i')) {
-		return text;
-	}
-	return text + ".0";
-}
-
-// Variant syntax on one line (strings escaped), readable by ConfigFile.
-static String _ini_variant_text(const Variant &p_value) {
-	switch (p_value.get_type()) {
-		case Variant::STRING:
-			return _ini_quote(p_value);
-		case Variant::ARRAY: {
-			const Array array = p_value;
-			String text = "[";
-			for (int i = 0; i < array.size(); i++) {
-				if (i > 0) {
-					text += ", ";
-				}
-				text += _ini_variant_text(array[i]);
-			}
-			return text + "]";
-		}
-		case Variant::DICTIONARY: {
-			const Dictionary dict = p_value;
-			String text = "{";
-			bool first = true;
-			for (const KeyValue<Variant, Variant> &kv : dict) {
-				if (!first) {
-					text += ", ";
-				}
-				first = false;
-				text += _ini_variant_text(kv.key) + ": " + _ini_variant_text(kv.value);
-			}
-			return text + "}";
-		}
-		default: {
-			String text;
-			VariantWriter::write_to_string(p_value, text, false);
-			return text;
-		}
-	}
-}
-
-static bool _ini_plain_string_needs_quotes(const String &p_text) {
-	if (p_text.is_empty()) {
-		return false;
-	}
-	if (p_text != p_text.strip_edges() || p_text.contains_char('\n') || p_text.contains_char('\r')) {
-		return true;
-	}
-	return _ini_is_typed_syntax(p_text);
-}
-
-// Plain syntax: text without quotes, numbers, true/false, lists as "a, b". Containers that do not fit are written as JSON.
-static String _ini_plain_text(const Variant &p_value) {
-	switch (p_value.get_type()) {
-		case Variant::NIL:
-			return "null";
-		case Variant::BOOL:
-			return bool(p_value) ? "true" : "false";
-		case Variant::INT:
-			return itos(p_value);
-		case Variant::FLOAT:
-			return _ini_number(p_value);
-		case Variant::STRING: {
-			const String text = p_value;
-			return _ini_plain_string_needs_quotes(text) ? _ini_quote(text) : text;
-		}
-		case Variant::ARRAY: {
-			const Array array = p_value;
-			bool simple = true;
-			for (int i = 0; i < array.size() && simple; i++) {
-				const Variant &element = array[i];
-				switch (element.get_type()) {
-					case Variant::BOOL:
-					case Variant::INT:
-					case Variant::FLOAT:
-						break;
-					case Variant::STRING: {
-						const String text = element;
-						simple = !text.is_empty() && !text.contains_char(',') && !text.contains_char('"') && !_ini_plain_string_needs_quotes(text);
-					} break;
-					default:
-						simple = false;
-						break;
-				}
-			}
-			if (!simple) {
-				return JSON::stringify(array, "", false, true);
-			}
-			String text;
-			for (int i = 0; i < array.size(); i++) {
-				if (i > 0) {
-					text += ", ";
-				}
-				text += _ini_plain_text(array[i]);
-			}
-			return text;
-		}
-		case Variant::DICTIONARY:
-			return JSON::stringify(p_value, "", false, true);
-		default:
-			return _ini_variant_text(p_value);
-	}
-}
-
 // Section paths use `/` between parts; parts are escaped so keys such as "metadata/x" stay one part.
-static String _section_part_encode(const String &p_part) {
+String ResourceTextSerializer::section_part_encode(const String &p_part) {
 	return p_part.replace("%", "%25").replace("/", "%2F").replace("]", "%5D");
 }
 
-static String _section_part_decode(const String &p_part) {
+String ResourceTextSerializer::section_part_decode(const String &p_part) {
 	return p_part.replace("%2F", "/").replace("%5D", "]").replace("%25", "%");
 }
 
@@ -1056,7 +938,8 @@ namespace {
 struct TreeEncoder {
 	bool plain = true;
 	bool enums_as_names = true;
-	bool include_type_marker = true; // `$type` of the root.
+	bool include_type_marker = false; // `$type` of the root.
+	bool include_format_version = false; // `$format_version` of the root.
 	Ref<Resource> defaults; // Root values equal to these are skipped.
 	LocalVector<ResourceTextSerializer::Section> *sections = nullptr;
 	HashSet<const Resource *> stack;
@@ -1083,7 +966,7 @@ Dictionary TreeEncoder::encode_resource(const Ref<Resource> &p_resource, const S
 	if (p_root ? include_type_marker : type != p_declared) {
 		result[KEY_TYPE] = type;
 	}
-	if (p_root) {
+	if (p_root && include_format_version) {
 		result[KEY_FORMAT_VERSION] = int(ResourceTextSerializer::TEXT_LAYOUT_VERSION);
 	}
 	const Ref<Script> script = p_resource->get_script();
@@ -1106,7 +989,7 @@ Dictionary TreeEncoder::encode_resource(const Ref<Resource> &p_resource, const S
 			}
 		}
 		bool omit = false;
-		const Variant encoded = encode_value(value, info, Variant(), p_path + "/" + _section_part_encode(info.name), omit);
+		const Variant encoded = encode_value(value, info, Variant(), p_path + "/" + ResourceTextSerializer::section_part_encode(info.name), omit);
 		if (!error.is_empty()) {
 			break;
 		}
@@ -1205,7 +1088,7 @@ Variant TreeEncoder::encode_value(const Variant &p_value, const PropertyInfo &p_
 			for (const KeyValue<Variant, Variant> &kv : dict) {
 				bool omit = false;
 				const Variant key = plain ? Variant(String(kv.key)) : kv.key;
-				const Variant value = encode_value(kv.value, value_info, value_script, p_path + "/" + _section_part_encode(String(kv.key)), omit);
+				const Variant value = encode_value(kv.value, value_info, value_script, p_path + "/" + ResourceTextSerializer::section_part_encode(String(kv.key)), omit);
 				if (!error.is_empty()) {
 					return Variant();
 				}
@@ -1600,7 +1483,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 				Variant element = input[i];
 				if (is_text && element_info.type == Variant::NIL && i < int(quoted.size()) && !quoted[i]) {
 					// Untyped list in plain text: numbers and booleans get their type back.
-					element = _ini_parse_value(element);
+					element = INI::text_to_value(element);
 				}
 				Variant value;
 				const DecodeResult element_result = decode_value(element, element_info, Variant(), element_script, p_where + "/" + itos(i), value);
@@ -1625,7 +1508,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 					r_value = Dictionary();
 					return DECODE_OK;
 				}
-				const Variant parsed = _ini_parse_value(p_data);
+				const Variant parsed = INI::text_to_value(p_data);
 				if (parsed.get_type() != Variant::DICTIONARY) {
 					return DECODE_FAILED;
 				}
@@ -1703,7 +1586,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 			const Variant::Type element_type = _packed_element_type(target);
 			if (element_type == Variant::VECTOR2 || element_type == Variant::VECTOR3 || element_type == Variant::VECTOR4 || element_type == Variant::COLOR) {
 				// A list of vectors can't be written as one plain list; it comes as JSON.
-				const Variant parsed = _ini_parse_value(p_data);
+				const Variant parsed = INI::text_to_value(p_data);
 				if (parsed.get_type() != Variant::ARRAY && !_is_packed_type(parsed.get_type())) {
 					return empty_text ? DECODE_SKIP : DECODE_FAILED;
 				}
@@ -1766,6 +1649,7 @@ Error ResourceTextSerializer::encode_resource(const Ref<Resource> &p_resource, c
 	encoder.plain = p_plain;
 	encoder.enums_as_names = p_options.enums_as_names;
 	encoder.include_type_marker = p_options.include_type_marker;
+	encoder.include_format_version = p_options.include_format_version;
 	encoder.defaults = p_options.defaults;
 	encoder.sections = r_sections;
 	r_tree = encoder.encode_resource(p_resource, String(), true, SECTION_ROOT);
@@ -1803,625 +1687,6 @@ Error ResourceTextSerializer::decode_resource(const Dictionary &p_tree, const St
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// JSON.
-
-String ResourceTextSerializer::get_json_marker_type(const Variant &p_data) {
-	if (p_data.get_type() != Variant::DICTIONARY) {
-		return String();
-	}
-	const Dictionary dict = p_data;
-	const Variant type = dict.get(KEY_TYPE, Variant());
-	if (type.get_type() != Variant::STRING) {
-		return String();
-	}
-	const String type_name = type;
-	if (type_name == "JSON" || !is_resource_type(type_name)) {
-		return String();
-	}
-	return type_name;
-}
-
-Error ResourceTextSerializer::write_json(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error) {
-	Dictionary tree;
-	const Error err = encode_resource(p_resource, p_options, true, tree, r_error);
-	if (err != OK) {
-		return err;
-	}
-	r_text = JSON::stringify(tree, p_options.indent, p_options.sort_keys, true);
-	if (!p_options.indent.is_empty()) {
-		r_text += "\n";
-	}
-	return OK;
-}
-
-Error ResourceTextSerializer::parse_json(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
-	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
-	Ref<JSON> json;
-	json.instantiate();
-	const Error err = json->parse(p_text);
-	if (err != OK) {
-		r_error = vformat("JSON parse error on line %d: %s", json->get_error_line(), json->get_error_message());
-		return hint.is_empty() ? ERR_FILE_UNRECOGNIZED : ERR_PARSE_ERROR;
-	}
-	const Variant data = json->get_data();
-	if (hint.is_empty() && get_json_marker_type(data).is_empty()) {
-		r_error = vformat("The JSON has no key \"%s\" with a Resource type.", KEY_TYPE);
-		return ERR_FILE_UNRECOGNIZED;
-	}
-	if (data.get_type() != Variant::DICTIONARY) {
-		r_error = "The JSON must contain an object.";
-		return ERR_INVALID_DATA;
-	}
-	return decode_resource(data, hint, r_resource, r_error);
-}
-
-/////////////////////////////////////////////////////////////////////////////
-// INI.
-
-Error ResourceTextSerializer::write_ini(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error) {
-	LocalVector<Section> sections;
-	Dictionary tree;
-	const Error err = encode_resource(p_resource, p_options, p_options.ini_plain_values, tree, r_error, &sections);
-	if (err != OK) {
-		return err;
-	}
-	String text;
-	for (uint32_t i = 0; i < sections.size(); i++) {
-		if (i > 0) {
-			text += "\n";
-		}
-		text += "[" + sections[i].first + "]\n";
-		for (const KeyValue<Variant, Variant> &kv : sections[i].second) {
-			const String value = p_options.ini_plain_values ? _ini_plain_text(kv.value) : _ini_variant_text(kv.value);
-			text += String(kv.key).property_name_encode() + "=" + value + "\n";
-		}
-	}
-	r_text = text;
-	return OK;
-}
-
-String ResourceTextSerializer::ini_value_to_text(const Variant &p_value, bool p_plain) {
-	return p_plain ? _ini_plain_text(p_value) : _ini_variant_text(p_value);
-}
-
-Variant ResourceTextSerializer::ini_text_to_value(const String &p_text) {
-	return _ini_parse_value(p_text);
-}
-
-Error ResourceTextSerializer::parse_ini_sections(const String &p_text, LocalVector<Section> &r_sections, String &r_error, int *r_error_line) {
-	r_sections.clear();
-	int current = -1;
-	const Vector<String> lines = p_text.split("\n");
-	for (int i = 0; i < lines.size(); i++) {
-		String line = lines[i].strip_edges();
-		if (i == 0 && !line.is_empty() && line[0] == 0xFEFF) {
-			line = line.substr(1).strip_edges();
-		}
-		if (line.is_empty() || line[0] == ';' || line[0] == '#') {
-			continue;
-		}
-		if (line[0] == '[') {
-			if (!line.ends_with("]")) {
-				r_error = vformat("Line %d: ']' expected.", i + 1);
-				if (r_error_line != nullptr) {
-					*r_error_line = i + 1;
-				}
-				return ERR_PARSE_ERROR;
-			}
-			r_sections.push_back(Section(line.substr(1, line.length() - 2).strip_edges(), Dictionary()));
-			current = int(r_sections.size()) - 1;
-			continue;
-		}
-		const int equal = line.find_char('=');
-		if (equal <= 0) {
-			r_error = vformat("Line %d: 'key=value' expected.", i + 1);
-			if (r_error_line != nullptr) {
-				*r_error_line = i + 1;
-			}
-			return ERR_PARSE_ERROR;
-		}
-		String key = line.substr(0, equal).strip_edges();
-		if (key.begins_with("\"")) {
-			const Variant parsed = _ini_parse_value(key);
-			if (parsed.get_type() == Variant::STRING) {
-				key = parsed;
-			}
-		}
-		if (current < 0) {
-			// Keys before the first section.
-			r_sections.push_back(Section(String(), Dictionary()));
-			current = int(r_sections.size()) - 1;
-		}
-		r_sections[current].second[key] = _ini_parse_value(line.substr(equal + 1));
-	}
-	return OK;
-}
-
-static Variant _container_get(const Variant &p_container, const String &p_key) {
-	if (p_container.get_type() == Variant::DICTIONARY) {
-		const Dictionary dict = p_container;
-		return dict.get(p_key, Variant());
-	}
-	if (p_container.get_type() == Variant::ARRAY && p_key.is_valid_int()) {
-		const Array array = p_container;
-		const int64_t index = p_key.to_int();
-		if (index >= 0 && index < array.size()) {
-			return array[index];
-		}
-	}
-	return Variant();
-}
-
-static bool _container_set(const Variant &p_container, const String &p_key, const Variant &p_value) {
-	if (p_container.get_type() == Variant::DICTIONARY) {
-		Dictionary dict = p_container;
-		dict[p_key] = p_value;
-		return true;
-	}
-	if (p_container.get_type() == Variant::ARRAY && p_key.is_valid_int()) {
-		Array array = p_container;
-		const int64_t index = p_key.to_int();
-		if (index < 0 || index > 1000000) {
-			return false;
-		}
-		if (index >= array.size()) {
-			array.resize(index + 1);
-		}
-		array[index] = p_value;
-		return true;
-	}
-	return false;
-}
-
-static Dictionary _ini_sections_to_tree(const LocalVector<ResourceTextSerializer::Section> &p_sections) {
-	Dictionary root;
-	bool has_root = false;
-	for (const ResourceTextSerializer::Section &section : p_sections) {
-		if (section.first == SECTION_ROOT) {
-			root = section.second;
-			has_root = true;
-			break;
-		}
-	}
-	for (const ResourceTextSerializer::Section &section : p_sections) {
-		if (section.first.is_empty()) {
-			// Keys before the first section belong to the root.
-			root.merge(section.second, !has_root);
-		}
-	}
-	for (const ResourceTextSerializer::Section &section : p_sections) {
-		if (section.first.is_empty() || section.first == SECTION_ROOT) {
-			continue;
-		}
-		String relative = section.first;
-		if (relative.begins_with(String(SECTION_ROOT) + "/")) {
-			relative = relative.substr(String(SECTION_ROOT).length() + 1);
-		}
-		Vector<String> parts = relative.split("/", false);
-		for (int i = 0; i < parts.size(); i++) {
-			parts.write[i] = _section_part_decode(parts[i]);
-		}
-		if (parts.is_empty()) {
-			continue;
-		}
-		Variant container = root;
-		bool valid = true;
-		for (int i = 0; i < parts.size() - 1 && valid; i++) {
-			Variant child = _container_get(container, parts[i]);
-			if (child.get_type() != Variant::DICTIONARY && child.get_type() != Variant::ARRAY) {
-				child = parts[i + 1].is_valid_int() ? Variant(Array()) : Variant(Dictionary());
-				valid = _container_set(container, parts[i], child);
-			}
-			container = child;
-		}
-		if (!valid || !_container_set(container, parts[parts.size() - 1], section.second)) {
-			WARN_PRINT(vformat("INI section [%s] does not fit the structure; it is skipped.", section.first));
-		}
-	}
-	return root;
-}
-
-String ResourceTextSerializer::get_ini_marker_type(const String &p_text) {
-	LocalVector<Section> sections;
-	String error;
-	if (parse_ini_sections(p_text, sections, error) != OK) {
-		return String();
-	}
-	for (const Section &section : sections) {
-		if (section.first == SECTION_ROOT) {
-			const Variant type = section.second.get(KEY_TYPE, Variant());
-			if (type.get_type() == Variant::STRING && is_resource_type(type)) {
-				return type;
-			}
-			break;
-		}
-	}
-	return String();
-}
-
-Error ResourceTextSerializer::parse_ini_tree(const String &p_text, Dictionary &r_tree, String &r_error) {
-	LocalVector<Section> sections;
-	const Error err = parse_ini_sections(p_text, sections, r_error);
-	if (err != OK) {
-		return err;
-	}
-	r_tree = _ini_sections_to_tree(sections);
-	return OK;
-}
-
-Error ResourceTextSerializer::parse_ini(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
-	LocalVector<Section> sections;
-	const Error err = parse_ini_sections(p_text, sections, r_error);
-	if (err != OK) {
-		return err;
-	}
-	return decode_resource(_ini_sections_to_tree(sections), p_type_hint, r_resource, r_error);
-}
-
-/////////////////////////////////////////////////////////////////////////////
-// CSV.
-
-Vector<Vector<String>> ResourceTextSerializer::parse_csv_rows(const String &p_text, char32_t p_delimiter) {
-	// An unclosed quote takes the rest of the text as its cell.
-	Vector<Vector<String>> rows;
-	String error;
-	int error_line = 0;
-	parse_csv_rows(p_text, p_delimiter, rows, error, error_line);
-	return rows;
-}
-
-Error ResourceTextSerializer::parse_csv_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line) {
-	r_rows.clear();
-	Vector<String> row;
-	String cell;
-	bool in_quotes = false;
-	bool row_has_content = false;
-	int line = 1;
-	int quote_line = 0;
-	int start = 0;
-	if (!p_text.is_empty() && p_text[0] == 0xFEFF) {
-		start = 1; // UTF-8 byte order mark.
-	}
-	const int length = p_text.length();
-	for (int i = start; i < length; i++) {
-		const char32_t c = p_text[i];
-		if (c == '\n') {
-			line++;
-		}
-		if (in_quotes) {
-			if (c == '"') {
-				if (i + 1 < length && p_text[i + 1] == '"') {
-					cell += '"';
-					i++;
-				} else {
-					in_quotes = false;
-				}
-			} else {
-				cell += c;
-			}
-			continue;
-		}
-		if (c == '"' && cell.is_empty()) {
-			in_quotes = true;
-			quote_line = line;
-			row_has_content = true;
-		} else if (c == p_delimiter) {
-			row.push_back(cell);
-			cell = String();
-			row_has_content = true;
-		} else if (c == '\n' || c == '\r') {
-			if (c == '\r' && i + 1 < length && p_text[i + 1] == '\n') {
-				i++;
-				line++;
-			}
-			if (row_has_content || !cell.is_empty()) {
-				row.push_back(cell);
-				r_rows.push_back(row);
-			}
-			row.clear();
-			cell = String();
-			row_has_content = false;
-		} else {
-			cell += c;
-		}
-	}
-	if (row_has_content || !cell.is_empty()) {
-		row.push_back(cell);
-		r_rows.push_back(row);
-	}
-	if (in_quotes) {
-		r_error = vformat("Line %d: the quoted cell is not closed.", quote_line);
-		r_error_line = quote_line;
-		return ERR_PARSE_ERROR;
-	}
-	return OK;
-}
-
-char32_t ResourceTextSerializer::get_csv_delimiter(const Options &p_options) {
-	return _csv_delimiter(p_options);
-}
-
-String ResourceTextSerializer::write_csv_row(const Vector<String> &p_cells, char32_t p_delimiter) {
-	String line;
-	for (int i = 0; i < p_cells.size(); i++) {
-		if (i > 0) {
-			line += p_delimiter;
-		}
-		const String &cell = p_cells[i];
-		if (cell.contains_char(p_delimiter) || cell.contains_char('"') || cell.contains_char('\n') || cell.contains_char('\r') || cell != cell.strip_edges()) {
-			line += "\"" + cell.replace("\"", "\"\"") + "\"";
-		} else {
-			line += cell;
-		}
-	}
-	return line + "\n";
-}
-
-static bool _is_simple_csv_type(Variant::Type p_type) {
-	return p_type != Variant::OBJECT && p_type != Variant::ARRAY && p_type != Variant::DICTIONARY && !_is_packed_type(p_type) && p_type != Variant::RID && p_type != Variant::CALLABLE && p_type != Variant::SIGNAL;
-}
-
-// The one typed resource array of a list resource.
-static Error _find_csv_list(const Ref<Resource> &p_resource, PropertyInfo &r_list, String &r_error) {
-	LocalVector<PropertyInfo> properties;
-	_get_serialized_properties(p_resource.ptr(), properties);
-	int found = 0;
-	for (const PropertyInfo &info : properties) {
-		if (info.type != Variant::ARRAY) {
-			continue;
-		}
-		const Array array = p_resource->get(info.name);
-		if (array.is_typed() && array.get_typed_builtin() == Variant::OBJECT) {
-			r_list = info;
-			found++;
-		}
-	}
-	if (found != 1) {
-		r_error = vformat("CSV needs exactly one typed array of resources (for example Array[Entry]) in %s; found %d.", ResourceTextSerializer::get_type_name(p_resource.ptr()), found);
-		return ERR_INVALID_DATA;
-	}
-	return OK;
-}
-
-// Columns of a CSV without header row: the stored properties of the element class, in property order.
-static bool _is_csv_positional_column(const PropertyInfo &p_info) {
-	return !(p_info.name == "resource_local_to_scene" || p_info.name == "resource_name" || p_info.name.begins_with("metadata/"));
-}
-
-static Ref<Resource> _instantiate_element(const Array &p_list, String &r_error) {
-	const Ref<Script> script = p_list.get_typed_script();
-	if (script.is_valid()) {
-		return _instantiate_script(script, r_error);
-	}
-	return ResourceTextSerializer::instantiate_type(p_list.get_typed_class_name(), r_error);
-}
-
-static String _csv_cell_text(const Variant &p_value) {
-	switch (p_value.get_type()) {
-		case Variant::NIL:
-			return String();
-		case Variant::BOOL:
-			return bool(p_value) ? "true" : "false";
-		case Variant::INT:
-			return itos(p_value);
-		case Variant::FLOAT:
-			return _ini_number(p_value);
-		case Variant::ARRAY: {
-			const Array array = p_value;
-			String text;
-			for (int i = 0; i < array.size(); i++) {
-				if (i > 0) {
-					text += ", ";
-				}
-				text += _csv_cell_text(array[i]);
-			}
-			return text;
-		}
-		default:
-			return p_value;
-	}
-}
-
-Error ResourceTextSerializer::check_csv(const Ref<Resource> &p_resource, String &r_error) {
-	if (p_resource.is_null()) {
-		r_error = "The resource is null.";
-		return ERR_INVALID_PARAMETER;
-	}
-	PropertyInfo list_info;
-	Error err = _find_csv_list(p_resource, list_info, r_error);
-	if (err != OK) {
-		return err;
-	}
-	const String type = get_type_name(p_resource.ptr());
-
-	// Other properties are not lost only if they keep their defaults.
-	String instantiate_error;
-	const Ref<Resource> fresh = _instantiate_like(p_resource, instantiate_error);
-	if (fresh.is_null()) {
-		r_error = instantiate_error;
-		return ERR_INVALID_DATA;
-	}
-	LocalVector<PropertyInfo> properties;
-	_get_serialized_properties(p_resource.ptr(), properties);
-	for (const PropertyInfo &info : properties) {
-		if (info.name == list_info.name) {
-			continue;
-		}
-		const Variant value = p_resource->get(info.name);
-		if (_is_skipped_default(info.name, value)) {
-			continue;
-		}
-		if (info.name.begins_with("metadata/") || !bool(Variant::evaluate(Variant::OP_EQUAL, value, fresh->get(info.name)))) {
-			r_error = vformat("%s can't be saved as CSV: the property '%s' is not the list and would be lost. Use JSON or INI.", type, info.name);
-			return ERR_INVALID_DATA;
-		}
-	}
-
-	const Array list = p_resource->get(list_info.name);
-	Variant element_script;
-	const PropertyInfo element_info = _get_element_info(list_info, list, element_script);
-	const String element_type = _get_declared_type(element_info, element_script);
-	for (int i = 0; i < list.size(); i++) {
-		const Ref<Resource> element = list[i];
-		if (element.is_null()) {
-			r_error = vformat("%s can't be saved as CSV: element %d of '%s' is null.", type, i, list_info.name);
-			return ERR_INVALID_DATA;
-		}
-		if (get_type_name(element.ptr()) != element_type || element->get_script().get_validated_object() != list.get_typed_script().get_validated_object()) {
-			r_error = vformat("%s can't be saved as CSV: element %d of '%s' is a %s, not a %s.", type, i, list_info.name, get_type_name(element.ptr()), element_type);
-			return ERR_INVALID_DATA;
-		}
-		LocalVector<PropertyInfo> element_properties;
-		_get_serialized_properties(element.ptr(), element_properties);
-		for (const PropertyInfo &info : element_properties) {
-			const Variant value = element->get(info.name);
-			const Variant::Type value_type = info.type == Variant::NIL ? value.get_type() : info.type;
-			if (info.name.begins_with("metadata/") || !_is_simple_csv_type(value_type)) {
-				r_error = vformat("%s can't be saved as CSV: the property '%s' of element %d is not a simple value (%s). Use JSON or INI.", type, info.name, i, info.name.begins_with("metadata/") ? String("metadata") : Variant::get_type_name(value_type));
-				return ERR_INVALID_DATA;
-			}
-		}
-	}
-	return OK;
-}
-
-Error ResourceTextSerializer::write_csv(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error) {
-	Error err = check_csv(p_resource, r_error);
-	if (err != OK) {
-		return err;
-	}
-	PropertyInfo list_info;
-	err = _find_csv_list(p_resource, list_info, r_error);
-	if (err != OK) {
-		return err;
-	}
-	const Array list = p_resource->get(list_info.name);
-	const char32_t delimiter = _csv_delimiter(p_options);
-	const FullPrecisionScope precision(p_options.full_precision_floats);
-
-	// Columns: the stored properties of the element class.
-	String instantiate_error;
-	const Ref<Resource> sample = _instantiate_element(list, instantiate_error);
-	if (sample.is_null()) {
-		r_error = instantiate_error;
-		return ERR_INVALID_DATA;
-	}
-	LocalVector<PropertyInfo> columns;
-	LocalVector<PropertyInfo> properties;
-	_get_serialized_properties(sample.ptr(), properties);
-	for (const PropertyInfo &info : properties) {
-		if (!p_options.csv_headers) {
-			// Without a header the reader maps the cells by position: always the same columns.
-			if (_is_csv_positional_column(info)) {
-				columns.push_back(info);
-			}
-			continue;
-		}
-		bool used = !(info.name == "resource_local_to_scene" || info.name == "resource_name");
-		for (int i = 0; i < list.size() && !used; i++) {
-			const Ref<Resource> element = list[i];
-			used = !_is_skipped_default(info.name, element->get(info.name));
-		}
-		if (used) {
-			columns.push_back(info);
-		}
-	}
-
-	TreeEncoder encoder;
-	encoder.plain = true;
-	encoder.enums_as_names = p_options.enums_as_names;
-
-	String text;
-	if (p_options.csv_headers) {
-		Vector<String> header;
-		for (const PropertyInfo &info : columns) {
-			header.push_back(info.name);
-		}
-		text += write_csv_row(header, delimiter);
-	}
-	for (int i = 0; i < list.size(); i++) {
-		const Ref<Resource> element = list[i];
-		Vector<String> cells;
-		for (const PropertyInfo &info : columns) {
-			bool omit = false;
-			const Variant value = encoder.encode_value(element->get(info.name), info, Variant(), vformat("%s/%d/%s", list_info.name, i, info.name), omit);
-			cells.push_back(omit ? String() : _csv_cell_text(value));
-		}
-		text += write_csv_row(cells, delimiter);
-	}
-	r_text = text;
-	return OK;
-}
-
-Error ResourceTextSerializer::parse_csv(const String &p_text, const String &p_type_hint, const Options &p_options, Ref<Resource> &r_resource, String &r_error) {
-	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
-	if (hint.is_empty()) {
-		r_error = "A CSV file has no type of its own: load it with a type hint, for example ResourceLoader.load(path, \"MyList\").";
-		return ERR_INVALID_PARAMETER;
-	}
-	String instantiate_error;
-	const Ref<Resource> probe = instantiate_type(hint, instantiate_error);
-	if (probe.is_null()) {
-		r_error = instantiate_error;
-		return ERR_INVALID_PARAMETER;
-	}
-	PropertyInfo list_info;
-	const Error err = _find_csv_list(probe, list_info, r_error);
-	if (err != OK) {
-		return err;
-	}
-
-	const Vector<Vector<String>> rows = parse_csv_rows(p_text, _csv_delimiter(p_options));
-	Array items;
-	Vector<String> header;
-	int first_row = 1;
-	if (!p_options.csv_headers) {
-		// No header row: the columns are the stored properties of the element class.
-		String element_error;
-		const Ref<Resource> sample = _instantiate_element(probe->get(list_info.name), element_error);
-		if (sample.is_null()) {
-			r_error = element_error;
-			return ERR_INVALID_DATA;
-		}
-		LocalVector<PropertyInfo> properties;
-		_get_serialized_properties(sample.ptr(), properties);
-		for (const PropertyInfo &info : properties) {
-			if (_is_csv_positional_column(info)) {
-				header.push_back(info.name);
-			}
-		}
-		first_row = 0;
-	} else if (!rows.is_empty()) {
-		header = rows[0];
-		for (int c = 0; c < header.size(); c++) {
-			header.write[c] = header[c].strip_edges();
-		}
-	}
-	if (!rows.is_empty()) {
-		bool warned = false;
-		for (int r = first_row; r < rows.size(); r++) {
-			const Vector<String> &row = rows[r];
-			if (row.size() > header.size() && !warned) {
-				WARN_PRINT(vformat("CSV row %d has more cells than the header; extra cells are skipped.", r + 1));
-				warned = true;
-			}
-			Dictionary item;
-			for (int c = 0; c < MIN(row.size(), header.size()); c++) {
-				if (!header[c].is_empty()) {
-					item[header[c]] = row[c];
-				}
-			}
-			items.push_back(item);
-		}
-	}
-
-	Dictionary tree;
-	tree[KEY_TYPE] = hint;
-	tree[list_info.name] = items;
-	return decode_resource(tree, hint, r_resource, r_error);
-}
-
-/////////////////////////////////////////////////////////////////////////////
 // Bound API.
 
 Dictionary ResourceTextSerializer::resource_to_dictionary(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) const {
@@ -2451,7 +1716,7 @@ bool ResourceTextSerializer::can_serialize(const Ref<Resource> &p_resource, Form
 	if (p_format == FORMAT_CSV) {
 		// CSV holds only one list of simple values.
 		String error;
-		return check_csv(p_resource, error) == OK;
+		return CSV::check_resource(p_resource, error) == OK;
 	}
 	return true;
 }
@@ -2462,8 +1727,8 @@ void ResourceTextSerializer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("can_serialize", "resource", "format"), &ResourceTextSerializer::can_serialize);
 
-	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options", "text_format"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options", "text_format"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("is_format_available", "format"), &ResourceTextSerializer::is_format_available);
 	ClassDB::bind_method(D_METHOD("get_available_formats"), &ResourceTextSerializer::get_available_formats);
 	ClassDB::bind_method(D_METHOD("get_format_extension", "format"), &ResourceTextSerializer::get_format_extension);
@@ -2488,4 +1753,54 @@ ResourceTextSerializer::ResourceTextSerializer() {
 ResourceTextSerializer::~ResourceTextSerializer() {
 	clear_formats();
 	singleton = nullptr;
+}
+
+Ref<TextDataFile> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
+	static const char *format_classes[FORMAT_MAX] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
+	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFile>());
+	const StringName format_class = format_classes[p_format];
+	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFile>(), vformat("The %s format is not available in this build.", format_class));
+	Ref<TextDataFile> format = Object::cast_to<TextDataFile>(ClassDB::instantiate(format_class));
+	ERR_FAIL_COND_V(format.is_null(), format);
+	// The text options of `p_source`, if it is an instance of the same class.
+	if (p_source.is_valid() && p_source->get_class() == format->get_class()) {
+		Ref<TextDataFile> copy = p_source->duplicate();
+		return copy;
+	}
+	return format;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Shared with the CSV parser.
+
+bool ResourceTextSerializerInternal::is_packed_type(Variant::Type p_type) {
+	return _is_packed_type(p_type);
+}
+
+bool ResourceTextSerializerInternal::is_skipped_default(const String &p_name, const Variant &p_value) {
+	return _is_skipped_default(p_name, p_value);
+}
+
+Ref<Resource> ResourceTextSerializerInternal::instantiate_script(const Ref<Script> &p_script, String &r_error) {
+	return _instantiate_script(p_script, r_error);
+}
+
+Ref<Resource> ResourceTextSerializerInternal::instantiate_like(const Ref<Resource> &p_resource, String &r_error) {
+	return _instantiate_like(p_resource, r_error);
+}
+
+PropertyInfo ResourceTextSerializerInternal::get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
+	return _get_element_info(p_array_info, p_array, r_script);
+}
+
+String ResourceTextSerializerInternal::get_declared_type(const PropertyInfo &p_info, const Variant &p_script) {
+	return _get_declared_type(p_info, p_script);
+}
+
+Variant ResourceTextSerializerInternal::encode_plain_value(const Variant &p_value, const PropertyInfo &p_info, bool p_enums_as_names, bool p_full_precision, const String &p_path, bool &r_omit) {
+	const FullPrecisionScope precision(p_full_precision);
+	TreeEncoder encoder;
+	encoder.plain = true;
+	encoder.enums_as_names = p_enums_as_names;
+	return encoder.encode_value(p_value, p_info, Variant(), p_path, r_omit);
 }

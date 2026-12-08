@@ -31,13 +31,13 @@
 #pragma once
 
 #include "core/error/error_list.h"
+#include "core/io/text_file.h"
 #include "core/object/editor_language.h"
 #include "core/object/script_language.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/script/script_editor_base.h"
 #include "scene/gui/margin_container.h"
-#include "scene/resources/text_file.h"
 
 class CodeTextEditor;
 class EditorFileDialog;

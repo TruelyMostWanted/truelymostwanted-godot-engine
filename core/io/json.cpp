@@ -55,13 +55,15 @@ void JSON::_add_indent(String &r_result, const String &p_indent, int p_size) {
 	}
 }
 
-void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_indent, int p_cur_indent, bool p_sort_keys, HashSet<const void *> &p_markers, bool p_full_precision) {
+void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_indent, int p_cur_indent, bool p_sort_keys, HashSet<const void *> &p_markers, bool p_full_precision, int p_spacing) {
 	if (p_cur_indent > Variant::MAX_RECURSION_DEPTH) {
 		r_result += "...";
 		ERR_FAIL_MSG("JSON structure is too deep. Bailing.");
 	}
 
-	const char *colon = p_indent.is_empty() ? ":" : ": ";
+	const bool compact = p_indent.is_empty();
+	const char *colon = (!compact || (p_spacing & SPACE_AFTER_COLON)) ? ": " : ":";
+	const char *comma = (compact && (p_spacing & SPACE_AFTER_COMMA)) ? ", " : ",";
 	const char *end_statement = p_indent.is_empty() ? "" : "\n";
 
 	switch (p_var.get_type()) {
@@ -137,11 +139,11 @@ void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_in
 				if (first) {
 					first = false;
 				} else {
-					r_result += ',';
+					r_result += comma;
 					r_result += end_statement;
 				}
 				_add_indent(r_result, p_indent, p_cur_indent + 1);
-				_stringify(r_result, var, p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision);
+				_stringify(r_result, var, p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision, p_spacing);
 			}
 			r_result += end_statement;
 			_add_indent(r_result, p_indent, p_cur_indent);
@@ -176,13 +178,13 @@ void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_in
 				if (first_key) {
 					first_key = false;
 				} else {
-					r_result += ',';
+					r_result += comma;
 					r_result += end_statement;
 				}
 				_add_indent(r_result, p_indent, p_cur_indent + 1);
-				_stringify(r_result, String(key), p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision);
+				_stringify(r_result, String(key), p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision, p_spacing);
 				r_result += colon;
-				_stringify(r_result, d[key], p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision);
+				_stringify(r_result, d[key], p_indent, p_cur_indent + 1, p_sort_keys, p_markers, p_full_precision, p_spacing);
 			}
 
 			r_result += end_statement;
@@ -541,9 +543,18 @@ Error JSON::_parse_object(Dictionary &r_object, const char32_t *p_str, int &r_in
 	return ERR_PARSE_ERROR;
 }
 
-void JSON::set_data(const Variant &p_data) {
-	data = p_data;
-	text.clear();
+Error JSON::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
+	return _parse_string(p_text, r_data, r_error, r_line);
+}
+
+Error JSON::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
+	// A new JSON (no data) is an empty object, not "null".
+	r_text = p_data.get_type() == Variant::NIL ? String("{}\n") : stringify_spaced(p_data, indent, false, true, spacing);
+	return OK;
+}
+
+void JSON::_get_extensions(List<String> *r_extensions) const {
+	r_extensions->push_back("json");
 }
 
 Error JSON::_parse_string(const String &p_json, Variant &r_ret, String &r_err_str, int &r_err_line) {
@@ -552,6 +563,12 @@ Error JSON::_parse_string(const String &p_json, Variant &r_ret, String &r_err_st
 	int len = p_json.length();
 	Token token;
 	r_err_line = 0;
+
+	// Truely: a clear message instead of "Unknown error getting token".
+	if (len == 0) {
+		r_err_str = "The text is empty: a JSON document needs a value, such as {} for an empty object.";
+		return ERR_PARSE_ERROR;
+	}
 
 	RETURN_IF_ERROR(_get_token(str, idx, len, token, r_err_line, r_err_str));
 
@@ -573,25 +590,14 @@ Error JSON::_parse_string(const String &p_json, Variant &r_ret, String &r_err_st
 	return err;
 }
 
-Error JSON::parse(const String &p_json_string, bool p_keep_text) {
-	Error err = _parse_string(p_json_string, data, err_str, err_line);
-	if (err == Error::OK) {
-		err_line = 0;
-	}
-	if (p_keep_text) {
-		text = p_json_string;
-	}
-	return err;
-}
-
-String JSON::get_parsed_text() const {
-	return text;
-}
-
 String JSON::stringify(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision) {
+	return stringify_spaced(p_var, p_indent, p_sort_keys, p_full_precision, 0);
+}
+
+String JSON::stringify_spaced(const Variant &p_var, const String &p_indent, bool p_sort_keys, bool p_full_precision, int p_spacing) {
 	String result;
 	HashSet<const void *> markers;
-	_stringify(result, p_var, p_indent, 0, p_sort_keys, markers, p_full_precision);
+	_stringify(result, p_var, p_indent, 0, p_sort_keys, markers, p_full_precision, p_spacing);
 	return result;
 }
 
@@ -603,35 +609,52 @@ Variant JSON::parse_string(const String &p_json_string) {
 	return json->get_data();
 }
 
-String JSON::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
+String JSON::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_JSON, p_options);
+	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_JSON, p_options, p_format);
 }
 
-Ref<Resource> JSON::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
+Ref<Resource> JSON::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
 	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_JSON, p_type_hint, p_options);
+	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_JSON, p_type_hint, p_options, p_format);
+}
+
+void JSON::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
+}
+
+void JSON::set_spacing(int p_spacing) {
+	spacing = p_spacing & (SPACE_AFTER_COLON | SPACE_AFTER_COMMA);
+	emit_changed();
+}
+
+void JSON::set_root_key(bool p_enable) {
+	root_key = p_enable;
+	emit_changed();
 }
 
 void JSON::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &JSON::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &JSON::get_indent);
+	ClassDB::bind_method(D_METHOD("set_spacing", "spacing"), &JSON::set_spacing);
+	ClassDB::bind_method(D_METHOD("get_spacing"), &JSON::get_spacing);
+	ClassDB::bind_method(D_METHOD("set_root_key", "enable"), &JSON::set_root_key);
+	ClassDB::bind_method(D_METHOD("is_root_key"), &JSON::is_root_key);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "spacing", PROPERTY_HINT_FLAGS, "Space After Colon:1,Space After Comma:2"), "set_spacing", "get_spacing");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_key"), "set_root_key", "is_root_key");
+	BIND_BITFIELD_FLAG(SPACE_AFTER_COLON);
+	BIND_BITFIELD_FLAG(SPACE_AFTER_COMMA);
+
 	ClassDB::bind_static_method("JSON", D_METHOD("stringify", "data", "indent", "sort_keys", "full_precision"), &JSON::stringify, DEFVAL(""), DEFVAL(true), DEFVAL(false));
 	ClassDB::bind_static_method("JSON", D_METHOD("parse_string", "json_string"), &JSON::parse_string);
-	ClassDB::bind_method(D_METHOD("parse", "json_text", "keep_text"), &JSON::parse, DEFVAL(false));
-
-	ClassDB::bind_method(D_METHOD("get_data"), &JSON::get_data);
-	ClassDB::bind_method(D_METHOD("set_data", "data"), &JSON::set_data);
-	ClassDB::bind_method(D_METHOD("get_parsed_text"), &JSON::get_parsed_text);
-	ClassDB::bind_method(D_METHOD("get_error_line"), &JSON::get_error_line);
-	ClassDB::bind_method(D_METHOD("get_error_message"), &JSON::get_error_message);
-
 	ClassDB::bind_static_method("JSON", D_METHOD("from_native", "variant", "full_objects"), &JSON::from_native, DEFVAL(false));
 	ClassDB::bind_static_method("JSON", D_METHOD("to_native", "json", "allow_objects"), &JSON::to_native, DEFVAL(false));
-	ClassDB::bind_static_method("JSON", D_METHOD("serialize", "resource", "options"), &JSON::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("JSON", D_METHOD("deserialize", "text", "type_hint", "options"), &JSON::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
-
-	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data", "get_data"); // Ensures that it can be serialized as binary.
+	ClassDB::bind_static_method("JSON", D_METHOD("serialize", "resource", "options", "format"), &JSON::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+	ClassDB::bind_static_method("JSON", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &JSON::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
 }
 
 #define TYPE "type"
@@ -1537,3 +1560,56 @@ Variant JSON::_to_native(const Variant &p_json, bool p_allow_objects, int p_dept
 #undef VALUE_TYPE
 #undef ARGS
 #undef PROPS
+
+/////////////////////////////////////////////////////////////////////////////
+// JSON.
+
+String JSON::get_marker_type(const Variant &p_data) {
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return String();
+	}
+	const Dictionary dict = p_data;
+	const Variant type = dict.get(ResourceTextSerializer::KEY_TYPE, Variant());
+	if (type.get_type() != Variant::STRING) {
+		return String();
+	}
+	const String type_name = type;
+	if (type_name == "JSON" || !ResourceTextSerializer::is_resource_type(type_name)) {
+		return String();
+	}
+	return type_name;
+}
+
+Error JSON::write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+	Dictionary tree;
+	const Error err = ResourceTextSerializer::encode_resource(p_resource, p_options, true, tree, r_error);
+	if (err != OK) {
+		return err;
+	}
+	r_text = JSON::stringify(tree, p_options.indent, p_options.sort_keys, true);
+	if (!p_options.indent.is_empty()) {
+		r_text += "\n";
+	}
+	return OK;
+}
+
+Error JSON::parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
+	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
+	Ref<JSON> json;
+	json.instantiate();
+	const Error err = json->parse(p_text);
+	if (err != OK) {
+		r_error = vformat("JSON parse error on line %d: %s", json->get_error_line(), json->get_error_message());
+		return hint.is_empty() ? ERR_FILE_UNRECOGNIZED : ERR_PARSE_ERROR;
+	}
+	const Variant data = json->get_data();
+	if (hint.is_empty() && JSON::get_marker_type(data).is_empty()) {
+		r_error = vformat("The JSON has no key \"%s\" with a Resource type.", ResourceTextSerializer::KEY_TYPE);
+		return ERR_FILE_UNRECOGNIZED;
+	}
+	if (data.get_type() != Variant::DICTIONARY) {
+		r_error = "The JSON must contain an object.";
+		return ERR_INVALID_DATA;
+	}
+	return ResourceTextSerializer::decode_resource(data, hint, r_resource, r_error);
+}

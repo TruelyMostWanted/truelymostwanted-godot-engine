@@ -36,6 +36,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/serializer_options.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -48,7 +49,7 @@ static Ref<FlowGraph> make_graph(int &r_start, int &r_branch, int &r_end, int &r
 	Ref<FlowVariable> variable;
 	variable.instantiate();
 	variable->set_variable_name("ready");
-	variable->set_type(Variant::BOOL);
+	variable->set_variable_type(Variant::BOOL);
 	TypedArray<FlowVariable> variables;
 	variables.push_back(variable);
 	graph->set_variables(variables);
@@ -101,7 +102,7 @@ TEST_CASE("[FlowGraph] Ports, titles and categories of built-in nodes") {
 	CHECK(branch->get_category() == "Flow");
 	REQUIRE(branch->find_input_port("condition").is_valid());
 	CHECK(branch->find_input_port("condition")->get_kind() == FlowPort::PORT_KIND_DATA);
-	CHECK(branch->find_input_port("condition")->get_type() == Variant::BOOL);
+	CHECK(branch->find_input_port("condition")->get_port_type() == Variant::BOOL);
 	CHECK(branch->find_output_port("true")->get_kind() == FlowPort::PORT_KIND_FLOW);
 	CHECK(branch->get_output_ports().size() == 2);
 
@@ -143,6 +144,27 @@ TEST_CASE("[FlowGraph] Node ids are owned by the graph and never reused") {
 	CHECK(graph->get_connections().is_empty());
 	CHECK(graph->add_node(memnew(FlowStartNode)) == 2);
 	CHECK(graph->get_node_ids() == PackedInt32Array({ 1, 2 }));
+}
+
+TEST_CASE("[FlowGraph] One start node") {
+	Ref<FlowGraph> graph;
+	graph.instantiate();
+	const int first = graph->add_node(memnew(FlowStartNode));
+	const int second = graph->add_node(memnew(FlowStartNode));
+	const int end = graph->add_node(memnew(FlowEndNode));
+	CHECK(graph->get_start_node_id() == first);
+	CHECK(has_issue(graph->validate(), FlowGraphValidation::ISSUE_KIND_MULTIPLE_START, second));
+	CHECK_FALSE(has_issue(graph->validate(), FlowGraphValidation::ISSUE_KIND_MULTIPLE_START, first));
+
+	graph->set_start_node_id(end);
+	CHECK(has_issue(graph->validate(), FlowGraphValidation::ISSUE_KIND_INVALID_START, end));
+
+	graph->set_start_node_id(first);
+	graph->remove_node(first);
+	CHECK(graph->get_start_node_id() == second); // The remaining start node takes over.
+	CHECK_FALSE(has_issue(graph->validate(), FlowGraphValidation::ISSUE_KIND_MULTIPLE_START, second));
+	graph->remove_node(second);
+	CHECK(graph->get_start_node_id() == FlowGraph::NODE_ID_NONE);
 }
 
 TEST_CASE("[FlowGraph] A node can't be added to two graphs") {
@@ -298,7 +320,10 @@ TEST_CASE("[FlowGraph] Round trip through ResourceTextSerializer (JSON)") {
 	Ref<FlowGraph> graph = make_graph(start, branch, end, get);
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	REQUIRE(serializer != nullptr);
-	const String text = serializer->serialize(graph, ResourceTextSerializer::FORMAT_JSON);
+	Ref<SerializerOptions> options;
+	options.instantiate();
+	options->set_include_metadata(true);
+	const String text = serializer->serialize(graph, ResourceTextSerializer::FORMAT_JSON, options);
 	CHECK_FALSE(text.is_empty());
 	const Ref<FlowGraph> loaded = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON);
 	check_same_graph(graph, loaded);

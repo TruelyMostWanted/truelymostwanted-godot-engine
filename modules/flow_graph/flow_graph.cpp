@@ -86,6 +86,8 @@ void FlowGraphValidation::_bind_methods() {
 	BIND_ENUM_CONSTANT(ISSUE_KIND_UNDECLARED_VARIABLE);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_DATA_CYCLE);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_NODE_WARNING);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_MULTIPLE_START);
+	BIND_ENUM_CONSTANT(ISSUE_KIND_INVALID_START);
 	BIND_ENUM_CONSTANT(ISSUE_KIND_MAX);
 }
 
@@ -174,8 +176,8 @@ Error FlowGraph::_check_connection(int p_from_id, const StringName &p_from_port,
 		r_reason = "A flow port can only be connected to a flow port, a data port only to a data port.";
 		return ERR_INVALID_PARAMETER;
 	}
-	if (output->get_kind() == FlowPort::PORT_KIND_DATA && !FlowPort::is_type_compatible(output->get_type(), input->get_type())) {
-		r_reason = vformat("The type %s doesn't fit the type %s.", Variant::get_type_name(output->get_type()), Variant::get_type_name(input->get_type()));
+	if (output->get_kind() == FlowPort::PORT_KIND_DATA && !FlowPort::is_type_compatible(output->get_port_type(), input->get_port_type())) {
+		r_reason = vformat("The type %s doesn't fit the type %s.", Variant::get_type_name(output->get_port_type()), Variant::get_type_name(input->get_port_type()));
 		return ERR_INVALID_PARAMETER;
 	}
 	_ensure_index();
@@ -295,7 +297,14 @@ void FlowGraph::remove_node(int p_id) {
 		}
 	}
 	if (start_node_id == p_id) {
+		// Another start node, if any, takes over.
 		start_node_id = NODE_ID_NONE;
+		for (uint32_t i = 0; i < nodes.size(); i++) {
+			if (Object::cast_to<FlowStartNode>(nodes[i].ptr()) != nullptr) {
+				start_node_id = node_ids[i];
+				break;
+			}
+		}
 	}
 	for (int i = 0; i < frames.size(); i++) {
 		const Ref<FlowFrame> frame = frames[i];
@@ -422,6 +431,34 @@ PackedInt32Array FlowGraph::find_flow_path(int p_from_id, int p_to_id) const {
 	return path;
 }
 
+int FlowGraph::get_flow_target(int p_from_id, const StringName &p_from_port) const {
+	_ensure_index();
+	const LocalVector<uint32_t> *outputs = output_index.getptr(p_from_id);
+	if (outputs != nullptr) {
+		for (uint32_t index : *outputs) {
+			if (connections[index].from_port == p_from_port) {
+				return connections[index].to_id;
+			}
+		}
+	}
+	return NODE_ID_NONE;
+}
+
+bool FlowGraph::get_data_source(int p_to_id, const StringName &p_to_port, int &r_from_id, StringName &r_from_port) const {
+	_ensure_index();
+	const LocalVector<uint32_t> *inputs = input_index.getptr(p_to_id);
+	if (inputs != nullptr) {
+		for (uint32_t index : *inputs) {
+			if (connections[index].to_port == p_to_port) {
+				r_from_id = connections[index].from_id;
+				r_from_port = connections[index].from_port;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void FlowGraph::set_frames(const TypedArray<FlowFrame> &p_frames) {
 	frames = p_frames;
 	emit_changed();
@@ -446,6 +483,8 @@ Ref<FlowGraphValidation> FlowGraph::validate() const {
 
 	if (!node_index.has(start_node_id)) {
 		result->add_issue(FlowGraphValidation::ISSUE_KIND_MISSING_START, NODE_ID_NONE, RTR("The graph has no start node (start_node_id is not a node of the graph)."));
+	} else if (Object::cast_to<FlowStartNode>(nodes[node_index[start_node_id]].ptr()) == nullptr) {
+		result->add_issue(FlowGraphValidation::ISSUE_KIND_INVALID_START, start_node_id, vformat(RTR("The start node %d is not a FlowStartNode."), start_node_id));
 	}
 
 	HashSet<StringName> declared;
@@ -458,6 +497,9 @@ Ref<FlowGraphValidation> FlowGraph::validate() const {
 
 	for (const KeyValue<int, int> &kv : node_index) {
 		const Ref<FlowNode> &node = nodes[kv.value];
+		if (kv.key != start_node_id && Object::cast_to<FlowStartNode>(node.ptr()) != nullptr) {
+			result->add_issue(FlowGraphValidation::ISSUE_KIND_MULTIPLE_START, kv.key, vformat(RTR("Node %d is a second start node; only the start node %d starts the graph."), kv.key, start_node_id));
+		}
 		for (const String &warning : node->get_configuration_warnings()) {
 			result->add_issue(FlowGraphValidation::ISSUE_KIND_NODE_WARNING, kv.key, warning);
 		}
@@ -479,7 +521,7 @@ Ref<FlowGraphValidation> FlowGraph::validate() const {
 			result->add_issue(FlowGraphValidation::ISSUE_KIND_UNKNOWN_PORT, output.is_null() ? c.from_id : c.to_id, vformat(RTR("The connection %d:%s -> %d:%s uses a node or port that does not exist."), c.from_id, c.from_port, c.to_id, c.to_port));
 			continue;
 		}
-		if (output->get_kind() != input->get_kind() || (output->get_kind() == FlowPort::PORT_KIND_DATA && !FlowPort::is_type_compatible(output->get_type(), input->get_type()))) {
+		if (output->get_kind() != input->get_kind() || (output->get_kind() == FlowPort::PORT_KIND_DATA && !FlowPort::is_type_compatible(output->get_port_type(), input->get_port_type()))) {
 			result->add_issue(FlowGraphValidation::ISSUE_KIND_TYPE_MISMATCH, c.to_id, vformat(RTR("The output '%s' of node %d doesn't fit the input '%s' of node %d."), c.from_port, c.from_id, c.to_port, c.to_id));
 		}
 		if (output->get_kind() == FlowPort::PORT_KIND_FLOW) {

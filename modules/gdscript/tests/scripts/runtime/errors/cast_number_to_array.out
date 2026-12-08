@@ -1,0 +1,7 @@
+GDTEST_RUNTIME_ERROR
+~~ WARNING at line 3: (UNSAFE_CAST) Casting "Variant" to "Array" is unsafe.
+~~ WARNING at line 7: (UNSAFE_CALL_ARGUMENT) The argument 1 of the constructor "Array()" requires the subtype "Array", "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array", "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedColorArray", or "PackedVector4Array" but the supertype "Variant" was provided.
+~~ WARNING at line 11: (UNSAFE_CALL_ARGUMENT) The argument 1 of the constructor "Array()" requires the subtype "Array", "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array", "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedColorArray", or "PackedVector4Array" but the supertype "Variant" was provided.
+>> SCRIPT ERROR at runtime/errors/cast_number_to_array.gd:3 on subtest_float_as_array(): Invalid cast: could not convert value to 'Array'.
+>> SCRIPT ERROR at runtime/errors/cast_number_to_array.gd:7 on subtest_bool_capacity(): Invalid type in 'Array' constructor. Cannot convert argument 1 from bool to int.
+>> SCRIPT ERROR at runtime/errors/cast_number_to_array.gd:11 on subtest_negative_capacity(): Invalid type in 'Array' constructor. Cannot convert argument 1 from int to int.

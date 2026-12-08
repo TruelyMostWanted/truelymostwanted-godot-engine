@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAMLReader" inherits="RecordReader" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a YAML table file record by record.
+	</brief_description>
+	<description>
+		[YAMLReader] reads a YAML table file, one record at a time. The table is a block sequence of mappings at the root, or a block sequence or a mapping of mappings under one root key ([code]Items:[/code]); the key of each entry of a mapping becomes the cell [code]Key[/code]. It is the format [YAMLWriter] and [method DataTable.save] write. The reader cuts each record out of the file by its indentation and parses only that record with [YAML].
+		Other layouts (flow style, several root keys or documents) cannot be cut: the file is parsed once ([method RecordReader.is_streamed] returns [code]false[/code]).
+		[codeblocks]
+		[gdscript]
+		var reader = YAMLReader.open("user://items.yaml")
+		var first_page = reader.read_records(50)
+		[/gdscript]
+		[csharp]
+		var reader = YamlReader.Open("user://items.yaml");
+		var firstPage = reader.ReadRecords(50);
+		[/csharp]
+		[/codeblocks]
+		See [RecordReader] for reading, seeking, errors and the whole file fallback.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="open" qualifiers="static">
+			<return type="YAMLReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="YAML" default="null" />
+			<description>
+				Opens the file at [param path] and reads what comes before the first record. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened or holds no table.
+				[param format]: A [YAML] whose properties set the text, for example [member YAML.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="open_buffer" qualifiers="static">
+			<return type="YAMLReader" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="YAML" default="null" />
+			<description>
+				Like [method open], for a document that is already in memory, for example from a download. The bytes are kept until the reader is closed.
+				[param format]: A [YAML] whose properties set the text, for example [member YAML.indent]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+	</methods>
+</class>

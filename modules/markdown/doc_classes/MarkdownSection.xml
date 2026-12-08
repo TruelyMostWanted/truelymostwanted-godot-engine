@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MarkdownSection" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A heading of a [Markdown] file with its position and text.
+	</brief_description>
+	<description>
+		A read-only snapshot of one heading, returned by [method Markdown.get_sections] and [method Markdown.get_section]. It does not follow the [Markdown]: after the text changed, the section is stale; get the sections again. Edit through the methods of [Markdown].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="level" type="int" setter="" getter="get_level" default="1">
+			The heading level, 1 for [code]#[/code] to 6 for [code]######[/code].
+		</member>
+		<member name="line_end" type="int" setter="" getter="get_line_end" default="1">
+			The last line of the section including its subsections (counted from 1).
+		</member>
+		<member name="line_start" type="int" setter="" getter="get_line_start" default="1">
+			The line of the heading (counted from 1).
+		</member>
+		<member name="parent" type="int" setter="" getter="get_parent" default="-1">
+			The index of the parent section in [method Markdown.get_sections], or [code]-1[/code] for a top-level section.
+		</member>
+		<member name="text" type="String" setter="" getter="get_text" default="&quot;&quot;">
+			The text of the section without the heading line and without its subsections (up to the next heading), as in the file.
+		</member>
+		<member name="title" type="String" setter="" getter="get_title" default="&quot;&quot;">
+			The title of the heading without the [code]#[/code] marks and without a closing [code]#[/code] sequence.
+		</member>
+	</members>
+</class>

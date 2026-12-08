@@ -31,9 +31,14 @@
 #include "syntax_highlighters.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
+#include "core/io/resource_text_serializer.h"
+#include "core/io/text_data_file.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/gui/text_edit.h"
 #include "scene/resources/shader.h"
 #include "servers/rendering/shader_preprocessor.h"
 #include "servers/rendering/shader_types.h"
@@ -205,17 +210,38 @@ Ref<EditorSyntaxHighlighter> EditorPlainTextSyntaxHighlighter::_create() const {
 
 ////
 
-void EditorJSONSyntaxHighlighter::_update_cache() {
-	highlighter->set_text_edit(text_edit);
-	highlighter->clear_keyword_colors();
-	highlighter->clear_member_keyword_colors();
-	highlighter->clear_color_regions();
+EditorDataSyntaxHighlighter::EditorDataSyntaxHighlighter(DataTable::Format p_format) {
+	highlighter = DataSyntaxHighlighter::create(p_format);
+}
 
-	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
-	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+void EditorDataSyntaxHighlighter::_update_cache() {
+	if (highlighter.is_null()) {
+		return;
+	}
+	const String prefix = "text_editor/theme/highlighting/";
+	DataSyntaxHighlighter::Colors colors;
+	colors.text = EDITOR_GET(prefix + "text_color");
+	colors.symbol = EDITOR_GET(prefix + "symbol_color");
+	colors.number = EDITOR_GET(prefix + "number_color");
+	colors.string = EDITOR_GET(prefix + "string_color");
+	colors.comment = EDITOR_GET(prefix + "comment_color");
+	colors.keyword = EDITOR_GET(prefix + "keyword_color");
+	colors.function = EDITOR_GET(prefix + "function_color");
+	colors.member = EDITOR_GET(prefix + "member_variable_color");
+	colors.base_type = EDITOR_GET(prefix + "base_type_color");
+	highlighter->set_colors(colors);
+	_setup_highlighter(highlighter.ptr());
+	highlighter->set_text_edit(text_edit); // Also updates its cache.
+}
 
-	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
-	highlighter->add_color_region("\"", "\"", string_color);
+void EditorDataSyntaxHighlighter::_clear_highlighting_cache() {
+	if (highlighter.is_valid()) {
+		highlighter->clear_highlighting_cache();
+	}
+}
+
+Dictionary EditorDataSyntaxHighlighter::_get_line_syntax_highlighting_impl(int p_line) {
+	return highlighter.is_valid() ? highlighter->get_line_syntax_highlighting(p_line) : Dictionary();
 }
 
 Ref<EditorSyntaxHighlighter> EditorJSONSyntaxHighlighter::_create() const {
@@ -272,40 +298,29 @@ Ref<EditorSyntaxHighlighter> EditorMarkdownSyntaxHighlighter::_create() const {
 
 ////
 
-void EditorConfigFileSyntaxHighlighter::_update_cache() {
-	highlighter->set_text_edit(text_edit);
-	highlighter->clear_keyword_colors();
-	highlighter->clear_member_keyword_colors();
-	highlighter->clear_color_regions();
-
-	highlighter->set_symbol_color(EDITOR_GET("text_editor/theme/highlighting/symbol_color"));
-	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
-	// Assume that all function-style syntax is for types such as `Vector2()` and `PackedStringArray()`.
-	highlighter->set_function_color(EDITOR_GET("text_editor/theme/highlighting/base_type_color"));
-
-	// Disable member variable highlighting as it's not relevant for ConfigFile.
-	highlighter->set_member_variable_color(EDITOR_GET("text_editor/theme/highlighting/text_color"));
-
-	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
-	highlighter->add_color_region("\"", "\"", string_color);
-
-	// FIXME: Sections in ConfigFile must be at the beginning of a line. Otherwise, it can be an array within a line.
-	const Color function_color = EDITOR_GET("text_editor/theme/highlighting/function_color");
-	highlighter->add_color_region("[", "]", function_color);
-
-	const Color keyword_color = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
-	highlighter->add_keyword_color("true", keyword_color);
-	highlighter->add_keyword_color("false", keyword_color);
-	highlighter->add_keyword_color("null", keyword_color);
-	highlighter->add_keyword_color("ExtResource", keyword_color);
-	highlighter->add_keyword_color("SubResource", keyword_color);
-
-	const Color comment_color = EDITOR_GET("text_editor/theme/highlighting/comment_color");
-	highlighter->add_color_region(";", "", comment_color);
-}
-
 Ref<EditorSyntaxHighlighter> EditorConfigFileSyntaxHighlighter::_create() const {
 	Ref<EditorConfigFileSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+void EditorCSVSyntaxHighlighter::_setup_highlighter(DataSyntaxHighlighter *p_highlighter) {
+	Ref<TextDataFile> data_file = _get_edited_resource();
+	p_highlighter->set_delimiter(CSV::get_delimiter_char(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file)));
+}
+
+Ref<EditorSyntaxHighlighter> EditorCSVSyntaxHighlighter::_create() const {
+	Ref<EditorCSVSyntaxHighlighter> syntax_highlighter;
+	syntax_highlighter.instantiate();
+	return syntax_highlighter;
+}
+
+////
+
+Ref<EditorSyntaxHighlighter> EditorXMLSyntaxHighlighter::_create() const {
+	Ref<EditorXMLSyntaxHighlighter> syntax_highlighter;
 	syntax_highlighter.instantiate();
 	return syntax_highlighter;
 }

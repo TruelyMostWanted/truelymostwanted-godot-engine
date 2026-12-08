@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementItem" inherits="PanelContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Shows one achievement: icon, name, description, progress and unlock date.
+	</brief_description>
+	<description>
+		Shows the achievement [member achievement] of [AchievementsServer] and updates on the server signals, never per frame. A hidden locked achievement shows its [member Achievement.hidden_text]; a locked one without [member Achievement.icon_locked] shows its icon with [theme_item icon_locked_modulate].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="achievement" type="StringName" setter="set_achievement" getter="get_achievement" default="&amp;&quot;&quot;">
+			The full id of the achievement.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="description_color" data_type="color" type="Color" default="Color(0.7, 0.7, 0.7, 1)">
+			The color of the description and of the unlock date.
+		</theme_item>
+		<theme_item name="icon_locked_modulate" data_type="color" type="Color" default="Color(0.35, 0.35, 0.35, 1)">
+			The color the icon is multiplied with while the achievement is locked and has no [member Achievement.icon_locked].
+		</theme_item>
+		<theme_item name="icon_size" data_type="constant" type="int" default="64">
+			The width and height of the icon.
+		</theme_item>
+		<theme_item name="separation" data_type="constant" type="int" default="8">
+			The space between the icon and the text.
+		</theme_item>
+	</theme_items>
+</class>

@@ -32,6 +32,7 @@
 
 #include "../tile_map.h"
 #include "../tile_map_layer.h"
+#include "tile_map_path_graph_editor.h"
 #include "tiles_editor_plugin.h"
 
 #include "core/input/input.h"
@@ -4158,6 +4159,7 @@ Vector<Vector2i> TileMapLayerEditor::get_line(const TileMapLayer *p_tile_map_lay
 
 void TileMapLayerEditor::_tile_map_layer_changed() {
 	tile_map_layer_changed_needs_update = true;
+	path_graph_editor->queue_rebuild();
 }
 
 void TileMapLayerEditor::_tab_changed(int p_tab_id) {
@@ -4319,6 +4321,10 @@ bool TileMapLayerEditor::forward_canvas_gui_input(const Ref<InputEvent> &p_event
 		return true;
 	}
 
+	if (path_graph_editor->forward_canvas_gui_input(_get_edited_layer(), p_event)) {
+		return true;
+	}
+
 	return tabs_plugins[tabs_bar->get_current_tab()]->forward_canvas_gui_input(p_event);
 }
 
@@ -4335,6 +4341,64 @@ void TileMapLayerEditor::forward_canvas_draw_over_viewport(Control *p_overlay) {
 	custom_overlay->queue_redraw();
 }
 
+void TileMapLayerEditor::_draw_quadrants(const TileMapLayer *p_layer, const Ref<TileSet> &p_tile_set, const Transform2D &p_xform, const Transform2D &p_xform_inv) {
+	// Cell-aligned outline of a quadrant. Square tiles use the cell corners, other shapes the cell centers.
+	const Vector2 half_tile = p_tile_set->get_tile_shape() == TileSet::TILE_SHAPE_SQUARE ? Vector2(p_tile_set->get_tile_size()) / 2.0 : Vector2();
+	auto quadrant_polygon = [&](const Rect2i &p_rect) {
+		Vector<Vector2> points;
+		const Vector2i a = p_rect.position;
+		const Vector2i b = p_rect.position + p_rect.size;
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(a) - half_tile));
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(Vector2i(b.x, a.y)) - half_tile));
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(b) - half_tile));
+		points.push_back(p_xform.xform(p_tile_set->map_to_local(Vector2i(a.x, b.y)) - half_tile));
+		return points;
+	};
+
+	const Color rendering_tint = Color(1, 0.3, 0.3, 0.25);
+	const Color physics_tint = Color(0.3, 0.5, 1, 0.25);
+	const Color grid_color = Color(1, 1, 1, 0.15);
+
+	// Cells that cover the visible area (the four corners, so rotated and isometric views work too), plus one as margin.
+	const Rect2 view_local = p_xform_inv.xform(Rect2(Vector2(), custom_overlay->get_size()));
+	const Vector2 corners[4] = { view_local.position, view_local.position + Vector2(view_local.size.x, 0), view_local.position + Vector2(0, view_local.size.y), view_local.position + view_local.size };
+	Vector2i cell_lo = p_tile_set->local_to_map(corners[0]);
+	Vector2i cell_hi = cell_lo;
+	for (int i = 1; i < 4; i++) {
+		const Vector2i c = p_tile_set->local_to_map(corners[i]);
+		cell_lo = cell_lo.min(c);
+		cell_hi = cell_hi.max(c);
+	}
+	const Rect2i view_cells = Rect2i(cell_lo - Vector2i(1, 1), cell_hi - cell_lo + Vector2i(3, 3));
+	const Vector2i lo = p_layer->get_rendering_quadrant_at(view_cells.position) - Vector2i(1, 1);
+	const Vector2i hi = p_layer->get_rendering_quadrant_at(view_cells.get_end()) + Vector2i(1, 1);
+
+	// Grid of the quadrants on screen (rendering quadrants), only while it stays readable.
+	if ((int64_t(hi.x) - lo.x + 1) * (int64_t(hi.y) - lo.y + 1) <= 400) {
+		for (int y = lo.y; y <= hi.y; y++) {
+			for (int x = lo.x; x <= hi.x; x++) {
+				Vector<Vector2> points = quadrant_polygon(p_layer->get_rendering_quadrant_rect(Vector2i(x, y)));
+				points.push_back(points[0]);
+				custom_overlay->draw_polyline(points, grid_color);
+			}
+		}
+	}
+
+	// Disabled quadrants are tinted, independent of the zoom, but only those in the visible area are drawn.
+	for (const Vector2i &q : p_layer->get_disabled_rendering_quadrants_set()) {
+		if (q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y) {
+			custom_overlay->draw_colored_polygon(quadrant_polygon(p_layer->get_rendering_quadrant_rect(q)), rendering_tint);
+		}
+	}
+	// The physics quadrants have their own size: compare their cell rect with the visible cells.
+	for (const Vector2i &q : p_layer->get_disabled_physics_quadrants_set()) {
+		const Rect2i rect = p_layer->get_physics_quadrant_rect(q);
+		if (rect.intersects(view_cells)) {
+			custom_overlay->draw_colored_polygon(quadrant_polygon(rect), physics_tint);
+		}
+	}
+}
+
 void TileMapLayerEditor::_draw_overlay() {
 	const TileMapLayer *edited_layer = _get_edited_layer();
 	if (!edited_layer || !edited_layer->is_visible_in_tree()) {
@@ -4349,6 +4413,10 @@ void TileMapLayerEditor::_draw_overlay() {
 	Transform2D xform = CanvasItemEditor::get_singleton()->get_canvas_transform() * edited_layer->get_global_transform_with_canvas();
 	Transform2D xform_inv = xform.affine_inverse();
 	Vector2i tile_shape_size = tile_set->get_tile_size();
+
+	path_graph_editor->draw(custom_overlay, _get_edited_layer(), xform);
+
+	_draw_quadrants(edited_layer, tile_set, xform, xform_inv);
 
 	// Fade the overlay out when size too small.
 	Vector2 hint_distance = xform.get_scale() * tile_shape_size;
@@ -4618,16 +4686,45 @@ void TileMapLayerEditor::_check_coordinate_settings() {
 }
 
 void TileMapLayerEditor::_convert_cells_confirmed() {
-	const TileMapLayer *edited_layer = _get_edited_layer();
+	TileMapLayer *edited_layer = _get_edited_layer();
 	ERR_FAIL_NULL(edited_layer);
-	const Vector<TileMapLayer *> layers = _get_layers_with_tile_set(edited_layer->get_tile_set());
+	const Ref<TileSet> tile_set = edited_layer->get_tile_set();
+	ERR_FAIL_COND(tile_set.is_null());
+	const Vector<TileMapLayer *> layers = _get_layers_with_tile_set(tile_set);
+	const TileSet::CoordinateSystem new_system = tile_set->get_coordinate_system();
+	// One action in the scene's history with the TileSet settings, so one undo restores the settings and the cells
+	// together, whichever history has the focus.
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Convert Tile Coordinates"));
+	undo_redo->create_action(TTR("Convert Tile Coordinates"), UndoRedo::MERGE_DISABLE, edited_layer);
+	undo_redo->add_do_property(tile_set.ptr(), "tile_layout", tile_set->get_tile_layout());
+	undo_redo->add_do_property(tile_set.ptr(), "swap_x_and_y_axis", new_system.swap_x_and_y_axis);
+	undo_redo->add_do_property(tile_set.ptr(), "flip_x", new_system.flip_x);
+	undo_redo->add_do_property(tile_set.ptr(), "flip_y", new_system.flip_y);
 	for (TileMapLayer *layer : layers) {
 		undo_redo->add_do_method(layer, "convert_cell_coordinates", convert_from_layout, convert_from_system.swap_x_and_y_axis, convert_from_system.flip_x, convert_from_system.flip_y);
 		undo_redo->add_undo_property(layer, "tile_map_data", layer->get("tile_map_data"));
 	}
+	undo_redo->add_undo_property(tile_set.ptr(), "tile_layout", convert_from_layout);
+	undo_redo->add_undo_property(tile_set.ptr(), "swap_x_and_y_axis", convert_from_system.swap_x_and_y_axis);
+	undo_redo->add_undo_property(tile_set.ptr(), "flip_x", convert_from_system.flip_x);
+	undo_redo->add_undo_property(tile_set.ptr(), "flip_y", convert_from_system.flip_y);
+	undo_redo->add_do_method(this, "_sync_coordinate_settings");
+	undo_redo->add_undo_method(this, "_sync_coordinate_settings");
 	undo_redo->commit_action();
+}
+
+void TileMapLayerEditor::_sync_coordinate_settings() {
+	// After undo or redo of a conversion, the cells match the settings: no dialog.
+	const TileMapLayer *edited_layer = _get_edited_layer();
+	const Ref<TileSet> tile_set = edited_layer ? edited_layer->get_tile_set() : Ref<TileSet>();
+	if (tile_set.is_valid() && tile_set->get_instance_id() == known_tile_set_id) {
+		known_tile_layout = tile_set->get_tile_layout();
+		known_coordinate_system = tile_set->get_coordinate_system();
+	}
+}
+
+void TileMapLayerEditor::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("_sync_coordinate_settings"), &TileMapLayerEditor::_sync_coordinate_settings);
 }
 
 TileMapLayerEditor::TileMapLayerEditor() {
@@ -4759,6 +4856,9 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	toggle_grid_button->set_tooltip_text(TTRC("Toggle grid visibility."));
 	toggle_grid_button->connect(SceneStringName(toggled), callable_mp(this, &TileMapLayerEditor::_on_grid_toggled));
 	tile_map_toolbar->add_child(toggle_grid_button);
+
+	path_graph_editor = memnew(TileMapPathGraphEditor);
+	tile_map_toolbar->add_child(path_graph_editor);
 
 	// Advanced settings menu button.
 	advanced_menu_button = memnew(MenuButton);

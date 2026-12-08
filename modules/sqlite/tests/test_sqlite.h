@@ -39,6 +39,11 @@
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "../editor/database_table_dialog.h"
+#include "../editor/sqlite_table_file.h"
+#endif
+
 namespace TestSQLite {
 
 [[maybe_unused]] static String _fresh_db_path(const String &p_name) {
@@ -433,5 +438,213 @@ TEST_CASE("[SQLite] Database files as resources") {
 	db.unref();
 	DirAccess::remove_absolute(db_path);
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[SQLite] Database dock saves pending edits in one transaction") {
+	const String db_path = _fresh_db_path("sqlite_table_editor.db");
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	REQUIRE(db->open(db_path) == OK);
+	REQUIRE(db->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price REAL DEFAULT 1.5);"
+						"INSERT INTO items VALUES (1, 'a', 2.0), (2, 'b', 3.0), (3, 'c', 4.0);") == OK);
+	const Vector<String> id_key = { "id" };
+	Variant failed;
+	String message;
+
+	// Update, delete and insert; the new row gets the column default.
+	Dictionary changed_values;
+	changed_values["name"] = "apple";
+	changed_values["price"] = 9.5;
+	Dictionary changed_rows;
+	changed_rows[Array{ 1 }] = changed_values;
+	Dictionary deleted_rows;
+	deleted_rows[Array{ 2 }] = true;
+	Dictionary new_row;
+	new_row["name"] = "d";
+	CHECK(SQLiteTableFile::apply_changes(db, "items", id_key, Array{ changed_rows, deleted_rows, Array{ new_row } }, failed, message) == OK);
+	CHECK(failed.get_type() == Variant::NIL);
+	TypedArray<Dictionary> rows = db->query("SELECT id, name, price FROM items ORDER BY id;");
+	REQUIRE(rows.size() == 3);
+	CHECK(Dictionary(rows[0])["name"] == Variant("apple"));
+	CHECK(double(Dictionary(rows[0])["price"]) == doctest::Approx(9.5));
+	CHECK(int64_t(Dictionary(rows[1])["id"]) == 3);
+	CHECK(Dictionary(rows[2])["name"] == Variant("d"));
+	CHECK(double(Dictionary(rows[2])["price"]) == doctest::Approx(1.5));
+
+	// A failing row rolls back the whole save and is reported.
+	Dictionary rename;
+	rename["name"] = "changed";
+	Dictionary rename_rows;
+	rename_rows[Array{ 3 }] = rename;
+	Dictionary null_row;
+	null_row["name"] = Variant();
+	CHECK(SQLiteTableFile::apply_changes(db, "items", id_key, Array{ rename_rows, Dictionary(), Array{ null_row } }, failed, message) != OK);
+	CHECK(failed == Variant(0));
+	CHECK(message.contains("NOT NULL"));
+	CHECK_FALSE(db->is_in_transaction());
+	rows = db->query("SELECT name FROM items WHERE id = 3;");
+	CHECK(Dictionary(rows[0])["name"] == Variant("c"));
+
+	// Without a primary key, the rowid is the key.
+	REQUIRE(db->execute("CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('x'), ('y');") == OK);
+	const Vector<String> rowid_key = { "rowid" };
+	Dictionary deleted_note;
+	deleted_note[Array{ 2 }] = true;
+	CHECK(SQLiteTableFile::apply_changes(db, "notes", rowid_key, Array{ Dictionary(), deleted_note, Array() }, failed, message) == OK);
+	CHECK(db->get_row_count("notes") == 1);
+
+	// WITHOUT ROWID tables use their primary key; a duplicate key fails.
+	REQUIRE(db->execute("CREATE TABLE pairs (a TEXT, b INTEGER, value TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;"
+						"INSERT INTO pairs VALUES ('k', 1, 'old');") == OK);
+	const Vector<String> pair_key = { "a", "b" };
+	Dictionary new_value;
+	new_value["value"] = "new";
+	Dictionary pair_rows;
+	pair_rows[Array{ "k", 1 }] = new_value;
+	CHECK(SQLiteTableFile::apply_changes(db, "pairs", pair_key, Array{ pair_rows, Dictionary(), Array() }, failed, message) == OK);
+	rows = db->query("SELECT value FROM pairs;");
+	CHECK(Dictionary(rows[0])["value"] == Variant("new"));
+	Dictionary duplicate;
+	duplicate["a"] = "k";
+	duplicate["b"] = 1;
+	CHECK(SQLiteTableFile::apply_changes(db, "pairs", pair_key, Array{ Dictionary(), Dictionary(), Array{ duplicate } }, failed, message) != OK);
+	CHECK(message.contains("UNIQUE"));
+
+	// Rowid tables allow NULL in a primary key; the key still matches.
+	REQUIRE(db->execute("CREATE TABLE tags (name TEXT PRIMARY KEY, n INTEGER); INSERT INTO tags VALUES (NULL, 1);") == OK);
+	const Vector<String> name_key = { "name" };
+	Dictionary count_value;
+	count_value["n"] = 2;
+	Dictionary tag_rows;
+	tag_rows[Array{ Variant() }] = count_value;
+	CHECK(SQLiteTableFile::apply_changes(db, "tags", name_key, Array{ tag_rows, Dictionary(), Array() }, failed, message) == OK);
+	rows = db->query("SELECT n FROM tags;");
+	CHECK(int64_t(Dictionary(rows[0])["n"]) == 2);
+
+	db->close();
+	DirAccess::remove_absolute(db_path);
+}
+
+TEST_CASE("[SQLite] Database dock: keys, views and a save of several tables") {
+	const String db_path = _fresh_db_path("sqlite_database_dock.db");
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	REQUIRE(db->open(db_path) == OK);
+	REQUIRE(db->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+						"CREATE TABLE notes (text TEXT);"
+						"CREATE TABLE pairs (b INTEGER, a TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;"
+						"CREATE VIEW item_names AS SELECT name FROM items;"
+						"INSERT INTO items VALUES (1, 'a');") == OK);
+
+	// Primary key columns in key order; "rowid" without a primary key.
+	CHECK(SQLiteTableFile::get_key_columns(db, "items") == Vector<String>{ "id" });
+	CHECK(SQLiteTableFile::get_key_columns(db, "notes") == Vector<String>{ "rowid" });
+	const Vector<String> pair_key = { "a", "b" };
+	CHECK(SQLiteTableFile::get_key_columns(db, "pairs") == pair_key);
+
+	// A column named "rowid" hides the rowid: the next alias is used.
+	REQUIRE(db->execute("CREATE TABLE odd (rowid TEXT, oid TEXT);") == OK);
+	CHECK(SQLiteTableFile::get_key_columns(db, "odd") == Vector<String>{ "_rowid_" });
+
+	// Quoted names: a table and a column with a double quote and a space.
+	REQUIRE(db->execute("CREATE TABLE \"my \"\"items\" (\"the \"\"id\" INTEGER PRIMARY KEY, v TEXT); INSERT INTO \"my \"\"items\" VALUES (7, 'old');") == OK);
+	CHECK(SQLiteTableFile::get_key_columns(db, "my \"items") == Vector<String>{ "the \"id" });
+	Dictionary quoted_value;
+	quoted_value["v"] = "new";
+	Dictionary quoted_rows;
+	quoted_rows[Array{ 7 }] = quoted_value;
+	Variant quoted_failed;
+	String quoted_message;
+	CHECK(SQLiteTableFile::apply_changes(db, "my \"items", Vector<String>{ "the \"id" }, Array{ quoted_rows, Dictionary(), Array() }, quoted_failed, quoted_message) == OK);
+	CHECK(Dictionary(db->query("SELECT v FROM \"my \"\"items\";")[0])["v"] == Variant("new"));
+
+	// Views are listed apart from the tables.
+	CHECK(SQLiteTableFile::get_view_names(db) == PackedStringArray{ "item_names" });
+	CHECK_FALSE(db->get_table_names().has("item_names"));
+
+	// Inside a transaction, apply_changes() leaves commit and rollback to the caller (Save of several tables).
+	Variant failed;
+	String message;
+	Dictionary note;
+	note["text"] = "kept until the rollback";
+	Dictionary bad_item;
+	bad_item["name"] = Variant(); // NOT NULL fails.
+	REQUIRE(db->begin_transaction() == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "notes", Vector<String>{ "rowid" }, Array{ Dictionary(), Dictionary(), Array{ note } }, failed, message) == OK);
+	CHECK(db->is_in_transaction());
+	CHECK(SQLiteTableFile::apply_changes(db, "items", Vector<String>{ "id" }, Array{ Dictionary(), Dictionary(), Array{ bad_item } }, failed, message) != OK);
+	CHECK(failed == Variant(0));
+	CHECK(message.contains("NOT NULL"));
+	CHECK(db->is_in_transaction());
+	REQUIRE(db->rollback() == OK);
+	CHECK(db->get_row_count("notes") == 0);
+	CHECK(db->get_row_count("items") == 1);
+
+	db->close();
+	DirAccess::remove_absolute(db_path);
+}
+
+TEST_CASE("[SQLite] Database dock: Edit Table and Add Column") {
+	const String db_path = _fresh_db_path("sqlite_database_dock_columns.db");
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	REQUIRE(db->open(db_path) == OK);
+	REQUIRE(db->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, price REAL DEFAULT 1.5);"
+						"CREATE INDEX items_price ON items (price);"
+						"INSERT INTO items VALUES (1, 'a', 2.0), (2, 'b', 3.0);") == OK);
+	String message;
+
+	// Rename and a new column at the end: ALTER TABLE keeps the UNIQUE clause.
+	LocalVector<DatabaseTableDialog::ColumnSpec> columns = DatabaseTableDialog::read_columns(db, "items");
+	REQUIRE(columns.size() == 3);
+	CHECK(columns[0].primary_key);
+	CHECK(columns[1].not_null);
+	CHECK(columns[2].default_value == "1.5");
+	columns[1].name = "title";
+	DatabaseTableDialog::ColumnSpec weight;
+	weight.name = "weight";
+	weight.declared_type = "REAL";
+	weight.default_value = "0";
+	columns.push_back(weight);
+	CHECK(DatabaseTableDialog::apply_columns(db, "items", columns, message) == OK);
+	const PackedStringArray renamed_names = { "id", "title", "price", "weight" };
+	CHECK(db->get_column_names("items") == renamed_names);
+	CHECK(db->execute("INSERT INTO items (id, title) VALUES (3, 'a');") != OK); // Still UNIQUE.
+	CHECK(double(Dictionary(db->query("SELECT weight FROM items WHERE id = 1;")[0])["weight"]) == doctest::Approx(0.0));
+
+	// A type change and a new order: the table is copied with its rows and indexes.
+	columns = DatabaseTableDialog::read_columns(db, "items");
+	columns[2].declared_type = "NUMERIC";
+	const DatabaseTableDialog::ColumnSpec moved = columns[3];
+	columns.remove_at(3);
+	columns.insert(1, moved);
+	CHECK(DatabaseTableDialog::apply_columns(db, "items", columns, message) == OK);
+	const PackedStringArray copied_names = { "id", "weight", "title", "price" };
+	CHECK(db->get_column_names("items") == copied_names);
+	CHECK(db->get_row_count("items") == 2);
+	CHECK(Dictionary(db->query("SELECT title FROM items WHERE id = 2;")[0])["title"] == Variant("b"));
+	CHECK(db->query("SELECT name FROM sqlite_schema WHERE name = 'items_price';").size() == 1);
+	CHECK_FALSE(db->has_table("items_dock_copy"));
+
+	// A failing change writes nothing: NOT NULL without a default on a table with rows.
+	columns = DatabaseTableDialog::read_columns(db, "items");
+	DatabaseTableDialog::ColumnSpec required;
+	required.name = "required";
+	required.not_null = true;
+	columns.insert(0, required);
+	CHECK(DatabaseTableDialog::apply_columns(db, "items", columns, message) != OK);
+	CHECK(message.contains("NOT NULL"));
+	CHECK_FALSE(db->is_in_transaction());
+	CHECK(db->get_column_names("items") == copied_names);
+
+	// Duplicate names are refused before anything runs.
+	columns = DatabaseTableDialog::read_columns(db, "items");
+	columns[1].name = "ID";
+	CHECK(DatabaseTableDialog::apply_columns(db, "items", columns, message) == ERR_INVALID_PARAMETER);
+
+	db->close();
+	DirAccess::remove_absolute(db_path);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestSQLite

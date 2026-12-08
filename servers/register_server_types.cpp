@@ -97,7 +97,7 @@
 #include "servers/settings/input_settings_server.h"
 #include "servers/settings/language_settings.h"
 #include "servers/settings/language_settings_server.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/render_effect_settings.h"
 #include "servers/settings/render_effect_settings_server.h"
 #include "servers/settings/render_quality_settings.h"
@@ -116,6 +116,7 @@
 #include "servers/settings/window_settings_server.h"
 #include "servers/settings/xr_settings.h"
 #include "servers/settings/xr_settings_server.h"
+#include "servers/subtitle/dialogue_speaker.h"
 #include "servers/subtitle/subtitle.h"
 #include "servers/subtitle/subtitle_playback.h"
 #include "servers/subtitle/subtitle_resource_format.h"
@@ -248,6 +249,8 @@ void register_server_types() {
 	GDREGISTER_CLASS(SubtitleValidation);
 	GDREGISTER_CLASS(Subtitle);
 	GDREGISTER_CLASS(SubtitlePlayback);
+	GDREGISTER_CLASS(DialogueSpeaker);
+	GDREGISTER_CLASS(DialogueSpeakers);
 	GDREGISTER_ABSTRACT_CLASS(SubtitleServer);
 	subtitle_server = memnew(SubtitleServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("SubtitleServer", SubtitleServer::get_singleton(), "SubtitleServer"));
@@ -257,16 +260,14 @@ void register_server_types() {
 	ResourceSaver::add_resource_format_saver(resource_saver_subtitle);
 
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
-	GDREGISTER_VIRTUAL_CLASS(ListSettingsServer);
+	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
 	GDREGISTER_ABSTRACT_CLASS(SettingsServerManager);
 	settings_server_manager = memnew(SettingsServerManager);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("SettingsServerManager", SettingsServerManager::get_singleton(), "SettingsServerManager"));
 
 	GDREGISTER_CLASS(AudioDeviceSettings);
+	GDREGISTER_CLASS(AudioBusSetting);
 	GDREGISTER_CLASS(AudioBusSettings);
-	GDREGISTER_CLASS(AudioBusListSettings);
-	GDREGISTER_CLASS(AudioBusSettingsRow);
-	GDREGISTER_CLASS(AudioBusSettingsRows);
 	GDREGISTER_ABSTRACT_CLASS(AudioDeviceSettingsServer);
 	GDREGISTER_ABSTRACT_CLASS(AudioBusSettingsServer);
 	audio_device_settings_server = memnew(AudioDeviceSettingsServer);
@@ -288,10 +289,10 @@ void register_server_types() {
 	GDREGISTER_CLASS(InputMapSettingsEvent);
 	GDREGISTER_CLASS(InputMapSettingsAction);
 	GDREGISTER_CLASS(InputMapSettingsActions);
-	GDREGISTER_CLASS(InputMapSettingsEventRow);
-	GDREGISTER_CLASS(InputMapSettingsEventRows);
-	GDREGISTER_CLASS(InputMapSettingsRow);
-	GDREGISTER_CLASS(InputMapSettingsRows);
+	GDREGISTER_CLASS(InputMapSettingEvent);
+	GDREGISTER_CLASS(InputMapSettingEvents);
+	GDREGISTER_CLASS(InputMapSetting);
+	GDREGISTER_CLASS(InputMapSettings);
 	GDREGISTER_ABSTRACT_CLASS(InputMapSettingsServer);
 	GDREGISTER_CLASS(InputActionRebinder);
 	input_map_settings_server = memnew(InputMapSettingsServer);
@@ -340,8 +341,8 @@ void register_server_types() {
 	accessibility_settings_server = memnew(AccessibilitySettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AccessibilitySettingsServer", AccessibilitySettingsServer::get_singleton(), "AccessibilitySettingsServer"));
 	settings_server_manager->register_server(accessibility_settings_server);
+	GDREGISTER_CLASS(TTSPersonaSetting);
 	GDREGISTER_CLASS(TTSPersonaSettings);
-	GDREGISTER_CLASS(TTSPersonaListSettings);
 	GDREGISTER_ABSTRACT_CLASS(TTSPersonaSettingsServer);
 	tts_persona_settings_server = memnew(TTSPersonaSettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TTSPersonaSettingsServer", TTSPersonaSettingsServer::get_singleton(), "TTSPersonaSettingsServer"));

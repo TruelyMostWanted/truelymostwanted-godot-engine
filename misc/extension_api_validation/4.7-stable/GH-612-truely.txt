@@ -1,0 +1,14 @@
+Truely #612: JSON extends TextDataFile (TextFile)
+-----------------------------------------------
+Validate extension JSON: API was removed: classes/JSON/methods/parse
+Validate extension JSON: API was removed: classes/JSON/methods/get_data
+Validate extension JSON: API was removed: classes/JSON/methods/set_data
+Validate extension JSON: API was removed: classes/JSON/methods/get_parsed_text
+Validate extension JSON: API was removed: classes/JSON/methods/get_error_line
+Validate extension JSON: API was removed: classes/JSON/methods/get_error_message
+Validate extension JSON: API was removed: classes/JSON/properties/data
+
+JSON now inherits TextDataFile, which inherits TextFile. parse(), get_data(), set_data(), get_parsed_text(), get_error_line(),
+get_error_message() and the data property moved to these base classes with the same signatures, so calls from GDScript and C# are unchanged.
+GDExtension bindings look the methods up on JSON and find them on the base classes. In C#, the argument of Parse() is named
+text instead of jsonText (named arguments need the new name).

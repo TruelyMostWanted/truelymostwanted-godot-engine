@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AchievementProgressBar" inherits="ProgressBar" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Shows the progress of one achievement.
+	</brief_description>
+	<description>
+		With [member condition_index] [code]-1[/code], the bar shows the met conditions of all conditions; otherwise the current value and the goal of one condition (see [method AchievementsServer.get_condition_progress]). Updates on the server signals, never per frame.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="achievement" type="StringName" setter="set_achievement" getter="get_achievement" default="&amp;&quot;&quot;">
+			The full id of the achievement.
+		</member>
+		<member name="condition_index" type="int" setter="set_condition_index" getter="get_condition_index" default="-1">
+			The condition to show, or [code]-1[/code] for the met conditions of all conditions.
+		</member>
+	</members>
+</class>

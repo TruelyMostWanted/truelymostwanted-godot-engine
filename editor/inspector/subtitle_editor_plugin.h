@@ -30,12 +30,13 @@
 
 #pragma once
 
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
 #include "servers/subtitle/subtitle.h"
 
-class Button;
 class Label;
 class Tree;
 
@@ -45,42 +46,42 @@ public:
 	// The offset that moves a subtitle exported from a video editor (first segment at one hour or later) to zero:
 	// minus the whole hours of the first start time. Zero if the first segment starts before one hour.
 	static double get_suggested_time_offset(const Ref<Subtitle> &p_subtitle);
-	// The segments sorted by start time, then end time, without changing `p_subtitle`.
-	static TypedArray<SubtitleSegment> get_sorted_segments(const Ref<Subtitle> &p_subtitle);
-	// The segments with a new two-second segment after the last one.
-	static TypedArray<SubtitleSegment> get_segments_with_new_segment(const Ref<Subtitle> &p_subtitle);
 	// "0:05.500", or "1:00:05.500" from one hour on.
 	static String format_short_time(double p_seconds);
 	// The text as the player sees it (decorated by kind), with the speaker in front; one line.
 	static String get_row_text(const Ref<Subtitle> &p_subtitle, const Ref<SubtitleSegment> &p_segment);
 	// "Dialog", "Sound", …
 	static String get_kind_name(SubtitleSegment::Kind p_kind);
+	// Reads "5.5", "0:05.500", "1:00:05.500" or an SRT time ("00:00:05,500") as seconds.
+	static bool parse_short_time(const String &p_text, double &r_seconds);
+	// The index at which a segment starting at `p_start_time` keeps the segments sorted by start time.
+	static int get_insert_index(const Ref<Subtitle> &p_subtitle, double p_start_time);
+	// The segments with a new segment from `p_start_time` to `p_end_time`, inserted at `get_insert_index()`.
+	static TypedArray<SubtitleSegment> get_segments_with_segment_at(const Ref<Subtitle> &p_subtitle, double p_start_time, double p_end_time);
+	// The validation problems of each segment index, as readable messages.
+	static HashMap<int, PackedStringArray> get_problems(const Ref<Subtitle> &p_subtitle);
+	// The same from an existing validation result, so a caller that needs both validates once.
+	static HashMap<int, PackedStringArray> get_problems(const Ref<SubtitleValidation> &p_validation);
 };
 
-// The segments of a `Subtitle` as a table under its class header in the Inspector.
+// The segments of a `Subtitle` as a read-only table under its class header in the Inspector: summary, problems,
+// hints. Editing happens in the Subtitles dock, which opens with the subtitle (#464).
 class SubtitleEditor : public VBoxContainer {
 	GDCLASS(SubtitleEditor, VBoxContainer);
 
 	Ref<Subtitle> subtitle;
 	Vector<Ref<SubtitleSegment>> watched_segments;
+	HashSet<int> problem_rows;
 	bool update_queued = false;
 
 	Label *summary_label = nullptr;
-	VBoxContainer *offset_box = nullptr;
 	Label *offset_label = nullptr;
-	Button *offset_button = nullptr;
-	Button *add_button = nullptr;
-	Button *sort_button = nullptr;
+	Label *save_note_label = nullptr;
 	Tree *tree = nullptr;
 
 	void _queue_update();
 	void _update();
 	void _watch_segments();
-	void _commit_segments(const String &p_action, const TypedArray<SubtitleSegment> &p_segments);
-	void _apply_suggested_offset();
-	void _add_segment();
-	void _sort_segments();
-	void _item_activated();
 
 protected:
 	void _notification(int p_what);
@@ -98,11 +99,34 @@ public:
 	virtual void parse_category(Object *p_object, const String &p_category) override;
 };
 
+// A button "Add SubtitlePlayer" under the class header of the audio and video players.
+class EditorInspectorPluginSubtitleSync : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginSubtitleSync, EditorInspectorPlugin);
+
+	void _add_subtitle_player(ObjectID p_player);
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+	virtual void parse_category(Object *p_object, const String &p_category) override;
+};
+
+class SubtitlesDock;
+
 class SubtitleEditorPlugin : public EditorPlugin {
 	GDCLASS(SubtitleEditorPlugin, EditorPlugin);
 
+	SubtitlesDock *dock = nullptr;
+
 public:
 	virtual String get_plugin_name() const override { return "Subtitle"; }
+	virtual void edit(Object *p_object) override;
+	virtual bool handles(Object *p_object) const override;
+	// The dock stays open while a segment or another object is inspected; it closes with its close button.
+	virtual bool can_auto_hide() const override { return false; }
+	virtual void make_visible(bool p_visible) override;
+	// A new subtitle (for a voice or video without one) with changes: quitting or reloading the editor asks first.
+	virtual String get_unsaved_status(const String &p_for_scene = "") const override;
+	virtual void save_external_data() override;
 
 	SubtitleEditorPlugin();
 };

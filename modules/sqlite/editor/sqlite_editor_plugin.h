@@ -38,7 +38,8 @@ class Button;
 class Label;
 class Tree;
 
-// The tables of a database file in the Inspector: name, column count and row count, read-only.
+// The tables of a database file in the Inspector: name, column count and row count (the quick path).
+// Read-only; the Database dock opens with the file (#437, #464).
 class SQLiteTableOverview : public VBoxContainer {
 	GDCLASS(SQLiteTableOverview, VBoxContainer);
 
@@ -65,11 +66,17 @@ public:
 	virtual void parse_begin(Object *p_object) override;
 };
 
+// Opens database files in the Database dock; adds the table overview to the Inspector.
 class SQLiteEditorPlugin : public EditorPlugin {
 	GDCLASS(SQLiteEditorPlugin, EditorPlugin);
 
 public:
 	virtual String get_plugin_name() const override { return "SQLite"; }
+	virtual void edit(Object *p_object) override;
+	virtual bool handles(Object *p_object) const override;
+	virtual void make_visible(bool p_visible) override;
+	virtual String get_unsaved_status(const String &p_for_scene) const override;
+	virtual void save_external_data() override;
 
 	SQLiteEditorPlugin();
 };

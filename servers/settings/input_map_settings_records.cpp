@@ -239,6 +239,7 @@ InputMapSettingsAction::Layer InputMapSettingsAction::get_layer() const {
 
 void InputMapSettingsAction::set_input_events(const TypedArray<InputMapSettingsEvent> &p_input_events) {
 	input_events = p_input_events;
+	emit_changed();
 }
 
 TypedArray<InputMapSettingsEvent> InputMapSettingsAction::get_input_events() const {
@@ -266,6 +267,7 @@ void InputMapSettingsAction::_bind_methods() {
 
 void InputMapSettingsActions::set_actions(const TypedArray<InputMapSettingsAction> &p_actions) {
 	actions = p_actions;
+	emit_changed();
 }
 
 TypedArray<InputMapSettingsAction> InputMapSettingsActions::get_actions() const {
@@ -281,91 +283,91 @@ void InputMapSettingsActions::_bind_methods() {
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// InputMapSettingsEventRow and InputMapSettingsEventRows (CSV).
+// InputMapSettingEvent and InputMapSettingEvents (CSV).
 
-void InputMapSettingsEventRow::set_action(const StringName &p_action) {
+void InputMapSettingEvent::set_action(const StringName &p_action) {
 	action = p_action;
 }
 
-StringName InputMapSettingsEventRow::get_action() const {
+StringName InputMapSettingEvent::get_action() const {
 	return action;
 }
 
-void InputMapSettingsEventRow::set_index(int p_index) {
+void InputMapSettingEvent::set_index(int p_index) {
 	index = p_index;
 }
 
-int InputMapSettingsEventRow::get_index() const {
+int InputMapSettingEvent::get_index() const {
 	return index;
 }
 
-void InputMapSettingsEventRow::set_device(InputMapSettingsEvent::Device p_device) {
+void InputMapSettingEvent::set_device(InputMapSettingsEvent::Device p_device) {
 	ERR_FAIL_INDEX(int(p_device), int(InputMapSettingsEvent::DEVICE_GAMEPAD) + 1);
 	device = p_device;
 }
 
-InputMapSettingsEvent::Device InputMapSettingsEventRow::get_device() const {
+InputMapSettingsEvent::Device InputMapSettingEvent::get_device() const {
 	return device;
 }
 
-void InputMapSettingsEventRow::set_input(const String &p_input) {
+void InputMapSettingEvent::set_input(const String &p_input) {
 	input = p_input;
 }
 
-String InputMapSettingsEventRow::get_input() const {
+String InputMapSettingEvent::get_input() const {
 	return input;
 }
 
-void InputMapSettingsEventRow::set_modifiers(const String &p_modifiers) {
+void InputMapSettingEvent::set_modifiers(const String &p_modifiers) {
 	modifiers = p_modifiers;
 }
 
-String InputMapSettingsEventRow::get_modifiers() const {
+String InputMapSettingEvent::get_modifiers() const {
 	return modifiers;
 }
 
-void InputMapSettingsEventRow::set_key_mode(InputMapSettingsEvent::KeyMode p_key_mode) {
+void InputMapSettingEvent::set_key_mode(InputMapSettingsEvent::KeyMode p_key_mode) {
 	ERR_FAIL_INDEX(int(p_key_mode), int(InputMapSettingsEvent::KEY_MODE_PRINTED) + 1);
 	key_mode = p_key_mode;
 }
 
-InputMapSettingsEvent::KeyMode InputMapSettingsEventRow::get_key_mode() const {
+InputMapSettingsEvent::KeyMode InputMapSettingEvent::get_key_mode() const {
 	return key_mode;
 }
 
-void InputMapSettingsEventRow::set_device_id(const String &p_device_id) {
+void InputMapSettingEvent::set_device_id(const String &p_device_id) {
 	device_id = p_device_id;
 }
 
-String InputMapSettingsEventRow::get_device_id() const {
+String InputMapSettingEvent::get_device_id() const {
 	return device_id;
 }
 
-void InputMapSettingsEventRow::set_deadzone(float p_deadzone) {
+void InputMapSettingEvent::set_deadzone(float p_deadzone) {
 	deadzone = p_deadzone;
 }
 
-float InputMapSettingsEventRow::get_deadzone() const {
+float InputMapSettingEvent::get_deadzone() const {
 	return deadzone;
 }
 
-void InputMapSettingsEventRow::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_action", "action"), &InputMapSettingsEventRow::set_action);
-	ClassDB::bind_method(D_METHOD("get_action"), &InputMapSettingsEventRow::get_action);
-	ClassDB::bind_method(D_METHOD("set_index", "index"), &InputMapSettingsEventRow::set_index);
-	ClassDB::bind_method(D_METHOD("get_index"), &InputMapSettingsEventRow::get_index);
-	ClassDB::bind_method(D_METHOD("set_device", "device"), &InputMapSettingsEventRow::set_device);
-	ClassDB::bind_method(D_METHOD("get_device"), &InputMapSettingsEventRow::get_device);
-	ClassDB::bind_method(D_METHOD("set_input", "input"), &InputMapSettingsEventRow::set_input);
-	ClassDB::bind_method(D_METHOD("get_input"), &InputMapSettingsEventRow::get_input);
-	ClassDB::bind_method(D_METHOD("set_modifiers", "modifiers"), &InputMapSettingsEventRow::set_modifiers);
-	ClassDB::bind_method(D_METHOD("get_modifiers"), &InputMapSettingsEventRow::get_modifiers);
-	ClassDB::bind_method(D_METHOD("set_key_mode", "key_mode"), &InputMapSettingsEventRow::set_key_mode);
-	ClassDB::bind_method(D_METHOD("get_key_mode"), &InputMapSettingsEventRow::get_key_mode);
-	ClassDB::bind_method(D_METHOD("set_device_id", "device_id"), &InputMapSettingsEventRow::set_device_id);
-	ClassDB::bind_method(D_METHOD("get_device_id"), &InputMapSettingsEventRow::get_device_id);
-	ClassDB::bind_method(D_METHOD("set_deadzone", "deadzone"), &InputMapSettingsEventRow::set_deadzone);
-	ClassDB::bind_method(D_METHOD("get_deadzone"), &InputMapSettingsEventRow::get_deadzone);
+void InputMapSettingEvent::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_action", "action"), &InputMapSettingEvent::set_action);
+	ClassDB::bind_method(D_METHOD("get_action"), &InputMapSettingEvent::get_action);
+	ClassDB::bind_method(D_METHOD("set_index", "index"), &InputMapSettingEvent::set_index);
+	ClassDB::bind_method(D_METHOD("get_index"), &InputMapSettingEvent::get_index);
+	ClassDB::bind_method(D_METHOD("set_device", "device"), &InputMapSettingEvent::set_device);
+	ClassDB::bind_method(D_METHOD("get_device"), &InputMapSettingEvent::get_device);
+	ClassDB::bind_method(D_METHOD("set_input", "input"), &InputMapSettingEvent::set_input);
+	ClassDB::bind_method(D_METHOD("get_input"), &InputMapSettingEvent::get_input);
+	ClassDB::bind_method(D_METHOD("set_modifiers", "modifiers"), &InputMapSettingEvent::set_modifiers);
+	ClassDB::bind_method(D_METHOD("get_modifiers"), &InputMapSettingEvent::get_modifiers);
+	ClassDB::bind_method(D_METHOD("set_key_mode", "key_mode"), &InputMapSettingEvent::set_key_mode);
+	ClassDB::bind_method(D_METHOD("get_key_mode"), &InputMapSettingEvent::get_key_mode);
+	ClassDB::bind_method(D_METHOD("set_device_id", "device_id"), &InputMapSettingEvent::set_device_id);
+	ClassDB::bind_method(D_METHOD("get_device_id"), &InputMapSettingEvent::get_device_id);
+	ClassDB::bind_method(D_METHOD("set_deadzone", "deadzone"), &InputMapSettingEvent::set_deadzone);
+	ClassDB::bind_method(D_METHOD("get_deadzone"), &InputMapSettingEvent::get_deadzone);
 
 	// The column names of the CSV file, in this order.
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "action"), "set_action", "get_action");
@@ -378,56 +380,57 @@ void InputMapSettingsEventRow::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "deadzone", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_deadzone", "get_deadzone");
 }
 
-void InputMapSettingsEventRows::set_actions(const TypedArray<InputMapSettingsEventRow> &p_actions) {
+void InputMapSettingEvents::set_actions(const TypedArray<InputMapSettingEvent> &p_actions) {
 	actions = p_actions;
+	emit_changed();
 }
 
-TypedArray<InputMapSettingsEventRow> InputMapSettingsEventRows::get_actions() const {
+TypedArray<InputMapSettingEvent> InputMapSettingEvents::get_actions() const {
 	return actions;
 }
 
-void InputMapSettingsEventRows::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_actions", "actions"), &InputMapSettingsEventRows::set_actions);
-	ClassDB::bind_method(D_METHOD("get_actions"), &InputMapSettingsEventRows::get_actions);
+void InputMapSettingEvents::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_actions", "actions"), &InputMapSettingEvents::set_actions);
+	ClassDB::bind_method(D_METHOD("get_actions"), &InputMapSettingEvents::get_actions);
 
 	// The name of InputActions.actions, the list property of the settings.
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "actions", PROPERTY_HINT_ARRAY_TYPE, "InputMapSettingsEventRow"), "set_actions", "get_actions");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "actions", PROPERTY_HINT_ARRAY_TYPE, "InputMapSettingEvent"), "set_actions", "get_actions");
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// InputMapSettingsRow and InputMapSettingsRows (version 2 files, read only).
+// InputMapSetting and InputMapSettings (version 2 files, read only).
 
-void InputMapSettingsRow::set_action(const StringName &p_action) {
+void InputMapSetting::set_action(const StringName &p_action) {
 	action = p_action;
 }
 
-StringName InputMapSettingsRow::get_action() const {
+StringName InputMapSetting::get_action() const {
 	return action;
 }
 
-void InputMapSettingsRow::set_deadzone(float p_deadzone) {
+void InputMapSetting::set_deadzone(float p_deadzone) {
 	deadzone = p_deadzone;
 }
 
-float InputMapSettingsRow::get_deadzone() const {
+float InputMapSetting::get_deadzone() const {
 	return deadzone;
 }
 
-void InputMapSettingsRow::set_bindings(const String &p_bindings) {
+void InputMapSetting::set_bindings(const String &p_bindings) {
 	bindings = p_bindings;
 }
 
-String InputMapSettingsRow::get_bindings() const {
+String InputMapSetting::get_bindings() const {
 	return bindings;
 }
 
-void InputMapSettingsRow::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_action", "action"), &InputMapSettingsRow::set_action);
-	ClassDB::bind_method(D_METHOD("get_action"), &InputMapSettingsRow::get_action);
-	ClassDB::bind_method(D_METHOD("set_deadzone", "deadzone"), &InputMapSettingsRow::set_deadzone);
-	ClassDB::bind_method(D_METHOD("get_deadzone"), &InputMapSettingsRow::get_deadzone);
-	ClassDB::bind_method(D_METHOD("set_bindings", "bindings"), &InputMapSettingsRow::set_bindings);
-	ClassDB::bind_method(D_METHOD("get_bindings"), &InputMapSettingsRow::get_bindings);
+void InputMapSetting::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_action", "action"), &InputMapSetting::set_action);
+	ClassDB::bind_method(D_METHOD("get_action"), &InputMapSetting::get_action);
+	ClassDB::bind_method(D_METHOD("set_deadzone", "deadzone"), &InputMapSetting::set_deadzone);
+	ClassDB::bind_method(D_METHOD("get_deadzone"), &InputMapSetting::get_deadzone);
+	ClassDB::bind_method(D_METHOD("set_bindings", "bindings"), &InputMapSetting::set_bindings);
+	ClassDB::bind_method(D_METHOD("get_bindings"), &InputMapSetting::get_bindings);
 
 	// The column names of the version 2 CSV file.
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "action"), "set_action", "get_action");
@@ -435,18 +438,19 @@ void InputMapSettingsRow::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "bindings"), "set_bindings", "get_bindings");
 }
 
-void InputMapSettingsRows::set_actions(const TypedArray<InputMapSettingsRow> &p_actions) {
+void InputMapSettings::set_actions(const TypedArray<InputMapSetting> &p_actions) {
 	actions = p_actions;
+	emit_changed();
 }
 
-TypedArray<InputMapSettingsRow> InputMapSettingsRows::get_actions() const {
+TypedArray<InputMapSetting> InputMapSettings::get_actions() const {
 	return actions;
 }
 
-void InputMapSettingsRows::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_actions", "actions"), &InputMapSettingsRows::set_actions);
-	ClassDB::bind_method(D_METHOD("get_actions"), &InputMapSettingsRows::get_actions);
+void InputMapSettings::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_actions", "actions"), &InputMapSettings::set_actions);
+	ClassDB::bind_method(D_METHOD("get_actions"), &InputMapSettings::get_actions);
 
 	// The name of InputActions.actions, the list property of the settings.
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "actions", PROPERTY_HINT_ARRAY_TYPE, "InputMapSettingsRow"), "set_actions", "get_actions");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "actions", PROPERTY_HINT_ARRAY_TYPE, "InputMapSetting"), "set_actions", "get_actions");
 }

@@ -350,26 +350,26 @@ void PCKPackageExporter::_add_dependencies(const String &p_path, HashSet<String>
 	}
 }
 
-Error PCKPackageExporter::export_description(const Ref<PCKPackage> &p_description, const String &p_preset_name, const String &p_target_path, bool p_debug, bool p_include_dependencies) {
+Error PCKPackageExporter::export_description(const Ref<PCKPackage> &p_description, const String &p_preset_name, const String &p_destination_path, bool p_debug, bool p_include_dependencies) {
 	const Ref<EditorExportPreset> preset = find_preset(p_preset_name);
 	ERR_FAIL_COND_V_MSG(preset.is_null(), ERR_DOES_NOT_EXIST, vformat("There is no export preset \"%s\". Presets: %s.", p_preset_name, String(", ").join(get_preset_names())));
-	return export_description_with_preset(p_description, preset, p_target_path, p_debug, p_include_dependencies);
+	return export_description_with_preset(p_description, preset, p_destination_path, p_debug, p_include_dependencies);
 }
 
-Error PCKPackageExporter::export_description_with_preset(const Ref<PCKPackage> &p_description, const Ref<EditorExportPreset> &p_preset, const String &p_target_path, bool p_debug, bool p_include_dependencies) {
+Error PCKPackageExporter::export_description_with_preset(const Ref<PCKPackage> &p_description, const Ref<EditorExportPreset> &p_preset, const String &p_destination_path, bool p_debug, bool p_include_dependencies) {
 	ERR_FAIL_COND_V_MSG(p_description.is_null(), ERR_INVALID_PARAMETER, "The pack description is null.");
 	ERR_FAIL_COND_V_MSG(p_preset.is_null(), ERR_INVALID_PARAMETER, "The export preset is null.");
-	ERR_FAIL_COND_V_MSG(p_target_path.is_empty(), ERR_INVALID_PARAMETER, "The target path of the pack is empty.");
+	ERR_FAIL_COND_V_MSG(p_destination_path.is_empty(), ERR_INVALID_PARAMETER, "The destination path of the pack is empty.");
 	ERR_FAIL_COND_V_MSG(building > 0, ERR_BUSY, "A pack description is already being exported.");
 	ERR_FAIL_NULL_V_MSG(EditorFileSystem::get_singleton(), ERR_UNCONFIGURED, "Pack descriptions can only be exported in the editor.");
 	ERR_FAIL_COND_V_MSG(EditorFileSystem::get_singleton()->is_scanning(), ERR_BUSY, "The editor is scanning the project: export the pack description when the scan is done.");
 	Ref<EditorExportPlatform> platform = p_preset->get_platform();
 	ERR_FAIL_COND_V_MSG(platform.is_null(), ERR_UNCONFIGURED, vformat("Export preset \"%s\" doesn't have a matching platform.", p_preset->get_name()));
 	PCKPackageServer *server = PCKPackageServer::get_singleton();
-	ERR_FAIL_COND_V_MSG(server && server->is_mounted(p_target_path), ERR_BUSY, vformat("Pack \"%s\" is mounted: unmount it before building over it.", p_target_path));
+	ERR_FAIL_COND_V_MSG(server && server->is_mounted(p_destination_path), ERR_BUSY, vformat("Pack \"%s\" is mounted: unmount it before building over it.", p_destination_path));
 
 	const Ref<PCKBuildPlan> plan = plan_description(p_description);
-	ERR_FAIL_COND_V_MSG(!plan->is_valid(), ERR_INVALID_PARAMETER, vformat("Can't export pack description to \"%s\": %s", p_target_path, String(" ").join(plan->errors)));
+	ERR_FAIL_COND_V_MSG(!plan->is_valid(), ERR_INVALID_PARAMETER, vformat("Can't export pack description to \"%s\": %s", p_destination_path, String(" ").join(plan->errors)));
 
 	const HashMap<String, PCKPackage::Entry> &entries = p_description->get_entry_map();
 	PackedStringArray missing;
@@ -384,7 +384,7 @@ Error PCKPackageExporter::export_description_with_preset(const Ref<PCKPackage> &
 			missing.push_back(entry.source_path);
 		}
 	}
-	ERR_FAIL_COND_V_MSG(!missing.is_empty(), ERR_FILE_NOT_FOUND, vformat("Can't export pack description to \"%s\": %d source files are missing: %s.", p_target_path, missing.size(), String(", ").join(missing)));
+	ERR_FAIL_COND_V_MSG(!missing.is_empty(), ERR_FILE_NOT_FOUND, vformat("Can't export pack description to \"%s\": %d source files are missing: %s.", p_destination_path, missing.size(), String(", ").join(missing)));
 
 	PackState state;
 	for (const String &source : plan->export_sources) {
@@ -407,13 +407,13 @@ Error PCKPackageExporter::export_description_with_preset(const Ref<PCKPackage> &
 	}
 	const String key_hex = String::hex_encode_buffer(key.ptr(), key.size());
 
-	const String base_dir = p_target_path.get_base_dir();
+	const String base_dir = p_destination_path.get_base_dir();
 	if (!base_dir.is_empty() && !DirAccess::exists(base_dir)) {
 		DirAccess::make_dir_recursive_absolute(base_dir);
 	}
 
 	state.packer.instantiate();
-	Error err = state.packer->pck_start(p_target_path, p_description->get_alignment(), key_hex, p_preset->get_enc_directory() || p_description->is_encrypted_directory());
+	Error err = state.packer->pck_start(p_destination_path, p_description->get_alignment(), key_hex, p_preset->get_enc_directory() || p_description->is_encrypted_directory());
 	if (err != OK) {
 		return err;
 	}
@@ -428,7 +428,7 @@ Error PCKPackageExporter::export_description_with_preset(const Ref<PCKPackage> &
 				// Inside another export: the plugins already hold the state of that export.
 				err = platform->export_project_files(pack_preset, p_debug, &_save_exported_file, nullptr, &state);
 			} else {
-				PCKPackageExporterPlatformAccess::Notifier notifier(*platform.ptr(), pack_preset, p_debug, p_target_path, 0);
+				PCKPackageExporterPlatformAccess::Notifier notifier(*platform.ptr(), pack_preset, p_debug, p_destination_path, 0);
 				err = platform->export_project_files(pack_preset, p_debug, &_save_exported_file, nullptr, &state);
 			}
 			building--;
@@ -466,10 +466,10 @@ Error PCKPackageExporter::export_description_with_preset(const Ref<PCKPackage> &
 		err = flush_err;
 	}
 	if (err != OK) {
-		DirAccess::remove_absolute(p_target_path);
+		DirAccess::remove_absolute(p_destination_path);
 	}
-	ERR_FAIL_COND_V_MSG(!not_exported.is_empty(), err, vformat("Can't export pack description to \"%s\": the export wrote nothing for %s. Check the preset's exclude filter and the export plugins that skip files.", p_target_path, String(", ").join(not_exported)));
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't export pack description to \"%s\" with preset \"%s\".", p_target_path, p_preset->get_name()));
+	ERR_FAIL_COND_V_MSG(!not_exported.is_empty(), err, vformat("Can't export pack description to \"%s\": the export wrote nothing for %s. Check the preset's exclude filter and the export plugins that skip files.", p_destination_path, String(", ").join(not_exported)));
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't export pack description to \"%s\" with preset \"%s\".", p_destination_path, p_preset->get_name()));
 	return OK;
 }
 
@@ -507,8 +507,8 @@ Error PCKPackageExporter::run_command_line_request() {
 }
 
 void PCKPackageExporter::_bind_methods() {
-	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("export_description", "description", "preset_name", "target_path", "debug", "include_dependencies"), &PCKPackageExporter::export_description, DEFVAL(false), DEFVAL(true));
-	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("export_description_with_preset", "description", "preset", "target_path", "debug", "include_dependencies"), &PCKPackageExporter::export_description_with_preset, DEFVAL(false), DEFVAL(true));
+	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("export_description", "description", "preset_name", "destination_path", "debug", "include_dependencies"), &PCKPackageExporter::export_description, DEFVAL(false), DEFVAL(true));
+	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("export_description_with_preset", "description", "preset", "destination_path", "debug", "include_dependencies"), &PCKPackageExporter::export_description_with_preset, DEFVAL(false), DEFVAL(true));
 	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("plan_description", "description"), &PCKPackageExporter::plan_description);
 	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("matches_encryption_filters", "path", "include_filters", "exclude_filters"), &PCKPackageExporter::matches_encryption_filters);
 	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("should_encrypt", "preset", "path"), &PCKPackageExporter::should_encrypt);

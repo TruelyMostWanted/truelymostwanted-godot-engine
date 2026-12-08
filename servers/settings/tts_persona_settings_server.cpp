@@ -51,24 +51,34 @@ SettingsServer::ApplyPhase TTSPersonaSettingsServer::get_apply_phase() const {
 	return APPLY_PHASE_SERVERS;
 }
 
-StringName TTSPersonaSettingsServer::get_list_property() const {
+StringName TTSPersonaSettingsServer::get_records_property() const {
 	return SNAME("personas");
 }
 
-StringName TTSPersonaSettingsServer::get_entry_key() const {
+Dictionary TTSPersonaSettingsServer::_get_legacy_type_names(const String &p_text) const {
+	// Before #499 the file was a TTSPersonaListSettings and its personas were TTSPersonaSettings, the name that the file has now.
+	Dictionary names;
+	if (p_text.contains("TTSPersonaListSettings")) {
+		names["TTSPersonaListSettings"] = "TTSPersonaSettings";
+		names["TTSPersonaSettings"] = "TTSPersonaSetting";
+	}
+	return names;
+}
+
+StringName TTSPersonaSettingsServer::get_record_key() const {
 	return SNAME("persona_name");
 }
 
 Ref<Resource> TTSPersonaSettingsServer::_create_default_settings() const {
 	// Empty: the domain stores only what the player created or changed. The personas of the game live in TTSServer.
-	Ref<TTSPersonaListSettings> default_settings;
+	Ref<TTSPersonaSettings> default_settings;
 	default_settings.instantiate();
 	return default_settings;
 }
 
-// The indices of the entries whose voice is set but is not one of the voices of this device. Empty while the
+// The indices of the records whose voice is set but is not one of the voices of this device. Empty while the
 // device reports no voices at all (text to speech unavailable, or the Web voice list is still loading).
-PackedInt32Array TTSPersonaSettingsServer::_find_missing_voices(const Array &p_entries) {
+PackedInt32Array TTSPersonaSettingsServer::_find_missing_voices(const Array &p_records) {
 	PackedInt32Array missing;
 	const TTSServer *tts_server = TTSServer::get_singleton();
 	if (tts_server == nullptr) {
@@ -78,12 +88,12 @@ PackedInt32Array TTSPersonaSettingsServer::_find_missing_voices(const Array &p_e
 	if (voices.is_empty()) {
 		return missing;
 	}
-	for (int i = 0; i < p_entries.size(); i++) {
-		const Ref<TTSPersonaSettings> entry = p_entries[i];
-		if (entry.is_null() || entry->get_voice().is_empty()) {
+	for (int i = 0; i < p_records.size(); i++) {
+		const Ref<TTSPersonaSetting> record = p_records[i];
+		if (record.is_null() || record->get_voice().is_empty()) {
 			continue;
 		}
-		const String wanted = entry->get_voice();
+		const String wanted = record->get_voice();
 		bool found = false;
 		for (int j = 0; j < voices.size() && !found; j++) {
 			const Dictionary &voice = voices[j];
@@ -97,38 +107,38 @@ PackedInt32Array TTSPersonaSettingsServer::_find_missing_voices(const Array &p_e
 }
 
 void TTSPersonaSettingsServer::_apply_settings(const Ref<Resource> &p_settings, const PackedStringArray &p_names) {
-	const StringName property = get_list_property();
+	const StringName property = get_records_property();
 	TTSServer *tts_server = TTSServer::get_singleton();
 	if (tts_server == nullptr || p_settings.is_null() || !p_names.has(String(property))) {
 		return;
 	}
 	// The overrides of TTSServer belong to this domain: replaced as a whole.
-	const Array entries = p_settings->get(property);
+	const Array records = p_settings->get(property);
 	tts_server->clear_persona_overrides();
 	StringName default_name;
-	for (int i = 0; i < entries.size(); i++) {
-		const Ref<TTSPersonaSettings> entry = entries[i];
-		if (entry.is_null() || entry->get_persona_name().is_empty()) {
+	for (int i = 0; i < records.size(); i++) {
+		const Ref<TTSPersonaSetting> record = records[i];
+		if (record.is_null() || record->get_persona_name().is_empty()) {
 			continue;
 		}
-		tts_server->set_persona_override(entry->to_persona());
+		tts_server->set_persona_override(record->to_persona());
 		// A hand-edited file may mark several personas as default: the first one wins.
-		if (entry->is_default() && default_name.is_empty()) {
-			default_name = entry->get_persona_name();
+		if (record->is_default() && default_name.is_empty()) {
+			default_name = record->get_persona_name();
 		}
 	}
 	tts_server->set_default_persona_override(default_name);
 
 	// A missing voice is not an error: the persona is kept (the voice may exist on the player's other device)
 	// and TTSServer::resolve_voice_id() falls back to a voice of the persona's language.
-	const PackedInt32Array missing = _find_missing_voices(entries);
+	const PackedInt32Array missing = _find_missing_voices(records);
 	PackedStringArray reported;
 	for (const int index : missing) {
-		const Ref<TTSPersonaSettings> entry = entries[index];
-		const String warned_key = String(entry->get_persona_name()) + "/" + entry->get_voice();
+		const Ref<TTSPersonaSetting> record = records[index];
+		const String warned_key = String(record->get_persona_name()) + "/" + record->get_voice();
 		if (!warned_voices.has(warned_key)) {
 			warned_voices.insert(warned_key);
-			reported.push_back(vformat("\"%s\" (voice \"%s\")", entry->get_persona_name(), entry->get_voice()));
+			reported.push_back(vformat("\"%s\" (voice \"%s\")", record->get_persona_name(), record->get_voice()));
 		}
 	}
 	if (!reported.is_empty()) {
@@ -136,12 +146,12 @@ void TTSPersonaSettingsServer::_apply_settings(const Ref<Resource> &p_settings, 
 	}
 }
 
-Ref<TTSPersonaSettings> TTSPersonaSettingsServer::_get_entry_by_name(const StringName &p_name) const {
-	const int index = find_entry(p_name);
+Ref<TTSPersonaSetting> TTSPersonaSettingsServer::_get_record_by_name(const StringName &p_name) const {
+	const int index = find_record(p_name);
 	if (index < 0) {
-		return Ref<TTSPersonaSettings>();
+		return Ref<TTSPersonaSetting>();
 	}
-	return get_entry(index);
+	return get_record(index);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -149,48 +159,48 @@ Ref<TTSPersonaSettings> TTSPersonaSettingsServer::_get_entry_by_name(const Strin
 
 PackedStringArray TTSPersonaSettingsServer::get_persona_names() const {
 	PackedStringArray names;
-	const TypedArray<Resource> entries = get_entries();
-	for (int i = 0; i < entries.size(); i++) {
-		const Ref<TTSPersonaSettings> entry = entries[i];
-		if (entry.is_valid()) {
-			names.push_back(entry->get_persona_name());
+	const TypedArray<Resource> records = get_records();
+	for (int i = 0; i < records.size(); i++) {
+		const Ref<TTSPersonaSetting> record = records[i];
+		if (record.is_valid()) {
+			names.push_back(record->get_persona_name());
 		}
 	}
 	return names;
 }
 
 bool TTSPersonaSettingsServer::has_persona(const StringName &p_name) const {
-	return find_entry(p_name) >= 0;
+	return find_record(p_name) >= 0;
 }
 
 void TTSPersonaSettingsServer::add_persona(const Ref<TTSPersona> &p_persona) {
 	ERR_FAIL_COND_MSG(p_persona.is_null(), "TTS persona settings: cannot add a null persona.");
 	ERR_FAIL_COND_MSG(p_persona->get_persona_name().is_empty(), "TTS persona settings: cannot add a persona without a name.");
-	const Ref<TTSPersonaSettings> existing = _get_entry_by_name(p_persona->get_persona_name());
+	const Ref<TTSPersonaSetting> existing = _get_record_by_name(p_persona->get_persona_name());
 	if (existing.is_valid()) {
 		// Replaced in place: the position and the default flag stay.
 		existing->copy_from_persona(p_persona);
-		notify_value_changed(get_list_property());
+		notify_value_changed(get_records_property());
 		return;
 	}
-	Ref<TTSPersonaSettings> entry;
-	entry.instantiate();
-	entry->copy_from_persona(p_persona);
-	add_entry(entry);
+	Ref<TTSPersonaSetting> record;
+	record.instantiate();
+	record->copy_from_persona(p_persona);
+	add_record(record);
 }
 
 Ref<TTSPersona> TTSPersonaSettingsServer::get_persona(const StringName &p_name) const {
-	const Ref<TTSPersonaSettings> entry = _get_entry_by_name(p_name);
-	if (entry.is_null()) {
+	const Ref<TTSPersonaSetting> record = _get_record_by_name(p_name);
+	if (record.is_null()) {
 		return Ref<TTSPersona>();
 	}
-	return entry->to_persona();
+	return record->to_persona();
 }
 
 void TTSPersonaSettingsServer::remove_persona(const StringName &p_name) {
-	const int index = find_entry(p_name);
+	const int index = find_record(p_name);
 	if (index >= 0) {
-		remove_entry(index);
+		remove_record(index);
 	}
 }
 
@@ -203,30 +213,30 @@ void TTSPersonaSettingsServer::set_persona_value(const StringName &p_name, const
 		}
 		return;
 	}
-	ERR_FAIL_COND_MSG(p_property == get_entry_key(), "TTS persona settings: the name of a persona can't be changed; add a new persona instead.");
-	const int index = find_entry(p_name);
+	ERR_FAIL_COND_MSG(p_property == get_record_key(), "TTS persona settings: the name of a persona can't be changed; add a new persona instead.");
+	const int index = find_record(p_name);
 	if (index >= 0) {
-		set_entry_value(index, p_property, p_value);
+		set_record_value(index, p_property, p_value);
 		return;
 	}
-	// A persona of the game without an entry yet: the player's version starts from the values of the game.
+	// A persona of the game without an record yet: the player's version starts from the values of the game.
 	const TTSServer *tts_server = TTSServer::get_singleton();
 	const Ref<TTSPersona> base = tts_server != nullptr ? tts_server->get_persona(p_name) : Ref<TTSPersona>();
 	ERR_FAIL_COND_MSG(base.is_null(), vformat("TTS persona settings: there is no persona \"%s\".", p_name));
-	Ref<TTSPersonaSettings> entry;
-	entry.instantiate();
-	entry->copy_from_persona(base);
+	Ref<TTSPersonaSetting> record;
+	record.instantiate();
+	record->copy_from_persona(base);
 	bool valid = false;
-	entry->get(p_property, &valid);
+	record->get(p_property, &valid);
 	ERR_FAIL_COND_MSG(!valid, vformat("TTS persona settings: a persona has no value \"%s\".", p_property));
-	entry->set(p_property, validate_property_value(entry.ptr(), p_property, p_value));
-	add_entry(entry);
+	record->set(p_property, validate_property_value(record.ptr(), p_property, p_value));
+	add_record(record);
 }
 
 Variant TTSPersonaSettingsServer::get_persona_value(const StringName &p_name, const StringName &p_property) const {
-	const int index = find_entry(p_name);
+	const int index = find_record(p_name);
 	if (index >= 0) {
-		return get_entry_value(index, p_property);
+		return get_record_value(index, p_property);
 	}
 	const TTSServer *tts_server = TTSServer::get_singleton();
 	const Ref<TTSPersona> base = tts_server != nullptr ? tts_server->get_persona(p_name) : Ref<TTSPersona>();
@@ -238,44 +248,44 @@ Variant TTSPersonaSettingsServer::get_persona_value(const StringName &p_name, co
 }
 
 void TTSPersonaSettingsServer::set_default_persona(const StringName &p_name) {
-	const int index = p_name.is_empty() ? -1 : find_entry(p_name);
-	Ref<TTSPersonaSettings> new_entry;
+	const int index = p_name.is_empty() ? -1 : find_record(p_name);
+	Ref<TTSPersonaSetting> new_record;
 	if (!p_name.is_empty() && index < 0) {
-		// A persona of the game becomes the default: the player's entry starts from its values.
+		// A persona of the game becomes the default: the player's record starts from its values.
 		const TTSServer *tts_server = TTSServer::get_singleton();
 		const Ref<TTSPersona> base = tts_server != nullptr ? tts_server->get_persona(p_name) : Ref<TTSPersona>();
 		ERR_FAIL_COND_MSG(base.is_null(), vformat("TTS persona settings: there is no persona \"%s\".", p_name));
-		new_entry.instantiate();
-		new_entry->copy_from_persona(base);
-		new_entry->set_default(true);
+		new_record.instantiate();
+		new_record->copy_from_persona(base);
+		new_record->set_default(true);
 	}
-	// At most one entry is the default. The flags are changed in place; the list is applied once below.
+	// At most one record is the default. The flags are changed in place; the list is applied once below.
 	bool changed = false;
-	const TypedArray<Resource> entries = get_entries();
-	for (int i = 0; i < entries.size(); i++) {
-		const Ref<TTSPersonaSettings> entry = entries[i];
-		if (entry.is_null()) {
+	const TypedArray<Resource> records = get_records();
+	for (int i = 0; i < records.size(); i++) {
+		const Ref<TTSPersonaSetting> record = records[i];
+		if (record.is_null()) {
 			continue;
 		}
 		const bool is_new_default = i == index;
-		if (entry->is_default() != is_new_default) {
-			entry->set_default(is_new_default);
+		if (record->is_default() != is_new_default) {
+			record->set_default(is_new_default);
 			changed = true;
 		}
 	}
-	if (new_entry.is_valid()) {
-		add_entry(new_entry);
+	if (new_record.is_valid()) {
+		add_record(new_record);
 	} else if (changed) {
-		notify_value_changed(get_list_property());
+		notify_value_changed(get_records_property());
 	}
 }
 
 StringName TTSPersonaSettingsServer::get_default_persona() const {
-	const TypedArray<Resource> entries = get_entries();
-	for (int i = 0; i < entries.size(); i++) {
-		const Ref<TTSPersonaSettings> entry = entries[i];
-		if (entry.is_valid() && entry->is_default()) {
-			return entry->get_persona_name();
+	const TypedArray<Resource> records = get_records();
+	for (int i = 0; i < records.size(); i++) {
+		const Ref<TTSPersonaSetting> record = records[i];
+		if (record.is_valid() && record->is_default()) {
+			return record->get_persona_name();
 		}
 	}
 	return StringName();
@@ -283,11 +293,11 @@ StringName TTSPersonaSettingsServer::get_default_persona() const {
 
 PackedStringArray TTSPersonaSettingsServer::get_missing_voice_personas() const {
 	PackedStringArray names;
-	const TypedArray<Resource> entries = get_entries();
-	const PackedInt32Array missing = _find_missing_voices(entries);
+	const TypedArray<Resource> records = get_records();
+	const PackedInt32Array missing = _find_missing_voices(records);
 	for (const int index : missing) {
-		const Ref<TTSPersonaSettings> entry = entries[index];
-		names.push_back(entry->get_persona_name());
+		const Ref<TTSPersonaSetting> record = records[index];
+		names.push_back(record->get_persona_name());
 	}
 	return names;
 }

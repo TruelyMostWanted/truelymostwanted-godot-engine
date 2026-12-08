@@ -128,7 +128,11 @@ public:
 	_FORCE_INLINE_ void append(const Variant &p_value) { push_back(p_value); } //for python compatibility
 	void append_array(const Array &p_array);
 	Error resize(int p_new_size);
-	Error reserve(int p_new_size);
+	Error reserve(int64_t p_capacity);
+	int64_t capacity() const;
+	Error set_capacity(int64_t p_capacity);
+	Error trim_excess();
+	static Array copy_of(const Array &p_from);
 
 	Error insert(int p_pos, const Variant &p_value);
 	void remove_at(int p_pos);

@@ -30,6 +30,9 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
+#include "core/templates/local_vector.h"
+#include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/syntax_highlighter.h"
 
 class EditorSyntaxHighlighter : public SyntaxHighlighter {
@@ -84,22 +87,37 @@ public:
 	virtual Ref<EditorSyntaxHighlighter> _create() const override;
 };
 
-class EditorJSONSyntaxHighlighter : public EditorSyntaxHighlighter {
-	GDCLASS(EditorJSONSyntaxHighlighter, EditorSyntaxHighlighter)
+// Base of the highlighters of the data formats. The rules are a DataSyntaxHighlighter of the runtime (the highlighter
+// DataEdit uses); this class only gives it the colors of the editor settings.
+class EditorDataSyntaxHighlighter : public EditorSyntaxHighlighter {
+	GDCLASS(EditorDataSyntaxHighlighter, EditorSyntaxHighlighter)
 
-private:
-	Ref<CodeHighlighter> highlighter;
+	Ref<DataSyntaxHighlighter> highlighter;
+
+protected:
+	// Called after the colors are set, for settings of the edited file.
+	virtual void _setup_highlighter(DataSyntaxHighlighter *p_highlighter) {}
 
 public:
 	virtual void _update_cache() override;
-	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
+	virtual void _clear_highlighting_cache() override;
+	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override;
 
+	// `p_format`: a DataTable.Format value (JSON, CSV, INI, XML, YAML, TOML).
+	EditorDataSyntaxHighlighter(DataTable::Format p_format);
+};
+
+class EditorJSONSyntaxHighlighter : public EditorDataSyntaxHighlighter {
+	GDCLASS(EditorJSONSyntaxHighlighter, EditorDataSyntaxHighlighter)
+
+public:
 	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "json" }; }
 	virtual String _get_name() const override { return TTR("JSON"); }
 
 	virtual Ref<EditorSyntaxHighlighter> _create() const override;
 
-	EditorJSONSyntaxHighlighter() { highlighter.instantiate(); }
+	EditorJSONSyntaxHighlighter() :
+			EditorDataSyntaxHighlighter(DataTable::FORMAT_JSON) {}
 };
 
 class EditorMarkdownSyntaxHighlighter : public EditorSyntaxHighlighter {
@@ -120,16 +138,10 @@ public:
 	EditorMarkdownSyntaxHighlighter() { highlighter.instantiate(); }
 };
 
-class EditorConfigFileSyntaxHighlighter : public EditorSyntaxHighlighter {
-	GDCLASS(EditorConfigFileSyntaxHighlighter, EditorSyntaxHighlighter)
-
-private:
-	Ref<CodeHighlighter> highlighter;
+class EditorConfigFileSyntaxHighlighter : public EditorDataSyntaxHighlighter {
+	GDCLASS(EditorConfigFileSyntaxHighlighter, EditorDataSyntaxHighlighter)
 
 public:
-	virtual void _update_cache() override;
-	virtual Dictionary _get_line_syntax_highlighting_impl(int p_line) override { return highlighter->get_line_syntax_highlighting(p_line); }
-
 	// While not explicitly designed for those formats, this highlighter happens
 	// to handle TSCN, TRES, `project.godot` well. We can expose it in case the
 	// user opens one of these using the script editor (which can be done using
@@ -139,7 +151,38 @@ public:
 
 	virtual Ref<EditorSyntaxHighlighter> _create() const override;
 
-	EditorConfigFileSyntaxHighlighter() { highlighter.instantiate(); }
+	EditorConfigFileSyntaxHighlighter() :
+			EditorDataSyntaxHighlighter(DataTable::FORMAT_INI) {}
+};
+
+class EditorCSVSyntaxHighlighter : public EditorDataSyntaxHighlighter {
+	GDCLASS(EditorCSVSyntaxHighlighter, EditorDataSyntaxHighlighter)
+
+protected:
+	// The delimiter of the edited file (its `delimiter`, or the project default).
+	virtual void _setup_highlighter(DataSyntaxHighlighter *p_highlighter) override;
+
+public:
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "csv" }; }
+	virtual String _get_name() const override { return TTR("CSV"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorCSVSyntaxHighlighter() :
+			EditorDataSyntaxHighlighter(DataTable::FORMAT_CSV) {}
+};
+
+class EditorXMLSyntaxHighlighter : public EditorDataSyntaxHighlighter {
+	GDCLASS(EditorXMLSyntaxHighlighter, EditorDataSyntaxHighlighter)
+
+public:
+	virtual PackedStringArray _get_supported_languages() const override { return PackedStringArray{ "xml" }; }
+	virtual String _get_name() const override { return TTR("XML"); }
+
+	virtual Ref<EditorSyntaxHighlighter> _create() const override;
+
+	EditorXMLSyntaxHighlighter() :
+			EditorDataSyntaxHighlighter(DataTable::FORMAT_XML) {}
 };
 
 class GDShaderSyntaxHighlighter : public EditorSyntaxHighlighter {

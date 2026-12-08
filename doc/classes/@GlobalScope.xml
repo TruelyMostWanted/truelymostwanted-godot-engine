@@ -1552,6 +1552,9 @@
 		</member>
 		<member name="AccessibilitySettingsServer" type="AccessibilitySettingsServer" setter="" getter="">
 		</member>
+		<member name="AchievementsServer" type="AchievementsServer" setter="" getter="">
+			The [AchievementsServer] singleton.
+		</member>
 		<member name="AudioBusSettingsServer" type="AudioBusSettingsServer" setter="" getter="">
 			The [AudioBusSettingsServer] singleton.
 		</member>
@@ -1564,6 +1567,8 @@
 		<member name="AudioServer" type="AudioServer" setter="" getter="">
 			The [AudioServer] singleton.
 		</member>
+		<member name="CallableServer" type="CallableServer" setter="" getter="">
+		</member>
 		<member name="Camera3DSettingsServer" type="Camera3DSettingsServer" setter="" getter="">
 			The [Camera3DSettingsServer] singleton.
 		</member>
@@ -1572,6 +1577,9 @@
 		</member>
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
+		</member>
+		<member name="CommandServer" type="CommandServer" setter="" getter="">
+			The [CommandServer] singleton.
 		</member>
 		<member name="DisplayServer" type="DisplayServer" setter="" getter="">
 			The [DisplayServer] singleton.
@@ -1686,6 +1694,9 @@
 		<member name="PhysicsServer3DManager" type="PhysicsServer3DManager" setter="" getter="">
 			The [PhysicsServer3DManager] singleton.
 		</member>
+		<member name="ProgressBarServer" type="ProgressBarServer" setter="" getter="">
+			The [ProgressBarServer] singleton.
+		</member>
 		<member name="ProjectSettings" type="ProjectSettings" setter="" getter="">
 			The [ProjectSettings] singleton.
 		</member>
@@ -1703,6 +1714,8 @@
 		</member>
 		<member name="ResourceLoader" type="ResourceLoader" setter="" getter="">
 			The [ResourceLoader] singleton.
+		</member>
+		<member name="ResourceLocalizationServer" type="ResourceLocalizationServer" setter="" getter="">
 		</member>
 		<member name="ResourceSaver" type="ResourceSaver" setter="" getter="">
 			The [ResourceSaver] singleton.
@@ -1725,6 +1738,9 @@
 		<member name="ShadowSettingsServer" type="ShadowSettingsServer" setter="" getter="">
 			The [ShadowSettingsServer] singleton.
 		</member>
+		<member name="StatisticsServer" type="StatisticsServer" setter="" getter="">
+			The [StatisticsServer] singleton.
+		</member>
 		<member name="StreamingAssetsServer" type="StreamingAssetsServer" setter="" getter="">
 			The [StreamingAssetsServer] singleton.
 		</member>
@@ -1736,6 +1752,10 @@
 		</member>
 		<member name="TTSServer" type="TTSServer" setter="" getter="">
 			The [TTSServer] singleton.
+		</member>
+		<member name="TextInsertionServer" type="TextInsertionServer" setter="" getter="">
+		</member>
+		<member name="TextLocalizationServer" type="TextLocalizationServer" setter="" getter="">
 		</member>
 		<member name="TextServerManager" type="TextServerManager" setter="" getter="">
 			The [TextServerManager] singleton.
@@ -1754,6 +1774,9 @@
 		</member>
 		<member name="Time" type="Time" setter="" getter="">
 			The [Time] singleton.
+		</member>
+		<member name="TimerServer" type="TimerServer" setter="" getter="">
+			The [TimerServer] singleton.
 		</member>
 		<member name="TranslationServer" type="TranslationServer" setter="" getter="">
 			The [TranslationServer] singleton.
