@@ -63,7 +63,6 @@ ResourceTextSerializer *ResourceTextSerializer::singleton = nullptr;
 static constexpr const char *KEY_TYPE = ResourceTextSerializer::KEY_TYPE;
 static constexpr const char *KEY_FORMAT_VERSION = "$format_version";
 static constexpr const char *KEY_SCRIPT = "$script";
-static constexpr const char *SECTION_ROOT = ResourceTextSerializer::SECTION_ROOT;
 
 static constexpr const char *SETTING_INDENT = "filesystem/resources/text_formats/indent";
 static constexpr const char *SETTING_ENUMS_AS_NAMES = "filesystem/resources/text_formats/enums_as_names";

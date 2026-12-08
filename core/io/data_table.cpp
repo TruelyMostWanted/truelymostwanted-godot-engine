@@ -46,6 +46,9 @@
 
 #include <thirdparty/grisu2/grisu2.h>
 
+// Out of line: MinGW emits the TLS init function of an `inline thread_local String` in every unit (multiple definition).
+thread_local String DataTable::last_load_error;
+
 // Inserts `p_count` default values at `p_at`.
 template <typename T>
 static void _data_table_insert_cells(Vector<T> &r_data, int p_at, int p_count) {
