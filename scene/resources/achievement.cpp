@@ -83,7 +83,7 @@ void Achievement::set_conditions(const TypedArray<AchievementCondition> &p_condi
 }
 
 void Achievement::set_match_mode(Match p_match_mode) {
-	ERR_FAIL_INDEX(p_match_mode, 2);
+	ERR_FAIL_INDEX(int(p_match_mode), 2);
 	match_mode = p_match_mode;
 	emit_changed();
 }

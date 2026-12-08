@@ -38,6 +38,9 @@ ARRAY_INITIALIZER = re.compile(r"\[\w*\]\s*=\s*\{[^;]*\}\s*;")
 SPLIT_LITERAL_IN_LIST = re.compile(r'[{,]\s*"(?:[^"\\\n]|\\.)*"\s+"(?:[^"\\\n]|\\.)*"\s*[,}]')
 # P20: an enum cast of `CONSTANT + variable`; with an enum variable GCC rejects the mixed arithmetic (-Werror=enum-conversion).
 ENUM_ARITHMETIC = re.compile(r"\b[A-Z]\w*(?:::[A-Z]\w*)?\(\s*((?:\w+::)*[A-Z][A-Z0-9_]+)\s*[+-]\s*([a-z_]\w*)\s*\)")
+# P22: an index check of a parameter against 2, 4, 8 ...; for an enum with exactly that many values Clang calls it always false.
+ENUM_INDEX_CHECK = re.compile(r"ERR_FAIL_INDEX(?:_V|_MSG|_V_MSG)?\(\s*(p_\w+)\s*,\s*(2|4|8|16|32|64)\s*[,)]")
+INTEGER_TYPES = {"int", "bool", "char", "short", "long", "unsigned", "size_t", "real_t", "float", "double"}
 # P19: an editor header in a test; export templates build the tests without the editor.
 EDITOR_INCLUDE = re.compile(r'^#include "editor/', re.MULTILINE)
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
@@ -149,6 +152,15 @@ def check(paths: list[Path]) -> list[str]:
             line = code.count("\n", 0, m.start()) + 1
             findings.append(
                 f"{path}:{line}: P20 `{m.group(1)} + {m.group(2)}` inside an enum cast (GCC -Wenum-conversion if both are enums); write `int({m.group(1)}) + int({m.group(2)})`"
+            )
+        for m in ENUM_INDEX_CHECK.finditer(code):
+            declared = re.findall(rf"([\w:]+)\s+{re.escape(m.group(1))}\s*[,)=]", code[: m.start()])
+            kind = declared[-1].split("::")[-1] if declared else ""
+            if not kind or kind in INTEGER_TYPES or re.fullmatch(r"u?int\d+_t", kind):
+                continue
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P22 `{kind} {m.group(1)}` checked against {m.group(2)} (Clang: always false for an enum of {m.group(2)} values); write `int({m.group(1)})` or compare with a `_MAX` value"
             )
         for m in MINGW_MACRO_NAMES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
