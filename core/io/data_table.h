@@ -86,7 +86,7 @@ private:
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
 	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
-	static inline thread_local String last_load_error;
+	static thread_local String last_load_error;
 	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {

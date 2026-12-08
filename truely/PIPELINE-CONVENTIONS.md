@@ -55,6 +55,7 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 | P22 | Check an enum parameter against a `_MAX` value of its enum, or cast it: `ERR_FAIL_INDEX(int(p_corner), 4)`. | Clang: an enum with 2, 4 or 8 values cannot hold the limit, `-Werror,-Wtautological-constant-out-of-range-compare` (`achievement_popup.cpp`, release CI 2026-12-08). | yes |
 | P23 | A flag of an enum with a 32 or 64-bit type is cast in a conditional: `cond ? uint32_t(FLAG_COLUMN_MAJOR) : 0u`. | GCC: `enumerated and non-enumerated type in conditional expression`, `-Werror=enum-conversion` (`data_table_binary.cpp`, release CI 2026-12-08). | yes |
 | P24 | A test that includes a `physics_2d/` or `physics_3d/` header wraps that part in `#ifndef PHYSICS_2D_DISABLED` / `#ifndef PHYSICS_3D_DISABLED`. | The Linux minimal template builds the tests with `disable_physics_2d=yes disable_physics_3d=yes`: `undefined reference to PhysicsDirectSpaceState2D` (`test_physics_intersect_rays.cpp`, release CI 2026-12-08). | yes |
+| P25 | A `thread_local` member with a constructor (`String`, `Vector`, `Ref` ...) is declared `static thread_local` in the header and defined in the .cpp, never `inline`. Pointers, `bool`, `int` and enums may stay `inline`. | MinGW GCC: `multiple definition of TLS init function for DataTable::last_load_error` (`data_table.h`, release CI 2026-12-08). | yes |
 
 ---
 
