@@ -63,7 +63,7 @@ MODULE_FORMAT_MACRO = re.compile(r"MODULE_(?:YAML|TOML)_ENABLED")
 # A line that only maps names (compares them, a `case` label, an extension lookup) or expects the format to be missing.
 MODULE_FORMAT_NAME_ONLY = re.compile(
     r'(?:==|!=)\s*(?:[\w:]+::)?(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML)\b)'
-    r'|(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML))\s*(?:==|!=)|^\s*case\b|\w*extension\w*\(|\bERR_UNAVAILABLE\b'
+    r'|(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML))\s*(?:==|!=)|^\s*case\b|^\s*CHECK_FALSE\(|\.is_(?:empty|null)\(\)\)|\w*extension\w*\(|\bERR_UNAVAILABLE\b'
 )
 # A block that checks the format at run time or registers its own implementation in the slot.
 MODULE_FORMAT_RUNTIME = re.compile(r"\bhas_format_implementation\(|\bregister_(?:format|codec)\(")
@@ -165,20 +165,34 @@ def _top_level_blocks(code: str) -> list[tuple[int, int]]:
 
 
 def _guarded_lines(lines: list[str], macro: re.Pattern[str]) -> list[bool]:
-    """Per line: whether an enclosing `#if`/`#ifdef`/`#ifndef` (or its `#elif`) names `macro`."""
-    guarded, stack = [], []
+    """Per line: whether an enclosing branch has `macro` in the sense that makes the code safe: defined for an
+    `_ENABLED` macro (`#ifdef`, `#if defined()`), not defined for a `_DISABLED` one (`#ifndef`, `#if !defined()`).
+    `#else` turns the conditions of its `#if`/`#elif` around; `#elif` turns around the ones before it."""
+    guarded, stack = [], []  # A frame: (condition, negated) per branch of one #if, the earlier ones negated.
     for line in lines:
         directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
         if directive:
             kind, condition = directive.groups()
             if kind in ("if", "ifdef", "ifndef"):
-                stack.append(condition)
+                stack.append([(condition, kind == "ifndef")])
             elif kind == "elif" and stack:
-                stack[-1] += " " + condition
+                stack[-1] = [(c, True) for c, _ in stack[-1]] + [(condition, False)]
+            elif kind == "else" and stack:
+                stack[-1] = [(c, True) for c, _ in stack[-1]]
             elif kind == "endif" and stack:
                 stack.pop()
-        guarded.append(any(macro.search(c) for c in stack))
+        guarded.append(any(_guards(condition, negated, macro) for frame in stack for condition, negated in frame))
     return guarded
+
+
+def _guards(condition: str, negated: bool, macro: re.Pattern[str]) -> bool:
+    """Whether a branch with `condition` (turned around if `negated`) is a safe branch for a name `macro` matches."""
+    for m in macro.finditer(condition):
+        # `!M` or `!defined(M)` reads the macro as not defined.
+        not_defined = re.search(r"!\s*(?:defined\s*\(?\s*)?$", condition[: m.start()]) is not None
+        if (not_defined != negated) == m.group(0).endswith("_DISABLED"):
+            return True
+    return False
 
 
 _advanced_gui_memnew: re.Pattern[str] | None = None

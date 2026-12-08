@@ -466,6 +466,7 @@ def main() -> int:
     if a.full:
         return full(root, prefix, scons, a.builds.split(","), a.jobs, path_env)
     failed = 0
+    ran = 0  # Configurations with a compile database; none: nothing was checked.
     with tempfile.TemporaryDirectory(prefix="ci-local-") as tmp:
         for config in [c.strip() for c in a.configs.split(",") if c.strip()]:
             if config not in CONFIGS:
@@ -482,9 +483,13 @@ def main() -> int:
                 db = compile_db(root, config, scons, prefix, True)  # a new .cpp: SCons globs at configure time
             if db is None:
                 continue
+            ran += 1
             units = [u for u in units_for(root, files, set(db)) if u in db]
             if len(units) > MAX_UNITS:
-                note(f"{config}: {len(units)} units include the changed headers, compiling the first {MAX_UNITS}")
+                note(
+                    f"{config}: {len(units)} units include the changed headers, compiling the first {MAX_UNITS};"
+                    f" {len(units) - MAX_UNITS} not compiled"
+                )
                 units = units[:MAX_UNITS]
             if not units:
                 note(f"{config}: no changed unit is part of this configuration")
@@ -507,6 +512,8 @@ def main() -> int:
     if failed:
         note(f"{failed} unit(s) failed - the GitHub CI would fail the same way (see truely/PIPELINE-CONVENTIONS.md)")
         return 1
+    if not ran:
+        return skip("no configuration ran (no compile database)", a.strict)
     note("passed")
     return 0
 
