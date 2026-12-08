@@ -667,9 +667,22 @@ class INITableFile : public DataFileTable {
 	GDCLASS(INITableFile, DataFileTable);
 
 	bool keyed = false;
+	bool one_section = false; // The table is one section without a separator (`[Window]`): one row, always.
 
 protected:
 	virtual void _load() override {
+		one_section = false;
+		if (const Ref<INI> ini = resource; ini.is_valid()) {
+			const String name = String(location.key);
+			for (const String &section : ini->get_sections()) {
+				if (section == name) {
+					one_section = true;
+				} else if (!section.is_empty() && INIReader::get_section_table(section) == name) {
+					one_section = false;
+					break;
+				}
+			}
+		}
 		const Ref<DataTable> source = DataTable::create_from_text_table(_get_text(), DataTable::FORMAT_INI, String(location.key), resource);
 		LocalVector<StringName> names;
 		LocalVector<Variant::Type> types;
@@ -697,6 +710,13 @@ protected:
 	}
 
 	virtual void _commit() override {
+		if (one_section && table->get_row_count() != 1) {
+			// One section is one row: a second row would split it into `[Window.0]` and `[Window.1]`, no row would remove
+			// it. The dock reads the file again, the edit is undone and not recorded.
+			last_error = ERR_INVALID_PARAMETER;
+			reload_after_commit = true;
+			return;
+		}
 		const Ref<INI> ini = resource;
 		keyed = keyed && table->get_column_count() > 0 && table->get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN);
 		if (keyed) {

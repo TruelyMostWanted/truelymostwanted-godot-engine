@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_data_table_actions)
 #include "core/io/csv_format.h"
 #include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
@@ -125,6 +126,78 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 	CHECK(undo_redo->redo());
 	CHECK(table->get_cell(0, 1) == Variant(120));
 	CHECK(table->get_row_count() == 2);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] INI: a one-section table keeps its row, Delete and Ctrl+Z lose nothing") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "; audio\n[Audiobus.Master]\nvolume_db=0.0\n\n[Window]\nwidth=1280\nheight=720\n\n[knight]\nhp=100\nspeed=4\n";
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse(text, true) == OK);
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(ini);
+	REQUIRE(locations.size() == 3);
+	REQUIRE(locations[1].key == Variant("Window"));
+	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	REQUIRE(window->get_row_count() == 1);
+	REQUIRE(window->get_column_count() == 2);
+
+	// Delete (finding 1) and Insert (findings 2, 3) are refused: one section is one row, nothing is recorded.
+	DataTableActions::remove_rows(0, window, PackedInt32Array({ 0 }));
+	CHECK(window->take_last_error() == ERR_INVALID_PARAMETER);
+	DataTableActions::insert_row(0, window, 1);
+	CHECK(window->take_last_error() == ERR_INVALID_PARAMETER);
+	CHECK(undo_redo->get_history_count() == 0);
+	CHECK_FALSE(undo_redo->undo());
+	CHECK(window->get_row_count() == 1);
+	CHECK(window->get_column_count() == 2);
+	CHECK(ini->get_parsed_text() == text);
+
+	// A cell edit still writes `[Window]`, never `[Window.0]`.
+	DataTableActions::set_cells(0, window, PackedInt32Array({ 0 }), PackedInt32Array({ window->find_column("width") }), Array{ 1920 });
+	CHECK(ini->get_parsed_text() == text.replace("width=1280", "width=1920"));
+	CHECK(ini->get_sections() == PackedStringArray({ "Audiobus.Master", "Window", "knight" }));
+	CHECK(undo_redo->undo());
+	CHECK(ini->get_parsed_text() == text);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] INI: Data Tree root rows, Insert and Delete are undone with the exact text") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "[Audiobus.Master]\nvolume_db=0.0\n\n[Audiobus.Music]\nvolume_db=-6.0\n\n[Window]\nwidth=1280\nheight=720\n";
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse(text, true) == OK);
+	DataFileTable::Location location;
+	location.kind = SNAME("document");
+	location.key = String(); // The file root, as the Data Tree dock opens it.
+	Ref<DataFileTable> root = DataFileTable::create_for(ini, location);
+	REQUIRE(root.is_valid());
+	const int rows = root->get_row_count();
+	const int columns = root->get_column_count();
+	REQUIRE(rows == 2);
+
+	// Finding 4: Insert, Delete of the Audiobus row, Ctrl+Z twice: every section and key comes back.
+	DataTableActions::insert_row(0, root, rows);
+	DataTableActions::remove_rows(0, root, PackedInt32Array({ 0 }));
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->undo());
+	CHECK(ini->get_parsed_text() == text);
+	CHECK(root->get_row_count() == rows);
+	CHECK(root->get_column_count() == columns);
+	CHECK(undo_redo->redo());
+	CHECK(undo_redo->redo());
+	CHECK_FALSE(ini->has_section("Audiobus.Master"));
+	CHECK(ini->has_section("Window"));
+	while (undo_redo->undo()) {
+	}
+	CHECK(ini->get_parsed_text() == text);
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
