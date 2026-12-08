@@ -36,6 +36,8 @@ MEMBER_INITIALIZER = re.compile(r"^\s*[\w:<>\s\*&]+\s+\w+\s*=\s*[^;()]+;", re.MU
 # P18: two string literals side by side inside a braced list (-Werror=string-concatenation in Clang).
 ARRAY_INITIALIZER = re.compile(r"\[\w*\]\s*=\s*\{[^;]*\}\s*;")
 SPLIT_LITERAL_IN_LIST = re.compile(r'[{,]\s*"(?:[^"\\\n]|\\.)*"\s+"(?:[^"\\\n]|\\.)*"\s*[,}]')
+# P20: an enum cast of `CONSTANT + variable`; with an enum variable GCC rejects the mixed arithmetic (-Werror=enum-conversion).
+ENUM_ARITHMETIC = re.compile(r"\b[A-Z]\w*(?:::[A-Z]\w*)?\(\s*((?:\w+::)*[A-Z][A-Z0-9_]+)\s*[+-]\s*([a-z_]\w*)\s*\)")
 # P19: an editor header in a test; export templates build the tests without the editor.
 EDITOR_INCLUDE = re.compile(r'^#include "editor/', re.MULTILINE)
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
@@ -143,6 +145,11 @@ def check(paths: list[Path]) -> list[str]:
                 findings.append(
                     f"{path}:{line}: P18 two string literals side by side in an array (Clang -Wstring-concatenation); write one literal"
                 )
+        for m in ENUM_ARITHMETIC.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P20 `{m.group(1)} + {m.group(2)}` inside an enum cast (GCC -Wenum-conversion if both are enums); write `int({m.group(1)}) + int({m.group(2)})`"
+            )
         for m in MINGW_MACRO_NAMES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
             findings.append(f"{path}:{line}: P3 `{m.group(1)}` is a MinGW macro; rename it (e.g. {m.group(1)}_value)")
