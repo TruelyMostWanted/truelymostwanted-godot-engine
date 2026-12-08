@@ -69,6 +69,10 @@ MODULE_FORMAT_NAME_ONLY = re.compile(
 MODULE_FORMAT_RUNTIME = re.compile(r"\bhas_format_implementation\(|\bregister_(?:format|codec)\(")
 # P28: a socket client in a test that treats every status other than CONNECTED as closed (macOS connects later).
 SOCKET_NOT_CONNECTED = re.compile(r"get_status\(\)\s*!=\s*StreamPeer(?:TCP|UDS)::STATUS_CONNECTED\b")
+# P29: a control that scene/register_scene_types.cpp registers only with the advanced GUI, created in a test.
+ADVANCED_GUI_MACRO = re.compile(r"\bADVANCED_GUI_DISABLED\b")
+# Editor code never builds without the advanced GUI.
+ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
@@ -160,9 +164,8 @@ def _top_level_blocks(code: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _module_format_findings(path: Path, code: str) -> list[str]:
-    findings = []
-    lines = code.split("\n")
+def _guarded_lines(lines: list[str], macro: re.Pattern[str]) -> list[bool]:
+    """Per line: whether an enclosing `#if`/`#ifdef`/`#ifndef` (or its `#elif`) names `macro`."""
     guarded, stack = [], []
     for line in lines:
         directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
@@ -174,7 +177,48 @@ def _module_format_findings(path: Path, code: str) -> list[str]:
                 stack[-1] += " " + condition
             elif kind == "endif" and stack:
                 stack.pop()
-        guarded.append(any(MODULE_FORMAT_MACRO.search(c) for c in stack))
+        guarded.append(any(macro.search(c) for c in stack))
+    return guarded
+
+
+_advanced_gui_memnew: re.Pattern[str] | None = None
+
+
+def _advanced_gui_pattern() -> re.Pattern[str]:
+    """`memnew(<class>)` for every class registered inside `#ifndef ADVANCED_GUI_DISABLED`, read from the checkout."""
+    global _advanced_gui_memnew
+    if _advanced_gui_memnew is None:
+        register = Path("scene/register_scene_types.cpp")
+        names = []
+        if register.is_file():
+            lines = register.read_text(encoding="utf-8", errors="replace").split("\n")
+            for line, guarded in zip(lines, _guarded_lines(lines, ADVANCED_GUI_MACRO)):
+                m = re.search(r"GDREGISTER_\w*CLASS\((\w+)\)", line)
+                if m and guarded:
+                    names.append(m.group(1))
+        _advanced_gui_memnew = re.compile(rf"\bmemnew\(\s*({'|'.join(names)})\s*\)") if names else re.compile(r"(?!)")
+    return _advanced_gui_memnew
+
+
+def _advanced_gui_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded = _guarded_lines(lines, ADVANCED_GUI_GUARDS)
+    pattern = _advanced_gui_pattern()
+    for number, line in enumerate(lines, 1):
+        m = pattern.search(line)
+        if m and not guarded[number - 1]:
+            findings.append(
+                f"{path}:{number}: P29 `{m.group(0)}` in a test without `#ifndef ADVANCED_GUI_DISABLED`; the minimal"
+                f" template (disable_advanced_gui=yes) does not register {m.group(1)}: no signals, no theme"
+            )
+    return findings
+
+
+def _module_format_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded = _guarded_lines(lines, MODULE_FORMAT_MACRO)
     blocks = _top_level_blocks(code)
     offset = 0
     for number, line in enumerate(lines, 1):
@@ -294,6 +338,8 @@ def check(paths: list[Path]) -> list[str]:
                     )
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
             findings += _module_format_findings(path, code)
+            if parts[1] != "editor":
+                findings += _advanced_gui_findings(path, code)
             for start, end in _top_level_blocks(code):
                 block_text = code[start:end]
                 found = SOCKET_NOT_CONNECTED.search(block_text)
