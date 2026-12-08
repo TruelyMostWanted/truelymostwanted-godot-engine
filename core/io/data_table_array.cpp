@@ -96,14 +96,36 @@ Ref<RefCounted> _array_instantiate(const ArrayKind &p_kind, String &r_error) {
 
 constexpr int ARRAY_NESTING_MAX = 8; // A resource that holds itself is cut here.
 
+// What a conversion found: a cut of too deep nesting (warned once), a cell that could not be turned back.
+struct ArrayConvertState {
+	bool depth_warned = false;
+	bool failed = false;
+};
+
 // The stored properties of an object that a file may hold: not the script, the metadata or the internals of Resource.
 bool _array_is_data_property(const PropertyInfo &p_info) {
 	return (p_info.usage & PROPERTY_USAGE_STORAGE) && !(p_info.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_INTERNAL)) && p_info.name != StringName("script") && !String(p_info.name).begins_with("metadata/") && !ClassDB::has_property(Resource::get_class_static(), p_info.name);
 }
 
+// The class of a resource as a file names it: the global script class, else the native class.
+String _array_type_name(const Resource *p_resource) {
+	const Ref<Script> script = p_resource->get_script();
+	if (script.is_valid() && script->get_global_name() != StringName()) {
+		return script->get_global_name();
+	}
+	return p_resource->get_class();
+}
+
 // A value as a file holds it: a resource in a file is its path, a built-in resource (sub-resource, no path) is a
-// Dictionary of its stored properties; arrays and dictionaries are converted inside. Null stays null.
-Variant _array_to_cell_value(const Variant &p_value, int p_depth = 0) {
+// Dictionary of its stored properties and its class under `$type`; arrays and dictionaries are converted inside.
+Variant _array_to_cell_value(const Variant &p_value, ArrayConvertState &r_state, int p_depth = 0) {
+	if (p_depth >= ARRAY_NESTING_MAX && (p_value.get_type() == Variant::OBJECT || p_value.get_type() == Variant::ARRAY || p_value.get_type() == Variant::DICTIONARY)) {
+		if (!r_state.depth_warned) {
+			r_state.depth_warned = true;
+			WARN_PRINT(vformat("Nested values are written up to %d levels deep (a value that holds itself?); the deeper ones are left out.", ARRAY_NESTING_MAX));
+		}
+		return Variant();
+	}
 	switch (p_value.get_type()) {
 		case Variant::OBJECT: {
 			const Ref<Resource> resource = p_value;
@@ -113,18 +135,17 @@ Variant _array_to_cell_value(const Variant &p_value, int p_depth = 0) {
 			if (!resource->is_built_in()) {
 				return resource->get_path();
 			}
-			if (p_depth >= ARRAY_NESTING_MAX) {
-				return Variant();
-			}
 			Dictionary record;
+			record[ResourceTextSerializer::KEY_TYPE] = _array_type_name(resource.ptr());
 			List<PropertyInfo> properties;
 			resource->get_property_list(&properties);
 			for (const PropertyInfo &info : properties) {
 				if (!_array_is_data_property(info)) {
 					continue;
 				}
-				const Variant value = _array_to_cell_value(resource->get(info.name), p_depth + 1);
-				if (value.get_type() != Variant::NIL) {
+				const Variant value = _array_to_cell_value(resource->get(info.name), r_state, p_depth + 1);
+				// A null resource is written, so that it does not come back as the default.
+				if (value.get_type() != Variant::NIL || info.type == Variant::OBJECT) {
 					record[String(info.name)] = value;
 				}
 			}
@@ -133,14 +154,14 @@ Variant _array_to_cell_value(const Variant &p_value, int p_depth = 0) {
 		case Variant::ARRAY: {
 			Array converted;
 			for (const Variant &element : p_value.operator Array()) {
-				converted.push_back(_array_to_cell_value(element, p_depth));
+				converted.push_back(_array_to_cell_value(element, r_state, p_depth + 1));
 			}
 			return converted;
 		}
 		case Variant::DICTIONARY: {
 			Dictionary converted;
 			for (const KeyValue<Variant, Variant> &entry : p_value.operator Dictionary()) {
-				converted[entry.key] = _array_to_cell_value(entry.value, p_depth);
+				converted[entry.key] = _array_to_cell_value(entry.value, r_state, p_depth + 1);
 			}
 			return converted;
 		}
@@ -149,25 +170,63 @@ Variant _array_to_cell_value(const Variant &p_value, int p_depth = 0) {
 	}
 }
 
-// The reverse of the above for a property: a Dictionary becomes a built-in resource of the class of the property, an
-// array typed with a class gets its elements the same way. Anything else stays as it is.
-Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, int p_depth = 0);
-
-Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p_class, int p_depth) {
-	ArrayKind kind;
-	kind.records = false;
-	kind.native = p_class;
-	kind.class_name = p_class;
+// The class `p_class` (a global script class or a native class) as an element kind; false if there is none.
+bool _array_class_to_kind(const String &p_class, ArrayKind &r_kind) {
+	r_kind = ArrayKind();
+	r_kind.records = false;
+	r_kind.native = p_class;
+	r_kind.class_name = p_class;
 	if (ScriptServer::is_global_class(p_class)) {
-		kind.script = ResourceLoader::load(ScriptServer::get_global_class_path(p_class), "Script");
-		if (kind.script.is_null()) {
-			return Ref<RefCounted>();
+		r_kind.script = ResourceLoader::load(ScriptServer::get_global_class_path(p_class), "Script");
+		if (r_kind.script.is_null()) {
+			return false;
 		}
-		kind.native = kind.script->get_instance_base_type();
+		r_kind.native = r_kind.script->get_instance_base_type();
+	}
+	return true;
+}
+
+// True if `p_kind` is `p_base` or a class derived from it.
+bool _array_kind_derives(const ArrayKind &p_kind, const ArrayKind &p_base) {
+	if (p_base.script.is_valid()) {
+		return p_kind.script.is_valid() && (p_kind.script == p_base.script || p_kind.script->inherits_script(p_base.script));
+	}
+	return ClassDB::is_parent_class(p_kind.native, p_base.native);
+}
+
+// True if the object is of the element class of a typed array.
+bool _array_object_matches(const Object *p_object, const ArrayKind &p_kind) {
+	if (p_object == nullptr || !ClassDB::is_parent_class(p_object->get_class_name(), p_kind.native)) {
+		return false;
+	}
+	if (p_kind.script.is_valid()) {
+		const Ref<Script> script = p_object->get_script();
+		return script.is_valid() && (script == p_kind.script || script->inherits_script(p_kind.script));
+	}
+	return true;
+}
+
+Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, ArrayConvertState &r_state, int p_depth = 0);
+Variant _array_restore(const Variant &p_value, ArrayConvertState &r_state, int p_depth);
+
+// A built-in resource from its record: the class of `$type`, which must be `p_declared` or derived from it, else
+// `p_declared` (empty: any class named by `$type`).
+Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p_declared, ArrayConvertState &r_state, int p_depth) {
+	String type = p_declared;
+	const Variant *marker = p_record.getptr(ResourceTextSerializer::KEY_TYPE);
+	if (marker != nullptr && (marker->get_type() == Variant::STRING || marker->get_type() == Variant::STRING_NAME) && !String(*marker).is_empty()) {
+		type = *marker;
+	}
+	ArrayKind kind;
+	ArrayKind declared;
+	if (type.is_empty() || !_array_class_to_kind(type, kind) || (!p_declared.is_empty() && (!_array_class_to_kind(p_declared, declared) || !_array_kind_derives(kind, declared)))) {
+		r_state.failed = true;
+		return Ref<RefCounted>();
 	}
 	String error;
 	Ref<RefCounted> element = _array_instantiate(kind, error);
 	if (element.is_null() || p_depth >= ARRAY_NESTING_MAX) {
+		r_state.failed = r_state.failed || element.is_null();
 		return element;
 	}
 	List<PropertyInfo> properties;
@@ -177,43 +236,86 @@ Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p
 		if (cell == nullptr) {
 			continue;
 		}
-		const Variant value = _array_from_cell_value(*cell, info, element->get(info.name), p_depth + 1);
+		const Variant value = _array_from_cell_value(*cell, info, element->get(info.name), r_state, p_depth + 1);
 		element->set(info.name, value);
 	}
 	return element;
 }
 
-Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, int p_depth) {
-	if (p_info.type == Variant::OBJECT && p_value.get_type() == Variant::DICTIONARY) {
-		return _array_make_resource(p_value, p_info.hint_string.get_slicec(',', 0), p_depth);
+// Records with a `$type` inside arrays and dictionaries that have no class to be read as become resources again.
+Variant _array_restore(const Variant &p_value, ArrayConvertState &r_state, int p_depth) {
+	if (p_depth >= ARRAY_NESTING_MAX) {
+		return p_value;
 	}
-	if (p_info.type == Variant::ARRAY && p_value.get_type() == Variant::ARRAY && p_current.get_type() == Variant::ARRAY) {
-		const Array current = p_current;
-		if (current.get_typed_builtin() != Variant::OBJECT) {
-			return p_value;
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary record = p_value;
+		const Variant *marker = record.getptr(ResourceTextSerializer::KEY_TYPE);
+		if (marker != nullptr && (marker->get_type() == Variant::STRING || marker->get_type() == Variant::STRING_NAME) && (ClassDB::class_exists(String(*marker)) || ScriptServer::is_global_class(String(*marker)))) {
+			ArrayConvertState local;
+			const Ref<RefCounted> made = _array_make_resource(record, String(), local, p_depth + 1);
+			if (made.is_valid()) {
+				return made;
+			}
 		}
-		ArrayKind kind;
-		_array_get_kind(current, kind);
-		Array typed;
-		typed.set_typed(current.get_typed_builtin(), current.get_typed_class_name(), current.get_typed_script());
+		Dictionary restored;
+		for (const KeyValue<Variant, Variant> &entry : record) {
+			restored[entry.key] = _array_restore(entry.value, r_state, p_depth + 1);
+		}
+		return restored;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		Array restored;
 		for (const Variant &element : p_value.operator Array()) {
-			Variant item = element;
-			if (element.get_type() == Variant::DICTIONARY) {
-				item = _array_make_resource(element, kind.class_name, p_depth);
-			} else if (element.get_type() == Variant::STRING || element.get_type() == Variant::STRING_NAME) {
-				item = ResourceLoader::load(element);
-			}
-			if (item.get_type() == Variant::OBJECT) {
-				typed.push_back(item);
-			}
+			restored.push_back(_array_restore(element, r_state, p_depth + 1));
 		}
-		return typed;
+		return restored;
 	}
 	return p_value;
 }
 
-// The schema of a typed array of resources, with the columns of resources open to both forms of a resource cell: a
-// path (resource in a file) or a Dictionary (built-in resource).
+// The reverse of the above for a property of `p_info`: a record becomes a built-in resource, an array typed with a class
+// gets its elements the same way (null stays null; a cell that is no resource of the class sets `r_state.failed`).
+Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, ArrayConvertState &r_state, int p_depth) {
+	if (p_info.type == Variant::OBJECT) {
+		if (p_value.get_type() == Variant::DICTIONARY) {
+			return _array_make_resource(p_value, p_info.hint_string.get_slicec(',', 0), r_state, p_depth);
+		}
+		return p_value;
+	}
+	if (p_info.type == Variant::DICTIONARY) {
+		return _array_restore(p_value, r_state, p_depth);
+	}
+	if (p_info.type != Variant::ARRAY || p_value.get_type() != Variant::ARRAY || p_current.get_type() != Variant::ARRAY) {
+		return p_value;
+	}
+	const Array current = p_current;
+	if (current.get_typed_builtin() != Variant::OBJECT) {
+		return current.is_typed() ? p_value : _array_restore(p_value, r_state, p_depth);
+	}
+	ArrayKind kind;
+	_array_get_kind(current, kind);
+	Array typed;
+	typed.set_typed(current.get_typed_builtin(), current.get_typed_class_name(), current.get_typed_script());
+	for (const Variant &element : p_value.operator Array()) {
+		Variant item = element;
+		if (element.get_type() == Variant::DICTIONARY) {
+			item = _array_make_resource(element, kind.class_name, r_state, p_depth);
+		} else if (element.get_type() == Variant::STRING || element.get_type() == Variant::STRING_NAME) {
+			item = ResourceLoader::load(element);
+		}
+		if (item.get_type() == Variant::NIL && element.get_type() == Variant::NIL) {
+			typed.push_back(Variant()); // A null element is valid in a typed array.
+		} else if (item.get_type() == Variant::OBJECT && _array_object_matches(item, kind)) {
+			typed.push_back(item);
+		} else {
+			r_state.failed = true;
+		}
+	}
+	return typed;
+}
+
+// The schema of a typed array of resources. A resource column is a path (resource in a file); it takes any value
+// (path or record) only where the array holds a built-in resource.
 Ref<DataTableSchema> _array_make_schema(const Array &p_array) {
 	Ref<DataTableSchema> schema = DataTableSchema::create_from_class(p_array);
 	if (schema.is_null()) {
@@ -222,9 +324,17 @@ Ref<DataTableSchema> _array_make_schema(const Array &p_array) {
 	const TypedArray<DataTableColumn> columns = schema->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
 		const Ref<DataTableColumn> column = columns[i];
-		if (column->get_value_type() == Variant::STRING && column->get_hint() == PROPERTY_HINT_FILE_PATH) {
-			column->set_value_type(Variant::NIL);
-			column->set_hint(PROPERTY_HINT_NONE);
+		if (column->get_value_type() != Variant::STRING || column->get_hint() != PROPERTY_HINT_FILE_PATH) {
+			continue;
+		}
+		for (const Variant &element : p_array) {
+			const Object *object = element;
+			const Ref<Resource> value = object != nullptr ? Ref<Resource>(object->get(column->get_column_name())) : Ref<Resource>();
+			if (value.is_valid() && value->is_built_in()) {
+				column->set_value_type(Variant::NIL);
+				column->set_hint(PROPERTY_HINT_NONE);
+				break;
+			}
 		}
 	}
 	return schema;
@@ -439,7 +549,8 @@ class ArrayRowSource : public DataTableRowSource {
 			return true;
 		}
 		// A sub-resource that is no column of its own: a Dictionary of its stored properties.
-		r_value = _array_to_cell_value(resource);
+		ArrayConvertState state;
+		r_value = _array_to_cell_value(resource, state);
 		return true;
 	}
 
@@ -561,7 +672,8 @@ public:
 			return _object_to_cell(value, p_column, r_value);
 		}
 		if (value.get_type() == Variant::ARRAY || value.get_type() == Variant::DICTIONARY) {
-			value = _array_to_cell_value(value); // Resources inside: paths and records.
+			ArrayConvertState state;
+			value = _array_to_cell_value(value, state); // Resources inside: paths and records.
 		}
 		if (value.get_type() == Variant::NIL) {
 			return false;
@@ -818,8 +930,9 @@ public:
 				value = path.is_empty() ? Variant() : Variant(ResourceLoader::load(path));
 				converted = path.is_empty() || value.get_type() == Variant::OBJECT;
 			} else if (cell_type == Variant::DICTIONARY) {
-				value = _array_from_cell_value(p_value, properties[column.name], Variant());
-				converted = value.get_type() == Variant::OBJECT;
+				ArrayConvertState state;
+				value = _array_from_cell_value(p_value, properties[column.name], Variant(), state);
+				converted = value.get_type() == Variant::OBJECT && !state.failed;
 			}
 		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
 			value = *enum_value; // An enum by name.
@@ -828,8 +941,12 @@ public:
 			converted = DataTableColumn::coerce(column.type, DataTableColumn::value_to_text(p_value), value);
 		} else {
 			converted = DataTableColumn::coerce(column.type, p_value, value);
-			if (converted && column.type == Variant::ARRAY) {
-				value = _array_from_cell_value(value, properties[column.name], current->get(column.name));
+			if (converted && (column.type == Variant::ARRAY || column.type == Variant::DICTIONARY)) {
+				ArrayConvertState state;
+				value = _array_from_cell_value(value, properties[column.name], current->get(column.name), state);
+				if (state.failed) {
+					_fail(column); // The elements that did not convert are left out.
+				}
 			}
 		}
 		if (!converted) {
