@@ -42,6 +42,7 @@ class DataTableContainer;
 class EditorFileDialog;
 class Label;
 class LineEdit;
+class PCKPackageBuildDialog;
 class Tree;
 class TreeItem;
 
@@ -101,6 +102,8 @@ class PCKPackageDock : public EditorDock {
 	DataTableContainer *container = nullptr;
 	PCKPackageTableGrid *grid = nullptr;
 	Button *add_folder_button = nullptr;
+	Button *build_button = nullptr;
+	PCKPackageBuildDialog *build_dialog = nullptr;
 	CheckBox *subfolders_check = nullptr;
 	EditorFileDialog *file_dialog = nullptr;
 	FileAction file_action = FILE_ACTION_ADD_FILES;
@@ -131,6 +134,7 @@ class PCKPackageDock : public EditorDock {
 	void _filesystem_changed();
 
 	void _popup_file_dialog(int p_action);
+	void _popup_build_dialog();
 	void _files_selected(const PackedStringArray &p_paths);
 	void _dir_selected(const String &p_dir);
 	void _destination_confirmed();
