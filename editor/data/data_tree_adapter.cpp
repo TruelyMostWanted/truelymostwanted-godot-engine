@@ -39,6 +39,7 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/key_value_scanner.h"
+#include "core/io/record_reader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
@@ -1534,7 +1535,7 @@ void FlatDataTreeAdapter::_add_flat(const String &p_container_name, const String
 	Dictionary container = root;
 	if (!p_container_name.is_empty()) {
 		// Verbatim segments, so _get_container_name() gives the name back unchanged ("res://a.gd", "a~b").
-		for (const String &segment : p_container_name.split("/")) {
+		for (const String &segment : _split_container_name(p_container_name)) {
 			const Variant child = container.get(segment, Variant());
 			if (_is_container(child)) {
 				container = child;
@@ -1556,7 +1557,7 @@ bool FlatDataTreeAdapter::_is_container(const Variant &p_node) const {
 	return p_node.get_type() == Variant::DICTIONARY && containers.has(Dictionary(p_node).id());
 }
 
-String FlatDataTreeAdapter::_get_container_name(const PackedStringArray &p_path) {
+String FlatDataTreeAdapter::_get_container_name(const PackedStringArray &p_path) const {
 	return String("/").join(p_path);
 }
 
@@ -1787,7 +1788,30 @@ void CFGTreeAdapter::_commit() {
 
 // INITreeAdapter
 
+Vector<String> INITreeAdapter::_split_container_name(const String &p_name) const {
+	const String group = INIReader::get_section_table(p_name);
+	if (group.length() >= p_name.length() || p_name[group.length()] != '.') {
+		return FlatDataTreeAdapter::_split_container_name(p_name);
+	}
+	const Vector<String> segments = p_name.split(".");
+	section_names[join_path(segments)] = p_name;
+	dot_groups.insert(group);
+	return segments;
+}
+
+String INITreeAdapter::_get_container_name(const PackedStringArray &p_path) const {
+	if (const String *name = section_names.getptr(join_path(p_path))) {
+		return *name;
+	}
+	if (p_path.size() > 1 && dot_groups.has(p_path[0])) {
+		return String(".").join(p_path); // A new section of a "." group.
+	}
+	return FlatDataTreeAdapter::_get_container_name(p_path);
+}
+
 void INITreeAdapter::_build_flat() const {
+	section_names.clear();
+	dot_groups.clear();
 	const Ref<INI> ini = resource;
 	if (ini.is_null() || ini->get_data().get_type() != Variant::DICTIONARY) {
 		return;

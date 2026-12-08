@@ -531,6 +531,45 @@ TEST_CASE("[DataTreeEditor] A single JSON object or INI section is one row; edit
 	CHECK(DataTreeEditor::get_row_count(adapter.ptr(), PackedStringArray({ "Window" }), false) == 3);
 }
 
+TEST_CASE("[DataTreeEditor][INI] Section groups are tables, a bare section is one row") {
+	Ref<INI> ini;
+	ini.instantiate();
+	const String text = "; Buses\n[Audiobus.Master]\nvolume_db=0\n\n[Audiobus.Music]\n; Quieter\nvolume_db=-6\n\n[Window]\nwidth=1280\n";
+	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(ini);
+	LocalVector<DataTreeAdapter::Entry> groups;
+	adapter->get_children(PackedStringArray(), 0, -1, groups);
+	REQUIRE(groups.size() == 2);
+	CHECK(groups[0].key == "Audiobus");
+	CHECK(groups[1].key == "Window");
+	CHECK(DataTreeEditor::get_row_count(adapter.ptr(), PackedStringArray({ "Audiobus" })) == 2);
+	CHECK(DataTreeEditor::get_row_count(adapter.ptr(), PackedStringArray({ "Window" })) == 1);
+	CHECK(adapter->format_path(PackedStringArray({ "Audiobus", "Music" })) == "[Audiobus.Music]");
+
+	// `Audiobus (2 rows)` with the key column; an edit keeps the section name and the comments.
+	Ref<DataFileTable> buses = open_values(ini, PackedStringArray({ "Audiobus" }));
+	REQUIRE(buses->get_row_count() == 2);
+	CHECK(buses->get_column_name(0) == StringName("Key"));
+	CHECK(buses->get_cell(1, 0) == Variant("Music"));
+	buses->get_table()->set_cell(1, buses->find_column("volume_db"), -3);
+	buses->flush();
+	CHECK(ini->get_parsed_text() == text.replace("volume_db=-6", "volume_db=-3"));
+	// A new row is a section of the group.
+	buses->get_table()->add_row(Dictionary{ { "Key", "Voice" }, { "volume_db", 2 } });
+	buses->flush();
+	CHECK(ini->has_section("Audiobus.Voice"));
+	CHECK_FALSE(ini->has_section("Audiobus/Voice"));
+
+	// `[Window]` is one row; "As Record" is one row per key.
+	Ref<DataFileTable> window = open_values(ini, PackedStringArray({ "Window" }));
+	REQUIRE(window->get_row_count() == 1);
+	CHECK(window->get_cell(0, window->find_column("width")) == Variant(1280));
+	Ref<DataFileTable> window_record = open_values(ini, PackedStringArray({ "Window" }), false);
+	REQUIRE(window_record->get_row_count() == 1);
+	CHECK(window_record->get_column_name(0) == StringName("Key"));
+	CHECK(window_record->get_cell(0, 0) == Variant("width"));
+}
+
 } // namespace TestDataTreeEditor
 
 #endif // TOOLS_ENABLED
