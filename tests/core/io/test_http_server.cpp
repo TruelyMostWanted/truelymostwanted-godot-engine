@@ -146,7 +146,12 @@ static void step(const Ref<HTTPServer> &p_server, Client &p_client) {
 		return;
 	}
 	p_client.tcp->poll();
-	if (p_client.tcp->get_status() != StreamPeerTCP::STATUS_CONNECTED) {
+	const StreamPeerTCP::Status status = p_client.tcp->get_status();
+	if (status == StreamPeerTCP::STATUS_CONNECTING) {
+		// macOS finishes a connect to localhost only after a later poll; Linux and Windows on the first.
+		return;
+	}
+	if (status != StreamPeerTCP::STATUS_CONNECTED) {
 		p_client.closed = true;
 		return;
 	}
