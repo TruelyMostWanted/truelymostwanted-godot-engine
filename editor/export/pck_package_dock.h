@@ -59,6 +59,8 @@ protected:
 	virtual bool _has_row_filter() const override { return !folder.is_empty(); }
 	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;
+	// The column names as the Inspector shows them ("Source Path"); the table keeps its keys.
+	virtual String _get_column_title(int p_column) const override;
 
 public:
 	// FileSystem drops go to the drag forwarding of the dock; DataTableGrid keeps its own drags.

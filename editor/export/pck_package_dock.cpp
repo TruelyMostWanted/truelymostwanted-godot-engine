@@ -41,6 +41,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/pck_package_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/themes/editor_scale.h"
@@ -108,6 +109,12 @@ String PCKPackageTableGrid::_get_cell_text(int p_row, int p_column) const {
 		return String::humanize_size(uint64_t(int64_t(rows->get_cell(p_row, p_column))));
 	}
 	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
+String PCKPackageTableGrid::_get_column_title(int p_column) const {
+	const String name = DataTableGrid::_get_column_title(p_column);
+	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
+	return names ? names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style()) : name;
 }
 
 // PCKPackageDock
