@@ -1041,6 +1041,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	// LocalePicker (fork, #789).
 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));
+	theme->set_constant("list_minimum_size", "LocalePicker", Math::round(160 * scale));
 
 	// ItemList
 

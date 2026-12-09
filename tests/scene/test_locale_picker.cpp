@@ -175,6 +175,25 @@ TEST_CASE("[SceneTree][LocalePicker] The filter limits both lists") {
 	memdelete(picker);
 }
 
+TEST_CASE("[SceneTree][LocalePicker] Countries follow show_native_names, empty filter shows a label") {
+	LocalePicker *picker = memnew(LocalePicker);
+	SceneTree::get_singleton()->get_root()->add_child(picker);
+	ItemList *countries = _get_list(picker, 1);
+
+	int idx = picker->get_country_codes().find("DE");
+	CHECK(countries->get_item_text(idx) == String::utf8("Deutschland"));
+	picker->set_show_native_names(false);
+	idx = picker->get_country_codes().find("DE");
+	CHECK(countries->get_item_text(idx) != String::utf8("Deutschland"));
+
+	picker->set_filter_text("qqqqqq");
+	CHECK(picker->get_language_codes().is_empty());
+	picker->set_filter_text("");
+	CHECK_FALSE(picker->get_language_codes().is_empty());
+
+	memdelete(picker);
+}
+
 TEST_CASE("[SceneTree][LocalePicker] Languages show their native names") {
 	LocalePicker *picker = memnew(LocalePicker);
 	SceneTree::get_singleton()->get_root()->add_child(picker);

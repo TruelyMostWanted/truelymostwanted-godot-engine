@@ -53,6 +53,44 @@ static String _get_country_part(const String &p_locale) {
 	return String();
 }
 
+// Country names in their own language, for the countries of the native language names. Others keep the English name.
+static const char *native_country_names[][2] = {
+	{ "AT", "Österreich" },
+	{ "BR", "Brasil" },
+	{ "CH", "Schweiz" },
+	{ "CN", "中国" },
+	{ "CZ", "Česko" },
+	{ "DE", "Deutschland" },
+	{ "DK", "Danmark" },
+	{ "ES", "España" },
+	{ "FI", "Suomi" },
+	{ "FR", "France" },
+	{ "GR", "Ελλάδα" },
+	{ "HU", "Magyarország" },
+	{ "IT", "Italia" },
+	{ "JP", "日本" },
+	{ "KR", "대한민국" },
+	{ "NL", "Nederland" },
+	{ "NO", "Norge" },
+	{ "PL", "Polska" },
+	{ "PT", "Portugal" },
+	{ "RO", "România" },
+	{ "RU", "Россия" },
+	{ "SE", "Sverige" },
+	{ "TR", "Türkiye" },
+	{ "TW", "臺灣" },
+	{ "UA", "Україна" },
+};
+
+static String _get_native_country_name(const String &p_code, const String &p_fallback) {
+	for (const auto &entry : native_country_names) {
+		if (p_code == entry[0]) {
+			return String::utf8(entry[1]);
+		}
+	}
+	return p_fallback;
+}
+
 bool LocalePicker::EntryComparator::operator()(const Entry &p_a, const Entry &p_b) const {
 	const int order = p_a.name.naturalnocasecmp_to(p_b.name);
 	return order != 0 ? order < 0 : p_a.code < p_b.code;
@@ -116,7 +154,7 @@ Vector<LocalePicker::Entry> LocalePicker::_get_countries(bool &r_has_default) co
 	for (const String &code : codes) {
 		const String name = translation_server != nullptr ? translation_server->get_country_name(code) : String();
 		const String english_name = atr(name.is_empty() ? code : name);
-		entries.push_back({ code, english_name, english_name });
+		entries.push_back({ code, show_native_names ? _get_native_country_name(code, english_name) : english_name, english_name });
 	}
 	entries.sort_custom<EntryComparator>();
 	return entries;
@@ -148,6 +186,8 @@ void LocalePicker::_fill_list(ItemList *p_list, const Vector<Entry> &p_entries, 
 
 void LocalePicker::_rebuild_languages() {
 	_fill_list(language_list, _get_languages(), language, false);
+	// A filter that matches nothing leaves both lists empty: say so.
+	empty_label->set_visible(language_list->get_item_count() == 0 && !filter->get_text().strip_edges().is_empty());
 }
 
 void LocalePicker::_rebuild_countries() {
@@ -163,6 +203,8 @@ void LocalePicker::_update_texts() {
 	language_label->set_text(TTRC("Language"));
 	country_label->set_text(TTRC("Country"));
 	filter->set_placeholder(TTRC("Filter"));
+	filter->set_tooltip_text(TTRC("Filter by name or code (de, de_AT)."));
+	empty_label->set_text(TTRC("No matching locales."));
 	filter->set_accessibility_name(TTRC("Filter"));
 	language_list->set_accessibility_name(TTRC("Language"));
 	country_list->set_accessibility_name(TTRC("Country"));
@@ -177,6 +219,9 @@ void LocalePicker::_notification(int p_what) {
 
 		case NOTIFICATION_THEME_CHANGED: {
 			lists->add_theme_constant_override(SNAME("separation"), theme_cache.list_separation);
+			const Size2 list_size(theme_cache.list_minimum_size, theme_cache.list_minimum_size);
+			language_list->set_custom_minimum_size(list_size);
+			country_list->set_custom_minimum_size(list_size);
 		} break;
 	}
 }
@@ -317,6 +362,7 @@ void LocalePicker::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("locale_activated", PropertyInfo(Variant::STRING, "locale")));
 
 	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_CONSTANT, LocalePicker, list_separation, "list_separation");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_CONSTANT, LocalePicker, list_minimum_size, "list_minimum_size");
 }
 
 LocalePicker::LocalePicker() {
@@ -325,6 +371,11 @@ LocalePicker::LocalePicker() {
 	filter->connect(SceneStringName(text_changed), callable_mp(this, &LocalePicker::_filter_changed));
 	filter->connect(SceneStringName(gui_input), callable_mp(this, &LocalePicker::_filter_gui_input));
 	add_child(filter);
+
+	empty_label = memnew(Label);
+	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	empty_label->set_visible(false);
+	add_child(empty_label);
 
 	lists = memnew(HBoxContainer);
 	lists->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -338,7 +389,6 @@ LocalePicker::LocalePicker() {
 	language_list = memnew(ItemList);
 	language_list->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	language_list->set_v_size_flags(SIZE_EXPAND_FILL);
-	language_list->set_custom_minimum_size(Size2(160, 160));
 	language_list->connect(SceneStringName(item_selected), callable_mp(this, &LocalePicker::_language_selected));
 	language_list->connect(SNAME("item_activated"), callable_mp(this, &LocalePicker::_item_activated));
 	language_box->add_child(language_list);
@@ -351,7 +401,6 @@ LocalePicker::LocalePicker() {
 	country_list = memnew(ItemList);
 	country_list->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	country_list->set_v_size_flags(SIZE_EXPAND_FILL);
-	country_list->set_custom_minimum_size(Size2(160, 160));
 	country_list->connect(SceneStringName(item_selected), callable_mp(this, &LocalePicker::_country_selected));
 	country_list->connect(SNAME("item_activated"), callable_mp(this, &LocalePicker::_item_activated));
 	country_box->add_child(country_list);

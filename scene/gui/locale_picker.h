@@ -40,17 +40,19 @@ class LineEdit;
 // dialog. The picked locale is `language` or `language_COUNTRY`; it comes out as `locale_selected` (every change by
 // the player) and `locale_activated` (double click, `ui_accept`). The picker never changes the language itself.
 // Country names are the English names of TranslationServer, translated with the project's translations (`atr()`).
-// Language names are shown in their own language with `show_native_names` (LocaleOptionButton::get_native_name()). With
+// Language names are shown in their own language with `show_native_names` (LocaleOptionButton::get_native_name()), countries when a native name is known. With
 // `project_locales_only` the lists hold what LanguageSettingsServer::get_available_locales_for() reports.
 class LocalePicker : public VBoxContainer {
 	GDCLASS(LocalePicker, VBoxContainer);
 
 	struct ThemeCache {
 		int list_separation = 0;
+		int list_minimum_size = 0;
 	} theme_cache;
 
 	LineEdit *filter = nullptr;
 	HBoxContainer *lists = nullptr;
+	Label *empty_label = nullptr;
 	Label *language_label = nullptr;
 	Label *country_label = nullptr;
 	ItemList *language_list = nullptr;

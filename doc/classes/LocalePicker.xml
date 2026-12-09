@@ -78,7 +78,7 @@
 			If [code]true[/code], only the languages and countries of the locales the project has texts for are listed (catalogs and loaded translations). In this mode the country list of a language that has no entry without a country starts on its first country.
 		</member>
 		<member name="show_native_names" type="bool" setter="set_show_native_names" getter="is_showing_native_names" default="true">
-			If [code]true[/code], the languages show their name in their own language (see [method LocaleOptionButton.get_native_name]), and are not translated. If [code]false[/code], they show the English name of the engine ([method TranslationServer.get_language_name]), translated with the translations of the project. Country names are always the translated English names. The filter finds a language by its native name, its English name and its code.
+			If [code]true[/code], the languages show their name in their own language (see [method LocaleOptionButton.get_native_name]), and are not translated. If [code]false[/code], they show the English name of the engine ([method TranslationServer.get_language_name]), translated with the translations of the project. Countries use their own-language name where the engine knows one, else the translated English name. The filter finds a language by its native name, its English name and its code.
 		</member>
 	</members>
 	<signals>
@@ -96,6 +96,9 @@
 		</signal>
 	</signals>
 	<theme_items>
+		<theme_item name="list_minimum_size" data_type="constant" type="int" default="160">
+			The minimum width and height of each list.
+		</theme_item>
 		<theme_item name="list_separation" data_type="constant" type="int" default="8">
 			The space between the language list and the country list.
 		</theme_item>
