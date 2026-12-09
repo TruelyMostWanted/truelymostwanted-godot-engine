@@ -37,6 +37,7 @@
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/locale_option_button.h"
 #include "scene/theme/theme_db.h"
 #include "servers/settings/language_settings_server.h"
 
@@ -79,7 +80,9 @@ Vector<LocalePicker::Entry> LocalePicker::_get_languages() const {
 	Vector<Entry> entries;
 	for (const String &code : codes) {
 		const String name = translation_server != nullptr ? translation_server->get_language_name(code) : String();
-		entries.push_back({ code, atr(name.is_empty() ? code : name) });
+		const String english_name = atr(name.is_empty() ? code : name);
+		// Native names stay as they are: the lists do not translate their items.
+		entries.push_back({ code, show_native_names ? LocaleOptionButton::get_native_name(code) : english_name, english_name });
 	}
 	entries.sort_custom<EntryComparator>();
 	return entries;
@@ -112,7 +115,8 @@ Vector<LocalePicker::Entry> LocalePicker::_get_countries(bool &r_has_default) co
 	Vector<Entry> entries;
 	for (const String &code : codes) {
 		const String name = translation_server != nullptr ? translation_server->get_country_name(code) : String();
-		entries.push_back({ code, atr(name.is_empty() ? code : name) });
+		const String english_name = atr(name.is_empty() ? code : name);
+		entries.push_back({ code, english_name, english_name });
 	}
 	entries.sort_custom<EntryComparator>();
 	return entries;
@@ -129,7 +133,7 @@ void LocalePicker::_fill_list(ItemList *p_list, const Vector<Entry> &p_entries, 
 		}
 	}
 	for (const Entry &entry : p_entries) {
-		if (!needle.is_empty() && entry.name.findn(needle) < 0 && entry.code.findn(needle) < 0) {
+		if (!needle.is_empty() && entry.name.findn(needle) < 0 && entry.english_name.findn(needle) < 0 && entry.code.findn(needle) < 0) {
 			continue;
 		}
 		const int idx = p_list->add_item(entry.name);
@@ -233,6 +237,17 @@ bool LocalePicker::is_project_locales_only() const {
 	return project_locales_only;
 }
 
+void LocalePicker::set_show_native_names(bool p_show) {
+	if (show_native_names != p_show) {
+		show_native_names = p_show;
+		refresh();
+	}
+}
+
+bool LocalePicker::is_showing_native_names() const {
+	return show_native_names;
+}
+
 void LocalePicker::set_filter_text(const String &p_text) {
 	// `set_text()` does not emit `text_changed`.
 	filter->set_text(p_text);
@@ -275,6 +290,8 @@ void LocalePicker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_country"), &LocalePicker::get_country);
 	ClassDB::bind_method(D_METHOD("set_project_locales_only", "only"), &LocalePicker::set_project_locales_only);
 	ClassDB::bind_method(D_METHOD("is_project_locales_only"), &LocalePicker::is_project_locales_only);
+	ClassDB::bind_method(D_METHOD("set_show_native_names", "show"), &LocalePicker::set_show_native_names);
+	ClassDB::bind_method(D_METHOD("is_showing_native_names"), &LocalePicker::is_showing_native_names);
 	ClassDB::bind_method(D_METHOD("set_filter_text", "text"), &LocalePicker::set_filter_text);
 	ClassDB::bind_method(D_METHOD("get_filter_text"), &LocalePicker::get_filter_text);
 
@@ -285,6 +302,7 @@ void LocalePicker::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "locale"), "set_locale", "get_locale");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "project_locales_only"), "set_project_locales_only", "is_project_locales_only");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_native_names"), "set_show_native_names", "is_showing_native_names");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "filter_text"), "set_filter_text", "get_filter_text");
 
 	ADD_SIGNAL(MethodInfo("locale_selected", PropertyInfo(Variant::STRING, "locale")));

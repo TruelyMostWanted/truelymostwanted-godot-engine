@@ -48,6 +48,9 @@
 		<member name="project_locales_only" type="bool" setter="set_project_locales_only" getter="is_project_locales_only" default="false">
 			Limits the lists to the locales of the project, see [member LocalePicker.project_locales_only].
 		</member>
+		<member name="show_native_names" type="bool" setter="set_show_native_names" getter="is_showing_native_names" default="true">
+			Shows the languages in their own language, see [member LocalePicker.show_native_names].
+		</member>
 	</members>
 	<signals>
 		<signal name="locale_selected">

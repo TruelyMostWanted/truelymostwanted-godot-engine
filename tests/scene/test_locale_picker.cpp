@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_locale_picker)
 #include "core/templates/local_vector.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/locale_dialog.h"
+#include "scene/gui/locale_option_button.h"
 #include "scene/gui/locale_picker.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -169,6 +170,35 @@ TEST_CASE("[SceneTree][LocalePicker] The filter limits both lists") {
 	picker->set_filter_text("");
 	CHECK(picker->get_language_codes().has("de"));
 
+	memdelete(picker);
+}
+
+TEST_CASE("[SceneTree][LocalePicker] Languages show their native names") {
+	LocalePicker *picker = memnew(LocalePicker);
+	SceneTree::get_singleton()->get_root()->add_child(picker);
+	ItemList *languages = _get_list(picker, 0);
+
+	CHECK(picker->is_showing_native_names());
+	int german = picker->get_language_codes().find("de");
+	CHECK(languages->get_item_text(german) == LocaleOptionButton::get_native_name("de"));
+	// The filter also finds the language by its English name and its code.
+	picker->set_filter_text("german");
+	CHECK(picker->get_language_codes().has("de"));
+	picker->set_filter_text("");
+
+	picker->set_show_native_names(false);
+	CHECK_FALSE(picker->is_showing_native_names());
+	german = picker->get_language_codes().find("de");
+	CHECK(languages->get_item_text(german) == TranslationServer::get_singleton()->get_language_name("de"));
+
+	LocaleDialog *dialog = memnew(LocaleDialog);
+	SceneTree::get_singleton()->get_root()->add_child(dialog);
+	CHECK(dialog->is_showing_native_names());
+	dialog->set_show_native_names(false);
+	CHECK_FALSE(dialog->is_showing_native_names());
+	CHECK_FALSE(dialog->get_picker()->is_showing_native_names());
+
+	memdelete(dialog);
 	memdelete(picker);
 }
 

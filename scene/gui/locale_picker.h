@@ -39,7 +39,8 @@ class LineEdit;
 // A list of languages and a list of countries with a filter (#789), the runtime counterpart of the editor's locale
 // dialog. The picked locale is `language` or `language_COUNTRY`; it comes out as `locale_selected` (every change by
 // the player) and `locale_activated` (double click, `ui_accept`). The picker never changes the language itself.
-// Names are the English names of TranslationServer, translated with the project's translations (`atr()`). With
+// Country names are the English names of TranslationServer, translated with the project's translations (`atr()`).
+// Language names are shown in their own language with `show_native_names` (LocaleOptionButton::get_native_name()). With
 // `project_locales_only` the lists hold what LanguageSettingsServer::get_available_locales_for() reports.
 class LocalePicker : public VBoxContainer {
 	GDCLASS(LocalePicker, VBoxContainer);
@@ -58,10 +59,12 @@ class LocalePicker : public VBoxContainer {
 	String language;
 	String country;
 	bool project_locales_only = false;
+	bool show_native_names = true;
 
 	struct Entry {
 		String code;
 		String name;
+		String english_name; // Also matched by the filter.
 	};
 	struct EntryComparator {
 		bool operator()(const Entry &p_a, const Entry &p_b) const;
@@ -91,6 +94,8 @@ public:
 	String get_country() const;
 	void set_project_locales_only(bool p_only);
 	bool is_project_locales_only() const;
+	void set_show_native_names(bool p_show);
+	bool is_showing_native_names() const;
 	void set_filter_text(const String &p_text);
 	String get_filter_text() const;
 

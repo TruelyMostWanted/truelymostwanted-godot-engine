@@ -75,6 +75,14 @@ bool LocaleDialog::is_project_locales_only() const {
 	return picker->is_project_locales_only();
 }
 
+void LocaleDialog::set_show_native_names(bool p_show) {
+	picker->set_show_native_names(p_show);
+}
+
+bool LocaleDialog::is_showing_native_names() const {
+	return picker->is_showing_native_names();
+}
+
 void LocaleDialog::popup_locale_dialog() {
 	popup_centered_clamped(Size2(640, 480), 0.8);
 }
@@ -85,10 +93,14 @@ void LocaleDialog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_locale"), &LocaleDialog::get_locale);
 	ClassDB::bind_method(D_METHOD("set_project_locales_only", "only"), &LocaleDialog::set_project_locales_only);
 	ClassDB::bind_method(D_METHOD("is_project_locales_only"), &LocaleDialog::is_project_locales_only);
+	ClassDB::bind_method(D_METHOD("set_show_native_names", "show"), &LocaleDialog::set_show_native_names);
+	ClassDB::bind_method(D_METHOD("is_showing_native_names"), &LocaleDialog::is_showing_native_names);
 	ClassDB::bind_method(D_METHOD("popup_locale_dialog"), &LocaleDialog::popup_locale_dialog);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "locale"), "set_locale", "get_locale");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "project_locales_only"), "set_project_locales_only", "is_project_locales_only");
+
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_native_names"), "set_show_native_names", "is_showing_native_names");
 
 	ADD_SIGNAL(MethodInfo("locale_selected", PropertyInfo(Variant::STRING, "locale")));
 }

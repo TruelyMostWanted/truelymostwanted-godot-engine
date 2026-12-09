@@ -77,6 +77,9 @@
 		<member name="project_locales_only" type="bool" setter="set_project_locales_only" getter="is_project_locales_only" default="false">
 			If [code]true[/code], only the languages and countries of the locales the project has texts for are listed (catalogs and loaded translations). In this mode the country list of a language that has no entry without a country starts on its first country.
 		</member>
+		<member name="show_native_names" type="bool" setter="set_show_native_names" getter="is_showing_native_names" default="true">
+			If [code]true[/code], the languages show their name in their own language (see [method LocaleOptionButton.get_native_name]), and are not translated. If [code]false[/code], they show the English name of the engine ([method TranslationServer.get_language_name]), translated with the translations of the project. Country names are always the translated English names. The filter finds a language by its native name, its English name and its code.
+		</member>
 	</members>
 	<signals>
 		<signal name="locale_activated">

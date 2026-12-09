@@ -55,6 +55,8 @@ public:
 	String get_locale() const;
 	void set_project_locales_only(bool p_only);
 	bool is_project_locales_only() const;
+	void set_show_native_names(bool p_show);
+	bool is_showing_native_names() const;
 
 	void popup_locale_dialog();
 
