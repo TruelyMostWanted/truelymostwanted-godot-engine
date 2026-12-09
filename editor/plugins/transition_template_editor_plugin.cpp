@@ -190,7 +190,7 @@ TransitionTemplateEditorPlugin::TransitionTemplateEditorPlugin() {
 	if (settings->has_setting(BOOT_SPLASH_SCENE_SETTING) && settings->has_setting("application/boot_splash/minimum_display_time")) {
 		settings->set_order(BOOT_SPLASH_SCENE_SETTING, settings->get_order("application/boot_splash/minimum_display_time") + 1);
 	}
-	boot_splash_inspector.instantiate();
+	boot_splash_inspector = Ref<BootSplashInspectorPlugin>(memnew(BootSplashInspectorPlugin)); // Not instantiate(): that makes a plain EditorInspectorPlugin of the Ref type.
 }
 
 // The `scene` row of the Boot Splash page: the usual file field and a "Create from Default..." button below it.
