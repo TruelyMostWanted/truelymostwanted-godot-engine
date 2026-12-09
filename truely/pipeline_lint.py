@@ -242,6 +242,67 @@ def _advanced_gui_findings(path: Path, code: str) -> list[str]:
     return findings
 
 
+_module_classes: dict[str, str] | None = None
+
+
+def _module_class_map() -> dict[str, str]:
+    """Class -> MODULE_<X>_ENABLED for every class the register_*_types.cpp files register only inside that guard."""
+    global _module_classes
+    if _module_classes is None:
+        _module_classes = {}
+        for register in (
+            "core/register_core_types.cpp",
+            "servers/register_server_types.cpp",
+            "scene/register_scene_types.cpp",
+        ):
+            path = Path(register)
+            if not path.is_file():
+                continue
+            lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+            stack: list[str | None] = []
+            for line in lines:
+                directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+                if directive:
+                    kind, condition = directive.groups()
+                    if kind in ("if", "ifdef"):
+                        module = re.search(r"\bMODULE_\w+_ENABLED\b", condition)
+                        stack.append(module.group(0) if module and "!" not in condition else None)
+                    elif kind == "ifndef":
+                        stack.append(None)
+                    elif kind in ("elif", "else") and stack:
+                        stack[-1] = None
+                    elif kind == "endif" and stack:
+                        stack.pop()
+                    continue
+                m = re.search(r"GDREGISTER_\w*CLASS\((\w+)\)", line)
+                guard = next((s for s in reversed(stack) if s), None)
+                if m and guard:
+                    _module_classes[m.group(1)] = guard
+    return _module_classes
+
+
+def _module_class_findings(path: Path, code: str) -> list[str]:
+    findings: list[str] = []
+    classes = _module_class_map()
+    if not classes:
+        return findings
+    lines = code.split("\n")
+    usage = re.compile(rf"\bmemnew\(\s*({'|'.join(classes)})\s*\)|\"({'|'.join(classes)})\"")
+    guards: dict[str, list[bool]] = {}
+    for number, line in enumerate(lines, 1):
+        for m in usage.finditer(line):
+            name = m.group(1) or m.group(2)
+            macro = classes[name]
+            if macro not in guards:
+                guards[macro] = _guarded_lines(lines, re.compile(rf"\b{macro}\b"))
+            if not guards[macro][number - 1]:
+                findings.append(
+                    f"{path}:{number}: P31 `{name}` in a test without `#ifdef {macro}`; builds without that module"
+                    f" (the minimal template) do not register it"
+                )
+    return findings
+
+
 def _module_format_findings(path: Path, code: str) -> list[str]:
     findings = []
     lines = code.split("\n")
@@ -454,6 +515,7 @@ def check(paths: list[Path]) -> list[str]:
                     )
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
             findings += _module_format_findings(path, code)
+            findings += _module_class_findings(path, code)
             if parts[1] != "editor":
                 findings += _advanced_gui_findings(path, code)
             for start, end in _top_level_blocks(code):
