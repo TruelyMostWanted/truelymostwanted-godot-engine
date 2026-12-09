@@ -113,17 +113,17 @@ TEST_CASE("[SceneTree][ClockAlarm] A fast clock never misses the moment") {
 	CHECK(triggered_count == 1);
 	step(DAY); // 11:59 to 11:59: exactly one more.
 	CHECK(triggered_count == 2);
-	step(3.0 * DAY);
-	CHECK(triggered_count == 5);
+	step(3.0 * DAY); // Three matches in one frame: one signal.
+	CHECK(triggered_count == 3);
 
 	// A moment already behind the last check does not fire again.
 	step(MINUTE);
-	CHECK(triggered_count == 5);
+	CHECK(triggered_count == 3);
 
 	memdelete(alarm);
 	ClockAlarm *hourly = make_alarm(ClockAlarm::REPEAT_EVERY_HOUR, -1, -1, 0);
 	step(5.0 * HOUR + 10.0 * MINUTE);
-	CHECK(triggered_count == 5); // One per hour inside the step.
+	CHECK(triggered_count == 1); // Several hours in one frame: one signal.
 	memdelete(hourly);
 	server->remove_clock("world");
 }

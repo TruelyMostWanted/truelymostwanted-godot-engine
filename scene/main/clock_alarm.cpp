@@ -63,7 +63,7 @@ void ClockAlarm::_sync_minute() {
 }
 
 // A fast clock passes several minutes in one frame: every minute in (last check, now] is tested, so the moment is
-// never missed. The span is capped (about one year of minutes), older minutes after a huge step are dropped.
+// never missed (one signal per frame). The span is capped (about one year of minutes), older minutes after a huge step are dropped.
 void ClockAlarm::_unit_changed(const StringName &p_clock, int p_unit, int64_t p_value) {
 	if (p_clock != clock || p_unit != (int)Clock::CLOCK_UNIT_MINUTE || (repeat == REPEAT_ONCE && fired)) {
 		return;
@@ -74,11 +74,10 @@ void ClockAlarm::_unit_changed(const StringName &p_clock, int p_unit, int64_t p_
 	last_minute = now;
 	for (int64_t minute_index = first; minute_index <= now; minute_index++) {
 		if (_matches(server->clock_get_datetime_at(clock, double(minute_index * 60)))) {
+			// Once per frame, however many of the passed minutes match.
 			fired = true;
 			emit_signal(SNAME("triggered"));
-			if (repeat == REPEAT_ONCE || !is_inside_tree()) {
-				return;
-			}
+			return;
 		}
 	}
 }
