@@ -891,7 +891,11 @@ void DataTableGrid::_update_scrollbars() {
 		need_v = rows_height > area.size.y - title_height - h_size.y;
 	}
 	v_scroll->set_visible(need_v);
+	const bool h_changed = h_scroll->is_visible() != need_h;
 	h_scroll->set_visible(need_h);
+	if (h_changed) {
+		update_minimum_size();
+	}
 	const Size2 view(area.size.x - (need_v ? v_size.x : 0), area.size.y - (need_h ? h_size.y : 0));
 	v_scroll->set_position(Point2(area.position.x + view.x, area.position.y));
 	v_scroll->set_size(Size2(v_size.x, view.y));
@@ -3091,6 +3095,10 @@ Control::CursorShape DataTableGrid::get_cursor_shape(const Point2 &p_pos) const 
 Size2 DataTableGrid::get_minimum_size() const {
 	Size2 size = theme_cache.panel_style.is_valid() ? theme_cache.panel_style->get_minimum_size() : Size2();
 	size.y += _get_title_height() + _get_row_height();
+	if (h_scroll->is_visible()) {
+		// The scrollbar sits below the last row; without its height the first row would be drawn under it.
+		size.y += h_scroll->get_combined_minimum_size().y;
+	}
 	return size;
 }
 

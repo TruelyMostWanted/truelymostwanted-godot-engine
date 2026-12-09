@@ -423,6 +423,7 @@ private:
 	static constexpr real_t MARKER_SCALE = 0.33; // Arrow tip, as a fraction of the distance to the neighbor cell.
 
 	Vector2 _get_marker(TileSet::CellNeighbor p_neighbor) const;
+	void _exit_style_changed();
 	void _draw_arrows(CanvasItem *p_canvas_item, const Transform2D &p_transform, TileData *p_tile_data) const;
 	void _click(TileSetAtlasSource *p_atlas_source, const Vector2i &p_coords, int p_alternative_tile, const Vector2 &p_local, bool p_set_all);
 
@@ -432,4 +433,6 @@ public:
 	virtual void forward_painting_atlas_gui_input(TileAtlasView *p_tile_atlas_view, TileSetAtlasSource *p_tile_atlas_source, const Ref<InputEvent> &p_event) override;
 	virtual void forward_painting_alternatives_gui_input(TileAtlasView *p_tile_atlas_view, TileSetAtlasSource *p_tile_atlas_source, const Ref<InputEvent> &p_event) override;
 	virtual void draw_over_tile(CanvasItem *p_canvas_item, Transform2D p_transform, TileMapCell p_cell, bool p_selected = false) override;
+
+	TileDataPathNeighborsEditor();
 };

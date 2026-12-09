@@ -73,6 +73,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -188,7 +189,7 @@ DataTableEditorExtension *DataTableEditor::_get_extension(const Ref<Resource> &p
 	return nullptr;
 }
 
-HBoxContainer *DataTableEditor::get_toolbar() const {
+HFlowContainer *DataTableEditor::get_toolbar() const {
 	return container->get_toolbar();
 }
 
@@ -1657,7 +1658,7 @@ DataTableEditor::DataTableEditor() {
 	tabs->add_child(container);
 
 	// The toolbar of the container (add, remove, undo, redo) gets the menus in front and the file actions after.
-	HBoxContainer *toolbar = container->get_toolbar();
+	HFlowContainer *toolbar = container->get_toolbar();
 	file_menu = memnew(MenuButton);
 	file_menu->set_text(TTR("File"));
 	file_menu->set_flat(false);

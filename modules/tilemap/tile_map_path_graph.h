@@ -186,7 +186,7 @@ public:
 	BitField<Neighbors> get_neighbor_bit(TileSet::CellNeighbor p_neighbor) const;
 	TileSet::CellNeighbor get_bit_neighbor(BitField<Neighbors> p_bit) const;
 
-	void draw_debug(RID p_canvas_item, const Rect2i &p_cells = Rect2i(), const Color &p_blocked_color = Color(1, 0.2, 0.1, 0.5), const Color &p_cost_color = Color(1, 0.8, 0, 0.5)) const;
+	void draw_debug(RID p_canvas_item, const Rect2i &p_cells = Rect2i(), const Color &p_blocked_color = Color(1, 0.1, 0.1, 0.6), const Color &p_cost_color = Color(1, 0.8, 0, 0.5), const Color &p_walkable_color = Color(0.2, 0.9, 0.3, 0.25)) const;
 
 	Backend get_backend() const;
 	Ref<AStarGrid2D> get_astar_grid() const;

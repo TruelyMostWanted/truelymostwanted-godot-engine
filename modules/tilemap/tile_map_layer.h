@@ -414,6 +414,10 @@ private:
 	RID navigation_map_override;
 	DebugVisibilityMode navigation_visibility_mode = DEBUG_VISIBILITY_MODE_DEFAULT;
 
+	// truely-godot-engine: path graph overlay of the TileMap editor, per layer (#785). Only the editor reads them.
+	bool debug_show_path = false;
+	bool debug_show_neighbors = false;
+
 	// Internal.
 	bool pending_update = false;
 
@@ -694,6 +698,12 @@ public:
 	static void navmesh_parse_init();
 	static void navmesh_parse_source_geometry(const Ref<NavigationPolygon> &p_navigation_mesh, Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node *p_node);
 #endif // NAVIGATION_2D_DISABLED
+
+	// truely-godot-engine: path graph overlay toggles (#785).
+	void set_debug_show_path(bool p_show);
+	bool is_debug_show_path() const;
+	void set_debug_show_neighbors(bool p_show);
+	bool is_debug_show_neighbors() const;
 
 	TileMapLayer();
 	~TileMapLayer();
