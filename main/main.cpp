@@ -77,6 +77,7 @@
 #include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
+#include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
@@ -824,6 +825,8 @@ Error Main::test_setup() {
 #endif // NAVIGATION_2D_DISABLED
 
 	register_scene_types();
+	// Truely (#440): the splash template shows this logo; `scene/` does not include `main/`.
+	TransitionScreen::set_default_boot_logo_png(boot_splash_png, sizeof(boot_splash_png));
 	register_driver_types();
 
 	register_scene_singletons();
@@ -3922,6 +3925,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 #endif // NAVIGATION_2D_DISABLED
 
 	register_scene_types();
+	// Truely (#440): the splash template shows this logo; `scene/` does not include `main/`.
+	TransitionScreen::set_default_boot_logo_png(boot_splash_png, sizeof(boot_splash_png));
 	register_driver_types();
 
 	register_scene_singletons();
