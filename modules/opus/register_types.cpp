@@ -69,7 +69,7 @@ static Ref<ResourceFormatLoaderAudioStreamOpus> resource_loader_opus;
 void initialize_opus_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(AudioStreamOpus);
-		ResourceOwnFormats::add_class("AudioStreamOpus", true);
+		ResourceOwnFormats::add_class("AudioStreamOpus", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 		GDREGISTER_CLASS(AudioStreamPlaybackOpus);
 
 		// Not at the front: ResourceFormatImporter keeps precedence for imported Opus files.

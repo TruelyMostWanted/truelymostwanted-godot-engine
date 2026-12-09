@@ -61,7 +61,7 @@ static Ref<ResourceFormatLoaderAudioStreamOggVorbis> resource_loader_ogg_vorbis;
 void initialize_vorbis_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(AudioStreamOggVorbis);
-		ResourceOwnFormats::add_class("AudioStreamOggVorbis", true);
+		ResourceOwnFormats::add_class("AudioStreamOggVorbis", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 		GDREGISTER_CLASS(AudioStreamPlaybackOggVorbis);
 
 		// Not at the front: ResourceFormatImporter keeps precedence for imported Ogg Vorbis files.

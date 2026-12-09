@@ -58,7 +58,7 @@ struct MixerReset {
 	}
 };
 
-// Saves a silent 16-bit mono WAV of p_seconds as a .wav file and returns its path (.tres is refused for AudioStreamWAV, #752).
+// Saves a silent 16-bit mono WAV of p_seconds as a .wav file and returns its path (#752).
 static String save_wav(const String &p_file, double p_seconds) {
 	Ref<AudioStreamWAV> wav;
 	wav.instantiate();

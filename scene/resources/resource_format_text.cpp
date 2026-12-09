@@ -2209,12 +2209,12 @@ Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_u
 }
 
 bool ResourceFormatSaverText::recognize(const Ref<Resource> &p_resource) const {
-	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
-	return !ResourceOwnFormats::has(p_resource); // All other resources recognized!
+	// Own-format classes of this fork (TextFile and data files, Subtitle, SQLiteDatabase) save only with their own extensions (#612, #752).
+	return !ResourceOwnFormats::is_refused_by_generic_savers(p_resource); // All other resources recognized!
 }
 
 void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
-	if (ResourceOwnFormats::has(p_resource)) {
+	if (ResourceOwnFormats::is_refused_by_generic_savers(p_resource)) {
 		return;
 	}
 	if (Ref<PackedScene>(p_resource).is_valid()) {

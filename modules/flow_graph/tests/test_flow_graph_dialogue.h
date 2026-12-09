@@ -61,7 +61,7 @@ namespace TestFlowGraphDialogue {
 	return option;
 }
 
-// Saves a short silent WAV as a .tres file and returns its path.
+// Saves a short silent WAV as a .wav file and returns its path.
 [[maybe_unused]] static String save_voice(const String &p_file) {
 	Ref<AudioStreamWAV> wav;
 	wav.instantiate();

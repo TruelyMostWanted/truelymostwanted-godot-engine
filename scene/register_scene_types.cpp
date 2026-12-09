@@ -1211,7 +1211,7 @@ void register_scene_types() {
 
 		resource_loader_audio_stream_wav.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_audio_stream_wav);
-		ResourceOwnFormats::add_class("AudioStreamWAV", true);
+		ResourceOwnFormats::add_class("AudioStreamWAV", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
 	}
 
 	OS::get_singleton()->yield(); // may take time to init

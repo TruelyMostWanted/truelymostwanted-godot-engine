@@ -42,6 +42,7 @@
 #include "core/io/missing_resource.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
@@ -1952,9 +1953,11 @@ void EditorNode::save_resource_as(const Ref<Resource> &p_resource, const String 
 	current_menu_option = RESOURCE_SAVE_AS;
 	List<String> extensions;
 	ResourceSaver::get_recognized_extensions(p_resource, &extensions);
+	// Types with their own file formats list only those here; ResourceSaver.save() in code may still write .tres/.res (#752).
+	ResourceOwnFormats::filter_dialog_extensions(p_resource, &extensions);
 	if (extensions.is_empty()) {
-		// Own-format resources without a saver (MP3, Ogg Vorbis, Opus, Theora, WebM) cannot be written as .tres or .res (#752).
-		show_warning(vformat(TTR("%s has no file format that can be saved. It is read from its source file (import or load it) and stored inside the scene or resource that uses it."), p_resource->get_class()), TTR("Cannot Save Resource"));
+		// MP3, Ogg Vorbis, Opus, Theora and WebM streams have no saver of their own; "New Resource" does not offer them.
+		show_warning(vformat(TTR("The editor cannot write %s to a file of its own format. Keep it inside the scene or resource that uses it, or save it from code with ResourceSaver.save() as .tres or .res."), p_resource->get_class()), TTR("Cannot Save Resource"));
 		return;
 	}
 	file->clear_filters();

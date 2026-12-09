@@ -327,9 +327,9 @@ void register_core_types() {
 	GDREGISTER_CLASS(AESContext);
 	ClassDB::register_custom_instance_class<X509Certificate>();
 	ClassDB::register_custom_instance_class<CryptoKey>();
-	// Certificates and keys save only as .crt, .key and .pub (#752).
-	ResourceOwnFormats::add_class("X509Certificate");
-	ResourceOwnFormats::add_class("CryptoKey");
+	// The editor's save dialog lists only .crt, .key and .pub for certificates and keys (#752).
+	ResourceOwnFormats::add_class("X509Certificate", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
+	ResourceOwnFormats::add_class("CryptoKey", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
 	GDREGISTER_ABSTRACT_CLASS(TLSOptions);
 	ClassDB::register_custom_instance_class<HMACContext>();
 	ClassDB::register_custom_instance_class<Crypto>();
@@ -688,6 +688,10 @@ void unregister_core_extensions() {
 
 void unregister_core_types() {
 	OS::get_singleton()->benchmark_begin_measure("Core", "Unregister Types");
+
+	ResourceOwnFormats::remove_class("TextFile");
+	ResourceOwnFormats::remove_class("CryptoKey");
+	ResourceOwnFormats::remove_class("X509Certificate");
 
 	// Destroy singletons in reverse order to ensure dependencies are not broken.
 

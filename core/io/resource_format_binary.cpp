@@ -2498,20 +2498,12 @@ Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p
 }
 
 bool ResourceFormatSaverBinary::recognize(const Ref<Resource> &p_resource) const {
-	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
-	return !ResourceOwnFormats::has(p_resource) || ResourceOwnFormats::has_import_extension(p_resource); //all others recognized
-}
-
-bool ResourceFormatSaverBinary::recognize_path(const Ref<Resource> &p_resource, const String &p_path) const {
-	if (ResourceOwnFormats::has(p_resource)) {
-		// Only the importer path (.sample, .mp3str, ...), never .res (#752).
-		return ResourceOwnFormats::has_import_extension(p_resource) && p_path.get_extension().nocasecmp_to(p_resource->get_base_extension()) == 0;
-	}
-	return ResourceFormatSaver::recognize_path(p_resource, p_path);
+	// Own-format classes of this fork (TextFile and data files, Subtitle, SQLiteDatabase) save only with their own extensions (#612, #752).
+	return !ResourceOwnFormats::is_refused_by_generic_savers(p_resource); //all others recognized
 }
 
 void ResourceFormatSaverBinary::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
-	if (ResourceOwnFormats::has(p_resource)) {
+	if (ResourceOwnFormats::is_refused_by_generic_savers(p_resource)) {
 		return;
 	}
 	String base = p_resource->get_base_extension().to_lower();

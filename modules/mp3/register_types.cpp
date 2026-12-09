@@ -61,7 +61,7 @@ static Ref<ResourceFormatLoaderAudioStreamMP3> resource_loader_mp3;
 void initialize_mp3_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(AudioStreamMP3);
-		ResourceOwnFormats::add_class("AudioStreamMP3", true);
+		ResourceOwnFormats::add_class("AudioStreamMP3", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 
 		// Not at the front: ResourceFormatImporter keeps precedence for imported MP3 files.
 		resource_loader_mp3.instantiate();

@@ -61,7 +61,7 @@ void initialize_theora_module(ModuleInitializationLevel p_level) {
 			resource_loader_theora.instantiate();
 			ResourceLoader::add_resource_format_loader(resource_loader_theora, true);
 			GDREGISTER_CLASS(VideoStreamTheora);
-			ResourceOwnFormats::add_class("VideoStreamTheora");
+			ResourceOwnFormats::add_class("VideoStreamTheora", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 		} break;
 		default:
 			break;

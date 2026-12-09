@@ -34,6 +34,8 @@ TEST_FORCE_LINK(test_resource_own_formats)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "tests/test_utils.h"
@@ -47,100 +49,96 @@ static Ref<Resource> _make(const String &p_class) {
 	return Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate(p_class)));
 }
 
-static List<String> _extensions(const Ref<Resource> &p_resource) {
+// The extension list of the editor's save dialog (`EditorNode::save_resource_as()`).
+static List<String> _dialog_extensions(const Ref<Resource> &p_resource) {
 	List<String> extensions;
 	ResourceSaver::get_recognized_extensions(p_resource, &extensions);
+	ResourceOwnFormats::filter_dialog_extensions(p_resource, &extensions);
 	return extensions;
 }
 
-// The class offers exactly the given extensions, never .tres or .res, and a .tres path is refused (#752).
-static void _check_class(const String &p_class, const Vector<String> &p_expected) {
+// Godot's class: the save dialog lists exactly the given extensions, ResourceSaver in code keeps .tres and .res (#752).
+static void _check_godot_class(const String &p_class, const Vector<String> &p_expected) {
 	Ref<Resource> resource = _make(p_class);
 	if (resource.is_null()) {
 		return; // Module not compiled in.
 	}
-	const List<String> extensions = _extensions(resource);
 	INFO(p_class);
+	const List<String> extensions = _dialog_extensions(resource);
 	CHECK(extensions.size() == p_expected.size());
 	for (const String &expected : p_expected) {
 		CHECK(extensions.find(expected) != nullptr);
 	}
 	CHECK(extensions.find("tres") == nullptr);
 	CHECK(extensions.find("res") == nullptr);
+	CHECK(extensions.find(resource->get_base_extension()) == nullptr);
 
-	for (const String &ext : { String("tres"), String("res") }) {
-		const String path = TestUtils::get_temp_path("own_formats_refused_" + p_class + "." + ext);
-		CHECK(ResourceSaver::save(resource, path) != OK);
-		CHECK_FALSE(FileAccess::exists(path));
-		DirAccess::remove_absolute(path);
-	}
+	List<String> code_extensions;
+	ResourceSaver::get_recognized_extensions(resource, &code_extensions);
+	CHECK(code_extensions.find("tres") != nullptr);
+	CHECK(code_extensions.find("res") != nullptr);
 }
 
-TEST_CASE("[ResourceOwnFormats] File-based audio streams offer only their own extensions") {
-	// MP3, Ogg Vorbis and Opus have no saver: the list is empty and the editor says so.
-	_check_class("AudioStreamMP3", Vector<String>());
-	_check_class("AudioStreamOggVorbis", Vector<String>());
-	_check_class("AudioStreamOpus", Vector<String>());
-}
-
-TEST_CASE("[ResourceOwnFormats] AudioStreamWAV offers only .wav") {
-	Ref<Resource> wav = _make("AudioStreamWAV");
-	REQUIRE(wav.is_valid());
-	wav->set("format", 1); // FORMAT_16_BITS, the only formats with a saver are 8 and 16 bits.
-	const List<String> extensions = _extensions(wav);
-	CHECK(extensions.size() == 1);
-	CHECK(extensions.find("wav") != nullptr);
-	CHECK(extensions.find("tres") == nullptr);
-	CHECK(extensions.find("res") == nullptr);
-
-	const String path = TestUtils::get_temp_path("own_formats_wav_refused.tres");
-	CHECK(ResourceSaver::save(wav, path) != OK);
-	CHECK_FALSE(FileAccess::exists(path));
-}
-
-TEST_CASE("[ResourceOwnFormats] Video streams offer no .tres or .res") {
-	_check_class("VideoStreamTheora", Vector<String>());
-	_check_class("VideoStreamWebm", Vector<String>());
-}
-
-TEST_CASE("[ResourceOwnFormats] Subtitle and SQLiteDatabase offer only their formats") {
-	for (const String &class_name : { String("Subtitle"), String("SQLiteDatabase") }) {
-		Ref<Resource> resource = _make(class_name);
-		if (resource.is_null()) {
-			continue;
+TEST_CASE("[ResourceOwnFormats] File-based audio and video streams list no .tres or .res in the save dialog") {
+	// MP3, Ogg Vorbis, Opus, Theora and WebM have no saver: the dialog list is empty and "New Resource" hides them.
+	HashSet<StringName> uncreatable;
+	ResourceOwnFormats::get_uncreatable_classes(&uncreatable);
+	for (const String &class_name : { String("AudioStreamMP3"), String("AudioStreamOggVorbis"), String("AudioStreamOpus"), String("VideoStreamTheora"), String("VideoStreamWebm") }) {
+		_check_godot_class(class_name, Vector<String>());
+		if (ClassDB::class_exists(class_name)) {
+			INFO(class_name);
+			CHECK(uncreatable.has(class_name));
 		}
-		const List<String> extensions = _extensions(resource);
-		INFO(class_name);
-		CHECK(extensions.size() > 0);
-		CHECK(extensions.find("tres") == nullptr);
-		CHECK(extensions.find("res") == nullptr);
 	}
-	Ref<Resource> subtitle = _make("Subtitle");
-	REQUIRE(subtitle.is_valid());
-	const List<String> subtitle_extensions = _extensions(subtitle);
-	CHECK(subtitle_extensions.find("srt") != nullptr);
-	CHECK(subtitle_extensions.find("vtt") != nullptr);
-	Ref<Resource> database = _make("SQLiteDatabase");
-	if (database.is_valid()) {
-		const List<String> database_extensions = _extensions(database);
-		CHECK(database_extensions.find("db") != nullptr);
-		CHECK(database_extensions.find("sqlite") != nullptr);
-		CHECK(database_extensions.find("sqlite3") != nullptr);
-		CHECK(database_extensions.find("db3") != nullptr);
+	CHECK_FALSE(uncreatable.has("AudioStreamWAV"));
+	CHECK_FALSE(uncreatable.has("X509Certificate"));
+}
+
+TEST_CASE("[ResourceOwnFormats] AudioStreamWAV lists only .wav in the save dialog, in every format") {
+	_check_godot_class("AudioStreamWAV", { String("wav") });
+	for (int format = 0; format < 4; format++) {
+		Ref<Resource> wav = _make("AudioStreamWAV");
+		REQUIRE(wav.is_valid());
+		wav->set("format", format); // 8 bits, 16 bits, IMA ADPCM and QOA are all written as .wav.
+		INFO(format);
+		const List<String> extensions = _dialog_extensions(wav);
+		CHECK(extensions.size() == 1);
+		CHECK(extensions.find("wav") != nullptr);
 	}
 }
 
-TEST_CASE("[ResourceOwnFormats] Certificates and keys offer only their formats") {
+TEST_CASE("[ResourceOwnFormats] Certificates and keys list only their formats in the save dialog") {
 	for (const String &class_name : { String("X509Certificate"), String("CryptoKey") }) {
 		Ref<Resource> resource = _make(class_name);
 		if (resource.is_null()) {
 			continue;
 		}
-		const List<String> extensions = _extensions(resource);
 		INFO(class_name);
+		const List<String> extensions = _dialog_extensions(resource);
 		CHECK(extensions.size() > 0);
 		CHECK(extensions.find("tres") == nullptr);
 		CHECK(extensions.find("res") == nullptr);
+	}
+}
+
+TEST_CASE("[ResourceOwnFormats] Godot's stream classes still save and load .tres, .res and the importer path in code") {
+	// Existing project files of these types stay savable; the importers write .sample, .mp3str, ... (#752).
+	for (const String &class_name : { String("AudioStreamWAV"), String("AudioStreamMP3"), String("AudioStreamOggVorbis"), String("AudioStreamOpus") }) {
+		Ref<Resource> resource = _make(class_name);
+		if (resource.is_null()) {
+			continue;
+		}
+		INFO(class_name);
+		for (const String &extension : { String("tres"), String("res"), resource->get_base_extension() }) {
+			const String path = TestUtils::get_temp_path("own_formats_code_save." + extension);
+			CHECK(ResourceSaver::save(resource, path) == OK);
+			Ref<Resource> loaded = ResourceLoader::load(path, class_name, ResourceFormatLoader::CACHE_MODE_IGNORE);
+			CHECK(loaded.is_valid());
+			if (loaded.is_valid()) {
+				CHECK(loaded->is_class(class_name));
+			}
+			DirAccess::remove_absolute(path);
+		}
 	}
 }
 
@@ -150,25 +148,10 @@ TEST_CASE("[ResourceOwnFormats] Generated audio streams keep .tres and .res") {
 		if (resource.is_null()) {
 			continue;
 		}
-		const List<String> extensions = _extensions(resource);
 		INFO(class_name);
+		const List<String> extensions = _dialog_extensions(resource);
 		CHECK(extensions.find("tres") != nullptr);
 		CHECK(extensions.find("res") != nullptr);
-	}
-}
-
-TEST_CASE("[ResourceOwnFormats] The importer path of a stream class stays writable") {
-	// The importers write .sample, .mp3str, .oggvorbisstr and .oggopusstr through the generic binary saver.
-	for (const String &class_name : { String("AudioStreamWAV"), String("AudioStreamMP3"), String("AudioStreamOggVorbis"), String("AudioStreamOpus") }) {
-		Ref<Resource> resource = _make(class_name);
-		if (resource.is_null()) {
-			continue;
-		}
-		const String path = TestUtils::get_temp_path("own_formats_import_path." + resource->get_base_extension());
-		INFO(class_name);
-		CHECK(ResourceSaver::save(resource, path) == OK);
-		CHECK(FileAccess::exists(path));
-		DirAccess::remove_absolute(path);
 	}
 }
 

@@ -32,39 +32,61 @@
 
 #include "core/object/class_db.h"
 
-HashMap<StringName, bool> &ResourceOwnFormats::_get_classes() {
-	static HashMap<StringName, bool> classes;
+HashMap<StringName, ResourceOwnFormats::Entry> &ResourceOwnFormats::_get_classes() {
+	static HashMap<StringName, Entry> classes;
 	return classes;
 }
 
-void ResourceOwnFormats::add_class(const StringName &p_class, bool p_import_extension) {
-	_get_classes()[p_class] = p_import_extension;
+const ResourceOwnFormats::Entry *ResourceOwnFormats::_find(const Ref<Resource> &p_resource) {
+	if (p_resource.is_null()) {
+		return nullptr;
+	}
+	const StringName class_name = p_resource->get_class_name();
+	for (const KeyValue<StringName, Entry> &E : _get_classes()) {
+		if (ClassDB::is_parent_class(class_name, E.key)) {
+			return &E.value;
+		}
+	}
+	return nullptr;
+}
+
+void ResourceOwnFormats::add_class(const StringName &p_class, Scope p_scope, bool p_creatable) {
+	Entry entry;
+	entry.scope = p_scope;
+	entry.creatable = p_creatable;
+	_get_classes()[p_class] = entry;
 }
 
 void ResourceOwnFormats::remove_class(const StringName &p_class) {
 	_get_classes().erase(p_class);
 }
 
-bool ResourceOwnFormats::has(const Ref<Resource> &p_resource) {
-	if (p_resource.is_null()) {
-		return false;
-	}
-	for (const KeyValue<StringName, bool> &E : _get_classes()) {
-		if (p_resource->is_class(E.key)) {
-			return true;
-		}
-	}
-	return false;
+bool ResourceOwnFormats::is_refused_by_generic_savers(const Ref<Resource> &p_resource) {
+	const Entry *entry = _find(p_resource);
+	return entry && entry->scope == SCOPE_EVERYWHERE;
 }
 
-bool ResourceOwnFormats::has_import_extension(const Ref<Resource> &p_resource) {
-	if (p_resource.is_null()) {
-		return false;
+void ResourceOwnFormats::filter_dialog_extensions(const Ref<Resource> &p_resource, List<String> *r_extensions) {
+	ERR_FAIL_NULL(r_extensions);
+	if (!_find(p_resource)) {
+		return;
 	}
-	for (const KeyValue<StringName, bool> &E : _get_classes()) {
-		if (E.value && p_resource->is_class(E.key)) {
-			return true;
+	const String base = p_resource->get_base_extension().to_lower();
+	for (List<String>::Element *E = r_extensions->front(); E;) {
+		List<String>::Element *next = E->next();
+		const String extension = E->get().to_lower();
+		if (extension == "tres" || extension == "res" || extension == base) {
+			r_extensions->erase(E);
+		}
+		E = next;
+	}
+}
+
+void ResourceOwnFormats::get_uncreatable_classes(HashSet<StringName> *r_classes) {
+	ERR_FAIL_NULL(r_classes);
+	for (const KeyValue<StringName, Entry> &E : _get_classes()) {
+		if (!E.value.creatable) {
+			r_classes->insert(E.key);
 		}
 	}
-	return false;
 }

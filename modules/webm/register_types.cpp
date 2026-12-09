@@ -44,7 +44,7 @@ void initialize_webm_module(ModuleInitializationLevel p_level) {
 		resource_loader_webm.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_webm, true);
 		GDREGISTER_CLASS(VideoStreamWebm);
-		ResourceOwnFormats::add_class("VideoStreamWebm");
+		ResourceOwnFormats::add_class("VideoStreamWebm", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 	}
 }
 
