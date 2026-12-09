@@ -149,8 +149,8 @@
 #include "scene/main/statistics_server.h"
 #include "scene/main/status_indicator.h"
 #include "scene/main/subtitle_player.h"
+#include "scene/main/time_server.h"
 #include "scene/main/timer.h"
-#include "scene/main/timer_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
@@ -451,7 +451,7 @@ static ScreenshotServer *screenshot_server = nullptr;
 static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
-static TimerServer *timer_server = nullptr;
+static TimeServer *time_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 
@@ -1570,9 +1570,9 @@ void unregister_scene_types() {
 		memdelete(progress_bar_server);
 		progress_bar_server = nullptr;
 	}
-	if (timer_server) {
-		memdelete(timer_server);
-		timer_server = nullptr;
+	if (time_server) {
+		memdelete(time_server);
+		time_server = nullptr;
 	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
@@ -1705,9 +1705,9 @@ void register_scene_singletons() {
 	progress_bar_server = memnew(ProgressBarServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ProgressBarServer", ProgressBarServer::get_singleton()));
 
-	GDREGISTER_ABSTRACT_CLASS(TimerServer);
-	timer_server = memnew(TimerServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("TimerServer", TimerServer::get_singleton()));
+	GDREGISTER_ABSTRACT_CLASS(TimeServer);
+	time_server = memnew(TimeServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("TimeServer", TimeServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_timer_server.cpp                                                 */
+/*  test_time_server.cpp                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -31,23 +31,23 @@
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_timer_server)
+TEST_FORCE_LINK(test_time_server)
 
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/time_server.h"
 #include "scene/main/timer.h"
-#include "scene/main/timer_server.h"
 #include "scene/main/window.h"
 #include "tests/signal_watcher.h"
 
-namespace TestTimerServer {
+namespace TestTimeServer {
 
-static int event_count[TimerServer::TIMER_EVENT_TIMEOUT + 1] = {};
-static double event_time[TimerServer::TIMER_EVENT_TIMEOUT + 1] = {};
+static int event_count[TimeServer::TIMER_EVENT_TIMEOUT + 1] = {};
+static double event_time[TimeServer::TIMER_EVENT_TIMEOUT + 1] = {};
 
 static void reset_events() {
-	for (int idx = 0; idx <= TimerServer::TIMER_EVENT_TIMEOUT; idx++) {
+	for (int idx = 0; idx <= TimeServer::TIMER_EVENT_TIMEOUT; idx++) {
 		event_count[idx] = 0;
 		event_time[idx] = 0.0;
 	}
@@ -73,7 +73,7 @@ static Array emissions_with(const Variant &p_arg) {
 }
 
 static RID make_timer(double p_total, bool p_loop = false) {
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	const RID rid = server->timer_create();
 	server->timer_set_callback(rid, callable_mp_static(&on_event));
 	server->timer_set_total_time(rid, p_total);
@@ -82,7 +82,7 @@ static RID make_timer(double p_total, bool p_loop = false) {
 }
 
 static void step(double p_delta) {
-	TimerServer::get_singleton()->process(p_delta, p_delta, false, false);
+	TimeServer::get_singleton()->process(p_delta, p_delta, false, false);
 }
 
 static LocalVector<int> timeout_order;
@@ -94,7 +94,7 @@ static void count_signal(int p_index) {
 }
 
 static void on_ordered_event(int p_event, double p_time, int p_index) {
-	if (p_event == TimerServer::TIMER_EVENT_TIMEOUT) {
+	if (p_event == TimeServer::TIMER_EVENT_TIMEOUT) {
 		timeout_order.push_back(p_index);
 	}
 }
@@ -123,12 +123,12 @@ public:
 
 // Sets the project setting's effect for Timer nodes created in this scope, and restores the default (off).
 struct TimerNodePath {
-	explicit TimerNodePath(bool p_use_server) { TimerServer::get_singleton()->set_used_for_timer_nodes(p_use_server); }
-	~TimerNodePath() { TimerServer::get_singleton()->set_used_for_timer_nodes(false); }
+	explicit TimerNodePath(bool p_use_server) { TimeServer::get_singleton()->set_used_for_timer_nodes(p_use_server); }
+	~TimerNodePath() { TimeServer::get_singleton()->set_used_for_timer_nodes(false); }
 };
 
-TEST_CASE("[TimerServer] Countdown: time left, current time and timeout") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Countdown: time left, current time and timeout") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID rid = make_timer(1.0);
 	CHECK(server->timer_is_valid(rid));
@@ -138,47 +138,47 @@ TEST_CASE("[TimerServer] Countdown: time left, current time and timeout") {
 	CHECK(server->timer_get_current_time(rid) == doctest::Approx(1.0));
 
 	server->timer_start(rid);
-	CHECK(event_count[TimerServer::TIMER_EVENT_STARTED] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_STARTED] == 1);
 	CHECK(server->timer_is_running(rid));
 	step(0.25);
 	CHECK(server->timer_get_time_left(rid) == doctest::Approx(0.75));
 	CHECK(server->timer_get_current_time(rid) == doctest::Approx(0.75));
 	CHECK(server->timer_get_elapsed_time(rid) == doctest::Approx(0.25));
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 0);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 0);
 
 	step(0.8);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
 	CHECK_FALSE(server->timer_is_running(rid));
 	CHECK(server->timer_get_time_left(rid) == 0.0);
 	CHECK(server->timer_get_current_time(rid) == 0.0);
 
 	step(5.0);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
 	server->free_rid(rid);
 	CHECK_FALSE(server->timer_is_valid(rid));
 }
 
-TEST_CASE("[TimerServer] Loop carries the remainder over, one timeout per frame") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Loop carries the remainder over, one timeout per frame") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID rid = make_timer(1.0, true);
 	server->timer_start(rid);
 	step(1.25);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
 	CHECK(server->timer_is_running(rid));
 	CHECK(server->timer_get_time_left(rid) == doctest::Approx(0.75));
 
 	step(2.5); // 2.75 s past the start of this loop: one timeout now, the next one in the next frame.
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 2);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 2);
 	step(0.0);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 3);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 3);
 	server->timer_stop(rid);
-	CHECK(event_count[TimerServer::TIMER_EVENT_STOPPED] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_STOPPED] == 1);
 	server->free_rid(rid);
 }
 
-TEST_CASE("[TimerServer] Stopwatch counts up, with and without an end") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Stopwatch counts up, with and without an end") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID endless = make_timer(0.0);
 	server->timer_set_tick_mode(endless, TimerInfo::TICK_MODE_STOPWATCH);
@@ -196,25 +196,25 @@ TEST_CASE("[TimerServer] Stopwatch counts up, with and without an end") {
 	CHECK(server->timer_get_current_time(limited) == doctest::Approx(1.5));
 	CHECK(server->timer_get_time_left(limited) == doctest::Approx(0.5));
 	step(1.0);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 1);
-	CHECK(event_time[TimerServer::TIMER_EVENT_TIMEOUT] == doctest::Approx(2.0));
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
+	CHECK(event_time[TimeServer::TIMER_EVENT_TIMEOUT] == doctest::Approx(2.0));
 	server->free_rid(endless);
 	server->free_rid(limited);
 }
 
-TEST_CASE("[TimerServer] Pause, resume, time scale, set and add time") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Pause, resume, time scale, set and add time") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID rid = make_timer(1.0);
 	server->timer_start(rid);
 	step(0.3);
 	server->timer_set_paused(rid, true);
-	CHECK(event_count[TimerServer::TIMER_EVENT_PAUSED] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_PAUSED] == 1);
 	step(10.0);
 	CHECK(server->timer_get_time_left(rid) == doctest::Approx(0.7));
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 0);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 0);
 	server->timer_set_paused(rid, false);
-	CHECK(event_count[TimerServer::TIMER_EVENT_RESUMED] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_RESUMED] == 1);
 	step(0.2);
 	CHECK(server->timer_get_time_left(rid) == doctest::Approx(0.5));
 
@@ -226,12 +226,12 @@ TEST_CASE("[TimerServer] Pause, resume, time scale, set and add time") {
 	server->timer_set_current_time(rid, 0.2);
 	CHECK(server->timer_get_time_left(rid) == doctest::Approx(0.2));
 	step(0.1);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 1);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
 	server->free_rid(rid);
 }
 
-TEST_CASE("[TimerServer] Ticks and alerts") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Ticks and alerts") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID rid = make_timer(10.0);
 	server->timer_set_tick_interval(rid, 1.0);
@@ -241,22 +241,22 @@ TEST_CASE("[TimerServer] Ticks and alerts") {
 	server->timer_set_alerts(rid, alerts);
 	server->timer_start(rid);
 	step(0.5);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TICKED] == 0);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TICKED] == 0);
 	step(0.5);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TICKED] == 1);
-	CHECK(event_time[TimerServer::TIMER_EVENT_TICKED] == doctest::Approx(9.0));
+	CHECK(event_count[TimeServer::TIMER_EVENT_TICKED] == 1);
+	CHECK(event_time[TimeServer::TIMER_EVENT_TICKED] == doctest::Approx(9.0));
 	step(4.0);
-	CHECK(event_count[TimerServer::TIMER_EVENT_ALERT_REACHED] == 1);
-	CHECK(event_time[TimerServer::TIMER_EVENT_ALERT_REACHED] == doctest::Approx(5.0));
-	CHECK(event_count[TimerServer::TIMER_EVENT_TICKED] == 2); // One tick per frame at most.
+	CHECK(event_count[TimeServer::TIMER_EVENT_ALERT_REACHED] == 1);
+	CHECK(event_time[TimeServer::TIMER_EVENT_ALERT_REACHED] == doctest::Approx(5.0));
+	CHECK(event_count[TimeServer::TIMER_EVENT_TICKED] == 2); // One tick per frame at most.
 	step(3.0);
-	CHECK(event_count[TimerServer::TIMER_EVENT_ALERT_REACHED] == 2);
-	CHECK(event_time[TimerServer::TIMER_EVENT_ALERT_REACHED] == doctest::Approx(3.0));
+	CHECK(event_count[TimeServer::TIMER_EVENT_ALERT_REACHED] == 2);
+	CHECK(event_time[TimeServer::TIMER_EVENT_ALERT_REACHED] == doctest::Approx(3.0));
 	server->free_rid(rid);
 }
 
-TEST_CASE("[TimerServer] Clocks: physics, unscaled and tree pause") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Clocks: physics, unscaled and tree pause") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID physics = make_timer(1.0);
 	server->timer_set_process_in_physics(physics, true);
@@ -288,8 +288,8 @@ TEST_CASE("[TimerServer] Clocks: physics, unscaled and tree pause") {
 	server->free_rid(always);
 }
 
-TEST_CASE("[TimerServer] Many timers: heap order and stale entries") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Many timers: heap order and stale entries") {
+	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	LocalVector<RID> rids;
 	for (int idx = 0; idx < 100; idx++) {
@@ -302,17 +302,17 @@ TEST_CASE("[TimerServer] Many timers: heap order and stale entries") {
 		server->timer_set_paused(rids[idx % 100], false);
 	}
 	step(0.505);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 50);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 50);
 	step(0.5);
-	CHECK(event_count[TimerServer::TIMER_EVENT_TIMEOUT] == 100);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 100);
 	for (const RID &rid : rids) {
 		server->free_rid(rid);
 	}
 }
 
-TEST_CASE("[TimerServer] Idle timers cost nothing per frame") {
+TEST_CASE("[TimeServer] Idle timers cost nothing per frame") {
 	// 100000 running code timers that do not fire: a frame compares only the heap tops with the clocks.
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	Ref<TimerInfo> info;
 	info.instantiate();
 	info->set_total_time(1000.0);
@@ -334,8 +334,8 @@ TEST_CASE("[TimerServer] Idle timers cost nothing per frame") {
 	}
 }
 
-TEST_CASE("[TimerServer] TimerInstance, TimerInfo, lookup and pause_all") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] TimerInstance, TimerInfo, lookup and pause_all") {
+	TimeServer *server = TimeServer::get_singleton();
 	Ref<TimerInfo> info;
 	info.instantiate();
 	info->set_timer_name("round");
@@ -369,8 +369,8 @@ TEST_CASE("[TimerServer] TimerInstance, TimerInfo, lookup and pause_all") {
 	CHECK_FALSE(server->timer_is_valid(rid));
 }
 
-TEST_CASE("[TimerServer] A running TimerInstance stays alive until it ends") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] A running TimerInstance stays alive until it ends") {
+	TimeServer *server = TimeServer::get_singleton();
 	Ref<TimerInfo> info;
 	info.instantiate();
 	info->set_total_time(1.0);
@@ -385,8 +385,8 @@ TEST_CASE("[TimerServer] A running TimerInstance stays alive until it ends") {
 	CHECK_FALSE(server->timer_is_valid(rid));
 }
 
-TEST_CASE("[TimerServer] A dropped TimerInstance with connected signals is freed after it ends") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] A dropped TimerInstance with connected signals is freed after it ends") {
+	TimeServer *server = TimeServer::get_singleton();
 	Ref<TimerInfo> info;
 	info.instantiate();
 	info->set_total_time(0.5);
@@ -409,8 +409,8 @@ TEST_CASE("[TimerServer] A dropped TimerInstance with connected signals is freed
 	CHECK_FALSE(server->timer_is_valid(rid));
 }
 
-TEST_CASE("[TimerServer] TimerInstance before the first start, after stop and after the end") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] TimerInstance before the first start, after stop and after the end") {
+	TimeServer *server = TimeServer::get_singleton();
 	Ref<TimerInfo> info;
 	info.instantiate();
 	info->set_total_time(2.0);
@@ -442,19 +442,19 @@ TEST_CASE("[TimerServer] TimerInstance before the first start, after stop and af
 	CHECK(stopwatch->get_time_left() == 0.0);
 }
 
-TEST_CASE("[TimerServer] format_time") {
-	CHECK(TimerServer::format_time(75.4) == "01:15");
-	CHECK(TimerServer::format_time(4503.25) == "75:03");
-	CHECK(TimerServer::format_time(3723.456, "{h}:{mm}:{ss}.{cs}") == "1:02:03.45");
-	CHECK(TimerServer::format_time(3723.456, "{s}.{ms}") == "3723.456");
-	CHECK(TimerServer::format_time(59.99, "{mm}:{ss}") == "00:59");
-	CHECK(TimerServer::format_time(59.01, "{mm}:{ss}", true) == "01:00");
-	CHECK(TimerServer::format_time(0.2, "{s}", true) == "1");
-	CHECK(TimerServer::format_time(-3.0, "{s}") == "0");
+TEST_CASE("[TimeServer] format_time") {
+	CHECK(TimeServer::format_time(75.4) == "01:15");
+	CHECK(TimeServer::format_time(4503.25) == "75:03");
+	CHECK(TimeServer::format_time(3723.456, "{h}:{mm}:{ss}.{cs}") == "1:02:03.45");
+	CHECK(TimeServer::format_time(3723.456, "{s}.{ms}") == "3723.456");
+	CHECK(TimeServer::format_time(59.99, "{mm}:{ss}") == "00:59");
+	CHECK(TimeServer::format_time(59.01, "{mm}:{ss}", true) == "01:00");
+	CHECK(TimeServer::format_time(0.2, "{s}", true) == "1");
+	CHECK(TimeServer::format_time(-3.0, "{s}") == "0");
 }
 
-TEST_CASE("[TimerServer] Equal end times fire in start order") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Equal end times fire in start order") {
+	TimeServer *server = TimeServer::get_singleton();
 	timeout_order.clear();
 	LocalVector<RID> rids;
 	for (int idx = 0; idx < 16; idx++) {
@@ -474,8 +474,8 @@ TEST_CASE("[TimerServer] Equal end times fire in start order") {
 	}
 }
 
-TEST_CASE("[TimerServer] Engine-owned timers are skipped by pause_all, resume_all and stop_all") {
-	TimerServer *server = TimerServer::get_singleton();
+TEST_CASE("[TimeServer] Engine-owned timers are skipped by pause_all, resume_all and stop_all") {
+	TimeServer *server = TimeServer::get_singleton();
 	const RID own = make_timer(1.0);
 	server->timer_set_engine_owned(own, true);
 	server->timer_start(own);
@@ -489,7 +489,7 @@ TEST_CASE("[TimerServer] Engine-owned timers are skipped by pause_all, resume_al
 	server->free_rid(own);
 }
 
-// Timer node behavior shared by both paths: the project setting off (Godot's code path) and on (TimerServer).
+// Timer node behavior shared by both paths: the project setting off (Godot's code path) and on (TimeServer).
 static void check_common_timer_node_behavior(bool p_use_server) {
 	GDREGISTER_CLASS(TimerProbe);
 	TimerNodePath path(p_use_server);
@@ -620,15 +620,15 @@ static void check_common_timer_node_behavior(bool p_use_server) {
 	memdelete(probe);
 }
 
-TEST_CASE("[SceneTree][TimerServer] Timer node, setting off: common behavior on Godot's code path") {
+TEST_CASE("[SceneTree][TimeServer] Timer node, setting off: common behavior on Godot's code path") {
 	check_common_timer_node_behavior(false);
 }
 
-TEST_CASE("[SceneTree][TimerServer] Timer node, setting on: common behavior on TimerServer") {
+TEST_CASE("[SceneTree][TimeServer] Timer node, setting on: common behavior on TimeServer") {
 	check_common_timer_node_behavior(true);
 }
 
-TEST_CASE("[TimerServer] Timer binds tick_mode before wait_time") {
+TEST_CASE("[TimeServer] Timer binds tick_mode before wait_time") {
 	// A saved scene sets properties in this order: a stopwatch's wait_time 0 loads after its tick mode.
 	List<PropertyInfo> properties;
 	ClassDB::get_property_list("Timer", &properties, true);
@@ -647,7 +647,7 @@ TEST_CASE("[TimerServer] Timer binds tick_mode before wait_time") {
 	CHECK(tick_mode_index < wait_time_index);
 }
 
-TEST_CASE("[SceneTree][TimerServer] Timer node, setting off: upstream timeout point and comparison") {
+TEST_CASE("[SceneTree][TimeServer] Timer node, setting off: upstream timeout point and comparison") {
 	GDREGISTER_CLASS(TimerProbe);
 	SceneTree *tree = SceneTree::get_singleton();
 	Timer *timer = memnew(Timer);
@@ -676,10 +676,10 @@ TEST_CASE("[SceneTree][TimerServer] Timer node, setting off: upstream timeout po
 	memdelete(timer);
 }
 
-TEST_CASE("[SceneTree][TimerServer] Timer node, setting on: timeout after the node pass, at <=, internal timers") {
+TEST_CASE("[SceneTree][TimeServer] Timer node, setting on: timeout after the node pass, at <=, internal timers") {
 	GDREGISTER_CLASS(TimerProbe);
 	TimerNodePath path(true);
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	SceneTree *tree = SceneTree::get_singleton();
 	Timer *timer = memnew(Timer);
 	TimerProbe *probe = memnew(TimerProbe);
@@ -709,9 +709,9 @@ TEST_CASE("[SceneTree][TimerServer] Timer node, setting on: timeout after the no
 	memdelete(timer);
 }
 
-TEST_CASE("[SceneTree][TimerServer] Timer node: tree pause, process mode, TimerInfo and new API") {
+TEST_CASE("[SceneTree][TimeServer] Timer node: tree pause, process mode, TimerInfo and new API") {
 	TimerNodePath path(true);
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	SceneTree *tree = SceneTree::get_singleton();
 	Timer *timer = memnew(Timer);
 	CHECK_FALSE(timer->get_timer_rid().is_valid());
@@ -781,4 +781,4 @@ TEST_CASE("[SceneTree][TimerServer] Timer node: tree pause, process mode, TimerI
 	CHECK_FALSE(server->timer_is_valid(rid));
 }
 
-} // namespace TestTimerServer
+} // namespace TestTimeServer

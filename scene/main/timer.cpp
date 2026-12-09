@@ -34,9 +34,9 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
-#include "scene/main/timer_server.h"
+#include "scene/main/time_server.h"
 
-// TimerServer is main-thread only: on its path, calls from sub-thread process groups or other threads run deferred.
+// TimeServer is main-thread only: on its path, calls from sub-thread process groups or other threads run deferred.
 #define TIMER_DEFER_OFF_MAIN_THREAD(m_deferred_call) \
 	if (timer.is_valid() && !Thread::is_main_thread()) { \
 		m_deferred_call; \
@@ -54,7 +54,7 @@ void Timer::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			if (timer.is_valid()) {
-				TimerServer::get_singleton()->timer_set_suspended(timer, true);
+				TimeServer::get_singleton()->timer_set_suspended(timer, true);
 			}
 		} break;
 
@@ -67,7 +67,7 @@ void Timer::_notification(int p_what) {
 
 		case NOTIFICATION_PATH_RENAMED: {
 			if (timer.is_valid() && (timer_info.is_null() || timer_info->get_timer_name() == StringName())) {
-				TimerServer::get_singleton()->timer_set_name(timer, get_name());
+				TimeServer::get_singleton()->timer_set_name(timer, get_name());
 			}
 		} break;
 
@@ -98,7 +98,7 @@ void Timer::_notification(int p_what) {
 				if (!one_shot) {
 					time_left += wait_time;
 				} else {
-					processing = false; // The natural end emits no `stopped`, as on the TimerServer path.
+					processing = false; // The natural end emits no `stopped`, as on the TimeServer path.
 					stop();
 				}
 
@@ -132,7 +132,7 @@ void Timer::_notification(int p_what) {
 // The timer runs on an "always" clock and is suspended while the node can't process, so tree pause, `process_mode`
 // and a suspended tree act on it exactly as on Godot's internal processing, without the node being processed.
 void Timer::_create_timer() {
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	if (!server || !server->is_used_for_timer_nodes()) {
 		return;
 	}
@@ -158,7 +158,7 @@ void Timer::_create_timer() {
 
 void Timer::_update_suspended() {
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_set_suspended(timer, !can_process());
+		TimeServer::get_singleton()->timer_set_suspended(timer, !can_process());
 	}
 }
 
@@ -183,7 +183,7 @@ void Timer::_apply_timer_info() {
 
 // As in Godot's Timer, a new wait_time keeps the time left of the running cycle and applies from the next cycle.
 void Timer::_set_server_total_time(const Ref<TimerInfo> &p_info) {
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	const bool keep = server->timer_is_running(timer) && server->timer_get_tick_mode(timer) == TimerInfo::TICK_MODE_COUNTDOWN && tick_mode == TimerInfo::TICK_MODE_COUNTDOWN;
 	const double left = server->timer_get_time_left(timer);
 	if (p_info.is_valid()) {
@@ -199,24 +199,24 @@ void Timer::_set_server_total_time(const Ref<TimerInfo> &p_info) {
 
 void Timer::_on_event(int p_event, double p_time) {
 	switch (p_event) {
-		case TimerServer::TIMER_EVENT_STARTED:
+		case TimeServer::TIMER_EVENT_STARTED:
 			emit_signal(SNAME("started"));
 			break;
-		case TimerServer::TIMER_EVENT_STOPPED:
+		case TimeServer::TIMER_EVENT_STOPPED:
 			emit_signal(SNAME("stopped"));
 			break;
-		case TimerServer::TIMER_EVENT_PAUSED:
-		case TimerServer::TIMER_EVENT_RESUMED:
-			paused = p_event == TimerServer::TIMER_EVENT_PAUSED;
+		case TimeServer::TIMER_EVENT_PAUSED:
+		case TimeServer::TIMER_EVENT_RESUMED:
+			paused = p_event == TimeServer::TIMER_EVENT_PAUSED;
 			emit_signal(SNAME("pause_changed"), paused);
 			break;
-		case TimerServer::TIMER_EVENT_TICKED:
+		case TimeServer::TIMER_EVENT_TICKED:
 			emit_signal(SNAME("ticked"), p_time);
 			break;
-		case TimerServer::TIMER_EVENT_ALERT_REACHED:
+		case TimeServer::TIMER_EVENT_ALERT_REACHED:
 			emit_signal(SNAME("alert_reached"), p_time);
 			break;
-		case TimerServer::TIMER_EVENT_TIMEOUT:
+		case TimeServer::TIMER_EVENT_TIMEOUT:
 			if (one_shot) {
 				autostart = false; // As Godot's stop() did at the end of a one-shot timer.
 			}
@@ -244,7 +244,7 @@ void Timer::set_one_shot(bool p_one_shot) {
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::set_one_shot).call_deferred(p_one_shot));
 	one_shot = p_one_shot;
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_set_loop(timer, !one_shot);
+		TimeServer::get_singleton()->timer_set_loop(timer, !one_shot);
 	}
 }
 
@@ -269,7 +269,7 @@ void Timer::start(double p_time) {
 	}
 	was_started = true;
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_start(timer);
+		TimeServer::get_singleton()->timer_start(timer);
 		return;
 	}
 	time_left = wait_time;
@@ -281,7 +281,7 @@ void Timer::stop() {
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::stop).call_deferred());
 	autostart = false;
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_stop(timer);
+		TimeServer::get_singleton()->timer_stop(timer);
 		return;
 	}
 	const bool was_running = processing;
@@ -300,7 +300,7 @@ void Timer::set_paused(bool p_paused) {
 
 	paused = p_paused;
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_set_paused(timer, paused); // Emits `pause_changed` through _on_event().
+		TimeServer::get_singleton()->timer_set_paused(timer, paused); // Emits `pause_changed` through _on_event().
 		return;
 	}
 	_set_process(processing);
@@ -315,7 +315,7 @@ void Timer::set_ignore_time_scale(bool p_ignore) {
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::set_ignore_time_scale).call_deferred(p_ignore));
 	ignore_time_scale = p_ignore;
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_set_ignore_time_scale(timer, ignore_time_scale);
+		TimeServer::get_singleton()->timer_set_ignore_time_scale(timer, ignore_time_scale);
 	}
 }
 
@@ -325,7 +325,7 @@ bool Timer::is_ignoring_time_scale() {
 
 bool Timer::is_stopped() const {
 	if (timer.is_valid()) {
-		return !TimerServer::get_singleton()->timer_is_running(timer);
+		return !TimeServer::get_singleton()->timer_is_running(timer);
 	}
 	if (_is_endless()) {
 		return !processing;
@@ -338,7 +338,7 @@ double Timer::get_time_left() const {
 		return wait_time; // Not started yet: the full time, like a round timer before the round. Without timer_info 0, as in Godot.
 	}
 	if (timer.is_valid()) {
-		return is_stopped() ? 0.0 : TimerServer::get_singleton()->timer_get_time_left(timer);
+		return is_stopped() ? 0.0 : TimeServer::get_singleton()->timer_get_time_left(timer);
 	}
 	return time_left > 0 ? time_left : 0;
 }
@@ -351,7 +351,7 @@ void Timer::set_timer_process_callback(TimerProcessCallback p_callback) {
 
 	if (timer.is_valid()) {
 		timer_process_callback = p_callback;
-		TimerServer::get_singleton()->timer_set_process_in_physics(timer, timer_process_callback == TIMER_PROCESS_PHYSICS);
+		TimeServer::get_singleton()->timer_set_process_in_physics(timer, timer_process_callback == TIMER_PROCESS_PHYSICS);
 		return;
 	}
 	switch (timer_process_callback) {
@@ -405,7 +405,7 @@ void Timer::set_timer_info(const Ref<TimerInfo> &p_info) {
 		timer_info->connect_changed(changed);
 		_apply_timer_info();
 	} else if (timer.is_valid()) {
-		TimerServer *server = TimerServer::get_singleton();
+		TimeServer *server = TimeServer::get_singleton();
 		server->timer_set_tick_interval(timer, 0.0);
 		server->timer_set_alerts(timer, PackedFloat64Array());
 		server->timer_set_time_scale(timer, 1.0);
@@ -422,7 +422,7 @@ void Timer::set_tick_mode(TimerInfo::TimerTickMode p_mode) {
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::set_tick_mode).call_deferred(p_mode));
 	tick_mode = p_mode;
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_set_tick_mode(timer, tick_mode);
+		TimeServer::get_singleton()->timer_set_tick_mode(timer, tick_mode);
 	}
 	notify_property_list_changed(); // wait_time allows 0 for a stopwatch.
 	update_configuration_warnings();
@@ -435,7 +435,7 @@ TimerInfo::TimerTickMode Timer::get_tick_mode() const {
 void Timer::set_current_time(double p_time) {
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::set_current_time).call_deferred(p_time));
 	if (timer.is_valid()) {
-		TimerServer::get_singleton()->timer_set_current_time(timer, p_time);
+		TimeServer::get_singleton()->timer_set_current_time(timer, p_time);
 	} else if (processing) {
 		time_left = tick_mode == TimerInfo::TICK_MODE_COUNTDOWN ? p_time : wait_time - p_time;
 	}
@@ -446,7 +446,7 @@ double Timer::get_current_time() const {
 		return get_time_left();
 	}
 	if (timer.is_valid()) {
-		return TimerServer::get_singleton()->timer_get_current_time(timer);
+		return TimeServer::get_singleton()->timer_get_current_time(timer);
 	}
 	return processing ? wait_time - time_left : 0.0; // time_left goes below 0 on a stopwatch without an end.
 }
@@ -469,7 +469,7 @@ void Timer::add_time(double p_time) {
 }
 
 String Timer::get_time_text(const String &p_format) const {
-	return TimerServer::format_time(get_current_time(), p_format, tick_mode == TimerInfo::TICK_MODE_COUNTDOWN);
+	return TimeServer::format_time(get_current_time(), p_format, tick_mode == TimerInfo::TICK_MODE_COUNTDOWN);
 }
 
 PackedStringArray Timer::get_configuration_warnings() const {
@@ -563,7 +563,7 @@ Timer::~Timer() {
 	if (timer_info.is_valid()) {
 		timer_info->disconnect_changed(callable_mp(this, &Timer::_apply_timer_info));
 	}
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	if (timer.is_valid() && server && server->timer_is_valid(timer)) {
 		server->free_rid(timer);
 	}

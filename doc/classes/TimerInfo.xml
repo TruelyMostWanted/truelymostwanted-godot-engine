@@ -4,7 +4,7 @@
 		A shareable description of a timer.
 	</brief_description>
 	<description>
-		[TimerInfo] describes a timer: countdown or stopwatch, length, looping, tick interval, alerts and clock. Assign it to [member Timer.timer_info] or pass it to [method TimerServer.create_timer]. It holds no running state; that lives in [TimerServer]. Changes to the resource apply live to the timers that use it.
+		[TimerInfo] describes a timer: countdown or stopwatch, length, looping, tick interval, alerts and clock. Assign it to [member Timer.timer_info] or pass it to [method TimeServer.create_timer]. It holds no running state; that lives in [TimeServer]. Changes to the resource apply live to the timers that use it.
 		The shown time is the time left for a countdown and the elapsed time for a stopwatch. [member alerts] and the time passed with [signal Timer.ticked] are in shown time.
 		[codeblocks]
 		[gdscript]
@@ -12,7 +12,7 @@
 		info.tick_mode = TimerInfo.TICK_MODE_STOPWATCH
 		info.tick_interval = 1.0
 		info.alerts = PackedFloat64Array([30.0, 60.0])
-		var timer = TimerServer.create_timer(info)
+		var timer = TimeServer.create_timer(info)
 		timer.start()
 		[/gdscript]
 		[csharp]
@@ -20,7 +20,7 @@
 		info.TickMode = TimerInfo.TimerTickMode.Stopwatch;
 		info.TickInterval = 1.0;
 		info.Alerts = new double[] { 30.0, 60.0 };
-		TimerInstance timer = TimerServer.CreateTimer(info);
+		TimerInstance timer = TimeServer.CreateTimer(info);
 		timer.Start();
 		[/csharp]
 		[/codeblocks]
@@ -57,7 +57,7 @@
 			The speed of this timer relative to its clock. [code]2.0[/code] runs twice as fast, [code]0.0[/code] freezes it.
 		</member>
 		<member name="timer_name" type="StringName" setter="set_timer_name" getter="get_timer_name" default="&amp;&quot;&quot;">
-			The name of the timer, used by [method TimerServer.get_timer]. If empty, a [Timer] node uses its node name.
+			The name of the timer, used by [method TimeServer.get_timer]. If empty, a [Timer] node uses its node name.
 		</member>
 		<member name="total_time" type="float" setter="set_total_time" getter="get_total_time" default="1.0">
 			The time in seconds the timer takes to end. For a stopwatch, [code]0[/code] means it has no end. On a [Timer] node a value greater than [code]0[/code] replaces [member Timer.wait_time].

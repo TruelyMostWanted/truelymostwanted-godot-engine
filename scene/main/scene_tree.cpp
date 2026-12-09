@@ -51,7 +51,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
 #include "scene/main/statistics_server.h"
-#include "scene/main/timer_server.h"
+#include "scene/main/time_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
@@ -797,9 +797,9 @@ bool SceneTree::process(double p_time) {
 }
 
 void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
-	// Truely (#379): Timer nodes and code timers live in TimerServer.
-	if (TimerServer::get_singleton()) {
-		TimerServer::get_singleton()->process(p_delta, Engine::get_singleton()->get_process_step(), p_physics_frame, paused || suspended);
+	// Truely (#379): Timer nodes and code timers live in TimeServer.
+	if (TimeServer::get_singleton()) {
+		TimeServer::get_singleton()->process(p_delta, Engine::get_singleton()->get_process_step(), p_physics_frame, paused || suspended);
 	}
 
 	_THREAD_SAFE_METHOD_
@@ -1286,8 +1286,8 @@ void SceneTree::_process_groups_thread(uint32_t p_index, bool p_physics) {
 
 void SceneTree::_process(bool p_physics) {
 	// Truely (#379): timers started from here until process_timers() skip this frame's delta.
-	if (TimerServer::get_singleton()) {
-		TimerServer::get_singleton()->begin_node_pass(p_physics);
+	if (TimeServer::get_singleton()) {
+		TimeServer::get_singleton()->begin_node_pass(p_physics);
 	}
 
 	if (process_groups_dirty) {

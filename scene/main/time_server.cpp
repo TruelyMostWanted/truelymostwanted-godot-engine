@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  timer_server.cpp                                                      */
+/*  time_server.cpp                                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "timer_server.h"
+#include "time_server.h"
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
@@ -37,22 +37,22 @@
 #include "core/templates/sort_array.h"
 
 // The heaps and the RID owner are not thread-safe.
-#define TIMER_SERVER_MAIN_THREAD_GUARD ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "TimerServer can only be changed from the main thread.")
+#define TIME_SERVER_MAIN_THREAD_GUARD ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "TimeServer can only be changed from the main thread.")
 
-TimerServer *TimerServer::singleton = nullptr;
+TimeServer *TimeServer::singleton = nullptr;
 
-TimerServer *TimerServer::get_singleton() {
+TimeServer *TimeServer::get_singleton() {
 	return singleton;
 }
 
-double TimerServer::_get_elapsed(const TimerData *p_data) const {
+double TimeServer::_get_elapsed(const TimerData *p_data) const {
 	if (!p_data->is_active()) {
 		return p_data->base_elapsed;
 	}
 	return p_data->base_elapsed + (clocks[p_data->clock].now - p_data->base_now) * p_data->time_scale;
 }
 
-void TimerServer::_freeze(TimerData *p_data) {
+void TimeServer::_freeze(TimerData *p_data) {
 	p_data->base_elapsed = _get_elapsed(p_data);
 	p_data->base_now = clocks[p_data->clock].now;
 	if (p_data->queued) {
@@ -62,7 +62,7 @@ void TimerServer::_freeze(TimerData *p_data) {
 	p_data->version++;
 }
 
-void TimerServer::_schedule(const RID &p_timer, TimerData *p_data) {
+void TimeServer::_schedule(const RID &p_timer, TimerData *p_data) {
 	Clock &clock = clocks[p_data->clock];
 	p_data->base_now = clock.now;
 	if (!p_data->is_active() || p_data->time_scale <= 0.0) {
@@ -98,7 +98,7 @@ void TimerServer::_schedule(const RID &p_timer, TimerData *p_data) {
 	}
 }
 
-void TimerServer::_schedule_started(const RID &p_timer, TimerData *p_data) {
+void TimeServer::_schedule_started(const RID &p_timer, TimerData *p_data) {
 	if (!in_node_pass[(p_data->clock & CLOCK_PHYSICS) ? 1 : 0]) {
 		_schedule(p_timer, p_data);
 		return;
@@ -112,7 +112,7 @@ void TimerServer::_schedule_started(const RID &p_timer, TimerData *p_data) {
 	}
 }
 
-void TimerServer::_compact(Clock &r_clock) {
+void TimeServer::_compact(Clock &r_clock) {
 	uint32_t kept = 0;
 	for (uint32_t idx = 0; idx < r_clock.heap.size(); idx++) {
 		const HeapEntry &entry = r_clock.heap[idx];
@@ -128,7 +128,7 @@ void TimerServer::_compact(Clock &r_clock) {
 	sorter.make_heap(0, kept, r_clock.heap.ptr());
 }
 
-void TimerServer::_seek(TimerData *p_data) {
+void TimeServer::_seek(TimerData *p_data) {
 	const double elapsed = p_data->base_elapsed;
 	p_data->alert_index = 0;
 	while (p_data->alert_index < p_data->alert_times.size() && p_data->alert_times[p_data->alert_index] <= elapsed) {
@@ -139,7 +139,7 @@ void TimerServer::_seek(TimerData *p_data) {
 	}
 }
 
-void TimerServer::_update_alert_times(TimerData *p_data) {
+void TimeServer::_update_alert_times(TimerData *p_data) {
 	p_data->alert_times.clear();
 	for (double alert : p_data->alerts) {
 		const double elapsed = p_data->to_elapsed(alert);
@@ -150,7 +150,7 @@ void TimerServer::_update_alert_times(TimerData *p_data) {
 	p_data->alert_times.sort();
 }
 
-void TimerServer::_emit(const RID &p_timer, TimerEvent p_event, double p_time) {
+void TimeServer::_emit(const RID &p_timer, TimerEvent p_event, double p_time) {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	if (!data || !data->callback.is_valid()) {
 		return;
@@ -159,7 +159,7 @@ void TimerServer::_emit(const RID &p_timer, TimerEvent p_event, double p_time) {
 	callback.call((int)p_event, p_time);
 }
 
-void TimerServer::_process_timer(const HeapEntry &p_entry) {
+void TimeServer::_process_timer(const HeapEntry &p_entry) {
 	TimerData *data = timer_owner.get_or_null(p_entry.rid);
 	if (!data || data->version != p_entry.version) {
 		return; // Changed by a callback of an earlier event in this frame; it was scheduled again.
@@ -214,11 +214,11 @@ void TimerServer::_process_timer(const HeapEntry &p_entry) {
 	_schedule(rid, data);
 }
 
-void TimerServer::begin_node_pass(bool p_physics_frame) {
+void TimeServer::begin_node_pass(bool p_physics_frame) {
 	in_node_pass[p_physics_frame ? 1 : 0] = true;
 }
 
-void TimerServer::process(double p_delta, double p_unscaled_delta, bool p_physics_frame, bool p_tree_paused) {
+void TimeServer::process(double p_delta, double p_unscaled_delta, bool p_physics_frame, bool p_tree_paused) {
 	in_node_pass[p_physics_frame ? 1 : 0] = false;
 	bool advanced[CLOCK_MAX];
 	for (int idx = 0; idx < CLOCK_MAX; idx++) {
@@ -275,17 +275,17 @@ void TimerServer::process(double p_delta, double p_unscaled_delta, bool p_physic
 	due.clear();
 }
 
-RID TimerServer::timer_create() {
-	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), RID(), "TimerServer can only be changed from the main thread.");
+RID TimeServer::timer_create() {
+	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), RID(), "TimeServer can only be changed from the main thread.");
 	const RID rid = timer_owner.make_rid();
 	emit_signal(SNAME("timer_registered"), rid);
 	return rid;
 }
 
-void TimerServer::free_rid(const RID &p_timer) {
+void TimeServer::free_rid(const RID &p_timer) {
 	if (!Thread::is_main_thread()) {
 		// For example a TimerInstance released on another thread: the RID stays valid until then.
-		callable_mp(this, &TimerServer::free_rid).call_deferred(p_timer);
+		callable_mp(this, &TimeServer::free_rid).call_deferred(p_timer);
 		return;
 	}
 	TimerData *data = timer_owner.get_or_null(p_timer);
@@ -299,13 +299,13 @@ void TimerServer::free_rid(const RID &p_timer) {
 	hold.unref();
 }
 
-bool TimerServer::timer_is_valid(const RID &p_timer) const {
+bool TimeServer::timer_is_valid(const RID &p_timer) const {
 	return timer_owner.owns(p_timer);
 }
 
-void TimerServer::timer_set_info(const RID &p_timer, const Ref<TimerInfo> &p_info, bool p_include_clock) {
+void TimeServer::timer_set_info(const RID &p_timer, const Ref<TimerInfo> &p_info, bool p_include_clock) {
 	ERR_FAIL_COND(p_info.is_null());
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (p_info->get_timer_name() != StringName()) {
@@ -328,41 +328,41 @@ void TimerServer::timer_set_info(const RID &p_timer, const Ref<TimerInfo> &p_inf
 	timer_set_ignore_time_scale(p_timer, p_info->is_ignoring_time_scale());
 }
 
-void TimerServer::timer_set_name(const RID &p_timer, const StringName &p_name) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_name(const RID &p_timer, const StringName &p_name) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	data->name = p_name;
 }
 
-StringName TimerServer::timer_get_name(const RID &p_timer) const {
+StringName TimeServer::timer_get_name(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, StringName());
 	return data->name;
 }
 
-void TimerServer::timer_set_object(const RID &p_timer, Object *p_object) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_object(const RID &p_timer, Object *p_object) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	data->object = p_object ? p_object->get_instance_id() : ObjectID();
 }
 
-Object *TimerServer::timer_get_object(const RID &p_timer) const {
+Object *TimeServer::timer_get_object(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, nullptr);
 	return ObjectDB::get_instance(data->object);
 }
 
-void TimerServer::timer_set_callback(const RID &p_timer, const Callable &p_callback) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_callback(const RID &p_timer, const Callable &p_callback) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	data->callback = p_callback;
 }
 
-void TimerServer::timer_set_tick_mode(const RID &p_timer, TimerInfo::TimerTickMode p_mode) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_tick_mode(const RID &p_timer, TimerInfo::TimerTickMode p_mode) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (data->tick_mode == p_mode) {
@@ -375,15 +375,15 @@ void TimerServer::timer_set_tick_mode(const RID &p_timer, TimerInfo::TimerTickMo
 	_schedule(p_timer, data);
 }
 
-TimerInfo::TimerTickMode TimerServer::timer_get_tick_mode(const RID &p_timer) const {
+TimerInfo::TimerTickMode TimeServer::timer_get_tick_mode(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, TimerInfo::TICK_MODE_COUNTDOWN);
 	return data->tick_mode;
 }
 
-void TimerServer::timer_set_total_time(const RID &p_timer, double p_time) {
+void TimeServer::timer_set_total_time(const RID &p_timer, double p_time) {
 	ERR_FAIL_COND_MSG(p_time < 0, "Total time can't be negative.");
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (data->total_time == p_time) {
@@ -396,28 +396,28 @@ void TimerServer::timer_set_total_time(const RID &p_timer, double p_time) {
 	_schedule(p_timer, data);
 }
 
-double TimerServer::timer_get_total_time(const RID &p_timer) const {
+double TimeServer::timer_get_total_time(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, 0.0);
 	return data->total_time;
 }
 
-void TimerServer::timer_set_loop(const RID &p_timer, bool p_loop) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_loop(const RID &p_timer, bool p_loop) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	data->loop = p_loop; // Read when the end is reached; the schedule does not change.
 }
 
-bool TimerServer::timer_is_loop(const RID &p_timer) const {
+bool TimeServer::timer_is_loop(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, false);
 	return data->loop;
 }
 
-void TimerServer::timer_set_tick_interval(const RID &p_timer, double p_interval) {
+void TimeServer::timer_set_tick_interval(const RID &p_timer, double p_interval) {
 	ERR_FAIL_COND_MSG(p_interval < 0, "Tick interval can't be negative.");
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	_freeze(data);
@@ -426,8 +426,8 @@ void TimerServer::timer_set_tick_interval(const RID &p_timer, double p_interval)
 	_schedule(p_timer, data);
 }
 
-void TimerServer::timer_set_alerts(const RID &p_timer, const PackedFloat64Array &p_alerts) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_alerts(const RID &p_timer, const PackedFloat64Array &p_alerts) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	_freeze(data);
@@ -437,9 +437,9 @@ void TimerServer::timer_set_alerts(const RID &p_timer, const PackedFloat64Array 
 	_schedule(p_timer, data);
 }
 
-void TimerServer::timer_set_time_scale(const RID &p_timer, double p_scale) {
+void TimeServer::timer_set_time_scale(const RID &p_timer, double p_scale) {
 	ERR_FAIL_COND_MSG(p_scale < 0, "Time scale can't be negative.");
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (data->time_scale == p_scale) {
@@ -450,8 +450,8 @@ void TimerServer::timer_set_time_scale(const RID &p_timer, double p_scale) {
 	_schedule(p_timer, data);
 }
 
-void TimerServer::_set_clock(const RID &p_timer, uint8_t p_bit, bool p_enable) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::_set_clock(const RID &p_timer, uint8_t p_bit, bool p_enable) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	const uint8_t clock = p_enable ? (data->clock | p_bit) : (data->clock & ~p_bit);
@@ -463,20 +463,20 @@ void TimerServer::_set_clock(const RID &p_timer, uint8_t p_bit, bool p_enable) {
 	_schedule(p_timer, data);
 }
 
-void TimerServer::timer_set_process_in_physics(const RID &p_timer, bool p_enable) {
+void TimeServer::timer_set_process_in_physics(const RID &p_timer, bool p_enable) {
 	_set_clock(p_timer, CLOCK_PHYSICS, p_enable);
 }
 
-void TimerServer::timer_set_process_always(const RID &p_timer, bool p_enable) {
+void TimeServer::timer_set_process_always(const RID &p_timer, bool p_enable) {
 	_set_clock(p_timer, CLOCK_ALWAYS, p_enable);
 }
 
-void TimerServer::timer_set_ignore_time_scale(const RID &p_timer, bool p_ignore) {
+void TimeServer::timer_set_ignore_time_scale(const RID &p_timer, bool p_ignore) {
 	_set_clock(p_timer, CLOCK_UNSCALED, p_ignore);
 }
 
-void TimerServer::timer_set_suspended(const RID &p_timer, bool p_suspended) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_suspended(const RID &p_timer, bool p_suspended) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (data->suspended == p_suspended) {
@@ -487,8 +487,8 @@ void TimerServer::timer_set_suspended(const RID &p_timer, bool p_suspended) {
 	_schedule_started(p_timer, data);
 }
 
-void TimerServer::timer_start(const RID &p_timer) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_start(const RID &p_timer) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	_freeze(data);
@@ -503,8 +503,8 @@ void TimerServer::timer_start(const RID &p_timer) {
 	_emit(p_timer, TIMER_EVENT_STARTED, data->to_shown(0.0));
 }
 
-void TimerServer::timer_stop(const RID &p_timer) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_stop(const RID &p_timer) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (!data->running) {
@@ -517,8 +517,8 @@ void TimerServer::timer_stop(const RID &p_timer) {
 	_emit(p_timer, TIMER_EVENT_STOPPED, data->to_shown(data->base_elapsed));
 }
 
-void TimerServer::timer_set_paused(const RID &p_timer, bool p_paused) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_paused(const RID &p_timer, bool p_paused) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	if (data->paused == p_paused) {
@@ -530,20 +530,20 @@ void TimerServer::timer_set_paused(const RID &p_timer, bool p_paused) {
 	_emit(p_timer, p_paused ? TIMER_EVENT_PAUSED : TIMER_EVENT_RESUMED, data->to_shown(data->base_elapsed));
 }
 
-bool TimerServer::timer_is_paused(const RID &p_timer) const {
+bool TimeServer::timer_is_paused(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, false);
 	return data->paused;
 }
 
-bool TimerServer::timer_is_running(const RID &p_timer) const {
+bool TimeServer::timer_is_running(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, false);
 	return data->running;
 }
 
-void TimerServer::timer_set_current_time(const RID &p_timer, double p_time) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_current_time(const RID &p_timer, double p_time) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	_freeze(data);
@@ -553,7 +553,7 @@ void TimerServer::timer_set_current_time(const RID &p_timer, double p_time) {
 	_schedule(p_timer, data);
 }
 
-double TimerServer::timer_get_current_time(const RID &p_timer) const {
+double TimeServer::timer_get_current_time(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, 0.0);
 	// A countdown that has not started yet shows its full time; after stop() or its end, none is left (Godot's Timer).
@@ -563,13 +563,13 @@ double TimerServer::timer_get_current_time(const RID &p_timer) const {
 	return data->to_shown(_get_elapsed(data));
 }
 
-double TimerServer::timer_get_elapsed_time(const RID &p_timer) const {
+double TimeServer::timer_get_elapsed_time(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, 0.0);
 	return _get_elapsed(data);
 }
 
-double TimerServer::timer_get_time_left(const RID &p_timer) const {
+double TimeServer::timer_get_time_left(const RID &p_timer) const {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL_V(data, 0.0);
 	if (!data->running) {
@@ -581,13 +581,13 @@ double TimerServer::timer_get_time_left(const RID &p_timer) const {
 	return MAX(data->total_time - _get_elapsed(data), 0.0);
 }
 
-void TimerServer::timer_add_time(const RID &p_timer, double p_time) {
+void TimeServer::timer_add_time(const RID &p_timer, double p_time) {
 	const TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	timer_set_current_time(p_timer, data->to_shown(_get_elapsed(data)) + p_time);
 }
 
-Ref<TimerInstance> TimerServer::create_timer(const Ref<TimerInfo> &p_info) {
+Ref<TimerInstance> TimeServer::create_timer(const Ref<TimerInfo> &p_info) {
 	Ref<TimerInstance> instance;
 	instance.instantiate();
 	if (p_info.is_valid()) {
@@ -596,7 +596,7 @@ Ref<TimerInstance> TimerServer::create_timer(const Ref<TimerInfo> &p_info) {
 	return instance;
 }
 
-TypedArray<RID> TimerServer::get_timers() const {
+TypedArray<RID> TimeServer::get_timers() const {
 	TypedArray<RID> timers;
 	for (const RID &rid : timer_owner.get_owned_list()) {
 		timers.push_back(rid);
@@ -604,7 +604,7 @@ TypedArray<RID> TimerServer::get_timers() const {
 	return timers;
 }
 
-RID TimerServer::get_timer(const StringName &p_name) const {
+RID TimeServer::get_timer(const StringName &p_name) const {
 	for (const RID &rid : timer_owner.get_owned_list()) {
 		if (timer_owner.get_or_null(rid)->name == p_name) {
 			return rid;
@@ -613,11 +613,11 @@ RID TimerServer::get_timer(const StringName &p_name) const {
 	return RID();
 }
 
-int TimerServer::get_timer_count() const {
+int TimeServer::get_timer_count() const {
 	return (int)timer_owner.get_rid_count();
 }
 
-void TimerServer::pause_all() {
+void TimeServer::pause_all() {
 	for (const RID &rid : timer_owner.get_owned_list()) {
 		const TimerData *data = timer_owner.get_or_null(rid);
 		if (data && data->running && !data->engine_owned) {
@@ -626,7 +626,7 @@ void TimerServer::pause_all() {
 	}
 }
 
-void TimerServer::resume_all() {
+void TimeServer::resume_all() {
 	for (const RID &rid : timer_owner.get_owned_list()) {
 		const TimerData *data = timer_owner.get_or_null(rid);
 		if (data && !data->engine_owned) {
@@ -635,7 +635,7 @@ void TimerServer::resume_all() {
 	}
 }
 
-void TimerServer::stop_all() {
+void TimeServer::stop_all() {
 	for (const RID &rid : timer_owner.get_owned_list()) {
 		const TimerData *data = timer_owner.get_or_null(rid);
 		if (data && !data->engine_owned) {
@@ -644,7 +644,7 @@ void TimerServer::stop_all() {
 	}
 }
 
-String TimerServer::format_time(double p_seconds, const String &p_format, bool p_round_up) {
+String TimeServer::format_time(double p_seconds, const String &p_format, bool p_round_up) {
 	const bool has_h = p_format.contains("{h}") || p_format.contains("{hh}");
 	const bool has_m = p_format.contains("{m}") || p_format.contains("{mm}");
 	const bool has_s = p_format.contains("{s}") || p_format.contains("{ss}");
@@ -689,48 +689,48 @@ String TimerServer::format_time(double p_seconds, const String &p_format, bool p
 	return p_format.format(values);
 }
 
-void TimerServer::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("timer_create"), &TimerServer::timer_create);
-	ClassDB::bind_method(D_METHOD("free_rid", "timer"), &TimerServer::free_rid);
-	ClassDB::bind_method(D_METHOD("timer_is_valid", "timer"), &TimerServer::timer_is_valid);
-	ClassDB::bind_method(D_METHOD("timer_set_info", "timer", "info", "include_clock"), &TimerServer::timer_set_info, DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("timer_set_name", "timer", "name"), &TimerServer::timer_set_name);
-	ClassDB::bind_method(D_METHOD("timer_get_name", "timer"), &TimerServer::timer_get_name);
-	ClassDB::bind_method(D_METHOD("timer_set_object", "timer", "object"), &TimerServer::timer_set_object);
-	ClassDB::bind_method(D_METHOD("timer_get_object", "timer"), &TimerServer::timer_get_object);
-	ClassDB::bind_method(D_METHOD("timer_set_callback", "timer", "callback"), &TimerServer::timer_set_callback);
-	ClassDB::bind_method(D_METHOD("timer_set_tick_mode", "timer", "mode"), &TimerServer::timer_set_tick_mode);
-	ClassDB::bind_method(D_METHOD("timer_get_tick_mode", "timer"), &TimerServer::timer_get_tick_mode);
-	ClassDB::bind_method(D_METHOD("timer_set_total_time", "timer", "time_sec"), &TimerServer::timer_set_total_time);
-	ClassDB::bind_method(D_METHOD("timer_get_total_time", "timer"), &TimerServer::timer_get_total_time);
-	ClassDB::bind_method(D_METHOD("timer_set_loop", "timer", "enable"), &TimerServer::timer_set_loop);
-	ClassDB::bind_method(D_METHOD("timer_is_loop", "timer"), &TimerServer::timer_is_loop);
-	ClassDB::bind_method(D_METHOD("timer_set_tick_interval", "timer", "interval_sec"), &TimerServer::timer_set_tick_interval);
-	ClassDB::bind_method(D_METHOD("timer_set_alerts", "timer", "alerts"), &TimerServer::timer_set_alerts);
-	ClassDB::bind_method(D_METHOD("timer_set_time_scale", "timer", "scale"), &TimerServer::timer_set_time_scale);
-	ClassDB::bind_method(D_METHOD("timer_set_process_in_physics", "timer", "enable"), &TimerServer::timer_set_process_in_physics);
-	ClassDB::bind_method(D_METHOD("timer_set_process_always", "timer", "enable"), &TimerServer::timer_set_process_always);
-	ClassDB::bind_method(D_METHOD("timer_set_ignore_time_scale", "timer", "ignore"), &TimerServer::timer_set_ignore_time_scale);
-	ClassDB::bind_method(D_METHOD("timer_set_suspended", "timer", "suspended"), &TimerServer::timer_set_suspended);
-	ClassDB::bind_method(D_METHOD("timer_start", "timer"), &TimerServer::timer_start);
-	ClassDB::bind_method(D_METHOD("timer_stop", "timer"), &TimerServer::timer_stop);
-	ClassDB::bind_method(D_METHOD("timer_set_paused", "timer", "paused"), &TimerServer::timer_set_paused);
-	ClassDB::bind_method(D_METHOD("timer_is_paused", "timer"), &TimerServer::timer_is_paused);
-	ClassDB::bind_method(D_METHOD("timer_is_running", "timer"), &TimerServer::timer_is_running);
-	ClassDB::bind_method(D_METHOD("timer_set_current_time", "timer", "time_sec"), &TimerServer::timer_set_current_time);
-	ClassDB::bind_method(D_METHOD("timer_get_current_time", "timer"), &TimerServer::timer_get_current_time);
-	ClassDB::bind_method(D_METHOD("timer_get_elapsed_time", "timer"), &TimerServer::timer_get_elapsed_time);
-	ClassDB::bind_method(D_METHOD("timer_get_time_left", "timer"), &TimerServer::timer_get_time_left);
-	ClassDB::bind_method(D_METHOD("timer_add_time", "timer", "time_sec"), &TimerServer::timer_add_time);
+void TimeServer::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("timer_create"), &TimeServer::timer_create);
+	ClassDB::bind_method(D_METHOD("free_rid", "timer"), &TimeServer::free_rid);
+	ClassDB::bind_method(D_METHOD("timer_is_valid", "timer"), &TimeServer::timer_is_valid);
+	ClassDB::bind_method(D_METHOD("timer_set_info", "timer", "info", "include_clock"), &TimeServer::timer_set_info, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("timer_set_name", "timer", "name"), &TimeServer::timer_set_name);
+	ClassDB::bind_method(D_METHOD("timer_get_name", "timer"), &TimeServer::timer_get_name);
+	ClassDB::bind_method(D_METHOD("timer_set_object", "timer", "object"), &TimeServer::timer_set_object);
+	ClassDB::bind_method(D_METHOD("timer_get_object", "timer"), &TimeServer::timer_get_object);
+	ClassDB::bind_method(D_METHOD("timer_set_callback", "timer", "callback"), &TimeServer::timer_set_callback);
+	ClassDB::bind_method(D_METHOD("timer_set_tick_mode", "timer", "mode"), &TimeServer::timer_set_tick_mode);
+	ClassDB::bind_method(D_METHOD("timer_get_tick_mode", "timer"), &TimeServer::timer_get_tick_mode);
+	ClassDB::bind_method(D_METHOD("timer_set_total_time", "timer", "time_sec"), &TimeServer::timer_set_total_time);
+	ClassDB::bind_method(D_METHOD("timer_get_total_time", "timer"), &TimeServer::timer_get_total_time);
+	ClassDB::bind_method(D_METHOD("timer_set_loop", "timer", "enable"), &TimeServer::timer_set_loop);
+	ClassDB::bind_method(D_METHOD("timer_is_loop", "timer"), &TimeServer::timer_is_loop);
+	ClassDB::bind_method(D_METHOD("timer_set_tick_interval", "timer", "interval_sec"), &TimeServer::timer_set_tick_interval);
+	ClassDB::bind_method(D_METHOD("timer_set_alerts", "timer", "alerts"), &TimeServer::timer_set_alerts);
+	ClassDB::bind_method(D_METHOD("timer_set_time_scale", "timer", "scale"), &TimeServer::timer_set_time_scale);
+	ClassDB::bind_method(D_METHOD("timer_set_process_in_physics", "timer", "enable"), &TimeServer::timer_set_process_in_physics);
+	ClassDB::bind_method(D_METHOD("timer_set_process_always", "timer", "enable"), &TimeServer::timer_set_process_always);
+	ClassDB::bind_method(D_METHOD("timer_set_ignore_time_scale", "timer", "ignore"), &TimeServer::timer_set_ignore_time_scale);
+	ClassDB::bind_method(D_METHOD("timer_set_suspended", "timer", "suspended"), &TimeServer::timer_set_suspended);
+	ClassDB::bind_method(D_METHOD("timer_start", "timer"), &TimeServer::timer_start);
+	ClassDB::bind_method(D_METHOD("timer_stop", "timer"), &TimeServer::timer_stop);
+	ClassDB::bind_method(D_METHOD("timer_set_paused", "timer", "paused"), &TimeServer::timer_set_paused);
+	ClassDB::bind_method(D_METHOD("timer_is_paused", "timer"), &TimeServer::timer_is_paused);
+	ClassDB::bind_method(D_METHOD("timer_is_running", "timer"), &TimeServer::timer_is_running);
+	ClassDB::bind_method(D_METHOD("timer_set_current_time", "timer", "time_sec"), &TimeServer::timer_set_current_time);
+	ClassDB::bind_method(D_METHOD("timer_get_current_time", "timer"), &TimeServer::timer_get_current_time);
+	ClassDB::bind_method(D_METHOD("timer_get_elapsed_time", "timer"), &TimeServer::timer_get_elapsed_time);
+	ClassDB::bind_method(D_METHOD("timer_get_time_left", "timer"), &TimeServer::timer_get_time_left);
+	ClassDB::bind_method(D_METHOD("timer_add_time", "timer", "time_sec"), &TimeServer::timer_add_time);
 
-	ClassDB::bind_method(D_METHOD("create_timer", "info"), &TimerServer::create_timer, DEFVAL(Ref<TimerInfo>()));
-	ClassDB::bind_method(D_METHOD("get_timers"), &TimerServer::get_timers);
-	ClassDB::bind_method(D_METHOD("get_timer", "name"), &TimerServer::get_timer);
-	ClassDB::bind_method(D_METHOD("get_timer_count"), &TimerServer::get_timer_count);
-	ClassDB::bind_method(D_METHOD("pause_all"), &TimerServer::pause_all);
-	ClassDB::bind_method(D_METHOD("resume_all"), &TimerServer::resume_all);
-	ClassDB::bind_method(D_METHOD("stop_all"), &TimerServer::stop_all);
-	ClassDB::bind_static_method("TimerServer", D_METHOD("format_time", "seconds", "format", "round_up"), &TimerServer::format_time, DEFVAL("{mm}:{ss}"), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("create_timer", "info"), &TimeServer::create_timer, DEFVAL(Ref<TimerInfo>()));
+	ClassDB::bind_method(D_METHOD("get_timers"), &TimeServer::get_timers);
+	ClassDB::bind_method(D_METHOD("get_timer", "name"), &TimeServer::get_timer);
+	ClassDB::bind_method(D_METHOD("get_timer_count"), &TimeServer::get_timer_count);
+	ClassDB::bind_method(D_METHOD("pause_all"), &TimeServer::pause_all);
+	ClassDB::bind_method(D_METHOD("resume_all"), &TimeServer::resume_all);
+	ClassDB::bind_method(D_METHOD("stop_all"), &TimeServer::stop_all);
+	ClassDB::bind_static_method("TimeServer", D_METHOD("format_time", "seconds", "format", "round_up"), &TimeServer::format_time, DEFVAL("{mm}:{ss}"), DEFVAL(false));
 
 	ADD_SIGNAL(MethodInfo("timer_registered", PropertyInfo(Variant::RID, "timer")));
 	ADD_SIGNAL(MethodInfo("timer_unregistered", PropertyInfo(Variant::RID, "timer")));
@@ -744,28 +744,28 @@ void TimerServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(TIMER_EVENT_TIMEOUT);
 }
 
-void TimerServer::set_used_for_timer_nodes(bool p_enable) {
+void TimeServer::set_used_for_timer_nodes(bool p_enable) {
 	used_for_timer_nodes = p_enable;
 }
 
-bool TimerServer::is_used_for_timer_nodes() const {
+bool TimeServer::is_used_for_timer_nodes() const {
 	return used_for_timer_nodes;
 }
 
-void TimerServer::timer_set_engine_owned(const RID &p_timer, bool p_engine_owned) {
-	TIMER_SERVER_MAIN_THREAD_GUARD;
+void TimeServer::timer_set_engine_owned(const RID &p_timer, bool p_engine_owned) {
+	TIME_SERVER_MAIN_THREAD_GUARD;
 	TimerData *data = timer_owner.get_or_null(p_timer);
 	ERR_FAIL_NULL(data);
 	data->engine_owned = p_engine_owned;
 }
 
-TimerServer::TimerServer() {
+TimeServer::TimeServer() {
 	singleton = this;
 	// Opt-in: off, Timer nodes keep Godot's own code path (internal processing).
-	used_for_timer_nodes = GLOBAL_DEF_RST("application/run/timer_nodes_use_timer_server", false);
+	used_for_timer_nodes = GLOBAL_DEF_RST("application/run/timer_nodes_use_time_server", false);
 }
 
-TimerServer::~TimerServer() {
+TimeServer::~TimeServer() {
 	// Free what is left (code timers still referenced at exit); objects held while running die after the singleton is gone.
 	LocalVector<Ref<RefCounted>> holds;
 	for (const RID &rid : timer_owner.get_owned_list()) {
@@ -781,32 +781,32 @@ TimerServer::~TimerServer() {
 
 void TimerInstance::_on_event(int p_event, double p_time) {
 	switch (p_event) {
-		case TimerServer::TIMER_EVENT_STARTED:
+		case TimeServer::TIMER_EVENT_STARTED:
 			emit_signal(SNAME("started"));
 			break;
-		case TimerServer::TIMER_EVENT_STOPPED:
+		case TimeServer::TIMER_EVENT_STOPPED:
 			emit_signal(SNAME("stopped"));
 			break;
-		case TimerServer::TIMER_EVENT_PAUSED:
+		case TimeServer::TIMER_EVENT_PAUSED:
 			emit_signal(SNAME("pause_changed"), true);
 			break;
-		case TimerServer::TIMER_EVENT_RESUMED:
+		case TimeServer::TIMER_EVENT_RESUMED:
 			emit_signal(SNAME("pause_changed"), false);
 			break;
-		case TimerServer::TIMER_EVENT_TICKED:
+		case TimeServer::TIMER_EVENT_TICKED:
 			emit_signal(SNAME("ticked"), p_time);
 			break;
-		case TimerServer::TIMER_EVENT_ALERT_REACHED:
+		case TimeServer::TIMER_EVENT_ALERT_REACHED:
 			emit_signal(SNAME("alert_reached"), p_time);
 			break;
-		case TimerServer::TIMER_EVENT_TIMEOUT:
+		case TimeServer::TIMER_EVENT_TIMEOUT:
 			emit_signal(SNAME("timeout"));
 			break;
 	}
 }
 
 void TimerInstance::_on_info_changed() {
-	TimerServer::get_singleton()->timer_set_info(timer, timer_info);
+	TimeServer::get_singleton()->timer_set_info(timer, timer_info);
 }
 
 RID TimerInstance::get_rid() const {
@@ -833,11 +833,11 @@ Ref<TimerInfo> TimerInstance::get_timer_info() const {
 }
 
 void TimerInstance::start() {
-	TimerServer::get_singleton()->timer_start(timer);
+	TimeServer::get_singleton()->timer_start(timer);
 }
 
 void TimerInstance::stop() {
-	TimerServer::get_singleton()->timer_stop(timer);
+	TimeServer::get_singleton()->timer_stop(timer);
 }
 
 void TimerInstance::pause() {
@@ -849,20 +849,20 @@ void TimerInstance::resume() {
 }
 
 void TimerInstance::restart() {
-	TimerServer::get_singleton()->timer_set_paused(timer, false);
-	TimerServer::get_singleton()->timer_start(timer);
+	TimeServer::get_singleton()->timer_set_paused(timer, false);
+	TimeServer::get_singleton()->timer_start(timer);
 }
 
 void TimerInstance::set_paused(bool p_paused) {
-	TimerServer::get_singleton()->timer_set_paused(timer, p_paused);
+	TimeServer::get_singleton()->timer_set_paused(timer, p_paused);
 }
 
 bool TimerInstance::is_paused() const {
-	return TimerServer::get_singleton()->timer_is_paused(timer);
+	return TimeServer::get_singleton()->timer_is_paused(timer);
 }
 
 bool TimerInstance::is_running() const {
-	return TimerServer::get_singleton()->timer_is_running(timer);
+	return TimeServer::get_singleton()->timer_is_running(timer);
 }
 
 bool TimerInstance::is_stopped() const {
@@ -870,28 +870,28 @@ bool TimerInstance::is_stopped() const {
 }
 
 void TimerInstance::set_current_time(double p_time) {
-	TimerServer::get_singleton()->timer_set_current_time(timer, p_time);
+	TimeServer::get_singleton()->timer_set_current_time(timer, p_time);
 }
 
 double TimerInstance::get_current_time() const {
-	return TimerServer::get_singleton()->timer_get_current_time(timer);
+	return TimeServer::get_singleton()->timer_get_current_time(timer);
 }
 
 double TimerInstance::get_elapsed_time() const {
-	return TimerServer::get_singleton()->timer_get_elapsed_time(timer);
+	return TimeServer::get_singleton()->timer_get_elapsed_time(timer);
 }
 
 double TimerInstance::get_time_left() const {
-	return TimerServer::get_singleton()->timer_get_time_left(timer);
+	return TimeServer::get_singleton()->timer_get_time_left(timer);
 }
 
 void TimerInstance::add_time(double p_time) {
-	TimerServer::get_singleton()->timer_add_time(timer, p_time);
+	TimeServer::get_singleton()->timer_add_time(timer, p_time);
 }
 
 String TimerInstance::get_time_text(const String &p_format) const {
-	const bool countdown = TimerServer::get_singleton()->timer_get_tick_mode(timer) == TimerInfo::TICK_MODE_COUNTDOWN;
-	return TimerServer::format_time(get_current_time(), p_format, countdown);
+	const bool countdown = TimeServer::get_singleton()->timer_get_tick_mode(timer) == TimerInfo::TICK_MODE_COUNTDOWN;
+	return TimeServer::format_time(get_current_time(), p_format, countdown);
 }
 
 void TimerInstance::_bind_methods() {
@@ -927,7 +927,7 @@ void TimerInstance::_bind_methods() {
 }
 
 TimerInstance::TimerInstance() {
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	if (!server) {
 		return; // ClassDB default instances before the server exists.
 	}
@@ -940,7 +940,7 @@ TimerInstance::~TimerInstance() {
 	if (timer_info.is_valid()) {
 		timer_info->disconnect_changed(callable_mp(this, &TimerInstance::_on_info_changed));
 	}
-	TimerServer *server = TimerServer::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
 	if (server && timer.is_valid() && server->timer_is_valid(timer)) {
 		server->free_rid(timer);
 	}

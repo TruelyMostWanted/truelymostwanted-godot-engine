@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  timer_server.h                                                        */
+/*  time_server.h                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -44,8 +44,8 @@ class TimerInstance;
 // timer stores only where it started on its clock; the server keeps one min-heap of event times (end, next tick, next
 // alert) per clock and per frame compares the heap top with the clock, so a frame without events costs O(1) per clock
 // instead of one countdown per timer. Ticked from `SceneTree::process_timers()`. Main thread only.
-class TimerServer : public Object {
-	GDCLASS(TimerServer, Object);
+class TimeServer : public Object {
+	GDCLASS(TimeServer, Object);
 
 public:
 	enum TimerEvent {
@@ -59,7 +59,7 @@ public:
 	};
 
 private:
-	static TimerServer *singleton;
+	static TimeServer *singleton;
 
 	// Clock index bits: 8 clocks, idle/physics x pausable/always x scaled/unscaled.
 	enum {
@@ -125,7 +125,7 @@ private:
 	LocalVector<RID> pending; // Timers started during this frame's node pass.
 	uint64_t next_seq = 0;
 	bool in_node_pass[2] = {}; // Idle, physics: SceneTree is processing nodes and has not advanced the clocks yet.
-	bool used_for_timer_nodes = false; // Project setting `application/run/timer_nodes_use_timer_server`, read at startup.
+	bool used_for_timer_nodes = false; // Project setting `application/run/timer_nodes_use_time_server`, read at startup.
 
 	double _get_elapsed(const TimerData *p_data) const;
 	void _freeze(TimerData *p_data);
@@ -142,7 +142,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static TimerServer *get_singleton();
+	static TimeServer *get_singleton();
 
 	// Advances the clocks of this frame type and fires due events. Called by SceneTree::process_timers().
 	void process(double p_delta, double p_unscaled_delta, bool p_physics_frame, bool p_tree_paused);
@@ -203,11 +203,11 @@ public:
 
 	static String format_time(double p_seconds, const String &p_format = "{mm}:{ss}", bool p_round_up = false);
 
-	TimerServer();
-	~TimerServer();
+	TimeServer();
+	~TimeServer();
 };
 
-// A timer created in code (`TimerServer.create_timer()`): the same API and signals as the `Timer` node, without a scene.
+// A timer created in code (`TimeServer.create_timer()`): the same API and signals as the `Timer` node, without a scene.
 class TimerInstance : public RefCounted {
 	GDCLASS(TimerInstance, RefCounted);
 
@@ -246,4 +246,4 @@ public:
 	~TimerInstance();
 };
 
-VARIANT_ENUM_CAST(TimerServer::TimerEvent);
+VARIANT_ENUM_CAST(TimeServer::TimerEvent);

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="TimerServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="TimeServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Owns every timer: [Timer] nodes and [TimerInstance]s.
 	</brief_description>
 	<description>
-		[TimerServer] owns the timers of the project: [TimerInstance]s, and [Timer] nodes while [member ProjectSettings.application/run/timer_nodes_use_timer_server] is on (off by default: then [Timer] nodes run on Godot's own code path and are not timers of this server). Each timer is identified by an [RID]. The server is ticked once per process and per physics frame by the [SceneTree] after all [code]_process[/code] callbacks, so a timer fires at the same point as a [SceneTreeTimer]. A timer started while the [SceneTree] processes nodes does not count that frame's delta, as a [Timer] node in Godot. Timers that end in the same frame fire in the order they were scheduled.
+		[TimeServer] owns the timers of the project: [TimerInstance]s, and [Timer] nodes while [member ProjectSettings.application/run/timer_nodes_use_time_server] is on (off by default: then [Timer] nodes run on Godot's own code path and are not timers of this server). Each timer is identified by an [RID]. The server is ticked once per process and per physics frame by the [SceneTree] after all [code]_process[/code] callbacks, so a timer fires at the same point as a [SceneTreeTimer]. A timer started while the [SceneTree] processes nodes does not count that frame's delta, as a [Timer] node in Godot. Timers that end in the same frame fire in the order they were scheduled.
 		The server does not count down every timer each frame. It keeps eight clocks (idle or physics, pausable or always, scaled or unscaled), and a running timer stores only where it started on its clock. Each clock has one heap of event times (end, next tick, next alert). Per frame and clock the server compares the top of the heap with the clock, so a frame without events costs O(1) per clock regardless of how many timers run, and an event costs O(log N).
 		A timer is either a countdown or a stopwatch (see [enum TimerInfo.TimerTickMode]). The shown time is the time left for a countdown and the elapsed time for a stopwatch. Ticks and alerts are given in shown time.
 		Events reach the owner of a timer through one [Callable] (see [method timer_set_callback]), which receives the [enum TimerEvent] and the shown time. [Timer] and [TimerInstance] turn the events into signals. If the owner set with [method timer_set_object] is a [RefCounted], the server keeps it alive while the timer is running.
@@ -12,29 +12,29 @@
 		[codeblocks]
 		[gdscript]
 		func _on_pause_menu_opened():
-			TimerServer.pause_all()
+			TimeServer.pause_all()
 
 		func _on_pause_menu_closed():
-			TimerServer.resume_all()
+			TimeServer.resume_all()
 
 		func start_cooldown():
 			var info = TimerInfo.new()
 			info.total_time = 90.0
 			info.alerts = PackedFloat64Array([10.0])
-			var timer = TimerServer.create_timer(info)
+			var timer = TimeServer.create_timer(info)
 			timer.start()
 			await timer.timeout
-			print(TimerServer.format_time(90.0)) # Prints "01:30".
+			print(TimeServer.format_time(90.0)) # Prints "01:30".
 		[/gdscript]
 		[csharp]
 		private void OnPauseMenuOpened()
 		{
-			TimerServer.PauseAll();
+			TimeServer.PauseAll();
 		}
 
 		private void OnPauseMenuClosed()
 		{
-			TimerServer.ResumeAll();
+			TimeServer.ResumeAll();
 		}
 
 		private async void StartCooldown()
@@ -42,10 +42,10 @@
 			var info = new TimerInfo();
 			info.TotalTime = 90.0;
 			info.Alerts = new double[] { 10.0 };
-			TimerInstance timer = TimerServer.CreateTimer(info);
+			TimerInstance timer = TimeServer.CreateTimer(info);
 			timer.Start();
 			await ToSignal(timer, TimerInstance.SignalName.Timeout);
-			GD.Print(TimerServer.FormatTime(90.0)); // Prints "01:30".
+			GD.Print(TimeServer.FormatTime(90.0)); // Prints "01:30".
 		}
 		[/csharp]
 		[/codeblocks]
@@ -57,7 +57,7 @@
 			<return type="TimerInstance" />
 			<param index="0" name="info" type="TimerInfo" default="null" />
 			<description>
-				Creates a [TimerInstance] from [param info] and returns it. The instance is stopped; call [method TimerInstance.start] to run it. A running instance is kept alive by the server, so [code]await TimerServer.create_timer(info).timeout[/code] works after [method TimerInstance.start] was called on it. A running instance that never ends (a looping countdown, or a stopwatch without [member TimerInfo.total_time]) stays alive until it is stopped, also when no reference to it is left.
+				Creates a [TimerInstance] from [param info] and returns it. The instance is stopped; call [method TimerInstance.start] to run it. A running instance is kept alive by the server, so [code]await TimeServer.create_timer(info).timeout[/code] works after [method TimerInstance.start] was called on it. A running instance that never ends (a looping countdown, or a stopwatch without [member TimerInfo.total_time]) stays alive until it is stopped, also when no reference to it is left.
 			</description>
 		</method>
 		<method name="format_time" qualifiers="static">

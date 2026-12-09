@@ -4,13 +4,13 @@
 		A timer created in code, without a scene.
 	</brief_description>
 	<description>
-		A [TimerInstance] is a timer of [TimerServer] that is created in code with [method TimerServer.create_timer]. It has the same methods and signals as the [Timer] node, but needs no node in the scene tree. It is stopped until [method start] is called.
-		A running instance is kept alive by [TimerServer], so you do not have to store a reference to it. Its timer is freed when the instance is freed: in GDScript as soon as it has ended and no reference is left; in C#, the wrapper object holds a reference until the garbage collector collects it.
+		A [TimerInstance] is a timer of [TimeServer] that is created in code with [method TimeServer.create_timer]. It has the same methods and signals as the [Timer] node, but needs no node in the scene tree. It is stopped until [method start] is called.
+		A running instance is kept alive by [TimeServer], so you do not have to store a reference to it. Its timer is freed when the instance is freed: in GDScript as soon as it has ended and no reference is left; in C#, the wrapper object holds a reference until the garbage collector collects it.
 		[codeblocks]
 		[gdscript]
 		var info = TimerInfo.new()
 		info.total_time = 2.5
-		var timer = TimerServer.create_timer(info)
+		var timer = TimeServer.create_timer(info)
 		timer.start()
 		await timer.timeout
 		print("Done")
@@ -18,7 +18,7 @@
 		[csharp]
 		var info = new TimerInfo();
 		info.TotalTime = 2.5;
-		TimerInstance timer = TimerServer.CreateTimer(info);
+		TimerInstance timer = TimeServer.CreateTimer(info);
 		timer.Start();
 		await ToSignal(timer, TimerInstance.SignalName.Timeout);
 		GD.Print("Done");
@@ -44,7 +44,7 @@
 		<method name="get_rid" qualifiers="const">
 			<return type="RID" />
 			<description>
-				Returns the [RID] of the timer in [TimerServer].
+				Returns the [RID] of the timer in [TimeServer].
 			</description>
 		</method>
 		<method name="get_time_left" qualifiers="const">
@@ -57,7 +57,7 @@
 			<return type="String" />
 			<param index="0" name="format" type="String" default="&quot;{mm}:{ss}&quot;" />
 			<description>
-				Returns [member current_time] formatted with [method TimerServer.format_time]. A countdown is rounded up to the smallest unit in [param format].
+				Returns [member current_time] formatted with [method TimeServer.format_time]. A countdown is rounded up to the smallest unit in [param format].
 			</description>
 		</method>
 		<method name="is_running" qualifiers="const">
@@ -93,7 +93,7 @@
 		<method name="start">
 			<return type="void" />
 			<description>
-				Starts the timer from the beginning, or resets it if it was started already. Emits [signal started]. This does not resume a paused timer; see [method resume]. While running, the instance is kept alive by [TimerServer]; one that never ends (looping, or a stopwatch without [member TimerInfo.total_time]) must be stopped to be freed.
+				Starts the timer from the beginning, or resets it if it was started already. Emits [signal started]. This does not resume a paused timer; see [method resume]. While running, the instance is kept alive by [TimeServer]; one that never ends (looping, or a stopwatch without [member TimerInfo.total_time]) must be stopped to be freed.
 			</description>
 		</method>
 		<method name="stop">

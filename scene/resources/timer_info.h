@@ -34,8 +34,8 @@
 #include "core/variant/binder_common.h"
 
 // Shareable description of a timer (#379): countdown or stopwatch, length, loop, ticks, alerts, clock. Applied to a
-// `Timer` node through its `timer_info` property or to a code timer through `TimerServer.create_timer()`. Holds no
-// running state: that lives in `TimerServer`.
+// `Timer` node through its `timer_info` property or to a code timer through `TimeServer.create_timer()`. Holds no
+// running state: that lives in `TimeServer`.
 class TimerInfo : public Resource {
 	GDCLASS(TimerInfo, Resource);
 
