@@ -77,6 +77,7 @@
 #include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
+#include "scene/main/time_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
@@ -4721,6 +4722,8 @@ int Main::start() {
 			AchievementsServer::get_singleton()->start();
 			// Truely (#759): the player's user values, before the autoloads; sends them to the debugger view.
 			UserValuesServer::get_singleton()->start();
+			// Truely (#790): the clocks of `time/clocks`, before the autoloads.
+			TimeServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");

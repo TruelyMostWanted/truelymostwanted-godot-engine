@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClockCalendar" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The calendar of an own world for a simulation [Clock].
+	</brief_description>
+	<description>
+		A [ClockCalendar] defines days, months and names of an own world for a [constant Clock.CLOCK_KIND_SIMULATION] clock (see [member Clock.calendar]). There are no leap years. Time [code]0[/code] is year 1, month 1, day 1, 00:00:00, and a second is always a second. [method TimeServer.clock_get_datetime] and [method TimeServer.clock_format] use it.
+		[codeblocks]
+		[gdscript]
+		var calendar = ClockCalendar.new()
+		calendar.hours_per_day = 20
+		calendar.days_per_month = PackedInt32Array([30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30])
+		calendar.month_names = PackedStringArray(["Frostfall", "Seedmoon"]) # Months without a name show an empty name.
+		var world = Clock.new()
+		world.name = &amp;"world"
+		world.kind = Clock.CLOCK_KIND_SIMULATION
+		world.calendar = calendar
+		TimeServer.add_clock(world)
+		[/gdscript]
+		[csharp]
+		var calendar = new ClockCalendar();
+		calendar.HoursPerDay = 20;
+		calendar.DaysPerMonth = new int[] { 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30 };
+		calendar.MonthNames = new string[] { "Frostfall", "Seedmoon" }; // Months without a name show an empty name.
+		var world = new Clock();
+		world.Name = "world";
+		world.Kind = Clock.ClockKind.Simulation;
+		world.Calendar = calendar;
+		TimeServer.AddClock(world);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="days_per_month" type="PackedInt32Array" setter="set_days_per_month" getter="get_days_per_month" default="PackedInt32Array(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)">
+			The length of each month in days; the number of entries is the number of months. At least one month, each with at least one day.
+		</member>
+		<member name="hours_per_day" type="int" setter="set_hours_per_day" getter="get_hours_per_day" default="24">
+			The hours of a day.
+		</member>
+		<member name="minutes_per_hour" type="int" setter="set_minutes_per_hour" getter="get_minutes_per_hour" default="60">
+			The minutes of an hour. A minute always has 60 seconds.
+		</member>
+		<member name="month_names" type="PackedStringArray" setter="set_month_names" getter="get_month_names" default="PackedStringArray()">
+			The names of the months, in order. A month without an entry has an empty name.
+		</member>
+		<member name="weekday_names" type="PackedStringArray" setter="set_weekday_names" getter="get_weekday_names" default="PackedStringArray()">
+			The names of the weekdays; the number of entries is the length of a week. Empty: a week of 7 days without names. Day 1 of year 1 is the first weekday.
+		</member>
+	</members>
+</class>

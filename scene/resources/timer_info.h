@@ -33,9 +33,9 @@
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
 
-// Shareable description of a timer (#379): countdown or stopwatch, length, loop, ticks, alerts, clock. Applied to a
-// `Timer` node through its `timer_info` property or to a code timer through `TimerServer.create_timer()`. Holds no
-// running state: that lives in `TimerServer`.
+// Shareable description of a timer (#379): countdown or stopwatch, length, loop, ticks, alerts, clock (#790).
+// Applied to a `Timer` node through its `timer_info` property or to a code timer through `TimeServer.create_timer()`.
+// Holds no running state: that lives in `TimeServer`.
 class TimerInfo : public Resource {
 	GDCLASS(TimerInfo, Resource);
 
@@ -67,6 +67,7 @@ private:
 	bool ignore_time_scale = false;
 	TimerProcessMode process_mode = PROCESS_MODE_PAUSABLE;
 	TimerProcessCallback process_callback = PROCESS_CALLBACK_IDLE;
+	StringName clock; // Empty: the built-in clock of process_callback, process_mode and ignore_time_scale (#790).
 
 protected:
 	static void _bind_methods();
@@ -104,6 +105,9 @@ public:
 
 	void set_process_callback(TimerProcessCallback p_callback);
 	TimerProcessCallback get_process_callback() const;
+
+	void set_clock(const StringName &p_clock);
+	StringName get_clock() const;
 };
 
 VARIANT_ENUM_CAST(TimerInfo::TimerTickMode);

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClockCycle" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A node that moves an animation with the progress of a clock.
+	</brief_description>
+	<description>
+		Use a [ClockCycle] for looks that follow the time of day: the sun, the sky colour, ambient sound. Make an [AnimationPlayer] animation that is the length of one cycle (for example 1 second, with keys for the whole day) and set [member animation_player] and [member animation]. Each frame the node moves the animation to the position that [member clock] has reached in its [member period]: at noon of a [constant Clock.CLOCK_UNIT_DAY] period, the animation is at half its length. It does not play the animation and needs no script. It is the only node of this group that processes each frame, and it only seeks when the progress changed.
+		In the editor, [member preview_progress] moves the animation by hand to light a scene for a time of day. It is not stored in the scene and has no effect in the running game.
+		[codeblock]
+		func _ready():
+			$DayNight.clock = &amp;"world"
+			$DayNight.period = Clock.CLOCK_UNIT_DAY
+			$DayNight.animation_player = $DayNight.get_path_to($AnimationPlayer)
+			$DayNight.animation = &amp;"day"
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_progress" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the progress through the cycle that the node last read from the clock, from [code]0.0[/code] to [code]1.0[/code]. Use it to drive things the animation cannot, such as the volume of a sound.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animation" type="StringName" setter="set_animation" getter="get_animation" default="&amp;&quot;&quot;">
+			The name of the animation to move. It should be the length of one cycle; its length is mapped to the whole period.
+		</member>
+		<member name="animation_player" type="NodePath" setter="set_animation_player" getter="get_animation_player" default="NodePath(&quot;&quot;)">
+			The path to the [AnimationPlayer], relative to this node.
+		</member>
+		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;&quot;">
+			The name of the clock to follow.
+		</member>
+		<member name="period" type="int" setter="set_period" getter="get_period" enum="Clock.ClockUnit" default="3">
+			The length of one cycle. Use [constant Clock.CLOCK_UNIT_DAY] for day and night, [constant Clock.CLOCK_UNIT_YEAR] for the seasons.
+		</member>
+		<member name="preview_progress" type="float" setter="set_preview_progress" getter="get_preview_progress" default="0.0">
+			Editor only: the progress through the cycle, from [code]0.0[/code] to [code]1.0[/code], that moves the animation while you edit the scene. It is not stored in the scene and does nothing in the running game.
+		</member>
+	</members>
+</class>

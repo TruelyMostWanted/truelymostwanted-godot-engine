@@ -4,7 +4,7 @@
 		A shareable description of a timer.
 	</brief_description>
 	<description>
-		[TimerInfo] describes a timer: countdown or stopwatch, length, looping, tick interval, alerts and clock. Assign it to [member Timer.timer_info] or pass it to [method TimerServer.create_timer]. It holds no running state; that lives in [TimerServer]. Changes to the resource apply live to the timers that use it.
+		[TimerInfo] describes a timer: countdown or stopwatch, length, looping, tick interval, alerts and clock. Assign it to [member Timer.timer_info] or pass it to [method TimeServer.create_timer]. It holds no running state; that lives in [TimeServer]. Changes to the resource apply live to the timers that use it.
 		The shown time is the time left for a countdown and the elapsed time for a stopwatch. [member alerts] and the time passed with [signal Timer.ticked] are in shown time.
 		[codeblocks]
 		[gdscript]
@@ -12,7 +12,7 @@
 		info.tick_mode = TimerInfo.TICK_MODE_STOPWATCH
 		info.tick_interval = 1.0
 		info.alerts = PackedFloat64Array([30.0, 60.0])
-		var timer = TimerServer.create_timer(info)
+		var timer = TimeServer.create_timer(info)
 		timer.start()
 		[/gdscript]
 		[csharp]
@@ -20,7 +20,7 @@
 		info.TickMode = TimerInfo.TimerTickMode.Stopwatch;
 		info.TickInterval = 1.0;
 		info.Alerts = new double[] { 30.0, 60.0 };
-		TimerInstance timer = TimerServer.CreateTimer(info);
+		TimerInstance timer = TimeServer.CreateTimer(info);
 		timer.Start();
 		[/csharp]
 		[/codeblocks]
@@ -30,6 +30,9 @@
 	<members>
 		<member name="alerts" type="PackedFloat64Array" setter="set_alerts" getter="get_alerts" default="PackedFloat64Array()">
 			Times at which [signal Timer.alert_reached] is emitted, once per run. The times are in shown time: the time left for a countdown (for example [code]10.0[/code] for "10 seconds left"), the elapsed time for a stopwatch.
+		</member>
+		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;&quot;">
+			The name of the [TimeServer] clock the timer runs on, for example [code]&amp;"always_unscaled"[/code] or a clock added with [method TimeServer.add_clock]. All times of the timer are seconds of this clock. If empty, the timer runs on the built-in clock of [member process_callback], [member process_mode] and [member ignore_time_scale]. A clock that does not exist prints a warning and falls back to that built-in clock. A [Timer] node takes the frame type and time scale of a built-in clock, but follows its own [member Node.process_mode]; a user clock (not built-in) runs the [Timer] on [TimeServer] even while [member ProjectSettings.application/run/timer_nodes_use_time_server] is off.
 		</member>
 		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
 			A free text describing the timer. It is not used by the engine.
@@ -57,7 +60,7 @@
 			The speed of this timer relative to its clock. [code]2.0[/code] runs twice as fast, [code]0.0[/code] freezes it.
 		</member>
 		<member name="timer_name" type="StringName" setter="set_timer_name" getter="get_timer_name" default="&amp;&quot;&quot;">
-			The name of the timer, used by [method TimerServer.get_timer]. If empty, a [Timer] node uses its node name.
+			The name of the timer, used by [method TimeServer.get_timer]. If empty, a [Timer] node uses its node name.
 		</member>
 		<member name="total_time" type="float" setter="set_total_time" getter="get_total_time" default="1.0">
 			The time in seconds the timer takes to end. For a stopwatch, [code]0[/code] means it has no end. On a [Timer] node a value greater than [code]0[/code] replaces [member Timer.wait_time].
