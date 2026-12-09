@@ -36,6 +36,7 @@
 #include "sqlite_vfs.h"
 
 #include "core/error/error_macros.h"
+#include "core/io/resource_own_formats.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -77,6 +78,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 	ResourceLoader::add_resource_format_loader(resource_loader_sqlite);
 	resource_saver_sqlite.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_sqlite);
+	ResourceOwnFormats::add_class("SQLiteDatabase");
 	register_sqlite_data_table_codec();
 }
 
@@ -88,6 +90,7 @@ void uninitialize_sqlite_module(ModuleInitializationLevel p_level) {
 	unregister_sqlite_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_sqlite);
 	resource_loader_sqlite.unref();
+	ResourceOwnFormats::remove_class("SQLiteDatabase");
 	ResourceSaver::remove_resource_format_saver(resource_saver_sqlite);
 	resource_saver_sqlite.unref();
 

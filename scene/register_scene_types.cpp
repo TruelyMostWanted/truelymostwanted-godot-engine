@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -1210,6 +1211,7 @@ void register_scene_types() {
 
 		resource_loader_audio_stream_wav.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_audio_stream_wav);
+		ResourceOwnFormats::add_class("AudioStreamWAV", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
 	}
 
 	OS::get_singleton()->yield(); // may take time to init
@@ -1554,6 +1556,7 @@ void unregister_scene_types() {
 	LocalizedText::finish();
 
 	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
+		ResourceOwnFormats::remove_class("AudioStreamWAV");
 		ResourceSaver::remove_resource_format_saver(resource_saver_audio_stream_wav);
 		resource_saver_audio_stream_wav.unref();
 

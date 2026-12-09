@@ -315,7 +315,8 @@ TEST_CASE("[SubtitlesDock] Video cutscenes are timing sources, scene cutscenes a
 }
 
 #ifdef MODULE_FLOW_GRAPH_ENABLED
-TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text") {
+// [Audio]: AudioStreamWAV::set_data() locks the AudioServer, so the case needs one (like the AudioStreamWAV tests).
+TEST_CASE("[SubtitlesDock][Audio] Dialogue lines with a voice start from the line text") {
 	Ref<DialogueLineNode> line;
 	line.instantiate();
 	line->set_speaker("anna");
@@ -324,7 +325,11 @@ TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text"
 
 	Ref<AudioStreamWAV> voice;
 	voice.instantiate();
-	const String voice_path = TestUtils::get_temp_path("subtitles_dock_line_voice.tres");
+	Vector<uint8_t> voice_data;
+	voice_data.resize(4410);
+	memset(voice_data.ptrw(), 0, voice_data.size());
+	voice->set_data(voice_data); // A .wav file needs samples.
+	const String voice_path = TestUtils::get_temp_path("subtitles_dock_line_voice.wav");
 	REQUIRE(ResourceSaver::save(voice, voice_path) == OK);
 	line->set_voice_path(voice_path);
 	CHECK(SubtitlesDock::is_timing_source(line.ptr()));
@@ -335,7 +340,7 @@ TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text"
 	// Saved next to the voice, where SubtitlePlayer finds it.
 	CHECK(SubtitlePlayer::get_stream_sidecar_path(media.ptr()) == voice_path.get_basename() + ".srt");
 
-	// One segment with speaker and text; an empty voice has no length, so the reading time is used (at least 1 s).
+	// One segment with speaker and text, as long as the voice (4410 samples at 44100 Hz).
 	const Ref<Subtitle> subtitle = SubtitlesDock::make_source_subtitle(line.ptr(), media);
 	REQUIRE(subtitle.is_valid());
 	REQUIRE(subtitle->get_segment_count() == 1);
@@ -343,9 +348,14 @@ TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text"
 	CHECK(segment->get_text() == "Ready?");
 	CHECK(segment->get_speaker() == StringName("anna"));
 	CHECK(segment->get_start_time() == 0.0);
-	CHECK(segment->get_end_time() == doctest::Approx(1.0));
+	CHECK(segment->get_end_time() == doctest::Approx(0.1));
+
+	// A voice without samples has no length, so the reading time is used (at least 1 s).
+	Ref<AudioStreamWAV> empty_voice;
+	empty_voice.instantiate();
+	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), empty_voice)->get_segment(0)->get_end_time() == doctest::Approx(1.0));
 	line->set_text(String("Long line. ").repeat(4)); // 44 characters at 15 per second.
-	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), media)->get_segment(0)->get_end_time() == doctest::Approx(44.0 / 15.0));
+	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), empty_voice)->get_segment(0)->get_end_time() == doctest::Approx(44.0 / 15.0));
 }
 
 static SubtitlesDock *make_dock() {
@@ -420,6 +430,96 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to s
 	line->set_speaker(StringName());
 	CHECK_FALSE(dock->is_tts_line());
 	CHECK(dock->get_subtitle().is_null());
+
+	free_dock(dock);
+	SubtitleServer::get_singleton()->set_speakers(previous);
+}
+
+TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A line without a voice opens its subtitle_path file") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("Over there!");
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
+	CHECK_FALSE(SubtitlesDock::can_edit(line.ptr())); // No voice, no subtitle file: nothing to edit.
+
+	line->set_subtitle_path("res://missing_line_subtitle.vtt"); // Not loaded: no errors for a missing file.
+	CHECK(SubtitlesDock::get_line_subtitle_path(line.ptr()).is_empty());
+	CHECK_FALSE(SubtitlesDock::can_edit(line.ptr()));
+
+	Ref<Subtitle> file;
+	file.instantiate();
+	Ref<SubtitleSegment> segment;
+	segment.instantiate();
+	segment->set_start_time(0.0);
+	segment->set_end_time(1.5);
+	segment->set_text("Over there!");
+	file->add_segment(segment);
+	const String path = TestUtils::get_temp_path("subtitles_dock_line_subtitle.srt");
+	REQUIRE(ResourceSaver::save(file, path) == OK);
+	line->set_subtitle_path(path);
+	CHECK(SubtitlesDock::get_line_subtitle_path(line.ptr()) == path);
+	CHECK(SubtitlesDock::can_edit(line.ptr()));
+	CHECK_FALSE(SubtitlesDock::is_timing_source(line.ptr())); // The file is edited, not the line.
+
+	SubtitlesDock *dock = make_dock();
+	dock->edit(line);
+	REQUIRE(dock->get_subtitle().is_valid());
+	REQUIRE(dock->get_subtitle()->get_segment_count() == 1);
+	CHECK(dock->get_subtitle()->get_segment(0)->get_end_time() == doctest::Approx(1.5));
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK(dock->get_missing_media_path().is_empty());
+	CHECK(dock->is_editing_enabled());
+
+	// The same line again keeps the file.
+	const Ref<Subtitle> opened = dock->get_subtitle();
+	dock->edit(line);
+	CHECK(dock->get_subtitle() == opened);
+
+	free_dock(dock);
+}
+
+TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line with a subtitle_path opens the file, not its text") {
+	Ref<TTSPersona> persona;
+	persona.instantiate();
+	Ref<DialogueSpeaker> anna;
+	anna.instantiate();
+	anna->set_id("anna");
+	anna->set_tts_persona(persona);
+	Ref<DialogueSpeakers> speakers;
+	speakers.instantiate();
+	speakers->add_speaker(anna);
+	const Ref<DialogueSpeakers> previous = SubtitleServer::get_singleton()->get_speakers();
+	SubtitleServer::get_singleton()->set_speakers(speakers);
+
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_speaker("anna");
+	line->set_text("Line text");
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_TTS);
+
+	Ref<Subtitle> file;
+	file.instantiate();
+	for (int i = 0; i < 2; i++) {
+		Ref<SubtitleSegment> segment;
+		segment.instantiate();
+		segment->set_start_time(i * 1.0);
+		segment->set_end_time(i * 1.0 + 1.0);
+		segment->set_text(i == 0 ? "From the file" : "Second segment");
+		file->add_segment(segment);
+	}
+	const String path = TestUtils::get_temp_path("subtitles_dock_tts_line_subtitle.srt");
+	REQUIRE(ResourceSaver::save(file, path) == OK);
+	line->set_subtitle_path(path);
+	CHECK(SubtitlesDock::get_line_subtitle_path(line.ptr()) == path);
+	CHECK(SubtitlesDock::can_edit(line.ptr()));
+
+	SubtitlesDock *dock = make_dock();
+	dock->edit(line);
+	REQUIRE(dock->get_subtitle().is_valid());
+	REQUIRE(dock->get_subtitle()->get_segment_count() == 2); // The file, not the line text as one segment.
+	CHECK(dock->get_subtitle()->get_segment(0)->get_text() == "From the file");
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK(dock->is_save_enabled()); // The file is saved like a Subtitle resource.
 
 	free_dock(dock);
 	SubtitleServer::get_singleton()->set_speakers(previous);

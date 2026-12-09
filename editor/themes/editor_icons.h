@@ -32,8 +32,17 @@
 
 #include "scene/resources/theme.h"
 
+class InputIconTheme;
+
 void editor_configure_icons(bool p_dark_icon_and_font);
 void editor_register_icons(const Ref<Theme> &p_theme, bool p_dark_theme, float p_icon_saturation, int p_thumb_size, float p_gizmo_handle_scale);
 void editor_copy_icons(const Ref<Theme> &p_theme, const Ref<Theme> &p_old_theme);
+
+// Truely (#198): gives a new InputIconTheme the icons of the Input Map as DPITextures with the SVG text as source,
+// so they are saved with the resource. Does not touch themes that are loaded or made at runtime.
+void editor_fill_default_input_icons(const Ref<InputIconTheme> &p_theme);
+// Truely (#198): called by every editor path that creates a new Resource (FileSystem dock, resource picker,
+// Inspector toolbar "New Resource"); fills the defaults of the types that have editor defaults.
+void editor_fill_new_resource_defaults(const Ref<Resource> &p_resource);
 
 String get_default_project_icon();

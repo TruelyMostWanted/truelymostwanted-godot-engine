@@ -39,6 +39,7 @@
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/main/subtitle_player.h"
 #include "scene/main/window.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/subtitle/subtitle_server.h"
@@ -61,7 +62,7 @@ namespace TestFlowGraphDialogue {
 	return option;
 }
 
-// Saves a short silent WAV as a .tres file and returns its path.
+// Saves a short silent WAV as a .wav file and returns its path.
 [[maybe_unused]] static String save_voice(const String &p_file) {
 	Ref<AudioStreamWAV> wav;
 	wav.instantiate();
@@ -273,7 +274,7 @@ TEST_CASE("[Audio][FlowGraphDialogue] Voice source, lazy voice and portrait") {
 
 	// Recorded audio always wins; it is loaded only when asked for.
 	anna->set_tts_persona(persona);
-	line->set_voice_path(save_voice("dialogue_voice.tres"));
+	line->set_voice_path(save_voice("dialogue_voice.wav"));
 	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_STREAM);
 	CHECK(line->load_voice().is_valid());
 	// A negative duration is the voice length (4410 samples at 44100 Hz).
@@ -378,7 +379,7 @@ TEST_CASE("[SceneTree][Audio][FlowGraphDialogue] FlowGraphPlayer voices lines") 
 	Ref<DialogueLineNode> first;
 	first.instantiate();
 	first->set_text("Ready?");
-	first->set_voice_path(save_voice("dialogue_voice_player.tres"));
+	first->set_voice_path(save_voice("dialogue_voice_player.wav"));
 	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
 	const int first_id = graph->add_node(first);
 	Ref<DialogueLineNode> second;
@@ -440,6 +441,176 @@ TEST_CASE("[SceneTree][Audio][FlowGraphDialogue] FlowGraphPlayer voices lines") 
 	player->set_voice_player(NodePath());
 	CHECK(player->play() == OK);
 	CHECK_FALSE(player->is_voicing());
+
+	memdelete(player);
+}
+
+[[maybe_unused]] static String save_two_speaker_subtitle(const String &p_file) {
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	const char *speakers[] = { "anna", "ben" };
+	for (int i = 0; i < 2; i++) {
+		Ref<SubtitleSegment> segment;
+		segment.instantiate();
+		segment->set_start_time(i * 1.0);
+		segment->set_end_time(i * 1.0 + 1.0);
+		segment->set_text(i == 0 ? "Ready?" : "Let's go.");
+		segment->set_speaker(speakers[i]);
+		subtitle->add_segment(segment);
+	}
+	const String path = TestUtils::get_temp_path(p_file);
+	CHECK(ResourceSaver::save(subtitle, path) == OK);
+	return path;
+}
+
+TEST_CASE("[FlowGraphDialogue] load_subtitle: voice, subtitle_path, then the line text") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("Hello");
+	// Neither a voice nor a file: the text.
+	Ref<Subtitle> subtitle = line->load_subtitle();
+	REQUIRE(subtitle.is_valid());
+	CHECK(subtitle->get_segment_count() == 1);
+	CHECK(subtitle->get_segment(0)->get_text() == "Hello");
+
+	// The file of the line.
+	line->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_subtitle.vtt"));
+	subtitle = line->load_subtitle();
+	REQUIRE(subtitle.is_valid());
+	CHECK(subtitle->get_segment_count() == 2);
+	CHECK(subtitle->get_segment(1)->get_speaker() == StringName("ben"));
+
+	// A file that does not exist is skipped.
+	line->set_subtitle_path("res://missing_subtitle_for_test.srt");
+	ERR_PRINT_OFF;
+	subtitle = line->load_subtitle();
+	ERR_PRINT_ON;
+	REQUIRE(subtitle.is_valid());
+	CHECK(subtitle->get_segment_count() == 1);
+}
+
+TEST_CASE("[FlowGraphDialogue] A line timed by its subtitle_path has no warning about the advance delay") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("Ready?");
+	line->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	line->set_advance_delay(0.0);
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
+	CHECK(line->get_configuration_warnings().size() == 1); // No voice and no advance delay.
+
+	line->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_warning.vtt"));
+	CHECK(line->get_configuration_warnings().is_empty()); // The file times the line.
+
+	line->set_subtitle_path("res://missing_subtitle_for_warning_test.vtt"); // Not loaded: no errors for a missing file.
+	CHECK(line->get_configuration_warnings().size() == 1);
+}
+
+TEST_CASE("[SceneTree][FlowGraphDialogue] A line without a voice plays its subtitle_path on a clock") {
+	Ref<FlowGraph> graph;
+	graph.instantiate();
+	const int start = graph->add_node(memnew(FlowStartNode));
+	Ref<DialogueLineNode> first;
+	first.instantiate();
+	first->set_text("Unused, the file decides");
+	first->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_clock.vtt"));
+	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	const int first_id = graph->add_node(first);
+	Ref<DialogueLineNode> second;
+	second.instantiate();
+	second->set_text("Next.");
+	const int second_id = graph->add_node(second);
+	CHECK(graph->connect_nodes(start, "out", first_id, "in") == OK);
+	CHECK(graph->connect_nodes(first_id, "out", second_id, "in") == OK);
+
+	FlowGraphPlayer *player = memnew(FlowGraphPlayer);
+	SubtitlePlayer *subtitles = memnew(SubtitlePlayer);
+	subtitles->set_name("Subtitles");
+	player->add_child(subtitles);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	player->set_graph(graph);
+	player->set_callback_mode_process(FlowGraphPlayer::CALLBACK_MODE_PROCESS_MANUAL);
+	player->set_subtitle_player(NodePath("Subtitles"));
+	CHECK(player->get_subtitle_player() == NodePath("Subtitles"));
+
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	REQUIRE(subtitles->get_subtitle().is_valid());
+	REQUIRE(subtitles->get_playback()->get_current_segment().is_valid());
+	CHECK(subtitles->get_playback()->get_current_segment()->get_speaker() == StringName("anna"));
+
+	// The segment times of the file decide.
+	player->process(0.5);
+	CHECK(subtitles->get_playback()->get_current_segment()->get_speaker() == StringName("anna"));
+	player->process(0.75);
+	REQUIRE(subtitles->get_playback()->get_current_segment().is_valid());
+	CHECK(subtitles->get_playback()->get_current_segment()->get_speaker() == StringName("ben"));
+	CHECK(player->get_playback()->get_current_node_id() == first_id);
+
+	// After the last segment the line ends and advance_delay (0 s) applies.
+	player->process(1.0);
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.0);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	// Leaving the line early stops the clock.
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	CHECK(player->get_playback()->advance() == OK);
+	CHECK_FALSE(player->is_voicing());
+	CHECK(subtitles->get_playback()->get_current_segment().is_null());
+
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][FlowGraphDialogue] subtitle_path: advance_delay counts from the line end, a bad file is skipped") {
+	Ref<FlowGraph> graph;
+	graph.instantiate();
+	const int start = graph->add_node(memnew(FlowStartNode));
+	Ref<DialogueLineNode> first;
+	first.instantiate();
+	first->set_text("Unused, the file decides");
+	first->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_delay.vtt")); // Ends at 2 s.
+	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	first->set_advance_delay(0.5);
+	const int first_id = graph->add_node(first);
+	Ref<DialogueLineNode> second;
+	second.instantiate();
+	second->set_text("Next.");
+	const int second_id = graph->add_node(second);
+	CHECK(graph->connect_nodes(start, "out", first_id, "in") == OK);
+	CHECK(graph->connect_nodes(first_id, "out", second_id, "in") == OK);
+
+	FlowGraphPlayer *player = memnew(FlowGraphPlayer);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	player->set_graph(graph);
+	player->set_callback_mode_process(FlowGraphPlayer::CALLBACK_MODE_PROCESS_MANUAL);
+
+	// Without a subtitle_player the clock runs on an internal playback.
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	player->process(1.5);
+	CHECK(player->is_voicing());
+	player->process(1.0); // The line ends at 2 s: 0.5 s of this frame counts, which is the whole delay.
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.0);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	CHECK(player->play() == OK);
+	player->process(2.25); // 0.25 s after the end.
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.2);
+	CHECK(player->get_playback()->get_current_node_id() == first_id);
+	player->process(0.1);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	// A file that cannot be loaded: the line is voiced as if it had none (no voice here, so only the delay).
+	first->set_subtitle_path("res://missing_subtitle_for_player_test.vtt");
+	ERR_PRINT_OFF;
+	CHECK(player->play() == OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.6);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
 
 	memdelete(player);
 }

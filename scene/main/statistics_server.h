@@ -41,9 +41,9 @@
 class PCKMountResult;
 
 // Holds the values of the statistics of the loaded `Statistics` resources (#651, #659), clamps and converts them, and
-// saves them per player as a ConfigFile (section `statistics`, file `statistics/values`). With `statistics/enabled` a game
-// loads the file and `statistics/definitions` in Main::start() before its autoloads, loads `statistics.json` of mounted
-// packs with `statistics/auto_load_packs`, saves on quit, on focus loss and pause, and every `auto_save_interval` with
+// saves them per player as a ConfigFile (section `statistics`, file `analytics/statistics/values`). With `analytics/statistics/enabled` a game
+// loads the file and `analytics/statistics/definitions` in Main::start() before its autoloads, loads `statistics.json` of mounted
+// packs with `analytics/statistics/auto_load_packs`, saves on quit, on focus loss and pause, and every `auto_save_interval` with
 // AUTO_SAVE_INTERVAL; the editor never saves on its own. The calls from code work without `enabled`. Main thread only.
 class StatisticsServer : public Object {
 	GDCLASS(StatisticsServer, Object);
@@ -55,12 +55,12 @@ public:
 		AUTO_SAVE_NEVER,
 	};
 
-	static constexpr const char *SETTING_ENABLED = "statistics/enabled";
-	static constexpr const char *SETTING_DEFINITIONS = "statistics/definitions";
-	static constexpr const char *SETTING_VALUES = "statistics/values";
-	static constexpr const char *SETTING_AUTO_SAVE = "statistics/auto_save";
-	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "statistics/auto_save_interval";
-	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "statistics/auto_load_packs";
+	static constexpr const char *SETTING_ENABLED = "analytics/statistics/enabled";
+	static constexpr const char *SETTING_DEFINITIONS = "analytics/statistics/definitions";
+	static constexpr const char *SETTING_VALUES = "analytics/statistics/values";
+	static constexpr const char *SETTING_AUTO_SAVE = "analytics/statistics/auto_save";
+	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "analytics/statistics/auto_save_interval";
+	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "analytics/statistics/auto_load_packs";
 	static constexpr const char *SAVE_SECTION = "statistics";
 	static constexpr const char *SAVE_TIME_SECTION = "statistics_changed_time"; // Unix time of the last change per id; old files have none.
 
@@ -141,7 +141,7 @@ public:
 	Error save();
 	Error load();
 
-	// Engine hooks, not bound. start(): Main::start() of a game with `statistics/enabled` loads the file and the definitions
+	// Engine hooks, not bound. start(): Main::start() of a game with `analytics/statistics/enabled` loads the file and the definitions
 	// and enables the auto saves.
 	void start();
 	// Main::iteration(): saves when AUTO_SAVE_INTERVAL is due.

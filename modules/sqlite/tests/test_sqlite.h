@@ -36,6 +36,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -45,6 +46,28 @@
 #endif
 
 namespace TestSQLite {
+
+TEST_CASE("[SQLite] The save dialog offers only database extensions") {
+	// The extension list of "Save As" comes from ResourceSaver; .tres and .res must not be in it (#252).
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	List<String> extensions;
+	ResourceSaver::get_recognized_extensions(db, &extensions);
+	CHECK(extensions.find("db") != nullptr);
+	CHECK(extensions.find("sqlite") != nullptr);
+	CHECK(extensions.find("sqlite3") != nullptr);
+	CHECK(extensions.find("tres") == nullptr);
+	CHECK(extensions.find("res") == nullptr);
+
+	const String tres_path = TestUtils::get_temp_path("sqlite_refused.tres");
+	CHECK(ResourceSaver::save(db, tres_path) != OK);
+	CHECK_FALSE(FileAccess::exists(tres_path));
+
+	const String db_path = TestUtils::get_temp_path("sqlite_saved_new.db");
+	CHECK(ResourceSaver::save(db, db_path) == OK);
+	CHECK(FileAccess::exists(db_path));
+	DirAccess::remove_absolute(db_path);
+}
 
 [[maybe_unused]] static String _fresh_db_path(const String &p_name) {
 	const String db_path = TestUtils::get_temp_path(p_name);
