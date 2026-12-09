@@ -474,7 +474,7 @@ TEST_CASE("[FlowGraphDialogue] load_subtitle: voice, subtitle_path, then the lin
 	CHECK(subtitle->get_segment(0)->get_text() == "Hello");
 
 	// The file of the line.
-	line->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_subtitle.srt"));
+	line->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_subtitle.vtt"));
 	subtitle = line->load_subtitle();
 	REQUIRE(subtitle.is_valid());
 	CHECK(subtitle->get_segment_count() == 2);
@@ -496,7 +496,7 @@ TEST_CASE("[SceneTree][FlowGraphDialogue] A line without a voice plays its subti
 	Ref<DialogueLineNode> first;
 	first.instantiate();
 	first->set_text("Unused, the file decides");
-	first->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_clock.srt"));
+	first->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_clock.vtt"));
 	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
 	const int first_id = graph->add_node(first);
 	Ref<DialogueLineNode> second;
