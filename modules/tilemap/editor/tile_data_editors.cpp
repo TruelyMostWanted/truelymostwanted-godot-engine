@@ -3136,9 +3136,13 @@ void TileDataPathNeighborsEditor::_click(TileSetAtlasSource *p_atlas_source, con
 
 TileDataPathNeighborsEditor::TileDataPathNeighborsEditor() {
 	TileMapPathGraphExitStyleMenu *exit_style_menu = memnew(TileMapPathGraphExitStyleMenu);
-	exit_style_menu->set_text(TTR("Exit style")); // The icon alone is easy to miss in the Paint properties.
+	exit_style_menu->set_text(TTR("Exit style"));
+	exit_style_menu->set_flat(true);
+	exit_style_menu->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	exit_style_menu->set_icon_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	exit_style_menu->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
 	exit_style_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &TileDataPathNeighborsEditor::_exit_style_changed).unbind(1));
-	add_child(exit_style_menu);
+	static_cast<Control *>(get_toolbar())->add_child(exit_style_menu); // Next to the picker, so it stays visible at the default panel height.
 }
 
 void TileDataPathNeighborsEditor::_exit_style_changed() {
