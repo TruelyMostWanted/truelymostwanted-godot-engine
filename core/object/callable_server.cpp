@@ -38,6 +38,19 @@ CallableServer *CallableServer::singleton = nullptr;
 void CallableServer::register_settings() {
 	// The list is only for the editor: suggestions in NamedCall and warnings in CallableButton. Calls work without it.
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
+	migrate_legacy_setting();
+}
+
+void CallableServer::migrate_legacy_setting() {
+	ProjectSettings *project = ProjectSettings::get_singleton();
+	if (!project || !project->has_setting(SETTING_NAMES_LEGACY)) {
+		return;
+	}
+	// A project of an earlier build: the names move to the new key, so the old one no longer shows in the Project Settings.
+	if (PackedStringArray(project->get_setting(SETTING_NAMES)).is_empty()) {
+		project->set_setting(SETTING_NAMES, project->get_setting(SETTING_NAMES_LEGACY));
+	}
+	project->set_setting(SETTING_NAMES_LEGACY, Variant());
 }
 
 PackedStringArray CallableServer::get_declared_names() {
@@ -45,10 +58,7 @@ PackedStringArray CallableServer::get_declared_names() {
 	if (!project) {
 		return PackedStringArray();
 	}
-	if (project->has_setting(SETTING_NAMES)) {
-		return project->get_setting(SETTING_NAMES, PackedStringArray());
-	}
-	return project->has_setting(SETTING_NAMES_LEGACY) ? PackedStringArray(project->get_setting(SETTING_NAMES_LEGACY, PackedStringArray())) : PackedStringArray();
+	return project->get_setting(SETTING_NAMES, PackedStringArray());
 }
 
 bool CallableServer::is_dead(const Callable &p_callable) {

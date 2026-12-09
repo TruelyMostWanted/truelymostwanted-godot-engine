@@ -327,21 +327,30 @@ TEST_CASE("[NamedCall] Runs with stored arguments, mode and source") {
 	CHECK(server->unregister_callable("test/source", callable_mp_static(&_echo_source)));
 }
 
-TEST_CASE("[CallableServer] Declared names fall back to the key of earlier builds") {
+TEST_CASE("[CallableServer] A project of an earlier build keeps its declared names") {
 	ProjectSettings *project = ProjectSettings::get_singleton();
-	const bool had_new = project->has_setting(CallableServer::SETTING_NAMES);
-	const Variant old_new = had_new ? project->get_setting(CallableServer::SETTING_NAMES) : Variant();
+	const Variant old_new = project->get_setting(CallableServer::SETTING_NAMES);
 	const bool had_legacy = project->has_setting(CallableServer::SETTING_NAMES_LEGACY);
 	const Variant old_legacy = had_legacy ? project->get_setting(CallableServer::SETTING_NAMES_LEGACY) : Variant();
 
-	project->set_setting(CallableServer::SETTING_NAMES, Variant());
+	// Like a loaded project.godot: the new key has its registered default, the old key holds the names.
+	project->set_setting(CallableServer::SETTING_NAMES, PackedStringArray());
 	project->set_setting(CallableServer::SETTING_NAMES_LEGACY, PackedStringArray({ "old/name" }));
+	CallableServer::migrate_legacy_setting();
 	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "old/name" }));
-	project->set_setting(CallableServer::SETTING_NAMES, PackedStringArray({ "new/name" }));
-	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "new/name" }));
+	CHECK_FALSE(project->has_setting(CallableServer::SETTING_NAMES_LEGACY));
 
-	project->set_setting(CallableServer::SETTING_NAMES, had_new ? old_new : Variant());
-	project->set_setting(CallableServer::SETTING_NAMES_LEGACY, had_legacy ? old_legacy : Variant());
+	// A project with both keys keeps the new one; the old key is removed.
+	project->set_setting(CallableServer::SETTING_NAMES, PackedStringArray({ "new/name" }));
+	project->set_setting(CallableServer::SETTING_NAMES_LEGACY, PackedStringArray({ "old/name" }));
+	CallableServer::migrate_legacy_setting();
+	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "new/name" }));
+	CHECK_FALSE(project->has_setting(CallableServer::SETTING_NAMES_LEGACY));
+
+	project->set_setting(CallableServer::SETTING_NAMES, old_new);
+	if (had_legacy) {
+		project->set_setting(CallableServer::SETTING_NAMES_LEGACY, old_legacy);
+	}
 }
 
 } // namespace TestCallableServer

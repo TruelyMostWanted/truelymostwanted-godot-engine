@@ -69,13 +69,15 @@ protected:
 
 public:
 	static constexpr const char *SETTING_NAMES = "application/callable_server/declared_call_names";
-	// The key of earlier builds: read when SETTING_NAMES is not set.
+	// The key of earlier builds: its value moves to SETTING_NAMES when the settings are registered.
 	static constexpr const char *SETTING_NAMES_LEGACY = "application/callable_server/names";
 
 	static CallableServer *get_singleton() { return singleton; }
 	// True when the object of the callable was freed; such entries are dropped on the next lookup.
 	static bool is_dead(const Callable &p_callable);
 	static void register_settings();
+	// Moves the value of SETTING_NAMES_LEGACY into SETTING_NAMES (when that is empty) and removes the old key.
+	static void migrate_legacy_setting();
 	// The names declared in the project setting, for Inspector suggestions and warnings.
 	static PackedStringArray get_declared_names();
 	// Releases every callable before the script languages finish: script callables must not outlive them.
