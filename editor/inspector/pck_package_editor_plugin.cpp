@@ -324,6 +324,137 @@ PackedStringArray PCKPackageEditorHelper::remove_removals(const PackedStringArra
 	return result;
 }
 
+// PCKPackageBuildDialog
+
+void PCKPackageBuildDialog::popup_for(const Ref<PCKPackage> &p_package) {
+	ERR_FAIL_COND(p_package.is_null());
+	// Another package gets its own default path, never the target of the last one.
+	if (package != p_package) {
+		path_edit->clear();
+	}
+	package = p_package;
+	if (path_edit->get_text().strip_edges().is_empty()) {
+		const String resource_path = package->get_path();
+		const bool is_file = resource_path.begins_with("res://") && !resource_path.contains("::");
+		path_edit->set_text(is_file ? resource_path.get_basename() + ".pck" : String("res://package.pck"));
+	}
+	status_label->set_text(String());
+	popup_centered(Size2(560, 0) * EDSCALE);
+}
+
+void PCKPackageBuildDialog::_popup_browse() {
+	file_dialog->clear_filters();
+	file_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
+	file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+	file_dialog->set_title(TTR("Build Pack"));
+	file_dialog->add_filter("*.pck", TTR("Godot Pack"));
+	file_dialog->set_current_path(ProjectSettings::get_singleton()->globalize_path(path_edit->get_text().strip_edges()));
+	file_dialog->popup_file_dialog();
+}
+
+void PCKPackageBuildDialog::_path_selected(const String &p_path) {
+	path_edit->set_text(ProjectSettings::get_singleton()->localize_path(p_path));
+}
+
+void PCKPackageBuildDialog::_use_preset_key() {
+	EditorExport *exporter = EditorExport::get_singleton();
+	if (exporter) {
+		for (int i = 0; i < exporter->get_export_preset_count(); i++) {
+			Ref<EditorExportPreset> preset = exporter->get_export_preset(i);
+			if (preset.is_null()) {
+				continue;
+			}
+			const Vector<uint8_t> preset_key = preset->resolve_script_encryption_key();
+			if (preset_key.size() == 32) {
+				key_edit->set_text(String::hex_encode_buffer(preset_key.ptr(), preset_key.size()));
+				status_label->set_text(vformat(TTR("Key of the export preset \"%s\"."), preset->get_name()));
+				return;
+			}
+		}
+	}
+	status_label->set_text(TTR("No export preset has an encryption key."));
+}
+
+void PCKPackageBuildDialog::_build_progress(const String &p_path, int p_done, int p_total) {
+	if (progress) {
+		progress->step(p_path, p_done);
+	}
+}
+
+void PCKPackageBuildDialog::_build() {
+	const String target = path_edit->get_text().strip_edges();
+	// The key is used once and never kept.
+	const String key_text = key_edit->get_text().strip_edges();
+	key_edit->clear();
+	if (target.is_empty()) {
+		EditorNode::get_singleton()->show_warning(TTR("Choose the path of the pack to build."));
+		return;
+	}
+	PCKPackageServer *server = PCKPackageServer::get_singleton();
+	const Callable progress_callable = callable_mp(this, &PCKPackageBuildDialog::_build_progress);
+	progress = memnew(EditorProgress("build_pck", TTR("Building Pack"), package->get_entry_map().size()));
+	server->connect(SNAME("build_progress"), progress_callable);
+	const Error err = server->build(package, target, key_text);
+	server->disconnect(SNAME("build_progress"), progress_callable);
+	memdelete(progress);
+	progress = nullptr;
+	if (err != OK) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[err]));
+		return;
+	}
+	const String local_path = ProjectSettings::get_singleton()->localize_path(target);
+	if (local_path.begins_with("res://") && EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(local_path);
+	}
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("Built pack \"%s\"."), local_path));
+}
+
+PCKPackageBuildDialog::PCKPackageBuildDialog() {
+	set_title(TTR("Build Pack"));
+	set_ok_button_text(TTR("Build"));
+	connect(SceneStringName(confirmed), callable_mp(this, &PCKPackageBuildDialog::_build));
+
+	file_dialog = memnew(EditorFileDialog);
+	file_dialog->connect("file_selected", callable_mp(this, &PCKPackageBuildDialog::_path_selected));
+	add_child(file_dialog);
+
+	VBoxContainer *build_vb = memnew(VBoxContainer);
+	add_child(build_vb);
+
+	Label *path_label = memnew(Label(TTR("Pack file:")));
+	build_vb->add_child(path_label);
+	HBoxContainer *path_hb = memnew(HBoxContainer);
+	build_vb->add_child(path_hb);
+	path_edit = memnew(LineEdit);
+	path_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	path_edit->set_accessibility_name(TTRC("Pack file"));
+	path_hb->add_child(path_edit);
+	register_text_enter(path_edit);
+	Button *browse_button = memnew(Button(TTR("Browse...")));
+	browse_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageBuildDialog::_popup_browse));
+	path_hb->add_child(browse_button);
+
+	Label *key_label = memnew(Label(TTR("Key (64 hexadecimal characters; empty for the key compiled into the engine). It is never stored:")));
+	key_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	key_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
+	build_vb->add_child(key_label);
+	HBoxContainer *key_hb = memnew(HBoxContainer);
+	build_vb->add_child(key_hb);
+	key_edit = memnew(LineEdit);
+	key_edit->set_secret(true);
+	key_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	key_edit->set_accessibility_name(TTRC("Pack key"));
+	key_hb->add_child(key_edit);
+	Button *preset_key_button = memnew(Button(TTR("Use Key from Export Preset")));
+	preset_key_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageBuildDialog::_use_preset_key));
+	key_hb->add_child(preset_key_button);
+
+	status_label = memnew(Label);
+	status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	status_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
+	build_vb->add_child(status_label);
+}
+
 // PCKPackageEditor
 
 void PCKPackageEditor::_queue_update() {
@@ -378,13 +509,6 @@ void PCKPackageEditor::_popup_file_dialog(int p_action) {
 	file_action = FileAction(p_action);
 	file_dialog->clear_filters();
 	switch (file_action) {
-		case FILE_ACTION_BUILD_PATH: {
-			file_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
-			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
-			file_dialog->set_title(TTR("Build Pack"));
-			file_dialog->add_filter("*.pck", TTR("Godot Pack"));
-			file_dialog->set_current_path(ProjectSettings::get_singleton()->globalize_path(build_path_edit->get_text().strip_edges()));
-		} break;
 		case FILE_ACTION_CREATE_DESCRIPTION: {
 			file_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
 			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
@@ -399,74 +523,9 @@ void PCKPackageEditor::_popup_file_dialog(int p_action) {
 }
 
 void PCKPackageEditor::_file_selected(const String &p_path) {
-	if (file_action == FILE_ACTION_BUILD_PATH) {
-		build_path_edit->set_text(ProjectSettings::get_singleton()->localize_path(p_path));
-	} else if (file_action == FILE_ACTION_CREATE_DESCRIPTION) {
+	if (file_action == FILE_ACTION_CREATE_DESCRIPTION) {
 		_create_description(p_path);
 	}
-}
-
-void PCKPackageEditor::_popup_build_dialog() {
-	if (build_path_edit->get_text().strip_edges().is_empty()) {
-		const String resource_path = package->get_path();
-		const bool is_file = resource_path.begins_with("res://") && !resource_path.contains("::");
-		build_path_edit->set_text(is_file ? resource_path.get_basename() + ".pck" : String("res://package.pck"));
-	}
-	build_status_label->set_text(String());
-	build_dialog->popup_centered(Size2(560, 0) * EDSCALE);
-}
-
-void PCKPackageEditor::_use_preset_key() {
-	EditorExport *exporter = EditorExport::get_singleton();
-	if (exporter) {
-		for (int i = 0; i < exporter->get_export_preset_count(); i++) {
-			Ref<EditorExportPreset> preset = exporter->get_export_preset(i);
-			if (preset.is_null()) {
-				continue;
-			}
-			const Vector<uint8_t> preset_key = preset->resolve_script_encryption_key();
-			if (preset_key.size() == 32) {
-				build_key_edit->set_text(String::hex_encode_buffer(preset_key.ptr(), preset_key.size()));
-				build_status_label->set_text(vformat(TTR("Key of the export preset \"%s\"."), preset->get_name()));
-				return;
-			}
-		}
-	}
-	build_status_label->set_text(TTR("No export preset has an encryption key."));
-}
-
-void PCKPackageEditor::_build_progress(const String &p_path, int p_done, int p_total) {
-	if (build_progress) {
-		build_progress->step(p_path, p_done);
-	}
-}
-
-void PCKPackageEditor::_build() {
-	const String target = build_path_edit->get_text().strip_edges();
-	// The key is used once and never kept.
-	const String key_text = build_key_edit->get_text().strip_edges();
-	build_key_edit->clear();
-	if (target.is_empty()) {
-		EditorNode::get_singleton()->show_warning(TTR("Choose the path of the pack to build."));
-		return;
-	}
-	PCKPackageServer *server = PCKPackageServer::get_singleton();
-	const Callable progress_callable = callable_mp(this, &PCKPackageEditor::_build_progress);
-	build_progress = memnew(EditorProgress("build_pck", TTR("Building Pack"), package->get_entry_map().size()));
-	server->connect(SNAME("build_progress"), progress_callable);
-	const Error err = server->build(package, target, key_text);
-	server->disconnect(SNAME("build_progress"), progress_callable);
-	memdelete(build_progress);
-	build_progress = nullptr;
-	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[err]));
-		return;
-	}
-	const String local_path = ProjectSettings::get_singleton()->localize_path(target);
-	if (local_path.begins_with("res://") && EditorFileSystem::get_singleton()) {
-		EditorFileSystem::get_singleton()->update_file(local_path);
-	}
-	EditorToaster::get_singleton()->popup_str(vformat(TTR("Built pack \"%s\"."), local_path));
 }
 
 void PCKPackageEditor::_create_description(const String &p_path) {
@@ -527,8 +586,11 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 	HFlowContainer *toolbar = memnew(HFlowContainer);
 	add_child(toolbar);
 
+	build_dialog = memnew(PCKPackageBuildDialog);
+	add_child(build_dialog);
+
 	build_button = memnew(Button(TTR("Build Pack...")));
-	build_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_build_dialog));
+	build_button->connect(SceneStringName(pressed), callable_mp(build_dialog, &PCKPackageBuildDialog::popup_for).bind(package));
 	toolbar->add_child(build_button);
 
 	create_description_button = memnew(Button(TTR("Create Description...")));
@@ -542,48 +604,6 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->connect("file_selected", callable_mp(this, &PCKPackageEditor::_file_selected));
 	add_child(file_dialog);
-
-	build_dialog = memnew(ConfirmationDialog);
-	build_dialog->set_title(TTR("Build Pack"));
-	build_dialog->set_ok_button_text(TTR("Build"));
-	build_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PCKPackageEditor::_build));
-	add_child(build_dialog);
-
-	VBoxContainer *build_vb = memnew(VBoxContainer);
-	build_dialog->add_child(build_vb);
-
-	Label *path_label = memnew(Label(TTR("Pack file:")));
-	build_vb->add_child(path_label);
-	HBoxContainer *path_hb = memnew(HBoxContainer);
-	build_vb->add_child(path_hb);
-	build_path_edit = memnew(LineEdit);
-	build_path_edit->set_h_size_flags(SIZE_EXPAND_FILL);
-	build_path_edit->set_accessibility_name(TTRC("Pack file"));
-	path_hb->add_child(build_path_edit);
-	build_dialog->register_text_enter(build_path_edit);
-	Button *browse_button = memnew(Button(TTR("Browse...")));
-	browse_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_file_dialog).bind(FILE_ACTION_BUILD_PATH));
-	path_hb->add_child(browse_button);
-
-	Label *key_label = memnew(Label(TTR("Key (64 hexadecimal characters; empty for the key compiled into the engine). It is never stored:")));
-	key_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	key_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
-	build_vb->add_child(key_label);
-	HBoxContainer *key_hb = memnew(HBoxContainer);
-	build_vb->add_child(key_hb);
-	build_key_edit = memnew(LineEdit);
-	build_key_edit->set_secret(true);
-	build_key_edit->set_h_size_flags(SIZE_EXPAND_FILL);
-	build_key_edit->set_accessibility_name(TTRC("Pack key"));
-	key_hb->add_child(build_key_edit);
-	Button *preset_key_button = memnew(Button(TTR("Use Key from Export Preset")));
-	preset_key_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_use_preset_key));
-	key_hb->add_child(preset_key_button);
-
-	build_status_label = memnew(Label);
-	build_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	build_status_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
-	build_vb->add_child(build_status_label);
 
 	package->connect_changed(callable_mp(this, &PCKPackageEditor::_queue_update));
 }

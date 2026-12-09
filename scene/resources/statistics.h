@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
 #include "scene/resources/statistic.h"
@@ -61,4 +62,12 @@ public:
 	// Replaces the content with the JSON text of a statistics.json.
 	Error parse_json(const String &p_text);
 	String to_json() const;
+
+	// The entries as a table, one row per statistic (columns id, display_name, description, value_type "int" or "float",
+	// default_value, min_value, max_value, step, increment_only); an open limit has no cell. `id` and `priority` of the
+	// resource are not part of the table.
+	Ref<DataTable> to_data_table() const;
+	// Replaces the entries by the rows of the table. A row with an id of an existing entry updates that entry; a row
+	// without id is skipped. ERR_INVALID_DATA (nothing changed) for a missing `id` column, a double id or an unknown value_type.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
 };

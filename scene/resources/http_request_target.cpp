@@ -214,8 +214,8 @@ PackedByteArray HTTPRequestTarget::get_body_data() const {
 }
 
 void HTTPRequestTarget::set_timeout(double p_timeout) {
-	ERR_FAIL_COND(p_timeout < 0);
-	timeout = p_timeout;
+	// Every negative value means "inherit", so the slider cannot reach a rejected value.
+	timeout = p_timeout < 0 ? TIMEOUT_INHERIT : p_timeout;
 	emit_changed();
 }
 
@@ -223,16 +223,18 @@ double HTTPRequestTarget::get_timeout() const {
 	return timeout;
 }
 
-void HTTPRequestTarget::set_accept_gzip(bool p_accept_gzip) {
-	accept_gzip = p_accept_gzip;
+void HTTPRequestTarget::set_gzip(GzipMode p_gzip) {
+	ERR_FAIL_INDEX(int(p_gzip), int(GZIP_MODE_OFF) + 1);
+	gzip = p_gzip;
 	emit_changed();
 }
 
-bool HTTPRequestTarget::is_accepting_gzip() const {
-	return accept_gzip;
+HTTPRequestTarget::GzipMode HTTPRequestTarget::get_gzip() const {
+	return gzip;
 }
 
 void HTTPRequestTarget::set_max_redirects(int p_max_redirects) {
+	ERR_FAIL_COND(p_max_redirects < MAX_REDIRECTS_INHERIT);
 	max_redirects = p_max_redirects;
 	emit_changed();
 }
@@ -331,6 +333,15 @@ void HTTPRequestTarget::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+bool HTTPRequestTarget::_set(const StringName &p_name, const Variant &p_value) {
+	// Targets saved before `gzip` existed store `accept_gzip` (only `false` is ever written).
+	if (p_name == "accept_gzip") {
+		set_gzip(bool(p_value) ? GZIP_MODE_ON : GZIP_MODE_OFF);
+		return true;
+	}
+	return false;
+}
+
 void HTTPRequestTarget::_bind_methods() {
 	ClassDB::bind_static_method("HTTPRequestTarget", D_METHOD("fill_placeholders", "text", "variables"), &HTTPRequestTarget::fill_placeholders);
 	ClassDB::bind_static_method("HTTPRequestTarget", D_METHOD("encode_query", "fields"), &HTTPRequestTarget::encode_query);
@@ -354,8 +365,8 @@ void HTTPRequestTarget::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_body_data"), &HTTPRequestTarget::get_body_data);
 	ClassDB::bind_method(D_METHOD("set_timeout", "timeout"), &HTTPRequestTarget::set_timeout);
 	ClassDB::bind_method(D_METHOD("get_timeout"), &HTTPRequestTarget::get_timeout);
-	ClassDB::bind_method(D_METHOD("set_accept_gzip", "enable"), &HTTPRequestTarget::set_accept_gzip);
-	ClassDB::bind_method(D_METHOD("is_accepting_gzip"), &HTTPRequestTarget::is_accepting_gzip);
+	ClassDB::bind_method(D_METHOD("set_gzip", "gzip"), &HTTPRequestTarget::set_gzip);
+	ClassDB::bind_method(D_METHOD("get_gzip"), &HTTPRequestTarget::get_gzip);
 	ClassDB::bind_method(D_METHOD("set_max_redirects", "amount"), &HTTPRequestTarget::set_max_redirects);
 	ClassDB::bind_method(D_METHOD("get_max_redirects"), &HTTPRequestTarget::get_max_redirects);
 
@@ -376,13 +387,17 @@ void HTTPRequestTarget::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "body_data"), "set_body_data", "get_body_data");
 
 	ADD_GROUP("Options", "");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "timeout", PROPERTY_HINT_RANGE, "0,3600,0.1,or_greater,suffix:s"), "set_timeout", "get_timeout");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "accept_gzip"), "set_accept_gzip", "is_accepting_gzip");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_redirects", PROPERTY_HINT_RANGE, "-1,64"), "set_max_redirects", "get_max_redirects");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "timeout", PROPERTY_HINT_RANGE, "-1,3600,0.1,or_greater,suffix:s"), "set_timeout", "get_timeout");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "gzip", PROPERTY_HINT_ENUM, "Inherit,On,Off"), "set_gzip", "get_gzip");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_redirects", PROPERTY_HINT_RANGE, "-2,64"), "set_max_redirects", "get_max_redirects");
 
 	BIND_ENUM_CONSTANT(BODY_TYPE_NONE);
 	BIND_ENUM_CONSTANT(BODY_TYPE_TEXT);
 	BIND_ENUM_CONSTANT(BODY_TYPE_JSON);
 	BIND_ENUM_CONSTANT(BODY_TYPE_FORM_URLENCODED);
 	BIND_ENUM_CONSTANT(BODY_TYPE_BINARY);
+
+	BIND_ENUM_CONSTANT(GZIP_MODE_INHERIT);
+	BIND_ENUM_CONSTANT(GZIP_MODE_ON);
+	BIND_ENUM_CONSTANT(GZIP_MODE_OFF);
 }

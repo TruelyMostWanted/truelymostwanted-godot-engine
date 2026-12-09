@@ -47,6 +47,16 @@ public:
 		BODY_TYPE_BINARY,
 	};
 
+	enum GzipMode {
+		GZIP_MODE_INHERIT,
+		GZIP_MODE_ON,
+		GZIP_MODE_OFF,
+	};
+
+	// Values of the shared fields that mean "use the value of the HTTPRequest node".
+	static constexpr double TIMEOUT_INHERIT = -1.0;
+	static constexpr int MAX_REDIRECTS_INHERIT = -2;
+
 private:
 	String url;
 	HTTPClient::Method method = HTTPClient::METHOD_GET;
@@ -56,9 +66,9 @@ private:
 	String body_text;
 	Dictionary body_fields;
 	PackedByteArray body_data;
-	double timeout = 0.0;
-	bool accept_gzip = true;
-	int max_redirects = 8;
+	double timeout = TIMEOUT_INHERIT;
+	GzipMode gzip = GZIP_MODE_INHERIT;
+	int max_redirects = MAX_REDIRECTS_INHERIT;
 
 	static Variant _fill_variant(const Variant &p_value, const Dictionary &p_variables);
 	bool _has_header(const String &p_name) const;
@@ -66,6 +76,7 @@ private:
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
+	bool _set(const StringName &p_name, const Variant &p_value);
 
 public:
 	static String fill_placeholders(const String &p_text, const Dictionary &p_variables);
@@ -99,8 +110,8 @@ public:
 	void set_timeout(double p_timeout);
 	double get_timeout() const;
 
-	void set_accept_gzip(bool p_accept_gzip);
-	bool is_accepting_gzip() const;
+	void set_gzip(GzipMode p_gzip);
+	GzipMode get_gzip() const;
 
 	void set_max_redirects(int p_max_redirects);
 	int get_max_redirects() const;
@@ -112,3 +123,4 @@ public:
 };
 
 VARIANT_ENUM_CAST(HTTPRequestTarget::BodyType);
+VARIANT_ENUM_CAST(HTTPRequestTarget::GzipMode);

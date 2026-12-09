@@ -62,7 +62,7 @@ namespace TestFlowGraphDialogue {
 	return option;
 }
 
-// Saves a short silent WAV as a .tres file and returns its path.
+// Saves a short silent WAV as a .wav file and returns its path.
 [[maybe_unused]] static String save_voice(const String &p_file) {
 	Ref<AudioStreamWAV> wav;
 	wav.instantiate();
@@ -274,7 +274,7 @@ TEST_CASE("[Audio][FlowGraphDialogue] Voice source, lazy voice and portrait") {
 
 	// Recorded audio always wins; it is loaded only when asked for.
 	anna->set_tts_persona(persona);
-	line->set_voice_path(save_voice("dialogue_voice.tres"));
+	line->set_voice_path(save_voice("dialogue_voice.wav"));
 	CHECK(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_STREAM);
 	CHECK(line->load_voice().is_valid());
 	// A negative duration is the voice length (4410 samples at 44100 Hz).
@@ -379,7 +379,7 @@ TEST_CASE("[SceneTree][Audio][FlowGraphDialogue] FlowGraphPlayer voices lines") 
 	Ref<DialogueLineNode> first;
 	first.instantiate();
 	first->set_text("Ready?");
-	first->set_voice_path(save_voice("dialogue_voice_player.tres"));
+	first->set_voice_path(save_voice("dialogue_voice_player.wav"));
 	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
 	const int first_id = graph->add_node(first);
 	Ref<DialogueLineNode> second;

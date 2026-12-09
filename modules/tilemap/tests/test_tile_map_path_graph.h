@@ -34,7 +34,10 @@
 #include "../tile_map_path_graph.h"
 #include "../tile_set.h"
 
+#include "core/os/os.h"
 #include "core/templates/hash_set.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/placeholder_textures.h"
 #include "servers/rendering/rendering_server.h"
 #include "tests/signal_watcher.h"
@@ -691,6 +694,226 @@ TEST_CASE("[SceneTree][TileMapPathGraph] Masks with jumping enabled are ignored 
 	graph->get_astar_grid()->set_jumping_enabled(false);
 	CHECK(graph->get_cell_path(Vector2i(0, 0), Vector2i(2, 0)).is_empty());
 	memdelete(layer);
+}
+
+TEST_CASE("[TileMapPathGraph] Tile exits from custom data values: 0 is all, a toggle keeps at least one exit") {
+	CHECK(TileMapPathGraph::value_to_neighbors(0) == 255);
+	CHECK(TileMapPathGraph::value_to_neighbors(247) == 247);
+	CHECK(TileMapPathGraph::value_to_neighbors(256) == 255); // The low byte is 0: not set.
+
+	// Square: 8 bits. Closing bit 3 of "all" gives 247, opening it again stores 0 (unset).
+	CHECK(TileMapPathGraph::toggle_value_exit(0, 8, 255) == 247);
+	CHECK(TileMapPathGraph::toggle_value_exit(247, 8, 255) == 0);
+	CHECK(TileMapPathGraph::toggle_value_exit(247, 1, 255) == 246);
+	// Hexagon: 6 bits. A bit outside the shape changes nothing, "all" is the 6 bits.
+	CHECK(TileMapPathGraph::toggle_value_exit(0, 1, 63) == 62);
+	CHECK(TileMapPathGraph::toggle_value_exit(62, 1, 63) == 0);
+	CHECK(TileMapPathGraph::toggle_value_exit(0, 128, 63) == 0);
+	// The last open exit stays open: close every other exit first.
+	CHECK(TileMapPathGraph::toggle_value_exit(4, 4, 255) == 4);
+	CHECK(TileMapPathGraph::toggle_value_exit(4, 1, 255) == 5);
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] The default neighbors data layer comes from the project setting") {
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	CHECK(options->get_neighbors_data_layer() == "path_neighbors");
+	CHECK(TileMapPathGraphOptions::get_default_neighbors_data_layer() == "path_neighbors");
+	CHECK_FALSE(options->is_auto_update());
+
+	// Without such a layer every tile has all exits, and the build does not warn about the default name.
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_tile_set(tile_set);
+	fill(layer, Rect2i(0, 0, 3, 1), FLOOR);
+	Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == TileMapPathGraph::NEIGHBORS_ALL);
+
+	// With an int layer of that name, the default options read it.
+	tile_set->add_custom_data_layer();
+	tile_set->set_custom_data_layer_name(2, "path_neighbors");
+	tile_set->set_custom_data_layer_type(2, Variant::INT);
+	Ref<TileSetAtlasSource> atlas = tile_set->get_source(0);
+	atlas->get_tile_data(MUD, 0)->set_custom_data("path_neighbors", TileMapPathGraph::NEIGHBORS_ALL & ~TileMapPathGraph::NEIGHBOR_0);
+	layer->set_cell(Vector2i(1, 0), 0, MUD);
+	graph = TileMapPathGraph::create(layer, make_options());
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == (TileMapPathGraph::NEIGHBORS_ALL & ~TileMapPathGraph::NEIGHBOR_0));
+	CHECK(graph->get_cell_path(Vector2i(0, 0), Vector2i(2, 0)).is_empty());
+	CHECK(graph->get_cell_path(Vector2i(2, 0), Vector2i(0, 0)).size() == 3);
+	memdelete(layer);
+}
+
+static TileMapLayer *make_layer_in_tree(const Ref<TileSet> &p_tile_set, const Rect2i &p_rect) {
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_tile_set(p_tile_set);
+	SceneTree::get_singleton()->get_root()->add_child(layer);
+	fill(layer, p_rect, FLOOR);
+	layer->update_internals(); // Flush the dirty cells of the fill.
+	return layer;
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] auto_update runs one update_cells() per update pass of the layer") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	TileMapLayer *layer = make_layer_in_tree(tile_set, Rect2i(0, 0, 5, 3));
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+	SIGNAL_WATCH(graph.ptr(), "updated");
+	CHECK(graph->get_cell_path(Vector2i(0, 1), Vector2i(4, 1)).size() == 5);
+
+	// A batch of set_cell() calls is one pass and one update; the path follows without update_cells().
+	for (int y = 0; y < 3; y++) {
+		layer->set_cell(Vector2i(2, y), 0, WALL);
+	}
+	CHECK(graph->get_cell_path(Vector2i(0, 1), Vector2i(4, 1)).size() == 5); // Not before the pass.
+	layer->update_internals();
+	CHECK(graph->is_cell_blocked(Vector2i(2, 1)));
+	CHECK(graph->get_cell_path(Vector2i(0, 1), Vector2i(4, 1)).is_empty());
+	Array no_args;
+	Array one_call;
+	one_call.push_back(no_args);
+	SIGNAL_CHECK("updated", one_call);
+
+	// A pass without a change does nothing.
+	layer->update_internals();
+	SIGNAL_CHECK_FALSE("updated");
+
+	// Erasing and painting an exit tile follow too.
+	layer->set_cell(Vector2i(2, 1), 0, FLOOR);
+	layer->update_internals();
+	CHECK(graph->get_cell_path(Vector2i(0, 1), Vector2i(4, 1)).size() == 5);
+	SIGNAL_DISCARD("updated");
+
+	// With auto_update off the graph stays as it is until update_cells().
+	options->set_auto_update(false);
+	layer->set_cell(Vector2i(2, 1), 0, WALL);
+	layer->update_internals();
+	SIGNAL_CHECK_FALSE("updated");
+	CHECK_FALSE(graph->is_cell_blocked(Vector2i(2, 1)));
+
+	// A graph that was never built is not built by the pass.
+	options->set_auto_update(true);
+	Ref<TileMapPathGraph> unbuilt;
+	unbuilt.instantiate();
+	unbuilt->set_options(options);
+	unbuilt->set_layer(layer);
+	layer->set_cell(Vector2i(0, 0), 0, WALL);
+	layer->update_internals();
+	CHECK(unbuilt->get_region() == Rect2i());
+	CHECK(graph->is_cell_blocked(Vector2i(0, 0)));
+
+	// Freed graphs leave the layer; a freed layer leaves the graph.
+	unbuilt.unref();
+	graph->set_layer(nullptr);
+	layer->set_cell(Vector2i(0, 1), 0, WALL);
+	layer->update_internals();
+	CHECK_FALSE(graph->is_cell_blocked(Vector2i(0, 1)));
+	graph->set_layer(layer);
+	memdelete(layer);
+	CHECK(graph->get_layer() == nullptr);
+	SIGNAL_UNWATCH(graph.ptr(), "updated");
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] auto_update follows a hidden or disabled layer") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	TileMapLayer *layer = make_layer_in_tree(tile_set, Rect2i(0, 0, 5, 3));
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+
+	// A hidden logic layer still drives its graph.
+	layer->set_visible(false);
+	layer->update_internals();
+	layer->set_cell(Vector2i(2, 1), 0, WALL);
+	layer->update_internals();
+	CHECK(graph->is_cell_blocked(Vector2i(2, 1)));
+
+	// A disabled layer too.
+	layer->set_visible(true);
+	layer->set_enabled(false);
+	layer->update_internals();
+	layer->set_cell(Vector2i(2, 1), 0, FLOOR);
+	layer->update_internals();
+	CHECK_FALSE(graph->is_cell_blocked(Vector2i(2, 1)));
+
+	graph->set_layer(nullptr);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] auto_update applies tile exits painted into the map on the graph backend") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_HEXAGON, TileSet::TILE_LAYOUT_STACKED);
+	tile_set->add_custom_data_layer();
+	tile_set->set_custom_data_layer_name(2, "path_neighbors");
+	tile_set->set_custom_data_layer_type(2, Variant::INT);
+	Ref<TileSetAtlasSource> atlas = tile_set->get_source(0);
+	TileMapLayer *layer = make_layer_in_tree(tile_set, Rect2i(0, 0, 4, 1));
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	const Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+	REQUIRE(graph->get_backend() == TileMapPathGraph::BACKEND_GRAPH);
+	CHECK(graph->get_cell_path(Vector2i(0, 0), Vector2i(3, 0)).size() == 4);
+
+	// A fence tile closes every exit but one in its data: the cell mask follows the painted tile.
+	atlas->get_tile_data(MUD, 0)->set_custom_data("path_neighbors", TileMapPathGraph::NEIGHBOR_1);
+	layer->set_cell(Vector2i(1, 0), 0, MUD);
+	layer->update_internals();
+	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == TileMapPathGraph::NEIGHBOR_1);
+	memdelete(layer);
+}
+
+static void measure_update(TileSet::TileShape p_shape, TileSet::TileLayout p_layout, const char *p_label) {
+	const int size = 400;
+	const Ref<TileSet> tile_set = make_tile_set(p_shape, p_layout);
+	TileMapLayer *layer = make_layer_in_tree(tile_set, Rect2i(0, 0, size, size));
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	const Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+
+	TypedArray<Vector2i> batch;
+	for (int i = 0; i < 1000; i++) {
+		batch.push_back(Vector2i(i % 40, i / 40));
+	}
+	const uint64_t t0 = OS::get_singleton()->get_ticks_usec();
+	graph->update_cells(batch);
+	const uint64_t t1 = OS::get_singleton()->get_ticks_usec();
+
+	// One pass of the layer with 1,000 changed cells, without and with auto_update (the difference is the graph).
+	for (int i = 0; i < 1000; i++) {
+		layer->set_cell(Vector2i(i % 40, i / 40), 0, WALL);
+	}
+	const uint64_t t2 = OS::get_singleton()->get_ticks_usec();
+	layer->update_internals();
+	const uint64_t t3 = OS::get_singleton()->get_ticks_usec();
+	CHECK_FALSE(graph->is_cell_blocked(Vector2i(0, 0)));
+
+	options->set_auto_update(true);
+	for (int i = 0; i < 1000; i++) {
+		layer->set_cell(Vector2i(i % 40, i / 40), 0, FLOOR);
+	}
+	const uint64_t t4 = OS::get_singleton()->get_ticks_usec();
+	layer->update_internals();
+	const uint64_t t5 = OS::get_singleton()->get_ticks_usec();
+	CHECK_FALSE(graph->is_cell_blocked(Vector2i(0, 0)));
+
+	// Passes without a change, with auto_update on and off.
+	const int idle_passes = 100;
+	const uint64_t t6 = OS::get_singleton()->get_ticks_usec();
+	for (int i = 0; i < idle_passes; i++) {
+		layer->update_internals();
+	}
+	const uint64_t t7 = OS::get_singleton()->get_ticks_usec();
+	options->set_auto_update(false);
+	for (int i = 0; i < idle_passes; i++) {
+		layer->update_internals();
+	}
+	const uint64_t t8 = OS::get_singleton()->get_ticks_usec();
+
+	MESSAGE(vformat("%s %dx%d: update_cells(1000) %.2f ms; pass with 1000 changed cells: auto_update off %.2f ms, on %.2f ms (set_cell loops %.2f / %.2f ms); idle pass: on %.4f ms, off %.4f ms", p_label, size, size, (t1 - t0) / 1000.0, (t3 - t2) / 1000.0, (t5 - t4) / 1000.0, (t2 - t1) / 1000.0, (t4 - t3) / 1000.0, (t7 - t6) / 1000.0 / idle_passes, (t8 - t7) / 1000.0 / idle_passes));
+	memdelete(layer);
+}
+
+// Run on demand for the numbers in #512: `--test --test-case="*400x400*" --no-skip`.
+TEST_CASE("[SceneTree][TileMapPathGraph] Measurements of update_cells() and auto_update on 400x400 cells" * doctest::skip()) {
+	measure_update(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED, "grid, square");
+	measure_update(TileSet::TILE_SHAPE_HEXAGON, TileSet::TILE_LAYOUT_STACKED, "graph, hexagon");
 }
 
 } // namespace TestTileMapPathGraph

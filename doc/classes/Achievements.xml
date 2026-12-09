@@ -4,7 +4,7 @@
 		A set of [Achievement] definitions of a game, loaded into [AchievementsServer].
 	</brief_description>
 	<description>
-		A [Achievements] resource groups the [Achievement]s of a game, a mod or a pack. Load it with [method AchievementsServer.load_achievements] or [method AchievementsServer.add_achievements], or set it as [member ProjectSettings.achievements/definitions]. A file [code]achievements.json[/code] in a mounted pack is loaded with [member ProjectSettings.achievements/auto_load_packs].
+		A [Achievements] resource groups the [Achievement]s of a game, a mod or a pack. Load it with [method AchievementsServer.load_achievements] or [method AchievementsServer.add_achievements], or set it as [member ProjectSettings.analytics/achievements/definitions]. A file [code]achievements.json[/code] in a mounted pack is loaded with [member ProjectSettings.analytics/achievements/auto_load_packs].
 		A non-empty [member id] is added as a prefix to the ids of its entries ([code]id/local_id[/code]), so packs do not clash. On the same full id the resource with the higher [member priority] wins.
 	</description>
 	<tutorials>
@@ -23,6 +23,21 @@
 			<param index="1" name="base_dir" type="String" default="&quot;&quot;" />
 			<description>
 				Fills the resource from the JSON text of a [code]achievements.json[/code]: [member id], [member priority] and [member entries]. Returns [constant ERR_PARSE_ERROR] for text that is no JSON object.
+			</description>
+		</method>
+		<method name="set_from_data_table">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<description>
+				Replaces [member entries] with the rows of [param table], in its order: the inverse of [method to_data_table]. Rows are matched by column name; [code skip-lint]id[/code] is required, every other column is optional. A row with the [code skip-lint]id[/code] of an existing [Achievement] updates that achievement, so references to it stay valid; any other row makes a new one. A row without [code skip-lint]id[/code] is skipped, so new empty rows of the Data Table dock are ignored. An empty or missing text cell is an empty text, a missing [code]match_mode[/code] is [code]"all"[/code]. [member id] and [member priority] are not changed.
+				The [code]conditions[/code] text is [code]&lt;statistic id&gt; &lt;op&gt; &lt;value&gt;[/code] with [code];[/code] between conditions, where [code]&lt;op&gt;[/code] is [code]==[/code], [code]!=[/code], [code]&lt;[/code], [code]&lt;=[/code], [code]&gt;[/code] or [code]&gt;=[/code], for example [code]games_played &gt;= 1; meatpack/kills &gt; 10[/code]. An empty text means no conditions. The icon cells are resource paths; an empty cell means no icon, except that an icon without a path stays when the cell is empty.
+				A [code]conditions[/code] text that cannot be parsed and an icon that cannot be loaded keep the old value of that cell, print an error and make the result [constant ERR_PARSE_ERROR]; the other cells are applied. A new achievement whose [code]conditions[/code] text cannot be parsed is not added (also [constant ERR_PARSE_ERROR] with an error). The Data Table dock shows the printed error in its status bar, and the cell shows the kept value again. Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if it has no [code skip-lint]id[/code] column, the same [code skip-lint]id[/code] in two rows or a [code]match_mode[/code] that is not [code]"all"[/code] or [code]"any"[/code]. In these cases the resource is not changed.
+			</description>
+		</method>
+		<method name="to_data_table" qualifiers="const">
+			<return type="DataTable" />
+			<description>
+				Returns a new [DataTable] with one row per achievement of [member entries] and the columns [code skip-lint]id[/code], [code]display_name[/code], [code]description[/code], [code]icon[/code], [code]icon_locked[/code] (String, the [code]res://[/code] path; no cell for no icon or an icon without path), [code]hidden[/code] (bool), [code]hidden_text[/code], [code]category[/code] (String), [code]order[/code] (int), [code]match_mode[/code] (String, [code]"all"[/code] or [code]"any"[/code]) and [code]conditions[/code] (String, for example [code]games_played &gt;= 1; kills &gt; 10[/code]; see [method set_from_data_table]). The [code skip-lint]id[/code] column is unique, so [method DataTable.validate] reports an id that is in two rows. The table is a copy: changing it does not change the resource until [method set_from_data_table] is called. The Data Tables dock opens the resource through this method.
 			</description>
 		</method>
 		<method name="to_json" qualifiers="const">

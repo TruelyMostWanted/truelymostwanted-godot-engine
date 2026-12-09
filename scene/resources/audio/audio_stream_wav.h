@@ -124,6 +124,9 @@ private:
 
 	Dictionary tags;
 
+	// The samples as PCM: IMA ADPCM and QOA decoded to 16 bits, 8-bit and 16-bit data as they are.
+	Vector<uint8_t> _decode_to_pcm() const;
+
 protected:
 	static void _bind_methods();
 
