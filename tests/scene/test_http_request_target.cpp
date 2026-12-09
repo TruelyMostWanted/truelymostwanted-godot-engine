@@ -46,16 +46,75 @@ static bool has_line(const PackedStringArray &p_lines, const String &p_line) {
 	return p_lines.has(p_line);
 }
 
-TEST_CASE("[HTTPRequestTarget] Defaults match HTTPRequest") {
+TEST_CASE("[HTTPRequestTarget] Defaults inherit the shared fields") {
 	Ref<HTTPRequestTarget> target;
 	target.instantiate();
 	CHECK(target->get_method() == HTTPClient::METHOD_GET);
 	CHECK(target->get_body_type() == HTTPRequestTarget::BODY_TYPE_NONE);
-	CHECK(target->get_timeout() == 0.0);
-	CHECK(target->is_accepting_gzip());
-	CHECK(target->get_max_redirects() == 8);
+	CHECK(target->get_timeout() == HTTPRequestTarget::TIMEOUT_INHERIT);
+	CHECK(target->get_gzip() == HTTPRequestTarget::GZIP_MODE_INHERIT);
+	CHECK(target->get_max_redirects() == HTTPRequestTarget::MAX_REDIRECTS_INHERIT);
 	CHECK(target->build_body().is_empty());
 	CHECK(target->build_headers().is_empty());
+}
+
+TEST_CASE("[HTTPRequestTarget] Shared fields accept their own values and the inherit values") {
+	Ref<HTTPRequestTarget> target;
+	target.instantiate();
+
+	target->set_timeout(5.0);
+	CHECK(target->get_timeout() == 5.0);
+	target->set_timeout(0.0);
+	CHECK(target->get_timeout() == 0.0);
+	target->set_timeout(HTTPRequestTarget::TIMEOUT_INHERIT);
+	CHECK(target->get_timeout() == HTTPRequestTarget::TIMEOUT_INHERIT);
+
+	target->set_max_redirects(-1);
+	CHECK(target->get_max_redirects() == -1);
+	target->set_max_redirects(3);
+	CHECK(target->get_max_redirects() == 3);
+	target->set_max_redirects(HTTPRequestTarget::MAX_REDIRECTS_INHERIT);
+	CHECK(target->get_max_redirects() == HTTPRequestTarget::MAX_REDIRECTS_INHERIT);
+
+	target->set_gzip(HTTPRequestTarget::GZIP_MODE_OFF);
+	CHECK(target->get_gzip() == HTTPRequestTarget::GZIP_MODE_OFF);
+	target->set_gzip(HTTPRequestTarget::GZIP_MODE_ON);
+	CHECK(target->get_gzip() == HTTPRequestTarget::GZIP_MODE_ON);
+}
+
+TEST_CASE("[HTTPRequestTarget] A stored accept_gzip is read into gzip") {
+	Ref<HTTPRequestTarget> target;
+	target.instantiate();
+
+	target->set("accept_gzip", false);
+	CHECK(target->get_gzip() == HTTPRequestTarget::GZIP_MODE_OFF);
+	target->set("accept_gzip", true);
+	CHECK(target->get_gzip() == HTTPRequestTarget::GZIP_MODE_ON);
+}
+
+TEST_CASE("[HTTPRequest] The target property stores the resource and leaves the node's values alone") {
+	HTTPRequest *request = memnew(HTTPRequest);
+	CHECK(request->get_target().is_null());
+
+	Ref<HTTPRequestTarget> target;
+	target.instantiate();
+	target->set_timeout(7.0);
+	target->set_max_redirects(2);
+	target->set_gzip(HTTPRequestTarget::GZIP_MODE_OFF);
+	request->set_target(target);
+
+	CHECK(request->get_target() == target);
+	CHECK(request->get_timeout() == 0.0);
+	CHECK(request->get_max_redirects() == 8);
+	CHECK(request->is_accepting_gzip());
+
+	// Neither a target argument nor the property: an error, not a request.
+	request->set_target(Ref<HTTPRequestTarget>());
+	ERR_PRINT_OFF;
+	CHECK(request->request_target(Ref<HTTPRequestTarget>()) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+
+	memdelete(request);
 }
 
 TEST_CASE("[HTTPRequestTarget] Placeholders") {
