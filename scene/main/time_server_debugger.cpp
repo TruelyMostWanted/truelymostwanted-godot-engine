@@ -34,6 +34,7 @@
 
 #include "core/debugger/engine_debugger.h"
 #include "scene/main/time_server.h"
+#include "scene/resources/clock_calendar.h"
 
 namespace TimeServerDebugger {
 
@@ -47,7 +48,18 @@ static Array _get_clocks(const TimeServer *p_server) {
 		entry["kind"] = (int)p_server->clock_get_kind(name);
 		entry["builtin"] = p_server->is_builtin_clock(name);
 		entry["time"] = p_server->clock_get_time(name);
-		entry["text"] = p_server->clock_format(name, p_server->clock_get_kind(name) == Clock::CLOCK_KIND_SESSION || p_server->clock_get_kind(name) == Clock::CLOCK_KIND_PLAY ? String("{dd}:{hh}:{mm}:{ss}") : String("{year}-{month}-{day} {hh}:{mm}:{ss}"));
+		const bool duration = p_server->clock_get_kind(name) == Clock::CLOCK_KIND_SESSION || p_server->clock_get_kind(name) == Clock::CLOCK_KIND_PLAY;
+		// The same date text as the Inspector summary of a clock.
+		entry["text"] = p_server->clock_format(name, duration ? String("{dd}:{hh}:{mm}:{ss}") : String("{day} {month_name}, year {year}, {hh}:{mm}:{ss}"));
+		const Ref<ClockCalendar> calendar = p_server->clock_get_calendar(name);
+		if (calendar.is_valid()) {
+			// What "Set time..." needs to edit the date.
+			Dictionary calendar_data;
+			calendar_data["days_per_month"] = calendar->get_days_per_month();
+			calendar_data["hours_per_day"] = calendar->get_hours_per_day();
+			calendar_data["minutes_per_hour"] = calendar->get_minutes_per_hour();
+			entry["calendar"] = calendar_data;
+		}
 		entry["scale"] = p_server->clock_get_time_scale(name);
 		entry["paused"] = p_server->clock_is_paused(name);
 		clocks.push_back(entry);

@@ -4,7 +4,7 @@
 		A [Label] that shows a clock of [TimeServer].
 	</brief_description>
 	<description>
-		Use a [ClockLabel] when you want to show the play time in a pause menu or the date in a HUD without a script. It shows the clock [member clock] with the text [member format] and updates when [TimeServer] emits [signal TimeServer.clock_unit_changed] for [member refresh], when the clock is set with [method TimeServer.clock_set_time] or [method TimeServer.set_state], and when it is paused or resumed, never per frame. The text is not stored in the scene. If the clock does not exist, the text is empty.
+		Use a [ClockLabel] when you want to show the play time in a pause menu or the date in a HUD without a script. It shows the clock [member clock] with the text [member format] and updates when [TimeServer] emits [signal TimeServer.clock_unit_changed] for [member refresh], when the clock is set with [method TimeServer.clock_set_time] or [method TimeServer.set_state], and when it is paused or resumed, never per frame. The text is not stored in the scene. If the clock does not exist, the text is empty. In the editor no clock runs: the label shows [member format] applied to a sample time (Saturday, 15 March 2025, 09:41:07) so you can place and size it.
 		[codeblock]
 		func _ready():
 			$PlayTime.clock = &amp;"play"

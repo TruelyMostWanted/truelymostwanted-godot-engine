@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "editor/editor_string_names.h"
+#include "editor/inspector/clock_inspector_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
@@ -43,6 +44,7 @@
 #include "scene/main/time_server_debugger.h"
 #include "scene/main/timer.h"
 #include "scene/resources/clock.h"
+#include "scene/resources/clock_calendar.h"
 #include "scene/scene_string_names.h"
 
 void TimeDebuggerPanel::_refresh() {
@@ -113,6 +115,7 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 	clocks->clear();
 	TreeItem *root = clocks->create_item();
 	TreeItem *to_select = nullptr;
+	TreeItem *first_clock = nullptr;
 	// The clocks of the project first, they are the ones to look at; the built-in clocks follow.
 	Array ordered;
 	for (int pass = 0; pass < 2; pass++) {
@@ -122,26 +125,41 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 			}
 		}
 	}
+	const Color gray = clocks->get_theme_color(SNAME("font_readonly_color"), EditorStringName(Editor));
+	if (ordered.is_empty() || bool(Dictionary(ordered[0])["builtin"])) {
+		TreeItem *hint = clocks->create_item(root);
+		hint->set_text(0, TTR("No clocks in the project setting time/clocks"));
+		for (int column = 0; column < clocks->get_columns(); column++) {
+			hint->set_selectable(column, false);
+			hint->set_custom_color(column, gray);
+		}
+	}
 	for (int idx = 0; idx < ordered.size(); idx++) {
 		const Dictionary entry = ordered[idx];
 		TreeItem *item = clocks->create_item(root);
+		if (!first_clock) {
+			first_clock = item;
+		}
 		const StringName name = entry["name"];
 		const bool builtin = entry["builtin"];
 		item->set_text(0, name);
 		item->set_metadata(0, entry);
 		item->set_text(1, builtin ? TTR("Built-in") + ", " + time_debugger_kind_name(entry["kind"]) : time_debugger_kind_name(entry["kind"]));
 		item->set_text(2, entry["text"]);
+		for (int column = 0; column < clocks->get_columns(); column++) {
+			item->set_tooltip_text(column, item->get_text(column));
+		}
 		item->set_text(3, vformat("x%s", String::num(double(entry["scale"]))));
 		item->set_text(4, bool(entry["paused"]) ? TTR("Paused") : String());
 		if (builtin) {
-			item->set_custom_color(0, clocks->get_theme_color(SNAME("font_readonly_color"), EditorStringName(Editor)));
+			item->set_custom_color(0, gray);
 		}
 		if (name == selected) {
 			to_select = item;
 		}
 	}
-	if (!to_select && root->get_first_child()) {
-		to_select = root->get_first_child();
+	if (!to_select) {
+		to_select = first_clock;
 	}
 	if (to_select) {
 		to_select->select(0);
@@ -158,6 +176,14 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 
 	timers->clear();
 	TreeItem *timer_root = timers->create_item();
+	if (p_timers.is_empty()) {
+		TreeItem *hint = timers->create_item(timer_root);
+		hint->set_text(0, TTR("No timers on this clock"));
+		for (int column = 0; column < timers->get_columns(); column++) {
+			hint->set_selectable(column, false);
+			hint->set_custom_color(column, gray);
+		}
+	}
 	for (int idx = 0; idx < p_timers.size(); idx++) {
 		const Dictionary entry = p_timers[idx];
 		TreeItem *item = timers->create_item(timer_root);
@@ -165,6 +191,9 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 		item->set_text(0, name.is_empty() ? TTR("(unnamed)") : name);
 		item->set_text(1, vformat("%s s", String::num(double(entry["left"]), 2)));
 		item->set_text(2, !bool(entry["running"]) ? TTR("Stopped") : (bool(entry["paused"]) ? TTR("Paused") : TTR("Running")));
+		for (int column = 0; column < timers->get_columns(); column++) {
+			item->set_tooltip_text(column, item->get_text(column));
+		}
 	}
 	updating = false;
 	_update_controls();
@@ -213,6 +242,26 @@ void TimeDebuggerPanel::_set_time_pressed() {
 	}
 	const Dictionary entry = item->get_metadata(0);
 	set_time_dialog->set_title(vformat(TTR("Set time of clock %s"), selected));
+	set_time_simulation = int(entry["kind"]) == Clock::CLOCK_KIND_SIMULATION;
+	set_time_edit->set_visible(!set_time_simulation);
+	set_time_date->set_visible(set_time_simulation);
+	set_time_calendar.unref();
+	if (set_time_simulation) {
+		// The date fields follow the calendar of the clock in the game (none: Gregorian).
+		if (entry.has("calendar")) {
+			const Dictionary calendar_data = entry["calendar"];
+			set_time_calendar.instantiate();
+			set_time_calendar->set_days_per_month(calendar_data["days_per_month"]);
+			set_time_calendar->set_hours_per_day(calendar_data["hours_per_day"]);
+			set_time_calendar->set_minutes_per_hour(calendar_data["minutes_per_hour"]);
+		}
+		set_time_label->set_text(TTR("New date of the clock (a new time starts at second 0)."));
+		set_time_date->set_time(set_time_calendar, entry["time"], false);
+		set_time_dialog->popup_centered(Size2(420, 0) * EDSCALE);
+		set_time_date->get_field(0)->get_line_edit()->grab_focus();
+		return;
+	}
+	set_time_label->set_text(TTR("New time of the clock in seconds (a session clock counts from the start of the game)."));
 	set_time_edit->set_text(String::num(double(entry["time"]), 3));
 	set_time_dialog->popup_centered(Size2(360, 0) * EDSCALE);
 	set_time_edit->grab_focus();
@@ -220,13 +269,22 @@ void TimeDebuggerPanel::_set_time_pressed() {
 }
 
 void TimeDebuggerPanel::_set_time_confirmed() {
-	const String text = set_time_edit->get_text().strip_edges();
-	if (!text.is_valid_float() || selected_builtin) {
+	if (selected_builtin) {
 		return;
+	}
+	double time = 0.0;
+	if (set_time_simulation) {
+		time = set_time_date->get_time(set_time_calendar);
+	} else {
+		const String text = set_time_edit->get_text().strip_edges();
+		if (!text.is_valid_float()) {
+			return;
+		}
+		time = text.to_float();
 	}
 	Array args;
 	args.push_back(selected);
-	args.push_back(text.to_float());
+	args.push_back(time);
 	session->send_message("time:set_time", args);
 	_refresh();
 }
@@ -248,22 +306,24 @@ TimeDebuggerPanel::TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session
 	pause_button->connect(SceneStringName(toggled), callable_mp(this, &TimeDebuggerPanel::_pause_toggled));
 	toolbar->add_child(pause_button);
 	Label *speed_label = memnew(Label);
-	speed_label->set_text(TTR("Speed"));
+	speed_label->set_text(TTR("Time Scale"));
 	toolbar->add_child(speed_label);
 	speed_box = memnew(SpinBox);
 	speed_box->set_min(0);
 	speed_box->set_max(100000);
 	speed_box->set_step(0.01);
 	speed_box->set_custom_arrow_step(1);
-	speed_box->set_tooltip_text(TTR("Game seconds per real second of the selected clock."));
+	speed_box->set_tooltip_text(TTR("Time scale of the selected clock: game seconds per real second."));
 	speed_box->connect(SceneStringName(value_changed), callable_mp(this, &TimeDebuggerPanel::_speed_changed));
 	toolbar->add_child(speed_box);
 	set_time_button = memnew(Button);
 	set_time_button->set_text(TTR("Set time..."));
+	set_time_button->set_tooltip_text(TTR("Jumps the selected clock to a new time. Not for the built-in clocks and the real clock."));
 	set_time_button->connect(SceneStringName(pressed), callable_mp(this, &TimeDebuggerPanel::_set_time_pressed));
 	toolbar->add_child(set_time_button);
 
-	HSplitContainer *split = memnew(HSplitContainer);
+	// The clocks above, the timers of the selected clock below: both trees get the full width.
+	VSplitContainer *split = memnew(VSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
 	add_child(split);
 
@@ -273,19 +333,24 @@ TimeDebuggerPanel::TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session
 	clocks->set_column_title(0, TTR("Clock"));
 	clocks->set_column_title(1, TTR("Kind"));
 	clocks->set_column_title(2, TTR("Time"));
-	clocks->set_column_title(3, TTR("Speed"));
+	clocks->set_column_title(3, TTR("Time Scale"));
 	clocks->set_column_title(4, TTR("State"));
 	clocks->set_column_expand(0, true);
 	clocks->set_column_expand(1, false);
 	clocks->set_column_expand(3, false);
 	clocks->set_column_expand(4, false);
+	clocks->set_column_custom_minimum_width(0, 100 * EDSCALE);
 	clocks->set_column_custom_minimum_width(1, 150 * EDSCALE);
-	clocks->set_column_custom_minimum_width(3, 70 * EDSCALE);
+	clocks->set_column_custom_minimum_width(2, 220 * EDSCALE);
+	clocks->set_column_custom_minimum_width(3, 90 * EDSCALE);
 	clocks->set_column_custom_minimum_width(4, 70 * EDSCALE);
+	for (int column = 0; column < clocks->get_columns(); column++) {
+		clocks->set_column_clip_content(column, true);
+	}
 	clocks->set_hide_root(true);
 	clocks->set_select_mode(Tree::SELECT_ROW);
 	clocks->set_h_size_flags(SIZE_EXPAND_FILL);
-	clocks->set_stretch_ratio(2.0);
+	clocks->set_v_size_flags(SIZE_EXPAND_FILL);
 	clocks->connect(SceneStringName(item_selected), callable_mp(this, &TimeDebuggerPanel::_clock_selected));
 	split->add_child(clocks);
 
@@ -302,19 +367,25 @@ TimeDebuggerPanel::TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session
 	timers->set_hide_root(true);
 	timers->set_select_mode(Tree::SELECT_ROW);
 	timers->set_h_size_flags(SIZE_EXPAND_FILL);
+	timers->set_v_size_flags(SIZE_EXPAND_FILL);
+	for (int column = 0; column < timers->get_columns(); column++) {
+		timers->set_column_clip_content(column, true);
+	}
+	timers->set_column_custom_minimum_width(0, 100 * EDSCALE);
 	split->add_child(timers);
 
 	set_time_dialog = memnew(ConfirmationDialog);
 	set_time_dialog->set_ok_button_text(TTR("Set"));
 	VBoxContainer *dialog_box = memnew(VBoxContainer);
 	set_time_dialog->add_child(dialog_box);
-	Label *dialog_label = memnew(Label);
-	dialog_label->set_text(TTR("New time of the clock in seconds (a simulation clock counts from its start of the calendar, a session clock from the start of the game)."));
-	dialog_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	dialog_label->set_custom_minimum_size(Size2(340, 0) * EDSCALE);
-	dialog_box->add_child(dialog_label);
+	set_time_label = memnew(Label);
+	set_time_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	set_time_label->set_custom_minimum_size(Size2(340, 0) * EDSCALE);
+	dialog_box->add_child(set_time_label);
 	set_time_edit = memnew(LineEdit);
 	dialog_box->add_child(set_time_edit);
+	set_time_date = memnew(ClockDateEditor);
+	dialog_box->add_child(set_time_date);
 	set_time_dialog->register_text_enter(set_time_edit);
 	set_time_dialog->connect(SceneStringName(confirmed), callable_mp(this, &TimeDebuggerPanel::_set_time_confirmed));
 	add_child(set_time_dialog);

@@ -33,6 +33,7 @@
 #include "core/object/callable_mp.h"
 #include "core/os/time.h"
 #include "editor/editor_string_names.h"
+#include "editor/inspector/editor_properties.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -134,7 +135,7 @@ EditorPropertyClock::EditorPropertyClock() {
 	add_child(box);
 	line_edit = memnew(LineEdit);
 	line_edit->set_h_size_flags(SIZE_EXPAND_FILL);
-	line_edit->set_placeholder(TTR("game"));
+	line_edit->set_placeholder("game");
 	line_edit->connect(SceneStringName(text_submitted), callable_mp(this, &EditorPropertyClock::_text_submitted));
 	line_edit->connect(SceneStringName(focus_exited), callable_mp(this, &EditorPropertyClock::_commit));
 	box->add_child(line_edit);
@@ -191,22 +192,81 @@ static double clock_start_from_fields(const Ref<ClockCalendar> &p_calendar, cons
 	return (double)(days * p_calendar->get_seconds_per_day() + p_fields[3] * p_calendar->get_seconds_per_hour() + p_fields[4] * 60 + p_second);
 }
 
-void EditorPropertyClockStart::_changed() {
-	if (updating) {
-		return;
+/* ClockDateEditor */
+
+void ClockDateEditor::_field_changed() {
+	if (!updating) {
+		emit_signal(SNAME("time_changed"));
 	}
-	Clock *clock = Object::cast_to<Clock>(get_edited_object());
-	if (!clock) {
-		return;
+}
+
+void ClockDateEditor::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("time_changed"));
+}
+
+void ClockDateEditor::set_time(const Ref<ClockCalendar> &p_calendar, double p_time, bool p_keep_seconds) {
+	int64_t values[5];
+	clock_start_to_fields(p_calendar, p_time, values, second);
+	if (!p_keep_seconds) {
+		second = 0;
 	}
-	int64_t current[5];
-	int second;
-	clock_start_to_fields(clock->get_calendar(), get_edited_property_value(), current, second); // Keeps the seconds.
+	updating = true;
+	// The limits follow the calendar: months of the year, days of the month, hours of the day, minutes of the hour.
+	const int months = p_calendar.is_valid() ? p_calendar->get_month_count() : 12;
+	const PackedInt32Array month_days = p_calendar.is_valid() ? p_calendar->get_days_per_month() : PackedInt32Array();
+	const int days = p_calendar.is_valid() && values[1] >= 1 && values[1] <= month_days.size() ? month_days[values[1] - 1] : 31;
+	fields[1]->set_max(months);
+	fields[2]->set_max(days);
+	fields[3]->set_max(p_calendar.is_valid() ? p_calendar->get_hours_per_day() - 1 : 23);
+	fields[4]->set_max(p_calendar.is_valid() ? p_calendar->get_minutes_per_hour() - 1 : 59);
+	for (int idx = 0; idx < 5; idx++) {
+		fields[idx]->set_value((double)values[idx]);
+	}
+	updating = false;
+}
+
+double ClockDateEditor::get_time(const Ref<ClockCalendar> &p_calendar) const {
 	int64_t values[5];
 	for (int idx = 0; idx < 5; idx++) {
 		values[idx] = (int64_t)fields[idx]->get_value();
 	}
-	emit_changed(get_edited_property(), clock_start_from_fields(clock->get_calendar(), values, second));
+	return clock_start_from_fields(p_calendar, values, second);
+}
+
+void ClockDateEditor::set_editable(bool p_editable) {
+	for (int idx = 0; idx < 5; idx++) {
+		fields[idx]->set_editable(p_editable);
+	}
+}
+
+ClockDateEditor::ClockDateEditor() {
+	// Three columns: the date in the first row, the time in the second, so the fields line up.
+	set_columns(3);
+	static const char *formats[5] = { TTRC("Year %s"), TTRC("Month %s"), TTRC("Day %s"), TTRC("Hour %s"), TTRC("Min %s") }; // "Minute" is clipped in a narrow Inspector.
+	static const char *tooltips[5] = { TTRC("Year"), TTRC("Month"), TTRC("Day"), TTRC("Hour"), TTRC("Minute") };
+	static const double minimums[5] = { -9999, 1, 1, 0, 0 };
+	for (int idx = 0; idx < 5; idx++) {
+		fields[idx] = memnew(SpinBox);
+		fields[idx]->set_h_size_flags(SIZE_EXPAND_FILL);
+		fields[idx]->set_step(1);
+		fields[idx]->set_min(minimums[idx]);
+		fields[idx]->set_max(idx == 0 ? 99999 : 99);
+		fields[idx]->set_format(TTR(formats[idx]));
+		fields[idx]->set_tooltip_text(TTR(tooltips[idx]));
+		fields[idx]->set_select_all_on_focus(true);
+		fields[idx]->connect(SceneStringName(value_changed), callable_mp(this, &ClockDateEditor::_field_changed).unbind(1));
+		add_child(fields[idx]);
+	}
+}
+
+/* EditorPropertyClockStart */
+
+void EditorPropertyClockStart::_changed() {
+	const Clock *clock = Object::cast_to<Clock>(get_edited_object());
+	if (!clock || updating) {
+		return;
+	}
+	emit_changed(get_edited_property(), date->get_time(clock->get_calendar()));
 }
 
 void EditorPropertyClockStart::update_property() {
@@ -214,49 +274,20 @@ void EditorPropertyClockStart::update_property() {
 	if (!clock) {
 		return;
 	}
-	const Ref<ClockCalendar> calendar = clock->get_calendar();
-	int64_t values[5];
-	int second;
-	clock_start_to_fields(calendar, get_edited_property_value(), values, second);
 	updating = true;
-	// The limits follow the calendar: months of the year, days of the month, hours of the day, minutes of the hour.
-	const int months = calendar.is_valid() ? calendar->get_month_count() : 12;
-	const PackedInt32Array month_days = calendar.is_valid() ? calendar->get_days_per_month() : PackedInt32Array();
-	const int days = calendar.is_valid() && values[1] >= 1 && values[1] <= month_days.size() ? month_days[values[1] - 1] : 31;
-	fields[1]->set_max(months);
-	fields[2]->set_max(days);
-	fields[3]->set_max(calendar.is_valid() ? calendar->get_hours_per_day() - 1 : 23);
-	fields[4]->set_max(calendar.is_valid() ? calendar->get_minutes_per_hour() - 1 : 59);
-	for (int idx = 0; idx < 5; idx++) {
-		fields[idx]->set_value((double)values[idx]);
-		fields[idx]->set_editable(!is_read_only());
-	}
+	date->set_time(clock->get_calendar(), get_edited_property_value());
+	date->set_editable(!is_read_only());
 	updating = false;
 }
 
 EditorPropertyClockStart::EditorPropertyClockStart() {
-	VBoxContainer *rows = memnew(VBoxContainer);
-	add_child(rows);
-	static const char *formats[5] = { "Year %s", "Month %s", "Day %s", "Hour %s", "Minute %s" };
-	static const double minimums[5] = { -9999, 1, 1, 0, 0 };
-	HBoxContainer *row = nullptr;
+	date = memnew(ClockDateEditor);
+	add_child(date);
+	date->connect("time_changed", callable_mp(this, &EditorPropertyClockStart::_changed));
 	for (int idx = 0; idx < 5; idx++) {
-		if (idx == 0 || idx == 3) {
-			row = memnew(HBoxContainer);
-			rows->add_child(row);
-		}
-		fields[idx] = memnew(SpinBox);
-		fields[idx]->set_h_size_flags(SIZE_EXPAND_FILL);
-		fields[idx]->set_step(1);
-		fields[idx]->set_min(minimums[idx]);
-		fields[idx]->set_max(idx == 0 ? 99999 : 99);
-		fields[idx]->set_format(TTR(formats[idx]));
-		fields[idx]->set_select_all_on_focus(true);
-		fields[idx]->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyClockStart::_changed).unbind(1));
-		row->add_child(fields[idx]);
-		add_focusable(fields[idx]);
+		add_focusable(date->get_field(idx));
 	}
-	set_bottom_editor(rows);
+	set_bottom_editor(date);
 }
 
 /* ClockPreview */
@@ -325,8 +356,8 @@ String ClockPreview::describe_clock(const Clock *p_clock) {
 					month = names[fields[1] - 1];
 				}
 			} else if (fields[1] >= 1 && fields[1] <= 12) {
-				static const char *gregorian[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
-				month = gregorian[fields[1] - 1];
+				static const char *gregorian[12] = { TTRC("January"), TTRC("February"), TTRC("March"), TTRC("April"), TTRC("May"), TTRC("June"), TTRC("July"), TTRC("August"), TTRC("September"), TTRC("October"), TTRC("November"), TTRC("December") };
+				month = TTR(gregorian[fields[1] - 1]);
 			}
 			lines.push_back(vformat(TTR("Start: %d %s, year %d, %02d:%02d"), (int)fields[2], month, (int)fields[0], (int)fields[3], (int)fields[4]));
 		} break;
@@ -339,7 +370,7 @@ String ClockPreview::describe_clock(const Clock *p_clock) {
 		lines.push_back(p_clock->get_process_mode() == Clock::PROCESS_MODE_ALWAYS ? TTR("Keeps running while the game is paused") : TTR("Stops while the game is paused"));
 		lines.push_back(p_clock->is_ignoring_time_scale() ? TTR("Ignores slow motion (Engine.time_scale)") : TTR("Follows slow motion (Engine.time_scale)"));
 	}
-	static const char *unit_names[Clock::CLOCK_UNIT_MAX] = { "second", "minute", "hour", "day", "month", "year" };
+	static const char *unit_names[Clock::CLOCK_UNIT_MAX] = { TTRC("second"), TTRC("minute"), TTRC("hour"), TTRC("day"), TTRC("month"), TTRC("year") };
 	Vector<String> units;
 	for (int unit = 0; unit < Clock::CLOCK_UNIT_MAX; unit++) {
 		if (p_clock->get_notify_units() & (1 << unit)) {
@@ -360,6 +391,11 @@ String ClockPreview::describe_calendar(const ClockCalendar *p_calendar) {
 		week += " (" + String(", ").join(weekdays) + ")";
 	}
 	lines.push_back(week);
+	// The two lists are edited apart: a name list of another size shifts the names of the months.
+	const int names = p_calendar->get_month_names().size();
+	if (names > 0 && names != p_calendar->get_month_count()) {
+		lines.push_back(vformat(TTR("Warning: %d month names for %d months (days per month)."), names, p_calendar->get_month_count()));
+	}
 	return String("\n").join(lines);
 }
 
@@ -387,7 +423,37 @@ void ClockPreview::_rebuild_calendar(const ClockCalendar *p_calendar) {
 	}
 }
 
+// A clock shows its calendar in the summary: listen to the calendar that is assigned now.
+void ClockPreview::_watch_calendar() {
+	const Clock *clock = Object::cast_to<Clock>(resource.ptr());
+	const Ref<ClockCalendar> calendar = clock ? clock->get_calendar() : Ref<ClockCalendar>();
+	if (calendar == watched_calendar) {
+		return;
+	}
+	if (watched_calendar.is_valid()) {
+		watched_calendar->disconnect_changed(callable_mp(this, &ClockPreview::_rebuild));
+	}
+	watched_calendar = calendar;
+	if (watched_calendar.is_valid()) {
+		watched_calendar->connect_changed(callable_mp(this, &ClockPreview::_rebuild));
+	}
+}
+
+// The table reads as read-only like the summary: gray text, the header in bold.
+void ClockPreview::_style_table() {
+	const Color color = get_theme_color(SNAME("font_readonly_color"), EditorStringName(Editor));
+	const Ref<Font> bold = get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	for (int idx = 0; idx < table->get_child_count(); idx++) {
+		Control *label = Object::cast_to<Control>(table->get_child(idx));
+		label->add_theme_color_override(SceneStringName(font_color), color);
+		if (idx < table->get_columns()) {
+			label->add_theme_font_override(SceneStringName(font), bold);
+		}
+	}
+}
+
 void ClockPreview::_rebuild() {
+	_watch_calendar();
 	while (table->get_child_count() > 0) {
 		Node *child = table->get_child(0);
 		table->remove_child(child);
@@ -398,23 +464,21 @@ void ClockPreview::_rebuild() {
 	} else if (const ClockCalendar *calendar = Object::cast_to<ClockCalendar>(resource.ptr())) {
 		_rebuild_calendar(calendar);
 	}
+	if (is_inside_tree()) {
+		_style_table();
+	}
 }
 
 void ClockPreview::setup(const Ref<Resource> &p_resource) {
 	resource = p_resource;
 	resource->connect_changed(callable_mp(this, &ClockPreview::_rebuild));
-	if (const Clock *clock = Object::cast_to<Clock>(resource.ptr())) {
-		const Ref<ClockCalendar> calendar = clock->get_calendar();
-		if (calendar.is_valid()) {
-			calendar->connect_changed(callable_mp(this, &ClockPreview::_rebuild));
-		}
-	}
 	_rebuild();
 }
 
 void ClockPreview::_notification(int p_what) {
 	if (p_what == NOTIFICATION_THEME_CHANGED) {
 		summary->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("font_readonly_color"), EditorStringName(Editor)));
+		_style_table();
 	}
 }
 
@@ -454,6 +518,11 @@ bool EditorInspectorPluginClock::parse_property(Object *p_object, const Variant:
 		return true;
 	}
 	const Clock *clock = Object::cast_to<Clock>(p_object);
+	if (clock && p_path == "name" && p_type == Variant::STRING_NAME) {
+		// The name of a clock is a plain word for the person, not a StringName with the "&" marker.
+		add_property_editor(p_path, memnew(EditorPropertyText));
+		return true;
+	}
 	if (clock && p_path == "start_time" && clock->get_kind() == Clock::CLOCK_KIND_SIMULATION) {
 		add_property_editor(p_path, memnew(EditorPropertyClockStart));
 		return true;

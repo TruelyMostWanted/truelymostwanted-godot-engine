@@ -30,11 +30,41 @@
 
 #include "clock_label.h"
 
+#include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/time_server.h"
 
+// The clock does not run in the editor: the format is applied to a sample time (Saturday, 15 March 2025, 09:41:07),
+// so the label can be placed and sized. The sample is not saved, the text property is not stored.
+static String clock_label_sample(const String &p_format) {
+	Dictionary values;
+	values["year"] = 2025;
+	values["month"] = 3;
+	values["day"] = 15;
+	values["weekday"] = 6;
+	values["month_name"] = "March";
+	values["weekday_name"] = "Saturday";
+	values["weekday_count"] = 7;
+	values["hour"] = 9;
+	values["minute"] = 41;
+	values["second"] = 7;
+	values["d"] = 15;
+	values["dd"] = "15";
+	values["h"] = 9;
+	values["hh"] = "09";
+	values["m"] = 41;
+	values["mm"] = "41";
+	values["s"] = 7;
+	values["ss"] = "07";
+	return p_format.format(values);
+}
+
 void ClockLabel::_update_text() {
+	if (Engine::get_singleton()->is_editor_hint()) {
+		set_text(clock_label_sample(format));
+		return;
+	}
 	const TimeServer *server = TimeServer::get_singleton();
 	if (!server || !server->has_clock(clock)) {
 		set_text(String());

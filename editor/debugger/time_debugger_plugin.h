@@ -35,6 +35,8 @@
 #include "scene/gui/box_container.h"
 
 class Button;
+class ClockCalendar;
+class ClockDateEditor;
 class ConfirmationDialog;
 class Label;
 class LineEdit;
@@ -59,6 +61,10 @@ class TimeDebuggerPanel : public VBoxContainer {
 	Button *set_time_button = nullptr;
 	ConfirmationDialog *set_time_dialog = nullptr;
 	LineEdit *set_time_edit = nullptr;
+	Label *set_time_label = nullptr;
+	ClockDateEditor *set_time_date = nullptr; // Simulation clocks: year, month, day, hour, minute.
+	Ref<ClockCalendar> set_time_calendar;
+	bool set_time_simulation = false;
 	Timer *refresh_timer = nullptr;
 	StringName selected;
 	int selected_kind = 0;

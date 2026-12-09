@@ -32,11 +32,11 @@
 
 #include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
+#include "scene/gui/grid_container.h"
 
 class Button;
 class Clock;
 class ClockCalendar;
-class GridContainer;
 class Label;
 class LineEdit;
 class PopupMenu;
@@ -71,11 +71,35 @@ public:
 	EditorPropertyClock();
 };
 
+// Year, month, day, hour and minute fields of a date of a calendar (null: Gregorian), in a grid of three columns. The
+// limits follow the calendar. Used for `Clock.start_time` and for "Set time..." of the debugger.
+class ClockDateEditor : public GridContainer {
+	GDCLASS(ClockDateEditor, GridContainer);
+
+	SpinBox *fields[5] = {}; // Year, month, day, hour, minute.
+	int second = 0; // Kept when a field changes.
+	bool updating = false;
+
+	void _field_changed();
+
+protected:
+	static void _bind_methods();
+
+public:
+	// Without p_keep_seconds the seconds of the time are dropped (a new time starts at second 0).
+	void set_time(const Ref<ClockCalendar> &p_calendar, double p_time, bool p_keep_seconds = true);
+	double get_time(const Ref<ClockCalendar> &p_calendar) const;
+	void set_editable(bool p_editable);
+	SpinBox *get_field(int p_index) const { return fields[p_index]; }
+
+	ClockDateEditor();
+};
+
 // `Clock.start_time` of a simulation clock as a date of its calendar.
 class EditorPropertyClockStart : public EditorProperty {
 	GDCLASS(EditorPropertyClockStart, EditorProperty);
 
-	SpinBox *fields[5] = {}; // Year, month, day, hour, minute.
+	ClockDateEditor *date = nullptr;
 	bool updating = false;
 
 	void _changed();
@@ -91,10 +115,13 @@ class ClockPreview : public VBoxContainer {
 	GDCLASS(ClockPreview, VBoxContainer);
 
 	Ref<Resource> resource;
+	Ref<ClockCalendar> watched_calendar; // The calendar of the clock the preview listens to.
 	Label *summary = nullptr;
 	GridContainer *table = nullptr;
 
 	void _rebuild();
+	void _watch_calendar();
+	void _style_table();
 	void _rebuild_clock(const Clock *p_clock);
 	void _rebuild_calendar(const ClockCalendar *p_calendar);
 	void _add_row(const String &p_a, const String &p_b, const String &p_c);

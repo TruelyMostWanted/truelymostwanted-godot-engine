@@ -1061,6 +1061,12 @@ Clock::ClockKind TimeServer::clock_get_kind(const StringName &p_name) const {
 	return clocks[index].kind;
 }
 
+Ref<ClockCalendar> TimeServer::clock_get_calendar(const StringName &p_name) const {
+	const int index = _find_clock(p_name);
+	ERR_FAIL_COND_V_MSG(index < 0, Ref<ClockCalendar>(), vformat("No clock named '%s'.", p_name));
+	return clocks[index].kind == Clock::CLOCK_KIND_SIMULATION ? clocks[index].calendar : Ref<ClockCalendar>();
+}
+
 double TimeServer::clock_get_time(const StringName &p_name) const {
 	const int index = _find_clock(p_name);
 	ERR_FAIL_COND_V_MSG(index < 0, 0.0, vformat("No clock named '%s'.", p_name));

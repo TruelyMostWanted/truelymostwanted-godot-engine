@@ -263,6 +263,8 @@ public:
 	bool is_builtin_clock(const StringName &p_name) const;
 	TypedArray<StringName> get_clocks() const;
 	Clock::ClockKind clock_get_kind(const StringName &p_name) const;
+	// The calendar of a simulation clock, null for the others and for a simulation clock without one.
+	Ref<ClockCalendar> clock_get_calendar(const StringName &p_name) const;
 	double clock_get_time(const StringName &p_name) const;
 	void clock_set_time(const StringName &p_name, double p_time);
 	Dictionary clock_get_datetime(const StringName &p_name) const;
