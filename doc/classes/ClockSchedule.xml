@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClockSchedule" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A node that is active between two times of day.
+	</brief_description>
+	<description>
+		Use a [ClockSchedule] when something should be on or off by time: a shop open from 9:00 to 18:00 on weekdays, street lights at night. It is active while the [TimeServer] clock [member clock] shows a time from [member from_hour]:[member from_minute] up to (not including) [member to_hour]:[member to_minute] on one of the [member weekdays]. A window that ends before it starts runs over midnight and belongs to the weekday it starts on. If both times are equal, the schedule is active the whole day. It checks when the minute of the clock changes, never per frame.
+		With [member effect] it switches its parent on and off, so the parent needs no script. After a clock jump (loading a save with [method TimeServer.set_state]) only the state of the new time counts: [signal activated] or [signal deactivated] is emitted if the state changed, and no alarm-like replay happens for the skipped time. When the scene starts and the schedule is active, [signal activated] is emitted once after the scripts connected in [code]_ready()[/code].
+		[codeblock]
+		func _ready():
+			$Shop/OpenHours.clock = &amp;"world"
+			$Shop/OpenHours.effect = ClockSchedule.EFFECT_PROCESS
+			$Shop/OpenHours.weekdays = 0b0111110 # Monday to Friday.
+			$Shop/OpenHours.activated.connect($Shop/Door.open)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the schedule is active. Use it when a script needs the state at one moment.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;&quot;">
+			The name of the clock to watch.
+		</member>
+		<member name="effect" type="int" setter="set_effect" getter="get_effect" enum="ClockSchedule.Effect" default="0">
+			What the schedule does to its parent node. Use it to switch a node on and off by time without a script.
+		</member>
+		<member name="from_hour" type="int" setter="set_from_hour" getter="get_from_hour" default="9">
+			The hour when the schedule becomes active.
+		</member>
+		<member name="from_minute" type="int" setter="set_from_minute" getter="get_from_minute" default="0">
+			The minute when the schedule becomes active.
+		</member>
+		<member name="to_hour" type="int" setter="set_to_hour" getter="get_to_hour" default="18">
+			The hour when the schedule becomes inactive.
+		</member>
+		<member name="to_minute" type="int" setter="set_to_minute" getter="get_to_minute" default="0">
+			The minute when the schedule becomes inactive.
+		</member>
+		<member name="weekdays" type="int" setter="set_weekdays" getter="get_weekdays" default="127">
+			The weekdays on which the schedule can be active, as flags: bit 0 is Sunday, bit 1 Monday and so on (the weekday of [method TimeServer.clock_get_datetime]). The default is every day. It assumes a week of 7 days.
+		</member>
+	</members>
+	<signals>
+		<signal name="activated">
+			<description>
+				Emitted when the schedule becomes active, and once when the scene starts while it is active.
+			</description>
+		</signal>
+		<signal name="deactivated">
+			<description>
+				Emitted when the schedule becomes inactive.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="EFFECT_NONE" value="0" enum="Effect">
+			Nothing happens to the parent. Use the signals instead.
+		</constant>
+		<constant name="EFFECT_VISIBLE" value="1" enum="Effect">
+			The parent is visible while the schedule is active and hidden otherwise. The parent needs a [code]visible[/code] property, as [CanvasItem] and [Node3D] have.
+		</constant>
+		<constant name="EFFECT_PROCESS" value="2" enum="Effect">
+			The parent keeps its [member Node.process_mode] while the schedule is active and gets [constant Node.PROCESS_MODE_DISABLED] otherwise. The original mode is restored when the effect is changed or the schedule leaves the tree.
+		</constant>
+	</constants>
+</class>

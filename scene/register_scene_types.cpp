@@ -65,6 +65,7 @@
 #include "scene/gui/center_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
+#include "scene/gui/clock_label.h"
 #include "scene/gui/code_edit.h"
 #include "scene/gui/color_picker.h"
 #include "scene/gui/color_picker_shape.h"
@@ -124,6 +125,7 @@
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/timer_label.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
 #include "scene/gui/video_stream_player.h"
@@ -132,6 +134,9 @@
 #include "scene/main/achievements_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/clock_alarm.h"
+#include "scene/main/clock_cycle.h"
+#include "scene/main/clock_schedule.h"
 #include "scene/main/cutscene_player.h"
 #include "scene/main/http_request.h"
 #include "scene/main/http_response.h"
@@ -587,6 +592,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ClockCalendar); // Fork: named clocks of TimeServer (#790).
 	GDREGISTER_CLASS(Clock);
 	GDREGISTER_CLASS(ClockSet);
+	GDREGISTER_CLASS(ClockAlarm); // Fork: nodes on the clocks of TimeServer (#790).
+	GDREGISTER_CLASS(ClockSchedule);
+	GDREGISTER_CLASS(ClockCycle);
 	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
 	// Scene transitions (#399).
@@ -717,6 +725,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CommandLine); // Fork: LineEdit that runs CommandServer lines (#650).
 	GDREGISTER_CLASS(CommandConsole); // Fork: in-app console control on CommandServer (#650).
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
+	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
+	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).

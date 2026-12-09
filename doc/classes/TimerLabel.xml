@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimerLabel" inherits="Label" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A [Label] that shows the time of a [Timer].
+	</brief_description>
+	<description>
+		Use a [TimerLabel] when you want to show a countdown such as "Bomb in 00:42" or a round timer without a script. It shows the time of the [Timer] at [member timer] with the text [member format] and updates when the timer emits [signal Timer.started], [signal Timer.stopped], [signal Timer.timeout], [signal Timer.pause_changed] or [signal Timer.ticked], never per frame. The text is not stored in the scene.
+		[b]Note:[/b] [signal Timer.ticked] is only emitted for a timer that runs on [TimeServer] (see [member ProjectSettings.application/run/timer_nodes_use_time_server], or a user clock in [member TimerInfo.clock]) and has a [member TimerInfo.tick_interval]. Set the tick interval to [code]1.0[/code] to update the label every second.
+		[codeblock]
+		func _ready():
+			var info = TimerInfo.new()
+			info.total_time = 60.0
+			info.tick_interval = 1.0
+			$RoundTimer.timer_info = info
+			$TimerLabel.timer = $TimerLabel.get_path_to($RoundTimer)
+			$TimerLabel.round_up = true
+			$RoundTimer.start()
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="format" type="String" setter="set_format" getter="get_format" default="&quot;{mm}:{ss}&quot;">
+			The text to show, with the keys of [method TimeServer.format_time]. Use [code]{d}[/code] or [code]{dd}[/code] for long countdowns.
+		</member>
+		<member name="round_up" type="bool" setter="set_round_up" getter="is_round_up" default="false">
+			If [code]true[/code], a countdown shows [code]00:01[/code] until it reaches zero, instead of [code]00:00[/code] during the last second. Use it for countdowns the player reads. A stopwatch is not affected.
+		</member>
+		<member name="timer" type="NodePath" setter="set_timer" getter="get_timer" default="NodePath(&quot;&quot;)">
+			The path to the [Timer] to show, relative to this label. If it does not lead to a [Timer], the text is empty.
+		</member>
+	</members>
+</class>
