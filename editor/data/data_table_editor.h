@@ -96,6 +96,9 @@ public:
 	static constexpr int64_t AUTO_OPEN_SIZE = DataFileTable::AUTO_OPEN_SIZE;
 
 private:
+	// The built-in database the "save it first" toast was shown for; shown once per resource (#252).
+	ObjectID sqlite_save_hint_shown;
+
 	enum TableMenu {
 		TABLE_NEW,
 		TABLE_SAVE_AS,
