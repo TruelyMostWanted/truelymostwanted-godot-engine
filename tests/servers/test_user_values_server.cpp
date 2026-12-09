@@ -65,6 +65,7 @@ static String make_file_path(const String &p_name) {
 	const String path = folder.path_join(p_name + ".bin");
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(path + ".tmp");
+	DirAccess::remove_absolute(path + ".bad");
 	return path;
 }
 
@@ -207,8 +208,10 @@ TEST_CASE("[UserValuesServer] A file with an encoded object does not load") {
 	CHECK(server->reload() == ERR_FILE_CORRUPT);
 	ERR_PRINT_ON;
 	CHECK_FALSE(server->has_value("resource"));
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK(FileAccess::exists(path + ".bad"));
 	memdelete(server);
-	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(path + ".bad");
 }
 
 TEST_CASE("[UserValuesServer] A write over max_size_kb fails and changes nothing") {
@@ -290,21 +293,35 @@ TEST_CASE("[UserValuesServer] Encryption round trip and wrong key") {
 	CHECK(loaded->get_value("high_score") == Variant(1200));
 	CHECK(loaded->get_value("name") == Variant("Ada"));
 
+	const Vector<uint8_t> encrypted_bytes = FileAccess::get_file_as_bytes(path);
+
+	// A wrong key: the file is moved to .bad with its bytes, the values start empty, a save writes a fresh file.
 	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "wrong key");
 	ERR_PRINT_OFF;
 	CHECK(loaded->reload() == ERR_FILE_CORRUPT);
 	ERR_PRINT_ON;
 	CHECK_FALSE(loaded->has_value("high_score"));
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK(FileAccess::get_file_as_bytes(path + ".bad") == encrypted_bytes);
+	CHECK(loaded->set_value("name", "Grace") == OK);
+	REQUIRE(loaded->save() == OK);
+	CHECK(loaded->reload() == OK);
+	CHECK(loaded->get_value("name") == Variant("Grace"));
+	CHECK(FileAccess::get_file_as_bytes(path + ".bad") == encrypted_bytes);
 
+	// No key for an encrypted file: not recognized, moved to .bad, which replaces the older one.
+	const Vector<uint8_t> fresh_bytes = FileAccess::get_file_as_bytes(path);
 	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "");
 	ERR_PRINT_OFF;
 	CHECK(loaded->reload() == ERR_FILE_UNRECOGNIZED);
 	ERR_PRINT_ON;
 	CHECK(loaded->get_keys().is_empty());
+	CHECK(FileAccess::get_file_as_bytes(path + ".bad") == fresh_bytes);
 	memdelete(loaded);
 
 	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, old_key);
 	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(path + ".bad");
 }
 
 TEST_CASE("[UserValuesServer] value_changed on set, erase and clear") {

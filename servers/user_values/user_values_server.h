@@ -72,6 +72,7 @@ private:
 	bool dirty = false;
 	bool save_failed = false; // The last save failed: process() waits for the next change instead of retrying every frame.
 	bool debugger_dirty = false;
+	bool file_unmovable = false; // A file that failed to load could not be moved to `.bad`: save() refuses to overwrite it.
 
 	void _ensure_loaded();
 	void _mark_changed();
@@ -81,6 +82,10 @@ private:
 	String _get_encryption_key() const;
 	static bool _is_storable(const Variant &p_value, int p_depth);
 	static int _get_encoded_size(const Variant &p_value);
+	// Reads the file into `entries`; the caller has emptied them.
+	Error _read_file();
+	// Empties the values and reads the file. A file that fails to load is moved to `<file>.bad` (an older one is
+	// replaced), so a later save never overwrites it silently; the values then start empty.
 	Error _load_file();
 
 protected:

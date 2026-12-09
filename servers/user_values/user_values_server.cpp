@@ -151,10 +151,29 @@ Error UserValuesServer::_load_file() {
 	dirty = false;
 	save_failed = false;
 	debugger_dirty = true;
+	file_unmovable = false;
 	if (!FileAccess::exists(file_path)) {
 		return OK;
 	}
+	const Error error = _read_file();
+	if (error == OK) {
+		return OK;
+	}
+	entries.clear();
+	encoded_size = DICTIONARY_HEADER_SIZE;
+	const String bad_path = file_path + ".bad";
+	Ref<DirAccess> dir = DirAccess::create_for_path(file_path);
+	const Error move_error = dir.is_valid() ? dir->replace_file(file_path, bad_path) : ERR_CANT_CREATE;
+	if (move_error != OK) {
+		file_unmovable = true;
+		ERR_PRINT(vformat("UserValuesServer: \"%s\" failed to load and could not be moved to \"%s\". The values start empty.", file_path, bad_path));
+		return error;
+	}
+	ERR_PRINT(vformat("UserValuesServer: \"%s\" failed to load. It was moved to \"%s\" and the values start empty.", file_path, bad_path));
+	return error;
+}
 
+Error UserValuesServer::_read_file() {
 	const String key = _get_encryption_key();
 	Ref<FileAccess> file;
 	Error error = OK;
@@ -308,6 +327,10 @@ Error UserValuesServer::save() {
 	error = encode_variant(data, payload.ptrw(), length, false);
 	ERR_FAIL_COND_V_MSG(error != OK, error, "UserValuesServer.save(): cannot encode the values.");
 
+	if (file_unmovable) {
+		save_failed = true;
+		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("UserValuesServer.save(): \"%s\" failed to load and could not be moved to \".bad\"; it is not overwritten.", file_path));
+	}
 	const String folder = file_path.get_base_dir();
 	if (!DirAccess::exists(folder)) {
 		DirAccess::make_dir_recursive_absolute(folder);
@@ -356,6 +379,7 @@ void UserValuesServer::set_file_path(const String &p_path) {
 	encoded_size = DICTIONARY_HEADER_SIZE;
 	dirty = false;
 	save_failed = false;
+	file_unmovable = false;
 }
 
 Error UserValuesServer::reload() {
