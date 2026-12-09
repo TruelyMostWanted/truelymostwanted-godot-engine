@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UserValuesServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Keeps small values of a game between runs, like "tutorial seen" or the last save slot.
+	</brief_description>
+	<description>
+		[UserValuesServer] stores small internal values a game keeps between runs: whether the tutorial was seen, the last save slot, a high score, the last chosen character. Options the player sees belong in a [SettingsServer], large game states in save files.
+		A value can be every [Variant] type without objects: [bool], [int], [float], [String], [StringName], vectors, [Color], arrays, dictionaries and packed arrays. Objects and resources, [RID], [Callable] and [Signal] are refused, also inside arrays and dictionaries, so a changed file cannot load code.
+		The values are saved in one binary file, [code]user://user_values.bin[/code]. It is written whole to a temporary file that then replaces the old one, so a failed write leaves the old file. The server saves at the end of a frame with changes and when the game quits; [method save] saves at once. The values load on the first call, or at the start of a running game.
+		[member ProjectSettings.application/user_values/max_size_kb] limits the size of all values; a [method set_value] over the limit fails and changes nothing. [member ProjectSettings.application/user_values/encryption_key] encrypts the file. While a game runs from the editor, the debugger shows the current values in the [b]User Values[/b] tab (read-only).
+		All methods must be called on the main thread.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			if not UserValuesServer.get_value("tutorial_seen", false):
+				show_tutorial()
+				UserValuesServer.set_value("tutorial_seen", true)
+			var high_score: int = UserValuesServer.get_value("high_score", 0)
+			print("High score: ", high_score)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			if (!UserValuesServer.GetValue("tutorial_seen", false).AsBool())
+			{
+				ShowTutorial();
+				UserValuesServer.SetValue("tutorial_seen", true);
+			}
+			int highScore = UserValuesServer.GetValue("high_score", 0).AsInt32();
+			GD.Print("High score: ", highScore);
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] On the web, [code]user://[/code] is stored in the browser (IndexedDB). A change in the same frame in which the tab is closed can be lost.
+	</description>
+	<tutorials>
+		<link title="User Values">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/User-Values</link>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all values. Emits [signal value_changed] with [code]null[/code] for every removed key.
+			</description>
+		</method>
+		<method name="erase">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Removes the value of [param key]. Emits [signal value_changed] with [code]null[/code] if there was one.
+			</description>
+		</method>
+		<method name="get_keys">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the keys of all values, in the order they were first set.
+			</description>
+		</method>
+		<method name="get_value">
+			<return type="Variant" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="default" type="Variant" default="null" />
+			<description>
+				Returns the value of [param key], or [param default] if there is none. Arrays and dictionaries are returned as copies: changing them does not change the stored value.
+			</description>
+		</method>
+		<method name="get_values">
+			<return type="UserValues" />
+			<description>
+				Returns a copy of all values as a [UserValues] resource. Changing it does not change the stored values.
+			</description>
+		</method>
+		<method name="has_value">
+			<return type="bool" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Returns [code]true[/code] if a value is stored for [param key].
+			</description>
+		</method>
+		<method name="save">
+			<return type="int" enum="Error" />
+			<description>
+				Writes all values to [code]user://user_values.bin[/code] now. Returns [constant OK], or [constant ERR_FILE_CANT_WRITE] if the file could not be written; the old file then stays as it was. Changed values are also saved on their own at the end of the frame and on quit.
+			</description>
+		</method>
+		<method name="set_value">
+			<return type="int" enum="Error" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Stores [param value] under [param key] and emits [signal value_changed]. A value equal to the stored one (same type and content) changes nothing and emits nothing.
+				Returns [constant ERR_INVALID_PARAMETER] for an empty key or a value that is or holds an [Object], [RID], [Callable] or [Signal], and [constant ERR_OUT_OF_MEMORY] if the values would grow over [member ProjectSettings.application/user_values/max_size_kb]. On an error nothing changes.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="value_changed">
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Emitted when the value of [param key] was set, erased or cleared. [param value] is the new value, or [code]null[/code] after [method erase] and [method clear].
+			</description>
+		</signal>
+	</signals>
+</class>

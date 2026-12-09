@@ -1,0 +1,363 @@
+/**************************************************************************/
+/*  test_user_values_server.cpp                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_user_values_server)
+
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/marshalls.h"
+#include "core/object/callable_mp.h"
+#include "servers/user_values/user_values_server.h"
+#include "tests/test_utils.h"
+
+namespace TestUserValuesServer {
+
+static Array changes;
+
+static void record_change(const String &p_key, const Variant &p_value) {
+	Array arguments;
+	arguments.push_back(p_key);
+	arguments.push_back(p_value);
+	changes.push_back(arguments);
+}
+
+static Array change(const String &p_key, const Variant &p_value) {
+	Array result;
+	result.push_back(p_key);
+	result.push_back(p_value);
+	return result;
+}
+
+static String make_file_path(const String &p_name) {
+	const String folder = TestUtils::get_temp_path("user_values");
+	DirAccess::make_dir_recursive_absolute(folder);
+	const String path = folder.path_join(p_name + ".bin");
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(path + ".tmp");
+	return path;
+}
+
+// A server of its own on a temporary file: the engine singleton and user:// stay untouched.
+static UserValuesServer *make_server(const String &p_path) {
+	UserValuesServer *server = memnew(UserValuesServer);
+	server->set_file_path(p_path);
+	return server;
+}
+
+static void set_project_setting(const String &p_name, const Variant &p_value) {
+	ProjectSettings::get_singleton()->set_setting(p_name, p_value);
+}
+
+TEST_CASE("[UserValuesServer] Singleton is registered") {
+	CHECK(UserValuesServer::get_singleton() != nullptr);
+	CHECK(Engine::get_singleton()->has_singleton("UserValuesServer"));
+	CHECK(ProjectSettings::get_singleton()->has_setting(UserValuesServer::SETTING_MAX_SIZE_KB));
+	CHECK(ProjectSettings::get_singleton()->has_setting(UserValuesServer::SETTING_ENCRYPTION_KEY));
+}
+
+TEST_CASE("[UserValuesServer] Every value type survives save and load") {
+	const String path = make_file_path("round_trip");
+	UserValuesServer *server = make_server(path);
+
+	Dictionary nested;
+	nested["level"] = 3;
+	nested["names"] = PackedStringArray({ "a", "b" });
+	Array array;
+	array.push_back(1);
+	array.push_back("two");
+	array.push_back(Vector2(3, 4));
+
+	Dictionary expected;
+	expected["bool"] = true;
+	expected["int"] = int64_t(9007199254740993);
+	expected["float"] = 0.125;
+	expected["string"] = String("Hello");
+	expected["string_name"] = StringName("hero");
+	expected["vector2i"] = Vector2i(-2, 7);
+	expected["vector3"] = Vector3(1.5, 2.5, 3.5);
+	expected["color"] = Color(0.1, 0.2, 0.3, 0.4);
+	expected["array"] = array;
+	expected["dictionary"] = nested;
+	expected["bytes"] = PackedByteArray({ 0, 1, 255 });
+	expected["floats"] = PackedFloat32Array({ 0.5f, -1.0f });
+	expected["null"] = Variant();
+
+	for (const KeyValue<Variant, Variant> &kv : expected) {
+		CHECK(server->set_value(kv.key, kv.value) == OK);
+	}
+	CHECK(server->is_dirty());
+	CHECK(server->save() == OK);
+	CHECK_FALSE(server->is_dirty());
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	memdelete(server);
+
+	UserValuesServer *loaded = make_server(path);
+	CHECK(loaded->get_keys().size() == expected.size());
+	for (const KeyValue<Variant, Variant> &kv : expected) {
+		const Variant value = loaded->get_value(kv.key, "missing");
+		CHECK_MESSAGE(value.get_type() == kv.value.get_type(), String(kv.key));
+		CHECK_MESSAGE(value == kv.value, String(kv.key));
+	}
+	CHECK(loaded->has_value("null"));
+	CHECK(loaded->get_value("unknown", 42) == Variant(42));
+
+	const Ref<UserValues> values = loaded->get_values();
+	REQUIRE(values.is_valid());
+	CHECK(values->get_values().size() == expected.size());
+	CHECK(values->get_values()["string"] == Variant("Hello"));
+	memdelete(loaded);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[UserValuesServer] Copies: returned containers do not change the stored values") {
+	UserValuesServer *server = make_server(make_file_path("copies"));
+	Array array;
+	array.push_back(1);
+	CHECK(server->set_value("list", array) == OK);
+	array.push_back(2); // The caller's array: not stored.
+	Array returned = server->get_value("list");
+	returned.push_back(3);
+	CHECK(Array(server->get_value("list")).size() == 1);
+
+	Ref<UserValues> values = server->get_values();
+	values->set_values(TypedDictionary<String, Variant>());
+	CHECK(server->has_value("list"));
+	memdelete(server);
+}
+
+TEST_CASE("[UserValuesServer] Objects, RIDs, callables and signals are refused") {
+	UserValuesServer *server = make_server(make_file_path("objects"));
+	Ref<Resource> resource;
+	resource.instantiate();
+	Array with_object;
+	with_object.push_back(1);
+	with_object.push_back(resource);
+	Dictionary with_object_value;
+	with_object_value["inner"] = resource;
+	Dictionary deep;
+	deep["outer"] = with_object;
+
+	ERR_PRINT_OFF;
+	CHECK(server->set_value("resource", resource) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("array", with_object) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("dictionary", with_object_value) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("deep", deep) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("rid", RID()) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("callable", callable_mp_static(&record_change)) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("", 1) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(server->get_keys().is_empty());
+	CHECK_FALSE(server->is_dirty());
+	memdelete(server);
+}
+
+TEST_CASE("[UserValuesServer] A file with an encoded object does not load") {
+	const String path = make_file_path("object_file");
+	Ref<Resource> resource;
+	resource.instantiate();
+	Dictionary data;
+	data["resource"] = resource;
+	int length = 0;
+	REQUIRE(encode_variant(data, nullptr, length, true) == OK);
+	Vector<uint8_t> payload;
+	payload.resize(length);
+	REQUIRE(encode_variant(data, payload.ptrw(), length, true) == OK);
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_32(0x4C415655); // "UVAL"
+		file->store_32(1);
+		file->store_32(uint32_t(length));
+		file->store_buffer(payload);
+	}
+
+	UserValuesServer *server = make_server(path);
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK_FALSE(server->has_value("resource"));
+	memdelete(server);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[UserValuesServer] A write over max_size_kb fails and changes nothing") {
+	const Variant old_limit = GLOBAL_GET(UserValuesServer::SETTING_MAX_SIZE_KB);
+	set_project_setting(UserValuesServer::SETTING_MAX_SIZE_KB, 1);
+	UserValuesServer *server = make_server(make_file_path("limit"));
+
+	CHECK(server->set_value("name", "small") == OK);
+	server->save();
+	CHECK_FALSE(server->is_dirty());
+
+	const String big = String("x").repeat(2000);
+	ERR_PRINT_OFF;
+	CHECK(server->set_value("big", big) == ERR_OUT_OF_MEMORY);
+	CHECK(server->set_value("name", big) == ERR_OUT_OF_MEMORY);
+	ERR_PRINT_ON;
+	CHECK_FALSE(server->has_value("big"));
+	CHECK(server->get_value("name") == Variant("small"));
+	CHECK_FALSE(server->is_dirty());
+
+	// Up to the limit still fits; a smaller value always does.
+	CHECK(server->set_value("medium", String("y").repeat(900)) == OK);
+	CHECK(server->set_value("medium", "z") == OK);
+
+	set_project_setting(UserValuesServer::SETTING_MAX_SIZE_KB, old_limit);
+	memdelete(server);
+}
+
+TEST_CASE("[UserValuesServer] A failed save leaves the old file") {
+	const String path = make_file_path("atomic");
+	UserValuesServer *server = make_server(path);
+	CHECK(server->set_value("slot", 1) == OK);
+	REQUIRE(server->save() == OK);
+	const Vector<uint8_t> old_bytes = FileAccess::get_file_as_bytes(path);
+
+	CHECK(server->set_value("slot", 2) == OK);
+	// A folder where the temporary file goes: the write fails before the old file is touched.
+	REQUIRE(DirAccess::make_dir_absolute(path + ".tmp") == OK);
+	ERR_PRINT_OFF;
+	CHECK(server->save() == ERR_FILE_CANT_WRITE);
+	ERR_PRINT_ON;
+	CHECK(server->is_dirty());
+	CHECK(FileAccess::get_file_as_bytes(path) == old_bytes);
+	DirAccess::remove_absolute(path + ".tmp");
+
+	UserValuesServer *loaded = make_server(path);
+	CHECK(loaded->get_value("slot") == Variant(1));
+	memdelete(loaded);
+
+	CHECK(server->save() == OK);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	memdelete(server);
+
+	UserValuesServer *saved = make_server(path);
+	CHECK(saved->get_value("slot") == Variant(2));
+	memdelete(saved);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[UserValuesServer] Encryption round trip and wrong key") {
+	const String path = make_file_path("encrypted");
+	const Variant old_key = GLOBAL_GET(UserValuesServer::SETTING_ENCRYPTION_KEY);
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "secret key");
+
+	UserValuesServer *server = make_server(path);
+	CHECK(server->set_value("high_score", 1200) == OK);
+	CHECK(server->set_value("name", "Ada") == OK);
+	REQUIRE(server->save() == OK);
+	memdelete(server);
+
+	// An encrypted file, not a plain one.
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+		REQUIRE(file.is_valid());
+		CHECK(file->get_32() != uint32_t(0x4C415655));
+	}
+
+	UserValuesServer *loaded = make_server(path);
+	CHECK(loaded->get_value("high_score") == Variant(1200));
+	CHECK(loaded->get_value("name") == Variant("Ada"));
+
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "wrong key");
+	ERR_PRINT_OFF;
+	CHECK(loaded->reload() == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK_FALSE(loaded->has_value("high_score"));
+
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "");
+	ERR_PRINT_OFF;
+	CHECK(loaded->reload() == ERR_FILE_UNRECOGNIZED);
+	ERR_PRINT_ON;
+	CHECK(loaded->get_keys().is_empty());
+	memdelete(loaded);
+
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, old_key);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[UserValuesServer] value_changed on set, erase and clear") {
+	UserValuesServer *server = make_server(make_file_path("signal"));
+	changes.clear();
+	server->connect(SNAME("value_changed"), callable_mp_static(&record_change));
+
+	CHECK(server->set_value("a", 1) == OK);
+	CHECK(server->set_value("a", 1) == OK); // Equal: no signal.
+	CHECK(server->set_value("a", 1.0) == OK); // Other type: a change.
+	CHECK(server->set_value("b", "text") == OK);
+	server->erase("a");
+	server->erase("missing"); // Nothing to erase: no signal.
+	CHECK(server->set_value("c", true) == OK);
+	server->clear();
+	server->clear(); // Already empty: no signal.
+
+	Array expected;
+	expected.push_back(change("a", 1));
+	expected.push_back(change("a", 1.0));
+	expected.push_back(change("b", "text"));
+	expected.push_back(change("a", Variant()));
+	expected.push_back(change("c", true));
+	expected.push_back(change("b", Variant()));
+	expected.push_back(change("c", Variant()));
+	CHECK(changes == expected);
+	CHECK(server->get_keys().is_empty());
+	CHECK_FALSE(server->has_value("b"));
+	changes.clear();
+	memdelete(server);
+}
+
+TEST_CASE("[UserValuesServer] Erase and clear are saved") {
+	const String path = make_file_path("erase_clear");
+	UserValuesServer *server = make_server(path);
+	CHECK(server->set_value("keep", 1) == OK);
+	CHECK(server->set_value("drop", 2) == OK);
+	server->erase("drop");
+	REQUIRE(server->save() == OK);
+	memdelete(server);
+
+	UserValuesServer *loaded = make_server(path);
+	CHECK(loaded->get_keys() == PackedStringArray({ "keep" }));
+	loaded->clear();
+	CHECK(loaded->is_dirty());
+	loaded->finish(); // Saves on quit.
+	CHECK_FALSE(loaded->is_dirty());
+	memdelete(loaded);
+
+	UserValuesServer *cleared = make_server(path);
+	CHECK(cleared->get_keys().is_empty());
+	memdelete(cleared);
+	DirAccess::remove_absolute(path);
+}
+
+} // namespace TestUserValuesServer

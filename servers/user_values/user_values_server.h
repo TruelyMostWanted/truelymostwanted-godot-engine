@@ -1,0 +1,117 @@
+/**************************************************************************/
+/*  user_values_server.h                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/object.h"
+#include "core/templates/hash_map.h"
+#include "servers/user_values/user_values.h"
+
+// Small values a game keeps between runs (#759), like "tutorial seen" or the last save slot. Every Variant type
+// without objects: objects, resources, RIDs, callables and signals are refused, so a changed file cannot load code.
+// One binary file `user://user_values.bin`, written whole to `<file>.tmp` and moved over the old file. Saved at the
+// end of a frame with changes (Main::iteration()) and on quit. Project settings `application/user_values/`:
+// `max_size_kb` (a write over the limit fails and changes nothing) and `encryption_key` (FileAccessEncrypted).
+// The values load on the first call, or at the start of a game. Main thread only.
+class UserValuesServer : public Object {
+	GDCLASS(UserValuesServer, Object);
+
+public:
+	static constexpr const char *SETTING_MAX_SIZE_KB = "application/user_values/max_size_kb";
+	static constexpr const char *SETTING_ENCRYPTION_KEY = "application/user_values/encryption_key";
+	static constexpr const char *DEFAULT_FILE_PATH = "user://user_values.bin";
+	static constexpr int DEFAULT_MAX_SIZE_KB = 2048;
+	// Debugger message with the current values as one Dictionary (editor: UserValuesDebuggerPlugin).
+	static constexpr const char *DEBUGGER_CAPTURE = "user_values";
+	static constexpr const char *DEBUGGER_MESSAGE_VALUES = "user_values:values";
+
+private:
+	// Magic, format version and payload length come before the payload (encode_variant of a Dictionary).
+	static constexpr uint32_t FILE_MAGIC = 0x4C415655; // "UVAL" in little endian.
+	static constexpr uint32_t FILE_FORMAT_VERSION = 1;
+	static constexpr int DICTIONARY_HEADER_SIZE = 8; // Type and entry count of an encoded Dictionary.
+
+	struct Entry {
+		Variant value;
+		int encoded_size = 0; // Encoded key and value: the share of the entry in the size limit.
+	};
+
+	static UserValuesServer *singleton;
+
+	HashMap<String, Entry> entries;
+	int64_t encoded_size = DICTIONARY_HEADER_SIZE;
+	String file_path = DEFAULT_FILE_PATH;
+	bool loaded = false;
+	bool dirty = false;
+	bool save_failed = false; // The last save failed: process() waits for the next change instead of retrying every frame.
+	bool debugger_dirty = false;
+
+	void _ensure_loaded();
+	void _mark_changed();
+	void _send_to_debugger();
+	Dictionary _to_dictionary() const;
+	int64_t _get_max_size() const;
+	String _get_encryption_key() const;
+	static bool _is_storable(const Variant &p_value, int p_depth);
+	static int _get_encoded_size(const Variant &p_value);
+	Error _load_file();
+
+protected:
+	static void _bind_methods();
+
+public:
+	static UserValuesServer *get_singleton() { return singleton; }
+
+	Error set_value(const String &p_key, const Variant &p_value);
+	Variant get_value(const String &p_key, const Variant &p_default = Variant());
+	bool has_value(const String &p_key);
+	void erase(const String &p_key);
+	PackedStringArray get_keys();
+	void clear();
+	Error save();
+	Ref<UserValues> get_values();
+
+	// C++ only. The file; DEFAULT_FILE_PATH unless a test sets another one. Forgets the loaded values.
+	void set_file_path(const String &p_path);
+	String get_file_path() const { return file_path; }
+	// C++ only. Reads the file again and drops unsaved changes.
+	Error reload();
+	bool is_dirty() const { return dirty; }
+
+	// Engine hooks, not bound. start(): Main::start() of a game loads the values and sends them to the debugger.
+	void start();
+	// Main::iteration(): saves a dirty file at the end of the frame and updates the debugger view.
+	void process();
+	// Main::cleanup(): saves a dirty file on quit.
+	void finish();
+
+	UserValuesServer();
+	~UserValuesServer();
+};

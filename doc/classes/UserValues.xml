@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UserValues" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A copy of the small values a game keeps between runs.
+	</brief_description>
+	<description>
+		[UserValues] holds the values of [UserValuesServer] as one dictionary: key to value. [method UserValuesServer.get_values] returns a copy as this resource, for example to show all values or to compare them. Changing it does not change the stored values; use [method UserValuesServer.set_value] for that.
+		[codeblocks]
+		[gdscript]
+		var user_values := UserValuesServer.get_values()
+		for key in user_values.values:
+			print(key, " = ", user_values.values[key])
+		[/gdscript]
+		[csharp]
+		UserValues userValues = UserValuesServer.GetValues();
+		foreach (var (key, value) in userValues.Values)
+		{
+			GD.Print(key, " = ", value);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="User Values">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/User-Values</link>
+	</tutorials>
+	<members>
+		<member name="values" type="Dictionary[String, Variant]" setter="set_values" getter="get_values" default="{}" keywords="data">
+			The values by key. Every [Variant] type without objects: [bool], [int], [float], [String], [StringName], vectors, [Color], arrays, dictionaries and packed arrays.
+		</member>
+	</members>
+</class>
