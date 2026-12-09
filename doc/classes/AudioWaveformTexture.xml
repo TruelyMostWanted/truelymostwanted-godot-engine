@@ -35,7 +35,7 @@
 		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0, 0, 0, 0)">
 			The color of the pixels without waveform. Transparent by default.
 		</member>
-		<member name="begin_time" type="float" setter="set_begin_time" getter="get_begin_time" default="0.0">
+		<member name="start_time" type="float" setter="set_start_time" getter="get_start_time" default="0.0">
 			The time in seconds where the drawn part starts.
 		</member>
 		<member name="channels" type="int" setter="set_channels" getter="get_channels" enum="AudioWaveformTexture.ChannelLayout" default="0">

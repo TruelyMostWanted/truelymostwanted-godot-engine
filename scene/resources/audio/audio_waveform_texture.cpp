@@ -107,7 +107,7 @@ Ref<Image> AudioWaveformTexture::_draw_image() const {
 	}
 
 	const float length = data.is_valid() ? data->get_length() : 0.0f;
-	const float from = CLAMP(begin_time, 0.0f, length);
+	const float from = CLAMP(start_time, 0.0f, length);
 	const float to = end_time > 0.0f ? MIN(end_time, length) : length;
 	if (data.is_valid() && to > from) {
 		const int bands = channels == CHANNELS_SEPARATE ? 2 : 1;
@@ -252,17 +252,17 @@ Color AudioWaveformTexture::get_background_color() const {
 	return background_color;
 }
 
-void AudioWaveformTexture::set_begin_time(float p_time) {
-	ERR_FAIL_COND_MSG(p_time < 0.0f, "begin_time must be 0 or more.");
-	if (begin_time == p_time) {
+void AudioWaveformTexture::set_start_time(float p_time) {
+	ERR_FAIL_COND_MSG(p_time < 0.0f, "start_time must be 0 or more.");
+	if (start_time == p_time) {
 		return;
 	}
-	begin_time = p_time;
+	start_time = p_time;
 	_queue_update();
 }
 
-float AudioWaveformTexture::get_begin_time() const {
-	return begin_time;
+float AudioWaveformTexture::get_start_time() const {
+	return start_time;
 }
 
 void AudioWaveformTexture::set_end_time(float p_time) {
@@ -302,8 +302,8 @@ void AudioWaveformTexture::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_color"), &AudioWaveformTexture::get_color);
 	ClassDB::bind_method(D_METHOD("set_background_color", "color"), &AudioWaveformTexture::set_background_color);
 	ClassDB::bind_method(D_METHOD("get_background_color"), &AudioWaveformTexture::get_background_color);
-	ClassDB::bind_method(D_METHOD("set_begin_time", "time"), &AudioWaveformTexture::set_begin_time);
-	ClassDB::bind_method(D_METHOD("get_begin_time"), &AudioWaveformTexture::get_begin_time);
+	ClassDB::bind_method(D_METHOD("set_start_time", "time"), &AudioWaveformTexture::set_start_time);
+	ClassDB::bind_method(D_METHOD("get_start_time"), &AudioWaveformTexture::get_start_time);
 	ClassDB::bind_method(D_METHOD("set_end_time", "time"), &AudioWaveformTexture::set_end_time);
 	ClassDB::bind_method(D_METHOD("get_end_time"), &AudioWaveformTexture::get_end_time);
 
@@ -314,7 +314,7 @@ void AudioWaveformTexture::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "channels", PROPERTY_HINT_ENUM, "Mixed,Separate"), "set_channels", "get_channels");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "background_color"), "set_background_color", "get_background_color");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "begin_time", PROPERTY_HINT_RANGE, "0,3600,0.01,or_greater,suffix:s"), "set_begin_time", "get_begin_time");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "start_time", PROPERTY_HINT_RANGE, "0,3600,0.01,or_greater,suffix:s"), "set_start_time", "get_start_time");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "end_time", PROPERTY_HINT_RANGE, "0,3600,0.01,or_greater,suffix:s"), "set_end_time", "get_end_time");
 
 	BIND_ENUM_CONSTANT(MODE_WAVEFORM);

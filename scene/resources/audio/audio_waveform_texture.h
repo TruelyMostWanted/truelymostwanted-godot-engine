@@ -64,7 +64,7 @@ private:
 	ChannelLayout channels = CHANNELS_MIXED;
 	Color color = Color(1, 1, 1);
 	Color background_color = Color(0, 0, 0, 0);
-	float begin_time = 0.0;
+	float start_time = 0.0;
 	float end_time = 0.0;
 
 	void _reset_data();
@@ -96,8 +96,8 @@ public:
 	void set_background_color(const Color &p_color);
 	Color get_background_color() const;
 
-	void set_begin_time(float p_time);
-	float get_begin_time() const;
+	void set_start_time(float p_time);
+	float get_start_time() const;
 	void set_end_time(float p_time);
 	float get_end_time() const;
 

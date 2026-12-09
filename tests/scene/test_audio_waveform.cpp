@@ -243,10 +243,10 @@ TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Size, placeholder and change
 	ERR_PRINT_OFF;
 	texture->set_width(0);
 	texture->set_height(-1);
-	texture->set_begin_time(-1.0);
+	texture->set_start_time(-1.0);
 	ERR_PRINT_ON;
 	CHECK(texture->get_size() == Size2(100, 101));
-	CHECK(texture->get_begin_time() == 0.0);
+	CHECK(texture->get_start_time() == 0.0);
 }
 
 TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Waveform mode draws the peaks") {
@@ -285,9 +285,9 @@ TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Separate channels draw one b
 	CHECK(image->get_pixel(10, 50) == Color(0, 0, 0));
 }
 
-TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] begin_time and end_time choose the part") {
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] start_time and end_time choose the part") {
 	const Ref<AudioWaveformTexture> texture = make_texture();
-	texture->set_begin_time(0.5);
+	texture->set_start_time(0.5);
 	texture->set_end_time(1.0);
 	REQUIRE(wait_for_image(texture));
 	// Only the loud half: the first column shows 0.5 as well.
@@ -295,7 +295,7 @@ TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] begin_time and end_time choo
 	CHECK(texture->get_image()->get_pixel(10, 50) == Color(0, 0, 0));
 
 	// The range only draws again: the decoded peaks stay.
-	texture->set_begin_time(0.0);
+	texture->set_start_time(0.0);
 	texture->set_end_time(0.5);
 	MessageQueue::get_singleton()->flush();
 	CHECK(texture->get_image()->get_pixel(90, 50) == Color(1, 0, 0));
