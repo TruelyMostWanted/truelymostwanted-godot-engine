@@ -82,7 +82,7 @@
 	</methods>
 	<constants>
 		<constant name="PARSE_ERROR" value="-32700" enum="ErrorCode">
-			The request could not be parsed as it was not valid by JSON standard ([method JSON.parse] failed).
+			The request could not be parsed as it was not valid by JSON standard ([method TextDataFile.parse] failed).
 		</constant>
 		<constant name="INVALID_REQUEST" value="-32600" enum="ErrorCode">
 			A method call was requested but the request's format is not valid.

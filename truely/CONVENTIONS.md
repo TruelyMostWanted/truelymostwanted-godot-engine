@@ -1,66 +1,78 @@
-# Konventionen der Truely-Engine
+# Truely Engine Conventions
 
-Regeln für Code und Issues in dieser Engine-Fork. Wie Features aufgebaut werden (Klassenarten, Schichten, Server-API, Data-Oriented Design): [`ARCHITECTURE.md`](ARCHITECTURE.md). Was zusätzlich die CI verlangt (GCC/Clang, SCU, Sanitizer, Minimal-Template, doctool, C#): [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md). Der Ablauf (Branch, Build, Test, Merge) steht in [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md),
-Branches und Remotes in [`README.md`](README.md).
+Rules for code and issues in this engine fork. Read this before writing code or opening an issue.
+
+- How features are built (class kinds, layers, server API, data-oriented design): [`ARCHITECTURE.md`](ARCHITECTURE.md).
+- What CI additionally requires (GCC/Clang, SCU, sanitizers, minimal template, doctool, C#): [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
+- The workflow (branch, build, test, merge): [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md).
+- Branches and remotes: [`README.md`](README.md).
 
 ---
 
 ## 1. Code
 
-### 1.1 Grundregeln
+### 1.1 Basic rules
 
-| Regel | Bedeutung |
+| Rule | Meaning |
 |---|---|
-| **Passende Klassenart** | Jeder Teil eines Features hat die passende Art: Daten als `Resource`, Laufzeitzustand als `RefCounted`-Playback, gemeinsamer Zustand als Server (C++-Singleton wie `AudioServer`), ein `Node` nur als dünne Verbindung zur Szene (Muster Resource + Playback + Node, wie `AudioStream` + `AudioStreamPlayback` + `AudioStreamPlayer`). Regeln mit Beispielen: [`ARCHITECTURE.md`](ARCHITECTURE.md). |
-| **Das C++-Objekt ist die API** | Methoden, Properties, Signale und Enums werden in `_bind_methods()` gebunden. GDScript sieht sie direkt. C# bekommt sie über den generierten Glue. |
-| **Doku gehört dazu** | Jede Klasse hat ihre Klassenreferenz in `doc/classes/<Klasse>.xml` oder `modules/<modul>/doc_classes/`. Die pre-commit-Hooks `doc-status` und `make-rst` müssen durchlaufen. Die Benutzung steht im [Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki). |
-| **Zwei Sprachen** | Jedes Feature wird in **GDScript und C#** getestet, mit einem **Mono-Build** (Testprojekt [godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project)). |
-| **Cross-Plattform und Web** | Jedes Feature wird für Windows, Linux, macOS, Android, iOS **und den Web-Export** entworfen. Benutzbarkeit und Performance werden pro Plattform bedacht. Der Web-Export ist standardmäßig single-threaded, hat Dateien nur in `user://` (IndexedDB, asynchron gespeichert) und im PCK, keinen Ordner der ausführbaren Datei, keine Prozesse und wenig Speicher. Was pro Plattform geht, langsamer ist oder fehlt, steht im Issue unter „Platforms“. |
-| **Stil des Engine-Codes** | Tabs, clang-format, `p_` für Parameter, `r_` für Rückgabeparameter, keine Exceptions (`disable_exceptions=yes`), C++17. |
-| **Textformate** | Daten (`Variant` ↔ Text) wie Godots `JSON`: `parse(text) -> Error` (Instanz), `parse_string(text) -> Variant` (statisch), `stringify(data) -> String` (statisch). Ressourcen (`Resource` ↔ Text): `serialize(resource, options = {}) -> String`, `deserialize(text, type_hint = "") -> Resource`, je Formatklasse (`JSON`, `TOML`, `XML`, `INI`, `CSV`, `YAML`) und zentral `ResourceTextSerializer.serialize(resource, format)`/`deserialize(text, format)`. Keine Namen wie `resource_to_x`/`x_to_resource` (#68, #73). |
-| **Thread-Sicherheit** | Wo Loader-Threads oder OS-Callbacks beteiligt sind: Locks (`Mutex`, `RWLock`), Signale werden auf dem Main-Thread gesendet (`call_deferred`). **Nie** `ERR_*`, `WARN_*` oder `print_*` aufrufen, während ein Lock gehalten wird: Ausgeben nimmt den globalen Lock (TSAN-Fehler #60); Fehler unter dem Lock sammeln, nach dem Freigeben ausgeben. Kein `ResourceLoader::load()` in einem `WorkerThreadPool`-Task, der auf sich selbst wartet (#9: eigener `Thread`). |
-| **Upstream-freundlich** | Eigene Dateien statt großer Änderungen in bestehenden Dateien, wo es geht. Das hält den Sync mit Godot (`sync-upstream.ps1`) konfliktarm. |
-| **Ergänzen statt ersetzen** | Langfristig entsteht eine eigene, verbesserte Engine. Bis zu deren echtem Release gilt: **minimal destruction, additive features**. Neue APIs werden unabhängig von Godots Entwurf gebaut (eigene Namen, eigenes Datenmodell) und über Adapter angebunden. Godot-APIs, die sie ablösen, werden in der Klassenreferenz nur als **deprecated** markiert (mit Verweis auf die neue API), nicht entfernt oder umgebaut, z. B. `TranslationServer` → `TextLocalizationServer` (#339). Aktiver Umzug und Overrides im Godot-Kern erst mit dem Release der eigenen Engine-Version. **Ausnahme:** Godots Datenstruktur unter der Haube darf umgebaut werden, wenn die bestehende API dabei erhalten bleibt und nur ergänzt wird (gleiche Methoden und Signale, neue dazu, Datenmodelle teils als `Resource`), und der Umbau einen klaren Gewinn bringt (Performance, Bearbeitbarkeit im Inspector). Vorbild: `InputMap` mit `InputAction`-Ressourcen und Layern (#172, #191). |
+| **Right class kind** | Every part of a feature uses the fitting kind. Data is a `Resource`. Runtime state is a `RefCounted` playback. Shared state is a server (C++ singleton like `AudioServer`). A `Node` is only a thin link to the scene. The pattern is Resource + Playback + Node, like `AudioStream` + `AudioStreamPlayback` + `AudioStreamPlayer`. Rules with examples: [`ARCHITECTURE.md`](ARCHITECTURE.md). |
+| **The C++ object is the API** | Methods, properties, signals and enums are bound in `_bind_methods()`. GDScript sees them directly. C# gets them through the generated glue. |
+| **Documentation is part of the work** | Every class has a class reference in `doc/classes/<Class>.xml` or `modules/<module>/doc_classes/`. The pre-commit hooks `doc-status` and `make-rst` must pass. Usage is described in the [wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki). |
+| **Two languages** | Every feature is tested in **GDScript and C#**, with a **Mono build** (test project [godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project)). |
+| **Cross-platform and web** | Design every feature for Windows, Linux, macOS, Android, iOS **and the web export**. Think about usability and performance per platform.<br>The web export is single-threaded by default. It has files only in `user://` (IndexedDB, saved asynchronously) and in the PCK. It has no executable folder, no processes and little memory.<br>What works differently, runs slower or is missing on a platform goes in the issue under "Platforms". |
+| **Engine code style** | Tabs, clang-format, `p_` for parameters, `r_` for return parameters, no exceptions (`disable_exceptions=yes`), C++17. |
+| **Text formats** | Data (`Variant` <-> text) works like Godot's `JSON`: `parse(text) -> Error` (instance), `parse_string(text) -> Variant` (static), `stringify(data) -> String` (static).<br>Resources (`Resource` <-> text): `serialize(resource, options = {}) -> String` and `deserialize(text, type_hint = "") -> Resource`, on each format class (`JSON`, `TOML`, `XML`, `INI`, `CSV`, `YAML`).<br>Centrally: `ResourceTextSerializer.serialize(resource, format)` and `deserialize(text, format)`.<br>No names like `resource_to_x` or `x_to_resource` (#68, #73). |
+| **Thread safety** | Where loader threads or OS callbacks are involved, use locks (`Mutex`, `RWLock`). Emit signals on the main thread (`call_deferred`).<br>**Never** call `ERR_*`, `WARN_*` or `print_*` while holding a lock: printing takes the global lock (TSAN error #60). Collect errors under the lock and print them after releasing it.<br>No `ResourceLoader::load()` in a `WorkerThreadPool` task that waits for itself (#9: use its own `Thread`). |
+| **Upstream-friendly** | Prefer new files over big changes in existing files. This keeps the sync with Godot (`sync-upstream.ps1`) free of conflicts. |
+| **Add, don't replace** | In the long term this becomes an own, improved engine. Until its real release: **minimal destruction, additive features**.<br>New APIs are built independently of Godot's design (own names, own data model) and connected through adapters.<br>Godot APIs that they replace are only marked **deprecated** in the class reference (with a pointer to the new API). They are not removed or rebuilt. Example: `TranslationServer` -> `TextLocalizationServer` (#339).<br>Active migration and overrides in the Godot core come only with the release of the own engine version.<br>**Exception:** Godot's data structure under the hood may be rebuilt if the existing API stays and is only extended (same methods and signals, new ones added, data models partly as `Resource`) and the rebuild gives a clear gain (performance, editing in the inspector). Example: `InputMap` with `InputAction` resources and layers (#172, #191). |
 
-### 1.2 Namen
+### 1.2 Names
 
-| Wo | Schreibweise | Beispiel |
+| Where | Style | Example |
 |---|---|---|
-| C++-Klassen | `PascalCase` | `TTSServer`, `TTSPersona` |
-| Methoden, Properties, Signale | `snake_case` | `speak()`, `default_persona`, `utterance_started` |
-| Booleans | als Property ohne `is_`, Getter `is_*` | `mute`, `borderless` → `is_mute()` |
-| Enums | Typ `PascalCase`, Werte `UPPER_SNAKE_CASE` | `UtteranceEvent::UTTERANCE_STARTED` |
-| Dateien | `snake_case` | `servers/tts/tts_server.h` |
-| Project Settings | `bereich/gruppe/name` in `snake_case` | `filesystem/resources/preloads` |
-| C# (automatisch) | `PascalCase` | `TtsServer.Speak()`, `DefaultPersona`, `UtteranceStarted` |
+| C++ classes | `PascalCase` | `TTSServer`, `TTSPersona` |
+| Methods, properties, signals | `snake_case` | `speak()`, `default_persona`, `utterance_started` |
+| Booleans | property without `is_`, getter `is_*` | `mute`, `borderless` -> `is_mute()` |
+| Enums | type `PascalCase`, values `UPPER_SNAKE_CASE` | `UtteranceEvent::UTTERANCE_STARTED` |
+| Files | `snake_case` | `servers/tts/tts_server.h` |
+| Project settings | `area/group/name` in `snake_case` | `filesystem/resources/preloads` |
+| C# (automatic) | `PascalCase` | `TtsServer.Speak()`, `DefaultPersona`, `UtteranceStarted` |
 
-### 1.2a Benennung und Typen der API
+### 1.2a Naming and types of the API
 
-| Regel | Inhalt | Beispiel |
+Check this table before the first commit of a new API.
+
+| Rule | Content | Example |
 |---|---|---|
-| **Sprechende Namen** | Der Name sagt, was die Methode tut und womit. Keine Kurzformen, keine fremden Wörter („logic“, „select“, „insert“). | `create_folder_prefix()` statt `create_folder_logic()`, `find_resources()` statt `select()` |
-| **Godot-Verben** | `add_*`/`remove_*`, `register_*`/`unregister_*`, `has_*`, `get_*`/`set_*`, `is_*`, `find_*`, `get_*_count()`. Paare sind symmetrisch. | `register_noise`/`unregister_noise`, `get_entry_count()` |
-| **Rückgabe im Namen** | Liefert eine Methode Namen, IDs oder Pfade, steht das im Namen. | `get_dirty_setting_names()`, `resolve_voice_id()`, `get_file_paths()` |
-| **„save“/„load“ nur mit Datei** | `save_*`/`load_*` lesen oder schreiben Dateien. Text in einen String: `to_text()`, aus einem String: `load_from_text()`. | `to_text(FORMAT_JSON)` statt `save_as_json()` |
-| **Akronyme** | In Klassennamen groß, wie in Godot (`JSON`, `XMLParser`, `PCKPacker`, `HTTPRequest`). C# macht daraus automatisch `Tts…`, `Pck…`. | `TTSServer`, `PCKPackage` |
-| **Engine-Namen übernehmen** | Gibt es das Konzept in Godot schon, denselben Namen verwenden. | `max_polyphony`, `switch_to_clip`, `filter_clip`, `is_bus_mute` |
-| **Keine Namenskonflikte** | Kein Klassenname, der einer Engine-Klasse gleicht oder zum Verwechseln ähnlich ist; vorher `grep -rn "class <Name>\b" core scene servers modules editor`. | nicht `TextureAtlas` neben `AtlasTexture` |
-| **Kein Datentyp im Namen** | Ein Element im Singular, eine Sammlung im Plural, egal ob Liste, Array oder Dictionary. Nie den Container-Typ anhängen (`List`, `Array`, `Dict`, `Set`). Vorhandene Namen mit Suffix werden mit deprecated Alias umbenannt, nicht stillschweigend (Besitzer, 2026-11-28). | `TtsPersona` / `TtsPersonas` statt `TtsPersonaList` |
-| **Enums statt Strings/Bools** | Feste Auswahl = Enum (`PascalCase`, Werte mit Präfix `UPPER_SNAKE_CASE`, `*_MAX` am Ende, Werte nie umnummerieren). Ein Bool-Parameter, dessen Bedeutung am Aufruf nicht lesbar ist, wird ein Enum. Enum-Werte auch in Signal-Argumenten und virtuellen Methoden binden. | `ResourceTextSerializer.Format.FORMAT_JSON`, `resolve_safe(path, ACCESS_WRITE)` |
-| **Keine magischen Zahlen** | Sonderwerte wie `-1` bekommen einen Enum-Wert. | `APPLY_PHASE_NONE = -1` |
-| **Konstanten vs. Enum-Präfix** | Eine Konstante darf nicht wie ein Wert eines Enums derselben Klasse aussehen. | `TEXT_LAYOUT_VERSION` statt `FORMAT_VERSION` neben `Format` |
-| **Typisierte Optionen** | Keine `options: Dictionary`. Optionen sind eine `Resource` mit typisierten Properties (`SerializerOptions`), Parameter mit Default `null` = Werte der Project Settings. Erweiterungen erben von der Options-Klasse statt `extra: Dictionary`. | `serialize(res, FORMAT_TOML, options)` |
-| **Typisierte Ergebnisse** | Mehrere Werte als Ergebnis: eigene `RefCounted`-Klasse statt `Dictionary`. Ausnahme: dieselbe Form wie eine bestehende Engine-Methode (`OS.get_memory_info()`, `DisplayServer.tts_get_voices()`). | `FilesManifestValidation`, `PCKPackageEntry` |
-| **Typisierte Parameter** | Engine-Typen statt `Resource`/`Variant`, wo möglich (`Noise`, `AudioStream`). `Variant` nur mit dokumentiertem Grund (z. B. `AudioStream` oder Pfad zum späten Laden). Bezeichner und Klassennamen als `StringName`. | `register_noise(name, noise: Noise)`, `type_hint: StringName` |
-| **Inspector oder Server** | Was im Inspector bearbeitet und als `.tres` gespeichert wird, ist eine `Resource` (Properties mit Hints: `PROPERTY_HINT_FILE`, `DIR`, `ENUM`, Bereiche). Laufzeitzustand, Registrierungen und Ablauf gehören in den Server (C++-Singleton). Rückgabe-/Hilfsobjekte ohne Speicherung sind `RefCounted`. | `AudioMixerChannel` (Resource) + `AudioMixerServer` |
-| **Parameter nicht wie globale Funktionen** | Parameternamen überdecken keine GDScript-Builtins (`load`, `save`, `print`, `range`). | `loader: Callable` statt `load: Callable` |
-| **Textformate** | Eingebaute Formate über `ResourceTextSerializer.Format`; Module registrieren ihre Implementierung in C++ für ihren Enum-Wert (`register_format(FORMAT_TOML, …)`), ein fehlendes Modul ergibt `ERR_UNAVAILABLE`. Eigene Formate aus GDExtension/Skript über `ResourceTextFormat` und die `StringName`-API (`register_custom_format`, `serialize_custom`). `resource_to_dictionary()`/`dictionary_to_resource()` sind die Baum-API, kein Format. | — |
-| **Unveröffentlichte API** | Umbenennungen ohne Kompatibilitäts-Aliase, solange das Feature nicht veröffentlicht ist. Jede Umbenennung: Doku-XML, Wiki (Klassen- und Guide-Seite), Checks in GDScript und C#. | — |
+| **Descriptive names** | The name says what the method does and with what. No short forms, no foreign words ("logic", "select", "insert"). | `create_folder_prefix()` instead of `create_folder_logic()`, `find_resources()` instead of `select()` |
+| **Godot verbs** | `add_*`/`remove_*`, `register_*`/`unregister_*`, `has_*`, `get_*`/`set_*`, `is_*`, `find_*`, `get_*_count()`. Pairs are symmetric. | `register_noise`/`unregister_noise`, `get_entry_count()` |
+| **Return value in the name** | If a method returns names, IDs or paths, the name says so. | `get_dirty_setting_names()`, `resolve_voice_id()`, `get_file_paths()` |
+| **"save"/"load" only with a file** | `save_*`/`load_*` read or write files. Text into a string: `to_text()`. From a string: `load_from_text()`. | `to_text(FORMAT_JSON)` instead of `save_as_json()` |
+| **Acronyms** | Uppercase in class names, like in Godot (`JSON`, `XMLParser`, `PCKPacker`, `HTTPRequest`). C# turns them into `Tts...`, `Pck...` automatically. | `TTSServer`, `PCKPackage` |
+| **Reuse engine names** | If Godot already has the concept, use the same name. | `max_polyphony`, `switch_to_clip`, `filter_clip`, `is_bus_mute` |
+| **No name conflicts** | No class name that equals or is easily confused with an engine class. Run `grep -rn "class <Name>\b" core scene servers modules editor` first. | not `TextureAtlas` next to `AtlasTexture` |
+| **No data type in the name** | One element is singular, a collection is plural, whether it is a list, array or dictionary. Never append the container type (`List`, `Array`, `Dict`, `Set`). | `TtsPersona` / `TtsPersonas` instead of `TtsPersonaList`<br>Existing names with such a suffix are renamed with a deprecated alias, not silently (owner, 2026-11-28). | |
+| **Enums instead of strings/bools** | A fixed choice is an enum: type `PascalCase`, values with prefix `UPPER_SNAKE_CASE`, `*_MAX` at the end, never renumber values. | `ResourceTextSerializer.Format.FORMAT_JSON`, `resolve_safe(path, ACCESS_WRITE)`<br>A bool parameter whose meaning is not readable at the call site becomes an enum. |<br>Bind enum values also in signal arguments and virtual methods. | |
+| **No magic numbers** | Special values like `-1` get an enum value. | `APPLY_PHASE_NONE = -1` |
+| **Constants vs. enum prefix** | A constant must not look like a value of an enum in the same class. | `TEXT_LAYOUT_VERSION` instead of `FORMAT_VERSION` next to `Format` |
+| **Typed options** | No `options: Dictionary`. Options are a `Resource` with typed properties (`SerializerOptions`). A parameter with default `null` means the values of the project settings. | `serialize(res, FORMAT_TOML, options)`<br>Extensions inherit from the options class instead of using `extra: Dictionary`. | |
+| **Typed results** | Several result values: use an own `RefCounted` class instead of a `Dictionary`. | `FilesManifestValidation`, `PCKPackageEntry`<br>Exception: the same shape as an existing engine method (`OS.get_memory_info()`, `DisplayServer.tts_get_voices()`). | |
+| **Typed parameters** | Use engine types instead of `Resource`/`Variant` where possible (`Noise`, `AudioStream`). | `register_noise(name, noise: Noise)`, `type_hint: StringName`<br>`Variant` only with a documented reason (for example an `AudioStream` or a path for late loading). |<br>Identifiers and class names are `StringName`. | |
+| **Inspector or server** | What is edited in the inspector and saved as `.tres` is a `Resource` (properties with hints: `PROPERTY_HINT_FILE`, `DIR`, `ENUM`, ranges). | `AudioMixerChannel` (Resource) + `AudioMixerServer`<br>Runtime state, registrations and flow belong in the server (C++ singleton). Return or helper objects without storage are `RefCounted`. | |
+| **Parameters are not global functions** | Parameter names must not shadow GDScript builtins (`load`, `save`, `print`, `range`). | `loader: Callable` instead of `load: Callable` |
+| **Text formats** | The built-in formats are the values of `ResourceTextSerializer.Format` (`FORMAT_JSON`, `FORMAT_INI`, `FORMAT_CSV`, `FORMAT_XML`, `FORMAT_TOML`, `FORMAT_YAML`). | `register_format(FORMAT_TOML, ...)` in `modules/toml/register_types.cpp`<br>A module registers its implementation in C++ for its enum value with `register_format(FORMAT_X, write, parse)`. `register_format` is C++ only, it is not bound to scripts. |<br>A format whose module is missing gives `ERR_UNAVAILABLE`. |<br>There is no script or GDExtension API for custom text formats yet. A new format needs a new `Format` value. |<br>`resource_to_dictionary()`/`dictionary_to_resource()` are the tree API, not a format. | |
+| **Unreleased API** | Rename without compatibility aliases as long as the feature is not released. Every rename updates: doc XML, wiki (class and guide page), checks in GDScript and C#. | — |
 
-Prüfliste für neue APIs (vor dem ersten Commit): Namen nach Tabelle, kein Konflikt-`grep`, keine `Dictionary`-Optionen,
-keine Strings für feste Auswahlen, Inspector-Hints gesetzt, Signal- und Virtual-Typen gebunden.
+Checklist for new APIs (before the first commit):
 
-### 1.3 Aufbau eines Servers
+- Names follow the table.
+- The conflict `grep` is done.
+- No `Dictionary` options.
+- No strings for fixed choices.
+- Inspector hints are set.
+- Signal and virtual types are bound.
+
+### 1.3 Structure of a server
 
 ```cpp
 // servers/tts/tts_server.h
@@ -78,74 +90,107 @@ public:
 };
 ```
 
-Registrierung in `register_core_types()` (`core/register_core_types.cpp`), `register_server_types()` (`servers/register_server_types.cpp`)
-oder im `register_types.cpp` eines Moduls:
+Register it in one of these places:
+
+- `register_core_types()` (`core/register_core_types.cpp`)
+- `register_server_types()` (`servers/register_server_types.cpp`)
+- the `register_types.cpp` of a module
 
 ```cpp
 GDREGISTER_CLASS(TTSServer);
 Engine::get_singleton()->add_singleton(Engine::Singleton("TTSServer", TTSServer::get_singleton(), "TTSServer"));
 ```
 
-Aus jedem Singleton erzeugt der C#-Generator zwei Typen (`modules/mono/editor/bindings_generator.cpp`, `CS_SINGLETON_INSTANCE_SUFFIX`):
-- `TTSServer`: statische Klasse mit der API, zum Beispiel `TTSServer.Speak(...)`.
-- `TTSServerInstance`: der Typ des Objekts, für Signale und Referenzen.
+For every singleton the C# generator creates two types (`modules/mono/editor/bindings_generator.cpp`, `CS_SINGLETON_INSTANCE_SUFFIX`):
 
-### 1.4 Ressourcen
+- `TTSServer`: a static class with the API, for example `TTSServer.Speak(...)`.
+- `TTSServerInstance`: the type of the object, for signals and references.
 
-- Datentypen erben von `Resource` und werden mit `GDREGISTER_CLASS` registriert. Damit lassen sie sich im Inspector anlegen und speichern.
-- Gespeicherte Properties haben `PROPERTY_USAGE_STORAGE`. Die Namen sind die späteren Schlüssel in JSON, INI und CSV.
+### 1.4 Resources
 
-### 1.5 Glossar
+- Data types inherit from `Resource` and are registered with `GDREGISTER_CLASS`. This lets you create and save them in the inspector.
+- Saved properties have `PROPERTY_USAGE_STORAGE`. Their names become the keys in JSON, INI and CSV.
 
-- Neue Begriffe (Klassen, Server, Workflow-Begriffe) bekommen im selben Issue einen Eintrag in [`GLOSSARY.md`](../GLOSSARY.md) und, wenn es ein Feature-Bereich ist, eine Zeile im Datei-Index.
+### 1.5 Glossary
+
+- New terms (classes, servers, workflow terms) get an entry in [`GLOSSARY.md`](../GLOSSARY.md) in the same issue.
+- If the term is a feature area, also add a line to the file index.
 
 ---
 
 ## 2. Branches
 
-- **Feature-Branches tragen als Präfix die Nummer ihres Issues, mindestens zweistellig:** `<nn>-<art>-<kurzname>`, alles klein mit Bindestrichen.
-  - Issue #1 → `01-feature-resource-paths-retrieval`
-  - Issue #3 → `03-feature-path-prefix-server`
-  - Issue #123 → `123-feature-…`
-  - `<art>` folgt dem Typ des Issues: `feature`, `refactoring`, `bug`, `concept`.
-- Testprojekt-Ordner und Wiki-Guide tragen den Namen des Themas, nicht den des Branches: Guide `Path-Prefixes`, Ordner `res://path-prefixes/` (Beispiel + Test, siehe `FEATURE-WORKFLOW.md` 4.5).
-- Feature-Branches zweigen von `truely-godot-engine` ab und werden **nie gelöscht**. PR-Branches für Beiträge an Godot zweigen von `master` ab (siehe `README.md`).
+- **Feature branches are prefixed with their issue number, at least two digits:** `<nn>-<kind>-<short-name>`, all lowercase with hyphens.
+  - Issue #1 -> `01-feature-resource-paths-retrieval`
+  - Issue #3 -> `03-feature-path-prefix-server`
+  - Issue #123 -> `123-feature-...`
+  - `<kind>` follows the issue type: `feature`, `refactoring`, `bug`, `concept`.
+- The test project folder and the wiki guide are named after the topic, not the branch. Example: guide `Path-Prefixes`, folder `res://path-prefixes/` (Example + Test, see `FEATURE-WORKFLOW.md` 4.5).
+- Feature branches start from `truely-godot-engine` and are **never deleted**.
+- PR branches for contributions to Godot start from `master` (see `README.md`).
 
 ---
 
 ## 3. Issues
 
-Vorbild sind die [godot-proposals](https://github.com/godotengine/godot-proposals/issues/7082): erst das Problem, dann der Vorschlag. Ein Issue enthält beides, den **Vorschlag** und den **Plan für den Pull Request**.
+The model is [godot-proposals](https://github.com/godotengine/godot-proposals/issues/7082): first the problem, then the proposal. An issue contains both the **proposal** and the **plan for the pull request**.
 
-- **Sprache:** Issues, Titel, Commits und Code-Kommentare auf **Englisch**, die Unterhaltung mit dem Nutzer auf Deutsch.
-- **Vorlagen:** `.github/ISSUE_TEMPLATE/`. Über die CLI wird der Body als Markdown mit genau den Überschriften der Vorlage geschrieben (`### <Überschrift>`).
+- **Language:** issues, titles, commits and code comments are in **English**. Chat with the user is in German.
+- **Templates:** `.github/ISSUE_TEMPLATE/`. On the CLI, write the body as Markdown with exactly the headings of the template (`### <heading>`).
 
-| Art | Vorlage | Titel | Label | Überschriften |
+| Kind | Template | Title | Label | Headings |
 |---|---|---|---|---|
-| Neue Funktion | `feature_request.yml` | `[Feature] …` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
-| Umbau | `refactoring.yml` | `[Refactoring] …` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
-| Konzept | `concept.yml` | `[Concept] …` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
-| Fehler | `bug_report.yml` | `[Bug] …` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
-| Organisation, Tracker | `task.yml` | `[Task] …` | `type: task` | Goal · Checklist · References |
+| New feature | `feature_request.yml` | `FEATURE 📦 Add ...` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
+| Refactoring | `refactoring.yml` | `CODE 💻 Rework ...` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
+| Concept | `concept.yml` | `CONCEPT 💡 Design ...` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
+| Bug | `bug_report.yml` | `BUGFIX 🔨 Fix ...` / `ERROR ❌ Fix ...` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
+| Organization, tracker | `task.yml` | `TRACKER ⏱️ Track ...` / `CODE 💻 ...` | `type: task` | Goal · Checklist · References |
 
-### 3.1 Schreiben
+### 3.0 Issue title prefixes
 
-- **Kurz, einfach, direkt.** Stichpunkte, keine Füllwörter, ein roter Faden von oben nach unten. Jeder Satz sagt etwas.
-- **Konkret:** Klassen, Methoden und Einstellungen in `Code`, Dateien und Zeilen als Link (`https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/blob/<commit>/<pfad>#L10-L20`, Commit statt Branch, damit der Link stimmt).
-- **„How it will work“** zeigt die API so, wie Nutzer sie schreiben (GDScript, bei Bedarf C#), dazu Mock-ups oder Mermaid-Diagramme für Editor-Teile.
-- **Skizzen:** Jedes Issue mit Editor-Teilen (Inspector, Dock, Dialog, Menü, Node im Viewport) bekommt eine grobe Skizze wie in [godot-proposals#7082](https://github.com/godotengine/godot-proposals/issues/7082): ein SVG- oder PNG-Bild im Wiki-Repository unter `images/concepts/<nr>-<name>.svg`, im Issue eingebunden als `![Dock sketch](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/concepts/<nr>-<name>.svg)`. Grau-Töne wie der Godot-Editor, Beschriftungen auf Englisch, nur das Nötige.
-- **„Implementation plan“** listet **New** (Dateien, Klassen), **Changed** (Dateien und Methoden mit Link auf die Zeilen) und **Steps** in Reihenfolge; dazu, was geprüft wurde (Machbarkeit) und was je Plattform nicht geht (Web: ein Thread, Dateien nur in `user://` und im PCK).
-- **Entscheidungen und Änderungen** am Umfang kommen in den Body (der Body ist immer der aktuelle Stand); ein Kommentar sagt kurz, was sich geändert hat.
+Legend: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
-### 3.2 Kommentare
+- **Prefix:** every title starts with a role word and its symbol, then the title: `TRACKER ⏱️` · `MILESTONE 🎯` · `FEATURE 📦` (parent) · `CONCEPT 💡` · `CODE 💻` (implementation) · `PERF ⚡` (measurement, optimization) · `TESTS ✅` (unit tests, test-project checks) · `REVIEW 📝` · `PLAYTEST 🎮` · `BUGFIX 🔨` (wrong behaviour) · `ERROR ❌` (error message, exception, crash). All but tracker, milestone and feature are children of a feature and/or concept.
+- **Children are real sub-issues** of their parent and are done in the parent's order.
+- **Title:** prefix, a verb, the user-visible thing: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`, `ERROR ❌ Fix "UndoRedo history mismatch" when setting a row header`.
+- **Tag line:** the first line of the body repeats the prefix and links the parent and the legend: `> CODE 💻 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaking`.
+- **Headings** in issues and comments: `Open Questions`, `Follow-up Questions`, `Thinking`; measurements as `Expected | Measured`.
 
-- Alle Kommentare kommen vom Konto des Besitzers: **in der Ich-Form schreiben**, wie Review-Kommentare und Ergänzungen unter Godot-Issues und -PRs. **Keine Präfixe** wie „(Owner, 2026-11-28)“, „Decision (orchestrator, …)“ oder „Agent:“; das Datum zeigt GitHub.
-- Ein Kommentar hat einen Zweck: Ergebnis („Implemented in #123: …“), Entscheidung („I went with B, because …“), Fund („The table rebuilds every row on each change: 104 ms with 2000 segments.“), Frage.
-- Ergebnisse mit Messwerten und Prüfungen in Stichpunkten; lange Protokolle als `<details>`.
+### 3.1 Writing
 
-### 3.3 Pull Requests
+- **Short, simple, direct.** Use bullets, no filler words, one clear line from top to bottom. Every sentence says something.
+- **Concrete:** put classes, methods and settings in `code`.
+  - Link files and lines: `https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/blob/<commit>/<path>#L10-L20`.
+  - Use the commit, not the branch, so the link stays correct.
+- **"How it will work"** shows the API as users write it (GDScript, C# if needed). For editor parts add mock-ups or Mermaid diagrams.
+- **Sketches:** every issue with editor parts (inspector, dock, dialog, menu, node in the viewport) gets a rough sketch like in [godot-proposals#7082](https://github.com/godotengine/godot-proposals/issues/7082).
+  - Use an SVG or PNG image in the wiki repository at `images/concepts/<nr>-<name>.svg`.
+  - Embed it in the issue as `![Dock sketch](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/concepts/<nr>-<name>.svg)`.
+  - Use grays like the Godot editor, English labels, and only what is needed.
+- **"Implementation plan"** lists:
+  - **New** (files, classes).
+  - **Changed** (files and methods, with a link to the lines).
+  - **Steps** in order.
+  - What was checked (feasibility) and what does not work per platform (web: one thread, files only in `user://` and in the PCK).
+- **Decisions and scope changes** go in the body (the body is always the current state). A comment says briefly what changed.
 
-Vorbild ist [godot#99404](https://github.com/godotengine/godot/pull/99404), etwas strenger aufgebaut. Ein PR zeigt das **Ergebnis**; das Issue bleibt der Ort für Problem und Plan.
+### 3.2 Comments
+
+- All comments come from the owner's account. **Write in the first person**, like review comments and additions under Godot issues and PRs.
+- **No prefixes** like "(Owner, 2026-11-28)", "Decision (orchestrator, ...)" or "Agent:". GitHub shows the date.
+- A comment has one purpose:
+  - Result: "Implemented in #123: ..."
+  - Decision: "I went with B, because ..."
+  - Finding: "The table rebuilds every row on each change: 104 ms with 2000 segments."
+  - Question.
+- Write results with measurements and checks as bullets. Put long logs in `<details>`.
+
+### 3.3 Pull requests
+
+The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md).
+
+The model is [godot#99404](https://github.com/godotengine/godot/pull/99404), with a somewhat stricter structure. A PR shows the **result**. The issue stays the place for problem and plan.
 
 ```markdown
 <One or two sentences: what this PR adds or changes.>
@@ -173,13 +218,20 @@ Closes #<nr>
 - <what is left out, and why> (empty for release mandates: everything goes in)
 ```
 
-- **Screenshots** aus den Playtests und dem Wiki (`images/<Seite>/…` im Wiki-Repository) mit voller URL `https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<Seite>/<datei>.png` einbinden; jede UI-Änderung hat mindestens ein Bild.
-- Titel wie Commits: was der PR tut, Issue-Nummer am Ende (`Subtitles dock: timing tools (#443)`).
+- **Screenshots** come from the playtests and the wiki (`images/<page>/...` in the wiki repository).
+  - Embed them with the full URL `https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<page>/<file>.png`.
+  - Every UI change has at least one image.
+- **Title** like commits: what the PR does, issue number at the end (`Subtitles dock: timing tools (#443)`).
 
-- **Öffentlich und für sich verständlich:** Dieses Repository, das Wiki und das Testprojekt sind öffentlich. **Keine Verweise auf private Repositories**: keine Namen, Links, Pfade oder Klassennamen daraus. Ein Issue begründet sich allein über den Stand der Engine (Problem mit Code-Stellen) und den Vorschlag.
-- **Labels:** genau ein `type:`, mindestens ein `area:` (Engine-Bereiche: `core`, `scene`, `servers`, `editor`, `modules`, `dotnet`, `platform`, `thirdparty`, `build`, `tests`, `docs`), 0–3 `topic:`.
-- **Machbarkeit:** Der „Implementation plan“ jedes Feature-Issues sagt, was in der Engine geht und was nicht. Das Ergebnis steht im Issue, bevor die Umsetzung beginnt.
-- **Abnahme:** Jedes Feature- und Refactoring-Issue endet mit diesen fünf Punkten:
+### 3.4 Rules for all issues and PRs
+
+- **Public and self-contained:** this repository, the wiki and the test project are public.
+  - **No references to private repositories:** no names, links, paths or class names from them.
+  - An issue justifies itself only through the state of the engine (problem with code locations) and the proposal.
+- **Labels:** exactly one `type:`, at least one `area:`, 0-3 `topic:`.
+  - Engine areas for `area:`: `core`, `scene`, `servers`, `editor`, `modules`, `dotnet`, `platform`, `thirdparty`, `build`, `tests`, `docs`.
+- **Feasibility:** the "Implementation plan" of every feature issue says what works in the engine and what does not. The result is in the issue before implementation starts.
+- **Acceptance:** every feature and refactoring issue ends with these five acceptance checks:
 
 ```markdown
 - [ ] C++ data structures and API created
@@ -189,5 +241,7 @@ Closes #<nr>
 - [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
 ```
 
-- **Wiki:** Klassenreferenz-Seiten (`Class-<Klasse>`) und Guide-Seiten (nach Thema, z. B. `Path-Prefixes`) nach dem Aufbau der offiziellen Godot-Docs, mit Beispielen in GDScript, C# und C++ (GDExtension). Details: `FEATURE-WORKFLOW.md`, Abschnitt 5.
-- **Tracker:** Größere Vorhaben bekommen ein `[Task] Tracker: …` mit `flag: tracker`, das die Issues in Reihenfolge und mit Abhängigkeiten auflistet.
+- **Wiki:** class reference pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs.
+  - Examples in GDScript, C# and C++ (GDExtension).
+  - Details: `FEATURE-WORKFLOW.md`, section 5.
+- **Tracker:** bigger efforts get a `[Task] Tracker: ...` with `flag: tracker`. It lists the issues in order and with dependencies.

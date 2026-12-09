@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_audio_stream_tags)
 #include "core/io/file_access.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestAudioStreamTags {
@@ -382,6 +383,45 @@ TEST_CASE("[Audio][AudioStreamTags] WAV LIST/INFO and id3 chunk") {
 	CHECK(stream->get_album() == U"Älbum ✓");
 }
 
+TEST_CASE("[Audio][AudioStreamTags] WAV LIST/INFO strings end at the NUL terminator and pad byte") {
+	Bytes fmt;
+	add_bytes(fmt, { 1, 0, 1, 0 }); // PCM, mono.
+	add_le32(fmt, 8000);
+	add_le32(fmt, 16000);
+	add_bytes(fmt, { 2, 0, 16, 0 });
+	Bytes data;
+	data.resize(16);
+	memset(data.ptrw(), 0, data.size());
+	Bytes title;
+	add(title, "Odd", true); // 4 bytes with terminator.
+	add(title, "x"); // 5 bytes: odd size, followed by a pad byte.
+	Bytes artist;
+	add(artist, "Even Artist", true); // 12 bytes.
+	Bytes info;
+	add(info, "INFO");
+	add(info, riff_chunk("INAM", title));
+	add(info, riff_chunk("IART", artist));
+	Bytes riff;
+	add(riff, "WAVE");
+	add(riff, riff_chunk("fmt ", fmt));
+	add(riff, riff_chunk("LIST", info));
+	add(riff, riff_chunk("data", data));
+	Bytes file;
+	add(file, "RIFF");
+	add_le32(file, uint32_t(riff.size()));
+	add(file, riff);
+
+	Ref<AudioStreamWAV> stream = new_stream();
+	AudioStreamTags::read_riff(stream.ptr(), file.ptr(), file.size());
+	CHECK(stream->get_title() == "Odd");
+	CHECK(stream->get_artist() == "Even Artist");
+
+	Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_buffer(file, Dictionary());
+	REQUIRE(loaded.is_valid());
+	CHECK(String(loaded->get_tags()["title"]) == "Odd");
+	CHECK(String(loaded->get_tags()["artist"]) == "Even Artist");
+}
+
 TEST_CASE("[Audio][AudioStreamTags] Vorbis comments with picture") {
 	Dictionary comments;
 	comments["title"] = U"Ögg Title";
@@ -504,5 +544,85 @@ TEST_CASE("[Audio][AudioStreamTags] load_info of an MP3 reads the ID3 tags and t
 	CHECK(info->get_length() == doctest::Approx((mp3.size() - tag_size) * 8.0 / 128000));
 }
 #endif
+
+TEST_CASE("[Audio][AudioStreamTags] Import options include one override per field and the cover") {
+	List<ResourceImporter::ImportOption> options;
+	AudioStreamTags::get_import_options(&options);
+	HashMap<String, Variant> defaults;
+	for (const ResourceImporter::ImportOption &option : options) {
+		defaults[option.option.name] = option.default_value;
+		if (option.option.name == "info/cover") {
+			CHECK(option.option.type == Variant::STRING);
+			CHECK(option.option.hint == PROPERTY_HINT_FILE);
+		}
+	}
+	CHECK(defaults.has("info/read_file_tags"));
+	CHECK(defaults["info/title"] == Variant(String()));
+	CHECK(defaults["info/track_number"] == Variant(0));
+	REQUIRE(defaults.has("info/cover"));
+	CHECK(defaults["info/cover"] == Variant(String()));
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Import options override fields, empty values keep the tags, info/cover replaces the cover") {
+	const String source = TestUtils::get_temp_path("track_info_import.wav");
+	const Bytes wav = wav_sample();
+	Ref<FileAccess> file = FileAccess::open(source, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(wav.ptr(), wav.size());
+	file->close();
+	const String cover_path = TestUtils::get_temp_path("track_info_cover.png");
+	const Bytes cover = fake_png();
+	file = FileAccess::open(cover_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(cover.ptr(), cover.size());
+	file->close();
+
+	Ref<AudioStreamWAV> stream = AudioStreamWAV::load_from_buffer(wav, Dictionary());
+	REQUIRE(stream.is_valid());
+	Bytes file_cover;
+	add_bytes(file_cover, { 0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 'J', 'F', 'I', 'F', 0, 1 });
+	stream->set_cover_data(file_cover);
+
+	HashMap<StringName, Variant> options;
+	options["info/title"] = "Override";
+	options["info/artist"] = String(); // Empty or 0: no override, the tag of the file is kept.
+	options["info/track_number"] = 3;
+	options["info/year"] = 0;
+	options["info/cover"] = String();
+	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
+	CHECK(stream->get_title() == "Override");
+	CHECK(stream->get_artist() == U"Wäve Ärtist");
+	CHECK(stream->get_track_number() == 3);
+	CHECK(stream->get_year() == 1999);
+	CHECK(stream->get_cover_data() == file_cover);
+
+	// A PNG, JPEG or WebP file is stored as it is.
+	options["info/cover"] = cover_path;
+	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
+	CHECK(stream->get_cover_data() == cover);
+
+	// A cover that cannot be read keeps the current one.
+	options["info/cover"] = TestUtils::get_temp_path("track_info_missing_cover.png");
+	ERR_PRINT_OFF;
+	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
+	ERR_PRINT_ON;
+	CHECK(stream->get_cover_data() == cover);
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Numbers beyond 64 bits print nothing") {
+	ErrorDetector errors;
+	Ref<AudioStreamWAV> stream = new_stream();
+	AudioStreamTags::set_field(stream.ptr(), "tracknumber", "99999999999999999999/99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "tracktotal", "99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "discnumber", "-99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "genre", "99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "genre", "(99999999999999999999)");
+	CHECK(AudioStreamTags::get_genre_name("99999999999999999999") == "99999999999999999999");
+	CHECK(AudioStreamTags::get_genre_name("4294967296") == "4294967296"); // Not genre 0.
+	CHECK(stream->get_track_number() == INT32_MAX);
+	CHECK(stream->get_track_count() == INT32_MAX);
+	CHECK(stream->get_disc_number() == INT32_MIN);
+	CHECK_FALSE(errors.has_error);
+}
 
 } // namespace TestAudioStreamTags

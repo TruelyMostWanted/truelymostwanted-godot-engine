@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
+#include "core/string/char_utils.h"
 #include "core/templates/hash_map.h"
 #include "servers/display/display_server.h"
 
@@ -205,13 +206,13 @@ Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<
 	// CSV: one row per event; an action without events is one row with an empty input.
 	const Ref<InputMapSettingsActions> nested = _settings_to_storage(p_settings);
 	ERR_FAIL_COND_V(nested.is_null(), Ref<Resource>());
-	TypedArray<InputMapSettingsEventRow> rows;
+	TypedArray<InputMapSettingEvent> rows;
 	const TypedArray<InputMapSettingsAction> records = nested->get_actions();
 	for (int i = 0; i < records.size(); i++) {
 		const Ref<InputMapSettingsAction> record = records[i];
 		const TypedArray<InputMapSettingsEvent> event_records = record->get_input_events();
 		if (event_records.is_empty()) {
-			Ref<InputMapSettingsEventRow> row;
+			Ref<InputMapSettingEvent> row;
 			row.instantiate();
 			row->set_action(record->get_action());
 			row->set_index(-1);
@@ -221,7 +222,7 @@ Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<
 		}
 		for (int j = 0; j < event_records.size(); j++) {
 			const Ref<InputMapSettingsEvent> event_record = event_records[j];
-			Ref<InputMapSettingsEventRow> row;
+			Ref<InputMapSettingEvent> row;
 			row.instantiate();
 			row->set_action(record->get_action());
 			row->set_index(j);
@@ -234,21 +235,53 @@ Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<
 			rows.push_back(row);
 		}
 	}
-	Ref<InputMapSettingsEventRows> storage;
+	Ref<InputMapSettingEvents> storage;
 	storage.instantiate();
 	storage->set_actions(rows);
 	return storage;
 }
 
+// The type of the root resource of a text file with a type tag: the first `$type` key (JSON, INI, TOML, YAML) or
+// the `type` attribute of the root element (XML). Empty if the file has none.
+static String _get_root_type(const String &p_text, ResourceTextSerializer::Format p_format) {
+	int start = -1;
+	if (p_format == ResourceTextSerializer::FORMAT_XML) {
+		start = p_text.find(" type=");
+		if (start >= 0) {
+			start += 6;
+		}
+	} else {
+		start = p_text.find(ResourceTextSerializer::KEY_TYPE);
+		if (start >= 0) {
+			start += int(strlen(ResourceTextSerializer::KEY_TYPE));
+		}
+	}
+	if (start < 0) {
+		return String();
+	}
+	const int length = p_text.length();
+	while (start < length && !is_ascii_identifier_char(p_text[start])) {
+		start++;
+	}
+	int end = start;
+	while (end < length && is_ascii_identifier_char(p_text[end])) {
+		end++;
+	}
+	return p_text.substr(start, end - start);
+}
+
 String InputMapSettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
-	// Version 2 files: `action,deadzone,bindings` in CSV, the type InputMapSettingsRows in the other formats
+	// Version 2 files: `action,deadzone,bindings` in CSV, the type InputMapSettings in the other formats
 	// (JSON and INI files are migrated as a tree, see _migrate_settings()).
 	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
 		const String header = p_text.get_slicec('\n', 0);
-		return header.contains("bindings") ? String(InputMapSettingsRows::get_class_static()) : String(InputMapSettingsEventRows::get_class_static());
+		return header.contains("bindings") ? String(InputMapSettings::get_class_static()) : String(InputMapSettingEvents::get_class_static());
 	}
-	if (p_text.contains(InputMapSettingsRows::get_class_static())) {
-		return InputMapSettingsRows::get_class_static();
+	// The name of the version 2 type is the start of the name of the version 3 type: the root type token decides,
+	// not a name somewhere in the text (an action can be called "InputMapSettings").
+	const String root_type = _get_root_type(p_text, p_format);
+	if (root_type == String(InputMapSettings::get_class_static()) || root_type == "InputMapSettingsRows") {
+		return InputMapSettings::get_class_static();
 	}
 	return InputMapSettingsActions::get_class_static();
 }
@@ -258,8 +291,8 @@ Ref<Resource> InputMapSettingsServer::_settings_from_storage(const Ref<Resource>
 	PackedStringArray invalid;
 
 	const Ref<InputMapSettingsActions> nested = p_storage;
-	const Ref<InputMapSettingsEventRows> flat = p_storage;
-	const Ref<InputMapSettingsRows> legacy = p_storage;
+	const Ref<InputMapSettingEvents> flat = p_storage;
+	const Ref<InputMapSettings> legacy = p_storage;
 	ERR_FAIL_COND_V(nested.is_null() && flat.is_null() && legacy.is_null(), Ref<Resource>());
 
 	if (nested.is_valid()) {
@@ -287,10 +320,10 @@ Ref<Resource> InputMapSettingsServer::_settings_from_storage(const Ref<Resource>
 		}
 	} else if (flat.is_valid()) {
 		// The rows of one action follow each other; the first row has the deadzone.
-		const TypedArray<InputMapSettingsEventRow> rows = flat->get_actions();
+		const TypedArray<InputMapSettingEvent> rows = flat->get_actions();
 		HashMap<StringName, Ref<InputAction>> by_name;
 		for (int i = 0; i < rows.size(); i++) {
-			const Ref<InputMapSettingsEventRow> row = rows[i];
+			const Ref<InputMapSettingEvent> row = rows[i];
 			if (row.is_null()) {
 				continue;
 			}
@@ -321,9 +354,9 @@ Ref<Resource> InputMapSettingsServer::_settings_from_storage(const Ref<Resource>
 			action->add_event(event);
 		}
 	} else {
-		const TypedArray<InputMapSettingsRow> rows = legacy->get_actions();
+		const TypedArray<InputMapSetting> rows = legacy->get_actions();
 		for (int i = 0; i < rows.size(); i++) {
-			const Ref<InputMapSettingsRow> row = rows[i];
+			const Ref<InputMapSetting> row = rows[i];
 			if (row.is_null()) {
 				continue;
 			}
@@ -347,8 +380,8 @@ Ref<Resource> InputMapSettingsServer::_settings_from_storage(const Ref<Resource>
 }
 
 int InputMapSettingsServer::get_format_version() const {
-	// 3: the file holds InputMapSettingsActions, CSV InputMapSettingsEventRows (#193).
-	// 2: InputMapSettingsRows, the events of an action as one text cell (#172).
+	// 3: the file holds InputMapSettingsActions, CSV InputMapSettingEvents (#193).
+	// 2: InputMapSettings, the events of an action as one text cell (#172).
 	// 1: InputActions with the property InputAction.bindings (#172).
 	return 3;
 }
@@ -356,15 +389,15 @@ int InputMapSettingsServer::get_format_version() const {
 Dictionary InputMapSettingsServer::_migrate_settings(int p_from_version, const Dictionary &p_data) {
 	Dictionary data = SettingsServer::_migrate_settings(p_from_version, p_data);
 	const String old_type = String(data.get("$type", String()));
-	if (p_from_version >= 3 || (old_type != "InputActions" && old_type != String(InputMapSettingsRows::get_class_static()))) {
+	if (p_from_version >= 3 || (old_type != "InputActions" && old_type != "InputMapSettingsRows" && old_type != String(InputMapSettings::get_class_static()))) {
 		return data;
 	}
-	// Version 1 had the same keys under the type InputActions, version 2 under InputMapSettingsRows. JSON and INI kept
+	// Version 1 had the same keys under the type InputActions, version 2 under InputMapSettings. JSON and INI kept
 	// `bindings`; XML, TOML and YAML files of version 1 were read through InputActions, which no longer has it:
 	// those actions keep their project events.
 	data = data.duplicate();
 	data["$type"] = String(InputMapSettingsActions::get_class_static());
-	const String list_property = get_list_property();
+	const String list_property = get_records_property();
 	const Array old_rows = data.get(list_property, Array());
 	static const char *device_names[] = { "Keyboard", "Mouse", "Gamepad" };
 	static const char *key_mode_names[] = { "Physical", "Label", "Printed" };
@@ -433,11 +466,11 @@ SettingsServer::ApplyPhase InputMapSettingsServer::get_apply_phase() const {
 	return APPLY_PHASE_SERVERS;
 }
 
-StringName InputMapSettingsServer::get_list_property() const {
+StringName InputMapSettingsServer::get_records_property() const {
 	return SNAME("actions");
 }
 
-StringName InputMapSettingsServer::get_entry_key() const {
+StringName InputMapSettingsServer::get_record_key() const {
 	return SNAME("action");
 }
 
@@ -506,7 +539,7 @@ void InputMapSettingsServer::_read_settings_from_engine(const Ref<Resource> &p_s
 void InputMapSettingsServer::_apply_settings(const Ref<Resource> &p_settings, const PackedStringArray &p_names) {
 	InputMap *input_map = InputMap::get_singleton();
 	const Ref<InputActions> source = p_settings;
-	if (input_map == nullptr || source.is_null() || !p_names.has(String(get_list_property()))) {
+	if (input_map == nullptr || source.is_null() || !p_names.has(String(get_records_property()))) {
 		return;
 	}
 
@@ -584,15 +617,15 @@ void InputMapSettingsServer::_merge_project_actions() {
 }
 
 void InputMapSettingsServer::_validate_loaded_settings(const Ref<Resource> &p_settings) {
-	ListSettingsServer::_validate_loaded_settings(p_settings);
+	RecordSettingsServer::_validate_loaded_settings(p_settings);
 	// Before `settings_changed` and the apply: the signal and `action_events_changed` see the merged actions.
 	_merge_project_actions();
 }
 
 void InputMapSettingsServer::_notify_value_applied(const StringName &p_name, const Variant &p_value) {
-	ListSettingsServer::_notify_value_applied(p_name, p_value);
+	RecordSettingsServer::_notify_value_applied(p_name, p_value);
 	// After the events reached InputMap: a handler of `action_events_changed` sees the new bindings there.
-	if (p_name == get_list_property()) {
+	if (p_name == get_records_property()) {
 		_emit_action_events_changed();
 	}
 }
@@ -744,7 +777,7 @@ Error InputMapSettingsServer::_set_events_of_actions(const LocalVector<StringNam
 		changed = true;
 	}
 	if (changed) {
-		notify_value_changed(get_list_property());
+		notify_value_changed(get_records_property());
 	}
 	return OK;
 }
@@ -784,7 +817,7 @@ void InputMapSettingsServer::set_action_deadzone(const StringName &p_action, flo
 		return;
 	}
 	action->set_deadzone(deadzone);
-	notify_value_changed(get_list_property());
+	notify_value_changed(get_records_property());
 }
 
 float InputMapSettingsServer::get_action_deadzone(const StringName &p_action) const {
@@ -806,7 +839,7 @@ Error InputMapSettingsServer::add_event(const StringName &p_action, const Ref<In
 		return OK;
 	}
 	action->add_event(event);
-	notify_value_changed(get_list_property());
+	notify_value_changed(get_records_property());
 	return OK;
 }
 
@@ -822,7 +855,7 @@ Error InputMapSettingsServer::remove_event(const StringName &p_action, const Ref
 	if (!action->remove_event(p_event) && !action->remove_event(event)) {
 		return ERR_DOES_NOT_EXIST;
 	}
-	notify_value_changed(get_list_property());
+	notify_value_changed(get_records_property());
 	return OK;
 }
 
@@ -872,7 +905,7 @@ Error InputMapSettingsServer::rebind(const StringName &p_action, const Ref<Input
 		events.push_back(event);
 	}
 	action->set_events(events);
-	notify_value_changed(get_list_property());
+	notify_value_changed(get_records_property());
 	return OK;
 }
 
@@ -887,7 +920,7 @@ void InputMapSettingsServer::clear_event(const StringName &p_action, InputAction
 	TypedArray<InputEvent> events = action->get_events();
 	events.remove_at(index);
 	action->set_events(events);
-	notify_value_changed(get_list_property());
+	notify_value_changed(get_records_property());
 }
 
 PackedStringArray InputMapSettingsServer::find_conflicts(const Ref<InputEvent> &p_event, const StringName &p_ignore_action) const {
@@ -926,10 +959,10 @@ void InputMapSettingsServer::reset_action(const StringName &p_action) {
 	if (values_equal(action, project_action)) {
 		return;
 	}
-	// Replaces the entry in place, so the order of the list stays.
+	// Replaces the record in place, so the order of the list stays.
 	const Ref<InputAction> copy = copy_value(project_action);
 	_get_actions()->add_action(copy);
-	notify_value_changed(get_list_property());
+	notify_value_changed(get_records_property());
 }
 
 void InputMapSettingsServer::reset_all() {

@@ -34,10 +34,12 @@
 #include "scene/main/node.h"
 
 class PackedScene;
+class SceneInstantiation; // Truely (#489).
 
 class SceneState : public RefCounted {
 	GDCLASS(SceneState, RefCounted);
 	friend class PackedScene;
+	friend class SceneInstantiation; // Truely (#489).
 
 	Vector<StringName> names;
 	Vector<Variant> variants;
@@ -167,6 +169,9 @@ public:
 
 private:
 	Node *_instantiate(GenEditState p_edit_state, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const;
+	// Truely (#489): the node loop and the end of `_instantiate()`, shared with the stepped `SceneInstantiation`.
+	Node *_instantiate_nodes(SceneInstantiation &r_instantiation, int p_count) const;
+	Node *_instantiate_finish(SceneInstantiation &r_instantiation, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const;
 
 public:
 	Array setup_resources_in_array(Array &array_to_scan, const SceneState::NodeData &n, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resources_local_to_scenes, Node *node, const StringName sname, int i, Node **ret_nodes, SceneState::GenEditState p_edit_state) const;

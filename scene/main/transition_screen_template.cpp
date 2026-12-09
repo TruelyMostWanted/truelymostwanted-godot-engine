@@ -37,6 +37,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/main/load_request_observer.h"
 #include "scene/main/transition_screen.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/animation_library.h"
@@ -76,6 +77,15 @@ static void _style_label(Label *p_label, const Color &p_background, int p_font_s
 	if (p_font_size > 0) {
 		p_label->add_theme_font_size_override(SNAME("font_size"), p_font_size);
 	}
+}
+
+// Shows the request of the running transition on its parent; in the editor its preview fills the parent.
+static void _add_observer(Node *p_parent, Node *p_owner) {
+	LoadRequestObserver *observer = memnew(LoadRequestObserver);
+	observer->set_name("LoadRequestObserver");
+	observer->set_source(LoadRequestObserver::SOURCE_RUNNING_TRANSITION);
+	p_parent->add_child(observer);
+	observer->set_owner(p_owner);
 }
 
 static Ref<Texture2D> _get_logo_texture() {
@@ -165,7 +175,6 @@ Ref<PackedScene> TransitionScreen::create_template(Template p_template) {
 		bar->set_name("ProgressBar");
 		bar->set_custom_minimum_size(Size2(480, 12));
 		bar->set_show_percentage(false);
-		bar->set_value(30); // Preview in the editor; the screen sets it at runtime.
 		Ref<StyleBoxFlat> track;
 		track.instantiate();
 		track->set_bg_color(Color(text_color.r, text_color.g, text_color.b, 0.15f));
@@ -178,18 +187,17 @@ Ref<PackedScene> TransitionScreen::create_template(Template p_template) {
 		bar->add_theme_style_override(SNAME("fill"), fill);
 		column->add_child(bar);
 		bar->set_owner(root);
+		_add_observer(bar, root);
 
 		Label *count = memnew(Label);
 		count->set_name("Count");
-		count->set_text("12 / 40"); // Preview in the editor; empty at runtime until the total is known.
 		count->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		_style_label(count, background_color, 16);
 		column->add_child(count);
 		count->set_owner(root);
+		_add_observer(count, root); // "{completed} / {total}", empty until the total is known.
 
-		screen->set_progress_bar(NodePath("Content/Column/ProgressBar"));
 		screen->set_tip_label(NodePath("Content/Column/Tip"));
-		screen->set_count_label(NodePath("Content/Column/Count"));
 		screen->set_tips(tips);
 		screen->set_min_duration(0.5);
 	}

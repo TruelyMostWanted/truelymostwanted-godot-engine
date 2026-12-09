@@ -1,37 +1,37 @@
 <#
 .SYNOPSIS
-    Packt die lokalen Windows-Builds aus bin/ als Release-Dateien (Editor-Zips und .tpz).
+    Packs the local Windows builds from bin/ into release files (editor zips and .tpz).
 
 .DESCRIPTION
-    Erwartet in bin/ die Builds von ./truely/build.ps1 (production=yes empfohlen):
+    Expects the builds from ./truely/build.ps1 in bin/ (production=yes recommended):
       godot.windows.editor.x86_64[.console].exe                 Editor
       godot.windows.editor.x86_64.mono[.console].exe + GodotSharp/   Editor (Mono)
       godot.windows.template_{debug,release}.x86_64[.mono][.console].exe   Templates
 
-    Der Name kommt aus "<exe> --truely-version" (z. B. 0.1.0) und "<exe> --version"
-    (z. B. 4.8.beta5.truely.a1b2c3d4e):
+    The name comes from "<exe> --truely-version" (e.g. 0.1.0) and "<exe> --version"
+    (e.g. 4.8.beta5.truely.a1b2c3d4e):
       Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64.zip
       Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64_dotnet.zip
-      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates.tpz        (nur Windows-Templates)
-      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates_dotnet.tpz  (nur Windows-Templates)
+      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates.tpz        (Windows templates only)
+      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates_dotnet.tpz  (Windows templates only)
 
-    Jede Editor-Zip enthaelt einen Ordner mit den Exes und ._sc_ (Self-contained-Modus:
-    Einstellungen und Export-Templates bleiben neben der Exe). Die .tpz enthalten templates/
-    mit version.txt (z. B. 4.8.beta5 bzw. 4.8.beta5.mono). Fehlende Builds werden uebersprungen.
+    Each editor zip contains a folder with the exes and ._sc_ (self-contained mode:
+    settings and export templates stay next to the exe). The .tpz files contain templates/
+    with version.txt (e.g. 4.8.beta5 or 4.8.beta5.mono). Missing builds are skipped.
 
-    Die volle Release mit Linux-, macOS- und Web-Templates baut .github/workflows/truely_release.yml.
+    The full release with Linux, macOS and Web templates is built by .github/workflows/truely_release.yml.
 
 .PARAMETER BinDir
-    Ordner mit den Builds. Standard: bin/ im Repo.
+    Folder with the builds. Default: bin/ in the repo.
 
 .PARAMETER OutDir
-    Zielordner. Standard: P:/Projects/GitHub/truely-releases/<Truely-v...>/
+    Target folder. Default: P:/Projects/GitHub/truely-releases/<Truely-v...>/
 
 .PARAMETER Version
-    Nur zum Testen: Versionsstring statt "<exe> --version" (z. B. 4.8.beta5.truely.a1b2c3d4e).
+    For testing only: version string instead of "<exe> --version" (e.g. 4.8.beta5.truely.a1b2c3d4e).
 
 .PARAMETER TruelyVersion
-    Nur zum Testen: Truely-Version statt "<exe> --truely-version" (z. B. 0.1.0).
+    For testing only: Truely version instead of "<exe> --truely-version" (e.g. 0.1.0).
 
 .EXAMPLE
     ./truely/pack-release.ps1

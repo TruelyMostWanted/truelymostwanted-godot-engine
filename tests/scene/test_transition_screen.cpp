@@ -41,6 +41,7 @@ TEST_FORCE_LINK(test_transition_screen)
 #include "scene/animation/animation_player.h"
 #include "scene/gui/label.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/main/load_request_observer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
@@ -82,19 +83,23 @@ static bool _is_alive(ObjectID p_id) {
 	return ObjectDB::get_instance(p_id) != nullptr;
 }
 
-// Runs frames of `p_delta` seconds until the object is freed (or a frame limit is hit); loading may run on threads.
-static void _run_until_freed(ObjectID p_id, double p_delta = 0.05) {
-	for (int frame = 0; frame < 2000 && _is_alive(p_id); frame++) {
+// Runs frames of `p_delta` seconds until `p_done` returns true, for at most 30 seconds (slow or sanitizer runners);
+// loading may run on threads or, without threads, one file per frame.
+template <typename F>
+static void _run_until(F p_done, double p_delta = 0.0) {
+	const uint64_t end_msec = OS::get_singleton()->get_ticks_msec() + 30000;
+	while (!p_done() && OS::get_singleton()->get_ticks_msec() < end_msec) {
 		SceneTree::get_singleton()->process(p_delta);
 		OS::get_singleton()->delay_usec(500);
 	}
 }
 
+static void _run_until_freed(ObjectID p_id, double p_delta = 0.05) {
+	_run_until([p_id]() { return !_is_alive(p_id); }, p_delta);
+}
+
 static void _run_until_state(TransitionScreen *p_screen, TransitionScreen::State p_state, double p_delta = 0.0) {
-	for (int frame = 0; frame < 2000 && p_screen->get_state() < p_state; frame++) {
-		SceneTree::get_singleton()->process(p_delta);
-		OS::get_singleton()->delay_usec(500);
-	}
+	_run_until([p_screen, p_state]() { return p_screen->get_state() >= p_state; }, p_delta);
 }
 
 TEST_CASE("[SceneTree][TransitionScreen] Defaults, overrides and clamped durations") {
@@ -110,7 +115,9 @@ TEST_CASE("[SceneTree][TransitionScreen] Defaults, overrides and clamped duratio
 	CHECK_FALSE(screen->is_free_current_scene_before_loading());
 	CHECK(screen->get_preload_assets().is_null());
 	CHECK(screen->get_state() == TransitionScreen::STATE_IDLE);
-	CHECK(screen->get_progress() == doctest::Approx(0.0));
+	REQUIRE(screen->get_load_progress().is_valid());
+	CHECK(screen->get_load_progress() == screen->get_load_progress()); // Live: the same request on every call.
+	CHECK(screen->get_load_progress()->get_state() == LoadRequest::STATE_IDLE);
 
 	screen->set_min_duration(-1.0);
 	screen->set_fade_in_duration(-2.0);
@@ -127,7 +134,6 @@ TEST_CASE("[SceneTree][TransitionScreen] Defaults, overrides and clamped duratio
 	memdelete(splash);
 
 	LoadingScreen *loading = memnew(LoadingScreen);
-	CHECK(loading->get_progress_bar().is_empty());
 	CHECK(loading->get_tip_label().is_empty());
 	CHECK(loading->get_tips().is_empty());
 	CHECK(loading->get_tip_interval() == doctest::Approx(5.0));
@@ -161,7 +167,7 @@ TEST_CASE("[SceneTree][TransitionScreen] Without a next scene: fade in, wait, fa
 	SceneTree::get_singleton()->process(0.2);
 	CHECK(screen->get_fade() == doctest::Approx(1.0));
 	CHECK(screen->get_state() == TransitionScreen::STATE_LOADED);
-	CHECK(screen->get_progress() == doctest::Approx(1.0));
+	CHECK(screen->get_load_progress()->get_steps().is_empty()); // Nothing to load: loaded at once.
 	SIGNAL_CHECK("loaded", _one_emission());
 
 	SceneTree::get_singleton()->process(0.1);
@@ -198,7 +204,8 @@ TEST_CASE("[SceneTree][TransitionScreen] Changes the current scene while fully v
 
 	_run_until_state(screen, TransitionScreen::STATE_FADING_OUT);
 	REQUIRE(screen->get_state() == TransitionScreen::STATE_FADING_OUT);
-	CHECK(screen->get_progress() == doctest::Approx(1.0));
+	CHECK(screen->get_load_progress()->get_state() == LoadRequest::STATE_FINISHED);
+	CHECK(screen->get_load_progress()->get_ratio() == doctest::Approx(1.0));
 	tree->process(0.0); // The new scene is added at the end of the frame of the change.
 	REQUIRE(tree->get_current_scene() != nullptr);
 	CHECK(tree->get_current_scene()->get_name() == StringName("NextScene"));
@@ -331,7 +338,7 @@ TEST_CASE("[SceneTree][TransitionScreen] SceneTree.change_scene_with_transition(
 	tree->unload_current_scene();
 }
 
-TEST_CASE("[SceneTree][LoadingScreen] Progress bar, tips and the preload list") {
+TEST_CASE("[SceneTree][LoadingScreen] An observed bar, tips and the preload list") {
 	SceneTree *tree = SceneTree::get_singleton();
 	const String path = _save_scene("next_loading.tscn", "LoadingNext");
 	const String asset_path = _save_scene("asset.tscn", "Asset");
@@ -344,10 +351,12 @@ TEST_CASE("[SceneTree][LoadingScreen] Progress bar, tips and the preload list") 
 	bar->set_name("Bar");
 	bar->set_max(200.0);
 	screen->add_child(bar);
+	LoadRequestObserver *observer = memnew(LoadRequestObserver);
+	observer->set_source(LoadRequestObserver::SOURCE_RUNNING_TRANSITION);
+	bar->add_child(observer);
 	Label *label = memnew(Label);
 	label->set_name("Tip");
 	screen->add_child(label);
-	screen->set_progress_bar(NodePath("Bar"));
 	screen->set_tip_label(NodePath("Tip"));
 	screen->set_tips(PackedStringArray({ "first", "second" }));
 	screen->set_tip_interval(1.0);
@@ -363,6 +372,7 @@ TEST_CASE("[SceneTree][LoadingScreen] Progress bar, tips and the preload list") 
 
 	CHECK(label->get_text() == "first");
 	CHECK(screen->get_current_tip() == "first");
+	CHECK(observer->get_progress() == screen->get_load_progress());
 	CHECK(bar->get_value() == doctest::Approx(0.0));
 	tree->process(0.6);
 	tree->process(0.6);
@@ -407,7 +417,7 @@ TEST_CASE("[SceneTree][TransitionScreen] A failed load emits load_failed, not lo
 	_run_until_state(screen, TransitionScreen::STATE_FADING_OUT);
 	ERR_PRINT_ON;
 	CHECK(screen->get_load_error() != OK);
-	CHECK(screen->get_progress() == doctest::Approx(0.0));
+	CHECK(screen->get_load_progress()->get_state() == LoadRequest::STATE_FAILED);
 	SIGNAL_CHECK_FALSE("loaded");
 	Array failed;
 	failed.push_back(Array({ int(screen->get_load_error()) }));
@@ -416,6 +426,72 @@ TEST_CASE("[SceneTree][TransitionScreen] A failed load emits load_failed, not lo
 	SIGNAL_CHECK("finished", _one_emission());
 	CHECK_FALSE(_is_alive(id));
 	CHECK(tree->get_current_scene() == old_scene); // Unchanged.
+	tree->unload_current_scene();
+}
+
+TEST_CASE("[SceneTree][TransitionScreen] A missing preload asset does not stop the scene change") {
+	SceneTree *tree = SceneTree::get_singleton();
+	const String path = _save_scene("next_missing_asset.tscn", "MissingAssetNext");
+	ResourceDatabase *database = ResourceDatabase::get_singleton();
+	REQUIRE(database != nullptr);
+	database->clear();
+
+	TransitionScreen *screen = memnew(TransitionScreen);
+	screen->set_next_scene(path);
+	screen->set_fade_in_duration(0.0);
+	screen->set_fade_out_duration(0.0);
+	Ref<Preloads> preloads;
+	preloads.instantiate();
+	preloads->set_paths(PackedStringArray({ _scene_dir().path_join("missing_asset.tscn") }));
+	screen->set_preload_assets(preloads);
+	const Ref<LoadRequest> request = screen->get_load_progress();
+	const ObjectID id = screen->get_instance_id();
+	SIGNAL_WATCH(screen, "loaded");
+	SIGNAL_WATCH(screen, "load_failed");
+	tree->get_root()->add_child(screen);
+
+	ERR_PRINT_OFF;
+	_run_until_freed(id);
+	ERR_PRINT_ON;
+	CHECK_FALSE(_is_alive(id)); // Did not hang in STATE_LOADING.
+	SIGNAL_CHECK("loaded", _one_emission());
+	SIGNAL_CHECK_FALSE("load_failed");
+	CHECK(request->get_step(SNAME("assets"))->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(request->get_step(SNAME("scene"))->get_state() == LoadRequest::STATE_FINISHED);
+	REQUIRE(tree->get_current_scene() != nullptr);
+	CHECK(tree->get_current_scene()->get_name() == StringName("MissingAssetNext"));
+	tree->unload_current_scene();
+	database->clear();
+}
+
+TEST_CASE("[SceneTree][TransitionScreen] A request canceled by a script is not restarted") {
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *old_scene = memnew(Node);
+	old_scene->set_name("KeptScene");
+	tree->add_current_scene(old_scene);
+
+	TransitionScreen *screen = memnew(TransitionScreen);
+	screen->set_next_scene(_save_scene("next_canceled.tscn", "CanceledNext"));
+	screen->set_fade_in_duration(0.0);
+	screen->set_fade_out_duration(0.0);
+	const Ref<LoadRequest> request = screen->get_load_progress();
+	request->add_custom(SNAME("server"));
+	request->cancel();
+	const ObjectID id = screen->get_instance_id();
+	SIGNAL_WATCH(screen, "load_failed");
+	tree->get_root()->add_child(screen);
+
+	ERR_PRINT_OFF;
+	_run_until_freed(id);
+	ERR_PRINT_ON;
+	CHECK_FALSE(_is_alive(id));
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	// Never started (ERR_SKIP below); canceled with the request when the screen is freed.
+	CHECK(request->get_step(SNAME("scene"))->get_state() == LoadRequest::STATE_CANCELED);
+	Array failed;
+	failed.push_back(Array({ int(ERR_SKIP) }));
+	SIGNAL_CHECK("load_failed", failed);
+	CHECK(tree->get_current_scene() == old_scene);
 	tree->unload_current_scene();
 }
 
@@ -470,14 +546,20 @@ TEST_CASE("[SceneTree][TransitionScreen] A screen inside the current scene runs 
 	CHECK(tree->get_current_scene()->get_name() == StringName("FromLevelNext"));
 	tree->unload_current_scene();
 
-	// Freed while loading: the threaded load token is released.
+	// Freed while loading: the request is canceled and its load is released once the file is done. A custom step that
+	// never completes keeps the request running, with and without threads.
 	TransitionScreen *freed = memnew(TransitionScreen);
 	freed->set_next_scene(path);
-	freed->set_fade_in_duration(10.0);
+	freed->set_fade_in_duration(0.0);
+	const Ref<LoadRequest> freed_request = freed->get_load_progress();
+	freed_request->add_custom(SNAME("never"));
 	tree->get_root()->add_child(freed);
-	tree->process(0.0);
-	CHECK(freed->get_state() == TransitionScreen::STATE_FADING_IN);
+	_run_until([&freed_request]() { return freed_request->is_running(); });
+	REQUIRE(freed_request->is_running());
+	CHECK(freed->get_state() == TransitionScreen::STATE_LOADING);
 	memdelete(freed);
+	CHECK(freed_request->get_state() == LoadRequest::STATE_CANCELED);
+	_run_until([&path]() { return ResourceLoader::load_threaded_get_status(path) == ResourceLoader::THREAD_LOAD_INVALID_RESOURCE; });
 	CHECK(ResourceLoader::load_threaded_get_status(path) == ResourceLoader::THREAD_LOAD_INVALID_RESOURCE);
 }
 
@@ -603,7 +685,7 @@ TEST_CASE("[SceneTree][TransitionScreen] A missing animation falls back to the b
 	CHECK_FALSE(_is_alive(second_id));
 }
 
-TEST_CASE("[SceneTree][TransitionScreen] Progress covers the scene and the preload assets") {
+TEST_CASE("[SceneTree][TransitionScreen] The live request covers the scene, the preload assets and custom steps") {
 	SceneTree *tree = SceneTree::get_singleton();
 	const String path = _save_scene("progress_next.tscn", "ProgressNext");
 	ResourceDatabase *database = ResourceDatabase::get_singleton();
@@ -614,7 +696,9 @@ TEST_CASE("[SceneTree][TransitionScreen] Progress covers the scene and the prelo
 	Label *counter = memnew(Label);
 	counter->set_name("Count");
 	screen->add_child(counter);
-	screen->set_count_label(NodePath("Count"));
+	LoadRequestObserver *observer = memnew(LoadRequestObserver);
+	observer->set_source(LoadRequestObserver::SOURCE_RUNNING_TRANSITION);
+	counter->add_child(observer);
 	screen->set_next_scene(path);
 	screen->set_fade_in_duration(0.0);
 	screen->set_auto_finish(false);
@@ -623,24 +707,38 @@ TEST_CASE("[SceneTree][TransitionScreen] Progress covers the scene and the prelo
 	const String asset_path = _save_scene("progress_asset.tscn", "ProgressAsset");
 	preloads->set_paths(PackedStringArray({ asset_path }));
 	screen->set_preload_assets(preloads);
+	const Ref<LoadRequest> request = screen->get_load_progress();
+	const Ref<LoadRequest> server = request->add_custom(SNAME("server")); // As a script on the screen would in `_ready()`.
 	tree->get_root()->add_child(screen);
-	CHECK(counter->get_text() == ""); // Hidden until the total is known (never "0 / 0").
+	CHECK(counter->get_text() == "0 / 1"); // The custom step is known before the transition starts (never "0 / 0").
 
-	float last_progress = 0.0f;
-	for (int frame = 0; frame < 2000 && screen->get_state() < TransitionScreen::STATE_LOADED; frame++) {
-		tree->process(0.0);
-		CHECK(screen->get_progress() >= last_progress); // Never goes back.
-		CHECK(screen->get_progress() <= 1.0f);
-		last_progress = screen->get_progress();
-		OS::get_singleton()->delay_usec(500);
-	}
+	_run_until([&request]() { return request->is_running(); }); // Starts the transition and the request.
+	REQUIRE(request->is_running());
+	const Ref<LoadRequest> scene_step = request->get_step(SNAME("scene"));
+	const Ref<LoadRequest> assets_step = request->get_step(SNAME("assets"));
+	REQUIRE(scene_step.is_valid());
+	REQUIRE(assets_step.is_valid());
+	float last_ratio = 0.0f;
+	_run_until([&]() {
+		CHECK(request->get_ratio() >= last_ratio); // Never goes back.
+		CHECK(request->get_ratio() < 1.0f);
+		last_ratio = request->get_ratio();
+		return scene_step->is_finished() && assets_step->is_finished();
+	});
+	REQUIRE(scene_step->is_finished());
+	REQUIRE(assets_step->is_finished());
+	tree->process(0.0);
+	CHECK(screen->get_state() == TransitionScreen::STATE_LOADING); // Waits for the custom step.
+	CHECK(request->is_running());
+	server->complete_unit();
+	tree->process(0.0);
 	REQUIRE(screen->get_state() == TransitionScreen::STATE_LOADED);
-	CHECK(screen->get_progress() == doctest::Approx(1.0));
+	CHECK(screen->get_load_progress() == request); // The same request for the whole transition.
+	CHECK(request->get_ratio() == doctest::Approx(1.0));
 	CHECK(database->has_resource(asset_path));
-	const Ref<LoadProgress> load_progress = screen->get_load_progress();
-	CHECK(load_progress->get_total_count() == 2); // The scene and one asset file.
-	CHECK(load_progress->get_loaded_count() == 2);
-	CHECK(counter->get_text() == "2 / 2");
+	CHECK(request->get_total_count() >= 3); // The scene file and its node, one asset file, one custom unit.
+	CHECK(request->get_completed_count() == request->get_total_count());
+	CHECK(counter->get_text() == vformat("%d / %d", request->get_completed_count(), request->get_total_count()));
 
 	memdelete(screen);
 	database->clear();
@@ -663,9 +761,16 @@ TEST_CASE("[SceneTree][TransitionScreen] Ready-made templates are complete scene
 	REQUIRE(loading_scene.is_valid());
 	LoadingScreen *loading = Object::cast_to<LoadingScreen>(loading_scene->instantiate());
 	REQUIRE(loading != nullptr);
-	CHECK(Object::cast_to<ProgressBar>(loading->get_node_or_null(loading->get_progress_bar())) != nullptr);
 	CHECK(Object::cast_to<Label>(loading->get_node_or_null(loading->get_tip_label())) != nullptr);
-	CHECK(Object::cast_to<Label>(loading->get_node_or_null(loading->get_count_label())) != nullptr);
+	CHECK(Object::cast_to<ProgressBar>(loading->get_node_or_null(NodePath("Content/Column/ProgressBar"))) != nullptr);
+	CHECK(Object::cast_to<Label>(loading->get_node_or_null(NodePath("Content/Column/Count"))) != nullptr);
+	// The bar and the count each show the running transition through an observer.
+	const char *const observed[2] = { "Content/Column/ProgressBar/LoadRequestObserver", "Content/Column/Count/LoadRequestObserver" };
+	for (const char *observer_path : observed) {
+		const LoadRequestObserver *observer = Object::cast_to<LoadRequestObserver>(loading->get_node_or_null(NodePath(observer_path)));
+		REQUIRE(observer != nullptr);
+		CHECK(observer->get_source() == LoadRequestObserver::SOURCE_RUNNING_TRANSITION);
+	}
 	CHECK(loading->get_tips().size() > 0);
 	CHECK(loading->get_animation_player() == NodePath("AnimationPlayer"));
 	memdelete(loading);

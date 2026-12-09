@@ -65,6 +65,7 @@ class ResourceLoaderBinary {
 
 	bool using_named_scene_ids = false;
 	bool using_uids = false;
+	bool warned_text_file = false;
 	String script_class;
 	bool use_sub_threads = false;
 	float *progress = nullptr;
@@ -175,6 +176,8 @@ public:
 		RESERVED_FIELDS = 11
 	};
 	Error save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags = 0);
+	// Writes into an open file instead of p_path (#692). Under FLAG_COMPRESS, p_file receives the uncompressed stream.
+	Error save_to_file(const Ref<FileAccess> &p_file, const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags = 0);
 	Error set_uid(const String &p_path, ResourceUID::ID p_uid);
 	static void write_variant(Ref<FileAccess> r_file, const Variant &p_property, HashMap<Ref<Resource>, int> &r_resource_map, HashMap<Ref<Resource>, int> &r_external_resources, HashMap<StringName, int> &r_string_map, const PropertyInfo &p_hint = PropertyInfo());
 };
@@ -184,7 +187,11 @@ class ResourceFormatSaverBinary : public ResourceFormatSaver {
 
 public:
 	static inline ResourceFormatSaverBinary *singleton = nullptr;
+	// True while a binary save runs on this thread. A resource may then return a compact form of a property that a
+	// text format keeps readable (DataTable::_get_data(), #534).
+	static bool is_saving();
 	virtual Error save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags = 0) override;
+	virtual Error save_to_file(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags, const Ref<FileAccess> &p_file, String &r_compression_magic) override;
 	virtual Error set_uid(const String &p_path, ResourceUID::ID p_uid) override;
 	virtual bool recognize(const Ref<Resource> &p_resource) const override;
 	virtual void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const override;

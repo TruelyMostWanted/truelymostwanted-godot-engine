@@ -1,35 +1,36 @@
-# Feature-Workflow der Truely-Engine
+# Feature workflow of the Truely engine
 
-Wie ein Feature in diese Engine-Fork kommt: vom Issue über Branch, Build und Test bis zum Merge.
-Gilt für jedes Feature- und Refactoring-Issue. Branches und Remotes stehen in [`README.md`](README.md).
+How a feature gets into this engine fork: from the issue through branch, build and test to the merge.
+Read it before you start any feature or refactoring issue. Branches and remotes are described in [`README.md`](README.md).
 
-> Dieses Dokument soll später zu einem Claude-Skill werden. Es ist deshalb in festen Schritten und Prüflisten geschrieben.
-
----
-
-## 1. Grundregeln
-
-Die Regeln für Code und Issues stehen in [`CONVENTIONS.md`](CONVENTIONS.md). Kurz:
-- Jeder Teil eines Features hat die passende Klassenart (Resource, Playback, Node, Server, Registry, Editor), gebunden in `_bind_methods()`; siehe [`ARCHITECTURE.md`](ARCHITECTURE.md).
-- C# bekommt die API über den generierten Glue: `TTSServer` (statisch) und `TTSServerInstance`.
-- Jedes Feature hat Klassenreferenz, Wiki-Seite und Checks in GDScript und C# (Mono-Build).
-- Issues auf Englisch, nach Vorlage, im Godot-Proposal-Stil (Problem, Vorschlag, Umsetzungsplan; `CONVENTIONS.md` 3) und den fünf Abnahmepunkten.
+> This document should later become a Claude skill. That is why it is written as fixed steps and checklists.
 
 ---
 
-## 2. Ablauf pro Issue
+## 1. Basic rules
+
+The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In short:
+
+- Each part of a feature has the right class kind (Resource, Playback, Node, Server, Registry, Editor), bound in `_bind_methods()`. See [`ARCHITECTURE.md`](ARCHITECTURE.md).
+- C# gets the API through the generated glue: `TTSServer` (static) and `TTSServerInstance`.
+- Each feature has a class reference, a wiki page and checks in GDScript and C# (Mono build).
+- Issues are in English, from a template, in Godot proposal style (problem, proposal, implementation plan; `CONVENTIONS.md` 3), with the five acceptance checks.
+
+---
+
+## 2. Steps per issue
 
 ```
-Issue (Englisch, Vorlage)
-  └─► Feature-Branch von truely-godot-engine
-        ├─► Implementieren + beliebig oft committen
-        ├─► Mono-Build (Editor + Glue + Assemblies)
-        ├─► Testprojekt: Ordner res://<feature>/ mit GDScript- und C#-Test
-        ├─► Push (nur WIP oder fertig)  ──►  GitHub Actions abwarten
-        └─► grün? ──► Squash-Merge nach truely-godot-engine  (Feature-Branch bleibt bestehen!)
+Issue (English, template)
+  └─► Feature branch from truely-godot-engine
+        ├─► Implement + commit as often as you like
+        ├─► Mono build (editor + glue + assemblies)
+        ├─► Test project: folder res://<feature>/ with GDScript and C# test
+        ├─► Push (WIP or done)  ──►  wait for GitHub Actions
+        └─► green? ──► squash merge into truely-godot-engine  (the feature branch stays!)
 ```
 
-### 2.1 Feature-Branch
+### 2.1 Feature branch
 
 ```powershell
 git switch truely-godot-engine
@@ -37,194 +38,209 @@ git pull
 git switch -c 03-feature-path-prefix-server
 ```
 
-- **Ein Branch pro Issue**, abgezweigt von `truely-godot-engine`.
-- **Name:** `<issue-nummer>-feature-<kurzname>`, die Nummer mindestens zweistellig: Issue #3 → `03-feature-path-prefix-server`, Issue #1 → `01-feature-resource-paths-retrieval`, Issue #123 → `123-feature-…`. Für Refactorings und Bugs `…-refactoring-…` bzw. `…-bug-…`.
-- Beiträge an Godot selbst (Upstream-PRs) zweigen dagegen von `master` ab. Siehe [`README.md`](README.md).
+- **One branch per issue,** branched off `truely-godot-engine`.
+- **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For refactorings and bugs use `…-refactoring-…` and `…-bug-…`.
+- Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 
-### 2.2 Committen
+### 2.2 Committing
 
-- **Beliebig oft** in den Feature-Branch committen.
-- Der pre-commit-Hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) muss durchlaufen. Korrigiert er Dateien, diese neu hinzufügen und noch einmal committen. Welche CI-Regeln lokal nicht auffallen und wie man sie trotzdem prüft: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
+- Commit **as often as you like** into the feature branch.
+- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. If it fixes files, add them again and commit once more.
+- Which CI rules you do not notice locally, and how to check them anyway: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
 
-### 2.3 Lokal prüfen und pushen
+### 2.3 Check locally and push
 
-- Vor dem Merge muss lokal alles grün sein: Windows/Mono-Build ohne Fehler und Warnungen, Unit-Tests, Checks in GDScript und C# im Testprojekt.
-- Pushen auf den Feature-Branch ist jederzeit erlaubt (Sicherung). **Ein Push auf einen Feature-Branch startet keine CI** (`.github/workflows/runner.yml`).
+- Before the merge everything must be green locally: Windows/Mono build without errors and warnings, unit tests, checks in GDScript and C# in the test project.
+- Pushing to the feature branch is allowed at any time (backup). **A push to a feature branch does not start CI** (`.github/workflows/runner.yml`).
 
-### 2.4 CI in Stapeln
+### 2.4 CI in batches
 
-- Die volle CI läuft nur **auf `truely-godot-engine-releases`**, wenn `truely-godot-engine` per `release.ps1` dorthin kommt (Fast-forward). Merges nach `truely-godot-engine` und Feature-Branches starten keine CI; dort zählt der lokale Windows-Build mit Mono und die Checks in GDScript und C#.
-- Rot auf `truely-godot-engine-releases`: auf dem Feature-Branch (oder einem Bug-Branch) beheben, nach `truely-godot-engine` mergen, erneut freigeben.
-- Von Hand: `gh workflow run runner.yml --ref <branch>` (auch auf einem Feature-Branch, wenn eine Plattform fraglich ist).
-- Vor dem Lauf eines Stapels lokal auf `truely-godot-engine`: `--doctool --headless` ausführen; es darf keinen Diff geben (sonst scheitert „Check for class reference updates“, z. B. an einem `>` in Codebeispielen, das als `&gt;` geschrieben werden muss).
-- **Fehler eines Features werden auf seinem Feature-Branch behoben**, nicht mit einem eigenen Bug-Branch: ein Fix-Commit (`... (#N)`) auf `<nn>-feature-…`, lokal prüfen, dann denselben Branch erneut per Squash nach `truely-godot-engine` mergen (Git übernimmt nur den neuen Commit). Kommentar ins Issue des Features.
-- Damit das selten nötig ist, prüft der Orchestrator **vor** dem Merge eines Features auf dessen Branch auch das, was die CI prüft und lokal geht: `--doctool --headless` ohne Diff, pre-commit-Hooks, Unit-Tests.
-- Ein eigenes Bug-Issue mit eigenem Branch nur für Fehler, die zu keinem Feature gehören (z. B. CI, Werkzeuge). `truely-godot-engine` wird nie zurückgesetzt.
+- **When CI runs:** the full CI runs only **on `truely-godot-engine-releases`**, when `truely-godot-engine` gets there by `release.ps1` (fast-forward). Merges into `truely-godot-engine` and feature branches start no CI. There, the local Windows build with Mono and the checks in GDScript and C# count.
+- **Red on `truely-godot-engine-releases`:** fix it on the feature branch (or a bug branch), merge into `truely-godot-engine`, release again.
+- **By hand:** `gh workflow run runner.yml --ref <branch>` (also on a feature branch, when a platform is in doubt).
+- **Before pushing `truely-godot-engine-releases`,** run `python truely/ci_local.py --full` on `truely-godot-engine` (MinGW GCC/Clang builds, minimal template, `precision=double`, each with its unit tests, and the C# assemblies with `--werror`; see [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 1). All builds and tests must be PASS. The quick variant runs as the pre-commit hook `truely-ci-local` on every commit.
+- **Before a batch,** run `--doctool --headless` locally on `truely-godot-engine`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
+- **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
+  - one fix commit (`... (#N)`) on `<nn>-feature-…`,
+  - check locally,
+  - squash-merge the same branch into `truely-godot-engine` again (Git takes only the new commit),
+  - comment in the issue of the feature.
+- **Fewer fixes:** to make this rare, the orchestrator also checks **before** the merge of a feature, on its branch, what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, unit tests.
+- **Own bug issue with own branch** only for bugs that belong to no feature (e.g. CI, tools). `truely-godot-engine` is never reset.
 
-### 2.5 Mergen
+### 2.5 Merging
 
-Wenn lokal alles grün ist: **Squash-Merge** nach `truely-godot-engine`, also ein Commit pro Feature. Die CI läuft erst bei der Freigabe auf `truely-godot-engine-releases` (2.4).
+When everything is green locally: **squash merge** into `truely-godot-engine`, so one commit per feature. The CI runs only at release on `truely-godot-engine-releases` (2.4).
 
-**Richtung:** Feature-Branches enthalten nur ihre eigenen Änderungen, wie ein PR. Sie gehen nach `truely-godot-engine`, nie umgekehrt: `truely-godot-engine` wird nicht in einen Feature-Branch gemergt.
+**Direction:** feature branches contain only their own changes, like a PR. They go into `truely-godot-engine`, never the other way round: `truely-godot-engine` is not merged into a feature branch.
 
 ```powershell
 gh pr create --base truely-godot-engine --head 03-feature-path-prefix-server --fill
-gh pr merge --squash              # OHNE --delete-branch
+gh pr merge --squash              # WITHOUT --delete-branch
 ```
 
-- **Den Feature-Branch niemals löschen**, weder auf GitHub noch lokal. Er bleibt immer bestehen.
-- **Truely-Version** ([`version.txt`](version.txt), SemVer): wird **einmal pro Release** erhöht, nicht in jedem Feature-Branch (sonst Konflikte zwischen parallelen Branches). Wer nach `truely-godot-engine` merged, vergleicht `truely/version.txt` mit dem letzten Release-Tag (`git describe --tags --match 'truely-v*' --abbrev=0`): Ist sie dort noch gleich, wird sie direkt danach in einem eigenen Commit erhöht (`Raise the Truely version to 0.2.0 (#N)`), **MINOR** für ein Feature, **PATCH** nur für Fehlerbehebungen (MINOR schließt PATCH ein: ist schon MINOR erhöht, nichts tun; war nur PATCH erhöht und kommt ein Feature dazu, auf MINOR umstellen). **MAJOR** bei einem neuen Godot-Major/Minor (4.8 → 4.9) oder inkompatiblen API-Änderungen. `release.ps1` und der Release-Workflow brechen ab, wenn der Tag der Version schon existiert.
-- In den Repo-Einstellungen ist „Automatically delete head branches“ (`delete_branch_on_merge`) **aus** und bleibt aus.
-- Beim PR das *base repository* prüfen: `TruelyMostWanted/truelymostwanted-godot-engine`, nicht `godotengine/godot`.
+The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) (layout from `CONVENTIONS.md` 3.3).
 
-> **Weiterarbeit auf einem gemergten Feature-Branch:** Nach dem Squash-Merge kennt `truely-godot-engine` die einzelnen Commits nicht.
-> Zuerst `git merge truely-godot-engine` im Feature-Branch ausführen, dann weiterarbeiten. Sonst kommen alte Änderungen doppelt oder es gibt Konflikte.
+- **Never delete the feature branch,** neither on GitHub nor locally. It always stays.
+- The repo setting "Automatically delete head branches" (`delete_branch_on_merge`) is **off** and stays off.
+- When you open the PR, check the *base repository*: `TruelyMostWanted/truelymostwanted-godot-engine`, not `godotengine/godot`.
+
+**Truely version** ([`version.txt`](version.txt), SemVer):
+
+- It is raised **once per release,** not in every feature branch (that would cause conflicts between parallel branches).
+- Whoever merges into `truely-godot-engine` compares `truely/version.txt` with the last release tag (`git describe --tags --match 'truely-v*' --abbrev=0`).
+- If the version is still the same as in the tag, raise it right after the merge in a separate commit (`Raise the Truely version to 0.2.0 (#N)`).
+- **MINOR** for a feature, **PATCH** only for bug fixes. MINOR includes PATCH: if MINOR is already raised, do nothing. If only PATCH was raised and a feature arrives, change it to MINOR.
+- **MAJOR** for a new Godot major/minor (4.8 → 4.9) or incompatible API changes.
+- `release.ps1` and the release workflow stop if the tag of the version already exists.
+
+> **Continuing on a merged feature branch:** after the squash merge, `truely-godot-engine` does not know the single commits.
+> First run `git merge truely-godot-engine` in the feature branch, then continue. Otherwise old changes come twice or conflict.
 
 ---
 
-## 3. Mono-Build
+## 3. Mono build
 
-Ein Feature wird **immer mit Mono (C#)** gebaut, damit die C#-Bindings entstehen und getestet werden können.
+Always build a feature **with Mono (C#)**, so the C# bindings are created and can be tested.
 
 ```powershell
-# 1. Editor mit Mono bauen
+# 1. Build the editor with Mono
 ./truely/build.ps1 module_mono_enabled=yes
 
-# 2. C#-Glue aus der gebauten Engine erzeugen
+# 2. Generate the C# glue from the built engine
 ./bin/godot.windows.editor.x86_64.mono.exe --headless --generate-mono-glue modules/mono/glue
 
-# 3. C#-Assemblies bauen und als lokale NuGet-Pakete ablegen
+# 3. Build the C# assemblies and put them into the local NuGet folder
 python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=windows --push-nupkgs-local P:/Projects/GitHub/nuget-local
 ```
 
-- Der Glue (Schritt 2) muss **nach jeder Änderung an gebundenen Klassen** neu erzeugt werden. Sonst fehlen die neuen Klassen in C#.
-- Das Testprojekt bezieht `Godot.NET.Sdk` aus dem lokalen NuGet-Ordner (siehe 4.3), damit es die neuen Klassen kennt.
-- Der Dateiname in Schritt 2 hängt von Plattform und Build ab. Den tatsächlichen Namen in `bin/` nachsehen.
+- Generate the glue (step 2) again **after every change to bound classes.** Otherwise the new classes are missing in C#.
+- The test project takes `Godot.NET.Sdk` from the local NuGet folder (see 4.3), so it knows the new classes.
+- The file name in step 2 depends on platform and build. Look up the real name in `bin/`.
 
 ---
 
-## 4. Testprojekt
+## 4. Test project
 
 ### 4.1 Repository
 
-Alle Feature-Tests der Custom-Engine liegen im öffentlichen Repository
+All feature tests of the custom engine are in the public repository
 **[godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project)**.
 
 ```powershell
-# lokal abrufen (einmalig)
+# clone it locally (once)
 gh repo clone TruelyMostWanted/godot-custom-build-project P:/Projects/GitHub/godot-custom-build-project
 ```
 
-### 4.2 Aufbau
+### 4.2 Layout
 
-Wie unsere üblichen Godot-Projekte, aber **mit einem Ordner pro Wiki-Guide** direkt unter `res://`, benannt wie der Guide in Kleinbuchstaben mit Bindestrichen (`Audio-Bus-Settings` → `audio-bus-settings/`), ohne Issue-Nummer. Jeder Ordner trennt das **Beispiel** (Hands-on, die Snippets des Guides) vom **Test** (die ganze API). Vorbild: `seeds/`.
+It looks like our usual Godot projects, but has **one folder per wiki guide** directly under `res://`. The folder is named like the guide in lowercase with hyphens (`Audio-Bus-Settings` → `audio-bus-settings/`), without issue number.
+
+Each folder separates the **example** (hands-on, the snippets of the guide) from the **test** (the whole API). Model: `seeds/`.
 
 ```
 godot-custom-build-project/
-├── AGENTS.md / CLAUDE.md / README.md
-├── documentation/
-├── external-projects/
-├── godot-exports/                       Export-Ziel (nicht versioniert)
-└── godot-project/                       res://
-    ├── project.godot
-    ├── GodotCustomBuildProject.csproj   Godot.NET.Sdk aus dem lokalen NuGet-Ordner
-    ├── nuget.config                     Godot-Pakete nur aus ../../nuget-local
-    ├── checks/                          FeatureTest (GDScript und C#), new-feature.ps1, run-checks.ps1
-    ├── _feature-template/               Vorlage für neue Feature-Ordner
-    └── path-prefixes/
-        ├── scripts/gd/                  Example.gd (Snippets des Guides), Test.gd (ganze API)
-        ├── scripts/cs/                  Example.cs, Test.cs (dasselbe in C#)
-        ├── scenes/                      example_gd.tscn, example_cs.tscn, test_gd.tscn, test_cs.tscn
-        └── resources/                   Beispiel-Ressourcen für den Inspector und Testdaten
+├── AGENTS.md / README.md / MIGRATION.md
+├── guides/                              ONE Godot project: the examples of every wiki guide
+│   └── path-prefixes/                   scripts/gd/Example.gd, scripts/cs/Example.cs, scenes/example_*.tscn
+├── unit-tests/                          one Godot project per feature (project.godot + .csproj)
+│   └── path-prefixes/                   scripts/gd/Test.gd, scripts/cs/Test.cs, scenes/test_*.tscn
+├── shared/checks/                       FeatureTest base (GDScript and C#) and shared fixtures
+├── benchmarks/                          own small projects, not part of -All
+├── templates/                           template for new feature folders
+└── tools/                               new-feature.ps1, run-checks.ps1, use-engine.ps1
 ```
 
-Neuen Feature-Ordner anlegen:
+Create a new feature (guide sample and unit-test project):
 
 ```powershell
-./godot-project/checks/new-feature.ps1 -Name path-prefixes
+./tools/new-feature.ps1 -Name path-prefixes -Issues 3
 ```
 
-Ändert ein Issue ein bestehendes Feature, kommen Beispiel und Test in den vorhandenen Guide-Ordner.
+If an issue changes an existing feature, example and test go into the existing guide folder.
 
-### 4.3 C#-Anbindung an den Custom-Build
+### 4.3 C# link to the custom build
 
-- `nuget.config` holt `Godot.NET.Sdk`, `GodotSharp`, `GodotSharpEditor` und `Godot.SourceGenerators` **nur** aus dem lokalen Ordner
-  `P:/Projects/GitHub/nuget-local` (relativ: `../../nuget-local`), alles andere von nuget.org.
-- Die `.csproj` nutzt `Godot.NET.Sdk/4.8.0-beta`. Die Version folgt `version.py` der Engine. Mit `-Status truely` in `build.ps1`
-  wird daraus `4.8.0-truely`; dann die `.csproj` anpassen.
-- `build_assemblies.py --push-nupkgs-local` leert den NuGet-Cache für diese Pakete selbst (`ClearNuGetLocalCache=true`).
-  Ein neuer Engine-Build mit derselben Version wird also übernommen.
+- `nuget.config` gets `Godot.NET.Sdk`, `GodotSharp`, `GodotSharpEditor` and `Godot.SourceGenerators` **only** from the local folder `P:/Projects/GitHub/nuget-local` (relative: `../../nuget-local`). Everything else comes from nuget.org.
+- The `.csproj` uses `Godot.NET.Sdk/4.8.0-beta`. The version follows `version.py` of the engine. With `-Status truely` in `build.ps1` it becomes `4.8.0-truely`; then adapt the `.csproj`.
+- `build_assemblies.py --push-nupkgs-local` clears the NuGet cache for these packages itself (`ClearNuGetLocalCache=true`). A new engine build with the same version is therefore picked up.
 
-### 4.4 Testcode vorab, Merge nach `main` erst mit fertigem Engine-Build
+### 4.4 Test code first, merge to `main` only with a finished engine build
 
-- Für jedes Feature wird der Testcode **vorab** im Testprojekt geschrieben, auf dem Feature-Branch mit demselben Namen wie in der Engine, auch wenn die Engine dafür noch nicht gebaut ist. Die Checks rufen die API so auf, wie sie im Issue festgelegt ist (GDScript und C#). So laufen Engine-Arbeit und Testcode parallel.
-- Der Testprojekt-Branch wird gepusht, sobald der Testcode steht. Er enthält nur den Guide-Ordner `res://<guide>/`.
-- **Nach `main` des Testprojekts** kommt der Testcode erst, wenn das Feature in `truely-godot-engine` gemergt und die Engine damit gebaut ist (Glue und NuGet-Pakete). Sonst baut das C#-Projekt auf `main` nicht. Danach werden die Checks auf `main` ausgeführt; das Ergebnis kommt als Kommentar ins Issue.
+- **Write first:** for each feature, write the test code **first** in the test project, on a feature branch with the same name as in the engine, even if the engine is not built yet. The checks call the API as the issue defines it (GDScript and C#). This way engine work and test code run in parallel.
+- **Push:** push the test project branch as soon as the test code is done. It contains only the guide folder `res://<guide>/`.
+- **Merge to `main`:** the test code goes to `main` of the test project only when the feature is merged into `truely-godot-engine` and the engine is built (glue and NuGet packages). Otherwise the C# project on `main` does not build.
+- **Then** run the checks on `main`. Post the result as a comment in the issue.
 
 ### 4.5 Tests
 
-- **Jedes Feature hat ein Beispiel und einen Test, je in GDScript und in C#.** Beide Sprachen zeigen bzw. prüfen dasselbe.
-- **Beispiel** (`Example.gd`/`Example.cs`): genau die Snippets des Wiki-Guides, in seiner Reihenfolge, mit `print()`; keine Asserts. Läuft headless ohne `ERROR` in der Ausgabe.
-- **Test** (`Test.gd`/`Test.cs`): die ganze API des Features (jede Methode, Property, jedes Signal und Enum), dazu Randfälle; erbt von `FeatureTest`, überschreibt `_run_tests()`/`RunTests()`, eine Funktion je Bereich, ruft `expect()` auf.
-- **Stil:** weniger Code ist mehr, jede Zeile mit Grund, KISS, **ein Statement pro Zeile**: Wer liest, folgt Zeile für Zeile, was passiert.
-- Jede Szene läuft headless und endet mit **Exit-Code 0 (bestanden) oder 1 (fehlgeschlagen)**.
+- **Every feature has an example and a test, each in GDScript and in C#.** Both languages show or check the same.
+- **Example** (`Example.gd`/`Example.cs`):
+  - exactly the snippets of the wiki guide, in its order, with `print()`;
+  - no asserts;
+  - runs headless without `ERROR` in the output.
+- **Test** (`Test.gd`/`Test.cs`):
+  - the whole API of the feature (every method, property, signal and enum), plus edge cases;
+  - inherits from `FeatureTest`, overrides `_run_tests()`/`RunTests()`, one function per area, calls `expect()`.
+- **Style:** less code is more, every line has a reason, KISS, **one statement per line**. Whoever reads follows line by line what happens.
+- Every scene runs headless and ends with **exit code 0 (passed) or 1 (failed)**.
 
 ```powershell
-./godot-project/checks/run-checks.ps1 -Godot P:/Projects/GitHub/truelymostwanted-godot-engine/bin/godot.windows.editor.x86_64.mono.exe -Feature path-prefixes
+./tools/run-checks.ps1 -Godot P:/Projects/GitHub/truelymostwanted-godot-engine/bin/godot.windows.editor.x86_64.mono.exe -Feature path-prefixes
 ```
 
-- `run-checks.ps1` baut vorher das C#-Projekt (`dotnet build`), importiert das Projekt, führt Tests und Beispiele aus (`-Only test|example`, Zeitlimit je Szene) und gibt eine Tabelle aus.
-- Die Ergebnisse (bestanden, fehlgeschlagen, Auffälligkeiten) kommen als Kommentar ins Issue der Engine.
+- `run-checks.ps1` builds and imports only the projects of the feature (its unit-test project and the guides), runs tests and examples (`-Only test|example`, time limit per scene) and prints a table.
+- Post the results (passed, failed, findings) as a comment in the engine issue.
 
 ---
 
 ## 5. Wiki
 
-Die Features werden im **[Wiki der Engine](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki)** dokumentiert, auf Englisch.
-Die Seiten folgen dem Aufbau der **offiziellen Godot-Docs**. Es gibt zwei Arten von Seiten, die Vorlagen liegen im Wiki als `Template-Class-Reference` und `Template-Guide`.
+Features are documented in the **[wiki of the engine](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki)**, in English.
+The pages follow the structure of the **official Godot docs**. There are two kinds of pages. The templates are in the wiki as `Template-Class-Reference` and `Template-Guide`.
 
-### 5.1 Klassenreferenz: eine Seite pro Klasse
+### 5.1 Class reference: one page per class
 
-Vorbild: [ResourceLoader](https://docs.godotengine.org/en/stable/classes/class_resourceloader.html). Seitenname `Class-<Klasse>`, zum Beispiel `Class-TTSServer`.
-Inhalt wie `doc/classes/<Klasse>.xml`, in dieser Reihenfolge:
+Model: [ResourceLoader](https://docs.godotengine.org/en/stable/classes/class_resourceloader.html). Page name `Class-<Class>`, for example `Class-TTSServer`.
+The content is like `doc/classes/<Class>.xml`, in this order:
 
-| Abschnitt | Inhalt |
+| Section | Content |
 |---|---|
-| Kopf | `# TTSServer`, darunter **Inherits:** `Object` (bei Bedarf **Inherited By:**) und die Kurzbeschreibung in einem Satz |
-| Description | ausführliche Beschreibung, bei Bedarf mit Beispielen |
-| Tutorials | Links zu den Guide-Seiten des Features |
-| Properties | Tabelle: Typ, Name, Default |
-| Methods | Tabelle: Rückgabetyp, Signatur |
-| Signals | Signal mit Parametern und Beschreibung |
-| Enumerations | `enum` mit Werten und Beschreibung |
-| Constants | Konstanten mit Wert und Beschreibung |
-| Property Descriptions | pro Property: Typ, Name, Default, Setter/Getter, Beschreibung |
-| Method Descriptions | pro Methode: Signatur, Beschreibung |
+| Head | `# TTSServer`, below it **Inherits:** `Object` (and **Inherited By:** if needed) and the short description in one sentence |
+| Description | detailed description, with examples if needed |
+| Tutorials | links to the guide pages of the feature |
+| Properties | table: type, name, default |
+| Methods | table: return type, signature |
+| Signals | signal with parameters and description |
+| Enumerations | `enum` with values and description |
+| Constants | constants with value and description |
+| Property Descriptions | per property: type, name, default, setter/getter, description |
+| Method Descriptions | per method: signature, description |
 
-Codebeispiele zeigen immer **GDScript, C# und GDExtension (C++, godot-cpp)** nacheinander. Die Godot-Docs nutzen dafür Reiter; im Wiki stehen sie als drei Codeblöcke mit den Überschriften **GDScript**, **C#** und **C++ (GDExtension)**.
+Code examples always show **GDScript, C# and GDExtension (C++, godot-cpp)** one after the other. The Godot docs use tabs for this. In the wiki they are three code blocks with the headings **GDScript**, **C#** and **C++ (GDExtension)**.
 
-### 5.2 Guide: eine Seite pro Feature
+### 5.2 Guide: one page per feature
 
-Vorbild: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/contributing/development/core_and_modules/custom_resource_format_loaders.html). Seitenname wie der Feature-Branch, zum Beispiel `03-feature-path-prefix-server`.
+Model: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/contributing/development/core_and_modules/custom_resource_format_loaders.html). Page name like the feature branch, for example `03-feature-path-prefix-server`.
 
-| Abschnitt | Inhalt |
+| Section | Content |
 |---|---|
-| Titel + Introduction | Was das Feature tut und welches Problem es löst |
-| References | Links zu den Klassenreferenz-Seiten, zum Issue und zum Feature-Ordner in godot-custom-build-project |
-| What is not covered | Was das Feature bewusst nicht kann (aus „Out of scope“) |
-| Schritte | eine Überschrift pro Schritt der Benutzung (z. B. „Registering a prefix“, „Loading a resource“), jeweils mit GDScript, C# und C++ (GDExtension) |
-| Limitations | was nicht geht, Plattform-Unterschiede (aus dem „Implementation plan“) |
+| Title + Introduction | what the feature does and which problem it solves |
+| References | links to the class reference pages, to the issue and to the feature folder in godot-custom-build-project |
+| What is not covered | what the feature deliberately cannot do (from "Out of scope") |
+| Steps | one heading per step of use (e.g. "Registering a prefix", "Loading a resource"), each with GDScript, C# and C++ (GDExtension) |
+| Limitations | what does not work, platform differences (from the "Implementation plan") |
 
-- **Wiki-Seiten sind immer Pflicht**, für jedes umgesetzte Issue, auch für Refactorings ohne neue API (Guide-Seite und Klassenreferenz jeder betroffenen Klasse). Entscheidungen aus Concept-Issues stehen auf der Seite `Design-Decisions`.
-- **Inhaltsverzeichnis:** Jede Seite hat unter dem Titelblock ein nummeriertes Inhaltsverzeichnis (1, 1.1, 1.2, …) mit Sprungmarken zu den Überschriften. Es wird erzeugt, nicht von Hand geschrieben: `python truely/wiki-toc.py <wiki-ordner>` vor jedem Push des Wikis (ersetzt ein vorhandenes Verzeichnis zwischen `<!-- toc -->` und `<!-- /toc -->`).
-- Die Seite `Home` listet alle Features mit Status, `_Sidebar` verlinkt Guides und Klassenreferenzen.
-- Das Wiki ist ein eigenes Git-Repository: `https://github.com/TruelyMostWanted/truelymostwanted-godot-engine.wiki.git`.
+- **Wiki pages are always required,** for every implemented issue, also for refactorings without a new API (guide page and class reference of each affected class). Decisions from concept issues go on the page `Design-Decisions`.
+- **Table of contents:** every page has a numbered table of contents (1, 1.1, 1.2, …) with anchors to the headings, below the title block. It is generated, not written by hand: run `python truely/wiki-toc.py <wiki-folder>` before every wiki push (it replaces an existing table between `<!-- toc -->` and `<!-- /toc -->`).
+- The page `Home` lists all features with status. `_Sidebar` links guides and class references.
+- The wiki is its own Git repository: `https://github.com/TruelyMostWanted/truelymostwanted-godot-engine.wiki.git`.
 
 ---
 
-## 6. Abnahme (Definition of Done)
+## 6. Acceptance (definition of done)
 
-Jedes Feature- und Refactoring-Issue endet mit diesen fünf Punkten:
+Every feature and refactoring issue ends with these five checks:
 
 - [ ] C++ data structures and API created
 - [ ] C#/GDScript bindings created and registered
@@ -232,17 +248,18 @@ Jedes Feature- und Refactoring-Issue endet mit diesen fünf Punkten:
 - [ ] Test build on the current platform done (no errors or warnings)
 - [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
 
-Danach: lokal grün → Squash-Merge → CI auf `truely-godot-engine` (im Stapel) → Feature-Branch bleibt bestehen.
+After that: green locally → squash merge → CI on `truely-godot-engine` (in a batch) → feature branch stays.
 
 ---
 
-## 7. Später: Claude-Skill
+## 7. Later: Claude skill
 
-Geplanter Skill, zum Beispiel `truely-engine-feature`, mit diesen Schritten:
-1. Issue lesen, Feature-Branch anlegen.
-2. Implementieren nach Abschnitt 1, beliebig oft committen.
-3. Mono-Build nach Abschnitt 3.
-4. Feature-Ordner im Testprojekt nach Abschnitt 4 anlegen, GDScript- und C#-Checks schreiben und ausführen.
-5. Wiki-Seite nach Abschnitt 5 schreiben.
-6. Abnahmepunkte aus Abschnitt 6 abhaken.
-7. Pushen, CI abwarten, Squash-Merge, Branch behalten.
+Planned skill, for example `truely-engine-feature`, with these steps:
+
+1. Read the issue, create the feature branch.
+2. Implement following section 1, commit as often as you like.
+3. Mono build following section 3.
+4. Create the feature folder in the test project following section 4, write and run the GDScript and C# checks.
+5. Write the wiki page following section 5.
+6. Tick the acceptance checks from section 6.
+7. Push, wait for CI, squash merge, keep the branch.

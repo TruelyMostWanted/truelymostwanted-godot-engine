@@ -355,40 +355,6 @@
 				Returns the loaded resources of [param manifest] as a [Dictionary] from path to [Resource]. Files are requested by [method load_threaded_request_manifest]; call this when the status is finished (a file that is still loading is waited for). Paths that failed to load are left out.
 			</description>
 		</method>
-		<method name="load_threaded_get_manifest_status">
-			<return type="LoadProgress" />
-			<param index="0" name="manifest" type="FilesManifest" />
-			<description>
-				Returns the progress of loading the files of [param manifest] that [method load_threaded_request_manifest] requested: files loaded, total files and the ratio, which includes the progress of the files that are still loading. It only asks, on every platform: it never requests or loads a file, and after [method load_threaded_get_manifest] took the resources it reports no loaded files (it does not load them again). Call it every frame (for example for a "n / X loaded" label and a progress bar), then use [method load_threaded_get_manifest] when [method LoadProgress.is_finished] is [code]true[/code].
-				[b]Note:[/b] Without thread support (the default Web export) the files do not load by themselves: call [method load_threaded_step_manifest] every frame instead, it loads one more file per call and returns the same progress.
-				[b]Note:[/b] Call it from the main thread only. The manifest resolves its paths once per request.
-				[codeblocks]
-				[gdscript]
-				func _ready():
-				    ResourceLoader.load_threaded_request_manifest(manifest)
-
-				func _process(_delta):
-				    var progress := ResourceLoader.load_threaded_step_manifest(manifest)
-				    $Label.text = "%d / %d loaded" % [progress.get_loaded_count(), progress.get_total_count()]
-				    if progress.is_finished():
-				        var resources := ResourceLoader.load_threaded_get_manifest(manifest)
-				        set_process(false)
-				[/gdscript]
-				[csharp]
-				public override void _Process(double delta)
-				{
-				    LoadProgress progress = ResourceLoader.LoadThreadedStepManifest(manifest);
-				    GetNode&lt;Label&gt;("Label").Text = $"{progress.GetLoadedCount()} / {progress.GetTotalCount()} loaded";
-				    if (progress.IsFinished())
-				    {
-				        Godot.Collections.Dictionary resources = ResourceLoader.LoadThreadedGetManifest(manifest);
-				        SetProcess(false);
-				    }
-				}
-				[/csharp]
-				[/codeblocks]
-			</description>
-		</method>
 		<method name="load_threaded_get_result">
 			<return type="ResourceLoadResult" />
 			<param index="0" name="path" type="String" />
@@ -405,6 +371,7 @@
 				Returns the status of a threaded loading operation started with [method load_threaded_request] for the resource at [param path].
 				An array variable can optionally be passed via [param progress], and will return a one-element array containing the ratio of completion of the threaded loading (between [code]0.0[/code] and [code]1.0[/code]).
 				[b]Note:[/b] The recommended way of using this method is to call it during different frames (e.g., in [method Node._process], instead of a loop).
+				[b]Note:[/b] See also [LoadRequest], which reports the progress of several loads with signals instead of polling.
 			</description>
 		</method>
 		<method name="load_threaded_request">
@@ -416,6 +383,7 @@
 			<description>
 				Loads the resource using threads. If [param use_sub_threads] is [code]true[/code], multiple threads will be used to load the resource, which makes loading faster, but may affect the main thread (and thus cause game slowdowns).
 				The [param cache_mode] parameter defines whether and how the cache should be used or updated when loading the resource.
+				[b]Note:[/b] See also [method LoadRequest.add_resource], which loads a resource with its dependencies and emits a signal each time a file or a load step completes.
 			</description>
 		</method>
 		<method name="load_threaded_request_manifest">
@@ -424,7 +392,7 @@
 			<param index="1" name="use_sub_threads" type="bool" default="false" />
 			<param index="2" name="cache_mode" type="int" enum="ResourceLoader.CacheMode" default="1" />
 			<description>
-				Starts a threaded load (see [method load_threaded_request]) for every path described by [param manifest]. Query the progress of each path with [method load_threaded_get_status] and get the resources with [method load_threaded_get], using the paths returned by [method get_manifest_paths]. [b]Note:[/b] Without thread support (the default Web export) this loads nothing yet: advance the load with [method load_threaded_step_manifest]. Returns [constant OK] if all requests were started, otherwise the first error; the other paths are still requested.
+				Starts a threaded load (see [method load_threaded_request]) for every path described by [param manifest]. Query the progress of each path with [method load_threaded_get_status] and get the resources with [method load_threaded_get], using the paths returned by [method get_manifest_paths]. [b]Note:[/b] Without thread support (the default Web export) this loads nothing yet: [method load_threaded_get_manifest] loads the files. For progress events and a load that moves frame by frame also on the Web, use [method LoadRequest.add_manifest]. Returns [constant OK] if all requests were started, otherwise the first error; the other paths are still requested.
 				[codeblocks]
 				[gdscript]
 				var paths := ResourceLoader.get_manifest_paths(manifest)
@@ -448,13 +416,6 @@
 				[/csharp]
 				[/codeblocks]
 				[b]Note:[/b] In builds without threads (the default Web export), the worker thread pool runs each request on the calling thread, so this method blocks until all resources are loaded, like [method load_manifest].
-			</description>
-		</method>
-		<method name="load_threaded_step_manifest">
-			<return type="LoadProgress" />
-			<param index="0" name="manifest" type="FilesManifest" />
-			<description>
-				Advances the load of [param manifest] (requested with [method load_threaded_request_manifest]) and returns its progress like [method load_threaded_get_manifest_status]. With threads it does nothing but return the progress, because the worker threads load. Without thread support (the default Web export) [method load_threaded_request_manifest] loads nothing and every call of this method loads one more file (a blocking step of one file), so the progress advances from frame to frame instead of freezing for the whole manifest. [method load_threaded_get_manifest] loads the files that are left. Call it every frame on all platforms.
 			</description>
 		</method>
 		<method name="rebuild_extension_index">

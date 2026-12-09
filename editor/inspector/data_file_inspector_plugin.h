@@ -30,135 +30,110 @@
 
 #pragma once
 
-#include "core/templates/hash_set.h"
-#include "core/templates/local_vector.h"
+#include "core/io/data_table.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/label.h"
 
-class Button;
-class CheckBox;
-class ItemList;
-class Label;
-class LineEdit;
 class Timer;
-class Tree;
-class TreeItem;
 
-// What the data file view shows of Variant data: the children of a value as rows Key | Type | Value. In XML
-// mode, Dictionaries are XML elements (see XML): their attributes and child nodes are their children, and an
-// Array is a list of nodes. Pure logic, without UI.
-class DataFileTreeAdapter {
-public:
-	struct Entry {
-		String key;
-		String type;
-		String value;
-		Variant data;
-		int child_count = 0;
-	};
-
-	static constexpr int MAX_VALUE_LENGTH = 200;
-
-	static Entry make_entry(const String &p_key, const Variant &p_value, bool p_xml);
-	static int get_child_count(const Variant &p_value, bool p_xml);
-	// The children from index p_from, at most p_count (all with -1).
-	static void get_children(const Variant &p_value, bool p_xml, int p_from, int p_count, LocalVector<Entry> &r_entries);
-	// Paths (child indices from p_root) of the entries whose key or scalar value contains p_query (case-insensitive),
-	// depth-first in document order, at most p_max.
-	static Vector<PackedInt32Array> find(const Variant &p_root, bool p_xml, const String &p_query, int p_max);
-	// Path of a child that stays the same when the data is parsed again: "/"-separated keys ("/" and "\" in keys
-	// escaped with "\"). XML uses the child index, because sibling elements often share their tag.
-	static String make_child_path(const String &p_parent_path, const String &p_key, int p_index, bool p_xml);
-	// Characters of the longest cell per column (at most p_max_columns columns) in the header and the first
-	// p_max_rows rows, capped at p_max_chars.
-	static PackedInt32Array get_column_chars(const PackedStringArray &p_header, const Array &p_rows, int p_max_rows, int p_max_columns, int p_max_chars);
-};
-
-// The inspector view of a data file (TextDataFormat or JSON): a summary with parse status and schema issues,
-// a read-only preview (CSV: the first rows as a table; other formats: a tree filled on expand, with search)
-// and buttons to open the file as text, in the CSV Table dock, or to validate it.
+// The inspector view of a data file (JSON, YAML, TOML, CSV, INI, XML): the format and the row count, read-only.
+// No tree and no table: browsing and editing go through the Data Tree, Data Table and Database docks, which open
+// with the file (#464). A file that can't be parsed shows its parse error instead of the row count.
 class DataFileInspectorView : public VBoxContainer {
 	GDCLASS(DataFileInspectorView, VBoxContainer);
 
-	static constexpr int PREVIEW_ROWS = 100;
-	static constexpr int PREVIEW_COLUMNS = 32;
-	static constexpr int MAX_CELL_CHARS = 24;
-	static constexpr int CHILD_PAGE = 200;
-	static constexpr int MAX_MATCHES = 100;
-	static constexpr int MAX_ISSUES = 100;
-	static constexpr int AUTO_VALIDATE_SIZE = 256 * 1024;
 	static constexpr double UPDATE_DELAY = 0.3;
 
 	Ref<Resource> resource;
-	bool xml = false;
-	Variant root_value;
-
 	Label *summary_label = nullptr;
-	Label *status_label = nullptr;
-	Button *text_button = nullptr;
-	Button *table_button = nullptr;
-	LineEdit *search = nullptr;
-	Timer *search_timer = nullptr;
 	Timer *update_timer = nullptr;
-	Tree *tree = nullptr;
-	Label *more_label = nullptr;
-	ItemList *issue_list = nullptr;
-	CheckBox *raw_check = nullptr;
 
-	String _get_parsed_text() const;
-	TreeItem *_create_item(TreeItem *p_parent, const DataFileTreeAdapter::Entry &p_entry, int p_index, bool p_lazy);
-	void _fill(TreeItem *p_parent, int p_from);
-	String _get_item_path(TreeItem *p_item) const;
-	void _collect_expanded(TreeItem *p_item, HashSet<String> &r_paths) const;
-	void _restore(TreeItem *p_item, const HashSet<String> &p_expanded, const String &p_selected);
-	void _update_csv();
-	void _update_tree();
 	void _queue_update();
 	void _update();
-	void _validate(bool p_list);
-	void _expand(TreeItem *p_item);
-	void _item_collapsed(TreeItem *p_item);
-	void _expand_deferred(ObjectID p_item_id);
-	void _item_selected();
-	void _open_text(int p_line);
-	void _open_table();
-	void _issue_activated(int p_index);
-	void _raw_toggled(bool p_pressed);
 
 protected:
 	void _notification(int p_what);
 
 public:
+	// The rows of the file: the rows of a CSV (a path CSV Path,Key,Value: its top-level paths, as in the Data Tree), the children of the root element of XML, else the top-level rows of
+	// the data tree (sections and keys of INI, keys or items of JSON, documents of YAML).
+	static int get_row_count(const Ref<Resource> &p_resource);
+	// "<Class>: N rows", or the parse error.
+	static String get_summary_text(const Ref<Resource> &p_resource);
+
 	DataFileInspectorView(const Ref<Resource> &p_resource);
 };
 
-// Shows a DataFileInspectorView in place of the default editors of `data` (and `header` of CSV).
+// The shared part of the inspector plugins of the data formats: adds the read-only view in place of the default
+// editor of `data`. Each format overrides can_handle().
 class EditorInspectorPluginDataFile : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginDataFile, EditorInspectorPlugin);
 
 	bool view_added = false;
 
-public:
-	// Shows the default editors of `data` and `header` as well (editor session, all data files).
-	static inline bool show_raw_properties = false;
+	void _add_view(Object *p_object);
 
-	virtual bool can_handle(Object *p_object) override;
+protected:
+	// The stored properties that the view replaces (`data`; CSV also `header`).
+	virtual bool _is_previewed_property(Object *p_object, const String &p_path) const { return p_path == "data"; }
+
+public:
 	virtual void parse_begin(Object *p_object) override;
 	virtual void parse_category(Object *p_object, const String &p_category) override;
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };
 
-// Adds the button "Generate from Resource…" to the inspector of a DataSchema: fills the fields from the
-// stored properties of a Resource class (DataSchema.create_from_resource()).
-class EditorInspectorPluginDataSchema : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginDataSchema, EditorInspectorPlugin);
+// JSON: the shared value tree.
+class EditorInspectorPluginJSON : public EditorInspectorPluginDataFile {
+	GDCLASS(EditorInspectorPluginJSON, EditorInspectorPluginDataFile);
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+};
+
+// The row count of a DataTable in the Inspector; follows the edits of the Data Table dock.
+class DataTableRowCountLabel : public Label {
+	GDCLASS(DataTableRowCountLabel, Label);
+
+	Ref<DataTable> table;
+
+	void _update();
+
+protected:
+	void _notification(int p_what);
+
+public:
+	DataTableRowCountLabel(const Ref<DataTable> &p_table);
+};
+
+// DataTable: the Inspector shows table_name, schema and the row count (read-only). row_name and columns are hidden
+// (API and file are unchanged); the Data Table dock edits them (#464).
+class EditorInspectorPluginDataTable : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginDataTable, EditorInspectorPlugin);
+
+public:
+	// "N rows".
+	static String get_row_count_text(const Ref<DataTable> &p_table);
+
+	virtual bool can_handle(Object *p_object) override;
+	virtual void parse_begin(Object *p_object) override;
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
+};
+
+// Adds the button "Generate from Resource…" to the inspector of a DataTableSchema: fills the fields from the
+// stored properties of a Resource class (DataTableSchema.create_from_resource()).
+class EditorInspectorPluginDataTableSchema : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginDataTableSchema, EditorInspectorPlugin);
 
 public:
 	virtual bool can_handle(Object *p_object) override;
 	virtual void parse_begin(Object *p_object) override;
 };
 
+// Registers the inspector plugins of the core data formats (CSV, INI, XML, JSON), of DataTable and of DataTableSchema. The YAML and
+// TOML modules register theirs.
 class DataFileInspectorEditorPlugin : public EditorPlugin {
 	GDCLASS(DataFileInspectorEditorPlugin, EditorPlugin);
 

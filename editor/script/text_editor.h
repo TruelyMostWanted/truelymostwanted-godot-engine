@@ -30,8 +30,10 @@
 
 #pragma once
 
-#include "core/io/data_validation.h"
+#include "core/io/data_table_validation.h"
 #include "editor/script/script_editor_base.h"
+
+class DataEdit;
 
 class TextEditor : public TextEditorBase {
 	GDCLASS(TextEditor, TextEditorBase);
@@ -40,12 +42,16 @@ class TextEditor : public TextEditorBase {
 
 	static inline EditMenus *edit_menus = nullptr;
 
-	// Live errors of data files: at most this many schema issues per check, all with a line are marked.
-	static constexpr int MAX_ISSUES = 200;
-	Ref<DataValidationOptions> validation_options;
-	LocalVector<int> issue_lines; // Marked lines (0-based), sorted.
+	// Data files (JSON, INI, CSV, XML, TOML, YAML) are edited in a DataEdit, which marks the lines of the parse error or of
+	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
+	DataEdit *data_edit = nullptr;
 
+	// Lines (0-based) of the issues of a Markdown file, which has no DataEdit (module markdown, #617).
+	Vector<int> markdown_issue_lines;
+
+	void _validate_markdown();
 	void _caret_changed();
+	void _update_mark_color();
 	bool _requires_space_indent() const;
 	void _apply_space_indent();
 
@@ -71,5 +77,5 @@ public:
 
 	static void register_editor();
 
-	TextEditor();
+	TextEditor(bool p_data_file = false);
 };

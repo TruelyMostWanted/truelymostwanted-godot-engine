@@ -203,29 +203,29 @@ TEST_CASE("[TranslationCSV] validate_translation() reports header problems, dupl
 	// Column 2 is empty (invalid), 'xx' is an unknown language, '_notes' is ignored, '?context' is special.
 	REQUIRE(csv->parse("keys,en,,de,xx,_notes,?context\nHELLO,Hello,,Hallo,hi,note,\nBYE,Bye,,,bye,,\nHELLO,Hi again,,Hallo,hi,,\nHELLO,Hello,,Hallo,hi,,formal\n?pluralrule,,,,,,\n,,,,,,\n") == OK);
 
-	const Ref<DataValidation> result = csv->validate_translation();
+	const Ref<DataTableValidation> result = csv->validate_translation();
 	REQUIRE(result.is_valid());
 	int invalid_locales = 0;
 	int duplicates = 0;
 	int missing = 0;
 	for (int i = 0; i < result->get_issue_count(); i++) {
 		switch (result->get_issue_kind(i)) {
-			case DataValidation::ISSUE_KIND_INVALID_LOCALE: {
+			case DataTableValidation::ISSUE_KIND_INVALID_LOCALE: {
 				invalid_locales++;
-				CHECK(result->get_issue_row(i) == DataValidation::POSITION_NONE);
+				CHECK(result->get_issue_row(i) == DataTableValidation::POSITION_NONE);
 				const int column = result->get_issue_column(i);
 				CHECK((column == 2 || column == 4));
 			} break;
-			case DataValidation::ISSUE_KIND_DUPLICATE_KEY: {
+			case DataTableValidation::ISSUE_KIND_DUPLICATE_KEY: {
 				duplicates++;
 				CHECK(result->get_issue_row(i) == 2);
 				CHECK(result->get_issue_column(i) == 0);
 			} break;
-			case DataValidation::ISSUE_KIND_EMPTY_REQUIRED: {
+			case DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED: {
 				missing++;
 				CHECK(result->get_issue_row(i) == 1);
 				CHECK(result->get_issue_column(i) == 3);
-				CHECK(result->get_issue_field(i) == StringName("de"));
+				CHECK(result->get_issue_column_name(i) == StringName("de"));
 			} break;
 			default: {
 				FAIL("Unexpected issue: ", result->get_issue_message(i));
@@ -241,15 +241,15 @@ TEST_CASE("[TranslationCSV] validate_translation() of a data CSV and a CSV witho
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,health,speed\nknight,100,4\n") == OK);
-	Ref<DataValidation> result = csv->validate_translation();
+	Ref<DataTableValidation> result = csv->validate_translation();
 	CHECK_MESSAGE(result->get_issue_count() == 3, "Two unknown language codes and one 'not a translation table' issue, no row checks.");
-	CHECK(result->get_issue_kind(2) == DataValidation::ISSUE_KIND_INVALID_LOCALE);
-	CHECK(result->get_issue_column(2) == DataValidation::POSITION_NONE);
+	CHECK(result->get_issue_kind(2) == DataTableValidation::ISSUE_KIND_INVALID_LOCALE);
+	CHECK(result->get_issue_column(2) == DataTableValidation::POSITION_NONE);
 
 	csv->set_header(PackedStringArray());
 	result = csv->validate_translation();
 	CHECK(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataValidation::ISSUE_KIND_MISSING_FIELD);
+	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_COLUMN);
 
 	REQUIRE(csv->parse("keys,en,fr\nHELLO,Hello,Bonjour\n") == OK);
 	CHECK(csv->validate_translation()->is_valid());
@@ -374,7 +374,9 @@ TEST_CASE("[TranslationCSV] Data CSV logs one warning, not one error per column"
 	int warnings;
 	{
 		CSVImportMessageCounter counter;
+		ERR_PRINT_OFF;
 		result = import_csv_translation->import(2810001, path, "", options, nullptr, &gen_files);
+		ERR_PRINT_ON;
 		errors = counter.errors;
 		warnings = counter.warnings;
 	}
@@ -401,7 +403,9 @@ TEST_CASE("[TranslationCSV] Header problems are reported once per file") {
 	int warnings;
 	{
 		CSVImportMessageCounter counter;
+		ERR_PRINT_OFF;
 		result = import_csv_translation->import(2810002, path, "", options, nullptr, &gen_files);
+		ERR_PRINT_ON;
 		errors = counter.errors;
 		warnings = counter.warnings;
 	}
@@ -430,7 +434,9 @@ TEST_CASE("[TranslationCSV] A second ?context column is reported and ignored") {
 	int errors;
 	{
 		CSVImportMessageCounter counter;
+		ERR_PRINT_OFF;
 		result = import_csv_translation->import(2800001, path, "", options, nullptr, &gen_files);
+		ERR_PRINT_ON;
 		errors = counter.errors;
 	}
 

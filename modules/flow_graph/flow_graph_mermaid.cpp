@@ -34,6 +34,7 @@
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -104,7 +105,7 @@ String _unescape_label(const String &p_text) {
 				continue;
 			}
 			if (code.is_valid_int()) {
-				result += String::chr((char32_t)code.to_int());
+				result += String::chr((char32_t)NumberText::to_int(code));
 				i = end + 1;
 				continue;
 			}
@@ -119,7 +120,9 @@ String _unescape_label(const String &p_text) {
 String _to_json(const Ref<Resource> &p_resource, std::initializer_list<const char *> p_skip_keys) {
 	Dictionary tree;
 	String error;
-	const Error err = ResourceTextSerializer::encode_resource(p_resource, ResourceTextSerializer::Options(), true, tree, error);
+	ResourceTextSerializer::Options options;
+	options.include_type_marker = true; // The loader needs the node class.
+	const Error err = ResourceTextSerializer::encode_resource(p_resource, options, true, tree, error);
 	ERR_FAIL_COND_V_MSG(err != OK, "{}", error);
 	for (const char *key : p_skip_keys) {
 		tree.erase(key);
@@ -543,8 +546,10 @@ struct MermaidReader {
 		int next_id = 0;
 		for (MermaidNode &node : nodes) {
 			const String number = node.id.trim_prefix("n");
-			if (number != node.id && number.is_valid_int() && !used_ids.has(number.to_int())) {
-				node.graph_id = number.to_int();
+			// A number beyond int (or INT32_MAX, which leaves no next id) gets the next free id like any other id.
+			const int64_t id = number != node.id && number.is_valid_int() ? NumberText::to_int(number) : INT64_MAX;
+			if (id >= INT32_MIN && id < INT32_MAX && !used_ids.has(int(id))) {
+				node.graph_id = int(id);
 				used_ids.insert(node.graph_id);
 				next_id = MAX(next_id, node.graph_id + 1);
 			}

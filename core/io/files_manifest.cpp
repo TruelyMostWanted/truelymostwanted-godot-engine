@@ -31,7 +31,6 @@
 #include "files_manifest.h"
 
 #include "core/io/dir_access.h"
-#include "core/io/load_progress.h"
 #include "core/io/path_info.h"
 #include "core/io/path_prefix_server.h"
 #include "core/io/resource_loader.h"
@@ -416,59 +415,17 @@ const PackedStringArray &FilesManifest::_get_load_paths(Error *r_error) const {
 Error FilesManifest::load_threaded_request_resources(bool p_use_sub_threads, ResourceLoaderConstants::CacheMode p_cache_mode) const {
 	load_paths_cached = false; // A new request scans the folders again.
 	Error paths_error = OK;
-	const PackedStringArray &paths = _get_load_paths(&paths_error);
+	[[maybe_unused]] const PackedStringArray &paths = _get_load_paths(&paths_error);
 	load_active = true;
 #ifdef THREADS_ENABLED
 	const Error request_error = load_threaded_request_paths(paths, _get_load_type_hint(), p_use_sub_threads, p_cache_mode);
 	return paths_error != OK ? paths_error : request_error;
 #else
-	// Without threads nothing loads at the request: `load_threaded_step_resources()` loads one file per call.
-	load_use_sub_threads = p_use_sub_threads;
+	// Without threads nothing loads at the request: `load_threaded_get_resources()` loads the files.
+	(void)p_use_sub_threads;
 	load_cache_mode = p_cache_mode;
-	load_step = 0;
-	loaded_without_threads.clear();
 	return paths_error;
 #endif
-}
-
-Ref<LoadProgress> FilesManifest::load_threaded_get_status_resources() const {
-	const PackedStringArray &paths = _get_load_paths();
-	int loaded = 0;
-	float done = 0.0f;
-#ifdef THREADS_ENABLED
-	// A pure query: files that were not requested (or were already taken) count as not loaded.
-	for (const String &path : paths) {
-		float file_progress = 0.0f;
-		const ResourceLoader::ThreadLoadStatus status = ResourceLoader::load_threaded_get_status(path, &file_progress);
-		if (status == ResourceLoader::THREAD_LOAD_IN_PROGRESS) {
-			done += file_progress;
-		} else if (status != ResourceLoader::THREAD_LOAD_INVALID_RESOURCE) {
-			loaded++; // Loaded or failed.
-			done += 1.0f;
-		}
-	}
-#else
-	// Without threads the files load in `load_threaded_step_resources()`: the status only counts them.
-	loaded = load_active ? load_step : 0;
-	done = float(loaded);
-#endif
-	return LoadProgress::create(loaded, paths.size(), paths.is_empty() ? 1.0f : done / float(paths.size()));
-}
-
-Ref<LoadProgress> FilesManifest::load_threaded_step_resources() const {
-#ifndef THREADS_ENABLED
-	const PackedStringArray &paths = _get_load_paths();
-	if (load_active && load_step < paths.size()) {
-		const String &path = paths[load_step++];
-		if (ResourceLoader::load_threaded_request(path, _get_load_type_hint(), load_use_sub_threads, load_cache_mode) == OK) {
-			const Ref<Resource> resource = ResourceLoader::load_threaded_get(path);
-			if (resource.is_valid()) {
-				loaded_without_threads[path] = resource;
-			}
-		}
-	}
-#endif
-	return load_threaded_get_status_resources();
 }
 
 Dictionary FilesManifest::load_threaded_get_resources() const {
@@ -482,20 +439,14 @@ Dictionary FilesManifest::load_threaded_get_resources() const {
 		}
 	}
 #else
-	for (const KeyValue<String, Ref<Resource>> &loaded : loaded_without_threads) {
-		result[loaded.key] = loaded.value;
-	}
-	for (int idx = load_step; load_active && idx < paths.size(); idx++) {
-		// Files the status calls did not reach yet.
+	for (int idx = 0; load_active && idx < paths.size(); idx++) {
 		const Ref<Resource> resource = ResourceLoader::load(paths[idx], _get_load_type_hint(), load_cache_mode);
 		if (resource.is_valid()) {
 			result[paths[idx]] = resource;
 		}
 	}
-	load_step = 0;
-	loaded_without_threads.clear();
 #endif
-	load_active = false; // The request is done: a status call afterwards loads nothing.
+	load_active = false; // The request is done.
 	load_paths_cached = false;
 	return result;
 }

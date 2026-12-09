@@ -171,17 +171,61 @@ TEST_CASE("[XML] Stringify and parse again gives the same data") {
 	const Dictionary data = XML::parse_string(text);
 	REQUIRE_FALSE(data.is_empty());
 	for (const String &indent : { String(), String("  ") }) {
+		Ref<XML> xml_format;
+		xml_format.instantiate();
+		xml_format->set_indent(indent);
 		Ref<SerializerOptions> options = make_options();
-		options->set_indent(indent);
-		const String written = XML::stringify(data, options);
+		const String written = XML::stringify(data, options, xml_format);
 		CHECK(written.begins_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
 		CHECK(XML::parse_string(written) == data);
 	}
 	// Mixed content is written on one line, so no indentation becomes part of the text.
+	Ref<XML> mixed_xml;
+	mixed_xml.instantiate();
+	mixed_xml->set_declaration(false);
 	Ref<SerializerOptions> options = make_options();
-	options->set_xml_declaration(false);
-	CHECK(XML::stringify(data, options).contains("<p>Hello <b>big</b> world</p>"));
-	CHECK(XML::stringify(data, options).begins_with("<root"));
+	CHECK(XML::stringify(data, options, mixed_xml).contains("<p>Hello <b>big</b> world</p>"));
+	CHECK(XML::stringify(data, options, mixed_xml).begins_with("<root"));
+}
+
+TEST_CASE("[XML] An edit keeps the declaration, the comments around the root, and the indentation") {
+	const String head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Units -->\n";
+	const String tail = "<!-- end -->\n";
+	{
+		const String body = "<units>\n    <unit id=\"a\" hp=\"1\"/>\n    <unit id=\"b\" hp=\"2\"/>\n</units>\n";
+		Ref<XML> xml;
+		xml.instantiate();
+		REQUIRE(xml->parse(head + body + tail, true) == OK);
+		String text;
+		String error;
+		REQUIRE(xml->get_save_text(text, error) == OK);
+		CHECK(text == head + body + tail); // Unchanged: the text is kept.
+		Ref<XMLElement> unit = xml->get_root()->get_children()[1];
+		unit->set_attribute("hp", "9");
+		REQUIRE(xml->get_save_text(text, error) == OK);
+		CHECK(text == head + "<units>\n    <unit id=\"a\" hp=\"1\"/>\n    <unit id=\"b\" hp=\"9\"/>\n</units>\n" + tail);
+	}
+	{
+		// No declaration, tabs, a leading comment.
+		Ref<XML> xml;
+		xml.instantiate();
+		REQUIRE(xml->parse("<!-- first -->\n<units>\n\t<unit id=\"a\"/>\n</units>", true) == OK);
+		Ref<XMLElement> unit = xml->get_root()->get_children()[0];
+		unit->set_attribute("id", "b");
+		String text;
+		String error;
+		REQUIRE(xml->get_save_text(text, error) == OK);
+		CHECK(text == "<!-- first -->\n<units>\n\t<unit id=\"b\"/>\n</units>");
+	}
+	{
+		// One line stays one line.
+		Ref<XML> xml;
+		xml.instantiate();
+		REQUIRE(xml->parse("<a><b/></a>", true) == OK);
+		Ref<XMLElement> b = xml->get_root()->get_children()[0];
+		b->set_attribute("x", "1");
+		CHECK(xml->encode_to_text() == "<a><b x=\"1\"/></a>"); // A parsed file keeps its layout.
+	}
 }
 
 TEST_CASE("[XML] Stringify uses text without children and sorts attributes") {
@@ -192,11 +236,13 @@ TEST_CASE("[XML] Stringify uses text without children and sorts attributes") {
 	attributes["a"] = "x";
 	element["attributes"] = attributes;
 	element["text"] = "Hi <you>";
+	Ref<XML> element_xml;
+	element_xml.instantiate();
+	element_xml->set_declaration(false);
+	element_xml->set_indent("");
 	Ref<SerializerOptions> options = make_options();
-	options->set_xml_declaration(false);
-	options->set_indent("");
 	options->set_sort_keys(true);
-	CHECK(XML::stringify(element, options) == "<note a=\"x\" z=\"1\">Hi &lt;you&gt;</note>");
+	CHECK(XML::stringify(element, options, element_xml) == "<note a=\"x\" z=\"1\">Hi &lt;you&gt;</note>");
 }
 
 TEST_CASE("[XML] Errors with line numbers") {
@@ -263,8 +309,10 @@ TEST_CASE("[INI] Stringify and parse again, typed and plain") {
 	CHECK(INI::parse_string(typed) == data);
 
 	Ref<SerializerOptions> plain = make_options();
-	plain->set_ini_value_style(SerializerOptions::INI_VALUE_STYLE_PLAIN);
-	const String plain_text = INI::stringify(data, plain);
+	Ref<INI> plain_ini;
+	plain_ini.instantiate();
+	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
+	const String plain_text = INI::stringify(data, plain, plain_ini);
 	CHECK(plain_text.contains("mute=false"));
 	const Dictionary plain_data = INI::parse_string(plain_text);
 	CHECK(Dictionary(plain_data["audio"])["device"] == "Speakers (USB)");
@@ -290,27 +338,31 @@ TEST_CASE("[INI] Errors with line numbers") {
 
 TEST_CASE("[CSV] Parse with and without headers") {
 	const String text = "name,note\nAnn,\"a, b\"\r\nBob,\"line\nbreak \"\"quoted\"\"\"\nCleo\n";
+	Ref<CSV> headers_format;
+	headers_format.instantiate();
+	headers_format->set_headers(true);
 	Ref<SerializerOptions> headers = make_options();
-	headers->set_csv_headers(true);
 	Ref<CSV> csv;
 	csv.instantiate();
-	csv->set_options(headers);
+	csv->set_headers(true);
 	REQUIRE(csv->parse(text) == OK);
 	CHECK(csv->get_header() == PackedStringArray({ "name", "note" }));
 	REQUIRE(csv->get_row_count() == 3);
 	CHECK(csv->get_cell(0, 1) == "a, b");
 	CHECK(csv->get_cell(1, 1) == "line\nbreak \"quoted\"");
-	CHECK(csv->get_row_as_dictionary(2)["name"] == "Cleo");
-	CHECK(csv->get_row_as_dictionary(2)["note"] == ""); // Missing cells are empty.
+	CHECK(csv->get_row_values(2)["name"] == "Cleo");
+	CHECK(csv->get_row_values(2)["note"] == ""); // Missing cells are empty.
 
-	const Array records = CSV::parse_string(text, headers);
+	const Array records = CSV::parse_string(text, headers, headers_format);
 	REQUIRE(records.size() == 3);
 	CHECK(Dictionary(records[0])["note"] == "a, b");
 
+	Ref<CSV> rows_format;
+	rows_format.instantiate();
+	rows_format->set_headers(false);
+	rows_format->set_delimiter(";");
 	Ref<SerializerOptions> rows_only = make_options();
-	rows_only->set_csv_headers(false);
-	rows_only->set_csv_delimiter(";");
-	const Array rows = CSV::parse_string("007;x\n1;2\n", rows_only);
+	const Array rows = CSV::parse_string("007;x\n1;2\n", rows_only, rows_format);
 	REQUIRE(rows.size() == 2);
 	CHECK(rows[0].get_type() == Variant::PACKED_STRING_ARRAY);
 	CHECK(PackedStringArray(rows[0])[0] == "007"); // Cells stay strings.
@@ -328,12 +380,14 @@ TEST_CASE("[CSV] Stringify and parse again") {
 	second["level"] = 3;
 	records.push_back(second);
 
+	Ref<CSV> headers_format;
+	headers_format.instantiate();
+	headers_format->set_headers(true);
 	Ref<SerializerOptions> headers = make_options();
-	headers->set_csv_headers(true);
-	const String text = CSV::stringify(records, headers);
+	const String text = CSV::stringify(records, headers, headers_format);
 	CHECK(text.begins_with("name,note,level\n"));
 	CHECK(text.contains("Ann,\"a, \"\"b\"\"\",\n"));
-	const Array back = CSV::parse_string(text, headers);
+	const Array back = CSV::parse_string(text, headers, headers_format);
 	REQUIRE(back.size() == 2);
 	CHECK(Dictionary(back[0])["note"] == "a, \"b\"");
 	CHECK(Dictionary(back[1])["level"] == "3");
@@ -341,20 +395,20 @@ TEST_CASE("[CSV] Stringify and parse again") {
 	Array rows;
 	rows.push_back(PackedStringArray({ "a", "b c", "" }));
 	rows.push_back(PackedStringArray({ "1", "2", "3" }));
+	Ref<CSV> plain_format;
+	plain_format.instantiate();
+	plain_format->set_headers(false);
+	plain_format->set_delimiter("\t");
 	Ref<SerializerOptions> plain = make_options();
-	plain->set_csv_headers(false);
-	plain->set_csv_delimiter("\t");
-	const String tabbed = CSV::stringify(rows, plain);
+	const String tabbed = CSV::stringify(rows, plain, plain_format);
 	CHECK(tabbed == "a\tb c\t\n1\t2\t3\n");
-	CHECK(CSV::parse_string(tabbed, plain) == rows);
+	CHECK(CSV::parse_string(tabbed, plain, plain_format) == rows);
 }
 
 TEST_CASE("[CSV] Errors with line numbers") {
-	Ref<SerializerOptions> headers = make_options();
-	headers->set_csv_headers(true);
 	Ref<CSV> csv;
 	csv.instantiate();
-	csv->set_options(headers);
+	csv->set_headers(true);
 	CHECK(csv->parse("a,b\n1,2\n3,\"open\n") == ERR_PARSE_ERROR);
 	CHECK(csv->get_error_line() == 3);
 	CHECK(csv->parse("a,b\n1,2,3\n") == ERR_PARSE_ERROR);
@@ -381,9 +435,9 @@ TEST_CASE("[TextFormatClasses] serialize() and deserialize() match ResourceTextS
 	CHECK(CSV::serialize(list) == serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV));
 	CHECK_FALSE(XML::serialize(item).is_empty());
 
-	check_item(JSON::deserialize(JSON::serialize(item)), "Ann & <Bob>", 3);
-	check_item(XML::deserialize(XML::serialize(item)), "Ann & <Bob>", 3);
-	check_item(INI::deserialize(INI::serialize(item)), "Ann & <Bob>", 3);
+	check_item(JSON::deserialize(JSON::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
+	check_item(XML::deserialize(XML::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
+	check_item(INI::deserialize(INI::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
 	check_item(XML::deserialize(XML::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
 
 	const Ref<FormatClassList> loaded = CSV::deserialize(CSV::serialize(list), "FormatClassList");
@@ -394,10 +448,12 @@ TEST_CASE("[TextFormatClasses] serialize() and deserialize() match ResourceTextS
 	check_item(items[1], "Bob, \"the\" 2nd", 7);
 
 	// The options are passed through.
+	Ref<JSON> item_json;
+	item_json.instantiate();
+	item_json->set_indent("");
 	Ref<SerializerOptions> options = make_options();
-	options->set_indent("");
-	CHECK(JSON::serialize(item, options) == serializer->serialize(item, ResourceTextSerializer::FORMAT_JSON, options));
-	CHECK_FALSE(JSON::serialize(item, options).contains("\n"));
+	CHECK(JSON::serialize(item, options, item_json) == serializer->serialize(item, ResourceTextSerializer::FORMAT_JSON, options, item_json));
+	CHECK_FALSE(JSON::serialize(item, options, item_json).contains("\n"));
 }
 
 } // namespace TestTextFormatClasses

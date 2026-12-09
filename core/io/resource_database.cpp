@@ -269,19 +269,24 @@ void ResourceDatabase::_store(const String &p_key, const Ref<Resource> &p_resour
 }
 
 Error ResourceDatabase::_load_and_store(const String &p_requested, const String &p_type_hint) {
-	const String path = _normalize_key(p_requested);
 	Error err = OK;
-	const Ref<Resource> resource = ResourceLoader::load(path, p_type_hint, ResourceFormatLoader::CACHE_MODE_REUSE, &err);
+	const Ref<Resource> resource = ResourceLoader::load(_normalize_key(p_requested), p_type_hint, ResourceFormatLoader::CACHE_MODE_REUSE, &err);
 	if (resource.is_null()) {
 		// `ResourceLoader` already reported the failure.
 		return err != OK ? err : ERR_CANT_OPEN;
 	}
-	const String primary = resource->get_path().is_empty() ? path : _normalize_key(resource->get_path());
+	return store_preloaded(p_requested, resource);
+}
+
+Error ResourceDatabase::store_preloaded(const String &p_requested, const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND_V(p_resource.is_null(), ERR_INVALID_PARAMETER);
+	const String path = _normalize_key(p_requested);
+	const String primary = p_resource->get_path().is_empty() ? path : _normalize_key(p_resource->get_path());
 
 	LocalVector<Ref<Resource>> released;
 	{
 		RWLockWrite write_lock(lock);
-		_store(primary, resource, released);
+		_store(primary, p_resource, released);
 		_add_alias(path, primary);
 	}
 	return OK;
@@ -341,14 +346,11 @@ Error ResourceDatabase::_collect(const Ref<Preloads> &p_preloads, Job *r_job) {
 }
 
 void ResourceDatabase::_run_job(Job *p_job) {
-	const uint32_t total = p_job->paths.size();
 	for (const Pair<String, String> &path : p_job->paths) {
 		const Error err = _load_and_store(path.first, path.second);
 		if (err != OK && p_job->error == OK) {
 			p_job->error = err;
 		}
-		const uint32_t loaded = p_job->loaded_count.increment();
-		callable_mp(this, &ResourceDatabase::_emit_preload_progress).call_deferred(p_job->preloads, int(loaded), int(total));
 	}
 	_apply_keys(p_job->keys);
 }
@@ -381,21 +383,6 @@ void ResourceDatabase::_job_done(uint64_t p_job_id) {
 
 void ResourceDatabase::_emit_preload_finished(const Ref<Preloads> &p_preloads, int p_error) {
 	emit_signal(SNAME("preload_finished"), p_preloads, p_error);
-}
-
-void ResourceDatabase::_emit_preload_progress(const Ref<Preloads> &p_preloads, int p_loaded, int p_total) {
-	emit_signal(SNAME("preload_progress"), p_preloads, LoadProgress::create_counted(p_loaded, p_total));
-}
-
-Ref<LoadProgress> ResourceDatabase::get_preload_progress() const {
-	MutexLock jobs_lock(jobs_mutex);
-	uint64_t loaded = 0;
-	uint64_t total = 0;
-	for (const KeyValue<uint64_t, Job *> &job : jobs) {
-		loaded += job.value->loaded_count.get();
-		total += job.value->paths.size();
-	}
-	return LoadProgress::create_counted(int(loaded), int(total));
 }
 
 // Direct references: stored now, under their path or their name.
@@ -460,14 +447,9 @@ bool ResourceDatabase::step_preload(PreloadSteps &r_steps) {
 	return false;
 }
 
-int ResourceDatabase::get_preload_total(const Ref<Preloads> &p_preloads) const {
-	MutexLock jobs_lock(jobs_mutex);
-	for (const KeyValue<uint64_t, Job *> &job : jobs) {
-		if (job.value->preloads == p_preloads) {
-			return int(job.value->paths.size());
-		}
-	}
-	return 0;
+void ResourceDatabase::finish_preload(const Ref<Preloads> &p_preloads, const LocalVector<Pair<String, String>> &p_keys, Error p_error) {
+	_apply_keys(p_keys);
+	callable_mp(this, &ResourceDatabase::_emit_preload_finished).call_deferred(p_preloads, int(p_error));
 }
 
 Error ResourceDatabase::preload_from(const Ref<Preloads> &p_preloads, bool p_use_threads) {
@@ -678,13 +660,6 @@ void ResourceDatabase::preload_project_preloads() {
 	if (settings_singleton->has_setting("filesystem/resources/preloads")) {
 		paths = GLOBAL_GET("filesystem/resources/preloads");
 	}
-#ifndef DISABLE_DEPRECATED
-	// Deprecated name of the setting, still read.
-	if (settings_singleton->has_setting("filesystem/resources/preload_lists")) {
-		const PackedStringArray legacy_paths = GLOBAL_GET("filesystem/resources/preload_lists");
-		paths.append_array(legacy_paths);
-	}
-#endif
 	for (const String &path : paths) {
 		if (path.is_empty()) {
 			continue;
@@ -720,9 +695,6 @@ void ResourceDatabase::finish() {
 
 void ResourceDatabase::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("preload_from", "preloads", "use_threads"), &ResourceDatabase::preload_from, DEFVAL(true));
-#ifndef DISABLE_DEPRECATED
-	ClassDB::bind_method(D_METHOD("preload_from_list", "preloads", "use_threads"), &ResourceDatabase::preload_from, DEFVAL(true)); // Deprecated alias.
-#endif
 	ClassDB::bind_method(D_METHOD("preload_resource", "path", "key"), &ResourceDatabase::preload_resource, DEFVAL(String()));
 
 	ClassDB::bind_method(D_METHOD("add_resource", "key", "resource"), &ResourceDatabase::add_resource);
@@ -738,9 +710,7 @@ void ResourceDatabase::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_memory_usage"), &ResourceDatabase::get_memory_usage);
 	ClassDB::bind_method(D_METHOD("is_preloading"), &ResourceDatabase::is_preloading);
-	ClassDB::bind_method(D_METHOD("get_preload_progress"), &ResourceDatabase::get_preload_progress);
 
-	ADD_SIGNAL(MethodInfo("preload_progress", PropertyInfo(Variant::OBJECT, "preloads", PROPERTY_HINT_RESOURCE_TYPE, "Preloads"), PropertyInfo(Variant::OBJECT, "progress", PROPERTY_HINT_RESOURCE_TYPE, "LoadProgress")));
 	ADD_SIGNAL(MethodInfo("preload_finished", PropertyInfo(Variant::OBJECT, "preloads", PROPERTY_HINT_RESOURCE_TYPE, "Preloads"), PropertyInfo(Variant::INT, "error", PROPERTY_HINT_NONE, String(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "Error")));
 }
 

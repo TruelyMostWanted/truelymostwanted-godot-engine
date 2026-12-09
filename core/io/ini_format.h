@@ -31,16 +31,28 @@
 #pragma once
 
 #include "core/io/config_file.h"
+#include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/variant/dictionary.h"
 
 // An INI file as a Resource: `data` is a Dictionary of sections (section name -> Dictionary of key -> value),
 // with the API of ConfigFile. Keys before the first section belong to the section "". Values use Godot Variant
-// syntax (strings quoted), or plain text with SerializerOptions.ini_value_style. The static functions also read
+// syntax (strings quoted), or plain text with `value_style`. The static functions also read
 // and write any Resource as INI (format FORMAT_INI of ResourceTextSerializer).
-class INI : public TextDataFormat {
-	GDCLASS(INI, TextDataFormat);
+class INI : public TextDataFile {
+	GDCLASS(INI, TextDataFile);
+
+public:
+	enum ValueSyntax {
+		VALUE_SYNTAX_PLAIN, // Plain text that other tools can read (`name=Ann`, `size=1, 2`).
+		VALUE_SYNTAX_GODOT_VARIANT, // Godot Variant syntax like ConfigFile (`name="Ann"`, `size=Vector2(1, 2)`).
+		VALUE_SYNTAX_MAX,
+	};
+
+private:
+	ValueSyntax value_style = VALUE_SYNTAX_GODOT_VARIANT;
+	String list_separator = ".";
 
 	Dictionary _get_sections_dictionary() const;
 	Error _load_from_file(Ref<FileAccess> p_file);
@@ -58,7 +70,13 @@ protected:
 public:
 	// On error, r_line is the 1-based line of the problem. Repeated sections are merged.
 	static Error parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line);
-	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error);
+	static Error write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format, String &r_text, String &r_error);
+
+	void set_value_style(ValueSyntax p_style);
+	ValueSyntax get_value_style() const { return value_style; }
+	// One character between the table name and the record in sections of tables (`[Items.0]`).
+	void set_list_separator(const String &p_separator);
+	String get_list_separator() const { return list_separator; }
 
 	// ConfigFile API.
 	void set_value(const String &p_section, const String &p_key, const Variant &p_value);
@@ -78,10 +96,25 @@ public:
 	Ref<ConfigFile> to_config_file() const;
 	Error from_config_file(const Ref<ConfigFile> &p_config);
 
+	// A Resource as INI text, and back (the layout of ResourceTextSerializer). `get_marker_type()` is the `$type` of the section `[root]`.
+	static String get_marker_type(const String &p_text);
+	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
+	// On error, r_error_line (if given) is the 1-based line of the problem.
+	static Error parse_sections(const String &p_text, LocalVector<ResourceTextSerializer::Section> &r_sections, String &r_error, int *r_error_line = nullptr);
+	// The tree of an INI text, in the layout of ResourceTextSerializer::encode_resource(), without creating a resource.
+	static Error parse_tree(const String &p_text, Dictionary &r_tree, String &r_error);
+	// One INI value as text: Godot Variant syntax (strings quoted), or plain text other tools can read.
+	static String value_to_text(const Variant &p_value, bool p_plain);
+	// Reads an INI value written by value_to_text() in either mode.
+	static Variant text_to_value(const String &p_text);
+
 	static Dictionary parse_string(const String &p_text);
-	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 
 	INI();
 };
+
+VARIANT_ENUM_CAST(INI::ValueSyntax);

@@ -32,7 +32,9 @@
 
 #include "../flow_nodes.h"
 
+#include "core/variant/binder_common.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "servers/subtitle/dialogue_speaker.h"
 #include "servers/subtitle/subtitle.h"
 
 // Dialogue node types. They wait for the game's dialogue UI, which reacts to FlowGraphPlayback.node_waiting and
@@ -69,18 +71,40 @@ public:
 	bool is_condition_met(const Ref<FlowBlackboard> &p_blackboard) const;
 };
 
-// A line of dialogue: who speaks and what. Waits until the UI calls FlowGraphPlayback.advance().
+// A line of dialogue: who speaks and what. Waits until the UI calls FlowGraphPlayback.advance(), or continues by
+// itself after the voice (ADVANCE_MODE_AFTER_VOICE). The voice is a path, loaded when the line is shown.
 class DialogueLineNode : public FlowNode {
 	GDCLASS(DialogueLineNode, FlowNode);
 
+public:
+	enum VoiceSource {
+		VOICE_SOURCE_NONE,
+		VOICE_SOURCE_STREAM,
+		VOICE_SOURCE_TTS,
+		VOICE_SOURCE_MAX,
+	};
+
+	enum AdvanceMode {
+		ADVANCE_MODE_INPUT,
+		ADVANCE_MODE_AFTER_VOICE,
+		ADVANCE_MODE_MAX,
+	};
+
+	// The translation domain of line texts, speaker names and subtitles.
+	static constexpr const char *TEXT_CHANNEL = "subtitles";
+
+private:
 	StringName speaker;
-	String speaker_name;
 	String text;
 	StringName translation_context;
-	Ref<AudioStream> voice;
-	Ref<Subtitle> subtitle;
+	String voice_path;
+	String portrait_path;
+	AdvanceMode advance_mode = ADVANCE_MODE_INPUT;
+	double advance_delay = 0.0;
+	StringName count_variable;
 
 protected:
+	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
 	TypedArray<FlowPort> _create_input_ports() const override;
 	TypedArray<FlowPort> _create_output_ports() const override;
@@ -88,24 +112,41 @@ protected:
 	PackedStringArray _get_default_inline_properties() const override;
 	PackedStringArray _get_default_configuration_warnings() const override;
 	TypedArray<PackedStringArray> _get_default_translatable_strings() const override;
-	FlowGraphPlayback::EnterResult _default_enter(FlowGraphPlayback *p_playback) const override { return FlowGraphPlayback::ENTER_RESULT_WAIT; }
+	FlowGraphPlayback::EnterResult _default_enter(FlowGraphPlayback *p_playback) const override;
+	bool _default_process_waiting(FlowGraphPlayback *p_playback, double p_delta) const override;
+	bool _has_default_process_waiting() const override { return advance_mode == ADVANCE_MODE_AFTER_VOICE; }
 
 public:
+	// Translates `p_text` in the domain `p_channel` (plural form from `p_count_variable`) and fills its `{name}`
+	// placeholders from the blackboard variables first, then from TextInsertionServer. A message the channel does
+	// not know is looked up in the main domain (project translations) for the channel's locale. Also used for
+	// options. `p_spoken`: placeholder values are not escaped (text to speech).
+	static String translate_text(const String &p_text, const StringName &p_context, const StringName &p_channel, const Ref<FlowBlackboard> &p_blackboard, const StringName &p_count_variable = StringName(), bool p_spoken = false);
+
 	void set_speaker(const StringName &p_speaker);
 	StringName get_speaker() const { return speaker; }
-	void set_speaker_name(const String &p_speaker_name);
-	String get_speaker_name() const { return speaker_name; }
 	void set_text(const String &p_text);
 	String get_text() const { return text; }
 	void set_translation_context(const StringName &p_context);
 	StringName get_translation_context() const { return translation_context; }
-	void set_voice(const Ref<AudioStream> &p_voice);
-	Ref<AudioStream> get_voice() const { return voice; }
-	void set_subtitle(const Ref<Subtitle> &p_subtitle);
-	Ref<Subtitle> get_subtitle() const { return subtitle; }
+	void set_voice_path(const String &p_path);
+	String get_voice_path() const { return voice_path; }
+	void set_portrait_path(const String &p_path);
+	String get_portrait_path() const { return portrait_path; }
+	void set_advance_mode(AdvanceMode p_mode);
+	AdvanceMode get_advance_mode() const { return advance_mode; }
+	void set_advance_delay(double p_seconds);
+	double get_advance_delay() const { return advance_delay; }
+	void set_count_variable(const StringName &p_variable);
+	StringName get_count_variable() const { return count_variable; }
 
-	String get_translated_text() const;
+	// The speaker with the id `speaker` in SubtitleServer.speakers, or null (C++ only, for FlowGraphPlayer).
+	Ref<DialogueSpeaker> find_speaker() const;
+	VoiceSource get_voice_source() const;
+	Ref<AudioStream> load_voice() const;
+	String get_translated_text(const Ref<FlowBlackboard> &p_blackboard = Ref<FlowBlackboard>()) const;
 	String get_translated_speaker_name() const;
+	Ref<Subtitle> to_subtitle(double p_duration = -1.0) const;
 };
 
 // A choice between options. One flow output per option; waits until the UI calls FlowGraphPlayback.choose().
@@ -138,3 +179,6 @@ public:
 
 	StringName get_option_port(int p_index) const;
 };
+
+VARIANT_ENUM_CAST(DialogueLineNode::VoiceSource);
+VARIANT_ENUM_CAST(DialogueLineNode::AdvanceMode);

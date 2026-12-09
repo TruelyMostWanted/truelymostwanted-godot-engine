@@ -133,6 +133,13 @@
 				Writes the subtitle to [param path] in the format of its extension (see [enum Format]), like [method to_text]. An unknown extension returns [constant ERR_FILE_UNRECOGNIZED].
 			</description>
 		</method>
+		<method name="set_from_data_table">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<description>
+				Replaces [member segments] with new [SubtitleSegment]s read from the rows of [param table], the inverse of [method to_data_table]. Columns are found by name; a missing column, or a cell a row does not have, leaves the default of the property. A [code]kind[/code] or [code]placement[/code] out of range is clamped. A row without any cell is an empty slot of [member segments] ([code]null[/code]), as [method to_data_table] writes it. Emits [signal Resource.changed]. [member time_offset], [member language] and [member auto_translate] are not changed. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code].
+			</description>
+		</method>
 		<method name="shift_times">
 			<return type="void" />
 			<param index="0" name="seconds" type="float" />
@@ -170,6 +177,24 @@
 				[csharp]
 				// The first line should start at 2.0 s, the line that now starts at 60.0 s at 62.5 s.
 				subtitle.SyncTimes(1.5, 2.0, 60.0, 62.5);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="to_data_table" qualifiers="const">
+			<return type="DataTable" />
+			<description>
+				Returns a new [DataTable] with one row per segment and one column per segment property: [code]start_time[/code] and [code]end_time[/code] (float, seconds), [code]text[/code], [code]kind[/code] (int, [enum SubtitleSegment.Kind]), [code]speaker[/code], [code]off_screen[/code] (bool), [code]placement[/code] (int, [enum SubtitleSegment.Placement]) and [code]translation_context[/code]. [code]kind[/code] and [code]placement[/code] have an enum hint, so a [DataTableGrid] edits them with a drop-down. Times are segment times, without [member time_offset]. An empty slot of [member segments] becomes a row without cells. The table is a copy: changing it does not change the subtitle until [method set_from_data_table] is called.
+				[codeblocks]
+				[gdscript]
+				var table = subtitle.to_data_table()
+				table.set_cell(0, table.find_column("text"), "Edited")
+				subtitle.set_from_data_table(table)
+				[/gdscript]
+				[csharp]
+				DataTable table = subtitle.ToDataTable();
+				table.SetCell(0, table.FindColumn("text"), "Edited");
+				subtitle.SetFromDataTable(table);
 				[/csharp]
 				[/codeblocks]
 			</description>

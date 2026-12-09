@@ -91,6 +91,13 @@
 				Returns an array of dictionaries with point data ([code]id[/code]: [Vector2i], [code]position[/code]: [Vector2], [code]solid[/code]: [bool], [code]weight_scale[/code]: [float]) within a [param region].
 			</description>
 		</method>
+		<method name="get_point_neighbors" qualifiers="const">
+			<return type="int" enum="AStarGrid2D.Neighbors" is_bitfield="true" />
+			<param index="0" name="id" type="Vector2i" />
+			<description>
+				Returns the neighbors the point with the given [param id] can be left towards, see [method set_point_neighbors]. By default, a point has all neighbors ([constant NEIGHBORS_ALL]).
+			</description>
+		</method>
 		<method name="get_point_path">
 			<return type="PackedVector2Array" />
 			<param index="0" name="from_id" type="Vector2i" />
@@ -144,6 +151,29 @@
 			<param index="0" name="id" type="Vector2i" />
 			<description>
 				Returns [code]true[/code] if a point is disabled for pathfinding. By default, all points are enabled.
+			</description>
+		</method>
+		<method name="set_point_neighbors">
+			<return type="void" />
+			<param index="0" name="id" type="Vector2i" />
+			<param index="1" name="neighbors" type="int" enum="AStarGrid2D.Neighbors" is_bitfield="true" />
+			<description>
+				Sets the neighbors the point with the given [param id] can be left towards. A step from this point to a neighbor is only taken when [param neighbors] has the flag of that neighbor; the way back is set on the neighbor. Clear one flag for a one-way edge, or the flag on both points for a wall between them:
+				[codeblocks]
+				[gdscript]
+				# A ledge: from (2, 3) down, but not up again.
+				astar_grid.set_point_neighbors(Vector2i(2, 2), AStarGrid2D.NEIGHBORS_ALL)
+				astar_grid.set_point_neighbors(Vector2i(2, 3), AStarGrid2D.NEIGHBORS_ALL &amp; ~AStarGrid2D.NEIGHBOR_TOP)
+				[/gdscript]
+				[csharp]
+				// A ledge: from (2, 3) down, but not up again.
+				astarGrid.SetPointNeighbors(new Vector2I(2, 2), AStarGrid2D.Neighbors.NeighborsAll);
+				astarGrid.SetPointNeighbors(new Vector2I(2, 3), AStarGrid2D.Neighbors.NeighborsAll &amp; ~AStarGrid2D.Neighbors.NeighborTop);
+				[/csharp]
+				[/codeblocks]
+				In [constant DIAGONAL_MODE_AT_LEAST_ONE_WALKABLE] and [constant DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES], a side the point can't be left towards counts as an obstacle for the diagonal steps next to it, like a solid point. By default, a point has all neighbors, so a grid without masks finds the same paths as before. [method update] resets the masks when it rebuilds the points.
+				[b]Note:[/b] Masks need [member jumping_enabled] set to [code]false[/code]; the jump point search only checks the mask of the point it expands, not of the points it jumps over, so paths can cross closed edges. A warning is printed once when masks are set and jumping is enabled.
+				[b]Note:[/b] Calling [method update] is not needed after the call of this function.
 			</description>
 		</method>
 		<method name="set_point_solid">
@@ -267,6 +297,33 @@
 		</constant>
 		<constant name="CELL_SHAPE_MAX" value="3" enum="CellShape">
 			Represents the size of the [enum CellShape] enum.
+		</constant>
+		<constant name="NEIGHBOR_RIGHT" value="1" enum="Neighbors" is_bitfield="true">
+			The neighbor on the right, [code](x + 1, y)[/code].
+		</constant>
+		<constant name="NEIGHBOR_BOTTOM_RIGHT" value="2" enum="Neighbors" is_bitfield="true">
+			The diagonal neighbor on the bottom right, [code](x + 1, y + 1)[/code].
+		</constant>
+		<constant name="NEIGHBOR_BOTTOM" value="4" enum="Neighbors" is_bitfield="true">
+			The neighbor below, [code](x, y + 1)[/code].
+		</constant>
+		<constant name="NEIGHBOR_BOTTOM_LEFT" value="8" enum="Neighbors" is_bitfield="true">
+			The diagonal neighbor on the bottom left, [code](x - 1, y + 1)[/code].
+		</constant>
+		<constant name="NEIGHBOR_LEFT" value="16" enum="Neighbors" is_bitfield="true">
+			The neighbor on the left, [code](x - 1, y)[/code].
+		</constant>
+		<constant name="NEIGHBOR_TOP_LEFT" value="32" enum="Neighbors" is_bitfield="true">
+			The diagonal neighbor on the top left, [code](x - 1, y - 1)[/code].
+		</constant>
+		<constant name="NEIGHBOR_TOP" value="64" enum="Neighbors" is_bitfield="true">
+			The neighbor above, [code](x, y - 1)[/code].
+		</constant>
+		<constant name="NEIGHBOR_TOP_RIGHT" value="128" enum="Neighbors" is_bitfield="true">
+			The diagonal neighbor on the top right, [code](x + 1, y - 1)[/code].
+		</constant>
+		<constant name="NEIGHBORS_ALL" value="255" enum="Neighbors" is_bitfield="true">
+			All eight neighbors, the default of every point.
 		</constant>
 	</constants>
 </class>

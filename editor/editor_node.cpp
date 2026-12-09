@@ -35,6 +35,7 @@
 #include "core/extension/gdextension_manager.h"
 #include "core/input/input.h"
 #include "core/io/config_file.h"
+#include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/json.h"
@@ -42,7 +43,7 @@
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
@@ -58,6 +59,7 @@
 #include "editor/audio/audio_stream_editor_plugin.h"
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
+#include "editor/data/data_table_editor.h" // Truely (#554).
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -1512,7 +1514,6 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 	scenes_modification_table.clear();
 	scenes_reimported.clear();
 	resources_reimported.clear();
-	uninstanced_scenes_reimported.clear();
 	EditorFileSystem *editor_file_system = EditorFileSystem::get_singleton();
 	for (const String &res_path : p_resources) {
 		// It's faster to use EditorFileSystem::get_file_type than fetching the resource type from disk.
@@ -1568,7 +1569,6 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 	}
 
 	reload_instances_with_path_in_edited_scenes();
-	reload_uninstanced_scenes();
 
 	scenes_modification_table.clear();
 	scenes_reimported.clear();
@@ -1767,6 +1767,12 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 
 	Error err;
 
+	// Truely (#554): a table file above the document limit loads in the background in the Data Table dock (FileSystem
+	// double-click, Quick Open, ...) instead of as a text document.
+	if (DataTableEditor::open_large(p_resource)) {
+		return OK;
+	}
+
 	Ref<Resource> res;
 	// Truely (#403): a data file listed in a localization catalog manifest opens as its catalog.
 	const StringName catalog_class = LocalizationCatalogEditorPlugin::get_manifest_catalog_class(p_resource);
@@ -1790,6 +1796,11 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 	} else if (other_file_extensions.has(p_resource.get_extension())) {
 		OS::get_singleton()->shell_open(ProjectSettings::get_singleton()->globalize_path(p_resource));
 		return OK;
+	}
+	if (res.is_null() && p_resource.get_extension().to_lower() == "gdtable") {
+		// Truely (#528): the console has the error; the editor says why the table did not open.
+		const String reason = DataTable::take_last_load_error();
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't load \"%s\": %s"), p_resource.get_file(), reason.is_empty() ? TTR("The file is not a valid table.") : reason), EditorToaster::SEVERITY_ERROR);
 	}
 	ERR_FAIL_COND_V(res.is_null(), ERR_CANT_OPEN);
 
@@ -1880,7 +1891,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 // file has a `.import` (Keep File, CSV Dataset), or a localization catalog read from such a file (#346).
 // It is edited and saved like a file without import.
 static bool _is_data_source_file(const Resource *p_resource) {
-	return (Object::cast_to<TextDataFormat>(p_resource) || Object::cast_to<LocalizationCatalog>(p_resource)) && p_resource->get_import_path().is_empty();
+	return (Object::cast_to<TextDataFile>(p_resource) || Object::cast_to<LocalizationCatalog>(p_resource)) && p_resource->get_import_path().is_empty();
 }
 
 void EditorNode::save_resource(const Ref<Resource> &p_resource) {
@@ -1946,7 +1957,7 @@ void EditorNode::save_resource_as(const Ref<Resource> &p_resource, const String 
 	// Truely: data files (JSON, CSV, INI, XML, TOML, YAML) and localization catalogs (`lcat` first, #403) list their
 	// own extensions first, the first one preselected.
 	PackedStringArray own_extensions;
-	if (const TextDataFormat *data_file = Object::cast_to<TextDataFormat>(p_resource.ptr())) {
+	if (const TextDataFile *data_file = Object::cast_to<TextDataFile>(p_resource.ptr())) {
 		own_extensions = data_file->get_recognized_extensions();
 	} else if (Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
 		own_extensions = LocalizationCatalog::get_file_extensions();
@@ -2512,6 +2523,11 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 		Ref<PackedScene> ps = res;
 		if (ps.is_valid()) {
 			continue; // Do not save PackedScenes, this will mess up the editor.
+		}
+		// Truely (#505): an imported audio stream gets edited (section unfolding, track information) but must not be
+		// saved: the fork's WAV saver would overwrite the source file. Track information is saved to the `.import` file.
+		if (Object::cast_to<AudioStream>(res.ptr()) && FileAccess::exists(E + ".import")) {
+			continue;
 		}
 		if (!script_was_saved) {
 			Ref<Script> scr = res;
@@ -7472,8 +7488,6 @@ void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<Strin
 
 					// Search the scene to find nodes that references the nodes will be recreated.
 					get_preload_modifications_reference_to_nodes(edited_scene_root, edited_scene_root, instances_to_reimport, instance_list_with_children, scene_modifications.other_instances_modifications);
-				} else {
-					uninstanced_scenes_reimported.push_back(instance_path);
 				}
 			}
 
@@ -7858,20 +7872,6 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 	editor_data.restore_edited_scene_state(editor_selection, &editor_history);
 
 	progress.step(TTR("Reloading done."), editor_data.get_edited_scene_count());
-}
-
-void EditorNode::reload_uninstanced_scenes() {
-	if (uninstanced_scenes_reimported.is_empty()) {
-		return;
-	}
-	// Reloads resources stored in memory (cached in undo history for example).
-	for (String &scene_path : uninstanced_scenes_reimported) {
-		Error err;
-		Ref<PackedScene> instance_scene_packed_scene = ResourceLoader::load(scene_path, "", ResourceFormatLoader::CACHE_MODE_REPLACE, &err);
-
-		ERR_FAIL_COND(err != OK);
-		ERR_FAIL_COND(instance_scene_packed_scene.is_null());
-	}
 }
 
 void EditorNode::_remove_all_not_owned_children(Node *p_node, Node *p_owner) {

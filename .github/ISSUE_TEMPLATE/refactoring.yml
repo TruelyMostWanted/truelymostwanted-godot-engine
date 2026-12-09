@@ -1,6 +1,6 @@
 name: Refactoring
 description: "Restructure existing code without new features, with the plan for the pull request."
-title: "[Refactoring] "
+title: "CODE 💻 Rework "
 labels: ["type: refactoring"]
 body:
   - type: markdown

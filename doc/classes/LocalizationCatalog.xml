@@ -33,7 +33,7 @@
 		GD.Print(lazy.GetText("HELLO", "de")); // Loads "de" only.
 		[/csharp]
 		[/codeblocks]
-		[b]Editor:[/b] a catalog opened in the inspector is edited in the CSV Table dock (one row per key, one column per locale and note column, plural forms as child rows, undo/redo); the inspector lists the missing keys per locale. In the FileSystem dock, "Use as Text Localization Catalog" / "Use as Resource Localization Catalog" adds data files to [member ProjectSettings.internationalization/localization/catalog_manifests] and opens them; Project &gt; Tools &gt; "Convert Project Translations to Catalogs..." moves the translations and translation remaps of the Localization tab to catalogs. On export, text catalogs of the manifests are converted to [code].lcat[/code] (see [member ProjectSettings.internationalization/localization/export/convert_text_to_binary]).
+		[b]Editor:[/b] a catalog opened in the inspector is edited in the [b]Data Tables[/b] dock (one row per key, one column per locale and note column, the plural forms of a key in one cell, one per line, undo/redo); the inspector lists the missing keys per locale. In the FileSystem dock, "Use as Text Localization Catalog" / "Use as Resource Localization Catalog" adds data files to [member ProjectSettings.internationalization/localization/catalog_manifests] and opens them; Project &gt; Tools &gt; "Convert Project Translations to Catalogs..." moves the translations and translation remaps of the Localization tab to catalogs. On export, text catalogs of the manifests are converted to [code].lcat[/code] (see [member ProjectSettings.internationalization/localization/export/convert_text_to_binary]).
 		[b]Note:[/b] [code].csv[/code] files in a project are imported by the CSV translation importer. To read them at runtime with [method load_from_file], set their import mode to "Keep File (exported as is)", or convert them to [code].lcat[/code].
 		[b]Note:[/b] Reading the same catalog from several threads is safe (loading a locale is guarded by a lock); changing it while other threads read it is not.
 	</description>
@@ -162,9 +162,10 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="text" type="String" />
 			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
-				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param options] sets the CSV delimiter ([member SerializerOptions.csv_delimiter]); without options, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
+				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param text_format] sets the CSV delimiter ([member CSV.delimiter]); without it, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="load_locale">
@@ -172,6 +173,15 @@
 			<param index="0" name="locale" type="String" />
 			<description>
 				Reads the texts of [param locale] from the [code].lcat[/code] file the catalog was loaded from, if they are not in memory yet, and emits [signal locale_loaded]. Getters such as [method TextLocalizationCatalog.get_text] do this automatically.
+			</description>
+		</method>
+		<method name="move_key">
+			<return type="void" />
+			<param index="0" name="key" type="StringName" />
+			<param index="1" name="to_row" type="int" />
+			<param index="2" name="context" type="StringName" default="&amp;&quot;&quot;" />
+			<description>
+				Moves the row of [param key] with [param context] to the row [param to_row], with its texts, plural forms and notes in all locales. The rows between the old and the new place move by one. Undoing a removal in the editor uses it to put a key back at its place.
 			</description>
 		</method>
 		<method name="remove_key">
@@ -227,6 +237,13 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="set_from_data_table">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<description>
+				Replaces the keys, texts and notes with the rows of [param table], the inverse of [method to_data_table]. The table needs a [code]key[/code] column. The columns [code]context[/code] and [code]plural[/code] ([code]type[/code] in a [ResourceLocalizationCatalog]) are optional. A column named [code]notes[/code] or starting with [code]_[/code] is a note column, every other column is a locale. The locales of the table are the locales of the catalog: a locale that is not a column is removed, the plural rule of a locale that stays is kept. The table is the only source of the locales. A row without a key is skipped. A row with the key and context of the row above and a number in [code]plural[/code] holds the further plural forms of that key. The extra column of the other kind of catalog ([code]type[/code] in a text catalog) is ignored. Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if it has no [code]key[/code] column or has the same key and context twice. In both cases the catalog is not changed.
+			</description>
+		</method>
 		<method name="set_note">
 			<return type="void" />
 			<param index="0" name="key" type="StringName" />
@@ -249,12 +266,31 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="to_data_table" qualifiers="const">
+			<return type="DataTable" />
+			<description>
+				Returns a new [DataTable] of the catalog, all columns [String]: [code]key[/code], [code]context[/code], [code]plural[/code] (the plural key of a text catalog; [code]type[/code], the expected type, in a [ResourceLocalizationCatalog]), one column per locale, [code]notes[/code] and one column [code]_name[/code] for every other note column. An empty cell is absent. The further plural forms of a key are extra rows with the same [code]key[/code] and [code]context[/code] and [code]plural[/code] set to [code]1[/code], [code]2[/code] and so on. The table is a copy: changing it does not change the catalog until [method set_from_data_table] is called.
+				[codeblocks]
+				[gdscript]
+				var table = catalog.to_data_table()
+				table.set_cell(0, table.find_column("de"), "Hallo")
+				catalog.set_from_data_table(table)
+				[/gdscript]
+				[csharp]
+				DataTable table = catalog.ToDataTable();
+				table.SetCell(0, table.FindColumn("de"), "Hallo");
+				catalog.SetFromDataTable(table);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="to_text" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="text_format" type="Resource" default="null" />
 			<description>
-				Returns the catalog as text in [param format], or an empty [String] on error (for example a disabled module). Loads all locales. [param options] sets for example the CSV delimiter or the indentation of JSON and XML (JSON without options is indented with tabs).
+				Returns the catalog as text in [param format], or an empty [String] on error (for example a disabled module). Loads all locales. [param text_format] sets for example the CSV delimiter or the indentation of JSON and XML (JSON without it is indented with tabs).
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="unload_locale">
@@ -265,14 +301,14 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataValidation" />
-			<param index="0" name="options" type="DataValidationOptions" default="null" />
+			<return type="DataTableValidation" />
+			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
 			<description>
 				Checks the catalog and returns the issues:
-				- [constant DataValidation.ISSUE_KIND_EMPTY_REQUIRED]: a key without text in a locale. Row = the key's row, column = the locale's index in [member locales], field = the locale.
-				- [constant DataValidation.ISSUE_KIND_DUPLICATE_KEY]: a key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry). The definitions were merged.
-				- [constant DataValidation.ISSUE_KIND_INVALID_LOCALE]: a locale column that is not a standard locale code of a known language. Column = its index, field = the locale.
-				The path of an issue is the entry name ([code]key[/code] or [code]key@context[/code]). For a catalog loaded from a text file through [ResourceLoader] (its [member Resource.resource_path] has a text extension), the issues get the line of their key in that file. [param options] limits the number of issues ([member DataValidationOptions.max_issues], [member DataValidationOptions.stop_on_first]); [method get_translated_count] counts the missing texts without a limit.
+				- [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED]: a key without text in a locale. Row = the key's row, column = the locale's index in [member locales], field = the locale.
+				- [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY]: a key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry). The definitions were merged.
+				- [constant DataTableValidation.ISSUE_KIND_INVALID_LOCALE]: a locale column that is not a standard locale code of a known language. Column = its index, field = the locale.
+				The path of an issue is the entry name ([code]key[/code] or [code]key@context[/code]). For a catalog loaded from a text file through [ResourceLoader] (its [member Resource.resource_path] has a text extension), the issues get the line of their key in that file. [param options] limits the number of issues ([member DataTableValidationOptions.max_issues], [member DataTableValidationOptions.stop_on_first]); [method get_translated_count] counts the missing texts without a limit.
 				[codeblocks]
 				[gdscript]
 				var result = catalog.validate()
@@ -280,7 +316,7 @@
 					print("%d: %s" % [result.get_issue_line(i), result.get_issue_message(i)])
 				[/gdscript]
 				[csharp]
-				DataValidation result = catalog.Validate();
+				DataTableValidation result = catalog.Validate();
 				for (int i = 0; i &lt; result.GetIssueCount(); i++)
 				{
 					GD.Print($"{result.GetIssueLine(i)}: {result.GetIssueMessage(i)}");

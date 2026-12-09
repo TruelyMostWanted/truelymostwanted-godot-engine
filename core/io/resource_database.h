@@ -30,7 +30,6 @@
 
 #pragma once
 
-#include "core/io/load_progress.h"
 #include "core/io/preloads.h"
 #include "core/io/resource.h"
 #include "core/object/object.h"
@@ -41,7 +40,6 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/pair.h"
-#include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
 
 // Keeps resources in memory with strong references and finds them again by path, key, type
@@ -68,8 +66,6 @@ class ResourceDatabase : public Object {
 		// Key -> path, applied after all paths are loaded.
 		LocalVector<Pair<String, String>> keys;
 		Error error = OK;
-		// Paths loaded so far (written by the worker thread, read on the main thread).
-		SafeNumeric<uint32_t> loaded_count;
 		// A plain thread, not a WorkerThreadPool task: `ResourceLoader::load()` inside a pool task
 		// spawns its own sub-task and keeps its load task registered (resources leak at exit).
 		Thread *thread = nullptr;
@@ -108,7 +104,6 @@ class ResourceDatabase : public Object {
 	void _run_job(Job *p_job);
 	void _job_done(uint64_t p_job_id);
 	void _emit_preload_finished(const Ref<Preloads> &p_preloads, int p_error);
-	void _emit_preload_progress(const Ref<Preloads> &p_preloads, int p_loaded, int p_total);
 
 protected:
 	static void _bind_methods();
@@ -116,7 +111,7 @@ protected:
 public:
 	static ResourceDatabase *get_singleton();
 
-	// A preload split into steps of one file, for loading screens without threads (the default Web export).
+	// A preload split into steps of one file, for loaders that run the files themselves (`LoadRequest`).
 	// `begin_preload_steps()` collects the files once (type hints included), `step_preload()` loads the next one.
 	struct PreloadSteps {
 		Ref<Preloads> preloads;
@@ -131,12 +126,14 @@ public:
 	// Loads the next file. After the last file the keys are applied and `preload_finished` is emitted
 	// (deferred, like `preload_from()`). Returns true while files remain.
 	bool step_preload(PreloadSteps &r_steps);
-	// Number of files of the running preload of `p_preloads` (0 if none runs).
-	int get_preload_total(const Ref<Preloads> &p_preloads) const;
+	// Stores a file of preloads that the caller loaded (`LoadRequest`), like `step_preload()` does.
+	Error store_preloaded(const String &p_requested, const Ref<Resource> &p_resource);
+	// After the last file stored with `store_preloaded()`: applies the keys and emits `preload_finished` (deferred).
+	void finish_preload(const Ref<Preloads> &p_preloads, const LocalVector<Pair<String, String>> &p_keys, Error p_error);
 
 	// Loads everything the preloads name. With `p_use_threads` (and threads available), the paths load
 	// on a worker thread and the call returns at once; otherwise it returns when all paths are loaded.
-	// `preload_progress` follows after each loaded path and `preload_finished` at the end, on the main thread in both cases.
+	// `preload_finished` follows at the end, on the main thread in both cases. `LoadRequest.add_preloads()` reports progress.
 	Error preload_from(const Ref<Preloads> &p_preloads, bool p_use_threads = true);
 	// Loads one path now and stores it; `p_key` becomes an extra key for it.
 	Error preload_resource(const String &p_path, const String &p_key = String());
@@ -155,8 +152,6 @@ public:
 	// Estimated CPU-side bytes of the stored resources (stored properties, each resource counted once).
 	int64_t get_memory_usage() const;
 	bool is_preloading() const;
-	// Files loaded by the running preloads (every file counts the same); complete when nothing is preloading.
-	Ref<LoadProgress> get_preload_progress() const;
 
 	// Preloads the resources named in `filesystem/resources/preloads` synchronously. Called once at startup
 	// of a game (not in the editor).

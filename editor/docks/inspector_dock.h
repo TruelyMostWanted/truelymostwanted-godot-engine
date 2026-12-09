@@ -42,6 +42,7 @@
 
 class EditorFileDialog;
 class EditorObjectSelector;
+class ResourceDataTransfer;
 
 class InspectorDock : public EditorDock {
 	GDCLASS(InspectorDock, EditorDock);
@@ -55,6 +56,8 @@ class InspectorDock : public EditorDock {
 		RESOURCE_MAKE_BUILT_IN,
 		RESOURCE_COPY,
 		RESOURCE_EDIT_CLIPBOARD,
+		RESOURCE_EXPORT_DATA,
+		RESOURCE_IMPORT_DATA,
 		OBJECT_COPY_PARAMS,
 		OBJECT_PASTE_PARAMS,
 		OBJECT_UNIQUE_RESOURCES,
@@ -86,6 +89,7 @@ class InspectorDock : public EditorDock {
 	CreateDialog *new_resource_dialog = nullptr;
 	Button *resource_save_button = nullptr;
 	MenuButton *resource_extra_button = nullptr;
+	ResourceDataTransfer *data_transfer = nullptr;
 	LineEdit *search = nullptr;
 
 	MenuButton *object_menu = nullptr;

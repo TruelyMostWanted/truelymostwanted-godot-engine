@@ -34,7 +34,10 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/image_loader.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
 #include "scene/resources/image_texture.h"
 #include "servers/subtitle/subtitle.h"
@@ -244,15 +247,20 @@ const char *const genres[] = {
 	"Contemporary Christian", "Christian Rock", "Merengue", "Salsa", "Thrash Metal", "Anime", "JPop", "Synthpop"
 };
 
-String genre_name(int p_code) {
-	return (p_code >= 0 && p_code < int(sizeof(genres) / sizeof(genres[0]))) ? String(genres[p_code]) : String();
+String genre_name(int64_t p_code) {
+	return (p_code >= 0 && p_code < int64_t(sizeof(genres) / sizeof(genres[0]))) ? String(genres[p_code]) : String();
+}
+
+// A whole number of a tag text, clamped to 32 bits without console output (#721).
+int tag_int(const String &p_text) {
+	return int(CLAMP(NumberText::to_int(p_text), int64_t(INT32_MIN), int64_t(INT32_MAX)));
 }
 
 void set_number(AudioStream *p_stream, const String &p_value, void (AudioStream::*p_number)(int), void (AudioStream::*p_count)(int)) {
 	// "3" or "3/12".
-	(p_stream->*p_number)(p_value.get_slicec('/', 0).strip_edges().to_int());
+	(p_stream->*p_number)(tag_int(p_value.get_slicec('/', 0).strip_edges()));
 	if (p_value.contains_char('/')) {
-		(p_stream->*p_count)(p_value.get_slicec('/', 1).strip_edges().to_int());
+		(p_stream->*p_count)(tag_int(p_value.get_slicec('/', 1).strip_edges()));
 	}
 }
 
@@ -454,6 +462,59 @@ const char *const info_fields[] = {
 	"title", "artist", "album", "album_artist", "track_number", "track_count", "disc_number", "disc_count", "year", "genre", "composer", "copyright", "comment"
 };
 
+constexpr const char *COVER_PATH_HINT = "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.bmp,*.tga,*.tres,*.res";
+
+enum PictureFormat {
+	PICTURE_UNKNOWN,
+	PICTURE_PNG,
+	PICTURE_JPEG,
+	PICTURE_WEBP,
+};
+
+PictureFormat get_picture_format(const Vector<uint8_t> &p_data) {
+	const uint8_t *p = p_data.ptr();
+	if (p_data.size() < 12) {
+		return PICTURE_UNKNOWN;
+	} else if (p[0] == 0x89 && p[1] == 'P' && p[2] == 'N' && p[3] == 'G') {
+		return PICTURE_PNG;
+	} else if (p[0] == 0xff && p[1] == 0xd8) {
+		return PICTURE_JPEG;
+	} else if (memcmp(p, "RIFF", 4) == 0 && memcmp(p + 8, "WEBP", 4) == 0) {
+		return PICTURE_WEBP;
+	}
+	return PICTURE_UNKNOWN;
+}
+
+// The bytes of a PNG, JPEG or WebP file are kept as they are (like embedded covers); other images (SVG, BMP, TGA) are
+// decoded from the file and Texture2D resources read from their image, both stored as PNG. Decoding the file itself
+// also works under the dummy renderer (`--headless --import`), where an imported texture has no image.
+Vector<uint8_t> read_cover_file(const String &p_path) {
+	const String path = ResourceUID::ensure_path(p_path);
+	Error err = OK;
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path, &err);
+	if (err == OK && get_picture_format(bytes) != PICTURE_UNKNOWN) {
+		return bytes;
+	}
+	Ref<Image> image;
+	if (err == OK && ImageLoader::recognize(path.get_extension()).is_valid()) {
+		image.instantiate();
+		if (ImageLoader::load_image(path, image) != OK) {
+			image.unref();
+		}
+	} else {
+		const Ref<Texture2D> texture = ResourceLoader::load(path, "Texture2D");
+		image = texture.is_valid() ? texture->get_image() : Ref<Image>();
+	}
+	if (image.is_null() || image->is_empty()) {
+		return Vector<uint8_t>();
+	}
+	if (image->is_compressed()) {
+		image = image->duplicate();
+		image->decompress();
+	}
+	return image->save_png_to_buffer();
+}
+
 } // namespace
 
 int64_t AudioStreamTags::get_id3v2_size(const uint8_t *p_data, int64_t p_size) {
@@ -619,13 +680,13 @@ void AudioStreamTags::set_field(AudioStream *p_stream, const String &p_key, cons
 	} else if (p_key == "tracknumber") {
 		set_number(p_stream, p_value, &AudioStream::set_track_number, &AudioStream::set_track_count);
 	} else if (p_key == "tracktotal" || p_key == "totaltracks") {
-		p_stream->set_track_count(p_value.to_int());
+		p_stream->set_track_count(tag_int(p_value));
 	} else if (p_key == "discnumber") {
 		set_number(p_stream, p_value, &AudioStream::set_disc_number, &AudioStream::set_disc_count);
 	} else if (p_key == "disctotal" || p_key == "totaldiscs") {
-		p_stream->set_disc_count(p_value.to_int());
+		p_stream->set_disc_count(tag_int(p_value));
 	} else if (p_key == "date" || p_key == "year") {
-		p_stream->set_year(p_value.substr(0, 4).to_int());
+		p_stream->set_year(tag_int(p_value.substr(0, 4)));
 	} else if (p_key == "genre") {
 		p_stream->set_genre(get_genre_name(p_value));
 	} else if (p_key == "composer") {
@@ -648,7 +709,7 @@ void AudioStreamTags::set_field(AudioStream *p_stream, const String &p_key, cons
 String AudioStreamTags::get_genre_name(const String &p_genre) {
 	const String genre = p_genre.strip_edges();
 	if (genre.is_valid_int()) {
-		const String name = genre_name(genre.to_int());
+		const String name = genre_name(NumberText::to_int(genre));
 		return name.is_empty() ? genre : name;
 	}
 	if (genre.begins_with("(") && genre.find_char(')') > 1) {
@@ -664,26 +725,28 @@ String AudioStreamTags::get_genre_name(const String &p_genre) {
 		if (code == "CR") {
 			return "Cover";
 		}
-		const String name = code.is_valid_int() ? genre_name(code.to_int()) : String();
+		const String name = code.is_valid_int() ? genre_name(NumberText::to_int(code)) : String();
 		return name.is_empty() ? genre : name;
 	}
 	return genre;
 }
 
 Ref<Texture2D> AudioStreamTags::decode_picture(const Vector<uint8_t> &p_data) {
-	if (p_data.size() < 12) {
-		return Ref<Texture2D>();
-	}
-	const uint8_t *p = p_data.ptr();
 	Ref<Image> image;
 	image.instantiate();
 	Error err = ERR_FILE_UNRECOGNIZED;
-	if (p[0] == 0x89 && p[1] == 'P' && p[2] == 'N' && p[3] == 'G') {
-		err = image->load_png_from_buffer(p_data);
-	} else if (p[0] == 0xff && p[1] == 0xd8) {
-		err = image->load_jpg_from_buffer(p_data);
-	} else if (memcmp(p, "RIFF", 4) == 0 && memcmp(p + 8, "WEBP", 4) == 0) {
-		err = image->load_webp_from_buffer(p_data);
+	switch (get_picture_format(p_data)) {
+		case PICTURE_PNG:
+			err = image->load_png_from_buffer(p_data);
+			break;
+		case PICTURE_JPEG:
+			err = image->load_jpg_from_buffer(p_data);
+			break;
+		case PICTURE_WEBP:
+			err = image->load_webp_from_buffer(p_data);
+			break;
+		case PICTURE_UNKNOWN:
+			break;
 	}
 	if (err != OK || image->is_empty()) {
 		return Ref<Texture2D>();
@@ -738,6 +801,7 @@ void AudioStreamTags::get_import_options(List<ResourceImporter::ImportOption> *r
 		const bool is_number = i >= 4 && i <= 8;
 		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(is_number ? Variant::INT : Variant::STRING, String("info/") + info_fields[i]), is_number ? Variant(0) : Variant(String())));
 	}
+	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "info/cover", PROPERTY_HINT_FILE, COVER_PATH_HINT), String()));
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, SUBTITLE_PATH_HINT), String()));
 }
 
@@ -753,6 +817,15 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 		const Variant *value = p_options.getptr(StringName(String("info/") + field));
 		if (value && value->booleanize()) {
 			p_stream->set(field, *value);
+		}
+	}
+	const Variant *cover_path = p_options.getptr("info/cover");
+	if (cover_path && !String(*cover_path).is_empty()) {
+		const Vector<uint8_t> cover = read_cover_file(*cover_path);
+		if (cover.is_empty()) {
+			WARN_PRINT(vformat("Cannot read the cover \"%s\" of \"%s\"; the cover of the file is kept.", String(*cover_path), p_source_file));
+		} else {
+			p_stream->set_cover_data(cover);
 		}
 	}
 	const Variant *subtitle_path = p_options.getptr("subtitle_path");

@@ -1,32 +1,36 @@
-# Architektur der Truely-Engine
+# Architecture of the Truely engine
 
-Wie Features in dieser Fork aufgebaut werden. Die Regeln sind aus der Architektur der Godot Engine abgeleitet. Jede Regel
-zeigt zwei kurze Beispiele: **Godot** (das Vorbild im Engine-Code) und **Truely** (dieselbe Regel in unserem Code).
+How features are built in this fork. Read it before you design a new feature, and use the checklist in section 8 for the issue.
+The rules come from the architecture of the Godot engine.
 
-Code-Stil, Namen und Issues: [`CONVENTIONS.md`](CONVENTIONS.md). Regeln der CI: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
-Prüfliste für neue Features: [Abschnitt 8](#8-prüfliste-für-neue-features).
+Each rule has two short examples: **Godot** (the model in the engine code) and **Truely** (the same rule in our code).
 
-| Abschnitt | Inhalt |
+Code style, names and issues: [`CONVENTIONS.md`](CONVENTIONS.md). CI rules: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
+Checklist for new features: [section 8](#8-checklist-for-new-features).
+
+| Section | Content |
 |---|---|
-| [1. Schichten](#1-schichten-und-abhängigkeiten) | Abhängigkeiten, Editor-Code, optionale Module |
-| [2. Klassenarten](#2-welche-klassenart-wofür) | Resource, Playback, Node, Server, Registry, Editor-Plugin |
-| [3. Server-API](#3-server-als-api-endpunkte) | RIDs, Speicher im Server, Threads |
-| [4. Data-Oriented](#4-data-oriented-unter-der-haube) | Arrays statt Objekte, Container, Dirty-Flags, Messen |
-| [5. Code-Ebene](#5-code-ebene) | eine Anweisung pro Zeile, Single Responsibility, Separation of Concerns, Verträge, Virtuals, Notifications |
-| [6. Editor](#6-editor) | Undo/Redo, Inspector-Plugins |
-| [7. Editor-Docks](#7-editor-docks) | Dock-Klasse, Plugin-Muster, Lebenszeit, Dateisystem, große Listen, Größen |
-| [8. Prüfliste](#8-prüfliste-für-neue-features) | Fragen vor der Umsetzung |
+| [1. Layers](#1-layers-and-dependencies) | Dependencies, editor code, optional modules |
+| [2. Class kinds](#2-which-class-kind-for-what) | Resource, Playback, Node, Server, Registry, Editor plugin |
+| [3. Server API](#3-servers-as-api-endpoints) | RIDs, memory in the server, threads |
+| [4. Data-oriented](#4-data-oriented-under-the-hood) | Arrays instead of objects, containers, dirty flags, measuring |
+| [5. Code level](#5-code-level) | one statement per line, single responsibility, separation of concerns, contracts, virtuals, notifications |
+| [6. Editor](#6-editor) | Undo/redo, inspector plugins |
+| [7. Editor docks](#7-editor-docks) | Dock class, plugin pattern, lifetime, file system, large lists, sizes |
+| [8. Checklist](#8-checklist-for-new-features) | Questions before implementation |
 
 ---
 
-## 1. Schichten und Abhängigkeiten
+## 1. Layers and dependencies
 
-### 1.1 Abhängigkeiten zeigen nur nach unten
+### 1.1 Dependencies point only downwards
 
-`core` → `servers` → `scene` → `editor`. Eine Schicht kennt nur die Schichten darunter. Server kennen keine Nodes,
-Laufzeit-Code kennt keinen Editor. Der pre-commit-Hook `validate-includes` prüft einen Teil davon.
+- Order: `core` → `servers` → `scene` → `editor`.
+- A layer knows only the layers below it.
+- Servers know no nodes. Runtime code knows no editor.
+- The pre-commit hook `validate-includes` checks part of this.
 
-**Godot** · `servers/physics_2d/physics_server_2d.h`: nur `core` und der eigene Server.
+**Godot** · `servers/physics_2d/physics_server_2d.h`: only `core` and its own server.
 
 ```cpp
 #include "core/object/ref_counted.h"
@@ -36,7 +40,7 @@ Laufzeit-Code kennt keinen Editor. Der pre-commit-Hook `validate-includes` prüf
 #include "servers/physics_2d/physics_server_2d_types.h"
 ```
 
-**Truely** · `servers/audio/audio_server.h` (mit Fork-Erweiterungen): ebenso.
+**Truely** · `servers/audio/audio_server.h` (with fork extensions): the same.
 
 ```cpp
 #include "core/templates/safe_list.h"
@@ -45,10 +49,10 @@ Laufzeit-Code kennt keinen Editor. Der pre-commit-Hook `validate-includes` prüf
 #include "servers/audio/audio_effect.h"
 ```
 
-### 1.2 Editor-Code nur mit `TOOLS_ENABLED`
+### 1.2 Editor code only with `TOOLS_ENABLED`
 
-Editor-Teile liegen in `editor/` oder `modules/<modul>/editor/` und werden nur im Editor-Build übersetzt. Export-Templates
-enthalten sie nicht.
+- Editor parts live in `editor/` or `modules/<module>/editor/`.
+- They are compiled only in the editor build. Export templates do not contain them.
 
 **Godot** · `modules/gridmap/register_types.cpp`
 
@@ -72,10 +76,11 @@ enthalten sie nicht.
 #endif
 ```
 
-### 1.3 Module sind optional
+### 1.3 Modules are optional
 
-Wer ein Modul benutzt, prüft `MODULE_<NAME>_ENABLED`. Ein fehlendes Modul ergibt einen Fehlercode, keinen Absturz
-und keinen Build-Fehler: das Minimal-Template baut ohne Module.
+- Code that uses a module checks `MODULE_<NAME>_ENABLED`.
+- A missing module gives an error code. It gives no crash and no build error.
+- The minimal template builds without modules.
 
 **Godot** · `tests/core/io/test_image.cpp`
 
@@ -95,26 +100,27 @@ und keinen Build-Fehler: das Minimal-Template baut ohne Module.
 
 ---
 
-## 2. Welche Klassenart wofür
+## 2. Which class kind for what
 
-Jedes Feature wählt für jeden Teil die passende Art. Was abgespielt oder ausgeführt wird, folgt dem Muster
-**Resource + Playback + Node**, wie `AudioStream` + `AudioStreamPlayback` + `AudioStreamPlayer` in Godot.
+Each feature picks the right kind for each part. Something that is played or run follows the pattern
+**Resource + Playback + Node**, like `AudioStream` + `AudioStreamPlayback` + `AudioStreamPlayer` in Godot.
 
-| Art | Wofür | Godot | Truely |
+| Kind | Used for | Godot | Truely |
 |---|---|---|---|
-| `Resource` | Daten und Assets: im Inspector bearbeiten, als Datei speichern, teilen | `Animation`, `AudioStream`, `TileSet` | `FlowGraph`, `Subtitle`, `SpriteSheet` |
-| `RefCounted` (Playback) | Laufzeitzustand einer Nutzung | `AudioStreamPlayback`, `Tween` | `FlowGraphPlayback` |
-| `Node` | dünne Verbindung zur Szene | `AudioStreamPlayer`, `AnimationPlayer` | `FlowGraphPlayer`, `SubtitlePlayer` |
-| Server (Singleton) | gemeinsamer, szenenübergreifender Zustand | `AudioServer`, `TextServer` | `PathPrefixServer`, Settings-Server |
-| Registry | austauschbare Implementierungen | `TextServerManager`, `ResourceLoader` | `ResourceTextSerializer::register_format` |
-| Editor-Plugin, Dock | Bedienung im Editor | `EditorInspectorPlugin`, `AnimationPlayerEditor` | Katalog-, CSV-, Flow-, SpriteSheet-Editor |
+| `Resource` | Data and assets: edit in the inspector, save as a file, share | `Animation`, `AudioStream`, `TileSet` | `FlowGraph`, `Subtitle`, `SpriteSheet` |
+| `RefCounted` (Playback) | Runtime state of one use | `AudioStreamPlayback`, `Tween` | `FlowGraphPlayback` |
+| `Node` | Thin link to the scene | `AudioStreamPlayer`, `AnimationPlayer` | `FlowGraphPlayer`, `SubtitlePlayer` |
+| Server (singleton) | Shared state across scenes | `AudioServer`, `DisplayServer` | `PathPrefixServer`, settings server |
+| Registry | Exchangeable implementations | `TextServerManager`, `ResourceLoader` | `ResourceTextSerializer::register_format` |
+| Editor plugin, dock | Operation in the editor | `EditorInspectorPlugin`, `AnimationPlayerEditor` | Catalog, CSV, flow and sprite sheet editors |
 
-### 2.1 Resource: Daten, keine Laufzeit
+### 2.1 Resource: data, no runtime
 
-Eine Resource beschreibt Daten. Sie wird im Inspector bearbeitet, gespeichert und geteilt. Sie hält keinen Zustand einer
-laufenden Nutzung (keine aktuelle Position, keinen Timer) und kennt ihr Dateiformat nicht.
+- A resource describes data. It is edited in the inspector, saved and shared.
+- It holds no state of a running use (no current position, no timer).
+- It does not know its file format.
 
-**Godot** · `scene/resources/animation.h`: speichert Spuren, nicht die Abspielposition.
+**Godot** · `scene/resources/animation.h`: stores tracks, not the playback position.
 
 ```cpp
 class Animation : public Resource {
@@ -132,10 +138,11 @@ public:
 	static constexpr int NODE_ID_NONE = -1;
 ```
 
-### 2.2 Playback: Zustand einer Nutzung als `RefCounted`
+### 2.2 Playback: state of one use as `RefCounted`
 
-Der Zustand einer Nutzung (aktueller Schritt, Variablen, Zeit) liegt in einem eigenen `RefCounted`. So nutzen mehrere
-Spieler dieselbe Resource gleichzeitig, und die Logik läuft auch ohne Szene (Tests, Server, Tools).
+- The state of one use (current step, variables, time) lives in its own `RefCounted`.
+- So several players can use the same resource at the same time.
+- The logic also runs without a scene (tests, servers, tools).
 
 **Godot** · `scene/resources/audio/audio_stream.h`
 
@@ -151,10 +158,11 @@ class FlowGraphPlayback : public RefCounted {
 	GDCLASS(FlowGraphPlayback, RefCounted);
 ```
 
-### 2.3 Node: dünne Verbindung zur Szene
+### 2.3 Node: thin link to the scene
 
-Einen Node gibt es nur, wenn das Feature in der Szene lebt: Lebenszeit im Baum, `_process`, Transform, Platzierung im
-Editor. Er hält Resource und Playback und leitet weiter; die Logik steckt nicht im Node.
+- Add a node only if the feature lives in the scene: lifetime in the tree, `_process`, transform, placement in the editor.
+- The node holds the resource and the playback and forwards calls.
+- The logic is not in the node.
 
 **Godot** · `scene/audio/audio_stream_player_internal.cpp`
 
@@ -175,10 +183,11 @@ case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 } break;
 ```
 
-### 2.4 Server: gemeinsamer Zustand als Singleton
+### 2.4 Server: shared state as a singleton
 
-Ein Server ist ein C++-Singleton (`Object`), registriert in `Engine`. Er besitzt Zustand, den viele Teile teilen
-(Registrierungen, Geräte, Einstellungen), und ist der einzige Weg dorthin.
+- A server is a C++ singleton (`Object`), registered in `Engine`.
+- It owns state that many parts share (registrations, devices, settings).
+- It is the only way to reach that state.
 
 **Godot** · `servers/audio/audio_server.h`
 
@@ -199,10 +208,10 @@ class PathPrefixServer : public Object {
 	Error register_prefix(const String &p_prefix, const Ref<PathPrefix> &p_path_prefix, const PackedStringArray &p_platforms = PackedStringArray());
 ```
 
-### 2.5 Registry: Implementierungen anmelden statt fest einbauen
+### 2.5 Registry: register implementations, do not hard-code them
 
-Gibt es mehrere Implementierungen (Formate, Treiber, Backends), meldet jede sich bei einer Registry an. Der Aufrufer
-kennt nur die Schnittstelle.
+- If there are several implementations (formats, drivers, backends), each one registers itself in a registry.
+- The caller knows only the interface.
 
 **Godot** · `drivers/register_driver_types.cpp`
 
@@ -221,10 +230,13 @@ ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 ```
 
-### 2.6 Editor-Plugin: nur Bedienung
+**Truely** · `core/io/data_table_codec.h` (#526): `DataTable` is the hub of table data and knows no file format. A `DataTableCodec` per `DataTable::Format` (function pointers for text, bytes, file) reads into a `DataTableRowSink` and writes from a `DataTableRowSource`; the core registers JSON, CSV, INI and XML, modules register theirs next to their own code (`register_yaml_data_table_codec()`). A table keeps its own cells (no storage virtuals): editors hold a plain `DataTable` and write it back through the codec rules. A data file whose extension another `ResourceFormatLoader` owns is read with `DataTable.load_table()`, not through the `ResourceLoader`: the loader cache is keyed by path only, so a table and a `CSV` of one path would replace each other.
 
-Inspector-Plugins, Docks und Importer bedienen Resources und Server; sie enthalten keine Logik, die zur Laufzeit
-gebraucht wird. Details in Abschnitt 6 und 7.
+### 2.6 Editor plugin: operation only
+
+- Inspector plugins, docks and importers operate on resources and servers.
+- They contain no logic that is needed at runtime.
+- Details: sections 6 and 7.
 
 **Godot** · `editor/audio/audio_stream_editor_plugin.cpp`
 
@@ -242,16 +254,48 @@ bool EditorInspectorPluginSpriteSheet::can_handle(Object *p_object) {
 }
 ```
 
+### 2.7 Base class of a family: only the shared lifecycle
+
+- If loaders, savers, serializers or editors treat several classes the same way, they get an abstract base class.
+- The base holds only what all classes do the same (the lifecycle). It never holds a shared data model.
+- The form of the data, the API to edit it and the inspector belong to the single class.
+- A dock that edits several classes the same way (tables) stays shared. A class that needs its own editor dock gets one.
+- New virtuals of the base are only for the lifecycle. Everything format-specific goes into the subclass.
+
+**Godot** · `core/object/script_language.h`: `Script` shares loading, source code and instances. Each language has its own API. The `ScriptEditor` serves the whole family.
+
+```cpp
+class Script : public Resource {
+	GDCLASS(Script, Resource);
+```
+
+**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `JSON`, `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
+
+- What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
+- `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
+- Inspector plugins exist per format (#435, section 6.2).
+- Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Table dock shared by all formats that have a table (also translation CSVs and catalogs).
+- Both docks share one undo history per file.
+
+```cpp
+class TextDataFile : public TextFile {
+	GDCLASS(TextDataFile, TextFile);
+	...
+	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column);
+	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const;
+```
+
 ---
 
-## 3. Server als API-Endpunkte
+## 3. Servers as API endpoints
 
-### 3.1 Viele Instanzen: Handles (`RID`) statt Objekte
+### 3.1 Many instances: handles (`RID`) instead of objects
 
-Verwaltet ein Server viele gleichartige Einträge, die sich pro Frame ändern, hält er die Daten selbst und gibt `RID`s
-heraus. Die API besteht aus Endpunkten: `<x>_create()`, `<x>_set_*()`, `<x>_get_*()`, `free_rid()`. Nodes und
-Resources halten nur den RID. Server mit wenigen globalen Einstellungen (Settings-Server, `PathPrefixServer`) bleiben
-Objekt-APIs. Bestehende Server werden nicht umgebaut; **neue** Server mit vielen Instanzen werden so entworfen.
+- If a server manages many entries of the same kind that change every frame, it holds the data itself and hands out `RID`s.
+- The API consists of endpoints: `<x>_create()`, `<x>_set_*()`, `<x>_get_*()`, `free_rid()`.
+- Nodes and resources hold only the RID.
+- Servers with a few global settings (settings server, `PathPrefixServer`) stay object APIs.
+- Existing servers are not rebuilt. **New** servers with many instances are designed this way.
 
 **Godot** · `scene/main/canvas_item.cpp`
 
@@ -265,12 +309,13 @@ CanvasItem::~CanvasItem() {
 }
 ```
 
-**Truely** · noch kein RID-Server. Kandidaten: Wegfindung auf TileMaps, Untertitel-Cues, Performance-Monitore.
+**Truely** · no RID server yet. Candidates: pathfinding on TileMaps, subtitle cues, performance monitors.
 
-### 3.2 Der Server besitzt den Speicher
+### 3.2 The server owns the memory
 
-Die Einträge liegen in einem `RID_Owner` (oder `RID_PtrOwner`) des Servers. Er legt an, prüft Handles und gibt frei;
-niemand außerhalb hält Zeiger darauf.
+- The entries live in an `RID_Owner` (or `RID_PtrOwner`) of the server.
+- The server creates entries, checks handles and frees entries.
+- Nobody outside holds pointers to them.
 
 **Godot** · `servers/rendering/renderer_canvas_cull.h`
 
@@ -279,15 +324,15 @@ RID_Owner<LightOccluderPolygon, true> canvas_light_occluder_polygon_owner;
 RID_Owner<RendererCanvasRender::LightOccluderInstance, true> canvas_light_occluder_owner;
 ```
 
-**Truely** · ohne RID: der Server hält seine Einträge privat und gibt nur Kopien oder Namen heraus
-(`PathPrefixServer::get_prefixes()`).
+**Truely** · without RIDs: the server keeps its entries private and hands out only copies or names (`PathPrefixServer::get_prefixes()`).
 
-### 3.3 Signale und Aufrufe aus anderen Threads
+### 3.3 Signals and calls from other threads
 
-Ein Server sendet Signale nur auf dem Main-Thread und nimmt Arbeit aus anderen Threads über `call_deferred` oder eine
-Command-Queue an. Im Web gibt es Builds ohne Threads: der Code darf keine eigenen Threads voraussetzen.
+- A server emits signals only on the main thread.
+- It accepts work from other threads through `call_deferred` or a command queue.
+- Web builds can run without threads. The code must not assume its own threads.
 
-**Godot** · `scene/main/canvas_item.cpp` (`queue_redraw()`): Neuzeichnen aus jedem Thread, ausgeführt auf dem Main-Thread.
+**Godot** · `scene/main/canvas_item.cpp` (`queue_redraw()`): redraw from any thread, executed on the main thread.
 
 ```cpp
 	if (pending_update) {
@@ -313,14 +358,14 @@ void PathPrefixServer::_emit_deferred(const StringName &p_signal, const String &
 
 ---
 
-## 4. Data-Oriented unter der Haube
+## 4. Data-oriented under the hood
 
-### 4.1 API objektorientiert, Speicher datenorientiert
+### 4.1 Object-oriented API, data-oriented memory
 
-Nach außen gibt es Objekte, Properties und Methoden. Innen liegen Daten, die zusammen verarbeitet werden, nebeneinander
-in Arrays (Structure of Arrays), nicht verstreut in Objekten.
+- Outside, there are objects, properties and methods.
+- Inside, data that is processed together lies side by side in arrays (Structure of Arrays), not scattered in objects.
 
-**Godot** · `servers/rendering/renderer_scene_cull.h`: Culling über parallele Arrays statt über Instanz-Objekte.
+**Godot** · `servers/rendering/renderer_scene_cull.h`: culling over parallel arrays instead of instance objects.
 
 ```cpp
 		PagedArray<InstanceBounds> instance_aabbs;
@@ -336,11 +381,11 @@ in Arrays (Structure of Arrays), nicht verstreut in Objekten.
 	LocalVector<Connection> connections;
 ```
 
-### 4.2 Engine-Container im heißen Pfad
+### 4.2 Engine containers in the hot path
 
-Was pro Frame läuft, nutzt `LocalVector`, Packed-Arrays und `HashMap` mit `StringName`-Schlüsseln. Kein `Dictionary`,
-kein `Variant`, kein `String`-Vergleich und keine Allokation pro Frame. `Variant` und `Dictionary` gehören an die
-API-Grenze.
+- Code that runs every frame uses `LocalVector`, packed arrays and `HashMap` with `StringName` keys.
+- It uses no `Dictionary`, no `Variant`, no `String` comparison and no allocation per frame.
+- `Variant` and `Dictionary` belong at the API boundary.
 
 **Godot** · `servers/rendering/renderer_scene_cull.h`
 
@@ -355,10 +400,11 @@ API-Grenze.
 	LocalVector<Evaluation> evaluations;
 ```
 
-### 4.3 Änderungen sammeln, einmal verarbeiten
+### 4.3 Collect changes, process once
 
-Viele Änderungen hintereinander lösen eine Neuberechnung aus, nicht viele. Ein Dirty-Flag merkt sich die Arbeit, ein
-verzögerter Aufruf erledigt sie einmal. Godots `queue_redraw()` (Beispiel in 3.3) ist genau das.
+- Many changes in a row trigger one recalculation, not many.
+- A dirty flag remembers the work. A deferred call does it once.
+- Godot's `queue_redraw()` (example in 3.3) is exactly this.
 
 **Godot** · `scene/main/canvas_item.cpp`
 
@@ -367,36 +413,37 @@ verzögerter Aufruf erledigt sie einmal. Godots `queue_redraw()` (Beispiel in 3.
 	callable_mp(this, &CanvasItem::_redraw_callback).call_deferred();
 ```
 
-**Truely** · `editor/data/csv_table_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-void CSVTableEditor::_csv_changed() {
-	status_label->set_text(String());
+void DataTableEditor::_queue_update() {
 	if (!update_queued) {
 		update_queued = true;
-		callable_mp(this, &CSVTableEditor::_update).call_deferred();
+		callable_mp(this, &DataTableEditor::_update).call_deferred();
 	}
 }
 ```
 
-### 4.4 Messen statt vermuten
+### 4.4 Measure, do not guess
 
-Für heiße Pfade steht eine Messung im Issue (Zeit, Speicher, Plattformen inkl. Web), dazu der Abschnitt „Measurements“
-der Wiki-Seite. Die Regel betrifft das Issue, nicht den Code.
+- For hot paths, the issue contains a measurement (time, memory, platforms including web).
+- The wiki page gets a "Measurements" section as well.
+- This rule applies to the issue, not to the code.
 
-**Godot** · Benchmarks und Performance-Monitore (`Performance.get_monitor()`), Messwerte in den PRs.
+**Godot** · Benchmarks and performance monitors (`Performance.get_monitor()`), measured values in the PRs.
 
-**Truely** · finaler Playtest von 0.2.1 (#389): die Tabelle eines Katalogs mit 1200 Keys öffnet in 229 ms, ein neuer
-Key braucht 53 ms.
+**Truely** · final playtest of 0.2.1 (#389): the table of a catalog with 1200 keys opens in 229 ms. A new key takes 53 ms.
 
 ---
 
-## 5. Code-Ebene
+## 5. Code level
 
-### 5.1 Eine Anweisung pro Zeile
+### 5.1 One statement per line
 
-Jede Zeile tut eine Sache. Keine Zuweisung in Bedingungen, keine Ketten mit Seiteneffekten, Zwischenergebnisse bekommen
-einen Namen. clang-format erzwingt das nicht.
+- Each line does one thing.
+- No assignment inside conditions. No chains with side effects.
+- Intermediate results get a name.
+- clang-format does not enforce this.
 
 **Godot** · `scene/2d/node_2d.cpp`
 
@@ -421,47 +468,47 @@ void FlowGraphPlayer::set_callback_mode_process(CallbackModeProcess p_mode) {
 }
 ```
 
-### 5.2 Single Responsibility
+### 5.2 Single responsibility
 
-Eine Klasse hat eine Aufgabe. Wird sie zu groß, wird sie geteilt: Daten (`Resource`), Zustand (`Playback`),
-Szene (`Node`), Format (`ResourceFormatLoader`/`Saver`), Prüfung (eigene Klasse), Bedienung (Editor).
+- A class has one job. If it grows too large, split it.
+- Split by: data (`Resource`), state (`Playback`), scene (`Node`), format (`ResourceFormatLoader`/`Saver`), validation (own class), operation (editor).
 
-**Godot** · `servers/text/text_server.h`: die Auswahl der Implementierung ist getrennt von der Textarbeit (`TextServer`).
+**Godot** · `servers/text/text_server.h`: choosing the implementation is separate from the text work (`TextServer`).
 
 ```cpp
 class TextServerManager : public Object {
 	GDCLASS(TextServerManager, Object);
 ```
 
-**Truely** · `modules/flow_graph/flow_graph.h`: das Prüfergebnis als eigene Klasse neben dem Graphen.
+**Truely** · `modules/flow_graph/flow_graph.h`: the validation result is its own class next to the graph.
 
 ```cpp
 class FlowGraphValidation : public RefCounted {
 	GDCLASS(FlowGraphValidation, RefCounted);
 ```
 
-### 5.3 Separation of Concerns
+### 5.3 Separation of concerns
 
-Daten wissen nichts von ihrem Dateiformat, ihrer Darstellung oder ihrem Editor. Formate liegen in Loader/Saver oder
-Format-Klassen, die Darstellung im Editor.
+- Data knows nothing about its file format, its display or its editor.
+- Formats live in loader/saver or format classes. The display lives in the editor.
 
-**Godot** · `drivers/register_driver_types.cpp`: `Image` kennt PNG nicht; Loader und Saver tun es.
+**Godot** · `drivers/register_driver_types.cpp`: `Image` does not know PNG. The loader and the saver do.
 
 ```cpp
 ImageLoader::add_image_format_loader(image_loader_png);
 ResourceSaver::add_resource_format_saver(resource_saver_png);
 ```
 
-**Truely** · `modules/toml/register_types.cpp`: TOML meldet sich an, die Resources bleiben unverändert.
+**Truely** · `modules/toml/register_types.cpp`: TOML registers itself. The resources stay unchanged.
 
 ```cpp
 ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 ```
 
-### 5.4 Verträge am Anfang prüfen
+### 5.4 Check contracts at the start
 
-Ungültige Eingaben werden am Anfang mit `ERR_FAIL_*` abgewiesen: früher Return, Meldung mit Grund. Keine Exceptions,
-kein stilles Weitermachen.
+- Invalid input is rejected at the start with `ERR_FAIL_*`: early return, message with the reason.
+- No exceptions. No silent continuing.
 
 **Godot** · `scene/main/node.cpp` (`add_child()`)
 
@@ -475,10 +522,10 @@ kein stilles Weitermachen.
 	ERR_FAIL_INDEX(p_mode, CALLBACK_MODE_PROCESS_MAX);
 ```
 
-### 5.5 Erweiterbar über Virtuals und Callables
+### 5.5 Extensible through virtuals and callables
 
-Skripte und GDExtensions erweitern ein Feature über `GDVIRTUAL`-Methoden oder registrierte `Callable`s, nicht über
-C++-Vererbung. Gebundene Methoden nehmen keine Rohzeiger.
+- Scripts and GDExtensions extend a feature through `GDVIRTUAL` methods or registered `Callable`s, not through C++ inheritance.
+- Bound methods take no raw pointers.
 
 **Godot** · `scene/gui/control.cpp`
 
@@ -501,10 +548,11 @@ bool PathPrefix::is_read_only() const {
 }
 ```
 
-### 5.6 Lebenszyklus über Notifications, Änderungen über `changed`
+### 5.6 Lifecycle through notifications, changes through `changed`
 
-Nodes reagieren in `_notification()` auf Lebenszyklus und Verarbeitung, nicht über eigene Timer oder Polling. Wer eine
-Resource anzeigt oder benutzt, verbindet sich mit ihrem Signal `changed` und trennt sich, wenn sie wechselt.
+- Nodes react to lifecycle and processing in `_notification()`, not through their own timers or polling.
+- Code that shows or uses a resource connects to its `changed` signal.
+- It disconnects when the resource is replaced.
 
 **Godot** · `scene/2d/sprite_2d.cpp` (`set_texture()`)
 
@@ -530,11 +578,12 @@ Resource anzeigt oder benutzt, verbindet sich mit ihrem Signal `changed` und tre
 
 ## 6. Editor
 
-### 6.1 Jede Änderung über Undo/Redo
+### 6.1 Every change goes through undo/redo
 
-Was der Nutzer im Editor ändert, läuft über `EditorUndoRedoManager` mit einem sprechenden Namen; ein Schritt pro
-Handlung. Die Aktion nennt das geänderte Objekt, damit sie in dessen Verlauf landet (Szene oder Resource). Werden
-Schritte zusammengeführt (`MERGE_ENDS`), steht der Gegenstand im Namen, damit nichts Fremdes verschmilzt.
+- Everything the user changes in the editor goes through `EditorUndoRedoManager`, with a descriptive name.
+- One step per user action.
+- The action names the changed object, so it lands in that object's history (scene or resource).
+- If steps are merged (`MERGE_ENDS`), the name contains the subject, so nothing unrelated merges.
 
 **Godot** · `editor/scene/2d/path_2d_editor_plugin.cpp`
 
@@ -553,20 +602,46 @@ undo_redo->add_do_property(node.ptr(), p_property, p_value);
 undo_redo->add_undo_property(node.ptr(), p_property, node->get(p_property));
 ```
 
-### 6.2 Inspector-Plugin für die Darstellung einer Resource
+### 6.2 Inspector plugin for the display of a resource
 
-Zusätzliche Anzeigen und Knöpfe im Inspector (Vorschau, Tabelle, „Edit Regions“) kommen aus einem
-`EditorInspectorPlugin`, das über `can_handle()` die Klasse wählt. Properties bleiben normale Properties mit Hints.
-Beispiele: [2.6](#26-editor-plugin-nur-bedienung).
+- Extra displays and buttons in the inspector (preview, table, "Edit Regions") come from an `EditorInspectorPlugin` that selects the class with `can_handle()`.
+- Properties stay normal properties with hints.
+- Examples: [2.6](#26-editor-plugin-operation-only).
+
+**No dock buttons in the inspector** ("Open in … Dock"):
+
+- The matching dock opens by itself when the object is edited. It uses `handles()` and `make_visible()` of its `EditorPlugin` (sections 7.2 and 7.3), like the Animation dock for an `AnimationPlayer`.
+- The inspector of a file is a preview. Editing happens in the dock or in the script editor.
+- Actions on the file itself (Validate, Save POT…) stay buttons.
+- The context menu of the FileSystem dock keeps "Open in …".
+
+**One inspector plugin per class for a family of classes** (section 2.7), on a shared view:
+
+- The shared view holds what all classes show; no class-specific view, no `if` chains over the classes.
+- Table data is never shown as a tree or table in the Inspector (#464): the view shows the format and the row count, read-only. Browsing and editing belong to the Data Tree, Data Table and Database docks.
+- A class with a table inside (`DataTable`) hides the table properties (`row_name`, `columns`) with `parse_property()` and shows the row count.
+
+**Truely** · `editor/inspector/data_file_inspector_plugin.h` (#435, #464): `DataFileInspectorView` (format and row count), `EditorInspectorPluginDataFile`.
+
+- One plugin per format (`can_handle()` only): `EditorInspectorPluginCSV`, `...INI`, `...XML`, `...JSON`; in their modules `...YAML` and `...TOML`. `EditorInspectorPluginDataTable` for `DataTable`.
+
+```cpp
+class EditorInspectorPluginINI : public EditorInspectorPluginDataFile {
+	GDCLASS(EditorInspectorPluginINI, EditorInspectorPluginDataFile);
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+};
+```
 
 ---
 
-## 7. Editor-Docks
+## 7. Editor docks
 
-### 7.1 Ein Dock ist ein `EditorDock`
+### 7.1 A dock is an `EditorDock`
 
-Docks und Bottom-Panels erben von `EditorDock`. Sie setzen Name, Icon, Tastenkürzel, Standard-Platz und erlaubte
-Layouts im Konstruktor, wie Godots eigene Docks.
+- Docks and bottom panels inherit from `EditorDock`.
+- In the constructor they set name, icon, shortcut, default slot and allowed layouts, like Godot's own docks.
 
 **Godot** · `editor/animation/animation_player_editor_plugin.cpp`
 
@@ -578,20 +653,21 @@ set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
 
-**Truely** · `editor/data/csv_table_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-set_name(TTRC("CSV Table"));
-set_icon_name("TextFile");
-set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_csv_table_bottom_panel", TTRC("Toggle CSV Table Dock")));
+set_name(TTRC("Data Tables"));
+set_icon_name("Grid");
+set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_data_tables_bottom_panel", TTRC("Toggle Data Tables Dock")));
 set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
 
-### 7.2 Das Plugin entscheidet, das Dock bearbeitet
+### 7.2 The plugin decides, the dock edits
 
-Ein `EditorPlugin` meldet mit `handles()`, welche Objekte es bearbeitet, reicht sie in `edit()` an das Dock weiter und
-zeigt es in `make_visible()`. Das Dock selbst prüft keine Auswahl; es bekommt ein Objekt oder `null`.
+- An `EditorPlugin` reports with `handles()` which objects it edits.
+- It passes them to the dock in `edit()` and shows the dock in `make_visible()`.
+- The dock itself does not check the selection. It gets an object or `null`.
 
 **Godot** · `modules/gridmap/editor/grid_map_editor_plugin.cpp`
 
@@ -619,14 +695,15 @@ void SpriteSheetEditorPlugin::make_visible(bool p_visible) {
 	}
 ```
 
-### 7.3 Lebenszeit: das Dock bleibt beim zuletzt bearbeiteten Objekt
+### 7.3 Lifetime: the dock stays with the last edited object
 
-Wählt der Nutzer etwas anderes aus, bleibt das Dock beim letzten passenden Objekt; es wechselt nur, wenn ein neues
-passendes Objekt kommt, und schließt nur durch den Nutzer. So funktionieren Aktionen wie „Assign to Selected Nodes“, die
-eine andere Auswahl brauchen. Vorbild: das Animation-Dock behält seinen `AnimationPlayer`, wenn ein anderer Node
-ausgewählt wird.
+- If the user selects something else, the dock stays with the last matching object.
+- It changes only when a new matching object arrives.
+- It closes only when the user closes it.
+- This makes actions like "Assign to Selected Nodes" work, because they need a different selection.
+- Model: the Animation dock keeps its `AnimationPlayer` when another node is selected.
 
-**Godot** · `editor/animation/animation_player_editor_plugin.cpp`: `make_visible()` öffnet nur, schließt nie.
+**Godot** · `editor/animation/animation_player_editor_plugin.cpp`: `make_visible()` only opens, never closes.
 
 ```cpp
 void AnimationPlayerEditorPlugin::make_visible(bool p_visible) {
@@ -647,11 +724,11 @@ void SpriteSheetEditorPlugin::edit(Object *p_object) {
 		atlas_editor->edit(atlas);
 ```
 
-### 7.4 Dateisystem beobachten
+### 7.4 Watch the file system
 
-Ein Dock, das eine Datei bearbeitet, reagiert auf Verschieben, Umbenennen und Löschen (`FileSystemDock`-Signale
-`files_moved`, `file_removed`, dazu `EditorFileSystem::filesystem_changed` für Änderungen von außen). Eine gelöschte
-Datei schließt das Dock; „Save“ legt sie nie neu an.
+- A dock that edits a file reacts to move, rename and delete.
+- Use the `FileSystemDock` signals `files_moved` and `file_removed`, and `EditorFileSystem::filesystem_changed` for changes from outside.
+- A deleted file closes the dock. "Save" never creates it again.
 
 **Godot** · `editor/docks/inspector_dock.cpp`
 
@@ -659,21 +736,32 @@ Datei schließt das Dock; „Save“ legt sie nie neu an.
 FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 ```
 
-**Truely** · `editor/data/csv_table_editor.cpp`
+**Truely** · `editor/data/data_table_editor.cpp`
 
 ```cpp
-void CSVTableEditor::_file_removed(const String &p_file) {
-	if (!edited_path.is_empty() && p_file == edited_path) {
-		edit(Ref<Resource>());
-		close();
+void DataTableEditor::_file_removed(const String &p_file) {
+	for (int idx = (int)open_files.size() - 1; idx >= 0; idx--) {
+		if (open_files[idx].resource->get_path() == p_file) {
+			_close_file(idx);
+		}
 	}
 }
 ```
 
-### 7.5 Große Listen in Seiten
+### 7.5 Large lists in pages
 
-Listen, die groß werden können (Zeilen, Keys, Regionen), werden seitenweise angezeigt, nicht als ein riesiger `Tree`.
-Bearbeiten und Speichern betreffen trotzdem alle Einträge.
+- Lists that can grow large (rows, keys, regions) are shown page by page, not as one huge `Tree`.
+- Editing and saving still affect all entries.
+
+**Exception: virtualized tables.**
+
+- `DataTableGrid` (`scene/gui/data_table_grid.*`, #479) draws only the visible rows (fixed row height, scrolling by pixels). It has no `TreeItem` per cell.
+- There, scrolling replaces the pages. The goal of the rule (no huge `Tree`) is still met.
+- New table views use `DataTableGrid` instead of a `Tree` with pages.
+
+**Ausnahme: virtualisierte Tabellen.** `DataTableGrid` (`scene/gui/data_table_grid.*`, #479) zeichnet nur die sichtbaren Zeilen
+(feste Zeilenhöhe, Scrollen nach Pixeln) und hat keinen `TreeItem` pro Zelle; dort ersetzt Scrollen die Seiten. Das Ziel
+der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen `DataTableGrid` statt eines `Tree` mit Seiten.
 
 **Godot** · `editor/inspector/editor_properties_array_dict.cpp`
 
@@ -681,17 +769,29 @@ Bearbeiten und Speichern betreffen trotzdem alle Einträge.
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/csv_table_editor.h`
+**Truely** · `editor/data/data_table_editor.cpp`, `editor/data/data_tree_editor.cpp` (#481, #466): the two data docks, **Data Table** and **Data Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one action of the file's history (`DataTableActions`).
+
+- **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `DataFileTable` (editor, internal) links a file to its table. Its kinds are registered with `DataFileTable::register_source()`:
+  - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
+  - `csv`: a whole CSV file (data and translation CSVs)
+  - `resource`: a resource with `to_data_table()` / `set_from_data_table()` (catalogs, insertion values, your own)
+  - `sqlite` (module): pending edits, one transaction for Save
+- **Shape rule:** an Array is one row per element, a Dictionary one row per entry with its key in the column `Key`; plain elements are the column `value`. Data Tree and Data Table use the same rule.
+- **Docks:** Data Table lists the files with their tables on the left; Data Tree shows only containers as tree nodes (`Items (5 rows)`). A nested container in a row is a read-only cell (`{3 keys}`); double-click selects it in the tree. "Open as Table" opens the same path in Data Table.
+- **Extension hook:** a module adds tabs, menus and its own Save to Data Table with `DataTableEditor::register_extension()` and a `DataTableEditorExtension` (SQLite: tabs SQL and Keys). The editor never includes a module.
+- **Layout:** each dock saves its split offsets in the editor layout (`save_layout_to_config()`), and the docks have no buttons that open them; they open with their files.
 
 ```cpp
-	static constexpr int PAGE_SIZE = 500;
+	grid = memnew(EditorDataTableGrid);
+	container = memnew(DataTableContainer(grid));
+	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
 ```
 
-### 7.6 Größen mit `EDSCALE`, Mindestgrößen setzen
+### 7.6 Sizes with `EDSCALE`, set minimum sizes
 
-Alle Pixelmaße werden mit `EDSCALE` multipliziert (HiDPI). Docks und Bottom-Panels setzen eine Mindesthöhe, mit der
-sie benutzbar sind. Labels mit Zeilenumbruch (`AUTOWRAP_*`) bekommen eine Mindestbreite, sonst rechnet ein Dialog beim
-ersten Öffnen mit Breite 0 und wird zu hoch (#85).
+- Multiply all pixel sizes by `EDSCALE` (HiDPI).
+- Docks and bottom panels set a minimum height at which they are usable.
+- Labels with word wrap (`AUTOWRAP_*`) get a minimum width. Otherwise a dialog computes with width 0 when it first opens and becomes too tall (#85).
 
 **Godot** · `editor/audio/editor_audio_buses.cpp`
 
@@ -706,12 +806,12 @@ atlas_editor->set_custom_minimum_size(Size2(0, 300) * EDSCALE);
 EditorDockManager::get_singleton()->add_dock(atlas_editor);
 ```
 
-### 7.7 Inhalt einpassen, wenn das Dock sichtbar wird
+### 7.7 Fit the content when the dock becomes visible
 
-Ein Dock öffnet oft versteckt und wächst danach. Ansichten, die sich an die Größe anpassen (Zoom auf den Inhalt),
-passen bei Größenänderungen erneut an, bis der Nutzer selbst zoomt oder verschiebt (#412).
+- A dock often opens hidden and grows afterwards.
+- Views that adapt to the size (zoom to content) fit again on every size change, until the user zooms or moves the view (#412).
 
-**Godot** · Editor-Ansichten wie `GraphEdit` reagieren auf `NOTIFICATION_RESIZED`.
+**Godot** · Editor views like `GraphEdit` react to `NOTIFICATION_RESIZED`.
 
 **Truely** · `editor/scene/texture/sprite_sheet_editor_plugin.cpp`
 
@@ -725,14 +825,14 @@ passen bei Größenänderungen erneut an, bis der Nutzer selbst zoomt oder versc
 
 ---
 
-## 8. Prüfliste für neue Features
+## 8. Checklist for new features
 
-Gehört in den „Implementation plan“ des Feature-Issues, bevor die Umsetzung beginnt:
+Put this in the "Implementation plan" of the feature issue, before implementation starts:
 
-1. **Klassenarten** (Abschnitt 2): Welche Teile sind Resource, Playback, Node, Server, Registry, Editor? Warum ist ein Node nötig?
-2. **Schichten** (Abschnitt 1): Abhängigkeiten nur nach unten; Editor-Teile hinter `TOOLS_ENABLED`; optionale Module geprüft.
-3. **Server-API** (Abschnitt 3): viele Instanzen → RID-Endpunkte; Threads und Web ohne Threads bedacht.
-4. **Heißer Pfad** (Abschnitt 4): Was läuft pro Frame? Daten in Arrays, keine `Variant`/`Dictionary`/Allokation; Messung geplant.
-5. **Erweiterung** (Abschnitt 5.5): Virtuals oder Callables für Skripte und GDExtension.
-6. **Editor** (Abschnitt 6–7): Undo/Redo pro Handlung; Dock als `EditorDock`, Plugin-Muster, Lebenszeit, Dateisystem, Seiten, Größen.
-7. **CI** ([`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md)): Minimal-Template, SCU, Clang/GCC.
+1. **Class kinds** (section 2): Which parts are Resource, Playback, Node, Server, Registry, Editor? Why is a node needed? Use a base class only for the shared lifecycle (2.7).
+2. **Layers** (section 1): Dependencies only downwards. Editor parts behind `TOOLS_ENABLED`. Optional modules checked.
+3. **Server API** (section 3): Many instances → RID endpoints. Threads, and web without threads, considered.
+4. **Hot path** (section 4): What runs every frame? Data in arrays, no `Variant`/`Dictionary`/allocation. Measurement planned.
+5. **Extension** (section 5.5): Virtuals or callables for scripts and GDExtension.
+6. **Editor** (sections 6 and 7): Undo/redo per action. Dock as `EditorDock`, plugin pattern, lifetime, file system, pages, sizes.
+7. **CI** ([`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md)): Minimal template, SCU, Clang/GCC.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="XMLWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="XMLWriter" inherits="RecordWriter" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Writes XML text element by element.
 	</brief_description>
@@ -38,6 +38,7 @@
 		writer.Save("user://inventory.xml");
 		[/csharp]
 		[/codeblocks]
+		[b]Table mode:[/b] [method open] and [method open_buffer] open an [XMLWriter] as a [RecordWriter]: the root element is the table (see [method RecordWriter.set_table_name]), each record one child element (see [method RecordWriter.set_row_name]) with its cells as attributes or child elements ([member XML.cell_style]). A writer made with [code]XMLWriter.new()[/code] writes elements only; table mode and element methods are not mixed. In table mode [method RecordWriter.write_comment] writes an XML comment between the records.
 		The methods return [constant OK] on success, or an error (and print it) if a call does not fit the document, for example [method add_attribute] after a child element, or a second root element.
 	</description>
 	<tutorials>
@@ -115,6 +116,23 @@
 				Returns [code]true[/code] if [param name] can be used as an element or attribute name: it starts with a letter, [code]_[/code] or [code]:[/code], and contains only letters, digits, [code]-[/code], [code].[/code], [code]_[/code] and [code]:[/code]. Characters outside ASCII are allowed.
 			</description>
 		</method>
+		<method name="open" qualifiers="static">
+			<return type="XMLWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="format" type="XML" default="null" />
+			<description>
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
+		<method name="open_buffer" qualifiers="static">
+			<return type="XMLWriter" />
+			<param index="0" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="format" type="XML" default="null" />
+			<description>
+				[param format]: A [XML] whose properties set the text, for example [member XML.declaration]; [code]null[/code] uses the project settings.
+			</description>
+		</method>
 		<method name="save" qualifiers="const">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
@@ -127,13 +145,6 @@
 			<param index="0" name="text" type="String" />
 			<description>
 				Writes [param text] as a CDATA section into the current element, without escaping. A [code]]]&gt;[/code] inside [param text] is split over two sections.
-			</description>
-		</method>
-		<method name="write_comment">
-			<return type="int" enum="Error" />
-			<param index="0" name="text" type="String" />
-			<description>
-				Writes a comment. Returns [constant ERR_INVALID_PARAMETER] if [param text] contains [code]--[/code] or ends with [code]-[/code], which XML does not allow.
 			</description>
 		</method>
 		<method name="write_declaration">

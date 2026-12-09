@@ -36,6 +36,7 @@
 #include "core/templates/hash_set.h"
 #include "servers/subtitle/subtitle_format_srt.h"
 #include "servers/subtitle/subtitle_formats.h"
+#include "servers/subtitle/subtitle_server.h"
 
 // SubtitleSegment
 
@@ -125,6 +126,12 @@ bool SubtitleSegment::is_caption() const {
 	return kind == KIND_SOUND || kind == KIND_REACTION || kind == KIND_MUSIC || kind == KIND_LYRICS;
 }
 
+void SubtitleSegment::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "speaker") {
+		SubtitleServer::add_speaker_id_hint(p_property);
+	}
+}
+
 void SubtitleSegment::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_start_time", "time"), &SubtitleSegment::set_start_time);
 	ClassDB::bind_method(D_METHOD("get_start_time"), &SubtitleSegment::get_start_time);
@@ -178,7 +185,7 @@ bool SubtitleValidation::is_valid() const {
 }
 
 int SubtitleValidation::get_problem_count() const {
-	return invalid_time_segments.size() + empty_text_segments.size() + overlapping_segments.size() + fast_reading_segments.size();
+	return invalid_time_segments.size() + empty_text_segments.size() + overlapping_segments.size() + fast_reading_segments.size() + unknown_speaker_segments.size();
 }
 
 void SubtitleValidation::_bind_methods() {
@@ -188,12 +195,14 @@ void SubtitleValidation::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_empty_text_segments"), &SubtitleValidation::get_empty_text_segments);
 	ClassDB::bind_method(D_METHOD("get_overlapping_segments"), &SubtitleValidation::get_overlapping_segments);
 	ClassDB::bind_method(D_METHOD("get_fast_reading_segments"), &SubtitleValidation::get_fast_reading_segments);
+	ClassDB::bind_method(D_METHOD("get_unknown_speaker_segments"), &SubtitleValidation::get_unknown_speaker_segments);
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "valid"), "", "is_valid");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "invalid_time_segments"), "", "get_invalid_time_segments");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "empty_text_segments"), "", "get_empty_text_segments");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "overlapping_segments"), "", "get_overlapping_segments");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "fast_reading_segments"), "", "get_fast_reading_segments");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "unknown_speaker_segments"), "", "get_unknown_speaker_segments");
 }
 
 // Subtitle
@@ -506,6 +515,10 @@ Error Subtitle::merge_segments(int p_index, int p_count) {
 Ref<SubtitleValidation> Subtitle::validate(double p_max_characters_per_second) const {
 	Ref<SubtitleValidation> result;
 	result.instantiate();
+	// Speaker ids are checked only when the project has speakers (#483): a renamed or mistyped id.
+	const SubtitleServer *subtitle_server = SubtitleServer::get_singleton();
+	const Ref<DialogueSpeakers> known_speakers = subtitle_server != nullptr ? subtitle_server->get_speakers() : Ref<DialogueSpeakers>();
+	const bool check_speakers = known_speakers.is_valid() && !known_speakers->get_speaker_list().is_empty();
 	for (int i = 0; i < segments.size(); i++) {
 		const Ref<SubtitleSegment> &segment = segments[i];
 		if (segment.is_null()) {
@@ -524,6 +537,9 @@ Ref<SubtitleValidation> Subtitle::validate(double p_max_characters_per_second) c
 			if (characters / duration > p_max_characters_per_second) {
 				result->fast_reading_segments.push_back(i);
 			}
+		}
+		if (check_speakers && segment->get_speaker() != StringName() && !segment->is_caption() && !known_speakers->has_speaker(segment->get_speaker())) {
+			result->unknown_speaker_segments.push_back(i);
 		}
 		// Overlap with the next segment in time (the list is expected to be sorted).
 		if (i + 1 < segments.size() && segments[i + 1].is_valid() && segments[i + 1]->get_start_time() < segment->get_end_time() && segments[i + 1]->get_start_time() >= segment->get_start_time()) {
@@ -629,6 +645,121 @@ Error Subtitle::save_to_file(const String &p_path) const {
 	return file->get_error() == OK ? OK : ERR_FILE_CANT_WRITE;
 }
 
+// "Name:value" items of a segment enum, in the order of its values: "KIND_ON_SCREEN_TEXT" is "On Screen Text".
+static String _get_segment_enum_hint(const StringName &p_enum, const String &p_prefix) {
+	List<StringName> constants;
+	ClassDB::get_enum_constants(SubtitleSegment::get_class_static(), p_enum, &constants);
+	Vector<String> items;
+	for (const StringName &constant : constants) {
+		if (!String(constant).ends_with("_MAX")) {
+			items.push_back(vformat("%s:%d", String(constant).trim_prefix(p_prefix).replace("_", " ").capitalize(), ClassDB::get_integer_constant(SubtitleSegment::get_class_static(), constant)));
+		}
+	}
+	return String(",").join(items);
+}
+
+Dictionary Subtitle::get_segment_row(const Ref<SubtitleSegment> &p_segment) {
+	Dictionary row;
+	if (p_segment.is_null()) {
+		return row;
+	}
+	row["start_time"] = p_segment->get_start_time();
+	row["end_time"] = p_segment->get_end_time();
+	row["text"] = p_segment->get_text();
+	row["kind"] = int(p_segment->get_kind());
+	row["speaker"] = String(p_segment->get_speaker());
+	row["off_screen"] = p_segment->is_off_screen();
+	row["placement"] = int(p_segment->get_placement());
+	row["translation_context"] = String(p_segment->get_translation_context());
+	return row;
+}
+
+Ref<DataTable> Subtitle::to_data_table() const {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->set_table_name(SNAME("subtitle"));
+	table->set_row_name(SNAME("segment"));
+	table->add_column(SNAME("start_time"), Variant::FLOAT);
+	table->add_column(SNAME("end_time"), Variant::FLOAT);
+	table->add_column(SNAME("text"), Variant::STRING);
+	table->add_column(SNAME("kind"), Variant::INT);
+	table->add_column(SNAME("speaker"), Variant::STRING);
+	table->add_column(SNAME("off_screen"), Variant::BOOL);
+	table->add_column(SNAME("placement"), Variant::INT);
+	table->add_column(SNAME("translation_context"), Variant::STRING);
+	const TypedArray<DataTableColumn> columns = table->get_columns();
+	const char *const enum_columns[2] = { "kind", "placement" };
+	const String enum_hints[2] = { _get_segment_enum_hint("Kind", "KIND_"), _get_segment_enum_hint("Placement", "PLACEMENT_") };
+	for (int idx = 0; idx < 2; idx++) {
+		Ref<DataTableColumn> field = columns[table->find_column(enum_columns[idx])];
+		field->set_hint(PROPERTY_HINT_ENUM);
+		field->set_hint_string(enum_hints[idx]);
+	}
+	TypedArray<Dictionary> rows;
+	for (const Ref<SubtitleSegment> &segment : segments) {
+		rows.push_back(get_segment_row(segment));
+	}
+	table->set_rows(rows);
+	return table;
+}
+
+Error Subtitle::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	const int start_column = p_table->find_column(SNAME("start_time"));
+	const int end_column = p_table->find_column(SNAME("end_time"));
+	const int text_column = p_table->find_column(SNAME("text"));
+	const int kind_column = p_table->find_column(SNAME("kind"));
+	const int speaker_column = p_table->find_column(SNAME("speaker"));
+	const int off_screen_column = p_table->find_column(SNAME("off_screen"));
+	const int placement_column = p_table->find_column(SNAME("placement"));
+	const int context_column = p_table->find_column(SNAME("translation_context"));
+	Vector<Ref<SubtitleSegment>> result;
+	for (int row = 0; row < p_table->get_row_count(); row++) {
+		Ref<SubtitleSegment> segment;
+		bool has_cells = false;
+		for (int column = 0; column < p_table->get_column_count() && !has_cells; column++) {
+			has_cells = p_table->has_cell(row, column);
+		}
+		if (!has_cells) {
+			result.push_back(segment); // An empty row is an empty slot.
+			continue;
+		}
+		segment.instantiate();
+		if (start_column >= 0 && p_table->has_cell(row, start_column)) {
+			segment->set_start_time(p_table->get_cell(row, start_column));
+		}
+		if (end_column >= 0 && p_table->has_cell(row, end_column)) {
+			segment->set_end_time(p_table->get_cell(row, end_column));
+		}
+		if (text_column >= 0 && p_table->has_cell(row, text_column)) {
+			segment->set_text(p_table->get_cell(row, text_column));
+		}
+		if (kind_column >= 0 && p_table->has_cell(row, kind_column)) {
+			segment->set_kind(SubtitleSegment::Kind(CLAMP(int(p_table->get_cell(row, kind_column)), 0, int(SubtitleSegment::KIND_MAX) - 1)));
+		}
+		if (speaker_column >= 0 && p_table->has_cell(row, speaker_column)) {
+			segment->set_speaker(StringName(String(p_table->get_cell(row, speaker_column))));
+		}
+		if (off_screen_column >= 0 && p_table->has_cell(row, off_screen_column)) {
+			segment->set_off_screen(p_table->get_cell(row, off_screen_column));
+		}
+		if (placement_column >= 0 && p_table->has_cell(row, placement_column)) {
+			segment->set_placement(SubtitleSegment::Placement(CLAMP(int(p_table->get_cell(row, placement_column)), 0, int(SubtitleSegment::PLACEMENT_MAX) - 1)));
+		}
+		if (context_column >= 0 && p_table->has_cell(row, context_column)) {
+			segment->set_translation_context(StringName(String(p_table->get_cell(row, context_column))));
+		}
+		result.push_back(segment);
+	}
+	_disconnect_all_segments();
+	segments = result;
+	for (const Ref<SubtitleSegment> &segment : segments) {
+		_connect_segment(segment);
+	}
+	emit_changed();
+	return OK;
+}
+
 void Subtitle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_segments", "segments"), &Subtitle::set_segments);
 	ClassDB::bind_method(D_METHOD("get_segments"), &Subtitle::get_segments);
@@ -659,6 +790,8 @@ void Subtitle::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &Subtitle::load_from_text);
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &Subtitle::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &Subtitle::save_to_file);
+	ClassDB::bind_method(D_METHOD("to_data_table"), &Subtitle::to_data_table);
+	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &Subtitle::set_from_data_table);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "segments", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("SubtitleSegment")), "set_segments", "get_segments");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "time_offset", PROPERTY_HINT_RANGE, "-86400,86400,0.001,or_less,or_greater,suffix:s"), "set_time_offset", "get_time_offset");

@@ -129,6 +129,7 @@ void AStarGrid2D::update() {
 
 	points.clear();
 	solid_mask.clear();
+	has_neighbor_masks = false;
 
 	const int32_t end_x = region.get_end().x;
 	const int32_t end_y = region.get_end().y;
@@ -183,6 +184,9 @@ bool AStarGrid2D::is_dirty() const {
 
 void AStarGrid2D::set_jumping_enabled(bool p_enabled) {
 	jumping_enabled = p_enabled;
+	if (jumping_enabled && has_neighbor_masks) {
+		WARN_PRINT_ONCE("AStarGrid2D: point neighbors are ignored while jumping is enabled.");
+	}
 }
 
 bool AStarGrid2D::is_jumping_enabled() const {
@@ -239,6 +243,25 @@ real_t AStarGrid2D::get_point_weight_scale(const Vector2i &p_id) const {
 	ERR_FAIL_COND_V_MSG(dirty, 0, "Grid is not initialized. Call the update method.");
 	ERR_FAIL_COND_V_MSG(!is_in_boundsv(p_id), 0, vformat("Can't get point's weight scale. Point %s out of bounds %s.", p_id, region));
 	return _get_point_unchecked(p_id)->weight_scale;
+}
+
+void AStarGrid2D::set_point_neighbors(const Vector2i &p_id, BitField<Neighbors> p_neighbors) {
+	ERR_FAIL_COND_MSG(dirty, "Grid is not initialized. Call the update method.");
+	ERR_FAIL_COND_MSG(!is_in_boundsv(p_id), vformat("Can't set point's neighbors. Point %s out of bounds %s.", p_id, region));
+	ERR_FAIL_COND_MSG((int64_t(p_neighbors) & ~int64_t(NEIGHBORS_ALL)) != 0, vformat("Invalid neighbors mask %d: only the 8 lowest bits are neighbors.", int64_t(p_neighbors)));
+	_get_point_unchecked(p_id)->neighbors = uint8_t(int64_t(p_neighbors));
+	if (int64_t(p_neighbors) != int64_t(NEIGHBORS_ALL)) {
+		has_neighbor_masks = true;
+		if (jumping_enabled) {
+			WARN_PRINT_ONCE("AStarGrid2D: point neighbors are ignored while jumping is enabled.");
+		}
+	}
+}
+
+BitField<AStarGrid2D::Neighbors> AStarGrid2D::get_point_neighbors(const Vector2i &p_id) const {
+	ERR_FAIL_COND_V_MSG(dirty, NEIGHBORS_ALL, "Grid is not initialized. Call the update method.");
+	ERR_FAIL_COND_V_MSG(!is_in_boundsv(p_id), NEIGHBORS_ALL, vformat("Can't get point's neighbors. Point %s out of bounds %s.", p_id, region));
+	return _get_point_unchecked(p_id)->neighbors;
 }
 
 void AStarGrid2D::fill_solid_region(const Rect2i &p_region, bool p_solid) {
@@ -436,19 +459,21 @@ void AStarGrid2D::_get_nbors(Point *p_point, LocalVector<Point *> &r_nbors) {
 		}
 	}
 
-	if (top && !_get_solid_unchecked(top->id)) {
+	// A neighbor the point can't be left towards counts as solid, also for the diagonal modes.
+	const uint8_t exits = p_point->neighbors;
+	if (top && (exits & NEIGHBOR_TOP) && !_get_solid_unchecked(top->id)) {
 		r_nbors.push_back(top);
 		ts0 = true;
 	}
-	if (right && !_get_solid_unchecked(right->id)) {
+	if (right && (exits & NEIGHBOR_RIGHT) && !_get_solid_unchecked(right->id)) {
 		r_nbors.push_back(right);
 		ts1 = true;
 	}
-	if (bottom && !_get_solid_unchecked(bottom->id)) {
+	if (bottom && (exits & NEIGHBOR_BOTTOM) && !_get_solid_unchecked(bottom->id)) {
 		r_nbors.push_back(bottom);
 		ts2 = true;
 	}
-	if (left && !_get_solid_unchecked(left->id)) {
+	if (left && (exits & NEIGHBOR_LEFT) && !_get_solid_unchecked(left->id)) {
 		r_nbors.push_back(left);
 		ts3 = true;
 	}
@@ -478,16 +503,16 @@ void AStarGrid2D::_get_nbors(Point *p_point, LocalVector<Point *> &r_nbors) {
 			break;
 	}
 
-	if (td0 && (top_left && !_get_solid_unchecked(top_left->id))) {
+	if (td0 && (exits & NEIGHBOR_TOP_LEFT) && (top_left && !_get_solid_unchecked(top_left->id))) {
 		r_nbors.push_back(top_left);
 	}
-	if (td1 && (top_right && !_get_solid_unchecked(top_right->id))) {
+	if (td1 && (exits & NEIGHBOR_TOP_RIGHT) && (top_right && !_get_solid_unchecked(top_right->id))) {
 		r_nbors.push_back(top_right);
 	}
-	if (td2 && (bottom_right && !_get_solid_unchecked(bottom_right->id))) {
+	if (td2 && (exits & NEIGHBOR_BOTTOM_RIGHT) && (bottom_right && !_get_solid_unchecked(bottom_right->id))) {
 		r_nbors.push_back(bottom_right);
 	}
-	if (td3 && (bottom_left && !_get_solid_unchecked(bottom_left->id))) {
+	if (td3 && (exits & NEIGHBOR_BOTTOM_LEFT) && (bottom_left && !_get_solid_unchecked(bottom_left->id))) {
 		r_nbors.push_back(bottom_left);
 	}
 }
@@ -751,6 +776,8 @@ void AStarGrid2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_point_solid", "id"), &AStarGrid2D::is_point_solid);
 	ClassDB::bind_method(D_METHOD("set_point_weight_scale", "id", "weight_scale"), &AStarGrid2D::set_point_weight_scale);
 	ClassDB::bind_method(D_METHOD("get_point_weight_scale", "id"), &AStarGrid2D::get_point_weight_scale);
+	ClassDB::bind_method(D_METHOD("set_point_neighbors", "id", "neighbors"), &AStarGrid2D::set_point_neighbors);
+	ClassDB::bind_method(D_METHOD("get_point_neighbors", "id"), &AStarGrid2D::get_point_neighbors);
 	ClassDB::bind_method(D_METHOD("fill_solid_region", "region", "solid"), &AStarGrid2D::fill_solid_region, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("fill_weight_scale_region", "region", "weight_scale"), &AStarGrid2D::fill_weight_scale_region);
 	ClassDB::bind_method(D_METHOD("clear"), &AStarGrid2D::clear);
@@ -790,4 +817,14 @@ void AStarGrid2D::_bind_methods() {
 	BIND_ENUM_CONSTANT(CELL_SHAPE_ISOMETRIC_RIGHT);
 	BIND_ENUM_CONSTANT(CELL_SHAPE_ISOMETRIC_DOWN);
 	BIND_ENUM_CONSTANT(CELL_SHAPE_MAX);
+
+	BIND_BITFIELD_FLAG(NEIGHBOR_RIGHT);
+	BIND_BITFIELD_FLAG(NEIGHBOR_BOTTOM_RIGHT);
+	BIND_BITFIELD_FLAG(NEIGHBOR_BOTTOM);
+	BIND_BITFIELD_FLAG(NEIGHBOR_BOTTOM_LEFT);
+	BIND_BITFIELD_FLAG(NEIGHBOR_LEFT);
+	BIND_BITFIELD_FLAG(NEIGHBOR_TOP_LEFT);
+	BIND_BITFIELD_FLAG(NEIGHBOR_TOP);
+	BIND_BITFIELD_FLAG(NEIGHBOR_TOP_RIGHT);
+	BIND_BITFIELD_FLAG(NEIGHBORS_ALL);
 }

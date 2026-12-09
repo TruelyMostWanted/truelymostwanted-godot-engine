@@ -288,6 +288,24 @@
 		<member name="accessibility/general/updates_per_second" type="int" setter="" getter="" default="60">
 			The number of accessibility information updates per second.
 		</member>
+		<member name="achievements/auto_load_packs" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and [member achievements/enabled] is [code]true[/code], [AchievementsServer] loads every [code]achievements.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these [Achievements] when the pack is unmounted. If [code]false[/code], the game calls [method AchievementsServer.load_achievements] for the packs it accepts.
+		</member>
+		<member name="achievements/auto_save" type="int" setter="" getter="" default="0">
+			When [AchievementsServer] saves on its own in a running game with [member achievements/enabled], besides quit: [code]0[/code] ([constant AchievementsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks, [code]1[/code] ([constant AchievementsServer.AUTO_SAVE_INTERVAL]) every [member achievements/auto_save_interval] seconds, [code]2[/code] ([constant AchievementsServer.AUTO_SAVE_NEVER]) only on [method AchievementsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused. [StatisticsServer] has its own [member statistics/auto_save].
+		</member>
+		<member name="achievements/auto_save_interval" type="float" setter="" getter="" default="60.0">
+			The seconds between two saves of [AchievementsServer] with [constant AchievementsServer.AUTO_SAVE_INTERVAL]. A save happens only when something changed.
+		</member>
+		<member name="achievements/definitions" type="String" setter="" getter="" default="&quot;&quot;">
+			The [Achievements] resource of the game ([code].tres[/code], [code].res[/code] or [code]achievements.json[/code]). A game with [member achievements/enabled] loads it at start, before the autoloads.
+		</member>
+		<member name="achievements/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a game loads [member achievements/states] and [member achievements/definitions] at start, saves as set in [member achievements/auto_save] and loads packs as set in [member achievements/auto_load_packs]. If [code]false[/code], [AchievementsServer] does none of this on its own; the calls from code ([method AchievementsServer.load_achievements], [method AchievementsServer.unlock], ...) work either way.
+		</member>
+		<member name="achievements/states" type="String" setter="" getter="" default="&quot;user://achievements.cfg&quot;">
+			The file [AchievementsServer] loads at the start of a game and saves the unlock state to. Use a different file than [member statistics/values]: each save writes the whole file. [member AchievementsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
+		</member>
 		<member name="animation/compatibility/default_parent_skeleton_in_mesh_instance_3d" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [member MeshInstance3D.skeleton] will point to the parent node ([code]..[/code]) by default, which was the behavior before Godot 4.6. It's recommended to keep this setting disabled unless the old behavior is needed for compatibility.
 			[b]Note:[/b] If you disable this option in an existing project, it's strongly recommended to use the [code]Project &gt; Tools &gt; Upgrade Project Files...[/code] option to ensure existing scenes do not break.
@@ -326,6 +344,12 @@
 		</member>
 		<member name="application/boot_splash/use_filter" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], applies linear filtering when scaling the image (recommended for high-resolution artwork). If [code]false[/code], uses nearest-neighbor interpolation (recommended for pixel art).
+		</member>
+		<member name="application/callable_server/names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			The names a project calls through the [CallableServer], for example [code]shop/buy[/code]. The Inspector suggests them for [member NamedCall.call_name], and a [CallableButton] warns about a call name that is not in this list. When the list is empty, nothing is suggested and no name is reported.
+		</member>
+		<member name="application/commands/console" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a developer console may also open in release builds (see [method CommandServer.is_console_available]). Debug builds always allow it. Commands run from code and chat lines work in every build; [constant Command.KIND_DEBUG] commands never run in release builds.
 		</member>
 		<member name="application/config/auto_accept_quit" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application automatically accepts quitting requests.
@@ -378,6 +402,24 @@
 		<member name="application/config/windows_native_icon" type="String" setter="" getter="" default="&quot;&quot;">
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
 		</member>
+		<member name="application/data_tables/document_limit_mb" type="int" setter="" getter="" default="4">
+			The size limit in MiB for opening a data file in the editor as a text document. Larger files open as a table in the Data Table dock, loaded in the background; they are editable once the load ends and save in the background. [code]0[/code] opens every file as a table.
+		</member>
+		<member name="application/data_tables/memory_budget_mb" type="int" setter="" getter="" default="256">
+			The memory in MiB that a table file may take as a [DataTable]. A CSV, JSON or binary table file whose estimated size is above it opens as a [DataTableView] (one page in memory, sort and filter by scanning the file) in [method DataTableContainer.load_table] and in the Data Table dock. [code]0[/code] never pages. The value for the Web and mobile platforms is [code]64[/code] (feature overrides [code].web[/code] and [code].mobile[/code]).
+		</member>
+		<member name="application/data_tables/memory_budget_mb.mobile" type="int" setter="" getter="" default="64">
+			Default value of [member application/data_tables/memory_budget_mb] for mobile platforms.
+		</member>
+		<member name="application/data_tables/memory_budget_mb.web" type="int" setter="" getter="" default="64">
+			Default value of [member application/data_tables/memory_budget_mb] for the Web.
+		</member>
+		<member name="application/data_tables/undo_confirm_mb" type="int" setter="" getter="" default="32">
+			The size in MiB that one edit in the data docks may keep for undo without asking: removing rows or a column, or changing the type of a column, keeps the removed cells or the old column. A larger edit asks first. [code]0[/code] never asks.
+		</member>
+		<member name="application/packs/replaced_resources" type="int" setter="" getter="" default="1">
+			What [PCKPackageServer] does with resources that are already in the cache when a mounted pack replaces their file (or an unmounted pack gives the old file back). [code]Keep[/code] (0) leaves them unchanged, [code]Reload[/code] (1) reloads them in place with [code]Resource.reload_from_file()[/code], [code]Evict[/code] (2) removes them from the cache so the next [method ResourceLoader.load] reads the new file. Reloaded and evicted paths are reported by [signal PCKPackageServer.resources_reloaded].
+		</member>
 		<member name="application/run/delta_smoothing" type="bool" setter="" getter="" default="true">
 			Time samples for frame deltas are subject to random variation introduced by the platform, even when frames are displayed at regular intervals thanks to V-Sync. This can lead to jitter. Delta smoothing can often give a better result by filtering the input deltas to correct for minor fluctuations from the refresh rate.
 			[b]Note:[/b] Delta smoothing is only attempted when [member display/window/vsync/vsync_mode] is set to [code]enabled[/code], as it does not work well without V-Sync.
@@ -409,6 +451,9 @@
 		<member name="application/run/frame_delay_msec" type="int" setter="" getter="" default="0">
 			Forces a [i]constant[/i] delay between frames in the main loop (in milliseconds). In most situations, [member application/run/max_fps] should be preferred as an FPS limiter as it's more precise.
 			This setting can be overridden using the [code]--frame-delay &lt;ms;&gt;[/code] command line argument.
+		</member>
+		<member name="application/run/load_request_frame_budget_msec" type="int" setter="" getter="" default="8">
+			The time in milliseconds that [LoadRequest] spends per frame building the nodes of [method LoadRequest.add_scene] and [method LoadRequest.add_spawn] steps. Each frame builds at least one node or instance, then continues in batches sized by the measured time per node until this time is used up, and yields to the next frame. Lower it for a higher frame rate while loading, raise it to load faster. [code]0[/code] builds one node or instance per frame.
 		</member>
 		<member name="application/run/load_shell_environment" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], loads the default shell and copies environment variables set by the shell startup scripts to the app environment.
@@ -518,6 +563,9 @@
 		</member>
 		<member name="audio/mixer/default_layout" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to an [AudioMixerLayout] that the [AudioMixerServer] loads on its first use (not in the editor). If empty, the mixer starts without channels; add them with [method AudioMixerServer.add_channel] or [method AudioMixerServer.apply_layout].
+		</member>
+		<member name="audio/subtitles/speakers" type="String" setter="" getter="" default="&quot;&quot;">
+			Path of a [DialogueSpeakers] resource with the speakers of the game: their names, portraits, colors and TTS personas. Loaded into [member SubtitleServer.speakers] when the engine starts and again when this setting changes.
 		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
@@ -1263,7 +1311,7 @@
 		<member name="editor/version_control/plugin_name" type="String" setter="" getter="" default="&quot;&quot;">
 		</member>
 		<member name="filesystem/data/schema_files" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
-			The [DataSchema] files of the project. When a data file (JSON, INI, CSV, XML, TOML, YAML) is open in the script editor, the editor validates it while typing against the first schema in this list whose [member DataSchema.file_patterns] match the file's path, and marks the lines of all issues. Used by the editor only; at runtime, pass the schema to [method TextDataFormat.validate] or [method DataSchema.validate] directly.
+			The [DataTableSchema] files of the project. When a data file (JSON, INI, CSV, XML, TOML, YAML) is open in the script editor, the editor validates it while typing against the first schema in this list whose [member DataTableSchema.file_patterns] match the file's path, and marks the lines of all issues. Used by the editor only; at runtime, pass the schema to [method TextDataFile.validate] or [method DataTableSchema.validate] directly.
 			See also [member EditorSettings.text_editor/data_files/schema_validation_max_size_mb].
 		</member>
 		<member name="filesystem/import/blender/enabled" type="bool" setter="" getter="" default="true">
@@ -1292,17 +1340,14 @@
 		<member name="filesystem/path_prefixes/defaults" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [PathPrefixServer] registers [code]appdata://[/code], [code]config://[/code], [code]cache://[/code] and [code]temp://[/code] at startup (on the Web only [code]temp://[/code]). They can still be replaced or removed with [method PathPrefixServer.register_prefix] and [method PathPrefixServer.unregister_prefix].
 		</member>
-		<member name="filesystem/resources/preload_lists" type="PackedStringArray" setter="" getter="" default="PackedStringArray()" deprecated="Use [member filesystem/resources/preloads] instead.">
-			Deprecated name of [member filesystem/resources/preloads]; both are read.
-		</member>
 		<member name="filesystem/resources/preloads" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
 			Paths of [Preloads] resources that [ResourceDatabase] preloads synchronously when the game starts, before the autoloads are created. Not used in the editor.
 		</member>
 		<member name="filesystem/resources/text_formats/csv_delimiter" type="String" setter="" getter="" default="&quot;,&quot;">
-			The delimiter of [code].csv[/code] resource files (one character), for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.csv_delimiter].
+			The delimiter of [code].csv[/code] resource files (one character), for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member CSV.delimiter].
 		</member>
 		<member name="filesystem/resources/text_formats/csv_headers" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], [code].csv[/code] resource files start with a header row of property names. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.csv_headers].
+			If [code]true[/code], [code].csv[/code] resource files start with a header row of property names. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member CSV.headers].
 		</member>
 		<member name="filesystem/resources/text_formats/enums_as_names" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], enum properties are written as their names into [code].json[/code], [code].ini[/code] and [code].csv[/code] resource files. If [code]false[/code], they are written as numbers. Both are read. See [ResourceTextSerializer].
@@ -1311,17 +1356,17 @@
 			If [code]true[/code], the 32-bit floats of vectors, rectangles, transforms and colors are written with all digits into text resource files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.full_precision_floats].
 		</member>
 		<member name="filesystem/resources/text_formats/indent" type="String" setter="" getter="" default="&quot;  &quot;">
-			The indentation of [code].json[/code] and [code].xml[/code] resource files. An empty string writes each file on one line. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.indent].
+			The indentation of [code].json[/code] and [code].xml[/code] resource files. An empty string writes each file on one line. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member JSON.indent].
 		</member>
 		<member name="filesystem/resources/text_formats/ini_value_style" type="int" setter="" getter="" default="1">
-			How values are written into [code].ini[/code] files (see [enum SerializerOptions.IniValueStyle]). [b]Plain[/b] writes them without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so other tools can read them. [b]Godot Variant[/b] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]). Both are read. Used when the options of [ResourceTextSerializer] or [INI] are [code]null[/code]; see [member SerializerOptions.ini_value_style].
+			How values are written into [code].ini[/code] files (see [enum INI.ValueSyntax]). [b]Plain[/b] writes them without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so other tools can read them. [b]Godot Variant[/b] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]). Both are read. Used when the options of [ResourceTextSerializer] or [INI] are [code]null[/code]; see [member INI.value_style].
 			[b]Note:[/b] This setting replaces the bool [code]filesystem/resources/text_formats/ini_plain_values[/code]. If a [code]project.godot[/code] still has the bool and this setting is the default, the bool is used.
 		</member>
 		<member name="filesystem/resources/text_formats/sort_keys" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], keys are written in alphabetical order into [code].json[/code], [code].ini[/code], [code].xml[/code] and [code].toml[/code] resource files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.sort_keys].
 		</member>
 		<member name="filesystem/resources/text_formats/xml_declaration" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], [code].xml[/code] resource files start with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.xml_declaration].
+			If [code]true[/code], [code].xml[/code] resource files start with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member XML.declaration].
 		</member>
 		<member name="filesystem/scene_formats/animation_fps" type="float" setter="" getter="" default="30.0">
 			The frame rate used to bake animations when [ResourceLoader] loads a [code].gltf[/code], [code].glb[/code] or [code].fbx[/code] file that is not imported by the editor (for example from [code]user://[/code]). Same as the [code]bake_fps[/code] parameter of [method GLTFDocument.generate_scene]. Read on every load.
@@ -1826,19 +1871,19 @@
 			[b]Note:[/b] This property is implemented only on Windows.
 		</member>
 		<member name="input_devices/icons/generic_gamepad" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for gamepads of unknown make ([constant InputIconServer.INPUT_ICON_FAMILY_GENERIC_GAMEPAD]); also the second choice for the Xbox, PlayStation and Nintendo families. Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for gamepads of unknown make ([constant InputIconServer.INPUT_ICON_FAMILY_GENERIC_GAMEPAD]); also the second choice for the Xbox, PlayStation and Nintendo families. Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/keyboard_mouse" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for keys and mouse buttons ([constant InputIconServer.INPUT_ICON_FAMILY_KEYBOARD_MOUSE]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for keys and mouse buttons ([constant InputIconServer.INPUT_ICON_FAMILY_KEYBOARD_MOUSE]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/nintendo" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for Nintendo gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_NINTENDO]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for Nintendo gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_NINTENDO]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/playstation" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for PlayStation gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_PLAYSTATION]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for PlayStation gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_PLAYSTATION]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/icons/xbox" type="String" setter="" getter="" default="&quot;&quot;">
-			Path of the [InputIconSet] for Xbox and XInput gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_XBOX]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_set] overrides it at runtime. Empty means no set.
+			Path of the [InputIconTheme] for Xbox and XInput gamepads ([constant InputIconServer.INPUT_ICON_FAMILY_XBOX]). Loaded by [InputIconServer] on first use; [method InputIconServer.set_icon_theme] overrides it at runtime. Empty means no set.
 		</member>
 		<member name="input_devices/joypads/ignore_joypad_on_unfocused_application" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], joypad input (including motion sensors) and LED light changes will be ignored and joypad vibration will be stopped when the application is not focused.
@@ -3902,7 +3947,7 @@
 			The time in seconds that [method SettingsServer.apply_with_confirmation] waits for [method SettingsServer.confirm_changes] by default. When the time is over, the previous values are restored. Used when [method SettingsServer.apply_with_confirmation] is called without a timeout, and for values with [constant SettingsServer.SETTING_FLAG_CONFIRM] in [constant SettingsServer.APPLY_MODE_IMMEDIATE].
 		</member>
 		<member name="settings/general/default_format" type="int" setter="" getter="" default="1">
-			The text format of the settings files, a value of [enum ResourceTextSerializer.Format]: [constant ResourceTextSerializer.FORMAT_INI] (plain INI that players can edit, the default), [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV], [constant ResourceTextSerializer.FORMAT_XML], [constant ResourceTextSerializer.FORMAT_TOML] or [constant ResourceTextSerializer.FORMAT_YAML]. The file extension always follows the format. A domain can use another format with its own [code]settings/&lt;domain&gt;/override_format[/code] and [code]settings/&lt;domain&gt;/format[/code]. CSV is only used by [ListSettingsServer] domains whose list fits the CSV format (see [method ResourceTextSerializer.can_serialize]); a format that is not available (TOML or YAML with its module disabled) can't be used either. These domains use INI instead and print a warning once. See [method SettingsServerManager.get_storage_format].
+			The text format of the settings files, a value of [enum ResourceTextSerializer.Format]: [constant ResourceTextSerializer.FORMAT_INI] (plain INI that players can edit, the default), [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV], [constant ResourceTextSerializer.FORMAT_XML], [constant ResourceTextSerializer.FORMAT_TOML] or [constant ResourceTextSerializer.FORMAT_YAML]. The file extension always follows the format. A domain can use another format with its own [code]settings/&lt;domain&gt;/override_format[/code] and [code]settings/&lt;domain&gt;/format[/code]. CSV is only used by [RecordSettingsServer] domains whose list fits the CSV format (see [method ResourceTextSerializer.can_serialize]); a format that is not available (TOML or YAML with its module disabled) can't be used either. These domains use INI instead and print a warning once. See [method SettingsServerManager.get_storage_format].
 		</member>
 		<member name="settings/general/folder" type="String" setter="" getter="" default="&quot;user://settings&quot;">
 			The folder with the settings files. A settings server stores its file as [code]&lt;folder&gt;/&lt;file_name&gt;.&lt;extension of the format&gt;[/code], with the file name and format of its domain group [code]settings/&lt;domain&gt;/[/code], unless [member SettingsServer.file_path] is set at runtime. Keep it in [code]user://[/code]: [code]res://[/code] is read-only in exported games.
@@ -4032,6 +4077,24 @@
 		</member>
 		<member name="settings/xr/override_format" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the [code]"xr"[/code] domain ([XRSettingsServer]) stores its file in [member settings/xr/format] instead of [member settings/general/default_format]. Only defined when the engine is built with the OpenXR module.
+		</member>
+		<member name="statistics/auto_load_packs" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and [member statistics/enabled] is [code]true[/code], [StatisticsServer] loads every [code]statistics.json[/code] of a pack that [PCKPackageServer] mounts, and unloads these [Statistics] when the pack is unmounted. If [code]false[/code], the game calls [method StatisticsServer.load_statistics] for the packs it accepts.
+		</member>
+		<member name="statistics/auto_save" type="int" setter="" getter="" default="0">
+			When [StatisticsServer] saves on its own in a running game with [member statistics/enabled], besides quit: [code]0[/code] ([constant StatisticsServer.AUTO_SAVE_ON_UNLOCK]) when an achievement unlocks (values alone are not saved mid-session: call [method StatisticsServer.save] after important changes, or use [code]1[/code]), [code]1[/code] ([constant StatisticsServer.AUTO_SAVE_INTERVAL]) every [member statistics/auto_save_interval] seconds, [code]2[/code] ([constant StatisticsServer.AUTO_SAVE_NEVER]) only on [method StatisticsServer.save] and on quit. Except with [code]2[/code], it also saves when the window loses focus and when the app is paused.
+		</member>
+		<member name="statistics/auto_save_interval" type="float" setter="" getter="" default="60.0">
+			The seconds between two saves of [StatisticsServer] with [constant StatisticsServer.AUTO_SAVE_INTERVAL]. A save happens only when a value changed.
+		</member>
+		<member name="statistics/definitions" type="String" setter="" getter="" default="&quot;&quot;">
+			The [Statistics] resource of the game ([code].tres[/code], [code].res[/code] or [code]statistics.json[/code]). A game with [member statistics/enabled] loads it at start, before the autoloads.
+		</member>
+		<member name="statistics/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a game loads [member statistics/values] and [member statistics/definitions] at start, saves as set in [member statistics/auto_save] and loads packs as set in [member statistics/auto_load_packs]. If [code]false[/code], [StatisticsServer] does none of this on its own; the calls from code ([method StatisticsServer.load_statistics], [method StatisticsServer.add_value], ...) work either way.
+		</member>
+		<member name="statistics/values" type="String" setter="" getter="" default="&quot;user://statistics.cfg&quot;">
+			The file [StatisticsServer] loads at the start of a game and saves the values to. Use a different file than [member achievements/states]: each save writes the whole file. [member StatisticsServer.save_path] overrides it. On the web it must start with [code]user://[/code].
 		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.

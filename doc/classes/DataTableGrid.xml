@@ -1,0 +1,625 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataTableGrid" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control that shows and edits the cells of a [DataTable].
+	</brief_description>
+	<description>
+		[DataTableGrid] draws the cells of its [member table]: column titles with the column type and the sort arrow, row numbers, and one line per row. It draws only the visible rows (all rows have the same height), so a table with 100,000 rows scrolls as fast as one with 100. There is no item per cell; the grid reads the cells from the table while drawing and redraws only when the table emits one of its signals.
+		[b]Sorting:[/b] a click on a column title sorts the view by that column (ascending, descending, unsorted). Sorting changes only the order in which the grid shows the rows; the table keeps its order. Row indices in the methods and signals are always table rows; use [method get_view_row] and [method get_table_row] to convert.
+		[b]Selection:[/b] see [member select_mode]. The keyboard moves the selected cell with the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd]; [kbd]Shift[/kbd] extends the selection and [kbd]Ctrl + A[/kbd] selects everything. [kbd]Ctrl + C[/kbd] copies the selected cells as tab-separated text, the format spreadsheets use; [kbd]Ctrl + V[/kbd] pastes such text from the selected cell on and reports it with one [signal cells_pasted].
+		[b]Editing:[/b] if [member editable] is [code]true[/code], [kbd]Enter[/kbd], [kbd]F2[/kbd] or a double click opens an editor over the cell: a [SpinBox] for [int] columns and [float] columns with a range hint, an [OptionButton] for columns with an enum hint, a [ColorPickerButton] for [Color] columns, a [TextEdit] with one line per item for [PackedStringArray] columns (and for [PackedStringArray] cells of columns without a type, such as plural forms) and a [LineEdit] for every other type. [bool] cells are check boxes that toggle with a click or [kbd]Space[/kbd]. [kbd]Enter[/kbd] or [kbd]Tab[/kbd] applies the value, [kbd]Escape[/kbd] cancels. Override [method _create_cell_editor] for other editors, [method _get_cell_background_color], [method _get_cell_font_color] and [method _get_cell_tooltip] to mark single cells, and [method _get_cell_text] with [method _parse_cell_text] for another text format of the values. [kbd]Delete[/kbd] emits [signal rows_removal_requested] and [kbd]Insert[/kbd] emits [signal row_add_requested]; the grid does not remove or add rows itself.
+		[b]Header editing:[/b] with [member column_edit], the user can rename a column in place (double click on the title or [kbd]Shift + F2[/kbd]), change its type (a click on the type in the title opens a menu; a change that loses cells asks first), and use the column menu (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]; see [method get_column_menu]) to sort, insert and remove columns. Each edit emits [signal column_edit_requested]; with [member commit_edits] the grid also changes the table.
+		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written.
+		[b]Filter:[/b] [member filter_text] shows only the rows that match it, see [method _filter_row].
+		[b]Paging:[/b] [member row_offset] and [member row_limit] cut the view to a page: the view rows from [member row_offset] up to, not including, [code]row_offset + row_limit[/code] of the sorted and filtered order, so sorting and filtering always cover the whole table and a page change copies no rows. The selection stays in table rows across pages. [kbd]Ctrl + A[/kbd] selects every row of the table, not only the shown page (as a spreadsheet does), and [kbd]Ctrl + C[/kbd] copies all of them. [kbd]Delete[/kbd] with selected rows on other pages asks first ("Remove 100,000 rows? 99,000 of them are on other pages."). The page stays inside the shown rows when rows are removed or the filter hides rows. [kbd]Ctrl + Page Down[/kbd] and [kbd]Ctrl + Page Up[/kbd] step one page ([member row_limit] rows) and stop at the first and the last page; the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd] stay on the shown page. [method ensure_cell_visible] shows the page of a row.
+		[b]Touch and accessibility:[/b] on a touchscreen, a finger that moves more than [member ProjectSettings.gui/common/default_scroll_deadzone] (at least 8 pixels) scrolls the grid and lets it coast; a tap selects the cell and a double tap edits it. Screen readers see a table with column headers and the rows and cells in view.
+		[codeblocks]
+		[gdscript]
+		var table = DataTable.new()
+		table.add_column(&amp;"name", TYPE_STRING)
+		table.add_column(&amp;"hp", TYPE_INT)
+		table.add_row({ "name": "Archer", "hp": 40 })
+		table.add_row({ "name": "Knight", "hp": 55 })
+
+		var grid = DataTableGrid.new()
+		grid.table = table
+		grid.sort_column = table.find_column(&amp;"hp")
+		grid.cell_edited.connect(func(row, column, value): print(row, " ", column, " = ", value))
+		add_child(grid)
+		[/gdscript]
+		[csharp]
+		var table = new DataTable();
+		table.AddColumn("name", Variant.Type.String);
+		table.AddColumn("hp", Variant.Type.Int);
+		table.AddRow(new Godot.Collections.Dictionary { { "name", "Archer" }, { "hp", 40 } });
+		table.AddRow(new Godot.Collections.Dictionary { { "name", "Knight" }, { "hp", 55 } });
+
+		var grid = new DataTableGrid();
+		grid.Table = table;
+		grid.SortColumn = table.FindColumn("hp");
+		grid.CellEdited += (row, column, value) =&gt; GD.Print(row, " ", column, " = ", value);
+		AddChild(grid);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_create_cell_editor" qualifiers="virtual">
+			<return type="Control" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the editor shown over the cell at [param row] and [param column], or [code]null[/code] for the default editor of the column type. The grid adds the editor as its child, places it over the cell, focuses it and frees it when the edit ends. While the user types, the editor reports its value with [method set_cell_edit_value]; [kbd]Enter[/kbd], [kbd]Tab[/kbd] or a focus change applies the last reported value, [kbd]Escape[/kbd] cancels. Before [kbd]Enter[/kbd] or [kbd]Tab[/kbd] is handled, the editor loses the focus, so an editor that applies typed text on focus loss can still report it. An editor can also apply at once with [method submit_cell_edit] or end the edit with [method cancel_cell_edit]. Without a reported value, the edit is canceled.
+				[codeblocks]
+				[gdscript]
+				func _create_cell_editor(row, column):
+					if column != 2:
+						return null
+					var slider = HSlider.new()
+					slider.value = table.get_cell(row, column)
+					slider.value_changed.connect(set_cell_edit_value)
+					return slider
+				[/gdscript]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="_filter_row" qualifiers="virtual const">
+			<return type="bool" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="text" type="String" />
+			<param index="2" name="column" type="int" />
+			<description>
+				Called for every table row when the filter changes. Returns [code]true[/code] if the row matches [param text] in [param column] ([constant FILTER_ALL_COLUMNS]: any column). The default matches the text of the cells, case-insensitive unless [member filter_case_sensitive] is set. Override it for other matching, such as a source that searches itself.
+			</description>
+		</method>
+		<method name="_get_cell_background_color" qualifiers="virtual const">
+			<return type="Color" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns a background color for the cell, drawn under its text, for example for invalid cells or unsaved edits. A color with an alpha of [code]0[/code] (the default) draws no background. Called for every drawn cell, so keep it fast.
+			</description>
+		</method>
+		<method name="_get_cell_font_color" qualifiers="virtual const">
+			<return type="Color" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the text color of the cell. A color with an alpha of [code]0[/code] (the default) uses [theme_item font_color] or [theme_item font_selected_color].
+			</description>
+		</method>
+		<method name="_get_cell_text" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the text of the cell: it is drawn, matched by the filter and measured for the column width, it is the text a [LineEdit] editor starts with, and it is copied. The default is the value as text (the name of the item for an enum column). Override it to show a value in another format, such as seconds as [code]1:05.250[/code], and override [method _parse_cell_text] to read that format back. Sorting still uses the values of the table, not this text. Called for every drawn cell, so keep it fast.
+			</description>
+		</method>
+		<method name="_get_cell_tooltip" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the tooltip of the cell, for example a validation message. An empty text (the default) shows the cell text.
+			</description>
+		</method>
+		<method name="_get_column_types" qualifiers="virtual const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the [enum Variant.Type]s the type menu of [param column] offers. The default (an empty array) offers every type a column can have. Override it for sources with limits, such as files that store only text.
+			</description>
+		</method>
+		<method name="_get_drop_value" qualifiers="virtual const">
+			<return type="Variant" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="data" type="Variant" />
+			<description>
+				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
+			</description>
+		</method>
+		<method name="_parse_cell_text" qualifiers="virtual const">
+			<return type="Variant" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="text" type="String" />
+			<description>
+				Returns the value for [param text] typed in a [LineEdit] editor of the cell or pasted into it, read in the format of [method _get_cell_text], or [code]null[/code] if the text is not valid in that format. With the default ([code]null[/code]) the text is converted by the type of the column.
+			</description>
+		</method>
+		<method name="apply_column_edit">
+			<return type="bool" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="action" type="int" enum="DataTableGrid.ColumnAction" />
+			<param index="2" name="value" type="Variant" default="null" />
+			<description>
+				Applies a header edit if [member column_edit] allows it and the grid and the column are editable, and returns [code]true[/code] if it did. Nothing happens, and [code]false[/code] is returned, for an empty name, a name the table has already, or a type the column has already.
+				With [member commit_edits] the grid changes the table; either way [signal column_edit_requested] is emitted. What [param value] is depends on [param action]:
+				- [constant COLUMN_ACTION_RENAME]: the new name.
+				- [constant COLUMN_ACTION_RETYPE]: the new [enum Variant.Type] (the cells that do not convert become absent; the header UI asks before that).
+				- [constant COLUMN_ACTION_INSERT]: [param column] is the position of the new column; [param value] may be a [Dictionary] with [code]"name"[/code] and [code]"type"[/code] (default: a free name such as [code]column_1[/code], type [constant @GlobalScope.TYPE_NIL]). The signal reports the chosen name and type in a dictionary.
+				- [constant COLUMN_ACTION_REMOVE]: not used.
+				- [constant COLUMN_ACTION_ROW_HEADER]: [code]true[/code] makes the column [param column] the row header ([member DataTable.key_column]; only a String or int column), [code]false[/code] clears the key column ([param column] is not used). The column menu entry "Use as Row Header" does this.
+			</description>
+		</method>
+		<method name="begin_rename_column">
+			<return type="bool" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Opens the inline name editor over the title of [param column]: Enter applies it (as [constant COLUMN_ACTION_RENAME]), Escape or a click elsewhere cancels. A double click on a title and [kbd]Shift + F2[/kbd] do the same. Returns [code]false[/code] if [member column_edit] has no [constant COLUMN_PERMISSION_RENAME], the grid or the column is not editable, or the titles are hidden.
+			</description>
+		</method>
+		<method name="cancel_cell_edit">
+			<return type="void" />
+			<description>
+				Closes the open cell editor without changing the cell. Does nothing if no cell is being edited.
+			</description>
+		</method>
+		<method name="deselect_all">
+			<return type="void" />
+			<description>
+				Deselects all rows and cells and removes the selected cell.
+			</description>
+		</method>
+		<method name="edit_cell">
+			<return type="bool" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Selects the cell and opens its editor. In [constant SELECTION_KIND_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]) or no editor could be created.
+			</description>
+		</method>
+		<method name="ensure_cell_visible">
+			<return type="void" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Scrolls so that the cell at [param row] and [param column] is visible. With a [param column] of [code]-1[/code], only scrolls vertically.
+			</description>
+		</method>
+		<method name="get_cell_edit_value" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the value the open cell editor reported last with [method set_cell_edit_value], or the cell value when the edit started.
+			</description>
+		</method>
+		<method name="get_cell_rect" qualifiers="const">
+			<return type="Rect2" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Returns the rectangle of the cell in the grid's coordinates, with the current scrolling. The rectangle can be outside the visible area.
+			</description>
+		</method>
+		<method name="get_column_menu">
+			<return type="PopupMenu" />
+			<description>
+				Returns the menu of the column titles (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]), created at the first call. Its items sort, rename, change the type, insert and remove the column and copy its name, as far as [member column_edit] allows. Add your own items with ids from 100 and connect to its [signal PopupMenu.id_pressed]; [method get_column_menu_column] is the column of the open menu.
+			</description>
+		</method>
+		<method name="get_column_menu_column" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the column of the title the column menu was opened on, or [code]-1[/code].
+			</description>
+		</method>
+		<method name="get_column_width" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns the width of [param column] in pixels: the width set with [method set_column_width], or else a width measured from the title and the first rows. Expanding columns (see [method set_column_expand]) are wider on screen by their share of the free width. Returns [code]0[/code] for the key column of the table when it is shown as the row header.
+			</description>
+		</method>
+		<method name="get_selected_cell" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+				Returns the selected cell, the one the keyboard moves and edits: [code]x[/code] is the column and [code]y[/code] the table row. Both are [code]-1[/code] if no cell is selected.
+			</description>
+		</method>
+		<method name="get_selected_row_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of selected rows without building the list of [method get_selected_rows]. The selection is kept as ranges of rows, so this and [kbd]Ctrl + A[/kbd] take the same time for 100 and for 100,000 rows. In [constant SELECTION_KIND_CELLS], it is the number of rows of the selected cells.
+			</description>
+		</method>
+		<method name="get_selected_rows" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the selected table rows in ascending order. In [constant SELECTION_KIND_CELLS], these are the rows of the selected cells.
+			</description>
+		</method>
+		<method name="get_shown_row_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of rows the view shows: the table's rows without the ones the filter hides.
+			</description>
+		</method>
+		<method name="get_table_row" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="view_row" type="int" />
+			<description>
+				Returns the table row shown at position [param view_row] of the grid. Without sorting, both are the same.
+			</description>
+		</method>
+		<method name="get_view_row" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="row" type="int" />
+			<description>
+				Returns the position at which the grid shows the table row [param row]. Without sorting, both are the same. Returns [code]-1[/code] for a row hidden by the filter (see [member filter_text]).
+			</description>
+		</method>
+		<method name="is_column_editable" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns [code]true[/code] if the cells of [param column] can be edited. See [method set_column_editable].
+			</description>
+		</method>
+		<method name="is_column_expand" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns [code]true[/code] if [param column] takes a share of the free width. See [method set_column_expand].
+			</description>
+		</method>
+		<method name="is_editing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a cell editor is open.
+			</description>
+		</method>
+		<method name="is_row_selected" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="row" type="int" />
+			<description>
+				Returns [code]true[/code] if the table row [param row] is selected.
+			</description>
+		</method>
+		<method name="select_cell">
+			<return type="void" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Selects the cell at [param row] and [param column] and scrolls to it. In [constant SELECTION_KIND_ROW] and [constant SELECTION_KIND_ROWS], its row becomes the only selected row. Emits [signal selection_changed]. Does nothing while the table has no columns.
+			</description>
+		</method>
+		<method name="select_row">
+			<return type="void" />
+			<param index="0" name="row" type="int" />
+			<param index="1" name="single" type="bool" default="true" />
+			<description>
+				Selects the table row [param row]. If [param single] is [code]true[/code] (or in [constant SELECTION_KIND_ROW]), the other rows are deselected. In [constant SELECTION_KIND_CELLS], selects all cells of the row. Emits [signal selection_changed].
+			</description>
+		</method>
+		<method name="set_cell_edit_value">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Called by the open cell editor (see [method _create_cell_editor]) with its current value. The grid applies it on [kbd]Enter[/kbd], [kbd]Tab[/kbd] or when the focus leaves the editor.
+			</description>
+		</method>
+		<method name="set_column_editable">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="editable" type="bool" />
+			<description>
+				If [param editable] is [code]false[/code], the cells of [param column] cannot be edited, for example a key column. Columns are editable by default.
+			</description>
+		</method>
+		<method name="set_column_expand">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="expand" type="bool" />
+			<description>
+				If [param expand] is [code]true[/code], [param column] takes a share of the width that the columns leave free.
+			</description>
+		</method>
+		<method name="set_column_width">
+			<return type="void" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="width" type="int" />
+			<description>
+				Sets the width of [param column] in pixels. [code]0[/code] measures the width from the title and the first rows. The user can drag the right edge of a column title to change it.
+			</description>
+		</method>
+		<method name="set_filter">
+			<return type="void" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="column" type="int" default="-1" />
+			<description>
+				Sets [member filter_text] and [member filter_column] together, so the rows are filtered once.
+			</description>
+		</method>
+		<method name="submit_cell_edit">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Closes the open cell editor and applies [param value] to the edited cell: converted to the column type, written to the table if [member commit_edits] is [code]true[/code], and reported with [signal cell_edited] if it differs from the cell.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="clip_contents" type="bool" setter="set_clip_contents" getter="is_clipping_contents" overrides="Control" default="true" />
+		<member name="column_edit" type="int" setter="set_column_edit" getter="get_column_edit" enum="DataTableGrid.ColumnPermission" is_bitfield="true" default="8">
+			The header edits the grid offers, a combination of [enum ColumnPermission] flags. Rename, type and structure edits also need [member editable] and an editable column (see [method set_column_editable]).
+		</member>
+		<member name="column_titles_visible" type="bool" setter="set_column_titles_visible" getter="is_column_titles_visible" default="true">
+			If [code]true[/code], the column titles are shown above the rows.
+		</member>
+		<member name="column_types_visible" type="bool" setter="set_column_types_visible" getter="is_column_types_visible" default="true">
+			If [code]true[/code], the column titles show the type of the column.
+		</member>
+		<member name="commit_edits" type="bool" setter="set_commit_edits" getter="is_commit_edits" default="true">
+			If [code]true[/code], edited and pasted values are written to the table. If [code]false[/code], the grid only emits [signal cell_edited] and the owner writes the value, for example through an undo history.
+		</member>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]true[/code], cells can be edited and pasted, and [kbd]Delete[/kbd] and [kbd]Insert[/kbd] emit [signal rows_removal_requested] and [signal row_add_requested].
+		</member>
+		<member name="filter_case_sensitive" type="bool" setter="set_filter_case_sensitive" getter="is_filter_case_sensitive" default="false">
+			If [code]true[/code], the default of [method _filter_row] matches the case of the text.
+		</member>
+		<member name="filter_column" type="int" setter="set_filter_column" getter="get_filter_column" default="-1">
+			The column the filter looks at, or [constant FILTER_ALL_COLUMNS] for every column.
+		</member>
+		<member name="filter_text" type="String" setter="set_filter_text" getter="get_filter_text" default="&quot;&quot;">
+			Shows only the rows that match this text (see [method _filter_row]); an empty text shows every row. The filter hides rows in the view only: selection, sorting, copy, paste and the keys use the shown rows, and the table and the table rows in the signals stay the same. Rows added later stay shown until the filter changes. When no row matches, the grid says so.
+		</member>
+		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="row_header" type="int" setter="set_row_header" getter="get_row_header" enum="DataTableGrid.RowHeaderMode" default="0">
+			What the pinned gutter left of the rows shows; it stays while the columns scroll. A click on it selects the row. With the keys, the corner shows the name of the key column and the key column is not drawn again among the columns.
+		</member>
+		<member name="row_limit" type="int" setter="set_row_limit" getter="get_row_limit" default="0">
+			The number of view rows shown from [member row_offset] on. [code]0[/code] shows all rows from the offset. See [b]Paging[/b] in the description.
+		</member>
+		<member name="row_number_offset" type="int" setter="set_row_number_offset" getter="get_row_number_offset" default="0">
+			The number added to the row numbers in the row header. A [DataTableContainer] that pages a file with a [DataTableView] sets it to the first row of the page, so the rows show as [code]3073[/code] to [code]4096[/code].
+		</member>
+		<member name="row_offset" type="int" setter="set_row_offset" getter="get_row_offset" default="0">
+			The first view row shown (a position in the sorted and filtered order, not a table row). Setting it scrolls the grid to the top and emits [signal row_range_changed]. An offset after the last row shows no rows. With a [DataTableContainer], set [member DataTableContainer.page_size] and [member DataTableContainer.page] instead.
+		</member>
+		<member name="select_mode" type="int" setter="set_select_mode" getter="get_select_mode" enum="DataTableGrid.SelectionKind" default="1">
+			How rows and cells are selected.
+		</member>
+		<member name="sort_column" type="int" setter="set_sort_column" getter="get_sort_column" default="-1">
+			The column by which the view is sorted, or [constant SORT_COLUMN_NONE] to show the rows in table order. Setting it sorts again; editing a cell keeps the rows in place until then. The table does not change; to sort the data, use [method DataTable.sort_rows].
+		</member>
+		<member name="sort_order" type="int" setter="set_sort_order" getter="get_sort_order" enum="DataTable.SortOrder" default="0">
+			The order of the sorted view. See [member sort_column].
+		</member>
+		<member name="sortable" type="bool" setter="set_sortable" getter="is_sortable" default="true">
+			If [code]true[/code], a left click on a column title sorts the view by that column: ascending, then descending, then unsorted. [signal column_title_clicked] is emitted either way.
+		</member>
+		<member name="table" type="DataTable" setter="set_table" getter="get_table">
+			The table whose cells are shown. The grid follows its signals: changed cells are drawn again, added and removed rows keep the selection on the same rows.
+		</member>
+	</members>
+	<signals>
+		<signal name="cell_activated">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<description>
+				Emitted when a cell that cannot be edited is double-clicked or [kbd]Enter[/kbd] is pressed on it.
+			</description>
+		</signal>
+		<signal name="cell_clicked">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="at_position" type="Vector2" />
+			<param index="3" name="mouse_button_index" type="int" />
+			<description>
+				Emitted when a cell is clicked with any mouse button, after the selection changed. Use it to show a context menu for the selected rows.
+			</description>
+		</signal>
+		<signal name="cell_edited">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Emitted when the user changed a cell by editing or toggling. [param value] has the column type. With [member commit_edits], the table already holds the value. A paste emits [signal cells_pasted] instead.
+			</description>
+		</signal>
+		<signal name="cells_pasted">
+			<param index="0" name="rows" type="PackedInt32Array" />
+			<param index="1" name="columns" type="PackedInt32Array" />
+			<param index="2" name="values" type="Array" />
+			<description>
+				Emitted once per paste ([kbd]Ctrl + V[/kbd]) with every changed cell: the table row, the column and the new value (of the column type) at the same index. Cells that are read-only, unchanged or do not convert are left out. With [member commit_edits], the table already holds the values; without it, the owner applies them, for example as one undo step.
+			</description>
+		</signal>
+		<signal name="column_edit_requested">
+			<param index="0" name="column" type="int" />
+			<param index="1" name="action" type="int" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Emitted when a header edit was asked for, by the user in the title or the column menu or by [method apply_column_edit], after the grid changed the table if [member commit_edits] is on. [param action] is a [enum ColumnAction]; [param value] is the new name, the new [enum Variant.Type], or for an insert a [Dictionary] with the [code]"name"[/code] and [code]"type"[/code] of the new column ([param column] is its position). Without [member commit_edits] the owner applies the edit, for example as an undo action.
+			</description>
+		</signal>
+		<signal name="column_title_clicked">
+			<param index="0" name="column" type="int" />
+			<param index="1" name="at_position" type="Vector2" />
+			<param index="2" name="mouse_button_index" type="int" />
+			<description>
+				Emitted when a column title is clicked, after sorting (see [member sortable]).
+			</description>
+		</signal>
+		<signal name="empty_clicked">
+			<param index="0" name="at_position" type="Vector2" />
+			<param index="1" name="mouse_button_index" type="int" />
+			<description>
+				Emitted when the area below the last row is clicked, for example to show a menu that adds rows.
+			</description>
+		</signal>
+		<signal name="filter_changed">
+			<description>
+				Emitted when [member filter_text], [member filter_column] or [member filter_case_sensitive] changed, and when the shown rows changed while a filter is set (rows added or removed, the table reloaded).
+			</description>
+		</signal>
+		<signal name="row_add_requested">
+			<param index="0" name="row" type="int" />
+			<description>
+				Emitted when [kbd]Insert[/kbd] is pressed in an [member editable] grid. [param row] is the table row after the selected cell, or the row count if no cell is selected. The grid does not add the row itself.
+			</description>
+		</signal>
+		<signal name="row_range_changed">
+			<description>
+				Emitted when [member row_offset] or [member row_limit] changed.
+			</description>
+		</signal>
+		<signal name="rows_removal_requested">
+			<param index="0" name="rows" type="PackedInt32Array" />
+			<description>
+				Emitted when [kbd]Delete[/kbd] is pressed in an [member editable] grid with selected rows (after the user confirmed, if some of the rows are not on the shown page). [param rows] are the selected table rows in ascending order. The grid does not remove the rows itself.
+			</description>
+		</signal>
+		<signal name="selection_changed">
+			<description>
+				Emitted when the selected rows or cells, or the selected cell, changed.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="ROW_HEADER_AUTO" value="0" enum="RowHeaderMode">
+			The keys of [member DataTable.key_column] if the table has a key column, else the row numbers.
+		</constant>
+		<constant name="ROW_HEADER_NUMBERS" value="1" enum="RowHeaderMode">
+			The table row numbers, from 1.
+		</constant>
+		<constant name="ROW_HEADER_KEY" value="2" enum="RowHeaderMode">
+			The keys of [member DataTable.key_column] in title style, as wide as the widest key of the page up to [theme_item row_header_max_width]. Without a key column: the row numbers.
+		</constant>
+		<constant name="ROW_HEADER_NONE" value="3" enum="RowHeaderMode">
+			No gutter.
+		</constant>
+		<constant name="SELECTION_KIND_ROW" value="0" enum="SelectionKind">
+			One row is selected at a time.
+		</constant>
+		<constant name="SELECTION_KIND_ROWS" value="1" enum="SelectionKind">
+			Several rows can be selected: [kbd]Ctrl[/kbd] + click toggles a row, [kbd]Shift[/kbd] + click or [kbd]Shift[/kbd] + arrow selects a range.
+		</constant>
+		<constant name="SELECTION_KIND_CELLS" value="2" enum="SelectionKind">
+			A rectangle of cells is selected, from the cell where the selection started to the selected cell, as in a spreadsheet.
+		</constant>
+		<constant name="SELECTION_KIND_NONE" value="3" enum="SelectionKind">
+			Nothing can be selected: clicks and keys select nothing and the keys only scroll. Clicks are still reported by [signal cell_clicked], so a read-only list such as a leaderboard works.
+		</constant>
+		<constant name="COLUMN_ACTION_RENAME" value="0" enum="ColumnAction">
+			Gives the column another name.
+		</constant>
+		<constant name="COLUMN_ACTION_RETYPE" value="1" enum="ColumnAction">
+			Changes the type of the column; the cells are converted.
+		</constant>
+		<constant name="COLUMN_ACTION_INSERT" value="2" enum="ColumnAction">
+			Inserts a new column.
+		</constant>
+		<constant name="COLUMN_ACTION_REMOVE" value="3" enum="ColumnAction">
+			Removes the column.
+		</constant>
+		<constant name="COLUMN_ACTION_ROW_HEADER" value="4" enum="ColumnAction">
+			Uses a column as the row header (the key column of the table), or clears it.
+		</constant>
+		<constant name="COLUMN_PERMISSION_NONE" value="0" enum="ColumnPermission" is_bitfield="true">
+			No header edits.
+		</constant>
+		<constant name="COLUMN_PERMISSION_RENAME" value="1" enum="ColumnPermission" is_bitfield="true">
+			The user can rename a column: double click on its title or [kbd]Shift + F2[/kbd] edits the name in place.
+		</constant>
+		<constant name="COLUMN_PERMISSION_RETYPE" value="2" enum="ColumnPermission" is_bitfield="true">
+			The user can change the type of a column: the type in the title opens a menu of the types of [method _get_column_types]. A change that loses cells asks first.
+		</constant>
+		<constant name="COLUMN_PERMISSION_STRUCTURE" value="4" enum="ColumnPermission" is_bitfield="true">
+			The user can insert and remove columns with the column menu.
+		</constant>
+		<constant name="COLUMN_PERMISSION_RESIZE" value="8" enum="ColumnPermission" is_bitfield="true">
+			The user can drag the right edge of a title to change the width of the column.
+		</constant>
+		<constant name="SORT_COLUMN_NONE" value="-1">
+			The value of [member sort_column] for a view in table order.
+		</constant>
+		<constant name="FILTER_ALL_COLUMNS" value="-1">
+			The value of [member filter_column] for every column.
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="font_color" data_type="color" type="Color" default="Color(0.7, 0.7, 0.7, 1)">
+			Text color of the cells.
+		</theme_item>
+		<theme_item name="font_disabled_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 0.5)">
+			Color of the row numbers, the type names in the titles and the dash of absent cells.
+		</theme_item>
+		<theme_item name="font_selected_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			Text color of selected cells.
+		</theme_item>
+		<theme_item name="guide_color" data_type="color" type="Color" default="Color(0.7, 0.7, 0.7, 0.25)">
+			Color of the lines between rows and columns.
+		</theme_item>
+		<theme_item name="row_header_duplicate_color" data_type="color" type="Color" default="Color(1, 0.45, 0.4, 1)">
+			Text color of a key in the row header that an earlier row uses already.
+		</theme_item>
+		<theme_item name="title_button_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
+			Text color of the column titles.
+		</theme_item>
+		<theme_item name="h_separation" data_type="constant" type="int" default="4">
+			Horizontal space between the text and the edges of a cell.
+		</theme_item>
+		<theme_item name="row_header_max_width" data_type="constant" type="int" default="200">
+			The largest width of the row header with keys ([constant ROW_HEADER_KEY]); longer keys are cut.
+		</theme_item>
+		<theme_item name="v_separation" data_type="constant" type="int" default="4">
+			Vertical space added to the text height of a row.
+		</theme_item>
+		<theme_item name="font" data_type="font" type="Font">
+			Font of the cells and row numbers.
+		</theme_item>
+		<theme_item name="title_button_font" data_type="font" type="Font">
+			Font of the column titles.
+		</theme_item>
+		<theme_item name="font_size" data_type="font_size" type="int">
+			Font size of the cells and row numbers.
+		</theme_item>
+		<theme_item name="title_button_font_size" data_type="font_size" type="int">
+			Font size of the column titles.
+		</theme_item>
+		<theme_item name="checked" data_type="icon" type="Texture2D">
+			Icon of a [bool] cell that is [code]true[/code].
+		</theme_item>
+		<theme_item name="sort_ascending" data_type="icon" type="Texture2D">
+			Arrow in the title of the [member sort_column] when sorted ascending.
+		</theme_item>
+		<theme_item name="sort_descending" data_type="icon" type="Texture2D">
+			Arrow in the title of the [member sort_column] when sorted descending.
+		</theme_item>
+		<theme_item name="unchecked" data_type="icon" type="Texture2D">
+			Icon of a [bool] cell that is [code]false[/code].
+		</theme_item>
+		<theme_item name="cursor" data_type="style" type="StyleBox">
+			Frame of the selected cell while the grid has the focus.
+		</theme_item>
+		<theme_item name="cursor_unfocused" data_type="style" type="StyleBox">
+			Frame of the selected cell while the grid does not have the focus.
+		</theme_item>
+		<theme_item name="focus" data_type="style" type="StyleBox">
+			Drawn over the grid while it has the focus.
+		</theme_item>
+		<theme_item name="hovered" data_type="style" type="StyleBox">
+			Background of the row under the mouse.
+		</theme_item>
+		<theme_item name="panel" data_type="style" type="StyleBox">
+			Background of the grid.
+		</theme_item>
+		<theme_item name="selected" data_type="style" type="StyleBox">
+			Background of selected rows and cells while the grid does not have the focus.
+		</theme_item>
+		<theme_item name="selected_focus" data_type="style" type="StyleBox">
+			Background of selected rows and cells while the grid has the focus.
+		</theme_item>
+		<theme_item name="title_button_normal" data_type="style" type="StyleBox">
+			Background of the column titles and the row numbers.
+		</theme_item>
+		<theme_item name="title_type_chip" data_type="style" type="StyleBox">
+			The background of the type in a title when [constant COLUMN_PERMISSION_RETYPE] is on.
+		</theme_item>
+	</theme_items>
+</class>

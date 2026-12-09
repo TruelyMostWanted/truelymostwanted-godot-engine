@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Statistic" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Definition of one statistic, such as enemies killed or distance walked.
+	</brief_description>
+	<description>
+		A [Statistic] defines one counted value of a game: its id, the name shown to the player, whether it holds an [int] or a [float], a default value, limits and whether it may only grow. It holds no value itself: put it into the [member Statistics.entries] of a [Statistics] resource and load that with [method StatisticsServer.add_statistics], then change the value with [method StatisticsServer.add_value] and friends.
+		Save the [Statistics] as a [code].tres[/code] file to edit it in the Inspector, or create it in code.
+		[codeblocks]
+		[gdscript]
+		var kills = Statistic.new()
+		kills.id = &amp;"enemies_killed"
+		kills.display_name = "Enemies killed"
+		var statistics = Statistics.new()
+		statistics.entries = [kills]
+		StatisticsServer.add_statistics(statistics)
+		StatisticsServer.add_value(&amp;"enemies_killed")
+		[/gdscript]
+		[csharp]
+		var kills = new Statistic();
+		kills.Id = "enemies_killed";
+		kills.DisplayName = "Enemies killed";
+		var statistics = new Statistics();
+		statistics.Entries = new Godot.Collections.Array&lt;Statistic&gt; { kills };
+		StatisticsServer.AddStatistics(statistics);
+		StatisticsServer.AddValue("enemies_killed");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_typed_default" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns [member default_value] in the [member value_type], clamped into [member min_value] and [member max_value]: an [int] for [constant TYPE_INT], a [float] for [constant TYPE_FLOAT].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="default_value" type="float" setter="set_default_value" getter="get_default_value" default="0.0">
+			The value after registration, after [method StatisticsServer.reset_value], and when a loaded save file has no value for this statistic.
+		</member>
+		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
+			A longer text for the player. Controls translate it.
+		</member>
+		<member name="display_name" type="String" setter="set_display_name" getter="get_display_name" default="&quot;&quot;">
+			The name shown to the player, for example in [StatisticLabel] and [StatisticsView]. Controls translate it; when it is empty they show the [member id].
+		</member>
+		<member name="id" type="StringName" setter="set_id" getter="get_id" default="&amp;&quot;&quot;">
+			The unique id, used by every method of [StatisticsServer] and as the key in the save file. Set it before the statistic is loaded. A [member Statistics.id] on its resource is added as a prefix: [code]resource_id/id[/code].
+		</member>
+		<member name="increment_only" type="bool" setter="set_increment_only" getter="is_increment_only" default="false">
+			If [code]true[/code], [method StatisticsServer.set_value] and [method StatisticsServer.add_value] refuse a lower value. [method StatisticsServer.reset_value] and [method StatisticsServer.sync_value] still set it.
+		</member>
+		<member name="max_value" type="float" setter="set_max_value" getter="get_max_value" default="inf">
+			The highest value. Higher values are clamped. [code]INF[/code] means no limit.
+		</member>
+		<member name="min_value" type="float" setter="set_min_value" getter="get_min_value" default="-inf">
+			The lowest value. Lower values are clamped. [code]-INF[/code] means no limit.
+		</member>
+		<member name="step" type="float" setter="set_step" getter="get_step" default="0.0">
+			Every new value is rounded to a multiple of [member step], then clamped. [code]0[/code] means no rounding: a [constant TYPE_FLOAT] statistic keeps every value, a [constant TYPE_INT] statistic uses [code]1[/code]. Use [code]0.01[/code] for prices or [code]5[/code] for stacks. Also the step of the inspector field.
+		</member>
+		<member name="value_type" type="int" setter="set_value_type" getter="get_value_type" enum="Statistic.Type" default="0">
+			Whether the value is an [int] or a [float]. Values of the other type are converted; a [float] is truncated like [code skip-lint]int()[/code].
+		</member>
+	</members>
+	<constants>
+		<constant name="TYPE_INT" value="0" enum="Type">
+			The value is a 64-bit [int]. Adding past the limits of [int] stops at the limit.
+		</constant>
+		<constant name="TYPE_FLOAT" value="1" enum="Type">
+			The value is a [float].
+		</constant>
+	</constants>
+</class>

@@ -381,7 +381,7 @@ void AudioStreamPlaybackPlaylist::start(double p_from_pos) {
 	offset = p_from_pos;
 
 	active = true;
-	track_serial.increment();
+	track_started = true;
 	_update_track_start();
 	_publish_track();
 }
@@ -487,7 +487,7 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 					stream_todo = playlist->audio_streams[idx]->get_length();
 				}
 				track_length = stream_todo;
-				track_serial.increment();
+				track_started = true;
 				_update_track_start();
 			}
 
@@ -534,6 +534,11 @@ void AudioStreamPlaybackPlaylist::_publish_track() {
 	current_index.set(active ? play_order[play_index] : -1);
 	track_position.set(active ? (float)MAX(0.0, track_length - stream_todo) : 0.0f);
 	playlist_position.set(active ? (float)(track_start + MAX(0.0, track_length - stream_todo)) : 0.0f);
+	// The serial goes up only after the index is written, so a reader that sees the new serial also sees the new index.
+	if (track_started) {
+		track_started = false;
+		track_serial.increment();
+	}
 }
 
 void AudioStreamPlaybackPlaylist::_update_track_start() {
@@ -565,8 +570,9 @@ double AudioStreamPlaybackPlaylist::get_position_in_stream() const {
 }
 
 bool AudioStreamPlaybackPlaylist::get_track_info(TrackInfo &r_info) const {
-	r_info.index = current_index.get();
+	// Serial first: _publish_track() raises it after the index.
 	r_info.serial = track_serial.get();
+	r_info.index = current_index.get();
 	r_info.position = track_position.get();
 	r_info.list_position = playlist_position.get();
 	r_info.stream = get_current_stream();

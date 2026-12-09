@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataOperation" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One edit of a [DataTable] that can be applied, reverted and applied again (undo and redo).
+	</brief_description>
+	<description>
+		A [DataOperation] is one edit of a [DataTable]: cells, rows or columns. Build it with one of the static methods, then apply it with [method DataTable.apply_operation]; [method DataTable.revert_operation] undoes it and [method DataTable.apply_operation] redoes it. It stores only what it changes, never a copy of the table: the first apply keeps the old values, the removed rows, or the removed or retyped column, so a revert brings back exactly what was there (also absent cells and cells that did not convert to a new column type).
+		Operations are valid in strict history order only: revert the last applied operation first. [method DataTable.revert_operation] returns [constant ERR_INVALID_DATA] when the row or column count of the table changed since the operation was applied.
+		[codeblocks]
+		[gdscript]
+		var table := DataTable.new()
+		table.add_column("name", TYPE_STRING)
+		table.add_row({ "name": "knight" })
+		var op := DataOperation.set_cells(PackedInt32Array([0]), PackedInt32Array([0]), ["archer"])
+		table.apply_operation(op) # The cell is "archer".
+		table.revert_operation(op) # The cell is "knight" again.
+		[/gdscript]
+		[csharp]
+		var table = new DataTable();
+		table.AddColumn("name", Variant.Type.String);
+		table.AddRow(new Godot.Collections.Dictionary { { "name", "knight" } });
+		DataOperation op = DataOperation.SetCells(new int[] { 0 }, new int[] { 0 }, new Godot.Collections.Array { "archer" });
+		table.ApplyOperation(op); // The cell is "archer".
+		table.RevertOperation(op); // The cell is "knight" again.
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_kind" qualifiers="const">
+			<return type="int" enum="DataOperation.Kind" />
+			<description>
+				Returns what the operation edits.
+			</description>
+		</method>
+		<method name="get_memory_usage" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns about how many bytes the operation keeps: its values, the removed rows, and a removed or retyped column. An edit of one cell keeps a few hundred bytes at any row count.
+			</description>
+		</method>
+		<method name="group" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="operations" type="DataOperation[]" />
+			<description>
+				Returns an operation of the kind [constant KIND_GROUP] that applies [param operations] in order and reverts them backwards, as one undo step. For example, a paste that adds rows is [method insert_rows] followed by [method set_cells]. If one part fails to apply, the parts applied before it are reverted.
+			</description>
+		</method>
+		<method name="insert_column" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="type" type="int" enum="Variant.Type" />
+			<param index="2" name="at" type="int" default="-1" />
+			<description>
+				Returns an operation that adds a column named [param name] of type [param type] at the position [param at] ([code]-1[/code]: at the end), like [method DataTable.add_column]. Returns [code]null[/code] if the name is empty or [param type] is not a data type. Redo after an undo adds a new column: changes made to the field of the first one in between (hint, range) are not kept. A removed column ([method remove_column]) keeps its field.
+			</description>
+		</method>
+		<method name="insert_rows" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="at" type="int" />
+			<param index="1" name="rows" type="Dictionary[]" />
+			<description>
+				Returns an operation that inserts [param rows] (records by column name; a missing key is an absent cell) before the row [param at]. [method DataTable.apply_operation] refuses it with [constant ERR_INVALID_PARAMETER] while a key names no column of the table.
+			</description>
+		</method>
+		<method name="is_applied" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the operation is applied to a table and not reverted since.
+			</description>
+		</method>
+		<method name="is_removal" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for an operation of [method remove_rows], [code]false[/code] for one of [method insert_rows] and the other kinds.
+			</description>
+		</method>
+		<method name="merge">
+			<return type="bool" />
+			<param index="0" name="next" type="DataOperation" />
+			<description>
+				Merges the edit [param next] into this operation if both set the same single cell: this operation keeps its first old value and takes the new value of [param next], so typing in one cell is one undo step. Returns [code]false[/code] and changes nothing otherwise. Merging only combines the two edits and applies nothing: apply [param next] to the table yourself, before or after the merge, and merge into an operation that is applied already. This operation then reverts to the first old value and applies the last new value.
+			</description>
+		</method>
+		<method name="move_column" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="from" type="int" />
+			<param index="1" name="to" type="int" />
+			<description>
+				Returns an operation that moves the column [param from] to the position [param to], with its cells.
+			</description>
+		</method>
+		<method name="order_rows" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="order" type="PackedInt32Array" />
+			<description>
+				Returns an operation that puts the rows in a new order: row [code]idx[/code] becomes the current row [code]order[idx][/code]. [param order] must name every row once (for example the result of [method DataTable.get_sorted_rows]); returns [code]null[/code] otherwise.
+			</description>
+		</method>
+		<method name="remove_column" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="column" type="int" />
+			<description>
+				Returns an operation that removes the column [param column]. The column is kept with its cells and field until the operation is reverted.
+			</description>
+		</method>
+		<method name="remove_rows" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="rows" type="PackedInt32Array" />
+			<description>
+				Returns an operation that removes [param rows] (in any order; a row given twice is removed once). The rows are kept with their cells until the operation is reverted, then they come back at their places.
+			</description>
+		</method>
+		<method name="rename_column" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="name" type="StringName" />
+			<description>
+				Returns an operation that renames the column [param column] to [param name].
+			</description>
+		</method>
+		<method name="set_cells" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="rows" type="PackedInt32Array" />
+			<param index="1" name="columns" type="PackedInt32Array" />
+			<param index="2" name="values" type="Array" />
+			<description>
+				Returns an operation that sets the cells ([code]rows[idx][/code], [code]columns[idx][/code]) to [code]values[idx][/code]; a [code]null[/code] value makes the cell absent. Returns [code]null[/code] if the three arrays differ in size. Applying it fails with [constant ERR_PARAMETER_RANGE_ERROR] for a cell outside the table and with [constant ERR_INVALID_DATA] for a value that does not convert to its column type; then no cell changes. The table emits [signal DataTable.cells_changed] once, for the box of the changed cells.
+			</description>
+		</method>
+		<method name="set_column_type" qualifiers="static">
+			<return type="DataOperation" />
+			<param index="0" name="column" type="int" />
+			<param index="1" name="type" type="int" enum="Variant.Type" />
+			<description>
+				Returns an operation that converts the column [param column] to [param type], like [method DataTable.set_column_type]. The old column is kept, so a revert brings back also the cells that did not convert.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="KIND_CELLS" value="0" enum="Kind">
+			Sets or erases cells ([method set_cells]).
+		</constant>
+		<constant name="KIND_ROWS" value="1" enum="Kind">
+			Inserts or removes rows ([method insert_rows], [method remove_rows]).
+		</constant>
+		<constant name="KIND_ORDER_ROWS" value="2" enum="Kind">
+			Puts the rows in a new order ([method order_rows]).
+		</constant>
+		<constant name="KIND_INSERT_COLUMN" value="3" enum="Kind">
+			Adds a column ([method insert_column]).
+		</constant>
+		<constant name="KIND_REMOVE_COLUMN" value="4" enum="Kind">
+			Removes a column ([method remove_column]).
+		</constant>
+		<constant name="KIND_MOVE_COLUMN" value="5" enum="Kind">
+			Moves a column ([method move_column]).
+		</constant>
+		<constant name="KIND_RENAME_COLUMN" value="6" enum="Kind">
+			Renames a column ([method rename_column]).
+		</constant>
+		<constant name="KIND_SET_COLUMN_TYPE" value="7" enum="Kind">
+			Converts a column to another type ([method set_column_type]).
+		</constant>
+		<constant name="KIND_GROUP" value="8" enum="Kind">
+			Several operations as one undo step ([method group]).
+		</constant>
+	</constants>
+</class>
