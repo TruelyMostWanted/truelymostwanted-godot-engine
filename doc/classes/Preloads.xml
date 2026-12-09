@@ -4,7 +4,7 @@
 		A resource that names resources to load once and keep in memory.
 	</brief_description>
 	<description>
-		A [Preloads] names resources for [ResourceDatabase]: direct references ([member resources]), paths ([member paths]) and file manifests ([member manifests]), plus optional keys ([member keys]). Hand it to [method ResourceDatabase.preload_from], or save it as a resource and add its path to [member ProjectSettings.filesystem/resources/preloads] to preload it at startup.
+		A [Preloads] names resources for [ResourceDatabase]: direct references ([member resources]), paths ([member paths]) and file manifests ([member manifests]), plus optional keys ([member keys]). Hand it to [method ResourceDatabase.preload_from], or save it as a resource and add its path to [code]filesystem/resources/preloads[/code] (Preloads tab of the Project Settings) to preload it at startup.
 		[b]Note:[/b] This class was called [code]PreloadList[/code] before 0.2.2. The old name is deprecated: saved resources with the old type still load as [Preloads], but scripts must use the new name.
 		[codeblocks]
 		[gdscript]

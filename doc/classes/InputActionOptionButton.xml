@@ -34,6 +34,7 @@
 		<member name="action" type="StringName" setter="set_action" getter="get_action" default="&amp;&quot;&quot;">
 			The name of the selected action. An empty name or an action that is not listed selects no entry: the button then shows [code]Select an action[/code] or the stored name.
 		</member>
+		<member name="auto_translate_mode" type="int" setter="set_auto_translate_mode" getter="get_auto_translate_mode" overrides="Node" enum="Node.AutoTranslateMode" default="2" />
 		<member name="show_builtin_actions" type="bool" setter="set_show_builtin_actions" getter="is_showing_builtin_actions" default="false">
 			If [code]true[/code], Godot's built-in [code]ui_*[/code] actions are listed too.
 		</member>

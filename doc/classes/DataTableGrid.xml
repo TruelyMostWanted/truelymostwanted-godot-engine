@@ -463,17 +463,17 @@
 				Emitted when [kbd]Insert[/kbd] is pressed in an [member editable] grid. [param row] is the table row after the selected cell, or the row count if no cell is selected. The grid does not add the row itself.
 			</description>
 		</signal>
-		<signal name="row_range_changed">
-			<description>
-				Emitted when [member row_offset] or [member row_limit] changed.
-			</description>
-		</signal>
 		<signal name="row_drop_requested">
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<param index="2" name="value" type="Variant" />
 			<description>
 				Emitted when data is dropped on an [member editable] grid below the rows, on a row number or on an empty table (not on a cell, which takes the data or refuses it) and this signal has a connection. [param column] is the first editable column that takes the data and [param value] what [method _get_drop_value] returned for it. [param row] is the row count: the new row goes to the end. The grid does not add the row itself. Without a connection such a drop is refused.
+			</description>
+		</signal>
+		<signal name="row_range_changed">
+			<description>
+				Emitted when [member row_offset] or [member row_limit] changed.
 			</description>
 		</signal>
 		<signal name="rows_removal_requested">
