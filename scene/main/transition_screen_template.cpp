@@ -31,7 +31,6 @@
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
-#include "main/splash.gen.h"
 #include "scene/animation/animation_player.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/center_container.h"
@@ -109,12 +108,15 @@ static Ref<Texture2D> _get_logo_texture() {
 }
 
 // The boot splash scene shows the boot image, else Godot's own boot logo (embedded, no resource path).
-static Ref<Texture2D> _get_splash_logo_texture() {
+Ref<Texture2D> TransitionScreen::_get_splash_logo_texture() {
 	const Ref<Texture2D> image = _load_project_image("application/boot_splash/image");
 	if (image.is_valid()) {
 		return image;
 	}
-	Ref<Image> logo = memnew(Image(boot_splash_png, sizeof(boot_splash_png)));
+	if (default_boot_logo_png == nullptr) {
+		return Ref<Texture2D>();
+	}
+	Ref<Image> logo = memnew(Image(default_boot_logo_png, default_boot_logo_png_size));
 	return ImageTexture::create_from_image(logo);
 }
 
@@ -144,6 +146,11 @@ static void _apply_boot_stretch_mode(TextureRect *p_logo, int p_stretch_mode) {
 	}
 	p_logo->set_stretch_mode(stretch);
 	p_logo->set_expand_mode(expand);
+}
+
+void TransitionScreen::set_default_boot_logo_png(const uint8_t *p_png, int p_size) {
+	default_boot_logo_png = p_png;
+	default_boot_logo_png_size = p_size;
 }
 
 Ref<PackedScene> TransitionScreen::create_template(Template p_template) {

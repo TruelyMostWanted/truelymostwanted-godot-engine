@@ -43,6 +43,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_properties.h"
+#include "editor/settings/editor_settings.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
@@ -53,10 +54,8 @@
 static const char *const BOOT_SPLASH_SCENE_SETTING = "application/boot_splash/scene";
 static const char *const BOOT_SPLASH_LOGO_FILE = "splash_logo.png";
 
-static String last_template_dir = "res://";
-
 // Saves the embedded Godot boot logo of a splash scene next to it, so the scene points to a file instead of embedding
-// the image. An existing file is reused. Keeps the embedded logo when the file cannot be saved or imported.
+// the image. An existing `splash_logo.png` is reused whatever it shows (the button tooltip and the wiki say so). Keeps the embedded logo when the file cannot be saved or imported.
 static void _externalize_boot_logo(Ref<PackedScene> &r_scene, const String &p_scene_path) {
 	Node *root = r_scene->instantiate();
 	if (!root) {
@@ -101,7 +100,9 @@ bool TransitionTemplateEditorPlugin::save_template_scene(TransitionScreen::Templ
 		EditorToaster::get_singleton()->popup_str(vformat(TTR("Could not save the scene '%s'."), p_path), EditorToaster::SEVERITY_ERROR);
 		return false;
 	}
-	last_template_dir = p_path.get_base_dir();
+	if (EditorSettings::get_singleton()) {
+		EditorSettings::get_singleton()->set_project_metadata("transition_templates", "last_dir", p_path.get_base_dir());
+	}
 	EditorFileSystem::get_singleton()->update_file(p_path);
 	if (EditorNode::get_singleton()->is_scene_open(p_path)) {
 		EditorInterface::get_singleton()->reload_scene_from_path(p_path); // Replaces the stale copy in the editor.
@@ -112,7 +113,8 @@ bool TransitionTemplateEditorPlugin::save_template_scene(TransitionScreen::Templ
 }
 
 String TransitionTemplateEditorPlugin::get_last_dir() {
-	return last_template_dir;
+	// Kept per project, like the folders of Godot's other dialogs.
+	return EditorSettings::get_singleton() ? String(EditorSettings::get_singleton()->get_project_metadata("transition_templates", "last_dir", "res://")) : String("res://");
 }
 
 void TransitionTemplateEditorPlugin::_create_splash() {
@@ -126,7 +128,7 @@ void TransitionTemplateEditorPlugin::_create_loading() {
 void TransitionTemplateEditorPlugin::_popup(TransitionScreen::Template p_template) {
 	pending_template = p_template;
 	file_dialog->set_title(p_template == TransitionScreen::TEMPLATE_SPLASH ? TTR("Create Splash Screen Scene") : TTR("Create Loading Screen Scene"));
-	file_dialog->set_current_dir(last_template_dir);
+	file_dialog->set_current_dir(get_last_dir());
 	file_dialog->set_current_file(p_template == TransitionScreen::TEMPLATE_SPLASH ? "splash_screen.tscn" : "loading_screen.tscn");
 	file_dialog->popup_file_dialog();
 }
@@ -239,7 +241,7 @@ public:
 		HBoxContainer *row = memnew(HBoxContainer);
 		create_button = memnew(Button);
 		create_button->set_text(TTR("Create from Default..."));
-		create_button->set_tooltip_text(TTR("Saves a splash scene that looks like the default boot splash, sets it as the boot splash scene and opens it."));
+		create_button->set_tooltip_text(TTR("Saves a splash scene that looks like the default boot splash, sets it as the boot splash scene and opens it. Godot's logo is saved as splash_logo.png next to the scene; an existing splash_logo.png there is reused."));
 		create_button->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyBootSplashScene::_create_pressed));
 		row->add_child(create_button);
 		add_child(row);

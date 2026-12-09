@@ -50,9 +50,11 @@ TEST_FORCE_LINK(test_transition_screen)
 #include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/animation_library.h"
+#include "scene/resources/image_texture.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_utils.h"
 
 namespace TestTransitionScreen {
 
@@ -862,6 +864,22 @@ TEST_CASE("[SceneTree][TransitionScreen] The splash template follows the boot sp
 		CHECK(logo->get_texture_filter() == CanvasItem::TEXTURE_FILTER_LINEAR);
 		CHECK(logo->get_anchor(SIDE_RIGHT) == doctest::Approx(1.0));
 		CHECK(logo->get_anchor(SIDE_BOTTOM) == doctest::Approx(1.0));
+		memdelete(root);
+	}
+
+	SUBCASE("The boot image setting replaces the Godot logo") {
+		Ref<Image> image = Image::create_empty(4, 4, false, Image::FORMAT_RGBA8);
+		const Ref<ImageTexture> texture = ImageTexture::create_from_image(image);
+		const String path = TestUtils::get_temp_path("boot_splash_image.res");
+		REQUIRE(ResourceSaver::save(texture, path) == OK);
+		BootSplashSettingScope boot_image("application/boot_splash/image", path);
+		const Ref<PackedScene> scene = TransitionScreen::create_template(TransitionScreen::TEMPLATE_SPLASH);
+		REQUIRE(scene.is_valid());
+		SplashScreen *root = nullptr;
+		TextureRect *logo = _instantiate_splash_logo(scene, &root);
+		REQUIRE(logo != nullptr);
+		REQUIRE(logo->get_texture().is_valid());
+		CHECK(logo->get_texture()->get_path() == path);
 		memdelete(root);
 	}
 
