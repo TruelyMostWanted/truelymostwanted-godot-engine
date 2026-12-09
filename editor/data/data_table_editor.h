@@ -96,6 +96,9 @@ public:
 	static constexpr int64_t AUTO_OPEN_SIZE = DataFileTable::AUTO_OPEN_SIZE;
 
 private:
+	// The built-in database the "save it first" toast was shown for; shown once per resource (#252).
+	ObjectID sqlite_save_hint_shown;
+
 	enum TableMenu {
 		TABLE_NEW,
 		TABLE_SAVE_AS,
@@ -187,7 +190,7 @@ private:
 	Ref<LocalizationCatalog> _get_catalog() const;
 	DataTableEditorExtension *_get_extension(const Ref<Resource> &p_resource) const;
 	void _set_message(const String &p_message);
-	void _show_error(Error p_error);
+	void _show_error(Error p_error, const String &p_reason = String());
 	void _sync_from_text_file();
 	bool _is_unsaved(const OpenFile &p_file) const;
 	bool _has_pending(const OpenFile &p_file) const;

@@ -557,37 +557,184 @@ Vector<uint8_t> AudioStreamWAV::get_data() const {
 	return Vector<uint8_t>(data);
 }
 
+// RIFF INFO ids and the tag names AudioStreamWAV uses for them. The first id of a tag name is the one written.
+// See https://www.recordingblogs.com/wiki/list-chunk-of-a-wave-file
+// and https://wiki.hydrogenaudio.org/index.php?title=Tag_Mapping#Mapping_Tables
+struct WAVInfoTag {
+	const char *id;
+	const char *name;
+};
+
+static const WAVInfoTag wav_info_tags[] = {
+	{ "IARL", "location" },
+	{ "IART", "artist" },
+	{ "ICMS", "organization" },
+	{ "ICMT", "comment" },
+	{ "ICNT", "releasecountry" },
+	{ "ICOP", "copyright" },
+	{ "ICRD", "date" },
+	{ "IENC", "encodedby" },
+	{ "IENG", "engineer" },
+	{ "IFRM", "tracktotal" },
+	{ "IGNR", "genre" },
+	{ "IKEY", "keywords" },
+	{ "ILNG", "language" },
+	{ "IMED", "media" },
+	{ "IMUS", "composer" },
+	{ "INAM", "title" },
+	{ "IPRD", "album" },
+	{ "IPRO", "producer" },
+	{ "IPRT", "tracknumber" },
+	{ "ISBJ", "description" },
+	{ "ISFT", "encoder" },
+	{ "ISRF", "media" },
+	{ "ITCH", "encodedby" },
+	{ "ITRK", "tracknumber" },
+	{ "IWRI", "author" },
+	{ "TLEN", "length" },
+};
+
+// The RIFF INFO id of a tag: its mapped id, or the tag itself if it is already a four-character id (A-Z, 0-9).
+static String _wav_info_id(const String &p_tag) {
+	for (const WAVInfoTag &tag : wav_info_tags) {
+		if (p_tag == tag.name) {
+			return tag.id;
+		}
+	}
+	if (p_tag.length() != 4) {
+		return String();
+	}
+	for (int i = 0; i < 4; i++) {
+		if (!is_ascii_upper_case(p_tag[i]) && !is_digit(p_tag[i])) {
+			return String();
+		}
+	}
+	return p_tag;
+}
+
+Vector<uint8_t> AudioStreamWAV::_decode_to_pcm() const {
+	Vector<uint8_t> pcm;
+	if (data.is_empty()) {
+		return pcm;
+	}
+	const int channels = stereo ? 2 : 1;
+	const uint8_t *src = data.ptr();
+
+	if (format == FORMAT_IMA_ADPCM) {
+		// Same steps as AudioStreamPlaybackWAV::decode_samples(), so the file sounds like the playback.
+		static const int16_t ima_adpcm_step_table[89] = {
+			7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+			19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+			50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+			130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+			337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+			876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+			2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+			5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+			15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+		};
+		static const int8_t ima_adpcm_index_table[16] = {
+			-1, -1, -1, -1, 2, 4, 6, 8,
+			-1, -1, -1, -1, 2, 4, 6, 8
+		};
+
+		// Bytes are interleaved per channel, two samples (low nibble first) per byte.
+		const int64_t frames = int64_t(data.size() / channels) * 2;
+		ERR_FAIL_COND_V(pcm.resize(frames * channels * 2) != OK, Vector<uint8_t>());
+		uint8_t *w = pcm.ptrw();
+		for (int c = 0; c < channels; c++) {
+			int32_t predictor = 0;
+			int32_t step_index = 0;
+			for (int64_t n = 0; n < frames; n++) {
+				const uint8_t byte = src[(n >> 1) * channels + c];
+				const int16_t nibble = (n & 1) ? (byte >> 4) : (byte & 0xF);
+				const int16_t step = ima_adpcm_step_table[step_index];
+				step_index = CLAMP(step_index + ima_adpcm_index_table[nibble], 0, 88);
+
+				int16_t diff = step >> 3;
+				if (nibble & 1) {
+					diff += step >> 2;
+				}
+				if (nibble & 2) {
+					diff += step >> 1;
+				}
+				if (nibble & 4) {
+					diff += step;
+				}
+				if (nibble & 8) {
+					diff = -diff;
+				}
+				predictor = CLAMP(predictor + diff, -0x8000, 0x7FFF);
+				encode_uint16((uint16_t)(int16_t)predictor, &w[(n * channels + c) * 2]);
+			}
+		}
+	} else if (format == FORMAT_QOA) {
+		qoa_desc desc = {};
+		uint32_t pos = qoa_decode_header(src, (int)data.size(), &desc);
+		ERR_FAIL_COND_V_MSG(pos != 8, Vector<uint8_t>(), "Invalid QOA header in AudioStreamWAV data.");
+		ERR_FAIL_COND_V_MSG(desc.channels != (uint32_t)channels, Vector<uint8_t>(), "The QOA data and AudioStreamWAV.stereo disagree on the channel count.");
+		ERR_FAIL_COND_V(pcm.resize(uint64_t(desc.samples) * channels * 2) != OK, Vector<uint8_t>());
+		uint8_t *w = pcm.ptrw();
+
+		TightLocalVector<int16_t> frame;
+		frame.resize(QOA_FRAME_LEN * channels);
+		uint32_t done = 0;
+		while (done < desc.samples) {
+			unsigned int frame_len = 0;
+			const unsigned int used = qoa_decode_frame(src + pos, (unsigned int)(data.size() - pos), &desc, frame.ptr(), &frame_len);
+			ERR_FAIL_COND_V_MSG(used == 0 || frame_len == 0, Vector<uint8_t>(), "Cannot decode the QOA data of AudioStreamWAV.");
+			const uint32_t count = MIN(frame_len, desc.samples - done) * channels;
+			for (uint32_t i = 0; i < count; i++) {
+				encode_uint16((uint16_t)frame[i], &w[(uint64_t(done) * channels + i) * 2]);
+			}
+			done += frame_len;
+			pos += used;
+		}
+	} else {
+		pcm = get_data();
+	}
+	return pcm;
+}
+
 Error AudioStreamWAV::save_to_wav(const String &p_path) {
-	if (format == AudioStreamWAV::FORMAT_IMA_ADPCM || format == AudioStreamWAV::FORMAT_QOA) {
-		WARN_PRINT("Saving IMA_ADPCM and QOA samples is not supported yet");
-		return ERR_UNAVAILABLE;
+	// IMA ADPCM and QOA are written as 16-bit PCM; the loop goes into a `smpl` chunk, the tags into `LIST/INFO` (#752).
+	const bool is8 = format == FORMAT_8_BITS;
+	const Vector<uint8_t> pcm = _decode_to_pcm();
+	ERR_FAIL_COND_V_MSG(pcm.is_empty() && !data.is_empty(), ERR_INVALID_DATA, "Cannot decode the AudioStreamWAV data to PCM.");
+
+	const uint64_t sub_chunk_2_size = pcm.size(); // Subchunk2Size = Size of data in bytes
+	const uint32_t data_padding = sub_chunk_2_size & 1; // RIFF chunks have an even size.
+
+	// `smpl` chunk: 9 header fields and one loop of 6 fields.
+	const bool has_loop = loop_mode != LOOP_DISABLED;
+	const uint32_t smpl_size = has_loop ? 8 + 60 : 0;
+
+	// `LIST/INFO` chunk: one entry per tag with a RIFF INFO id, NUL-terminated text, padded to an even size.
+	LocalVector<String> info_ids;
+	LocalVector<CharString> info_texts;
+	uint32_t list_content_size = 4; // "INFO"
+	const Array tag_keys = tags.keys();
+	for (const Variant &key : tag_keys) {
+		const String id = _wav_info_id(String(key));
+		const CharString text = String(tags.get(key, Variant())).utf8();
+		if (id.is_empty() || text.length() == 0) {
+			continue;
+		}
+		info_ids.push_back(id);
+		info_texts.push_back(text);
+		const uint32_t text_size = text.length() + 1;
+		list_content_size += 8 + text_size + (text_size & 1);
 	}
+	const uint32_t list_size = info_ids.is_empty() ? 0 : 8 + list_content_size;
 
-	uint64_t sub_chunk_2_size = data.size(); // Subchunk2Size = Size of data in bytes
-	ERR_FAIL_COND_V_MSG(sub_chunk_2_size > UINT32_MAX - 36, ERR_FILE_CANT_WRITE, "Data size exceeds maximum WAV file size of 4 GiB.");
+	const uint64_t extra_size = data_padding + smpl_size + list_size;
+	ERR_FAIL_COND_V_MSG(sub_chunk_2_size > UINT32_MAX - 36 - extra_size, ERR_FILE_CANT_WRITE, "Data size exceeds maximum WAV file size of 4 GiB.");
 
-	// Format code
-	// 1:PCM format (for 8 or 16 bit)
-	// 3:IEEE float format
-	int format_code = (format == FORMAT_IMA_ADPCM) ? 3 : 1;
-
-	int n_channels = stereo ? 2 : 1;
-
-	long sample_rate = mix_rate;
-
-	int byte_pr_sample = 0;
-	switch (format) {
-		case AudioStreamWAV::FORMAT_8_BITS:
-			byte_pr_sample = 1;
-			break;
-		case AudioStreamWAV::FORMAT_16_BITS:
-		case AudioStreamWAV::FORMAT_QOA:
-			byte_pr_sample = 2;
-			break;
-		case AudioStreamWAV::FORMAT_IMA_ADPCM:
-			byte_pr_sample = 4;
-			break;
-	}
+	// Format code 1: PCM (8 or 16 bit).
+	const int format_code = 1;
+	const int n_channels = stereo ? 2 : 1;
+	const long sample_rate = mix_rate;
+	const int byte_pr_sample = is8 ? 1 : 2;
 
 	String file_path = p_path;
 	if (file_path.substr(file_path.length() - 4, 4).to_lower() != ".wav") {
@@ -600,7 +747,7 @@ Error AudioStreamWAV::save_to_wav(const String &p_path) {
 
 	// Create WAV Header
 	file->store_string("RIFF"); //ChunkID
-	file->store_32(sub_chunk_2_size + 36); // ChunkSize = 36 + SubChunk2Size (size of entire file minus the 8 bytes for this and previous header)
+	file->store_32(sub_chunk_2_size + 36 + extra_size); // ChunkSize = size of entire file minus the 8 bytes for this and previous header
 	file->store_string("WAVE"); //Format
 	file->store_string("fmt "); //Subchunk1ID
 	file->store_32(16); //Subchunk1Size = 16
@@ -614,24 +761,63 @@ Error AudioStreamWAV::save_to_wav(const String &p_path) {
 	file->store_32(sub_chunk_2_size); //Subchunk2Size
 
 	// Add data
-	const uint8_t *read_data = data.ptr();
-	switch (format) {
-		case AudioStreamWAV::FORMAT_8_BITS:
-			for (uint64_t i = 0; i < sub_chunk_2_size; i++) {
-				uint8_t data_point = (read_data[i] + 128);
-				file->store_8(data_point);
+	const uint8_t *read_data = pcm.ptr();
+	if (is8) {
+		for (uint64_t i = 0; i < sub_chunk_2_size; i++) {
+			uint8_t data_point = (read_data[i] + 128);
+			file->store_8(data_point);
+		}
+	} else {
+		for (uint64_t i = 0; i < sub_chunk_2_size / 2; i++) {
+			uint16_t data_point = decode_uint16(&read_data[i * 2]);
+			file->store_16(data_point);
+		}
+	}
+	if (data_padding) {
+		file->store_8(0);
+	}
+
+	if (has_loop) {
+		// Loop types: 0 forward, 1 ping-pong, 2 backward (the values the loader reads).
+		uint32_t loop_type = 0;
+		if (loop_mode == LOOP_PINGPONG) {
+			loop_type = 1;
+		} else if (loop_mode == LOOP_BACKWARD) {
+			loop_type = 2;
+		}
+		file->store_string("smpl");
+		file->store_32(60);
+		file->store_32(0); // Manufacturer.
+		file->store_32(0); // Product.
+		file->store_32(mix_rate > 0 ? 1000000000 / mix_rate : 0); // Sample period in nanoseconds.
+		file->store_32(60); // MIDI unity note (middle C).
+		file->store_32(0); // MIDI pitch fraction.
+		file->store_32(0); // SMPTE format.
+		file->store_32(0); // SMPTE offset.
+		file->store_32(1); // Number of loops.
+		file->store_32(0); // Sampler data size.
+		file->store_32(0); // Cue point id.
+		file->store_32(loop_type);
+		file->store_32(uint32_t(loop_begin));
+		file->store_32(uint32_t(loop_end));
+		file->store_32(0); // Fraction.
+		file->store_32(0); // Play count: endless.
+	}
+
+	if (list_size > 0) {
+		file->store_string("LIST");
+		file->store_32(list_content_size);
+		file->store_string("INFO");
+		for (uint32_t i = 0; i < info_ids.size(); i++) {
+			const uint32_t text_size = info_texts[i].length() + 1;
+			file->store_string(info_ids[i]);
+			file->store_32(text_size);
+			file->store_buffer((const uint8_t *)info_texts[i].get_data(), info_texts[i].length());
+			file->store_8(0); // NUL terminator.
+			if (text_size & 1) {
+				file->store_8(0);
 			}
-			break;
-		case AudioStreamWAV::FORMAT_16_BITS:
-		case AudioStreamWAV::FORMAT_QOA:
-			for (uint64_t i = 0; i < sub_chunk_2_size / 2; i++) {
-				uint16_t data_point = decode_uint16(&read_data[i * 2]);
-				file->store_16(data_point);
-			}
-			break;
-		case AudioStreamWAV::FORMAT_IMA_ADPCM:
-			//Unimplemented
-			break;
+		}
 	}
 
 	return OK;
@@ -1211,42 +1397,14 @@ Ref<AudioStreamWAV> AudioStreamWAV::load_from_buffer(const Vector<uint8_t> &p_st
 
 	if (!tag_map.is_empty()) {
 		// Used to make the metadata tags more unified across different AudioStreams.
-		// See https://www.recordingblogs.com/wiki/list-chunk-of-a-wave-file
-		// https://wiki.hydrogenaudio.org/index.php?title=Tag_Mapping#Mapping_Tables
-		HashMap<String, String> tag_id_remaps;
-		tag_id_remaps.reserve(15);
-		tag_id_remaps["IARL"] = "location";
-		tag_id_remaps["IART"] = "artist";
-		tag_id_remaps["ICMS"] = "organization";
-		tag_id_remaps["ICMT"] = "comment";
-		tag_id_remaps["ICNT"] = "releasecountry";
-		tag_id_remaps["ICOP"] = "copyright";
-		tag_id_remaps["ICRD"] = "date";
-		tag_id_remaps["IENC"] = "encodedby";
-		tag_id_remaps["IENG"] = "engineer";
-		tag_id_remaps["IFRM"] = "tracktotal";
-		tag_id_remaps["IGNR"] = "genre";
-		tag_id_remaps["IKEY"] = "keywords";
-		tag_id_remaps["ILNG"] = "language";
-		tag_id_remaps["IMED"] = "media";
-		tag_id_remaps["IMUS"] = "composer";
-		tag_id_remaps["INAM"] = "title";
-		tag_id_remaps["IPRD"] = "album";
-		tag_id_remaps["IPRO"] = "producer";
-		tag_id_remaps["IPRT"] = "tracknumber";
-		tag_id_remaps["ISBJ"] = "description";
-		tag_id_remaps["ISFT"] = "encoder";
-		tag_id_remaps["ISRF"] = "media";
-		tag_id_remaps["ITCH"] = "encodedby";
-		tag_id_remaps["ITRK"] = "tracknumber";
-		tag_id_remaps["IWRI"] = "author";
-		tag_id_remaps["TLEN"] = "length";
 		Dictionary tag_dictionary;
 		for (const KeyValue<String, String> &E : tag_map) {
-			HashMap<String, String>::ConstIterator remap = tag_id_remaps.find(E.key);
 			String tag_key = E.key;
-			if (remap) {
-				tag_key = remap->value;
+			for (const WAVInfoTag &tag : wav_info_tags) {
+				if (E.key == tag.id) {
+					tag_key = tag.name;
+					break;
+				}
 			}
 
 			tag_dictionary[tag_key] = E.value;

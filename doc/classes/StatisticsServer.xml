@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[StatisticsServer] holds one value per [Statistic] of the loaded [Statistics] resources. It converts every value to the statistic's type, clamps it into its limits and emits [signal statistic_changed] for every change, so a UI or a store integration can react without polling.
-		Values are saved per player as a [ConfigFile] with the sections [code]statistics[/code] (values) and [code]statistics_changed_time[/code] (Unix time of the last change, see [member StatisticState.changed_time]) at [member save_path]; the file is written whole and belongs to this server alone. With [member ProjectSettings.statistics/enabled] a running game loads [member ProjectSettings.statistics/definitions] and the file before its autoloads and saves it on quit, when the window loses focus, when the app is paused (mobile) and, with [constant AUTO_SAVE_INTERVAL], every [member ProjectSettings.statistics/auto_save_interval] seconds. The editor never loads or saves on its own. The methods work without the setting.
+		Values are saved per player as a [ConfigFile] with the sections [code]statistics[/code] (values) and [code]statistics_changed_time[/code] (Unix time of the last change, see [member StatisticState.changed_time]) at [member save_path]; the file is written whole and belongs to this server alone. With [member ProjectSettings.analytics/statistics/enabled] a running game loads [member ProjectSettings.analytics/statistics/definitions] and the file before its autoloads and saves it on quit, when the window loses focus, when the app is paused (mobile) and, with [constant AUTO_SAVE_INTERVAL], every [member ProjectSettings.analytics/statistics/auto_save_interval] seconds. The editor never loads or saves on its own. The methods work without the setting.
 		A [Statistics] resource with an [member Statistics.id] prefixes the ids of its statistics with [code]id/[/code]. On the same full id the resource with the higher [member Statistics.priority] wins, on equal priority the later loaded one.
 		An unknown id prints an error and changes nothing. All methods must be called on the main thread.
 		[b]Note:[/b] On the web, [member save_path] must start with [code]user://[/code].
@@ -198,7 +198,7 @@
 	</methods>
 	<members>
 		<member name="save_path" type="String" setter="set_save_path" getter="get_save_path">
-			The file the values are saved to and loaded from. Empty uses [member ProjectSettings.statistics/values]. Change it per player profile or save slot, then call [method load].
+			The file the values are saved to and loaded from. Empty uses [member ProjectSettings.analytics/statistics/values]. Change it per player profile or save slot, then call [method load].
 		</member>
 	</members>
 	<signals>
@@ -239,7 +239,7 @@
 			Saves when an achievement unlocks, besides quit, focus loss and pause. Changed statistic values alone are not saved between those events; use [constant AUTO_SAVE_INTERVAL] or call [method save] to protect them from a crash.
 		</constant>
 		<constant name="AUTO_SAVE_INTERVAL" value="1" enum="AutoSave">
-			Saves every [member ProjectSettings.statistics/auto_save_interval] seconds when a value changed, besides quit, focus loss and pause.
+			Saves every [member ProjectSettings.analytics/statistics/auto_save_interval] seconds when a value changed, besides quit, focus loss and pause.
 		</constant>
 		<constant name="AUTO_SAVE_NEVER" value="2" enum="AutoSave">
 			Saves only on [method save] and on quit.
