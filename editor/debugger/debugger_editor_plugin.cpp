@@ -35,6 +35,7 @@
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/editor_debugger_server.h"
 #include "editor/debugger/editor_file_server.h"
+#include "editor/debugger/time_debugger_plugin.h"
 #include "editor/debugger/user_values_debugger_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_node.h"
@@ -62,6 +63,10 @@ DebuggerEditorPlugin::DebuggerEditorPlugin(PopupMenu *p_debug_menu) {
 	Ref<UserValuesDebuggerPlugin> user_values_debugger;
 	user_values_debugger.instantiate();
 	debugger->add_debugger_plugin(user_values_debugger);
+	// Truely (#790): "Time" tab with the clocks and timers of TimeServer in the running game.
+	Ref<TimeDebuggerPlugin> time_debugger;
+	time_debugger.instantiate();
+	debugger->add_debugger_plugin(time_debugger);
 
 	// Main editor debug menu.
 	debug_menu = p_debug_menu;
