@@ -65,16 +65,16 @@ void InputActionOptionButton::_notification(int p_what) {
 void InputActionOptionButton::_watch_layers(bool p_watch) {
 	const Callable queue_refresh = callable_mp(this, &InputActionOptionButton::_queue_refresh);
 	for (int layer = 0; layer < 2; layer++) {
-		const Ref<InputActions> current = p_watch ? InputMap::get_singleton()->get_input_actions(InputMap::InputActionLayer(layer)) : Ref<InputActions>();
-		if (watched_layers[layer] == current) {
+		const Ref<InputActions> actions = p_watch ? InputMap::get_singleton()->get_input_actions(InputMap::InputActionLayer(layer)) : Ref<InputActions>();
+		if (watched_layers[layer] == actions) {
 			continue;
 		}
 		if (watched_layers[layer].is_valid() && watched_layers[layer]->is_connected(CoreStringName(changed), queue_refresh)) {
 			watched_layers[layer]->disconnect(CoreStringName(changed), queue_refresh);
 		}
-		watched_layers[layer] = current;
-		if (current.is_valid()) {
-			current->connect(CoreStringName(changed), queue_refresh);
+		watched_layers[layer] = actions;
+		if (actions.is_valid()) {
+			actions->connect(CoreStringName(changed), queue_refresh);
 		}
 	}
 }
@@ -123,9 +123,9 @@ void InputActionOptionButton::refresh() {
 		set_item_metadata(idx, name);
 		const List<Ref<InputEvent>> *events = input_map->action_get_events(name);
 		if (icons != nullptr && events != nullptr && !events->is_empty()) {
-			const Ref<Texture2D> icon = icons->get_icon(events->front()->get());
-			if (icon.is_valid()) {
-				set_item_icon(idx, icon);
+			const Ref<Texture2D> event_icon = icons->get_icon(events->front()->get());
+			if (event_icon.is_valid()) {
+				set_item_icon(idx, event_icon);
 			}
 		}
 		if (name == action) {

@@ -102,8 +102,8 @@ void InputDeviceOptionButton::_add_entry(const String &p_label, int p_device) {
 
 void InputDeviceOptionButton::_select_device_item() {
 	// Keyboard, mouse and the first gamepad all report device 0: keep a matching selection, else prefer the gamepad.
-	const int current = get_selected();
-	if (current >= 0 && int(get_item_metadata(current)) == device) {
+	const int selected = get_selected();
+	if (selected >= 0 && int(get_item_metadata(selected)) == device) {
 		return;
 	}
 	int found = -1;
@@ -163,9 +163,9 @@ void InputDeviceOptionButton::refresh() {
 				button.instantiate();
 				button->set_device(joypad);
 				button->set_button_index(JoyButton::A);
-				const Ref<Texture2D> icon = icons->get_icon(button);
-				if (icon.is_valid()) {
-					set_item_icon(get_item_count() - 1, icon);
+				const Ref<Texture2D> button_icon = icons->get_icon(button);
+				if (button_icon.is_valid()) {
+					set_item_icon(get_item_count() - 1, button_icon);
 				}
 			}
 			listed = listed || joypad == device;

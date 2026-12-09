@@ -76,6 +76,19 @@ ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
+# P30: a local, range-for variable or lambda parameter named like a field of its class or a base class (-Werror=shadow).
+CLASS_HEAD = re.compile(r"^class\s+(?:\w+\s+)?(\w+)\s*(?:final\s*)?:\s*public\s+([\w:]+)", re.MULTILINE)
+FIELD = re.compile(r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(\w+)\s*(?:=[^;(]*|\{[^;]*\}|\[[^\]]*\])?;\s*$")
+NESTED_FIELD = re.compile(r"^\s*\}\s*(\w+)\s*;")
+STATIC_MEMBER = re.compile(r"^\s+static\s+[^;(]*?\b(\w+)\s*\(")
+MEMBER_FUNCTION = re.compile(r"^[\w:<>\*&,\s]*?\b(\w+)::(~?\w+)\s*\(")
+LOCAL_DECL = re.compile(r"^\s+(?:const\s+)*[\w:]+(?:<[^;=()]*>)?[\s\*&]+(\w+)\s*(?:=|\{|;)")
+RANGE_FOR_NAME = re.compile(r"for\s*\((?:const\s+)?[\w:<>\*&\s]+?[\s\*&]+(\w+)\s*:(?!:)")
+LAMBDA_PARAMS = re.compile(r"\]\s*\(([^)]*)\)")
+LOCAL_TYPE = re.compile(r"^\s*(?:struct|class|union)\s+\w*[^;]*\{")
+NOT_A_TYPE = {"return", "delete", "else", "case", "goto", "throw", "using", "typedef", "new"}
+_CLASS_INDEX: dict[str, tuple[str, set[str], set[str]]] = {}
+
 BASE = "HEAD"
 
 
@@ -250,6 +263,95 @@ def _module_format_findings(path: Path, code: str) -> list[str]:
     return findings
 
 
+def _class_index() -> dict[str, tuple[str, set[str], set[str]]]:
+    # Class -> (base, fields, static functions) of every engine header; built once per run.
+    if _CLASS_INDEX:
+        return _CLASS_INDEX
+    for folder in ("core", "scene", "servers", "editor", "modules", "platform", "drivers", "main"):
+        for header in Path(folder).rglob("*.h"):
+            if "thirdparty" in header.parts:
+                continue
+            text = _strip_comments(header.read_text(encoding="utf-8", errors="replace"))
+            for m in CLASS_HEAD.finditer(text):
+                start = text.find("{", m.end())
+                depth, end = 0, start
+                while 0 <= end < len(text):
+                    depth += {"{": 1, "}": -1}.get(text[end], 0)
+                    if depth == 0:
+                        break
+                    end += 1
+                fields, statics, level = set(), set(), 0
+                for line in text[start + 1 : end].split("\n"):
+                    after = max(0, level + line.count("{") - line.count("}"))
+                    stripped = line.strip()
+                    if (
+                        level == 0
+                        and "(" not in line
+                        and not stripped.startswith(("using", "typedef", "friend", "enum", "#"))
+                    ):
+                        field = FIELD.match(line)
+                        if field:
+                            fields.add(field.group(1))
+                    nested = NESTED_FIELD.match(line)
+                    if nested and after == 0:
+                        fields.add(nested.group(1))
+                    if level == 0:
+                        static = STATIC_MEMBER.match(line)
+                        if static:
+                            statics.add(static.group(1))
+                    level = after
+                _CLASS_INDEX[m.group(1)] = (m.group(2).split("::")[-1], fields, statics)
+    return _CLASS_INDEX
+
+
+def _inherited_fields(name: str) -> set[str]:
+    index, fields, seen = _class_index(), set(), 0
+    while name in index and seen < 40:
+        base, own, _ = index[name]
+        fields |= own
+        name, seen = base, seen + 1
+    return fields
+
+
+def _shadow_findings(path: Path, raw: str) -> list[str]:
+    # Only lines this change adds: GCC stops at the first error, so older code may hide more, but it built before.
+    added = {line.strip() for line in _added_text(path).split("\n") if line.strip()}
+    if not added:
+        return []
+    findings, fields, local_type_depth = [], set(), 0
+    for number, line in enumerate(_strip_comments(raw).split("\n"), 1):
+        function = MEMBER_FUNCTION.match(line) if line[:1].isalpha() else None
+        if function:
+            cls = function.group(1)
+            static = function.group(2) in _class_index().get(cls, ("", set(), set()))[2]
+            fields, local_type_depth = (set() if static else _inherited_fields(cls)), 0
+            continue
+        if line.startswith("}"):
+            fields = set()
+            continue
+        if local_type_depth:
+            local_type_depth = max(0, local_type_depth + line.count("{") - line.count("}"))
+            continue
+        if LOCAL_TYPE.match(line):
+            local_type_depth = max(0, line.count("{") - line.count("}"))
+            continue
+        if not fields or line.strip() not in added:
+            continue
+        names = []
+        local = LOCAL_DECL.match(line)
+        if local and line.split()[0] not in NOT_A_TYPE:
+            names.append(local.group(1))
+        names += RANGE_FOR_NAME.findall(line)
+        for params in LAMBDA_PARAMS.findall(line):
+            names += [words[-1] for words in (re.findall(r"\w+", p) for p in params.split(",")) if words]
+        for name in names:
+            if name in fields:
+                findings.append(
+                    f"{path}:{number}: P30 `{name}` shadows a field of its class or a base class (GCC -Werror=shadow); rename it"
+                )
+    return findings
+
+
 def check(paths: list[Path]) -> list[str]:
     findings = []
     for path in paths:
@@ -372,6 +474,7 @@ def check(paths: list[Path]) -> list[str]:
                     f"{path}: P13 test folder `tests{folder}` is missing in the tests list of scu_builders.py; SCU builds skip it (undefined ForceLink symbol)"
                 )
         if path.suffix == ".cpp":
+            findings.extend(_shadow_findings(path, raw))
             new_names = _static_functions(raw) & _static_functions(_added_text(path))
             for other in sorted(path.parent.glob("*.cpp")):
                 if other.resolve() == path.resolve():
