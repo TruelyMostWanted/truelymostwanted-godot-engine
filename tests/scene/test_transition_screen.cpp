@@ -33,14 +33,17 @@
 
 TEST_FORCE_LINK(test_transition_screen)
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/preloads.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_saver.h"
 #include "core/os/os.h"
 #include "scene/animation/animation_player.h"
+#include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/main/load_request_observer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/transition_screen.h"
@@ -750,7 +753,8 @@ TEST_CASE("[SceneTree][TransitionScreen] Ready-made templates are complete scene
 	SplashScreen *splash = Object::cast_to<SplashScreen>(splash_scene->instantiate());
 	REQUIRE(splash != nullptr);
 	CHECK(splash->get_node_or_null(NodePath("Background")) != nullptr);
-	CHECK(splash->get_node_or_null(NodePath("Content/Column")) != nullptr);
+	CHECK(splash->get_node_or_null(NodePath("Content/Logo")) != nullptr); // Godot's boot logo without a project image.
+	CHECK(splash->get_node_or_null(NodePath("Content/Column")) == nullptr); // No project name and no icon.
 	AnimationPlayer *splash_player = Object::cast_to<AnimationPlayer>(splash->get_node_or_null(splash->get_animation_player()));
 	REQUIRE(splash_player != nullptr);
 	CHECK(splash_player->has_animation(splash->get_intro_animation()));
@@ -778,6 +782,109 @@ TEST_CASE("[SceneTree][TransitionScreen] Ready-made templates are complete scene
 	ERR_PRINT_OFF;
 	CHECK(TransitionScreen::create_template(TransitionScreen::TEMPLATE_MAX).is_null());
 	ERR_PRINT_ON;
+}
+
+// Sets a project setting for one test and restores it.
+struct BootSplashSettingScope {
+	String name;
+	Variant previous;
+	bool existed = false;
+	BootSplashSettingScope(const String &p_name, const Variant &p_value) :
+			name(p_name) {
+		existed = ProjectSettings::get_singleton()->has_setting(name);
+		if (existed) {
+			previous = ProjectSettings::get_singleton()->get_setting(name);
+		}
+		ProjectSettings::get_singleton()->set_setting(name, p_value);
+	}
+	~BootSplashSettingScope() {
+		ProjectSettings::get_singleton()->set_setting(name, existed ? previous : Variant());
+	}
+};
+
+static TextureRect *_instantiate_splash_logo(const Ref<PackedScene> &p_scene, SplashScreen **r_root) {
+	*r_root = Object::cast_to<SplashScreen>(p_scene->instantiate());
+	REQUIRE(*r_root != nullptr);
+	return Object::cast_to<TextureRect>((*r_root)->get_node_or_null(NodePath("Content/Logo")));
+}
+
+TEST_CASE("[SceneTree][TransitionScreen] The splash template follows the boot splash settings") {
+	SUBCASE("The stretch mode maps to the logo") {
+		struct Expected {
+			int setting;
+			TextureRect::StretchMode stretch;
+			TextureRect::ExpandMode expand;
+		};
+		const Expected expected[6] = {
+			{ 0, TextureRect::STRETCH_KEEP_CENTERED, TextureRect::EXPAND_KEEP_SIZE },
+			{ 1, TextureRect::STRETCH_KEEP_ASPECT_CENTERED, TextureRect::EXPAND_IGNORE_SIZE },
+			{ 2, TextureRect::STRETCH_KEEP_ASPECT_CENTERED, TextureRect::EXPAND_FIT_WIDTH_PROPORTIONAL },
+			{ 3, TextureRect::STRETCH_KEEP_ASPECT_CENTERED, TextureRect::EXPAND_FIT_HEIGHT_PROPORTIONAL },
+			{ 4, TextureRect::STRETCH_KEEP_ASPECT_COVERED, TextureRect::EXPAND_IGNORE_SIZE },
+			{ 5, TextureRect::STRETCH_SCALE, TextureRect::EXPAND_IGNORE_SIZE },
+		};
+		for (const Expected &entry : expected) {
+			BootSplashSettingScope scope("application/boot_splash/stretch_mode", entry.setting);
+			const Ref<PackedScene> scene = TransitionScreen::create_template(TransitionScreen::TEMPLATE_SPLASH);
+			REQUIRE(scene.is_valid());
+			SplashScreen *root = nullptr;
+			TextureRect *logo = _instantiate_splash_logo(scene, &root);
+			REQUIRE(logo != nullptr);
+			CHECK(logo->get_stretch_mode() == entry.stretch);
+			CHECK(logo->get_expand_mode() == entry.expand);
+			memdelete(root);
+		}
+	}
+
+	SUBCASE("The filter and the background color are read") {
+		BootSplashSettingScope filter("application/boot_splash/use_filter", false);
+		BootSplashSettingScope color("application/boot_splash/bg_color", Color(0.2f, 0.4f, 0.6f));
+		const Ref<PackedScene> scene = TransitionScreen::create_template(TransitionScreen::TEMPLATE_SPLASH);
+		REQUIRE(scene.is_valid());
+		SplashScreen *root = nullptr;
+		TextureRect *logo = _instantiate_splash_logo(scene, &root);
+		REQUIRE(logo != nullptr);
+		CHECK(logo->get_texture_filter() == CanvasItem::TEXTURE_FILTER_NEAREST);
+		const ColorRect *background = Object::cast_to<ColorRect>(root->get_node_or_null(NodePath("Background")));
+		REQUIRE(background != nullptr);
+		CHECK(background->get_color().is_equal_approx(Color(0.2f, 0.4f, 0.6f)));
+		memdelete(root);
+	}
+
+	SUBCASE("The default logo is embedded, not a file, and fills the screen") {
+		const Ref<PackedScene> scene = TransitionScreen::create_template(TransitionScreen::TEMPLATE_SPLASH);
+		REQUIRE(scene.is_valid());
+		SplashScreen *root = nullptr;
+		TextureRect *logo = _instantiate_splash_logo(scene, &root);
+		REQUIRE(logo != nullptr);
+		REQUIRE(logo->get_texture().is_valid());
+		CHECK(logo->get_texture()->get_path().is_empty()); // The editor saves it as splash_logo.png.
+		CHECK(logo->get_texture_filter() == CanvasItem::TEXTURE_FILTER_LINEAR);
+		CHECK(logo->get_anchor(SIDE_RIGHT) == doctest::Approx(1.0));
+		CHECK(logo->get_anchor(SIDE_BOTTOM) == doctest::Approx(1.0));
+		memdelete(root);
+	}
+
+	SUBCASE("show_image off creates no logo") {
+		BootSplashSettingScope show_image("application/boot_splash/show_image", false);
+		const Ref<PackedScene> scene = TransitionScreen::create_template(TransitionScreen::TEMPLATE_SPLASH);
+		REQUIRE(scene.is_valid());
+		SplashScreen *root = nullptr;
+		TextureRect *logo = _instantiate_splash_logo(scene, &root);
+		CHECK(logo == nullptr);
+		CHECK(root->get_node_or_null(NodePath("Background")) != nullptr);
+		memdelete(root);
+	}
+
+	SUBCASE("The loading template keeps its column and ignores the splash image options") {
+		BootSplashSettingScope show_image("application/boot_splash/show_image", false);
+		const Ref<PackedScene> scene = TransitionScreen::create_template(TransitionScreen::TEMPLATE_LOADING);
+		REQUIRE(scene.is_valid());
+		Node *root = scene->instantiate();
+		REQUIRE(root != nullptr);
+		CHECK(root->get_node_or_null(NodePath("Content/Column/Title")) != nullptr);
+		memdelete(root);
+	}
 }
 
 } // namespace TestTransitionScreen

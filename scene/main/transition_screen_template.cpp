@@ -29,7 +29,9 @@
 /**************************************************************************/
 
 #include "core/config/project_settings.h"
+#include "core/io/image.h"
 #include "core/io/resource_loader.h"
+#include "main/splash.gen.h"
 #include "scene/animation/animation_player.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/center_container.h"
@@ -41,6 +43,7 @@
 #include "scene/main/transition_screen.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/animation_library.h"
+#include "scene/resources/image_texture.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/texture.h"
@@ -88,19 +91,59 @@ static void _add_observer(Node *p_parent, Node *p_owner) {
 	observer->set_owner(p_owner);
 }
 
-static Ref<Texture2D> _get_logo_texture() {
-	ProjectSettings *settings = ProjectSettings::get_singleton();
-	const char *const image_settings[2] = { "application/boot_splash/image", "application/config/icon" };
-	for (const char *image_setting : image_settings) {
-		const String path = settings->get_setting(image_setting, String());
-		if (!path.is_empty() && ResourceLoader::exists(path)) {
-			const Ref<Texture2D> texture = ResourceLoader::load(path);
-			if (texture.is_valid()) {
-				return texture;
-			}
+static Ref<Texture2D> _load_project_image(const char *p_setting) {
+	const String path = ProjectSettings::get_singleton()->get_setting(p_setting, String());
+	if (!path.is_empty() && ResourceLoader::exists(path)) {
+		const Ref<Texture2D> texture = ResourceLoader::load(path);
+		if (texture.is_valid()) {
+			return texture;
 		}
 	}
 	return Ref<Texture2D>();
+}
+
+// The loading screen shows the boot image, else the project icon.
+static Ref<Texture2D> _get_logo_texture() {
+	const Ref<Texture2D> image = _load_project_image("application/boot_splash/image");
+	return image.is_valid() ? image : _load_project_image("application/config/icon");
+}
+
+// The boot splash scene shows the boot image, else Godot's own boot logo (embedded, no resource path).
+static Ref<Texture2D> _get_splash_logo_texture() {
+	const Ref<Texture2D> image = _load_project_image("application/boot_splash/image");
+	if (image.is_valid()) {
+		return image;
+	}
+	Ref<Image> logo = memnew(Image(boot_splash_png, sizeof(boot_splash_png)));
+	return ImageTexture::create_from_image(logo);
+}
+
+// Maps `application/boot_splash/stretch_mode` (Disabled, Keep, Keep Width, Keep Height, Cover, Ignore) to the logo.
+static void _apply_boot_stretch_mode(TextureRect *p_logo, int p_stretch_mode) {
+	TextureRect::StretchMode stretch = TextureRect::STRETCH_KEEP_ASPECT_CENTERED;
+	TextureRect::ExpandMode expand = TextureRect::EXPAND_IGNORE_SIZE;
+	switch (p_stretch_mode) {
+		case 0: { // Disabled: the image keeps its size, centered.
+			stretch = TextureRect::STRETCH_KEEP_CENTERED;
+			expand = TextureRect::EXPAND_KEEP_SIZE;
+		} break;
+		case 2: { // Keep Width.
+			expand = TextureRect::EXPAND_FIT_WIDTH_PROPORTIONAL;
+		} break;
+		case 3: { // Keep Height.
+			expand = TextureRect::EXPAND_FIT_HEIGHT_PROPORTIONAL;
+		} break;
+		case 4: { // Cover.
+			stretch = TextureRect::STRETCH_KEEP_ASPECT_COVERED;
+		} break;
+		case 5: { // Ignore: scaled to the whole screen.
+			stretch = TextureRect::STRETCH_SCALE;
+		} break;
+		default: { // Keep.
+		} break;
+	}
+	p_logo->set_stretch_mode(stretch);
+	p_logo->set_expand_mode(expand);
 }
 
 Ref<PackedScene> TransitionScreen::create_template(Template p_template) {
@@ -121,43 +164,67 @@ Ref<PackedScene> TransitionScreen::create_template(Template p_template) {
 	background->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	background->set_owner(root);
 
-	CenterContainer *content = memnew(CenterContainer);
-	content->set_name("Content");
-	content->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	root->add_child(content);
-	content->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	content->set_owner(root);
+	if (!loading) {
+		// Godot's own boot splash: the background color and the boot image, no text.
+		Control *splash_content = memnew(Control);
+		splash_content->set_name("Content");
+		splash_content->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		root->add_child(splash_content);
+		splash_content->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		splash_content->set_owner(root);
 
-	VBoxContainer *column = memnew(VBoxContainer);
-	column->set_name("Column");
-	column->set_alignment(BoxContainer::ALIGNMENT_CENTER);
-	content->add_child(column);
-	column->set_owner(root);
-
-	column->add_theme_constant_override(SNAME("separation"), loading ? 20 : 28);
-	const Color text_color = background_color.get_luminance() < 0.5f ? Color(0.9f, 0.9f, 0.9f) : Color(0.1f, 0.1f, 0.1f);
-
-	// The logo of the project (when it has an image) above its name.
-	const Ref<Texture2D> logo_texture = _get_logo_texture();
-	if (logo_texture.is_valid()) {
-		TextureRect *logo = memnew(TextureRect);
-		logo->set_name("Logo");
-		logo->set_texture(logo_texture);
-		logo->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
-		logo->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
-		logo->set_custom_minimum_size(loading ? Size2(128, 128) : Size2(256, 256));
-		column->add_child(logo);
-		logo->set_owner(root);
+		const bool show_image = settings->get_setting("application/boot_splash/show_image", true);
+		const Ref<Texture2D> splash_logo = show_image ? _get_splash_logo_texture() : Ref<Texture2D>();
+		if (splash_logo.is_valid()) {
+			TextureRect *logo = memnew(TextureRect);
+			logo->set_name("Logo");
+			logo->set_texture(splash_logo);
+			logo->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			_apply_boot_stretch_mode(logo, settings->get_setting("application/boot_splash/stretch_mode", 1));
+			logo->set_texture_filter(bool(settings->get_setting("application/boot_splash/use_filter", true)) ? CanvasItem::TEXTURE_FILTER_LINEAR : CanvasItem::TEXTURE_FILTER_NEAREST);
+			splash_content->add_child(logo);
+			logo->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+			logo->set_owner(root);
+		}
 	}
-	Label *title = memnew(Label);
-	title->set_name("Title");
-	title->set_text(String(settings->get_setting("application/config/name", String())));
-	title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	_style_label(title, background_color, loading ? 28 : 48);
-	column->add_child(title);
-	title->set_owner(root);
 
 	if (loading) {
+		CenterContainer *content = memnew(CenterContainer);
+		content->set_name("Content");
+		content->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		root->add_child(content);
+		content->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		content->set_owner(root);
+
+		VBoxContainer *column = memnew(VBoxContainer);
+		column->set_name("Column");
+		column->set_alignment(BoxContainer::ALIGNMENT_CENTER);
+		content->add_child(column);
+		column->set_owner(root);
+
+		column->add_theme_constant_override(SNAME("separation"), 20);
+		const Color text_color = background_color.get_luminance() < 0.5f ? Color(0.9f, 0.9f, 0.9f) : Color(0.1f, 0.1f, 0.1f);
+
+		// The logo of the project (when it has an image) above its name.
+		const Ref<Texture2D> logo_texture = _get_logo_texture();
+		if (logo_texture.is_valid()) {
+			TextureRect *logo = memnew(TextureRect);
+			logo->set_name("Logo");
+			logo->set_texture(logo_texture);
+			logo->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+			logo->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+			logo->set_custom_minimum_size(Size2(128, 128));
+			column->add_child(logo);
+			logo->set_owner(root);
+		}
+		Label *title = memnew(Label);
+		title->set_name("Title");
+		title->set_text(String(settings->get_setting("application/config/name", String())));
+		title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+		_style_label(title, background_color, 28);
+		column->add_child(title);
+		title->set_owner(root);
+
 		LoadingScreen *screen = static_cast<LoadingScreen *>(root);
 		const PackedStringArray tips = { "Edit this scene to change the look of the loading screen.", "Set your own tips in the Tips property of the root node." };
 		Label *tip = memnew(Label);
