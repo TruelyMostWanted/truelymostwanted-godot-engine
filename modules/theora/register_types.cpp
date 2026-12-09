@@ -34,6 +34,7 @@
 #include "video_stream_theora_resource_format.h"
 
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -60,6 +61,7 @@ void initialize_theora_module(ModuleInitializationLevel p_level) {
 			resource_loader_theora.instantiate();
 			ResourceLoader::add_resource_format_loader(resource_loader_theora, true);
 			GDREGISTER_CLASS(VideoStreamTheora);
+			ResourceOwnFormats::add_class("VideoStreamTheora");
 		} break;
 		default:
 			break;
@@ -69,6 +71,7 @@ void initialize_theora_module(ModuleInitializationLevel p_level) {
 void uninitialize_theora_module(ModuleInitializationLevel p_level) {
 	switch (p_level) {
 		case MODULE_INITIALIZATION_LEVEL_SCENE: {
+			ResourceOwnFormats::remove_class("VideoStreamTheora");
 			ResourceLoader::remove_resource_format_loader(resource_loader_theora);
 			resource_loader_theora.unref();
 		} break;

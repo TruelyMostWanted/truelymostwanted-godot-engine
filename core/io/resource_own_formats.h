@@ -32,16 +32,21 @@
 
 #include "core/io/resource.h"
 #include "core/string/string_name.h"
-#include "core/templates/hash_set.h"
+#include "core/templates/hash_map.h"
 
 // Resource classes that save only in their own file formats (SQLite databases, subtitles, text and data files).
 // The generic .tres/.res savers skip them, so the save dialog offers only the formats of the class (#252, #233, #612).
 // A class registers once; its subclasses are covered.
+// Classes registered with `p_import_extension` (AudioStreamWAV, AudioStreamMP3, ...) are also written by their importer in
+// the base extension of the class (.sample, .mp3str, ...). The binary saver keeps that one path, the dialogs never offer it (#752).
 class ResourceOwnFormats {
-	static HashSet<StringName> &_get_classes();
+	static HashMap<StringName, bool> &_get_classes();
 
 public:
-	static void add_class(const StringName &p_class);
+	static void add_class(const StringName &p_class, bool p_import_extension = false);
 	static void remove_class(const StringName &p_class);
+	// True if the class has its own file formats: the generic .tres/.res savers refuse it and list nothing.
 	static bool has(const Ref<Resource> &p_resource);
+	// True if the generic binary saver still writes the base extension of the class for its importer.
+	static bool has_import_extension(const Ref<Resource> &p_resource);
 };

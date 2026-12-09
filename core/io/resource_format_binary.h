@@ -195,6 +195,7 @@ public:
 	virtual Error set_uid(const String &p_path, ResourceUID::ID p_uid) override;
 	virtual bool recognize(const Ref<Resource> &p_resource) const override;
 	virtual void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const override;
+	virtual bool recognize_path(const Ref<Resource> &p_resource, const String &p_path) const override;
 
 	ResourceFormatSaverBinary();
 };

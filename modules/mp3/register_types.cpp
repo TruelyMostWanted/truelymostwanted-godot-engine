@@ -34,6 +34,7 @@
 #include "audio_stream_mp3_resource_format.h"
 
 #include "core/io/resource_importer.h"
+#include "core/io/resource_own_formats.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -60,6 +61,7 @@ static Ref<ResourceFormatLoaderAudioStreamMP3> resource_loader_mp3;
 void initialize_mp3_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(AudioStreamMP3);
+		ResourceOwnFormats::add_class("AudioStreamMP3", true);
 
 		// Not at the front: ResourceFormatImporter keeps precedence for imported MP3 files.
 		resource_loader_mp3.instantiate();
@@ -77,6 +79,7 @@ void initialize_mp3_module(ModuleInitializationLevel p_level) {
 
 void uninitialize_mp3_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE && resource_loader_mp3.is_valid()) {
+		ResourceOwnFormats::remove_class("AudioStreamMP3");
 		ResourceLoader::remove_resource_format_loader(resource_loader_mp3);
 		resource_loader_mp3.unref();
 	}

@@ -1952,6 +1952,11 @@ void EditorNode::save_resource_as(const Ref<Resource> &p_resource, const String 
 	current_menu_option = RESOURCE_SAVE_AS;
 	List<String> extensions;
 	ResourceSaver::get_recognized_extensions(p_resource, &extensions);
+	if (extensions.is_empty()) {
+		// Own-format resources without a saver (MP3, Ogg Vorbis, Opus, Theora, WebM) cannot be written as .tres or .res (#752).
+		show_warning(vformat(TTR("%s has no file format that can be saved. It is read from its source file (import or load it) and stored inside the scene or resource that uses it."), p_resource->get_class()), TTR("Cannot Save Resource"));
+		return;
+	}
 	file->clear_filters();
 
 	// Truely: data files (JSON, CSV, INI, XML, TOML, YAML) and localization catalogs (`lcat` first, #403) list their

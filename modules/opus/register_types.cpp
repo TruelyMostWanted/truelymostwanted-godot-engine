@@ -33,6 +33,7 @@
 #include "audio_stream_opus.h"
 #include "audio_stream_opus_resource_format.h"
 
+#include "core/io/resource_own_formats.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -68,6 +69,7 @@ static Ref<ResourceFormatLoaderAudioStreamOpus> resource_loader_opus;
 void initialize_opus_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(AudioStreamOpus);
+		ResourceOwnFormats::add_class("AudioStreamOpus", true);
 		GDREGISTER_CLASS(AudioStreamPlaybackOpus);
 
 		// Not at the front: ResourceFormatImporter keeps precedence for imported Opus files.
@@ -86,6 +88,7 @@ void initialize_opus_module(ModuleInitializationLevel p_level) {
 
 void uninitialize_opus_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE && resource_loader_opus.is_valid()) {
+		ResourceOwnFormats::remove_class("AudioStreamOpus");
 		ResourceLoader::remove_resource_format_loader(resource_loader_opus);
 		resource_loader_opus.unref();
 	}

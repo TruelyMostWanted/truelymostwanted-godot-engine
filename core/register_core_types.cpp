@@ -327,6 +327,9 @@ void register_core_types() {
 	GDREGISTER_CLASS(AESContext);
 	ClassDB::register_custom_instance_class<X509Certificate>();
 	ClassDB::register_custom_instance_class<CryptoKey>();
+	// Certificates and keys save only as .crt, .key and .pub (#752).
+	ResourceOwnFormats::add_class("X509Certificate");
+	ResourceOwnFormats::add_class("CryptoKey");
 	GDREGISTER_ABSTRACT_CLASS(TLSOptions);
 	ClassDB::register_custom_instance_class<HMACContext>();
 	ClassDB::register_custom_instance_class<Crypto>();

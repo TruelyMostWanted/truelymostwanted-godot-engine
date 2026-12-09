@@ -32,13 +32,13 @@
 
 #include "core/object/class_db.h"
 
-HashSet<StringName> &ResourceOwnFormats::_get_classes() {
-	static HashSet<StringName> classes;
+HashMap<StringName, bool> &ResourceOwnFormats::_get_classes() {
+	static HashMap<StringName, bool> classes;
 	return classes;
 }
 
-void ResourceOwnFormats::add_class(const StringName &p_class) {
-	_get_classes().insert(p_class);
+void ResourceOwnFormats::add_class(const StringName &p_class, bool p_import_extension) {
+	_get_classes()[p_class] = p_import_extension;
 }
 
 void ResourceOwnFormats::remove_class(const StringName &p_class) {
@@ -49,8 +49,20 @@ bool ResourceOwnFormats::has(const Ref<Resource> &p_resource) {
 	if (p_resource.is_null()) {
 		return false;
 	}
-	for (const StringName &name : _get_classes()) {
-		if (p_resource->is_class(name)) {
+	for (const KeyValue<StringName, bool> &E : _get_classes()) {
+		if (p_resource->is_class(E.key)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ResourceOwnFormats::has_import_extension(const Ref<Resource> &p_resource) {
+	if (p_resource.is_null()) {
+		return false;
+	}
+	for (const KeyValue<StringName, bool> &E : _get_classes()) {
+		if (E.value && p_resource->is_class(E.key)) {
 			return true;
 		}
 	}
