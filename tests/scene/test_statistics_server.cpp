@@ -628,7 +628,7 @@ TEST_CASE("[StatisticsServer] Loads statistics.json of a mounted pack only when 
 	clear_server();
 }
 
-TEST_CASE("[StatisticsServer] start() and the auto saves need statistics/enabled") {
+TEST_CASE("[StatisticsServer] start() and the auto saves need analytics/statistics/enabled") {
 	StatisticsServer *server = StatisticsServer::get_singleton();
 	clear_server();
 	const String path = TestUtils::get_temp_path("statistics_enabled.cfg");

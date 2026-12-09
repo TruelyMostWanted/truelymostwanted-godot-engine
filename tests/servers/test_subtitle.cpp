@@ -32,9 +32,11 @@
 
 TEST_FORCE_LINK(test_subtitle)
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "scene/resources/resource_format_text.h"
 #include "servers/subtitle/subtitle.h"
 #include "servers/subtitle/subtitle_format_srt.h"
 #include "tests/signal_watcher.h"
@@ -297,19 +299,26 @@ TEST_CASE("[Subtitle][SRT] ResourceLoader and ResourceSaver") {
 	CHECK(from_file->load_from_file(path) == OK);
 	CHECK(from_file->get_segment_count() == 2);
 
-	// As .tres, every property is kept.
+	// .tres and .res are not subtitle formats: a file save is refused (#233).
+	const String tres_path = TestUtils::get_temp_path("subtitle_test.tres");
+	CHECK(ResourceSaver::save(subtitle, tres_path) != OK);
+	CHECK_FALSE(FileAccess::exists(tres_path));
+
+	// A .tres written before #233 still loads with every property; move it with "Save As" to .ttml or .vtt.
 	subtitle->get_segment(0)->set_speaker("narrator");
 	subtitle->get_segment(0)->set_placement(SubtitleSegment::PLACEMENT_TOP);
 	subtitle->set_language("de");
 	subtitle->set_time_offset(-1.0);
-	const String tres_path = TestUtils::get_temp_path("subtitle_test.tres");
-	REQUIRE(ResourceSaver::save(subtitle, tres_path) == OK);
-	Ref<Subtitle> tres = ResourceLoader::load(tres_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(tres.is_valid());
-	CHECK(tres->get_language() == "de");
-	CHECK(tres->get_time_offset() == -1.0);
-	CHECK(tres->get_segment(0)->get_speaker() == StringName("narrator"));
-	CHECK(tres->get_segment(0)->get_placement() == SubtitleSegment::PLACEMENT_TOP);
+	REQUIRE(ResourceFormatSaverText::singleton != nullptr);
+	REQUIRE(ResourceFormatSaverText::singleton->save(subtitle, tres_path) == OK);
+	Ref<Subtitle> old_tres = ResourceLoader::load(tres_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(old_tres.is_valid());
+	CHECK(old_tres->get_segment_count() == 2);
+	CHECK(old_tres->get_language() == "de");
+	CHECK(old_tres->get_time_offset() == -1.0);
+	CHECK(old_tres->get_segment(0)->get_speaker() == StringName("narrator"));
+	CHECK(old_tres->get_segment(0)->get_placement() == SubtitleSegment::PLACEMENT_TOP);
+	DirAccess::remove_absolute(tres_path);
 }
 
 TEST_CASE("[Subtitle] Changes of a segment reach the subtitle") {

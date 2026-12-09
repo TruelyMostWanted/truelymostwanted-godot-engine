@@ -47,6 +47,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_icons.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 
@@ -375,6 +376,9 @@ void InspectorDock::_resource_created() {
 	ERR_FAIL_COND(!c);
 	Resource *r = Object::cast_to<Resource>(c);
 	ERR_FAIL_NULL(r);
+
+	// Truely: a new InputIconTheme starts with the icons of the Input Map (#198).
+	editor_fill_new_resource_defaults(Ref<Resource>(r));
 
 	EditorNode::get_singleton()->push_item(r);
 }

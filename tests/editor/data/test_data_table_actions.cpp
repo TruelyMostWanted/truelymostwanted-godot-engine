@@ -496,6 +496,68 @@ TEST_CASE("[DataTableActions] Edits of a paged file are undone by row id, also a
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[DataTableActions] A row inserted with values is one undo step") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<CSV> csv;
+	csv.instantiate();
+	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	Ref<DataFileTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+
+	Dictionary values;
+	values["name"] = "dropped";
+	CHECK(DataTableActions::insert_row(0, table, 1, values) == 1);
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_cell(1, 0) == Variant("dropped"));
+	CHECK(undo_redo->get_history_count() == 1);
+	CHECK(undo_redo->undo());
+	CHECK(table->get_row_count() == 1);
+	CHECK_FALSE(undo_redo->undo());
+	CHECK(undo_redo->redo());
+	CHECK(table->get_cell(1, 0) == Variant("dropped"));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] A row inserted into a paged file with values is one undo step") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String path = TestUtils::get_temp_path("view_insert_values.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("id,name\n");
+		for (int row = 0; row < 12; row++) {
+			file->store_string(vformat("%d,row%d\n", row, row));
+		}
+	}
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	view->set_page_size(10);
+	REQUIRE(view->open(path) == OK);
+	wait_view(view);
+	const Ref<DataTable> table = view->get_table();
+
+	Dictionary values;
+	values["name"] = "dropped";
+	CHECK(DataTableActions::view_insert_row(0, view, 2, values) == 2);
+	CHECK(view->get_row_count() == 13);
+	CHECK(table->get_cell(2, 1) == Variant("dropped"));
+	CHECK(undo_redo->get_history_count() == 1);
+	CHECK(undo_redo->undo());
+	CHECK(view->get_row_count() == 12);
+	CHECK_FALSE(undo_redo->undo());
+	CHECK(undo_redo->redo());
+	CHECK(view->get_row_count() == 13);
+	CHECK(table->get_cell(2, 1) == Variant("dropped"));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 TEST_CASE("[EditorDataFile] Closing a paged file twice is fine") {
 	const String path = TestUtils::get_temp_path("view_close_twice.csv");
 	{

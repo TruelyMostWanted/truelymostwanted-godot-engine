@@ -597,11 +597,11 @@ bool DataTableActions::set_cells(int p_history_id, const Ref<DataFileTable> &p_t
 	return apply(p_history_id, action, p_table, operation, rows.size() > 1);
 }
 
-int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row) {
+int DataTableActions::insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values) {
 	ERR_FAIL_COND_V(p_table.is_null(), -1);
 	const int row = CLAMP(p_row, 0, p_table->get_row_count());
 	TypedArray<Dictionary> rows;
-	rows.push_back(Dictionary());
+	rows.push_back(p_values);
 	apply(p_history_id, TTR("Insert Row"), p_table, DataOperation::insert_rows(row, rows));
 	return row;
 }
@@ -685,11 +685,18 @@ bool DataTableActions::view_set_cells(int p_history_id, const Ref<DataTableView>
 	return _view_record(p_history_id, p_name.is_empty() ? (edit->cells.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name, edit);
 }
 
-int DataTableActions::view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row) {
+int DataTableActions::view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row, const Dictionary &p_values) {
 	ERR_FAIL_COND_V(p_view.is_null(), -1);
 	const int id = p_view->insert_row(CLAMP(p_page_row, 0, p_view->get_table()->get_row_count()));
 	if (id < 0) {
 		return -1;
+	}
+	// The values belong to the insert: removing the row on undo takes them along, so one action is enough.
+	for (const KeyValue<Variant, Variant> &kv : p_values) {
+		const int column = p_view->get_table()->find_column(StringName(kv.key));
+		if (column >= 0) {
+			p_view->set_row_cell(id, column, kv.value, true);
+		}
 	}
 	Ref<DataTableViewEdit> edit;
 	edit.instantiate();
