@@ -1,25 +1,46 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="SerializerOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Typed options of the text formats of [ResourceTextSerializer].
+		Typed options of the text formats of [ResourceTextSerializer] and [DataTable].
 	</brief_description>
 	<description>
-		[SerializerOptions] holds the options of [method ResourceTextSerializer.serialize], [method ResourceTextSerializer.deserialize], [method ResourceTextSerializer.resource_to_dictionary] and [method TOML.serialize]. It is a [Resource], so a set of options can be edited in the Inspector and saved as a preset ([code].tres[/code]) that gives the same output when loaded again.
-		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
+		[SerializerOptions] holds the options of [method ResourceTextSerializer.serialize], [method ResourceTextSerializer.deserialize], [method ResourceTextSerializer.resource_to_dictionary], [method TOML.serialize] and [method DataTable.create_from_array] (and the save and load methods of [DataTable]). It is a [Resource], so a set of options can be edited in the Inspector and saved as a preset ([code].tres[/code]) that gives the same output when loaded again.
+		[code]SerializerOptions.new()[/code] has the class defaults, which are the same as the defaults of the project settings under [code]filesystem/resources/text_formats/[/code]. Passing [code]null[/code] instead uses the current values of these project settings, like [ResourceSaver] and [ResourceLoader] do. Options that a format does not use are ignored. The binary table format ([constant DataTable.FORMAT_BINARY], [code].gdtable[/code]) reads [member binary_layout].
+		The text options (indentation, delimiter, declaration, ...) are not here: they are properties of the format classes [JSON], [CSV], [INI], [XML] and [YAML]. Pass an instance of one of them as the last argument of a method (for example [code]format[/code] of [method ResourceTextSerializer.serialize]) to use its text options. The argument is called [code]format[/code] in the readers, writers and format classes (typed to the one class they use, for example [CSV] in [method CSVReader.open]) and [code]text_format[/code] in [DataTable], [ResourceTextSerializer] and the other classes whose [code]format[/code] is an enum. The editor's save dialogs do not offer the text formats (see [ResourceTextSerializer]); write them with [method ResourceSaver.save] and a path with the format's extension.
+		[member property_filter] chooses the properties that are written. Each entry is [code]p:name[/code] for one property ([code]p:visible[/code], or a nested field such as [code]p:data.price[/code]), [code]c:Class[/code] for every property that the class itself declares (also a script class by its [code]class_name[/code]), or [code]t:Type[/code] for every property of a Variant type ([code]t:Color[/code]). An entry without a prefix is a property. Entries can be mixed. Only stored properties count; an unknown entry prints one warning and is ignored. An empty filter writes all properties. [member filter_mode] decides whether the listed properties are the only ones written or are left out. In include mode, the columns of a table follow the order of the filter. See [enum FilterRule].
+		[member nested_mode] decides how a nested resource is written. See [enum NestedLayout]: CSV and INI flatten nested resources into one column per field by default, [constant NESTED_FLATTEN] does that for the other formats too (columns [code]data.name[/code], [code]data.price[/code]).
 		[codeblocks]
 		[gdscript]
+		var json = JSON.new()
+		json.indent = "\t"
 		var options = SerializerOptions.new()
-		options.indent = "\t"
 		options.sort_keys = true
-		var text = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_JSON, options)
+		var text = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_JSON, options, json)
+
+		# Only the Control part of the properties, the color properties and the price of nested items, as CSV columns
+		var csv = CSV.new()
+		csv.delimiter = ";"
+		var table_options = SerializerOptions.new()
+		table_options.property_filter = PackedStringArray(["c:Control", "t:Color", "p:data.price"])
+		table_options.nested_mode = SerializerOptions.NESTED_FLATTEN
+		var table = DataTable.create_from_array(items, null, table_options)
+		table.save("user://items.csv", null, csv)
 
 		# A preset made in the Inspector:
 		var preset = load("res://export_options.tres") as SerializerOptions
 		var xml = ResourceTextSerializer.serialize(settings, ResourceTextSerializer.FORMAT_XML, preset)
 		[/gdscript]
 		[csharp]
-		var options = new SerializerOptions { Indent = "\t", SortKeys = true };
-		string text = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options);
+		var json = new Json { Indent = "\t" };
+		var options = new SerializerOptions { SortKeys = true };
+		string text = ResourceTextSerializer.Serialize(settings, ResourceTextSerializer.Format.Json, options, json);
+
+		// Only the Control part of the properties, the color properties and the price of nested items, as CSV columns
+		var csv = new Csv { Delimiter = ";" };
+		var tableOptions = new SerializerOptions { NestedLayout = SerializerOptions.NestedModeEnum.Flatten };
+		tableOptions.PropertyFilter = new[] { "c:Control", "t:Color", "p:data.price" };
+		var table = DataTable.CreateFromArray(items, null, tableOptions);
+		table.Save("user://items.csv", null, csv);
 
 		// A preset made in the Inspector:
 		var preset = GD.Load&lt;SerializerOptions&gt;("res://export_options.tres");
@@ -31,11 +52,8 @@
 	<tutorials>
 	</tutorials>
 	<members>
-		<member name="csv_delimiter" type="String" setter="set_csv_delimiter" getter="get_csv_delimiter" default="&quot;,&quot;">
-			CSV: the delimiter between cells, one character, for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated values. Used for writing and reading. Other values (empty, longer than one character, a quote or a line break) fall back to [code]","[/code].
-		</member>
-		<member name="csv_headers" type="bool" setter="set_csv_headers" getter="is_csv_headers" default="true">
-			CSV: if [code]true[/code], the first row holds the property names and only the columns that are used are written; reading maps the cells by these names. If [code]false[/code], there is no header row: every stored property of the element class is written as a column, in property order, and reading maps the cells by position. Use the same value for writing and reading.
+		<member name="binary_layout" type="int" setter="set_binary_layout" getter="get_binary_layout" enum="SerializerOptions.TableLayout" default="0">
+			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header; only [constant TABLE_LAYOUT_RAW] must be set to read a file.
 		</member>
 		<member name="defaults" type="Resource" setter="set_defaults" getter="get_defaults">
 			JSON, INI, XML and TOML: values of the root resource that are equal to the same property of [member defaults] are not written (metadata is always written). Nested resources are written completely. Used by the settings servers to write only changed settings. Reading is not affected: missing keys keep the defaults of the class.
@@ -43,67 +61,73 @@
 		<member name="enums_as_names" type="bool" setter="set_enums_as_names" getter="is_enums_as_names" default="true">
 			All formats: if [code]true[/code], enum properties are written as their names ([code]"High"[/code]); if [code]false[/code], as numbers ([code]2[/code]). Both are read.
 		</member>
+		<member name="filter_mode" type="int" setter="set_filter_mode" getter="get_filter_mode" enum="SerializerOptions.FilterRule" default="0">
+			What [member property_filter] does: [constant FILTER_INCLUDE_ONLY] writes only the listed properties, [constant FILTER_EXCLUDE] writes all properties except the listed ones.
+		</member>
 		<member name="full_precision_floats" type="bool" setter="set_full_precision_floats" getter="is_full_precision_floats" default="false">
 			All formats: vectors, rectangles, transforms and colors hold 32-bit floats. If [code]false[/code], each is written as the shortest decimal that reads back as the same 32-bit value ([code]0.1[/code]). If [code]true[/code], the exact value is written ([code]0.10000000149011612[/code]), for tools that compare the text with 64-bit values. The same applies to a [float] value that is exactly a 32-bit float, such as a property stored as a 32-bit float in C++ ([code]0.2[/code] instead of [code]0.20000000298023224[/code]); other [float] values are 64-bit and always written exactly ([code]0.30000000000000004[/code]). Has no effect in builds with [code]precision=double[/code] for vectors.
 		</member>
-		<member name="include_type_marker" type="bool" setter="set_include_type_marker" getter="is_include_type_marker" default="true">
-			JSON, INI, XML and TOML: if [code]true[/code], the class of the root resource is written ([code]"$type"[/code], the XML attribute [code]type[/code]). If [code]false[/code], it is left out, for example for data sent to a server that knows the type; such text must be read with a type hint (the [code]type_hint[/code] argument of [method ResourceTextSerializer.deserialize]), and [ResourceLoader] does not recognize it as a resource file. Nested resources whose class differs from the declared type always keep their type.
-		</member>
-		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;  &quot;">
-			JSON and XML: the indentation of one level. An empty string writes JSON on one line and XML without line breaks. INI, CSV and TOML ignore it.
+		<member name="include_metadata" type="bool" setter="set_include_metadata" getter="is_include_metadata" default="false">
+			JSON, INI, XML, TOML and YAML: if [code]true[/code], the root also holds its class ([code]"$type"[/code], the XML attribute [code]type[/code]) and the layout version ([code]"$format_version"[/code]). If [code]false[/code], they are left out, so the text holds only the data, for example for a server that knows the type. A nested value keeps its [code]$type[/code] where its real type differs from the declared one. A text without [code]$format_version[/code] is read as the current layout. Resource files saved by [ResourceSaver] always write both.
 		</member>
 		<member name="infer_types" type="bool" setter="set_infer_types" getter="is_infer_types" default="true">
 			If [code]true[/code], [method DataTable.create_from_text] gives the text cells of CSV, INI and XML columns without a schema the type of their literals: [int], [float], [bool], else [String]. Only a text that writes back unchanged counts as a number or [bool]; [code]01234[/code], [code]+5[/code] and [code]TRUE[/code] stay [String]s. If [code]false[/code], such columns are [String] columns.
 		</member>
-		<member name="ini_list_separator" type="String" setter="set_ini_list_separator" getter="get_ini_list_separator" default="&quot;.&quot;">
-			The separator between the table name and the row in the INI sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code].
+		<member name="max_record_size" type="int" setter="set_max_record_size" getter="get_max_record_size" default="16777216">
+			The largest record, in bytes, that a [RecordReader] reads (and the codecs of [method DataTable.load] for the text formats): the length of a CSV row, an INI section, a JSON, YAML or TOML record or an XML record element. A larger record stops the reader with [constant ERR_OUT_OF_MEMORY], so a file without line breaks or with a missing closing bracket cannot fill the memory. Raise it for tables with very large cells. The limit does not apply to a file that the reader has to read whole once (see [method RecordReader.get_warning]): that file is held in memory completely.
 		</member>
-		<member name="ini_value_style" type="int" setter="set_ini_value_style" getter="get_ini_value_style" enum="SerializerOptions.IniValueStyle" default="1">
-			INI: the syntax of written values. [constant INI_VALUE_STYLE_GODOT_VARIANT] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]); [constant INI_VALUE_STYLE_PLAIN] writes values without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so players and other tools can edit them. Both styles are read.
+		<member name="nested_mode" type="int" setter="set_nested_mode" getter="get_nested_mode" enum="SerializerOptions.NestedLayout" default="0">
+			How a nested resource is written: [constant NESTED_DEFAULT] (an object for JSON, YAML, TOML and XML, one column per field for CSV and INI), [constant NESTED_OBJECT] (an object everywhere), [constant NESTED_FLATTEN] (one column per field, [code]data.name[/code]) or [constant NESTED_PATH] (the resource path).
 		</member>
-		<member name="json_root_key" type="bool" setter="set_json_root_key" getter="is_json_root_key" default="false">
-			If [code]true[/code], [method DataTable.to_text] writes the JSON records under the table name ([code]{"Items": [...]}[/code]) instead of a list at the root.
+		<member name="property_filter" type="PackedStringArray" setter="set_property_filter" getter="get_property_filter" default="PackedStringArray()">
+			The properties to write, as entries of the form [code]p:name[/code] (one property, or a nested field such as [code]p:data.price[/code]), [code]c:Class[/code] (every property the class declares itself) or [code]t:Type[/code] (every property of a Variant type such as [code]t:Color[/code]). No prefix means [code]p:[/code]. Entries can be mixed; an unknown entry prints one warning. Empty writes all properties. See [member filter_mode].
 		</member>
 		<member name="sort_keys" type="bool" setter="set_sort_keys" getter="is_sort_keys" default="false">
-			JSON, INI, XML and TOML: if [code]true[/code], the keys of every object, section and element are written in alphabetical order (also the keys of [Dictionary] properties), which keeps diffs in version control small. If [code]false[/code], properties are written in property order. CSV columns always keep the property order.
+			JSON, INI, XML and TOML: if [code]true[/code], the keys of every object, section and element are written in alphabetical order (also the keys of [Dictionary] properties), which keeps diffs in version control small. The records of a [DataTable] are not reordered: a keyed JSON table and the INI sections keep the order of the rows. If [code]false[/code], properties are written in property order. CSV columns always keep the property order.
 		</member>
-		<member name="sqlite_mode" type="int" setter="set_sqlite_mode" getter="get_sqlite_mode" enum="SerializerOptions.SqliteMode" default="0">
+		<member name="sqlite_mode" type="int" setter="set_sqlite_mode" getter="get_sqlite_mode" enum="SerializerOptions.SqliteWriteMode" default="0">
 			What [method DataTable.save] does with an existing table of the same name in an SQLite database: replace it, or append the rows.
-		</member>
-		<member name="xml_cell_style" type="int" setter="set_xml_cell_style" getter="get_xml_cell_style" enum="SerializerOptions.XmlCellStyle" default="0">
-			How [method DataTable.to_text] writes the cells of a row in XML: one child element per cell, or one attribute per cell. Readers accept both.
-		</member>
-		<member name="xml_declaration" type="bool" setter="set_xml_declaration" getter="is_xml_declaration" default="true">
-			XML: if [code]true[/code], the text starts with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Both are read.
 		</member>
 	</members>
 	<constants>
-		<constant name="INI_VALUE_STYLE_PLAIN" value="0" enum="IniValueStyle">
-			INI values are plain text without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code], [code]color=#ff0000ff[/code]), readable by other tools.
-		</constant>
-		<constant name="INI_VALUE_STYLE_GODOT_VARIANT" value="1" enum="IniValueStyle">
-			INI values use Godot's Variant syntax like [ConfigFile]: strings are quoted, other types use their constructor ([code]Vector2(1, 2)[/code]).
-		</constant>
-		<constant name="INI_VALUE_STYLE_MAX" value="2" enum="IniValueStyle">
-			Represents the size of the [enum IniValueStyle] enum.
-		</constant>
-		<constant name="XML_CELL_STYLE_ELEMENTS" value="0" enum="XmlCellStyle">
-			One child element per cell: [code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code].
-		</constant>
-		<constant name="XML_CELL_STYLE_ATTRIBUTES" value="1" enum="XmlCellStyle">
-			One attribute per cell: [code]&lt;Item Id="1"/&gt;[/code].
-		</constant>
-		<constant name="XML_CELL_STYLE_MAX" value="2" enum="XmlCellStyle">
-			The number of cell styles.
-		</constant>
-		<constant name="SQLITE_MODE_REPLACE" value="0" enum="SqliteMode">
+		<constant name="SQLITE_WRITE_MODE_REPLACE" value="0" enum="SqliteWriteMode">
 			Drop the table and create it again.
 		</constant>
-		<constant name="SQLITE_MODE_APPEND" value="1" enum="SqliteMode">
+		<constant name="SQLITE_WRITE_MODE_APPEND" value="1" enum="SqliteWriteMode">
 			Create the table if it is missing and insert the rows.
 		</constant>
-		<constant name="SQLITE_MODE_MAX" value="2" enum="SqliteMode">
+		<constant name="SQLITE_WRITE_MODE_MAX" value="2" enum="SqliteWriteMode">
 			The number of SQLite modes.
+		</constant>
+		<constant name="TABLE_LAYOUT_ROWS" value="0" enum="TableLayout">
+			A header, then the cells row by row. [DataTableReader] streams such a file.
+		</constant>
+		<constant name="TABLE_LAYOUT_COLUMNS" value="1" enum="TableLayout">
+			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] streams it with a read buffer per column.
+		</constant>
+		<constant name="TABLE_LAYOUT_RAW" value="2" enum="TableLayout">
+			No header: the row count, then every cell row by row ([int] as 32 bits, [float] as 32 bits, absent cells as the default of their type). Reading needs the columns: a schema, or the class of [method DataTable.load_array].
+		</constant>
+		<constant name="TABLE_LAYOUT_MAX" value="3" enum="TableLayout">
+			The number of binary layouts.
+		</constant>
+		<constant name="FILTER_INCLUDE_ONLY" value="0" enum="FilterRule">
+			[member property_filter] lists the only properties that are written.
+		</constant>
+		<constant name="FILTER_EXCLUDE" value="1" enum="FilterRule">
+			[member property_filter] lists the properties that are left out; all others are written.
+		</constant>
+		<constant name="NESTED_DEFAULT" value="0" enum="NestedLayout">
+			The default of the format: an object for JSON, YAML, TOML and XML, one column per field for CSV and INI.
+		</constant>
+		<constant name="NESTED_OBJECT" value="1" enum="NestedLayout">
+			A nested resource is an object (or a [Dictionary]) in every format.
+		</constant>
+		<constant name="NESTED_FLATTEN" value="2" enum="NestedLayout">
+			One column per field of the nested resource, named [code]data.name[/code], [code]data.price[/code] and so on.
+		</constant>
+		<constant name="NESTED_PATH" value="3" enum="NestedLayout">
+			A nested resource is written as its resource path.
 		</constant>
 	</constants>
 </class>

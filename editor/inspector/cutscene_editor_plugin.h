@@ -50,6 +50,7 @@ class CutscenePreview : public VBoxContainer {
 	Label *warning = nullptr;
 
 	void _update();
+	void _files_changed();
 
 protected:
 	void _notification(int p_what);

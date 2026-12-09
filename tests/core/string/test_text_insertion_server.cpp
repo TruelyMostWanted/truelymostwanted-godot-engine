@@ -100,6 +100,12 @@ TEST_CASE("[TextInsertionServer] Sources: args, providers, values, resources by 
 	args["title"] = "arg";
 	CHECK(server->insert("{title}", args) == "arg");
 
+	// get_names() lists every source once, sorted.
+	const PackedStringArray names = server->get_names();
+	CHECK(names.has("title"));
+	CHECK(names.has("realm"));
+	CHECK(names.find("title") == names.rfind("title"));
+
 	server->unregister_provider("title");
 	server->remove_value("title");
 	server->remove_values(low);
@@ -198,7 +204,12 @@ TEST_CASE("[TextInsertionServer] Parsed templates") {
 	Dictionary args;
 	args["name"] = "Mara";
 	args["gold"] = 1500;
+	// The separators follow the active locale, so I pin it.
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String previous_locale = translation_server->get_locale();
+	translation_server->set_locale("en");
 	CHECK(server->insert_template(parsed, args) == "Mara has 1,500 gold, Mara.");
+	translation_server->set_locale(previous_locale);
 }
 
 TEST_CASE("[TextInsertionServer] Signals") {

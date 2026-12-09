@@ -1,6 +1,6 @@
 name: Feature proposal
 description: "Propose a new feature or an enhancement, with the plan for the pull request."
-title: "[Feature] "
+title: "FEATURE 📦 Add "
 labels: ["type: feature"]
 body:
   - type: markdown

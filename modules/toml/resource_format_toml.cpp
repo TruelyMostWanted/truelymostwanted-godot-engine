@@ -43,5 +43,5 @@ String ResourceFormatLoaderResourceTOML::_get_marker_type(const String &p_text) 
 }
 
 Error ResourceFormatSaverResourceTOML::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return TOML::write_resource(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return TOML::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }

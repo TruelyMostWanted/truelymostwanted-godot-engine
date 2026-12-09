@@ -300,5 +300,6 @@ public:
 
 	void validate_script();
 
-	CodeTextEditor();
+	// `p_text_editor`: the CodeEdit to use (a DataEdit for data files, #584), or null for a new CodeEdit.
+	CodeTextEditor(CodeEdit *p_text_editor = nullptr);
 };

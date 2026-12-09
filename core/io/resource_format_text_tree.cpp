@@ -30,10 +30,13 @@
 
 #include "resource_format_text_tree.h"
 
+#include "core/io/csv_format.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
-#include "core/io/text_data_format.h"
+#include "core/io/text_data_file.h"
+#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/string/char_utils.h"
@@ -50,7 +53,7 @@ static thread_local String text_tree_hint_type;
 // Resource classes that load from plain files of their own format (JSON, INI, CSV, XML, TOML, YAML, ...)
 // are never handled by the text-tree loaders and savers.
 static bool _is_plain_data_class(const String &p_type) {
-	return p_type == "JSON" || p_type == "TextDataFormat" || ClassDB::is_parent_class(p_type, "TextDataFormat");
+	return p_type == "TextDataFile" || ClassDB::is_parent_class(p_type, "TextDataFile");
 }
 
 String ResourceFormatLoaderTextTree::_read_head(const String &p_path) {
@@ -242,8 +245,8 @@ void ResourceFormatSaverTextTree::get_recognized_extensions(const Ref<Resource> 
 }
 
 bool ResourceFormatSaverTextTree::recognize(const Ref<Resource> &p_resource) const {
-	// JSON and TextDataFormat resources (INI, CSV, XML, TOML, YAML) keep their own savers, which write plain text.
-	return p_resource.is_valid() && p_resource->get_class_name() != JSON::get_class_static() && Object::cast_to<TextDataFormat>(p_resource.ptr()) == nullptr;
+	// TextDataFile resources (JSON, INI, CFG, CSV, XML, TOML, YAML) keep their own savers, which write plain text.
+	return p_resource.is_valid() && Object::cast_to<TextDataFile>(p_resource.ptr()) == nullptr;
 }
 
 bool ResourceFormatSaverTextTree::recognize_path(const Ref<Resource> &p_resource, const String &p_path) const {
@@ -254,7 +257,7 @@ bool ResourceFormatSaverTextTree::recognize_path(const Ref<Resource> &p_resource
 // JSON.
 
 Error ResourceFormatLoaderResourceJSON::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_json(p_text, p_type_hint, r_resource, r_error);
+	return JSON::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 String ResourceFormatLoaderResourceJSON::_get_marker_type(const String &p_text) const {
@@ -267,14 +270,14 @@ bool ResourceFormatLoaderResourceJSON::handles_type(const String &p_type) const 
 }
 
 Error ResourceFormatSaverResourceJSON::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_json(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return JSON::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // INI.
 
 Error ResourceFormatLoaderResourceINI::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_ini(p_text, p_type_hint, r_resource, r_error);
+	return INI::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 String ResourceFormatLoaderResourceINI::_get_marker_type(const String &p_text) const {
@@ -282,31 +285,31 @@ String ResourceFormatLoaderResourceINI::_get_marker_type(const String &p_text) c
 }
 
 Error ResourceFormatSaverResourceINI::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_ini(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return INI::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // CSV.
 
 Error ResourceFormatLoaderResourceCSV::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_csv(p_text, p_type_hint, ResourceTextSerializer::get_default_options(), r_resource, r_error);
+	return CSV::parse_resource(p_text, p_type_hint, ResourceTextSerializer::get_file_options(), r_resource, r_error);
 }
 
 Error ResourceFormatSaverResourceCSV::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_csv(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return CSV::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // XML.
 
 Error ResourceFormatLoaderResourceXML::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return ResourceTextSerializer::parse_xml(p_text, p_type_hint, r_resource, r_error);
+	return XML::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 String ResourceFormatLoaderResourceXML::_get_marker_type(const String &p_text) const {
-	return ResourceTextSerializer::get_xml_marker_type(p_text);
+	return XML::get_marker_type(p_text);
 }
 
 Error ResourceFormatSaverResourceXML::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return ResourceTextSerializer::write_xml(p_resource, ResourceTextSerializer::get_default_options(), r_text, r_error);
+	return XML::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
 }

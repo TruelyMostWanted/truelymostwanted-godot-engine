@@ -30,10 +30,13 @@
 
 #include "cutscene_editor_plugin.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/file_system/editor_file_system.h"
 #include "scene/gui/label.h"
 #include "scene/main/subtitle_player.h"
 #include "scene/resources/video_stream.h"
@@ -44,13 +47,22 @@ void CutscenePreview::_update() {
 		return;
 	}
 	warning->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
-	const String key = vformat("%d|%s|%s|%s", cutscene->get_source(), cutscene->get_scene_path(), cutscene->get_video_path(), cutscene->get_animation());
+	String key = vformat("%d|%s|%s|%s", cutscene->get_source(), cutscene->get_scene_path(), cutscene->get_video_path(), cutscene->get_animation());
+	if (cutscene->get_source() == Cutscene::SOURCE_VIDEO) {
+		// A sidecar subtitle that appears or is saved changes the key (existence and modified time, no polling).
+		const String base = cutscene->get_video_path().get_basename();
+		for (const char *extension : { ".srt", ".vtt" }) {
+			const String sidecar = base + extension;
+			key += vformat("|%d", FileAccess::exists(sidecar) ? (int64_t)FileAccess::get_modified_time(sidecar) : (int64_t)-1);
+		}
+	}
 	if (key != cached_key) {
 		cached_key = key;
 		cached_length = cutscene->get_length();
 		cached_subtitles = String();
 		if (cutscene->get_source() == Cutscene::SOURCE_VIDEO) {
-			const Ref<Resource> stream = ResourceLoader::load(cutscene->get_video_path(), "VideoStream");
+			// Checked first: loading a missing file prints errors for something the preview reports in a line.
+			const Ref<Resource> stream = ResourceLoader::exists(cutscene->get_video_path(), "VideoStream") ? ResourceLoader::load(cutscene->get_video_path(), "VideoStream") : Ref<Resource>();
 			const String path = stream.is_valid() ? SubtitlePlayer::get_stream_subtitle_path(stream.ptr()) : String();
 			cached_subtitles = stream.is_null() ? TTR("the video does not load") : (path.is_empty() ? TTR("none") : path.get_file());
 		}
@@ -102,15 +114,54 @@ void CutscenePreview::_update() {
 	warning->set_visible(!problems.is_empty());
 }
 
+void CutscenePreview::_files_changed() {
+	_update();
+}
+
 void CutscenePreview::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (cutscene.is_valid()) {
 				cutscene->connect_changed(callable_mp(this, &CutscenePreview::_update));
 			}
+			EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+			if (file_system != nullptr) {
+				const Callable changed = callable_mp(this, &CutscenePreview::_files_changed);
+				const Callable reimported = changed.unbind(1);
+				if (!file_system->is_connected(SNAME("filesystem_changed"), changed)) {
+					file_system->connect(SNAME("filesystem_changed"), changed, CONNECT_DEFERRED);
+				}
+				if (!file_system->is_connected(SNAME("resources_reimported"), reimported)) {
+					file_system->connect(SNAME("resources_reimported"), reimported, CONNECT_DEFERRED);
+				}
+			}
+			if (EditorNode::get_singleton() != nullptr) {
+				// The Subtitles dock saves through EditorNode: a new sidecar shows without waiting for the file scan.
+				const Callable saved = callable_mp(this, &CutscenePreview::_files_changed).unbind(1);
+				if (!EditorNode::get_singleton()->is_connected(SNAME("resource_saved"), saved)) {
+					EditorNode::get_singleton()->connect(SNAME("resource_saved"), saved, CONNECT_DEFERRED);
+				}
+			}
 			_update();
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+			EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+			if (file_system != nullptr) {
+				const Callable changed = callable_mp(this, &CutscenePreview::_files_changed);
+				const Callable reimported = changed.unbind(1);
+				if (file_system->is_connected(SNAME("filesystem_changed"), changed)) {
+					file_system->disconnect(SNAME("filesystem_changed"), changed);
+				}
+				if (file_system->is_connected(SNAME("resources_reimported"), reimported)) {
+					file_system->disconnect(SNAME("resources_reimported"), reimported);
+				}
+			}
+			if (EditorNode::get_singleton() != nullptr) {
+				const Callable saved = callable_mp(this, &CutscenePreview::_files_changed).unbind(1);
+				if (EditorNode::get_singleton()->is_connected(SNAME("resource_saved"), saved)) {
+					EditorNode::get_singleton()->disconnect(SNAME("resource_saved"), saved);
+				}
+			}
 			if (cutscene.is_valid()) {
 				cutscene->disconnect_changed(callable_mp(this, &CutscenePreview::_update));
 			}

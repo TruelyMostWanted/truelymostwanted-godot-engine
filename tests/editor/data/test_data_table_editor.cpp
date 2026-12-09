@@ -34,19 +34,27 @@ TEST_FORCE_LINK(test_data_table_editor)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_operation.h"
+#include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/text_data_format.h"
+#include "core/io/serializer_options.h"
+#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/import/resource_importer_csv_dataset.h"
-#include "scene/resources/text_file.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
@@ -91,6 +99,18 @@ TEST_CASE("[DataTableEditor] Tables of JSON data") {
 	CHECK_FALSE(DataTableEditor::can_edit(json.ptr()));
 	json = make_json(R"({"name": "knight"})");
 	CHECK_FALSE(DataTableEditor::can_edit(json.ptr()));
+}
+
+TEST_CASE("[DataTableEditor] A saved DataTable file opens with the file") {
+	Ref<DataTable> table;
+	table.instantiate();
+	CHECK_FALSE(DataTableEditor::can_open_automatically(table.ptr())); // Made in the inspector or a script.
+	table->set_path_cache("res://items.tres");
+	CHECK(DataTableEditor::can_open_automatically(table.ptr()));
+	table->set_path_cache("res://items.gdtable");
+	CHECK(DataTableEditor::can_open_automatically(table.ptr()));
+	table->set_path_cache("res://scene.tscn::DataTable_1");
+	CHECK_FALSE(DataTableEditor::can_open_automatically(table.ptr()));
 }
 
 TEST_CASE("[DataTableEditor] A dictionary of records has the column Key") {
@@ -184,22 +204,25 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
+	// A section without '.' or '/' is a table of its own with one row (#728).
 	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(ini);
-	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].kind == StringName("document"));
-	CHECK(tables[0].row_count == 2);
+	REQUIRE(tables.size() == 2);
+	CHECK(tables[0].kind == StringName("ini"));
+	CHECK(tables[0].key == Variant("knight"));
+	CHECK(tables[1].row_count == 1);
 	CHECK(DataTableEditor::can_edit(ini.ptr()));
 	// The Data Tree opens INI files; the Data Table dock only with "Open in Data Table Dock".
 	CHECK_FALSE(DataTableEditor::can_open_automatically(ini.ptr()));
 
-	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are rows with their names as the Key.
+	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are the rows of the table Items.
 	ini->parse("[Items.0]\nId=1\n[Items.1]\nId=2\n");
 	tables = DataFileTable::find_tables(ini);
 	REQUIRE(tables.size() == 1);
+	CHECK(tables[0].key == Variant("Items"));
 	CHECK(tables[0].row_count == 2);
 	const Ref<DataFileTable> list = DataFileTable::create_for(ini, tables[0]);
 	REQUIRE(list.is_valid());
-	list->get_table()->add_row(Dictionary{ { "Key", "Items.2" }, { "Id", 3 } });
+	list->get_table()->add_row(Dictionary{ { "Id", 3 } });
 	list->flush();
 	CHECK(Dictionary(ini->get_data()).has("Items.2"));
 
@@ -228,8 +251,8 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	CHECK(DataTableEditor::can_open_automatically(xml.ptr()));
 }
 
-[[maybe_unused]] static Ref<TextDataFormat> make_format(const StringName &p_class, const String &p_text) {
-	Ref<TextDataFormat> format = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate(p_class)));
+[[maybe_unused]] static Ref<TextDataFile> make_format(const StringName &p_class, const String &p_text) {
+	Ref<TextDataFile> format = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate(p_class)));
 	CHECK(format.is_valid());
 	if (format.is_valid()) {
 		CHECK(format->parse(p_text) == OK);
@@ -239,7 +262,7 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 
 #ifdef MODULE_YAML_ENABLED
 TEST_CASE("[DataTableEditor] YAML tables") {
-	Ref<TextDataFormat> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
+	Ref<TextDataFile> yaml = make_format("YAML", "- name: knight\n  hp: 100\n  speed: 0.1\n- name: archer\n  hp: 80\n");
 	REQUIRE(yaml.is_valid());
 	CHECK(DataFileTable::find_tables(yaml).size() == 1);
 	// Several documents: not a table (the encoder writes the first document only).
@@ -260,7 +283,7 @@ TEST_CASE("[DataTableEditor] YAML tables") {
 }
 
 TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited table") {
-	Ref<TextDataFormat> yaml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	Ref<TextDataFile> yaml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(yaml.is_valid());
 	const String text = "# The units of the game.\ntitle: units # shown in the menu\n\n# The roster.\nunits:\n  - name: knight\n  - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
 	REQUIRE(yaml->parse(text, true) == OK);
@@ -279,13 +302,13 @@ TEST_CASE("[DataTableEditor] A YAML edit keeps the comments outside the edited t
 	CHECK(saved.contains("mage"));
 	CHECK_FALSE(saved.contains("archer"));
 	// The same text, read again, has the edit.
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
 }
 
-TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level key again") {
-	Ref<TextDataFormat> yaml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+TEST_CASE("[DataTableEditor] A YAML cell edit at depth 2 patches only its line") {
+	Ref<TextDataFile> yaml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(yaml.is_valid());
 	const String text = "# The game.\ntitle: units # shown in the menu\n\nconfig:\n  # Inside the edited key.\n  units:\n    - name: knight\n    - name: archer\n\n# Settings below.\nsettings:\n  volume: 3 # loud\n";
 	REQUIRE(yaml->parse(text, true) == OK);
@@ -297,14 +320,10 @@ TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level ke
 	file->flush();
 	CHECK(file->take_last_error() == OK);
 	const String saved = yaml->get_parsed_text();
-	// Outside the top-level key `config`: untouched, comments included.
-	CHECK(saved.begins_with("# The game.\ntitle: units # shown in the menu\n\nconfig:"));
-	CHECK(saved.contains("# Settings below.\nsettings:\n  volume: 3 # loud\n"));
-	CHECK(saved.contains("mage"));
-	CHECK_FALSE(saved.contains("archer"));
-	// Inside the edited key the encoder writes no comments: this is the documented limit.
-	CHECK_FALSE(saved.contains("# Inside the edited key."));
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("YAML")));
+	// A cell edit is a value edit like in the tree: only its line changes, comments inside the key included (#581).
+	CHECK(saved == text.replace("archer", "mage"));
+	CHECK(file->get_text_notice().is_empty());
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("YAML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(yaml->get_data()));
 }
@@ -312,7 +331,7 @@ TEST_CASE("[DataTableEditor] A YAML edit at depth 2 writes only its top-level ke
 
 #ifdef MODULE_TOML_ENABLED
 TEST_CASE("[DataTableEditor] TOML arrays of tables") {
-	Ref<TextDataFormat> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
+	Ref<TextDataFile> toml = make_format("TOML", "title = \"units\"\n\n[[unit]]\nname = \"knight\"\nhp = 100\nspeed = 0.1\n\n[[unit]]\nname = \"archer\"\nhp = 80\n");
 	REQUIRE(toml.is_valid());
 	const Vector<DataFileTable::Location> tables = DataFileTable::find_tables(toml);
 	REQUIRE(tables.size() == 1);
@@ -327,7 +346,7 @@ TEST_CASE("[DataTableEditor] TOML arrays of tables") {
 }
 
 TEST_CASE("[DataTableEditor] A TOML edit keeps the comments outside the edited table") {
-	Ref<TextDataFormat> toml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> toml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(toml.is_valid());
 	const String text = "# Header comment.\ntitle = \"units\" # the title\n\n# Knight.\n[[unit]]\nname = \"knight\"\nhp = 100\n\n[[unit]]\nname = \"archer\"\nhp = 80\n\n# Audio settings.\n[audio]\nvolume = 3 # loud\n";
 	REQUIRE(toml->parse(text, true) == OK);
@@ -344,13 +363,13 @@ TEST_CASE("[DataTableEditor] A TOML edit keeps the comments outside the edited t
 	CHECK(saved.contains("# Audio settings."));
 	CHECK(saved.contains("volume = 3 # loud"));
 	CHECK(saved.contains("hp = 90"));
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));
 }
 
 TEST_CASE("[DataTableEditor] A TOML edit at depth 2 writes only its top-level key again") {
-	Ref<TextDataFormat> toml = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> toml = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(toml.is_valid());
 	const String text = "# Header comment.\ntitle = \"game\" # the title\n\n[game]\n# Inside the edited key.\nname = \"g\"\n\n[[game.unit]]\nname = \"knight\"\nhp = 100\n\n[[game.unit]]\nname = \"archer\"\nhp = 80\n\n# Audio settings.\n[audio]\nvolume = 3 # loud\n";
 	REQUIRE(toml->parse(text, true) == OK);
@@ -366,7 +385,7 @@ TEST_CASE("[DataTableEditor] A TOML edit at depth 2 writes only its top-level ke
 	CHECK(saved.contains("# Audio settings.\n[audio]\nvolume = 3 # loud\n"));
 	CHECK(saved.contains("hp = 90"));
 	CHECK_FALSE(saved.contains("# Inside the edited key."));
-	Ref<TextDataFormat> again = Ref<TextDataFormat>(Object::cast_to<TextDataFormat>(ClassDB::instantiate("TOML")));
+	Ref<TextDataFile> again = Ref<TextDataFile>(Object::cast_to<TextDataFile>(ClassDB::instantiate("TOML")));
 	REQUIRE(again->parse(saved) == OK);
 	CHECK(Variant(again->get_data()) == Variant(toml->get_data()));
 }
@@ -396,6 +415,252 @@ TEST_CASE("[DataTableEditor] Modules register extensions before the dock exists"
 	CHECK(DataTableEditor::get_extension_count() == before + 1);
 	DataTableEditor::unregister_extension(&create_test_extension);
 	CHECK(DataTableEditor::get_extension_count() == before);
+}
+
+TEST_CASE("[DataTableEditor] Only a path CSV offers the Data Tree dock") {
+	const String data = TestUtils::get_temp_path("data_tree_data.csv");
+	const String path_form = TestUtils::get_temp_path("data_tree_path.csv");
+	const String semicolon = TestUtils::get_temp_path("data_tree_semicolon.csv");
+	FileAccess::open(data, FileAccess::WRITE)->store_string("name,hp\nknight,100\n");
+	FileAccess::open(path_form, FileAccess::WRITE)->store_string("Path,Key,Value\nHero,hp,100\n");
+	FileAccess::open(semicolon, FileAccess::WRITE)->store_string("path; key; value\n");
+	CHECK_FALSE(EditorContextMenuPluginDataTable::has_path_header(data));
+	CHECK(EditorContextMenuPluginDataTable::has_path_header(path_form));
+	CHECK(EditorContextMenuPluginDataTable::has_path_header(semicolon));
+	CHECK_FALSE(EditorContextMenuPluginDataTable::has_path_header(data + ".missing"));
+	for (const String &file : { data, path_form, semicolon }) {
+		DirAccess::remove_absolute(file);
+	}
+}
+
+TEST_CASE("[DataTableEditor] A table file above the document limit loads as a read-only table") {
+	const String path = TestUtils::get_temp_path("large.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[{\"n\":1},{\"n\":2}]");
+	}
+	const String text = TestUtils::get_temp_path("large.txt");
+	{
+		Ref<FileAccess> file = FileAccess::open(text, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[{\"n\":1}]");
+	}
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	CHECK_FALSE(EditorDataFile::is_large(path)); // 4 MiB: a small file opens as text.
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	CHECK(EditorDataFile::is_large(path));
+	CHECK_FALSE(EditorDataFile::is_large(path + ".missing"));
+	CHECK_FALSE(EditorDataFile::is_large(text)); // No table format.
+	CHECK_FALSE(EditorDataFile::is_large("res://scene.tscn::JSON_1"));
+	// Without the dock (no editor), the caller opens the file as before.
+	CHECK_FALSE(DataTableEditor::open_large(path));
+
+	Ref<EditorDataFile> data_file = EditorDataFile::open(path);
+	REQUIRE(data_file.is_valid());
+	CHECK(data_file->get_table()->get_path() == path);
+	CHECK(data_file->is_loading());
+	for (int i = 0; i < 100000 && data_file->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	CHECK(data_file->get_load_error() == OK);
+	CHECK(data_file->get_table()->get_row_count() == 2);
+	ERR_PRINT_OFF;
+	CHECK(EditorDataFile::open(path + ".missing").is_null());
+	ERR_PRINT_ON;
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(text);
+}
+
+// The large file saves (#555): its edits are DataOperations, the save streams a snapshot in the background.
+static Error large_save_error = OK;
+
+static void record_large_save(int p_error) {
+	large_save_error = Error(p_error);
+}
+
+static void wait_large_file(const Ref<EditorDataFile> &p_file) {
+	for (int i = 0; i < 100000 && (p_file->is_loading() || p_file->is_saving()); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	MessageQueue::get_singleton()->flush();
+}
+
+static String large_file_text(const String &p_path) {
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path);
+	return String::utf8(reinterpret_cast<const char *>(bytes.ptr()), int(bytes.size()));
+}
+
+// A file the writer produced itself: loading and saving it again gives the same bytes.
+static String make_large_file(const String &p_name, const Ref<Resource> &p_format = Ref<Resource>()) {
+	Array records;
+	for (int i = 0; i < 3000; i++) {
+		Dictionary record;
+		record["id"] = i;
+		record["name"] = vformat("item %d", i);
+		records.push_back(record);
+	}
+	const String path = TestUtils::get_temp_path(p_name);
+	const Ref<DataTable> table = DataTable::create_from_records(records);
+	REQUIRE(table->save(path, Ref<SerializerOptions>(), p_format) == OK);
+	return path;
+}
+
+// A file as Python's json.dumps() writes it: a space after the colon and after the comma, one line or indented.
+static String make_python_style_file(const String &p_name, bool p_indented) {
+	String text = "[";
+	for (int i = 0; i < 3000; i++) {
+		if (p_indented) {
+			text += String(i > 0 ? "," : "") + "\n  {\n    " + vformat("\"id\": %d,\n    \"name\": \"item %d\"", i, i) + "\n  }";
+		} else {
+			text += String(i > 0 ? ", " : "") + vformat("{\"id\": %d, \"name\": \"item %d\"}", i, i);
+		}
+	}
+	text += p_indented ? "\n]" : "]";
+	const String path = TestUtils::get_temp_path(p_name);
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(text);
+	return path;
+}
+
+static Ref<EditorDataFile> open_large_file(const String &p_path) {
+	Ref<EditorDataFile> file = EditorDataFile::open(p_path);
+	REQUIRE(file.is_valid());
+	wait_large_file(file);
+	REQUIRE(file->get_load_error() == OK);
+	return file;
+}
+
+static Ref<DataOperation> make_large_edit(const Ref<EditorDataFile> &p_file, const String &p_value) {
+	const int name_column = p_file->get_table()->find_column("name");
+	REQUIRE(name_column >= 0);
+	return DataOperation::set_cells(PackedInt32Array({ 0 }), PackedInt32Array({ name_column }), Array{ p_value });
+}
+
+TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo and save") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	Ref<JSON> compact_json;
+	compact_json.instantiate();
+	compact_json->set_indent(String());
+	Ref<JSON> tabs_json;
+	tabs_json.instantiate();
+	tabs_json->set_indent("\t");
+	Ref<JSON> spaces_json;
+	spaces_json.instantiate();
+	spaces_json->set_indent("    ");
+	struct Source {
+		String name;
+		Ref<Resource> format;
+	};
+	const Source sources[] = { { "layout_compact.json", compact_json }, { "layout_tabs.json", tabs_json }, { "layout_spaces.json", spaces_json }, { "layout_standard.json", Ref<Resource>() }, { "layout.csv", Ref<Resource>() }, { "python_compact.json", Ref<Resource>() }, { "python_indent.json", Ref<Resource>() } };
+	for (const Source &source : sources) {
+		const String path = source.name.begins_with("python_") ? make_python_style_file(source.name, source.name.contains("indent")) : make_large_file(source.name, source.format);
+		const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
+		REQUIRE(original.size() > 0);
+		Ref<EditorDataFile> file = open_large_file(path);
+		const int name_column = file->get_table()->find_column("name");
+		const Variant before = file->get_table()->get_cell(0, name_column);
+		const Ref<DataOperation> edit = make_large_edit(file, "changed");
+		REQUIRE(file->get_table()->apply_operation(edit) == OK);
+		REQUIRE(file->get_table()->revert_operation(edit) == OK);
+		CHECK(file->get_table()->get_cell(0, name_column) == before);
+		REQUIRE(file->save() == OK);
+		wait_large_file(file);
+		CHECK_MESSAGE(FileAccess::get_file_as_bytes(path) == original, source.name);
+		file.unref();
+		DirAccess::remove_absolute(path);
+	}
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+}
+
+TEST_CASE("[DataTableEditor] A large file saves a snapshot: edits during the save wait for the next one") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const String path = make_large_file("snapshot_save.csv");
+	const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
+	Ref<EditorDataFile> file = open_large_file(path);
+	large_save_error = ERR_BUG;
+	file->connect("save_finished", callable_mp_static(&record_large_save));
+	REQUIRE(file->get_table()->apply_operation(make_large_edit(file, "first")) == OK);
+	REQUIRE(file->save() == OK);
+	CHECK(file->is_saving());
+	ERR_PRINT_OFF;
+	CHECK(file->save() == ERR_BUSY);
+	ERR_PRINT_ON;
+	REQUIRE(file->get_table()->apply_operation(make_large_edit(file, "second")) == OK); // After the snapshot: not in this file.
+	wait_large_file(file);
+	CHECK_FALSE(file->is_saving());
+	CHECK(large_save_error == OK);
+	String saved = large_file_text(path);
+	CHECK(saved.contains("first"));
+	CHECK_FALSE(saved.contains("second"));
+	REQUIRE(file->save() == OK);
+	wait_large_file(file);
+	saved = large_file_text(path);
+	CHECK(saved.contains("second"));
+	CHECK_FALSE(saved.contains("first"));
+	CHECK(FileAccess::get_file_as_bytes(path) != original);
+	file.unref();
+	DirAccess::remove_absolute(path);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+}
+
+TEST_CASE("[DataTableEditor] A large file reports a failed save and can save again") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const String path = make_large_file("failed_save.csv");
+	Ref<EditorDataFile> file = open_large_file(path);
+	large_save_error = OK;
+	file->connect("save_finished", callable_mp_static(&record_large_save));
+	// The file is gone and a folder of its name is in its place: nothing can be written there.
+	DirAccess::remove_absolute(path);
+	REQUIRE(DirAccess::make_dir_recursive_absolute(path) == OK);
+	ERR_PRINT_OFF;
+	REQUIRE(file->save() == OK);
+	wait_large_file(file);
+	ERR_PRINT_ON;
+	CHECK_FALSE(file->is_saving());
+	CHECK(large_save_error != OK);
+	DirAccess::remove_absolute(path);
+	large_save_error = ERR_BUG;
+	REQUIRE(file->save() == OK);
+	wait_large_file(file);
+	CHECK(large_save_error == OK);
+	CHECK(FileAccess::exists(path));
+	file.unref();
+	DirAccess::remove_absolute(path);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+}
+
+TEST_CASE("[DataTableEditor] Closing a large file during its save waits for the task and finishes the file") {
+	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const String path = make_large_file("close_save.csv");
+	for (int round = 0; round < 5; round++) {
+		Ref<EditorDataFile> file = open_large_file(path);
+		REQUIRE(file->get_table()->apply_operation(make_large_edit(file, vformat("round %d", round))) == OK);
+		REQUIRE(file->save() == OK);
+		file->close();
+		file.unref(); // The destructor waits for the worker; the deferred end finds no object.
+		MessageQueue::get_singleton()->flush();
+		CHECK(large_file_text(path).contains(vformat("round %d", round)));
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	}
+	// Closed while loading, then opened again.
+	Ref<EditorDataFile> loading = EditorDataFile::open(path);
+	REQUIRE(loading.is_valid());
+	loading.unref();
+	MessageQueue::get_singleton()->flush();
+	Ref<EditorDataFile> again = open_large_file(path);
+	CHECK(again->get_table()->get_row_count() == 3000);
+	again.unref();
+	DirAccess::remove_absolute(path);
+	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
 }
 
 TEST_CASE("[DataTableEditor] Only a source with its own Save has pending edits") {

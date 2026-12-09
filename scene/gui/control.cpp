@@ -43,10 +43,12 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/os/os.h"
 #include "core/string/string_builder.h"
 #include "scene/gui/container.h"
+#include "scene/gui/flex_container.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/property_utils.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
 #include "scene/theme/theme_db.h"
 #include "scene/theme/theme_owner.h"
@@ -372,43 +374,57 @@ bool Control::_set(const StringName &p_name, const Variant &p_value) {
 	if (p_value.get_type() == Variant::NIL || (p_value.get_type() == Variant::OBJECT && (Object *)p_value == nullptr)) {
 		if (name.begins_with("theme_override_icons/")) {
 			String dname = name.get_slicec('/', 1);
-			if (data.theme_icon_override.has(dname)) {
-				data.theme_icon_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+			if (data.theme_overrides_r().theme_icon_override.has(dname)) {
+				data.theme_overrides_r().theme_icon_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 			}
-			data.theme_icon_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_icon_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else if (name.begins_with("theme_override_styles/")) {
 			String dname = name.get_slicec('/', 1);
-			if (data.theme_style_override.has(dname)) {
-				data.theme_style_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+			if (data.theme_overrides_r().theme_style_override.has(dname)) {
+				data.theme_overrides_r().theme_style_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 			}
-			data.theme_style_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_style_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else if (name.begins_with("theme_override_fonts/")) {
 			String dname = name.get_slicec('/', 1);
-			if (data.theme_font_override.has(dname)) {
-				data.theme_font_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+			if (data.theme_overrides_r().theme_font_override.has(dname)) {
+				data.theme_overrides_r().theme_font_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 			}
-			data.theme_font_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_font_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else if (name.begins_with("theme_override_font_sizes/")) {
 			String dname = name.get_slicec('/', 1);
-			data.theme_font_size_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_font_size_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else if (name.begins_with("theme_override_colors/")) {
 			String dname = name.get_slicec('/', 1);
-			data.theme_color_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_color_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else if (name.begins_with("theme_override_constants/")) {
 			String dname = name.get_slicec('/', 1);
-			data.theme_constant_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_constant_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else if (name.begins_with("theme_override_sounds/")) {
 			String dname = name.get_slicec('/', 1);
-			if (data.theme_sound_override.has(dname)) {
-				data.theme_sound_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+			if (data.theme_overrides_r().theme_sound_override.has(dname)) {
+				data.theme_overrides_r().theme_sound_override[dname]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 			}
-			data.theme_sound_override.erase(dname);
+			if (data.theme_overrides) { // Truely (#664)
+				data.theme_overrides->theme_sound_override.erase(dname);
+			}
 			_notify_theme_override_changed();
 		} else {
 			return false;
@@ -453,25 +469,25 @@ bool Control::_get(const StringName &p_name, Variant &r_ret) const {
 
 	if (sname.begins_with("theme_override_icons/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_icon_override.has(name) ? Variant(data.theme_icon_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_icon_override.has(name) ? Variant(data.theme_overrides_r().theme_icon_override[name]) : Variant();
 	} else if (sname.begins_with("theme_override_styles/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_style_override.has(name) ? Variant(data.theme_style_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_style_override.has(name) ? Variant(data.theme_overrides_r().theme_style_override[name]) : Variant();
 	} else if (sname.begins_with("theme_override_fonts/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_font_override.has(name) ? Variant(data.theme_font_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_font_override.has(name) ? Variant(data.theme_overrides_r().theme_font_override[name]) : Variant();
 	} else if (sname.begins_with("theme_override_font_sizes/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_font_size_override.has(name) ? Variant(data.theme_font_size_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_font_size_override.has(name) ? Variant(data.theme_overrides_r().theme_font_size_override[name]) : Variant();
 	} else if (sname.begins_with("theme_override_colors/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_color_override.has(name) ? Variant(data.theme_color_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_color_override.has(name) ? Variant(data.theme_overrides_r().theme_color_override[name]) : Variant();
 	} else if (sname.begins_with("theme_override_constants/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_constant_override.has(name) ? Variant(data.theme_constant_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_constant_override.has(name) ? Variant(data.theme_overrides_r().theme_constant_override[name]) : Variant();
 	} else if (sname.begins_with("theme_override_sounds/")) {
 		String name = sname.get_slicec('/', 1);
-		r_ret = data.theme_sound_override.has(name) ? Variant(data.theme_sound_override[name]) : Variant();
+		r_ret = data.theme_overrides_r().theme_sound_override.has(name) ? Variant(data.theme_overrides_r().theme_sound_override[name]) : Variant();
 	} else {
 		return false;
 	}
@@ -495,49 +511,49 @@ void Control::_get_property_list(List<PropertyInfo> *p_list) const {
 
 		switch (E.data_type) {
 			case Theme::DATA_TYPE_COLOR: {
-				if (data.theme_color_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_color_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::COLOR, PNAME("theme_override_colors") + String("/") + E.item_name, PROPERTY_HINT_NONE, "", usage));
 			} break;
 
 			case Theme::DATA_TYPE_CONSTANT: {
-				if (data.theme_constant_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_constant_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::INT, PNAME("theme_override_constants") + String("/") + E.item_name, PROPERTY_HINT_RANGE, "-16384,16384", usage));
 			} break;
 
 			case Theme::DATA_TYPE_FONT: {
-				if (data.theme_font_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_font_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::OBJECT, PNAME("theme_override_fonts") + String("/") + E.item_name, PROPERTY_HINT_RESOURCE_TYPE, Font::get_class_static(), usage));
 			} break;
 
 			case Theme::DATA_TYPE_FONT_SIZE: {
-				if (data.theme_font_size_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_font_size_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::INT, PNAME("theme_override_font_sizes") + String("/") + E.item_name, PROPERTY_HINT_RANGE, "1,256,1,or_greater,suffix:px", usage));
 			} break;
 
 			case Theme::DATA_TYPE_ICON: {
-				if (data.theme_icon_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_icon_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::OBJECT, PNAME("theme_override_icons") + String("/") + E.item_name, PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static(), usage));
 			} break;
 
 			case Theme::DATA_TYPE_STYLEBOX: {
-				if (data.theme_style_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_style_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::OBJECT, PNAME("theme_override_styles") + String("/") + E.item_name, PROPERTY_HINT_RESOURCE_TYPE, StyleBox::get_class_static(), usage));
 			} break;
 
 			case Theme::DATA_TYPE_SOUND: {
-				if (data.theme_sound_override.has(E.item_name)) {
+				if (data.theme_overrides_r().theme_sound_override.has(E.item_name)) {
 					usage |= PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_CHECKED;
 				}
 				p_list->push_back(PropertyInfo(Variant::OBJECT, PNAME("theme_override_sounds") + String("/") + E.item_name, PROPERTY_HINT_RESOURCE_TYPE, AudioStream::get_class_static(), usage));
@@ -551,6 +567,15 @@ void Control::_get_property_list(List<PropertyInfo> *p_list) const {
 }
 
 void Control::_validate_property(PropertyInfo &p_property) const {
+	// The per-child flex settings only make sense below a FlexContainer.
+	if (Engine::get_singleton()->is_editor_hint() && !Object::cast_to<FlexContainer>(get_parent())) {
+		if (p_property.name.begins_with("flex_")) {
+			p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+		} else if (p_property.name == "Flex Sizing" && (p_property.usage & PROPERTY_USAGE_SUBGROUP)) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	}
+
 	// Update theme type variation options.
 	if (Engine::get_singleton()->is_editor_hint() && p_property.name == "theme_type_variation") {
 		List<StringName> names;
@@ -726,8 +751,68 @@ void Control::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+bool Control::_is_theme_constant_property(const StringName &p_name) const {
+	// Only the proxy properties of the containers, never a script property of the same name.
+	if (p_name == SNAME("separation")) {
+		return is_class("BoxContainer") || is_class("SplitContainer");
+	}
+	if (p_name == SNAME("h_separation") || p_name == SNAME("v_separation")) {
+		return is_class("FlowContainer") || is_class("GridContainer");
+	}
+	if (p_name == SNAME("margin_left") || p_name == SNAME("margin_top") || p_name == SNAME("margin_right") || p_name == SNAME("margin_bottom")) {
+		return is_class("MarginContainer");
+	}
+	return false;
+}
+
+int Control::_get_theme_constant_inherited(const StringName &p_name) const {
+	// The value without the override; resolves the theme without being in the tree and without the "too early" warning.
+	// Uses the same cache as get_theme_constant().
+	const Theme::ThemeConstantMap *cache = data.theme_constant_cache.getptr(StringName());
+	if (cache) {
+		const int *cached = cache->getptr(p_name);
+		if (cached) {
+			return *cached;
+		}
+	}
+	Vector<StringName> theme_types;
+	data.theme_owner->get_theme_type_dependencies(this, StringName(), theme_types);
+	int constant = data.theme_owner->get_theme_item_in_types(Theme::DATA_TYPE_CONSTANT, p_name, theme_types);
+	data.theme_constant_cache[StringName()][p_name] = constant;
+	return constant;
+}
+
+int Control::_get_theme_constant_property(const StringName &p_name) const {
+	ERR_READ_THREAD_GUARD_V(0);
+	const int *constant = data.theme_overrides_r().theme_constant_override.getptr(p_name);
+	if (constant) {
+		return *constant;
+	}
+	return _get_theme_constant_inherited(p_name);
+}
+
+void Control::_set_theme_constant_property(const StringName &p_name, int p_value) {
+	ERR_MAIN_THREAD_GUARD;
+	// Inside the tree the theme is resolved: the value the theme provides removes the override (same as the revert arrow).
+	if (is_inside_tree() && p_value == _get_theme_constant_inherited(p_name)) {
+		if (has_theme_constant_override(p_name)) {
+			remove_theme_constant_override(p_name);
+		}
+		return;
+	}
+	add_theme_constant_override(p_name, p_value);
+}
+
+void Control::_strip_theme_constant_property_storage(PropertyInfo &p_property) {
+	// Only the override `theme_override_constants/<name>` is saved, never the proxy property.
+	p_property.usage &= ~PROPERTY_USAGE_STORAGE;
+}
+
 bool Control::_property_can_revert(const StringName &p_name) const {
 	if (p_name == "layout_mode" || p_name == "anchors_preset") {
+		return true;
+	}
+	if (_is_theme_constant_property(p_name)) {
 		return true;
 	}
 
@@ -740,6 +825,17 @@ bool Control::_property_get_revert(const StringName &p_name, Variant &r_property
 		return true;
 	} else if (p_name == "anchors_preset") {
 		r_property = LayoutPreset::PRESET_TOP_LEFT;
+		return true;
+	} else if (_is_theme_constant_property(p_name)) {
+		// Instanced scene: the base scene may store an override, that is the revert value (not the theme value).
+		bool valid = false;
+		bool is_class_default = false;
+		const Variant base = PropertyUtils::get_property_default_value(this, "theme_override_constants/" + String(p_name), &valid, nullptr, false, nullptr, &is_class_default);
+		if (valid && !is_class_default && base.get_type() == Variant::INT) {
+			r_property = base;
+		} else {
+			r_property = _get_theme_constant_inherited(p_name);
+		}
 		return true;
 	}
 
@@ -2406,6 +2502,55 @@ real_t Control::get_stretch_ratio() const {
 	return data.expand;
 }
 
+void Control::set_flex_shrink(real_t p_shrink) {
+	ERR_MAIN_THREAD_GUARD;
+	p_shrink = MAX(p_shrink, 0);
+	if (data.flex_shrink == p_shrink) {
+		return;
+	}
+
+	data.flex_shrink = p_shrink;
+	emit_signal(SceneStringName(size_flags_changed));
+}
+
+real_t Control::get_flex_shrink() const {
+	ERR_READ_THREAD_GUARD_V(0);
+	return data.flex_shrink;
+}
+
+void Control::set_flex_basis(real_t p_basis) {
+	ERR_MAIN_THREAD_GUARD;
+	ERR_FAIL_COND(!Math::is_finite(p_basis));
+	p_basis = p_basis < 0 ? -1 : p_basis;
+	if (data.flex_basis == p_basis) {
+		return;
+	}
+
+	data.flex_basis = p_basis;
+	emit_signal(SceneStringName(size_flags_changed));
+}
+
+real_t Control::get_flex_basis() const {
+	ERR_READ_THREAD_GUARD_V(-1);
+	return data.flex_basis;
+}
+
+void Control::set_flex_align_self(FlexAlign p_align) {
+	ERR_MAIN_THREAD_GUARD;
+	ERR_FAIL_INDEX(p_align, 5);
+	if (data.flex_align_self == p_align) {
+		return;
+	}
+
+	data.flex_align_self = p_align;
+	emit_signal(SceneStringName(size_flags_changed));
+}
+
+Control::FlexAlign Control::get_flex_align_self() const {
+	ERR_READ_THREAD_GUARD_V(FLEX_ALIGN_AUTO);
+	return data.flex_align_self;
+}
+
 // Offset transform.
 
 void Control::set_offset_transform_enabled(bool p_enabled) {
@@ -3901,7 +4046,7 @@ Ref<Texture2D> Control::get_theme_icon(const StringName &p_name, const StringNam
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const Ref<Texture2D> *tex = data.theme_icon_override.getptr(p_name);
+		const Ref<Texture2D> *tex = data.theme_overrides_r().theme_icon_override.getptr(p_name);
 		if (tex) {
 			return *tex;
 		}
@@ -3925,7 +4070,7 @@ Ref<StyleBox> Control::get_theme_stylebox(const StringName &p_name, const String
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const Ref<StyleBox> *style = data.theme_style_override.getptr(p_name);
+		const Ref<StyleBox> *style = data.theme_overrides_r().theme_style_override.getptr(p_name);
 		if (style) {
 			return *style;
 		}
@@ -3949,7 +4094,7 @@ Ref<Font> Control::get_theme_font(const StringName &p_name, const StringName &p_
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const Ref<Font> *font = data.theme_font_override.getptr(p_name);
+		const Ref<Font> *font = data.theme_overrides_r().theme_font_override.getptr(p_name);
 		if (font) {
 			return *font;
 		}
@@ -3973,7 +4118,7 @@ int Control::get_theme_font_size(const StringName &p_name, const StringName &p_t
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const int *font_size = data.theme_font_size_override.getptr(p_name);
+		const int *font_size = data.theme_overrides_r().theme_font_size_override.getptr(p_name);
 		if (font_size && (*font_size) > 0) {
 			return *font_size;
 		}
@@ -3997,7 +4142,7 @@ Color Control::get_theme_color(const StringName &p_name, const StringName &p_the
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const Color *color = data.theme_color_override.getptr(p_name);
+		const Color *color = data.theme_overrides_r().theme_color_override.getptr(p_name);
 		if (color) {
 			return *color;
 		}
@@ -4021,7 +4166,7 @@ int Control::get_theme_constant(const StringName &p_name, const StringName &p_th
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const int *constant = data.theme_constant_override.getptr(p_name);
+		const int *constant = data.theme_overrides_r().theme_constant_override.getptr(p_name);
 		if (constant) {
 			return *constant;
 		}
@@ -4045,7 +4190,7 @@ Ref<AudioStream> Control::get_theme_sound(const StringName &p_name, const String
 	}
 
 	if (p_theme_type == StringName() || p_theme_type == get_class_name() || p_theme_type == data.theme_type_variation) {
-		const Ref<AudioStream> *audio = data.theme_sound_override.getptr(p_name);
+		const Ref<AudioStream> *audio = data.theme_overrides_r().theme_sound_override.getptr(p_name);
 		if (audio) {
 			return *audio;
 		}
@@ -4259,12 +4404,12 @@ void Control::add_theme_icon_override(const StringName &p_name, RequiredParam<Te
 	ERR_MAIN_THREAD_GUARD;
 	EXTRACT_PARAM_OR_FAIL(icon, p_icon);
 
-	if (data.theme_icon_override.has(p_name)) {
-		data.theme_icon_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_icon_override.has(p_name)) {
+		data.theme_overrides_r().theme_icon_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_icon_override[p_name] = icon;
-	data.theme_icon_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
+	data.theme_overrides_w().theme_icon_override[p_name] = icon;
+	data.theme_overrides_w().theme_icon_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
 	_notify_theme_override_changed();
 }
 
@@ -4272,12 +4417,12 @@ void Control::add_theme_style_override(const StringName &p_name, RequiredParam<S
 	ERR_MAIN_THREAD_GUARD;
 	EXTRACT_PARAM_OR_FAIL(style, p_style);
 
-	if (data.theme_style_override.has(p_name)) {
-		data.theme_style_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_style_override.has(p_name)) {
+		data.theme_overrides_r().theme_style_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_style_override[p_name] = style;
-	data.theme_style_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
+	data.theme_overrides_w().theme_style_override[p_name] = style;
+	data.theme_overrides_w().theme_style_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
 	_notify_theme_override_changed();
 }
 
@@ -4285,30 +4430,30 @@ void Control::add_theme_font_override(const StringName &p_name, RequiredParam<Fo
 	ERR_MAIN_THREAD_GUARD;
 	EXTRACT_PARAM_OR_FAIL(font, p_font);
 
-	if (data.theme_font_override.has(p_name)) {
-		data.theme_font_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_font_override.has(p_name)) {
+		data.theme_overrides_r().theme_font_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_font_override[p_name] = font;
-	data.theme_font_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
+	data.theme_overrides_w().theme_font_override[p_name] = font;
+	data.theme_overrides_w().theme_font_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
 	_notify_theme_override_changed();
 }
 
 void Control::add_theme_font_size_override(const StringName &p_name, int p_font_size) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_font_size_override[p_name] = p_font_size;
+	data.theme_overrides_w().theme_font_size_override[p_name] = p_font_size;
 	_notify_theme_override_changed();
 }
 
 void Control::add_theme_color_override(const StringName &p_name, const Color &p_color) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_color_override[p_name] = p_color;
+	data.theme_overrides_w().theme_color_override[p_name] = p_color;
 	_notify_theme_override_changed();
 }
 
 void Control::add_theme_constant_override(const StringName &p_name, int p_constant) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_constant_override[p_name] = p_constant;
+	data.theme_overrides_w().theme_constant_override[p_name] = p_constant;
 	_notify_theme_override_changed();
 }
 
@@ -4316,108 +4461,122 @@ void Control::add_theme_sound_override(const StringName &p_name, const Ref<Audio
 	ERR_MAIN_THREAD_GUARD;
 	ERR_FAIL_COND(!p_sound.is_valid());
 
-	if (data.theme_sound_override.has(p_name)) {
-		data.theme_sound_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_sound_override.has(p_name)) {
+		data.theme_overrides_r().theme_sound_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_sound_override[p_name] = p_sound;
-	data.theme_sound_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
+	data.theme_overrides_w().theme_sound_override[p_name] = p_sound;
+	data.theme_overrides_w().theme_sound_override[p_name]->connect_changed(callable_mp(this, &Control::_notify_theme_override_changed), CONNECT_REFERENCE_COUNTED);
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_icon_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	if (data.theme_icon_override.has(p_name)) {
-		data.theme_icon_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_icon_override.has(p_name)) {
+		data.theme_overrides_r().theme_icon_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_icon_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_icon_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_style_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	if (data.theme_style_override.has(p_name)) {
-		data.theme_style_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_style_override.has(p_name)) {
+		data.theme_overrides_r().theme_style_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_style_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_style_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_font_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	if (data.theme_font_override.has(p_name)) {
-		data.theme_font_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
+	if (data.theme_overrides_r().theme_font_override.has(p_name)) {
+		data.theme_overrides_r().theme_font_override[p_name]->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	data.theme_font_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_font_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_font_size_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_font_size_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_font_size_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_color_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_color_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_color_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_constant_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_constant_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_constant_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 void Control::remove_theme_sound_override(const StringName &p_name) {
 	ERR_MAIN_THREAD_GUARD;
-	data.theme_sound_override.erase(p_name);
+	if (data.theme_overrides) { // Truely (#664)
+		data.theme_overrides->theme_sound_override.erase(p_name);
+	}
 	_notify_theme_override_changed();
 }
 
 bool Control::has_theme_icon_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const Ref<Texture2D> *tex = data.theme_icon_override.getptr(p_name);
+	const Ref<Texture2D> *tex = data.theme_overrides_r().theme_icon_override.getptr(p_name);
 	return tex != nullptr;
 }
 
 bool Control::has_theme_stylebox_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const Ref<StyleBox> *style = data.theme_style_override.getptr(p_name);
+	const Ref<StyleBox> *style = data.theme_overrides_r().theme_style_override.getptr(p_name);
 	return style != nullptr;
 }
 
 bool Control::has_theme_font_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const Ref<Font> *font = data.theme_font_override.getptr(p_name);
+	const Ref<Font> *font = data.theme_overrides_r().theme_font_override.getptr(p_name);
 	return font != nullptr;
 }
 
 bool Control::has_theme_font_size_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const int *font_size = data.theme_font_size_override.getptr(p_name);
+	const int *font_size = data.theme_overrides_r().theme_font_size_override.getptr(p_name);
 	return font_size != nullptr;
 }
 
 bool Control::has_theme_color_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const Color *color = data.theme_color_override.getptr(p_name);
+	const Color *color = data.theme_overrides_r().theme_color_override.getptr(p_name);
 	return color != nullptr;
 }
 
 bool Control::has_theme_constant_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const int *constant = data.theme_constant_override.getptr(p_name);
+	const int *constant = data.theme_overrides_r().theme_constant_override.getptr(p_name);
 	return constant != nullptr;
 }
 
 bool Control::has_theme_sound_override(const StringName &p_name) const {
 	ERR_READ_THREAD_GUARD_V(false);
-	const Ref<AudioStream> *audio = data.theme_sound_override.getptr(p_name);
+	const Ref<AudioStream> *audio = data.theme_overrides_r().theme_sound_override.getptr(p_name);
 	return audio != nullptr;
 }
 
@@ -4799,6 +4958,11 @@ void Control::_notification(int p_notification) {
 
 			_update_focus_behavior_recursive();
 			_update_mouse_behavior_recursive();
+
+			// The flex_* properties are only shown below a FlexContainer.
+			if (Engine::get_singleton()->is_editor_hint()) {
+				notify_property_list_changed();
+			}
 		} break;
 
 		case NOTIFICATION_UNPARENTED: {
@@ -4806,6 +4970,10 @@ void Control::_notification(int p_notification) {
 			data.parent_window = nullptr;
 
 			data.theme_owner->clear_theme_on_unparented(this);
+
+			if (Engine::get_singleton()->is_editor_hint()) {
+				notify_property_list_changed();
+			}
 		} break;
 
 		case NOTIFICATION_ENTER_TREE: {
@@ -5039,6 +5207,12 @@ void Control::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_stretch_ratio", "ratio"), &Control::set_stretch_ratio);
 	ClassDB::bind_method(D_METHOD("get_stretch_ratio"), &Control::get_stretch_ratio);
+	ClassDB::bind_method(D_METHOD("set_flex_shrink", "shrink"), &Control::set_flex_shrink);
+	ClassDB::bind_method(D_METHOD("get_flex_shrink"), &Control::get_flex_shrink);
+	ClassDB::bind_method(D_METHOD("set_flex_basis", "basis"), &Control::set_flex_basis);
+	ClassDB::bind_method(D_METHOD("get_flex_basis"), &Control::get_flex_basis);
+	ClassDB::bind_method(D_METHOD("set_flex_align_self", "align"), &Control::set_flex_align_self);
+	ClassDB::bind_method(D_METHOD("get_flex_align_self"), &Control::get_flex_align_self);
 
 	ClassDB::bind_method(D_METHOD("set_v_size_flags", "flags"), &Control::set_v_size_flags);
 	ClassDB::bind_method(D_METHOD("get_v_size_flags"), &Control::get_v_size_flags);
@@ -5277,6 +5451,11 @@ void Control::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "size_flags_vertical", PROPERTY_HINT_FLAGS, "Fill:1,Expand:2,Shrink Center:4,Shrink End:8,Maximize:16"), "set_v_size_flags", "get_v_size_flags");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "size_flags_stretch_ratio", PROPERTY_HINT_RANGE, "0,20,0.01,or_greater"), "set_stretch_ratio", "get_stretch_ratio");
 
+	ADD_SUBGROUP("Flex Sizing", "flex_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "flex_shrink", PROPERTY_HINT_RANGE, "0,20,0.01,or_greater"), "set_flex_shrink", "get_flex_shrink");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "flex_basis", PROPERTY_HINT_RANGE, "-1,4096,1,or_greater,suffix:px"), "set_flex_basis", "get_flex_basis");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "flex_align_self", PROPERTY_HINT_ENUM, "Auto,Start,Center,End,Stretch"), "set_flex_align_self", "get_flex_align_self");
+
 	ADD_GROUP("Offset Transform", "offset_transform_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "offset_transform_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_offset_transform_enabled", "is_offset_transform_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "offset_transform_position", PROPERTY_HINT_NONE, "suffix:px"), "set_offset_transform_position", "get_offset_transform_position");
@@ -5405,6 +5584,12 @@ void Control::_bind_methods() {
 	BIND_BITFIELD_FLAG(SIZE_SHRINK_END);
 	BIND_BITFIELD_FLAG(SIZE_MAXIMIZE);
 
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_AUTO);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_START);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_CENTER);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_END);
+	BIND_ENUM_CONSTANT(FLEX_ALIGN_STRETCH);
+
 	BIND_ENUM_CONSTANT(MOUSE_FILTER_STOP);
 	BIND_ENUM_CONSTANT(MOUSE_FILTER_PASS);
 	BIND_ENUM_CONSTANT(MOUSE_FILTER_IGNORE);
@@ -5478,25 +5663,19 @@ Control::~Control() {
 	memdelete(data.offset_transform);
 
 	// Resources need to be disconnected.
-	for (KeyValue<StringName, Ref<Texture2D>> &E : data.theme_icon_override) {
+	for (const KeyValue<StringName, Ref<Texture2D>> &E : data.theme_overrides_r().theme_icon_override) {
 		E.value->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
-	for (KeyValue<StringName, Ref<StyleBox>> &E : data.theme_style_override) {
+	for (const KeyValue<StringName, Ref<StyleBox>> &E : data.theme_overrides_r().theme_style_override) {
 		E.value->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
-	for (KeyValue<StringName, Ref<Font>> &E : data.theme_font_override) {
+	for (const KeyValue<StringName, Ref<Font>> &E : data.theme_overrides_r().theme_font_override) {
 		E.value->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
-	for (KeyValue<StringName, Ref<AudioStream>> &E : data.theme_sound_override) {
+	for (const KeyValue<StringName, Ref<AudioStream>> &E : data.theme_overrides_r().theme_sound_override) {
 		E.value->disconnect_changed(callable_mp(this, &Control::_notify_theme_override_changed));
 	}
 
-	// Then override maps can be simply cleared.
-	data.theme_icon_override.clear();
-	data.theme_style_override.clear();
-	data.theme_font_override.clear();
-	data.theme_font_size_override.clear();
-	data.theme_color_override.clear();
-	data.theme_constant_override.clear();
-	data.theme_sound_override.clear();
+	// Then the lazily created override maps can be freed. Truely (#664)
+	memdelete(data.theme_overrides);
 }

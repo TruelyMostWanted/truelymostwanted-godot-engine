@@ -357,7 +357,7 @@ namespace Godot.SourceGenerators
                     source.Append(VariantUtils, ".CreateFromSystemArrayOfGodotObject("),
                 // We need a special case for generic Godot collections and GodotObjectOrDerived[], because VariantUtils.CreateFrom<T> is slower
                 MarshalType.GodotGenericDictionary =>
-                    source.Append(VariantUtils, ".CreateFromDictionary("),
+                    source.Append(VariantUtils, ".CreateFromData("),
                 MarshalType.GodotGenericArray =>
                     source.Append(VariantUtils, ".CreateFromArray("),
                 _ => source.Append(VariantUtils, ".CreateFrom<", typeSymbol.FullQualifiedNameIncludeGlobal(), ">("),

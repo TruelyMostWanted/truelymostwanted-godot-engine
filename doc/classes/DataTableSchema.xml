@@ -4,12 +4,12 @@
 		Describes the columns of a data file and validates data against them, for any format.
 	</brief_description>
 	<description>
-		A [DataTableSchema] is an ordered list of [DataTableColumn]s that describes the keys, columns or attributes of a data file, independent of its format: [CSV], [INI], [JSON], [TOML], [YAML] and [XML]. [method validate] checks parsed data and returns a [DataTableValidation] with every issue and its position. Save a schema as a [code].tres[/code] file and edit it in the inspector, or create one in code with [method create_from_dictionary].
-		[method validate] understands three shapes of data: a [Dictionary] (columns by key, such as a JSON object or the sections of an [INI] file), an [Array] of [Dictionary] records (such as a JSON array; the index is the issue row) and an [Array] of rows ([PackedStringArray], columns by position). [method TextDataFormat.validate] validates the data of a format resource and adds lines; [CSV] matches its columns to the columns by header name.
+		A [DataTableSchema] is an ordered list of [DataTableColumn]s that describes the keys, columns or attributes of a data file, independent of its format: [CSV], [INI], [JSON], [TOML], [YAML] and [XML]. [method validate] checks parsed data and returns a [DataTableValidation] with every issue and its position. Save a schema as a [code].tres[/code] file and edit it in the inspector, or create one in code with [method create_from_data].
+		[method validate] understands three shapes of data: a [Dictionary] (columns by key, such as a JSON object or the sections of an [INI] file), an [Array] of [Dictionary] records (such as a JSON array; the index is the issue row) and an [Array] of rows ([PackedStringArray], columns by position). [method TextDataFile.validate] validates the data of a format resource and adds lines; [CSV] matches its columns to the columns by header name.
 		Nested data is validated through [member DataTableColumn.schema] ([Dictionary] values) and [member DataTableColumn.element_schema] or [member DataTableColumn.element_type] ([Array] values), at any depth.
 		[codeblocks]
 		[gdscript]
-		var schema = DataTableSchema.create_from_dictionary({
+		var schema = DataTableSchema.create_from_data({
 			"id": TYPE_INT,
 			"name": TYPE_STRING,
 			"stats": { "attack": TYPE_INT },
@@ -22,7 +22,7 @@
 			print("%s: %s" % [result.get_issue_path(i), result.get_issue_message(i)])
 		[/gdscript]
 		[csharp]
-		var schema = DataTableSchema.CreateFromDictionary(new Godot.Collections.Dictionary
+		var schema = DataTableSchema.CreateFromData(new Godot.Collections.Dictionary
 		{
 			{ "id", (int)Variant.Type.Int },
 			{ "name", (int)Variant.Type.String },
@@ -77,7 +77,7 @@
 				[/codeblocks]
 			</description>
 		</method>
-		<method name="create_from_dictionary" qualifiers="static">
+		<method name="create_from_data" qualifiers="static">
 			<return type="DataTableSchema" />
 			<param index="0" name="dictionary" type="Dictionary" />
 			<description>
@@ -121,7 +121,7 @@
 			<description>
 				Validates [param data] (a [Dictionary], an [Array] of [Dictionary] records or an [Array] of rows) and returns every issue with its column name, path, row and column. Other data gives one [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH]. [param options] limits the number of issues; [code]null[/code] keeps at most 1000.
 				Each value is checked in this order: missing ([member DataTableColumn.required]), empty ([member DataTableColumn.allow_empty]), type ([member DataTableColumn.type]), range or enum ([member DataTableColumn.hint]), [member DataTableColumn.pattern], nested schemas; then [member DataTableColumn.unique] across rows. Keys that are not columns are handled by [member extra_columns].
-				[b]Note:[/b] [method validate] has no text, so issues get no lines. Use [method TextDataFormat.validate], or [method DataTableValidation.resolve_lines] with the text (for [JSON]).
+				[b]Note:[/b] [method validate] has no text, so issues get no lines. Use [method TextDataFile.validate], or [method DataTableValidation.resolve_lines] with the text (for [JSON]).
 			</description>
 		</method>
 	</methods>
@@ -130,9 +130,9 @@
 			The columns, in file order (the column order of a CSV file without header). A [DataTable] that uses this schema has these columns (see [member DataTable.columns]).
 		</member>
 		<member name="extra_column_template" type="DataTableColumn" setter="set_extra_column_template" getter="get_extra_column_template">
-			With [constant EXTRA_COLUMNS_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this column. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
+			With [constant EXTRA_COLUMN_POLICY_MATCH_TEMPLATE], every key that is not in [member columns] is validated against this column. For example, a template of type [Dictionary] with a nested [member DataTableColumn.schema] validates every section of an [INI] file.
 		</member>
-		<member name="extra_columns" type="int" setter="set_extra_columns" getter="get_extra_columns" enum="DataTableSchema.ExtraColumns" default="0">
+		<member name="extra_columns" type="int" setter="set_extra_columns" getter="get_extra_columns" enum="DataTableSchema.ExtraColumnPolicy" default="0">
 			What happens with keys and columns that are not in [member columns].
 		</member>
 		<member name="file_patterns" type="PackedStringArray" setter="set_file_patterns" getter="get_file_patterns" default="PackedStringArray()">
@@ -143,17 +143,17 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="EXTRA_COLUMNS_REJECT" value="0" enum="ExtraColumns">
+		<constant name="EXTRA_COLUMN_POLICY_REJECT" value="0" enum="ExtraColumnPolicy">
 			Keys and columns that are not in [member columns] are reported as [constant DataTableValidation.ISSUE_KIND_UNKNOWN_COLUMN]. Catches typos.
 		</constant>
-		<constant name="EXTRA_COLUMNS_ALLOW" value="1" enum="ExtraColumns">
+		<constant name="EXTRA_COLUMN_POLICY_ALLOW" value="1" enum="ExtraColumnPolicy">
 			Keys and columns that are not in [member columns] are accepted without checks.
 		</constant>
-		<constant name="EXTRA_COLUMNS_MATCH_TEMPLATE" value="2" enum="ExtraColumns">
+		<constant name="EXTRA_COLUMN_POLICY_MATCH_TEMPLATE" value="2" enum="ExtraColumnPolicy">
 			Keys and columns that are not in [member columns] are validated against [member extra_column_template].
 		</constant>
-		<constant name="EXTRA_COLUMNS_MAX" value="3" enum="ExtraColumns">
-			Represents the size of the [enum ExtraColumns] enum.
+		<constant name="EXTRA_COLUMN_POLICY_MAX" value="3" enum="ExtraColumnPolicy">
+			Represents the size of the [enum ExtraColumnPolicy] enum.
 		</constant>
 	</constants>
 </class>

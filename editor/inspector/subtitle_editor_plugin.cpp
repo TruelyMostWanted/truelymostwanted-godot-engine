@@ -30,6 +30,7 @@
 
 #include "subtitle_editor_plugin.h"
 
+#include "core/io/number_text.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"
@@ -127,7 +128,7 @@ bool SubtitleEditorHelper::parse_short_time(const String &p_text, double &r_seco
 		if (last ? !parts[i].is_valid_float() : !parts[i].is_valid_int()) {
 			return false;
 		}
-		seconds = seconds * 60.0 + (last ? parts[i].to_float() : double(parts[i].to_int()));
+		seconds = seconds * 60.0 + (last ? NumberText::to_float(parts[i]) : double(NumberText::to_int(parts[i])));
 	}
 	if (seconds < 0.0) {
 		return false;
@@ -483,6 +484,15 @@ void SubtitleEditorPlugin::make_visible(bool p_visible) {
 	if (p_visible) {
 		dock->make_visible();
 	}
+}
+
+String SubtitleEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
+	// Not part of a scene: closing a scene does not lose it, the dock keeps it.
+	return p_for_scene.is_empty() ? dock->get_unsaved_status() : String();
+}
+
+void SubtitleEditorPlugin::save_external_data() {
+	dock->save_unsaved();
 }
 
 SubtitleEditorPlugin::SubtitleEditorPlugin() {

@@ -269,7 +269,7 @@ class Script : public Resource {
 	GDCLASS(Script, Resource);
 ```
 
-**Truely** · `core/io/text_data_format.h` (#421, #434): `TextDataFormat` is the text document of the data formats `CSV`, `INI`, `XML`, `TOML` and `YAML`.
+**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `JSON`, `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
 
 - What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
 - `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
@@ -278,8 +278,8 @@ class Script : public Resource {
 - Both docks share one undo history per file.
 
 ```cpp
-class TextDataFormat : public Resource {
-	GDCLASS(TextDataFormat, Resource);
+class TextDataFile : public TextFile {
+	GDCLASS(TextDataFile, TextFile);
 	...
 	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column);
 	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const;
@@ -617,23 +617,21 @@ undo_redo->add_undo_property(node.ptr(), p_property, node->get(p_property));
 
 **One inspector plugin per class for a family of classes** (section 2.7), on a shared view:
 
-- The shared view holds what all classes show (summary, parse status, validation).
-- Each class derives its own view and shows what fits that class.
-- The shared view knows no single class of the family.
-- No plugin with `if` chains over the classes.
-- If the view wraps into rows (`HFlowContainer` for button rows), the inspector stays usable when narrow, without a horizontal scroll bar.
+- The shared view holds what all classes show; no class-specific view, no `if` chains over the classes.
+- Table data is never shown as a tree or table in the Inspector (#464): the view shows the format and the row count, read-only. Browsing and editing belong to the Data Tree, Data Table and Database docks.
+- A class with a table inside (`DataTable`) hides the table properties (`row_name`, `columns`) with `parse_property()` and shows the row count.
 
-**Truely** · `editor/inspector/data_file_inspector_plugin.h` (#435): `DataFileInspectorView` with virtuals for summary, tree, row names and preview.
+**Truely** · `editor/inspector/data_file_inspector_plugin.h` (#435, #464): `DataFileInspectorView` (format and row count), `EditorInspectorPluginDataFile`.
 
-- `EditorInspectorPluginCSV` (table, column schema), `...INI` (sections), `...XML` (element tree), `...JSON` (value tree).
-- In their modules: `...YAML` (documents) and `...TOML` (tables).
+- One plugin per format (`can_handle()` only): `EditorInspectorPluginCSV`, `...INI`, `...XML`, `...JSON`; in their modules `...YAML` and `...TOML`. `EditorInspectorPluginDataTable` for `DataTable`.
 
 ```cpp
 class EditorInspectorPluginINI : public EditorInspectorPluginDataFile {
 	GDCLASS(EditorInspectorPluginINI, EditorInspectorPluginDataFile);
 
 public:
-	virtual DataFileInspectorView *create_view(const Ref<Resource> &p_resource) const override;
+	virtual bool can_handle(Object *p_object) override;
+};
 ```
 
 ---

@@ -101,7 +101,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to th
 	}
 
 	SUBCASE("Selection and paste use the shown rows") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(0, 0); // Hidden: no selection.
 		CHECK(grid->get_selected_rows().is_empty());
 		grid->select_cell(1, 0);
@@ -288,11 +288,39 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] An enum column edits with an OptionB
 	memdelete(grid);
 }
 
+// The property editor reads the cell while it is created, before the grid counts as editing: it showed "<null>".
+TEST_CASE("[SceneTree][EditorDataTableGrid] The cell editor shows the value of the cell") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("note", Variant::STRING);
+	Dictionary row;
+	row["note"] = "Note 5";
+	table->add_row(row);
+	EditorDataTableGrid *grid = make_grid(table);
+	CHECK(grid->edit_cell(0, 0));
+	CHECK(grid->get("cell") == Variant("Note 5"));
+	TypedArray<Node> lines = grid->find_children("*", "LineEdit", true, false);
+	REQUIRE_EQ(lines.size(), 1);
+	CHECK(Object::cast_to<LineEdit>(lines[0])->get_text() == "Note 5");
+	grid->cancel_cell_edit();
+	memdelete(grid);
+
+	Ref<CSV> csv;
+	Ref<DataFileTable> file = make_table(csv);
+	grid = make_grid(file);
+	CHECK(grid->edit_cell(2, 0));
+	lines = grid->find_children("*", "LineEdit", true, false);
+	REQUIRE_EQ(lines.size(), 1);
+	CHECK(Object::cast_to<LineEdit>(lines[0])->get_text() == "Mage");
+	grid->cancel_cell_edit();
+	memdelete(grid);
+}
+
 TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the cursor on a row") {
 	Ref<CSV> csv;
 	Ref<DataFileTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->select_cell(4, 1);
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
 	// The Script tab parses a shorter text: the table reloads without rows_removed.

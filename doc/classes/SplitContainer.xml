@@ -65,6 +65,10 @@
 		<member name="dragging_enabled" type="bool" setter="set_dragging_enabled" getter="is_dragging_enabled" default="true">
 			Enables or disables split dragging.
 		</member>
+		<member name="separation" type="int" setter="set_separation" getter="get_separation" default="12">
+			The minimum space between the [SplitContainer]'s children, in pixels. The effective space is the larger of this value and the size of the grabber icon (unless [member touch_dragger_enabled] is [code]true[/code]), and it is [code]0[/code] when [member dragger_visibility] is [constant DRAGGER_HIDDEN_COLLAPSED]. Negative values are allowed.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
+		</member>
 		<member name="split_offset" type="int" setter="set_split_offset" getter="get_split_offset" default="0" deprecated="Use [member split_offsets] instead. The first element of the array is the split offset between the first two children.">
 			The first element of [member split_offsets].
 		</member>

@@ -55,6 +55,9 @@ struct TestSetup {
 	double jitter_fix = 0.5;
 	bool low_processor = false;
 	int low_processor_sleep = 6900;
+	// The two run settings as they were before the test (or as defined here), restored afterwards.
+	Variant project_max_fps;
+	Variant project_low_processor;
 
 	explicit TestSetup(bool p_allow_simulation = true) {
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", false);
@@ -66,6 +69,15 @@ struct TestSetup {
 		if (!ProjectSettings::get_singleton()->has_setting("physics/common/max_physics_steps_per_frame")) {
 			ProjectSettings::get_singleton()->set_setting("physics/common/max_physics_steps_per_frame", 8);
 		}
+		// Main::setup() defines these two; the test runner skips it.
+		if (!ProjectSettings::get_singleton()->has_setting("application/run/max_fps")) {
+			ProjectSettings::get_singleton()->set_setting("application/run/max_fps", 0);
+		}
+		if (!ProjectSettings::get_singleton()->has_setting("application/run/low_processor_mode")) {
+			ProjectSettings::get_singleton()->set_setting("application/run/low_processor_mode", false);
+		}
+		project_max_fps = ProjectSettings::get_singleton()->get_setting("application/run/max_fps");
+		project_low_processor = ProjectSettings::get_singleton()->get_setting("application/run/low_processor_mode");
 		const Engine *engine = Engine::get_singleton();
 		max_fps = engine->get_max_fps();
 		time_scale = engine->get_time_scale();
@@ -84,6 +96,8 @@ struct TestSetup {
 		engine->set_physics_jitter_fix(jitter_fix);
 		OS::get_singleton()->set_low_processor_usage_mode(low_processor);
 		OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(low_processor_sleep);
+		ProjectSettings::get_singleton()->set_setting("application/run/max_fps", project_max_fps);
+		ProjectSettings::get_singleton()->set_setting("application/run/low_processor_mode", project_low_processor);
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
 		ProjectSettings::get_singleton()->set_setting("settings/engine/allow_simulation_values", false);
 	}
@@ -125,8 +139,10 @@ TEST_CASE("[EngineSettingsServer] Defaults are the project settings, not the eng
 	// A command-line value the engine already has.
 	Engine::get_singleton()->set_max_fps(30);
 	Engine::get_singleton()->set_time_scale(3.0);
+	ProjectSettings::get_singleton()->set_setting("application/run/max_fps", 50);
 
 	EngineSettingsServer *server = memnew(EngineSettingsServer);
+	CHECK(int(server->get_default_value("max_fps")) == 50);
 	CHECK(int(server->get_default_value("max_fps")) == int(GLOBAL_GET("application/run/max_fps")));
 	CHECK(double(server->get_default_value("time_scale")) == doctest::Approx(1.0));
 	CHECK(int(server->get_default_value("physics_ticks_per_second")) == int(GLOBAL_GET("physics/common/physics_ticks_per_second")));

@@ -337,6 +337,31 @@ void TextInsertionServer::unregister_provider(const StringName &p_name) {
 	}
 }
 
+PackedStringArray TextInsertionServer::get_names() const {
+	HashSet<StringName> found;
+	{
+		MutexLock lock(mutex);
+		for (const KeyValue<StringName, Callable> &kv : providers) {
+			found.insert(kv.key);
+		}
+		for (const KeyValue<StringName, Variant> &kv : values) {
+			found.insert(kv.key);
+		}
+		for (const ValuesEntry &entry : values_resources) {
+			const Array keys = entry.values->get_values().keys();
+			for (const Variant &key : keys) {
+				found.insert(key);
+			}
+		}
+	}
+	PackedStringArray result;
+	for (const StringName &name : found) {
+		result.push_back(name);
+	}
+	result.sort();
+	return result;
+}
+
 bool TextInsertionServer::has_provider(const StringName &p_name) const {
 	MutexLock lock(mutex);
 	return providers.has(p_name);

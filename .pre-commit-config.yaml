@@ -238,3 +238,14 @@ repos:
         entry: python truely/pipeline_lint.py
         files: \.(cpp|h|hpp|inc)$
         exclude: ^thirdparty/
+
+      # Truely: compiles the changed C++ files with the MinGW GCC/Clang flags of the CI (truely/ci_local.py).
+      # Windows only; skips with a note when MinGW or SCons is missing (also in the CI "Static checks").
+      - id: truely-ci-local
+        name: truely-ci-local
+        language: python
+        entry: python truely/ci_local.py
+        # C++ files, and the C# glue and SDK (then build_assemblies.py --werror runs when a Mono editor is in bin/).
+        files: (\.(cpp|h|hpp|inc)$|^modules/mono/(glue|editor/Godot\.NET\.Sdk)/)
+        exclude: ^thirdparty/
+        require_serial: true

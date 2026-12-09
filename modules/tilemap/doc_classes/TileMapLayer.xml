@@ -169,6 +169,34 @@
 				Creates and returns a new [TileMapPattern] from the given array of cells. See also [method set_pattern].
 			</description>
 		</method>
+		<method name="get_physics_quadrant_at" qualifiers="const">
+			<return type="Vector2i" />
+			<param index="0" name="cell" type="Vector2i" />
+			<description>
+				Returns the coordinates of the physics quadrant that contains [param cell]. See [member physics_quadrant_size].
+			</description>
+		</method>
+		<method name="get_physics_quadrant_rect" qualifiers="const">
+			<return type="Rect2i" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<description>
+				Returns the cells of the physics quadrant [param quadrant] as a rectangle.
+			</description>
+		</method>
+		<method name="get_rendering_quadrant_at" qualifiers="const">
+			<return type="Vector2i" />
+			<param index="0" name="cell" type="Vector2i" />
+			<description>
+				Returns the coordinates of the rendering quadrant that contains [param cell]. See [member rendering_quadrant_size].
+			</description>
+		</method>
+		<method name="get_rendering_quadrant_rect" qualifiers="const">
+			<return type="Rect2i" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<description>
+				Returns the cells of the rendering quadrant [param quadrant] as a rectangle.
+			</description>
+		</method>
 		<method name="get_surrounding_cells">
 			<return type="Vector2i[]" />
 			<param index="0" name="coords" type="Vector2i" />
@@ -225,6 +253,20 @@
 			<param index="0" name="coords" type="Vector2i" />
 			<description>
 				Returns [code]true[/code] if the cell at coordinates [param coords] is transposed. The result is valid only for atlas sources.
+			</description>
+		</method>
+		<method name="is_physics_quadrant_enabled" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<description>
+				Returns [code]false[/code] if the physics of [param quadrant] is turned off. See [method set_physics_quadrant_enabled].
+			</description>
+		</method>
+		<method name="is_rendering_quadrant_enabled" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<description>
+				Returns [code]false[/code] if the rendering of [param quadrant] is turned off. See [method set_rendering_quadrant_enabled].
 			</description>
 		</method>
 		<method name="local_to_map" qualifiers="const">
@@ -312,6 +354,45 @@
 				Pastes the [TileMapPattern] at the given [param position] in the tile map. See also [method get_pattern].
 			</description>
 		</method>
+		<method name="set_physics_quadrant_enabled">
+			<return type="void" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Turns the collision of the physics quadrant [param quadrant] on or off. A disabled quadrant keeps its cells and its bodies, but the bodies leave the physics space, so nothing collides with them. Turning it on again puts them back without a rebuild. Cells painted into a disabled quadrant take its state. Navigation and [TileMapPathGraph] are not affected.
+				[codeblock]
+				$Ground.set_physics_quadrant_enabled($Ground.get_physics_quadrant_at(Vector2i(40, 5)), false)
+				[/codeblock]
+			</description>
+		</method>
+		<method name="set_physics_quadrants_enabled">
+			<return type="void" />
+			<param index="0" name="quadrants" type="Rect2i" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Turns the physics of all quadrants inside [param quadrants] (in quadrant coordinates) on or off. See [method set_physics_quadrant_enabled].
+			</description>
+		</method>
+		<method name="set_rendering_quadrant_enabled">
+			<return type="void" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Turns the drawing of the rendering quadrant [param quadrant] on or off. The canvas items of a disabled quadrant are hidden, so the 2D renderer skips them at once. The cells, collision, navigation and scenes of the quadrant keep working. Cells painted into a disabled quadrant take its state.
+				On a Y-sorted layer, rows are split into pieces [member rendering_quadrant_size] cells wide while at least one rendering quadrant is disabled. Without a disabled quadrant the rows are not split (Godot's usual grouping), which is faster to render.
+				[codeblock]
+				$Ground.set_rendering_quadrant_enabled(Vector2i(3, 2), false)
+				[/codeblock]
+			</description>
+		</method>
+		<method name="set_rendering_quadrants_enabled">
+			<return type="void" />
+			<param index="0" name="quadrants" type="Rect2i" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Turns the rendering of all quadrants inside [param quadrants] (in quadrant coordinates) on or off. See [method set_rendering_quadrant_enabled].
+			</description>
+		</method>
 		<method name="update_internals">
 			<return type="void" />
 			<description>
@@ -327,6 +408,12 @@
 		</member>
 		<member name="collision_visibility_mode" type="int" setter="set_collision_visibility_mode" getter="get_collision_visibility_mode" enum="TileMapLayer.DebugVisibilityMode" default="0">
 			Show or hide the [TileMapLayer]'s collision shapes. If set to [constant DEBUG_VISIBILITY_MODE_DEFAULT], this depends on the show collision debug settings.
+		</member>
+		<member name="disabled_physics_quadrants" type="Vector2i[]" setter="set_disabled_physics_quadrants" getter="get_disabled_physics_quadrants" default="[]">
+			The physics quadrants that are turned off, as integer quadrant coordinates. Saved in the scene and editable in the Inspector. Changing [member physics_quadrant_size] clears the list. See [method set_physics_quadrant_enabled].
+		</member>
+		<member name="disabled_rendering_quadrants" type="Vector2i[]" setter="set_disabled_rendering_quadrants" getter="get_disabled_rendering_quadrants" default="[]">
+			The rendering quadrants that are turned off, as integer quadrant coordinates. Saved in the scene and editable in the Inspector. Changing [member rendering_quadrant_size] clears the list. See [method set_rendering_quadrant_enabled].
 		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			If [code]false[/code], disables this [TileMapLayer] completely (rendering, collision, navigation, scene tiles, etc.)
@@ -347,7 +434,7 @@
 		</member>
 		<member name="rendering_quadrant_size" type="int" setter="set_rendering_quadrant_size" getter="get_rendering_quadrant_size" default="16">
 			The [TileMapLayer]'s rendering quadrant size. A quadrant is a group of tiles to be drawn together on a single canvas item, for optimization purposes. [member rendering_quadrant_size] defines the length of a square's side, in the map's coordinate system, that forms the quadrant. Thus, the default quadrant size groups together [code]16 * 16 = 256[/code] tiles.
-			The quadrant size does not apply on a Y-sorted [TileMapLayer], as tiles are grouped by Y position instead in that case.
+			On a Y-sorted [TileMapLayer], tiles are grouped by Y position. While at least one rendering quadrant is disabled, each row is also split by X into pieces [member rendering_quadrant_size] cells wide.
 			[b]Note:[/b] As quadrants are created according to the map's coordinate system, the quadrant's "square shape" might not look like square in the [TileMapLayer]'s local coordinate system.
 		</member>
 		<member name="tile_map_data" type="PackedByteArray" setter="set_tile_map_data_from_array" getter="get_tile_map_data_as_array" default="PackedByteArray()">

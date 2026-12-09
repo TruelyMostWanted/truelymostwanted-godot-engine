@@ -30,41 +30,18 @@
 
 #include "yaml_data_table_codec.h"
 
-#include "yaml.h"
+#include "yaml_records.h"
 
 #include "core/io/data_table.h"
 
 // `Items:` with a block list of records, or a mapping of records keyed by the column `Key`.
 
-static Error _yaml_read_table(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
-	Variant data;
-	int line = 0;
-	int column = 0;
-	const Error err = YAML::parse_text(p_text, data, r_context.error, line, column);
-	if (err != OK) {
-		r_context.error = vformat("Line %d: %s", line, r_context.error);
-		return err;
-	}
-	return DataTableRecords::read(data, r_context, r_sink);
-}
-
-static Error _yaml_write_table(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
-	Variant records;
-	const Error err = DataTableRecords::write(p_source, r_context, records);
-	if (err != OK) {
-		return err;
-	}
-	Dictionary root;
-	root[String(r_context.get_table_name_or_default())] = records;
-	return YAML::write_text(root, ResourceTextSerializer::get_options(r_context.options), r_text, r_context.error);
-}
-
 void register_yaml_data_table_codec() {
 	DataTableCodec codec;
 	codec.extensions = "yaml,yml";
 	codec.keyed = true;
-	codec.read_text = &_yaml_read_table;
-	codec.write_text = &_yaml_write_table;
+	codec.create_reader = []() -> Ref<RecordReader> { return memnew(YAMLReader); };
+	codec.create_writer = []() -> Ref<RecordWriter> { return memnew(YAMLWriter); };
 	DataTable::register_codec(DataTable::FORMAT_YAML, codec);
 }
 

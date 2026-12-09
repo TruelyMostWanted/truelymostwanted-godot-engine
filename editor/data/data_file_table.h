@@ -66,6 +66,9 @@ public:
 		Variant key;
 		String name;
 		int row_count = 0;
+		// A document container that is a single node with plain values (DataTableRecords::is_single_record()) is one row,
+		// its keys the columns; false: one row per value (`Key`, `value`), "As Record" of the Data Tree (#729).
+		bool single_as_row = true;
 	};
 
 	typedef void (*FindFunc)(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
@@ -117,9 +120,11 @@ protected:
 	// column takes the type of the hint schema when all its cells convert, else its file type from `p_types`. With
 	// `p_text_cells`, an empty text is an absent cell in a column that is not text.
 	void _fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows, bool p_text_cells = false);
-	// JSON.set_data() or TextDataFormat.set_data() with the (edited) data of the file.
+	// New rows without a Key in the first column get one ("new_key", "new_key_2"), so a row can be added before its Key is typed.
+	void _name_new_keys();
+	// JSON.set_data() or TextDataFile.set_data() with the (edited) data of the file.
 	void _commit_data(const Variant &p_data);
-	// The text of a JSON or TextDataFormat resource, and the resource parsed from such a text (then reloaded).
+	// The text of a JSON or TextDataFile resource, and the resource parsed from such a text (then reloaded).
 	String _get_text() const;
 	bool _set_text(const String &p_text);
 
@@ -140,14 +145,26 @@ public:
 	void reload();
 	// Writes the edits of the table to the resource.
 	void flush();
+	// The table of this one becomes a table that something else fills and owns, the page of a DataTableView (#557): no
+	// row of it is tracked, flush() has nothing to write.
+	void use_table(const Ref<DataTable> &p_table);
 	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
+	// The text a JSON or text format resource keeps (its parsed text, as patched by the edits), empty otherwise.
+	// DataTableActions keeps the text change of each edit, so undo gives the file its exact text back.
+	String get_kept_text() const;
+	bool set_kept_text(const String &p_text) { return _set_text(p_text); }
 	const Location &get_location() const { return location; }
 	// True when the file changed on disk since the source read it (SQLite); the dock then reloads.
 	virtual bool is_outdated() const { return false; }
 	// True while edits wait for a Save of their own (SQLite); the other sources write to the resource at once.
 	virtual bool has_pending_changes() const { return false; }
+	// The notice of the text edits of this source: an edit could not keep the comments and formatting of the file
+	// (#581). Empty when nothing was lost. clear_text_notice() after a save or when the text is back.
+	virtual String get_text_notice() const { return String(); }
+	virtual void clear_text_notice() {}
 	// The error of the last write-back (a Key that is taken: ERR_ALREADY_EXISTS), then OK again.
+	Error get_last_error() const { return last_error; }
 	Error take_last_error() {
 		const Error err = last_error;
 		last_error = OK;
@@ -169,6 +186,8 @@ public:
 	// pattern, so the schema is found for the file once it is listed in `filesystem/data/schema_files`.
 	Ref<DataTableSchema> create_schema(const String &p_file_path) const;
 
+	// True when the table is a single node with plain values (see Location::single_as_row), in either view.
+	virtual bool is_single_record() const { return false; }
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells.
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }
@@ -181,8 +200,18 @@ public:
 	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
 	void set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing = false);
 
-	// Text sources (documents) return the file text and restore it, SQLite its pending edits; the
-	// others return null and are undone with inverse operations. Both flush first.
+	// The row of the resource a table row was (-1: a new row). Undo of a row removal gives the rows their origin back
+	// (SQLite: a stored row comes back as stored, no INSERT); sources without keep_origin ignore it.
+	int get_row_origin(int p_row) const { return p_row >= 0 && p_row < (int)origin.size() ? origin[p_row] : -1; }
+	void set_row_origin(int p_row, int p_origin) {
+		if (keep_origin && p_row >= 0 && p_row < (int)origin.size()) {
+			origin[p_row] = p_origin;
+		}
+	}
+
+	// Snapshots for whole-file actions only (DataTableActions::run(): a container edit of the Data Tree, SQLite
+	// Revert Edits); cell, row and column edits are DataOperations. Documents return the file text and restore it,
+	// SQLite its pending edits, the others null. Both flush first.
 	virtual Variant get_undo_snapshot() { return Variant(); }
 	virtual bool restore_undo_snapshot(const Variant &p_snapshot) { return false; }
 

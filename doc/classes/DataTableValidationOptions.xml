@@ -4,13 +4,13 @@
 		Settings of one data validation.
 	</brief_description>
 	<description>
-		Passed to [method DataTableSchema.validate] and [method TextDataFormat.validate]. [code]null[/code] there means the defaults: at most 1000 issues, no lines.
+		Passed to [method DataTableSchema.validate] and [method TextDataFile.validate]. [code]null[/code] there means the defaults: at most 1000 issues, no lines.
 	</description>
 	<tutorials>
 	</tutorials>
 	<members>
 		<member name="keep_positions" type="bool" setter="set_keep_positions" getter="is_keep_positions" default="false">
-			If [code]true[/code], [method TextDataFormat.validate] fills the line of every issue from the text kept by [method TextDataFormat.parse]. Costs one pass over the text; editors turn it on, games usually do not need it.
+			If [code]true[/code], [method TextDataFile.validate] fills the line of every issue from the text kept by [method TextDataFile.parse]. Costs one pass over the text; editors turn it on, games usually do not need it.
 		</member>
 		<member name="max_issues" type="int" setter="set_max_issues" getter="get_max_issues" default="1000">
 			The most issues kept. Validation stops when the limit is reached. [code]-1[/code] keeps all.

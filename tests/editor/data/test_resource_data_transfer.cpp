@@ -32,6 +32,8 @@
 
 TEST_FORCE_LINK(test_resource_data_transfer)
 
+#ifdef TOOLS_ENABLED
+
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/object/class_db.h"
@@ -202,3 +204,5 @@ TEST_CASE("[ResourceDataTransfer] Import diff") {
 }
 
 } // namespace TestResourceDataTransfer
+
+#endif // TOOLS_ENABLED
