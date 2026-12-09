@@ -37,14 +37,17 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "core/io/csv_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/gui/editor_data_table_grid.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "servers/subtitle/subtitle.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
@@ -71,6 +74,49 @@ static EditorDataTableGrid *make_grid(const Ref<DataFileTable> &p_file) {
 	EditorDataTableGrid *grid = make_grid(p_file->get_table());
 	grid->set_source(p_file);
 	return grid;
+}
+
+// Exposes the drawn column title.
+class TitledEditorDataTableGrid : public EditorDataTableGrid {
+public:
+	using EditorDataTableGrid::_get_column_title;
+};
+
+// The title of a column of the first table of a resource.
+static String column_title(const Ref<Resource> &p_resource, const StringName &p_column) {
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(p_resource);
+	CHECK_FALSE(locations.is_empty());
+	if (locations.is_empty()) {
+		return String();
+	}
+	const Ref<DataFileTable> file = DataFileTable::create_for(p_resource, locations[0]);
+	TitledEditorDataTableGrid *grid = memnew(TitledEditorDataTableGrid);
+	grid->set_source(file);
+	const String title = grid->_get_column_title(file->find_column(p_column));
+	memdelete(grid);
+	return title;
+}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] Resource tables show the Inspector names as titles, files and catalogs their column names") {
+	EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton() ? nullptr : memnew(EditorPropertyNameProcessor);
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	CHECK(column_title(subtitle, "start_time") == "Start Time");
+	CHECK(column_title(subtitle, "translation_context") == "Translation Context");
+
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("menu.start", "en", "Start");
+	CHECK(column_title(catalog, "key") == "key");
+	CHECK(column_title(catalog, "en") == "en");
+
+	Ref<CSV> csv;
+	csv.instantiate();
+	CHECK(csv->parse("display_name,hp\nArcher,40\n", true) == OK);
+	CHECK(column_title(csv, "display_name") == "display_name");
+	if (names) {
+		memdelete(names);
+	}
 }
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to the table rows") {

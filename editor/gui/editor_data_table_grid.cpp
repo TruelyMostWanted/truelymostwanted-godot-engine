@@ -32,9 +32,11 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/string/localization_catalog.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 
@@ -133,6 +135,15 @@ Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	}
 	const Variant::Type type = source->get_column_type(p_column);
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
+}
+
+String EditorDataTableGrid::_get_column_title(int p_column) const {
+	const String name = DataTableGrid::_get_column_title(p_column);
+	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
+	if (!names || file.is_null() || file->get_location().kind != SNAME("resource") || Object::cast_to<LocalizationCatalog>(file->get_resource().ptr())) {
+		return name;
+	}
+	return names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style());
 }
 
 Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
