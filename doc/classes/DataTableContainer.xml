@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="DataTableContainer" inherits="Container" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		A [DataTableGrid] with a toolbar, a search field, a status bar and an empty-state text.
+		A [DataTableGrid] with a toolbar, a search field on its own row below it, a status bar and an empty-state text.
 	</brief_description>
 	<description>
 		[DataTableContainer] lays out the parts a table usually needs around a [DataTableGrid]: a toolbar (add row, remove rows, undo, redo and your own buttons), a search field that filters the grid, the grid, a status bar ("12 / 340 rows, 2 selected", a message and a paging bar) and a text that is shown while the table has no rows. The parts are internal children (not saved in scenes); use [method get_grid], [method get_toolbar] and [method get_status_bar] to reach them.

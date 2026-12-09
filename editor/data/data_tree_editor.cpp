@@ -1000,7 +1000,7 @@ DataTreeEditor::DataTreeEditor() {
 	add_child(split);
 
 	side_bar = memnew(Tree);
-	side_bar->set_custom_minimum_size(Size2(180, 0) * EDSCALE);
+	side_bar->set_custom_minimum_size(Size2(120, 0) * EDSCALE);
 	side_bar->set_hide_root(true);
 	side_bar->set_allow_rmb_select(true);
 	side_bar->set_tooltip_text(TTR("Open data files. Each file has its own undo history. Right-click shows more."));
@@ -1014,7 +1014,7 @@ DataTreeEditor::DataTreeEditor() {
 	split->add_child(content);
 
 	tree = memnew(Tree);
-	tree->set_custom_minimum_size(Size2(220, 0) * EDSCALE);
+	tree->set_custom_minimum_size(Size2(140, 0) * EDSCALE);
 	tree->set_allow_rmb_select(true);
 	tree->set_tooltip_text(TTR("The containers of the file, each with its number of rows. Select one to edit it as a table. Double-click renames, right-click adds or removes containers."));
 	tree->connect("item_collapsed", callable_mp(this, &DataTreeEditor::_item_collapsed));

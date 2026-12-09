@@ -135,7 +135,7 @@ void EditorDataSchemaPicker::set_source(const Ref<DataFileTable> &p_table, const
 
 EditorDataSchemaPicker::EditorDataSchemaPicker() {
 	set_base_type("DataTableSchema");
-	set_custom_minimum_size(Size2(200, 0) * EDSCALE);
+	set_custom_minimum_size(Size2(120, 0) * EDSCALE);
 	set_tooltip_text(TTR("Schema: types the cells and checks them. Click it to open the schema in the Inspector. Found by the schema's file patterns in the project setting \"filesystem/data_tables/schema_files\"; use New from This Table or New from Resource Class to make one."));
 
 	dialog = memnew(EditorFileDialog);

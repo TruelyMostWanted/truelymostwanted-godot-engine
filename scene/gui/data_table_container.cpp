@@ -661,7 +661,7 @@ void DataTableContainer::shortcut_input(const Ref<InputEvent> &p_event) {
 	get_viewport()->set_input_as_handled();
 }
 
-// Layout: [toolbar | search], grid, status bar, separated by the theme constant.
+// Layout: toolbar, search, grid, status bar, separated by the theme constant.
 
 void DataTableContainer::_notification(int p_what) {
 	switch (p_what) {
@@ -705,13 +705,14 @@ void DataTableContainer::_notification(int p_what) {
 			const float separation = theme_cache.separation;
 			float top = area.position.y;
 			float bottom = area.get_end().y;
-			if (toolbar_visible || search_visible) {
-				const Size2 search_min = search->get_combined_minimum_size();
-				const float search_width = search_visible ? CLAMP(area.size.width / 3, search_min.width, MAX(search_min.width, 400.0f)) : 0.0f;
-				const float height = MAX(toolbar_visible ? toolbar->get_combined_minimum_size().height : 0.0f, search_visible ? search_min.height : 0.0f);
-				const float toolbar_width = MAX(area.size.width - search_width - (toolbar_visible && search_visible ? separation : 0.0f), 0.0f);
-				fit_child_in_rect(toolbar, Rect2(area.position.x, top, toolbar_width, height));
-				fit_child_in_rect(search, Rect2(area.get_end().x - search_width, top, search_width, height));
+			if (toolbar_visible) {
+				const float height = toolbar->get_combined_minimum_size().height;
+				fit_child_in_rect(toolbar, Rect2(area.position.x, top, area.size.width, height));
+				top += height + separation;
+			}
+			if (search_visible) {
+				const float height = search->get_combined_minimum_size().height;
+				fit_child_in_rect(search, Rect2(area.position.x, top, area.size.width, height));
 				top += height + separation;
 			}
 			if (status_bar_visible) {
@@ -730,11 +731,15 @@ void DataTableContainer::_notification(int p_what) {
 Size2 DataTableContainer::get_minimum_size() const {
 	const float separation = theme_cache.separation;
 	Size2 size = grid->get_combined_minimum_size();
-	if (toolbar_visible || search_visible) {
-		const Size2 toolbar_min = toolbar_visible ? toolbar->get_combined_minimum_size() : Size2();
-		const Size2 search_min = search_visible ? search->get_combined_minimum_size() : Size2();
-		size.width = MAX(size.width, toolbar_min.width + search_min.width);
-		size.height += MAX(toolbar_min.height, search_min.height) + separation;
+	if (toolbar_visible) {
+		const Size2 toolbar_min = toolbar->get_combined_minimum_size();
+		size.width = MAX(size.width, toolbar_min.width);
+		size.height += toolbar_min.height + separation;
+	}
+	if (search_visible) {
+		const Size2 search_min = search->get_combined_minimum_size();
+		size.width = MAX(size.width, search_min.width);
+		size.height += search_min.height + separation;
 	}
 	if (status_bar_visible) {
 		// The texts clip and the paging bar collapses, so the bar needs no more than the shortest form of it.
