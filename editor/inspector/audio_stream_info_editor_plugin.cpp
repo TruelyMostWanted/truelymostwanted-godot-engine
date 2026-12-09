@@ -313,7 +313,7 @@ void EditorInspectorPluginAudioStreamInfo::save_pending() {
 
 EditorInspectorPluginAudioStreamInfo::EditorInspectorPluginAudioStreamInfo() {
 	List<ResourceImporter::ImportOption> options;
-	AudioStreamTags::get_import_options(&options);
+	AudioStreamTags::get_import_options(String(), &options);
 	for (const ResourceImporter::ImportOption &option : options) {
 		if (option.option.name.begins_with("info/") && option.option.name != "info/read_file_tags") {
 			defaults.insert(option.option.name.trim_prefix("info/"), option.default_value);

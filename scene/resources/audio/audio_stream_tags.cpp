@@ -804,14 +804,14 @@ void AudioStreamTags::get_import_options(const String &p_path, List<ResourceImpo
 	}
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::BOOL, "info/read_file_tags"), true));
 	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
-		String placeholder;
-		if (info.is_valid()) {
-			const Variant value = info->get(info_fields[i]);
-			placeholder = value.get_type() == Variant::INT ? (int64_t(value) > 0 ? String::num_int64(value) : String()) : String(value);
-			placeholder = placeholder.replace("
-", " ").replace(",", ";"); // "," separates hint fields.
+		const bool is_number = i >= 4 && i <= 8;
+		if (is_number) {
+			// An integer property cannot show a placeholder; the Inspector shows the file value of numbers.
+			r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::INT, String("info/") + info_fields[i]), 0));
+			continue;
 		}
-		// Numbers are text options too: an integer property cannot show a placeholder.
+		String placeholder = info.is_valid() ? String(info->get(info_fields[i])) : String();
+		placeholder = placeholder.replace("\n", " ").replace(",", ";"); // "," separates hint fields.
 		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, String("info/") + info_fields[i], PROPERTY_HINT_PLACEHOLDER_TEXT, placeholder), String()));
 	}
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "info/cover", PROPERTY_HINT_FILE, COVER_PATH_HINT), String()));
@@ -831,14 +831,7 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 		if (!value || !value->booleanize()) {
 			continue;
 		}
-		if (value->get_type() == Variant::STRING && p_stream->get(field).get_type() == Variant::INT) {
-			const String text = *value;
-			if (text.is_valid_int()) {
-				p_stream->set(field, text.to_int());
-			}
-		} else {
-			p_stream->set(field, *value);
-		}
+		p_stream->set(field, *value);
 	}
 	const Variant *cover_path = p_options.getptr("info/cover");
 	if (cover_path && !String(*cover_path).is_empty()) {

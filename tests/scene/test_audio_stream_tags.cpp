@@ -570,17 +570,18 @@ TEST_CASE("[Audio][AudioStreamTags] Import options show the file values as place
 			CHECK(option.default_value == "");
 		} else if (option.option.name == "info/track_number") {
 			found_track = true;
-			CHECK(option.option.hint_string == "3");
+			CHECK(option.option.type == Variant::INT);
+			CHECK(option.default_value == Variant(0));
 		}
 	}
 	CHECK(found_title);
 	CHECK(found_track);
 
-	// Empty options keep the file values; typed text overrides, numbers are parsed.
+	// Empty options keep the file values; typed text overrides.
 	Ref<AudioStream> stream = AudioStream::load_info(path);
 	REQUIRE(stream.is_valid());
 	values["info/title"] = "Override";
-	values["info/track_number"] = "7";
+	values["info/track_number"] = 7;
 	AudioStreamTags::apply_import_options(stream.ptr(), path, values);
 	CHECK(stream->get_title() == "Override");
 	CHECK(stream->get_track_number() == 7);
@@ -591,7 +592,7 @@ TEST_CASE("[Audio][AudioStreamTags] Import options show the file values as place
 
 TEST_CASE("[Audio][AudioStreamTags] Import options include one override per field and the cover") {
 	List<ResourceImporter::ImportOption> options;
-	AudioStreamTags::get_import_options(&options);
+	AudioStreamTags::get_import_options(String(), &options);
 	HashMap<String, Variant> defaults;
 	for (const ResourceImporter::ImportOption &option : options) {
 		defaults[option.option.name] = option.default_value;
