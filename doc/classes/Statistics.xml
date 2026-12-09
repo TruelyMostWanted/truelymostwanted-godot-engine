@@ -35,7 +35,7 @@
 		<method name="to_data_table" qualifiers="const">
 			<return type="DataTable" />
 			<description>
-				Returns a new [DataTable] with one row per statistic of [member entries] and the columns [code skip-lint]id[/code], [code]display_name[/code], [code]description[/code] (String), [code]value_type[/code] (String, [code]"int"[/code] or [code]"float"[/code]), [code]default_value[/code], [code]min_value[/code], [code]max_value[/code], [code]step[/code] (float) and [code]increment_only[/code] (bool). An open limit has no cell. The [code skip-lint]id[/code] column is unique, so [method DataTable.validate] reports an id that is in two rows. The table is a copy: changing it does not change the resource until [method set_from_data_table] is called. The Data Table dock opens the resource through this method.
+				Returns a new [DataTable] with one row per statistic of [member entries] and the columns [code skip-lint]id[/code], [code]display_name[/code], [code]description[/code] (String), [code]value_type[/code] (String, [code]"int"[/code] or [code]"float"[/code]), [code]default_value[/code], [code]min_value[/code], [code]max_value[/code], [code]step[/code] (float) and [code]increment_only[/code] (bool). An open limit has no cell. The [code skip-lint]id[/code] column is unique, so [method DataTable.validate] reports an id that is in two rows. The table is a copy: changing it does not change the resource until [method set_from_data_table] is called. The Data Tables dock opens the resource through this method.
 				[codeblocks]
 				[gdscript]
 				var table = statistics.to_data_table()
