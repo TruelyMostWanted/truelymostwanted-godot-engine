@@ -681,6 +681,8 @@ void DataTableContainer::_notification(int p_what) {
 		case NOTIFICATION_PREDELETE: {
 			// A running chunk task outlives the container: it must not call back into it.
 			cancel_load();
+			// Teardown frees the toolbar children one by one: the order callback would read the freed search field.
+			toolbar->disconnect("child_order_changed", callable_mp(this, &DataTableContainer::_keep_search_last));
 			// The members go after the children: a view that is cleared while the Ref is released would
 			// signal rows_removed into a status bar built on the freed grid.
 			if (connected_table.is_valid()) {
