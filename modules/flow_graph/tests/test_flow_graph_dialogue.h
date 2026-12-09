@@ -546,6 +546,59 @@ TEST_CASE("[SceneTree][FlowGraphDialogue] A line without a voice plays its subti
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][FlowGraphDialogue] subtitle_path: advance_delay counts from the line end, a bad file is skipped") {
+	Ref<FlowGraph> graph;
+	graph.instantiate();
+	const int start = graph->add_node(memnew(FlowStartNode));
+	Ref<DialogueLineNode> first;
+	first.instantiate();
+	first->set_text("Unused, the file decides");
+	first->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_delay.vtt")); // Ends at 2 s.
+	first->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	first->set_advance_delay(0.5);
+	const int first_id = graph->add_node(first);
+	Ref<DialogueLineNode> second;
+	second.instantiate();
+	second->set_text("Next.");
+	const int second_id = graph->add_node(second);
+	CHECK(graph->connect_nodes(start, "out", first_id, "in") == OK);
+	CHECK(graph->connect_nodes(first_id, "out", second_id, "in") == OK);
+
+	FlowGraphPlayer *player = memnew(FlowGraphPlayer);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	player->set_graph(graph);
+	player->set_callback_mode_process(FlowGraphPlayer::CALLBACK_MODE_PROCESS_MANUAL);
+
+	// Without a subtitle_player the clock runs on an internal playback.
+	CHECK(player->play() == OK);
+	CHECK(player->is_voicing());
+	player->process(1.5);
+	CHECK(player->is_voicing());
+	player->process(1.0); // The line ends at 2 s: 0.5 s of this frame counts, which is the whole delay.
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.0);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	CHECK(player->play() == OK);
+	player->process(2.25); // 0.25 s after the end.
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.2);
+	CHECK(player->get_playback()->get_current_node_id() == first_id);
+	player->process(0.1);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	// A file that cannot be loaded: the line is voiced as if it had none (no voice here, so only the delay).
+	first->set_subtitle_path("res://missing_subtitle_for_player_test.vtt");
+	ERR_PRINT_OFF;
+	CHECK(player->play() == OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(player->is_voicing());
+	player->process(0.6);
+	CHECK(player->get_playback()->get_current_node_id() == second_id);
+
+	memdelete(player);
+}
+
 TEST_CASE("[FlowGraphDialogue] Translator comments name the speaker, voice and plural") {
 	Ref<DialogueLineNode> line;
 	line.instantiate();

@@ -92,7 +92,7 @@
 			The graph to play.
 		</member>
 		<member name="subtitle_player" type="NodePath" setter="set_subtitle_player" getter="get_subtitle_player" default="NodePath(&quot;&quot;)">
-			A [SubtitlePlayer] that shows the segments of a [DialogueLineNode] with a [member DialogueLineNode.subtitle_path] and no recorded voice. The player must not have a [member SubtitlePlayer.sync_node]; this node keeps the clock, so a segment that is still spoken delays the next one. If empty, the line is still timed and spoken, but nothing is shown.
+			A [SubtitlePlayer] that shows the segments of a [DialogueLineNode] with a [member DialogueLineNode.subtitle_path] and no recorded voice. The player must not have a [member SubtitlePlayer.sync_node] (if it has one, a warning is printed once and nothing is shown); this node keeps the clock, so a segment that is still spoken delays the next one. If empty, the line is still timed and spoken, but nothing is shown.
 		</member>
 		<member name="voice_player" type="NodePath" setter="set_voice_player" getter="get_voice_player" default="NodePath(&quot;&quot;)">
 			An [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] for the recorded voices of dialogue lines. A waiting [DialogueLineNode] is voiced before [signal node_waiting] is emitted:

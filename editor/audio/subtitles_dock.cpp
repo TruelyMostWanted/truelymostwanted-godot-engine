@@ -199,7 +199,16 @@ bool SubtitlesDock::parse_signed_time(const String &p_text, double &r_seconds) {
 
 bool SubtitlesDock::can_edit(Object *p_object) {
 	// Not for every audio file with a sidecar subtitle: browsing voice lines must not take over the bottom panel.
-	return Object::cast_to<Subtitle>(p_object) != nullptr || is_timing_source(p_object);
+	return Object::cast_to<Subtitle>(p_object) != nullptr || is_timing_source(p_object) || !get_line_subtitle_path(p_object).is_empty();
+}
+
+String SubtitlesDock::get_line_subtitle_path(Object *p_object) {
+	// Checked first: loading a missing file prints errors, and selecting the line must stay quiet.
+	if (p_object == nullptr || !p_object->is_class("DialogueLineNode") || int(p_object->call(SNAME("get_voice_source"))) != 0) {
+		return String();
+	}
+	const String path = p_object->get(SNAME("subtitle_path"));
+	return path.is_empty() || !ResourceLoader::exists(path, "Subtitle") ? String() : path;
 }
 
 bool SubtitlesDock::is_timing_source(Object *p_object) {
@@ -1911,7 +1920,7 @@ void SubtitlesDock::_resources_reloaded(const Vector<String> &p_files) {
 
 void SubtitlesDock::_inspector_object_changed() {
 	Object *object = InspectorDock::get_inspector_singleton()->get_edited_object();
-	if (!is_timing_source(object) || object == source.ptr()) {
+	if ((!is_timing_source(object) && get_line_subtitle_path(object).is_empty()) || object == source.ptr()) {
 		return;
 	}
 	edit(Ref<Resource>(Object::cast_to<Resource>(object)));
@@ -2112,6 +2121,12 @@ bool SubtitlesDock::is_save_enabled() const {
 }
 
 void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
+	const String line_subtitle_path = get_line_subtitle_path(p_resource.ptr());
+	if (!line_subtitle_path.is_empty()) {
+		// A line without a voice that plays its own subtitle file: the file is edited, like a Subtitle resource.
+		_load(ResourceLoader::load(line_subtitle_path, "Subtitle"));
+		return;
+	}
 	if (p_resource.is_valid() && p_resource == source) {
 		_source_changed(); // The same line or cutscene again (also selected in the Inspector after the plugin): keep the view.
 		return;

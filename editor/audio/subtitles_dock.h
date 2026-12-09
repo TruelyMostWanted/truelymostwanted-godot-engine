@@ -344,6 +344,8 @@ public:
 	static bool is_timing_source(Object *p_object);
 	// The voice (AudioStream) of a line or the video (VideoStream) of a cutscene; null for a TTS line.
 	static Ref<Resource> load_source_media(Object *p_source);
+	// The subtitle_path of a DialogueLineNode without a voice, if the file exists, else empty: the dock edits that file.
+	static String get_line_subtitle_path(Object *p_object);
 	// The subtitle a source starts from when its media has none yet: the line text as one segment over the voice
 	// (DialogueLineNode.to_subtitle()), or an empty subtitle for a video.
 	static Ref<Subtitle> make_source_subtitle(Object *p_source, const Ref<Resource> &p_media);
@@ -361,7 +363,7 @@ public:
 	// Reads a time with an optional sign ("-1.5", "+0:02.000") as seconds.
 	static bool parse_signed_time(const String &p_text, double &r_seconds);
 
-	// Edits a Subtitle (finding a sidecar audio or video stream), an AudioStream or VideoStream (loading its
+	// Edits a Subtitle (finding a sidecar audio or video stream), a voiceless line's subtitle_path file, an AudioStream or VideoStream (loading its
 	// subtitle file), or a timing source (its media and the media's subtitle, else make_source_subtitle(), saved as
 	// SubtitlePlayer::get_stream_sidecar_path() on the first save).
 	// The same subtitle again keeps selection, zoom, playhead and stream.

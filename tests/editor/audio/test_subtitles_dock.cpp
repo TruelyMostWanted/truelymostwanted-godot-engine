@@ -425,6 +425,49 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line has no file to s
 	SubtitleServer::get_singleton()->set_speakers(previous);
 }
 
+TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A line without a voice opens its subtitle_path file") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("Over there!");
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
+	CHECK_FALSE(SubtitlesDock::can_edit(line.ptr())); // No voice, no subtitle file: nothing to edit.
+
+	line->set_subtitle_path("res://missing_line_subtitle.vtt"); // Not loaded: no errors for a missing file.
+	CHECK(SubtitlesDock::get_line_subtitle_path(line.ptr()).is_empty());
+	CHECK_FALSE(SubtitlesDock::can_edit(line.ptr()));
+
+	Ref<Subtitle> file;
+	file.instantiate();
+	Ref<SubtitleSegment> segment;
+	segment.instantiate();
+	segment->set_start_time(0.0);
+	segment->set_end_time(1.5);
+	segment->set_text("Over there!");
+	file->add_segment(segment);
+	const String path = TestUtils::get_temp_path("subtitles_dock_line_subtitle.srt");
+	REQUIRE(ResourceSaver::save(file, path) == OK);
+	line->set_subtitle_path(path);
+	CHECK(SubtitlesDock::get_line_subtitle_path(line.ptr()) == path);
+	CHECK(SubtitlesDock::can_edit(line.ptr()));
+	CHECK_FALSE(SubtitlesDock::is_timing_source(line.ptr())); // The file is edited, not the line.
+
+	SubtitlesDock *dock = make_dock();
+	dock->edit(line);
+	REQUIRE(dock->get_subtitle().is_valid());
+	REQUIRE(dock->get_subtitle()->get_segment_count() == 1);
+	CHECK(dock->get_subtitle()->get_segment(0)->get_end_time() == doctest::Approx(1.5));
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK(dock->get_missing_media_path().is_empty());
+	CHECK(dock->is_editing_enabled());
+
+	// The same line again keeps the file.
+	const Ref<Subtitle> opened = dock->get_subtitle();
+	dock->edit(line);
+	CHECK(dock->get_subtitle() == opened);
+
+	free_dock(dock);
+}
+
 TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A video cutscene whose file is missing says so") {
 	Ref<Cutscene> cutscene;
 	cutscene.instantiate();

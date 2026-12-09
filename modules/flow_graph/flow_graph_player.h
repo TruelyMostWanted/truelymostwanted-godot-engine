@@ -37,6 +37,7 @@
 #include "servers/subtitle/subtitle_playback.h"
 
 class DialogueLineNode;
+class TTSServer;
 
 // Plays a FlowGraph in the scene tree: a thin front end for a FlowGraphPlayback (owner exception like AnimationPlayer).
 // Processing is on only while the current node waits through _process_waiting().
@@ -94,9 +95,10 @@ private:
 	void _release_stream(Node *p_node);
 	void _utterance_ended(int64_t p_id);
 	void _stop_voice();
-	void _play_line_subtitle(const DialogueLineNode *p_line);
+	void _connect_tts(TTSServer *p_tts);
+	void _play_line_subtitle(const DialogueLineNode *p_line, const Ref<Subtitle> &p_subtitle);
 	void _line_segment_started(const Ref<SubtitleSegment> &p_segment);
-	void _advance_line(double p_delta);
+	double _advance_line(double p_delta); // Returns the part of `p_delta` after the line ended, else 0.
 	void _stop_line();
 
 	void _play_media(const FlowNode *p_node, bool p_waiting);
