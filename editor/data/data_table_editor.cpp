@@ -358,6 +358,24 @@ void DataTableEditor::_row_add_requested(int p_row) {
 	}
 }
 
+void DataTableEditor::_row_drop_requested(int p_row, int p_column, const Variant &p_value) {
+	if (!_can_edit()) {
+		return;
+	}
+	OpenFile *file = _get_current_file();
+	if (p_column < 0 || p_column >= file->table->get_column_count() || file->table->is_cell_read_only(p_row, p_column)) {
+		return;
+	}
+	const Ref<DataTableView> view = _get_view();
+	Dictionary values;
+	values[file->table->get_column_name(p_column)] = p_value;
+	const int row = view.is_valid() ? DataTableActions::view_insert_row(file->history_id, view, p_row, values) : DataTableActions::insert_row(file->history_id, file->table, p_row, values);
+	if (row >= 0 && row < file->table->get_row_count()) {
+		grid->select_cell(row, p_column);
+		grid->ensure_cell_visible(row, p_column);
+	}
+}
+
 void DataTableEditor::_rows_removal_requested(const PackedInt32Array &p_rows) {
 	if (_can_edit()) {
 		OpenFile *file = _get_current_file();
@@ -1681,6 +1699,7 @@ DataTableEditor::DataTableEditor() {
 	grid->connect("cell_activated", callable_mp(this, &DataTableEditor::_cell_activated));
 	grid->connect("cells_pasted", callable_mp(this, &DataTableEditor::_cells_pasted));
 	grid->connect("row_add_requested", callable_mp(this, &DataTableEditor::_row_add_requested));
+	grid->connect("row_drop_requested", callable_mp(this, &DataTableEditor::_row_drop_requested));
 	grid->connect("rows_removal_requested", callable_mp(this, &DataTableEditor::_rows_removal_requested));
 	grid->connect("column_title_clicked", callable_mp(this, &DataTableEditor::_column_title_clicked));
 	grid->connect("column_edit_requested", callable_mp(this, &DataTableEditor::_column_edit_requested));
