@@ -88,7 +88,7 @@ The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.gi
 **Truely version** ([`version.txt`](version.txt), SemVer):
 
 - It is raised **once per release,** not in every feature branch (that would cause conflicts between parallel branches).
-- Whoever merges into `truely-godot-engine` compares `truely/version.txt` with the last release tag (`git describe --tags --match 'truely-v*' --abbrev=0`).
+- Whoever merges into `truely-godot-engine` compares `truely/version.txt` with the last release tag (`git describe --tags --match 'truely-[0-9]*' --match 'truely-v*' --abbrev=0`).
 - If the version is still the same as in the tag, raise it right after the merge in a separate commit (`Raise the Truely version to 0.2.0 (#N)`).
 - **MINOR** for a feature, **PATCH** only for bug fixes. MINOR includes PATCH: if MINOR is already raised, do nothing. If only PATCH was raised and a feature arrives, change it to MINOR.
 - **MAJOR** for a new Godot major/minor (4.8 → 4.9) or incompatible API changes.

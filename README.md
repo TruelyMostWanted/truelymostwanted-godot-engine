@@ -37,9 +37,9 @@ You're invited to look around, try it out and playtest how far this can be pushe
 
 Every release has a name like this:
 
-`Truely-v0.2.2_Godot4.8-rc1_d083ce9_windows-x86_64.zip`
+`Truely0.3.1-Godot4.8-RC3_d083ce9_windows-x86_64.zip`
 
-- **`Truely-v0.2.2`**: the version of *my* changes. New features raise the middle number, bug fixes the last one. Everything below `1.0.0` is experimental.
+- **`Truely0.3.1`**: the version of *my* changes. New features raise the middle number, bug fixes the last one. Everything below `1.0.0` is experimental.
 - **`Godot4.8`**: the official Godot version it's built on.
 - **`rc1`**: the status of that Godot version (`beta`, `rc` or `stable`). When Godot moves on, I pull the update in.
 - **`d083ce9`**: the commit the build comes from.

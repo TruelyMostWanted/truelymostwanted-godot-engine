@@ -15,8 +15,9 @@ name: 📦 Truely Release
 # commit (or `ref`). `dry_run` builds and packs only: it uploads the release files as the artifact
 # "truely-release-files" and publishes nothing, also on feature branches; truely_release_update.yml
 # can publish such a run later (e.g. new files for an existing post, without a new tag).
-# Names: Truely-v<truely>_Godot<godot>-<status>_<hash>_<platform>-<arch>[_dotnet], tag truely-v<truely>-godot<godot>-<status>,
-# e.g. Truely-v0.2.0_Godot4.8-beta5_f031fd0_windows-x86_64.zip and tag truely-v0.1.0-godot4.8-beta5.
+# Names: Truely<truely>-Godot<godot>-<Status>_<hash>_<platform>-<arch>[_dotnet] (Status as Godot writes it, none for stable),
+# tag truely-<truely>-godot<godot>-<status>, e.g. Truely0.3.1-Godot4.8-RC3_f031fd0_windows-x86_64.zip and
+# tag truely-0.3.1-godot4.8-rc3. Older tags truely-v* and truely-godot* are still found.
 # The Truely version (SemVer) comes from truely/version.txt, the status of the Godot base (e.g. beta5)
 # from truely/godot-status.txt. A tag that already exists on another commit stops the release: raise
 # truely/version.txt first. Releases before #265 keep their names (Truely_Godot..., truely-godot...).
@@ -95,12 +96,12 @@ jobs:
         id: check
         run: |
           prev=""
-          for t in $(git tag --merged "$SHA" --sort=-committerdate --list 'truely-v*' 'truely-godot*'); do
+          for t in $(git tag --merged "$SHA" --sort=-committerdate --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*'); do
             if [ "$(git rev-parse "$t^{commit}")" != "$SHA" ]; then prev="$t"; break; fi
           done
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             release=true
-          elif [ -n "$(git tag --points-at "$SHA" --list 'truely-v*' 'truely-godot*')" ]; then
+          elif [ -n "$(git tag --points-at "$SHA" --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*')" ]; then
             echo "$SHA is already released."
             release=false
           elif [ -z "$prev" ]; then
@@ -129,16 +130,23 @@ jobs:
               sys.exit(f"::error::truely/version.txt holds '{truely}', expected MAJOR.MINOR.PATCH.")
           number = f"{v['major']}.{v['minor']}" + (f".{v['patch']}" if v["patch"] else "")
           sha = os.environ["SHA"][:7]
-          base = f"{number}-{status}"
+          # Status as Godot writes it: rc3 -> RC3, beta5 -> Beta5, dev1 -> Dev1; stable has none.
           m = re.fullmatch(r"([a-z]+)(\d*)", status)
-          pretty = f"{number} {m.group(1)} {m.group(2)}".strip() if m else f"{number} {status}"
+          if status == "stable":
+              shown = ""
+          elif m:
+              shown = (m.group(1).upper() if m.group(1) == "rc" else m.group(1).capitalize()) + m.group(2)
+          else:
+              shown = status
+          dash = f"-{shown}" if shown else ""
+          lower = f"-{status}" if shown else ""
           out = {
               "status": status,
               "truely": truely,
               "config": f"{number}.{status}",
-              "name": f"Truely-v{truely}_Godot{base}_{sha}",
-              "tag": f"truely-v{truely}-godot{base}",
-              "title": f"Truely v{truely} (Godot {pretty}, {sha})",
+              "name": f"Truely{truely}-Godot{number}{dash}_{sha}",
+              "tag": f"truely-{truely}-godot{number}{lower}",
+              "title": f"Truely {truely} (Godot {number}{' ' + shown if shown else ''}, {sha})",
           }
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               for key, value in out.items():

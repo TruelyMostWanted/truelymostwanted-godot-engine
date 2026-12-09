@@ -100,12 +100,19 @@ jobs:
           truely = open("truely/version.txt", encoding="utf-8").read().strip()
           number = f"{v['major']}.{v['minor']}" + (f".{v['patch']}" if v["patch"] else "")
           sha = os.environ["SHA"][:7]
-          base = f"{number}-{status}"
+          # Status as Godot writes it: rc3 -> RC3, beta5 -> Beta5, dev1 -> Dev1; stable has none.
           m = re.fullmatch(r"([a-z]+)(\d*)", status)
-          pretty = f"{number} {m.group(1)} {m.group(2)}".strip() if m else f"{number} {status}"
+          if status == "stable":
+              shown = ""
+          elif m:
+              shown = (m.group(1).upper() if m.group(1) == "rc" else m.group(1).capitalize()) + m.group(2)
+          else:
+              shown = status
+          dash = f"-{shown}" if shown else ""
+          lower = f"-{status}" if shown else ""
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
-              f.write(f"TRUELY={truely}\nCONFIG={number}.{status}\nNAME=Truely-v{truely}_Godot{base}_{sha}\n")
-              f.write(f"TAG=truely-v{truely}-godot{base}\nTITLE=Truely v{truely} (Godot {pretty}, {sha})\n")
+              f.write(f"TRUELY={truely}\nCONFIG={number}.{status}\nNAME=Truely{truely}-Godot{number}{dash}_{sha}\n")
+              f.write(f"TAG=truely-{truely}-godot{number}{lower}\nTITLE=Truely {truely} (Godot {number}{' ' + shown if shown else ''}, {sha})\n")
           PY
 
       - name: Check the version string
