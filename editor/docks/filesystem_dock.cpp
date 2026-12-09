@@ -2915,9 +2915,7 @@ void FileSystemDock::_resource_created() {
 	}
 
 	// Truely: a new InputIconTheme starts with the icons of the Input Map (#198).
-	if (InputIconTheme *icon_theme = Object::cast_to<InputIconTheme>(r)) {
-		editor_fill_default_input_icons(Ref<InputIconTheme>(icon_theme));
-	}
+	editor_fill_new_resource_defaults(Ref<Resource>(r));
 
 	EditorNode::get_singleton()->push_item(r);
 	EditorNode::get_singleton()->save_resource_as(Ref<Resource>(r), fpath);

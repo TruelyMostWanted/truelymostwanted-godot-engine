@@ -680,9 +680,7 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
 				break;
 			}
 			// Truely: a new InputIconTheme starts with the icons of the Input Map (#198).
-			if (Object::cast_to<InputIconTheme>(resp.ptr())) {
-				editor_fill_default_input_icons(Ref<InputIconTheme>(resp));
-			}
+			editor_fill_new_resource_defaults(resp);
 			EditorNode::setup_built_in_resource(resp, _get_owner_path()); // Assign a base path for built-in Resources.
 
 			EditorNode::get_editor_data().instantiate_object_properties(obj);

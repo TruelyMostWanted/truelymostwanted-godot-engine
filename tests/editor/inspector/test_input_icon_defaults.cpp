@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_input_icon_defaults)
 #include "core/io/resource_saver.h"
 #include "editor/themes/editor_icons.h"
 #include "scene/resources/dpi_texture.h"
+#include "scene/resources/input_icon_theme.h"
 #include "tests/test_utils.h"
 
 namespace TestInputIconDefaults {
@@ -85,11 +86,23 @@ TEST_CASE("[InputIconDefaults] A filled theme saves and loads its icons") {
 	CHECK(left->get_source().begins_with("<svg"));
 }
 
-TEST_CASE("[InputIconDefaults] A theme made in code stays empty") {
+TEST_CASE("[InputIconDefaults] The new-resource hook of the editor fills only an InputIconTheme") {
+	// The FileSystem dock, the resource picker and the Inspector's "New Resource" all call this hook.
 	Ref<InputIconTheme> theme;
 	theme.instantiate();
 	CHECK(theme->get_fallback_key_icon().is_null());
-	CHECK(theme->get_mouse_button_icons().is_empty());
+	editor_fill_new_resource_defaults(theme);
+	CHECK(theme->get_fallback_key_icon().is_valid());
+	CHECK(theme->get_mouse_button_icons().size() == 9);
+
+	// Other resources are left as they are.
+	Ref<Resource> other;
+	other.instantiate();
+	editor_fill_new_resource_defaults(other);
+	CHECK(other->get_name().is_empty());
+
+	// A null resource is ignored without an error.
+	editor_fill_new_resource_defaults(Ref<Resource>());
 }
 
 } // namespace TestInputIconDefaults

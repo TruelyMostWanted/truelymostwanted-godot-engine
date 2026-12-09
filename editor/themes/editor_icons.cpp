@@ -35,6 +35,7 @@
 #include "editor/themes/editor_icons.gen.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/resources/dpi_texture.h"
+#include "scene/resources/input_icon_theme.h"
 
 #include "modules/svg/image_loader_svg.h"
 
@@ -76,6 +77,13 @@ void editor_fill_default_input_icons(const Ref<InputIconTheme> &p_theme) {
 	p_theme->set_mouse_button_icon(MouseButton::WHEEL_RIGHT, _get_icon_with_source("MouseButtonWheelRight"));
 	p_theme->set_mouse_button_icon(MouseButton::MB_XBUTTON1, _get_icon_with_source("MouseButtonXButton1"));
 	p_theme->set_mouse_button_icon(MouseButton::MB_XBUTTON2, _get_icon_with_source("MouseButtonXButton2"));
+}
+
+void editor_fill_new_resource_defaults(const Ref<Resource> &p_resource) {
+	Ref<InputIconTheme> icon_theme = p_resource;
+	if (icon_theme.is_valid()) {
+		editor_fill_default_input_icons(icon_theme);
+	}
 }
 
 float get_gizmo_handle_scale(const String &p_gizmo_handle_name, float p_gizmo_handle_scale) {

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		An [InputIconTheme] assigns a [Texture2D] to each [enum Key], [enum MouseButton], [enum JoyButton] and gamepad axis direction, plus one fallback icon per event type. Use it for in-game button prompts, and register it in [InputIconServer] (or in the project settings [code]input_devices/icons/*[/code]) so the editor's Input Map shows the icons too.
-		A new theme made in the editor starts with the icons of the Input Map: the four fallback icons and the 9 mouse button icons, as [DPITexture]s that keep their SVG text, so they are saved with the theme and can be replaced or extracted with [b]Make Unique[/b]. A theme made in code starts empty.
+		A new theme made in the editor (FileSystem dock, resource picker or the Inspector toolbar's [b]New Resource[/b]) starts with the icons of the Input Map: the four fallback icons and the 9 mouse button icons, as [DPITexture]s that keep their SVG text, so they are saved with the theme and can be replaced or extracted with [b]Make Unique[/b]. A theme made in code starts empty.
 		In the Inspector, every value has its own property, grouped as [b]Keyboard[/b], [b]Mouse[/b], [b]Gamepad Buttons[/b] and [b]Gamepad Axes[/b]. The icons are saved in [member key_icons], [member mouse_button_icons], [member joy_button_icons] and [member joy_axis_icons], keyed by the text names of [method InputAction.event_to_text] ([code]"Space"[/code], [code]"Left"[/code], [code]"LeftStickPress"[/code], [code]"LeftStickLeft"[/code]).
 		[codeblocks]
 		[gdscript]
