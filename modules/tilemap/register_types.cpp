@@ -41,6 +41,7 @@
 #include "editor/tiles_editor_plugin.h"
 #endif
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 void initialize_tilemap_module(ModuleInitializationLevel p_level) {
@@ -54,6 +55,7 @@ void initialize_tilemap_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(TileMapLayer);
 		GDREGISTER_CLASS(TileMapPathGraphOptions);
 		GDREGISTER_CLASS(TileMapPathGraph);
+		GLOBAL_DEF(PropertyInfo(Variant::STRING, TileMapPathGraphOptions::NEIGHBORS_LAYER_SETTING), TileMapPathGraphOptions::NEIGHBORS_LAYER_DEFAULT);
 #ifndef DISABLE_DEPRECATED
 		GDREGISTER_CLASS(TileMap);
 #endif

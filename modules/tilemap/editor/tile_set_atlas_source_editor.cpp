@@ -30,6 +30,7 @@
 
 #include "tile_set_atlas_source_editor.h"
 
+#include "../tile_map_path_graph.h"
 #include "tile_set_editor.h"
 #include "tiles_editor_plugin.h"
 
@@ -839,12 +840,14 @@ void TileSetAtlasSourceEditor::_update_tile_data_editors() {
 
 		// If the type of the edited property has been changed, delete the
 		// editor and create a new one.
-		if (tile_data_editors.has(editor_name) && ((TileDataDefaultEditor *)tile_data_editors[editor_name])->get_property_type() != prop_type) {
+		// truely-godot-engine: an int layer named by tile_map/path_graph/neighbors_data_layer is painted with arrows (#512).
+		const bool paints_neighbors = prop_type == Variant::INT && !prop_name.is_empty() && prop_name == TileMapPathGraphOptions::get_default_neighbors_data_layer();
+		if (tile_data_editors.has(editor_name) && (((TileDataDefaultEditor *)tile_data_editors[editor_name])->get_property_type() != prop_type || (Object::cast_to<TileDataPathNeighborsEditor>(tile_data_editors[editor_name]) != nullptr) != paints_neighbors)) {
 			tile_data_editors[vformat("custom_data_%d", i)]->queue_free();
 			tile_data_editors.erase(vformat("custom_data_%d", i));
 		}
 		if (!tile_data_editors.has(editor_name)) {
-			TileDataDefaultEditor *tile_data_custom_data_editor = memnew(TileDataDefaultEditor());
+			TileDataDefaultEditor *tile_data_custom_data_editor = paints_neighbors ? memnew(TileDataPathNeighborsEditor()) : memnew(TileDataDefaultEditor());
 			tile_data_custom_data_editor->hide();
 			tile_data_custom_data_editor->setup_property_editor(prop_type, editor_name, prop_name);
 			tile_data_custom_data_editor->connect("needs_redraw", callable_mp((CanvasItem *)tile_atlas_control_unscaled, &Control::queue_redraw));

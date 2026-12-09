@@ -64,6 +64,24 @@ void TileMapPathGraphEditor::_options_picked(const Ref<Resource> &p_options) {
 	queue_rebuild();
 }
 
+Ref<TileMapPathGraphOptions> TileMapPathGraphEditor::_get_graph_options() const {
+	// The overlay follows the layer while painting: a copy with auto_update, so the picked resource stays as it is.
+	Ref<TileMapPathGraphOptions> graph_options;
+	if (options.is_valid()) {
+		graph_options = options->duplicate();
+	} else {
+		graph_options.instantiate();
+	}
+	graph_options->set_auto_update(true);
+	return graph_options;
+}
+
+void TileMapPathGraphEditor::_graph_updated() {
+	if (toggle_button->is_pressed()) {
+		CanvasItemEditor::get_singleton()->update_viewport();
+	}
+}
+
 void TileMapPathGraphEditor::queue_rebuild() {
 	graph_dirty = true;
 	if (toggle_button->is_pressed()) {
@@ -96,7 +114,7 @@ bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &
 		return false; // Not drawn yet, so no arrows to click.
 	}
 	if (graph_dirty) {
-		graph->set_options(options);
+		graph->set_options(_get_graph_options());
 		graph->update_all();
 		graph_dirty = false;
 	}
@@ -240,10 +258,11 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 		return;
 	}
 	if (graph.is_null() || graph->get_layer() != p_layer) {
-		graph = TileMapPathGraph::create(p_layer, options);
+		graph = TileMapPathGraph::create(p_layer, _get_graph_options());
+		graph->connect("updated", callable_mp(this, &TileMapPathGraphEditor::_graph_updated));
 		path_cell_count = 0;
 	} else if (graph_dirty) {
-		graph->set_options(options);
+		graph->set_options(_get_graph_options());
 		graph->update_all();
 	}
 	graph_dirty = false;

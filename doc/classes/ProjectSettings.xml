@@ -4096,6 +4096,9 @@
 		<member name="settings/xr/override_format" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the [code]"xr"[/code] domain ([XRSettingsServer]) stores its file in [member settings/xr/format] instead of [member settings/general/default_format]. Only defined when the engine is built with the OpenXR module.
 		</member>
+		<member name="tile_map/path_graph/neighbors_data_layer" type="String" setter="" getter="" default="&quot;path_neighbors&quot;">
+			Name of the [TileSet] custom data layer that holds the exits of each tile for [TileMapPathGraph]. It is the default of [member TileMapPathGraphOptions.neighbors_data_layer]. In the TileSet editor, an [int] custom data layer with this name is painted with arrows, one per exit, instead of a number.
+		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.
 		</member>
