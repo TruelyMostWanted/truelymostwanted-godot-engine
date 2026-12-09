@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
@@ -92,6 +93,18 @@ class CustomStatusContainer : public DataTableContainer {
 	}
 };
 
+TEST_CASE("[SceneTree][DataTableContainer] Removing the container prints no move_child error") {
+	ErrorDetector errors;
+	DataTableContainer *box = make_container(make_table());
+	box->get_toolbar()->add_child(memnew(Button("Extra")));
+	MessageQueue::get_singleton()->flush();
+	CHECK(box->get_toolbar()->get_child(-1)->get_class() == "LineEdit");
+	SceneTree::get_singleton()->get_root()->remove_child(box);
+	memdelete(box);
+	MessageQueue::get_singleton()->flush();
+	CHECK_FALSE(errors.has_error);
+}
+
 TEST_CASE("[SceneTree][DataTableContainer] Layout") {
 	DataTableContainer *box = make_container(make_table());
 	CHECK(box->get_grid()->get_table() == box->get_table());
@@ -116,6 +129,24 @@ TEST_CASE("[SceneTree][DataTableContainer] Layout") {
 		CHECK(box->get_grid()->get_position().y == 0);
 		CHECK(box->get_grid()->get_size().y == doctest::Approx(400));
 		CHECK(box->get_grid()->get_size().y > height);
+	}
+
+	SUBCASE("Added toolbar buttons wrap instead of widening the minimum size") {
+		const float width = box->get_combined_minimum_size().width;
+		Button *extra = nullptr;
+		for (int i = 0; i < 12; i++) {
+			extra = memnew(Button("A wide toolbar button"));
+			box->get_toolbar()->add_child(extra);
+		}
+		// Twelve buttons in a row would need twelve times the width of one.
+		CHECK(box->get_combined_minimum_size().width < width + extra->get_combined_minimum_size().width * 4);
+	}
+
+	SUBCASE("The search field is the last toolbar child, also after buttons are added") {
+		box->get_toolbar()->add_child(memnew(Button("Extra")));
+		MessageQueue::get_singleton()->flush();
+		LineEdit *search = Object::cast_to<LineEdit>(box->get_toolbar()->get_child(-1));
+		CHECK(search != nullptr);
 	}
 
 	SUBCASE("The toolbar buttons follow the bit field") {

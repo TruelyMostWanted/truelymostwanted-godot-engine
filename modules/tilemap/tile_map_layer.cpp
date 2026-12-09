@@ -2402,6 +2402,15 @@ void TileMapLayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "disabled_rendering_quadrants", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), "set_disabled_rendering_quadrants", "get_disabled_rendering_quadrants");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "disabled_physics_quadrants", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), "set_disabled_physics_quadrants", "get_disabled_physics_quadrants");
 
+	ClassDB::bind_method(D_METHOD("set_debug_show_path", "show"), &TileMapLayer::set_debug_show_path);
+	ClassDB::bind_method(D_METHOD("is_debug_show_path"), &TileMapLayer::is_debug_show_path);
+	ClassDB::bind_method(D_METHOD("set_debug_show_neighbors", "show"), &TileMapLayer::set_debug_show_neighbors);
+	ClassDB::bind_method(D_METHOD("is_debug_show_neighbors"), &TileMapLayer::is_debug_show_neighbors);
+
+	ADD_GROUP("Debug", "debug_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_show_path"), "set_debug_show_path", "is_debug_show_path");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_show_neighbors"), "set_debug_show_neighbors", "is_debug_show_neighbors");
+
 	ADD_SIGNAL(MethodInfo(CoreStringName(changed)));
 
 	ADD_PROPERTY_DEFAULT("tile_map_data_format", TileMapDataFormat::TILE_MAP_DATA_FORMAT_1);
@@ -3746,6 +3755,30 @@ void TileMapLayer::set_occlusion_enabled(bool p_enabled) {
 
 bool TileMapLayer::is_occlusion_enabled() const {
 	return occlusion_enabled;
+}
+
+void TileMapLayer::set_debug_show_path(bool p_show) {
+	if (debug_show_path == p_show) {
+		return;
+	}
+	debug_show_path = p_show;
+	emit_signal(CoreStringName(changed));
+}
+
+bool TileMapLayer::is_debug_show_path() const {
+	return debug_show_path;
+}
+
+void TileMapLayer::set_debug_show_neighbors(bool p_show) {
+	if (debug_show_neighbors == p_show) {
+		return;
+	}
+	debug_show_neighbors = p_show;
+	emit_signal(CoreStringName(changed));
+}
+
+bool TileMapLayer::is_debug_show_neighbors() const {
+	return debug_show_neighbors;
 }
 
 #ifndef NAVIGATION_2D_DISABLED

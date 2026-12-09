@@ -744,6 +744,10 @@
 		<member name="editors/tiles_editor/highlight_selected_layer" type="bool" setter="" getter="">
 			Highlight the currently selected TileMapLayer by dimming the other ones in the scene.
 		</member>
+		<member name="editors/tiles_editor/path_graph_exit_style" type="int" setter="" getter="">
+			How the TileSet editor and the TileMap editor draw the exits of a [TileMapPathGraph] cell. [code]0[/code] draws arrows (green for an open exit, red bars for a closed one), [code]1[/code] draws the border towards each neighbor (green open, red closed), [code]2[/code] draws one dot per direction (green open, red closed).
+			[b]Note:[/b] Arrows are hidden on tiles smaller than 12 px on screen, Edges and Points are always drawn. Change it from the exit style menu next to the path graph options.
+		</member>
 		<member name="editors/visual_editors/category_colors/color_color" type="Color" setter="" getter="">
 			The color of a graph node's header when it belongs to the "Color" category.
 		</member>

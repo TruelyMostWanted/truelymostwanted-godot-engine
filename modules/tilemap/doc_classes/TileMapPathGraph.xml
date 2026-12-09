@@ -72,10 +72,11 @@
 			<return type="void" />
 			<param index="0" name="canvas_item" type="RID" />
 			<param index="1" name="cells" type="Rect2i" default="Rect2i(0, 0, 0, 0)" />
-			<param index="2" name="blocked_color" type="Color" default="Color(1, 0.2, 0.1, 0.5)" />
+			<param index="2" name="blocked_color" type="Color" default="Color(1, 0.1, 0.1, 0.6)" />
 			<param index="3" name="cost_color" type="Color" default="Color(1, 0.8, 0, 0.5)" />
+			<param index="4" name="walkable_color" type="Color" default="Color(0.2, 0.9, 0.3, 0.25)" />
 			<description>
-				Draws the graph into [param canvas_item] for debugging: blocked cells are filled with [param blocked_color], walkable cells are shaded with [param cost_color] by cost. The alpha of [param cost_color] is scaled from [code]0[/code] for the cheapest drawn cell to its full value for the most expensive one; if all drawn cells cost the same, none is shaded. Each cell is drawn with the tile shape of the [TileSet].
+				Draws the graph into [param canvas_item] for debugging: blocked cells are filled with [param blocked_color], walkable cells are filled with [param walkable_color] and shaded towards [param cost_color] by cost: the cheapest drawn cell gets [param walkable_color], the most expensive one [param cost_color], in between the colors are mixed (alpha included). If all drawn cells cost the same, they all get [param walkable_color]. A color with alpha [code]0[/code] draws nothing for its cells. Each cell is drawn with the tile shape of the [TileSet].
 				Only the cells of [param cells] inside [method get_region] are drawn; an empty [param cells] draws the whole region. On large maps, pass the cells on screen. The geometry is in local coordinates of the layer and is added in one [method RenderingServer.canvas_item_add_triangle_array] call; the canvas item is not cleared first. Draws nothing before the first [method update_all].
 				Works in every build. Call it from [method CanvasItem._draw] of a [Node2D] child of the layer and redraw on [signal updated]:
 				[codeblocks]

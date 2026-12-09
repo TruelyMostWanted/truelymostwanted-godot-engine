@@ -31,21 +31,64 @@
 #include "tile_map_path_graph_editor.h"
 
 #include "../tile_map_layer.h"
+#include "tile_map_path_graph_style.h"
 
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/font.h"
 
+void TileMapPathGraphExitStyleMenu::_id_pressed(int p_id) {
+	EditorSettings::get_singleton()->set(TileMapPathGraphStyle::get_exit_style_setting(), p_id);
+	_update_checks();
+	CanvasItemEditor::get_singleton()->update_viewport();
+}
+
+void TileMapPathGraphExitStyleMenu::_update_checks() {
+	const int style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
+	PopupMenu *style_popup = get_popup();
+	for (int i = 0; i < style_popup->get_item_count(); i++) {
+		style_popup->set_item_checked(i, style_popup->get_item_id(i) == style);
+	}
+}
+
+void TileMapPathGraphExitStyleMenu::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
+		} break;
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (is_visible()) {
+				_update_checks();
+			}
+		} break;
+	}
+}
+
+TileMapPathGraphExitStyleMenu::TileMapPathGraphExitStyleMenu() {
+	set_flat(false);
+	set_theme_type_variation(SceneStringName(FlatButton));
+	set_tooltip_text(TTRC("Exit style of the path graph: Arrows, Edges or Points. Arrows are hidden on tiles smaller than 12 px on screen, Edges and Points stay."));
+	PopupMenu *style_popup = get_popup();
+	style_popup->add_radio_check_item(TTRC("Arrows"), TileMapPathGraphStyle::EXIT_STYLE_ARROWS);
+	style_popup->add_radio_check_item(TTRC("Edges"), TileMapPathGraphStyle::EXIT_STYLE_EDGES);
+	style_popup->add_radio_check_item(TTRC("Points"), TileMapPathGraphStyle::EXIT_STYLE_POINTS);
+	style_popup->connect(SceneStringName(id_pressed), callable_mp(this, &TileMapPathGraphExitStyleMenu::_id_pressed));
+	_update_checks();
+}
+
 void TileMapPathGraphEditor::_toggled(bool p_pressed) {
 	options_picker->set_visible(p_pressed);
 	neighbors_button->set_visible(p_pressed);
+	exit_style_menu->set_visible(p_pressed);
 	left_press_consumed = false;
 	path_cell_count = 0;
 	graph_dirty = true;
@@ -64,13 +107,26 @@ void TileMapPathGraphEditor::_options_picked(const Ref<Resource> &p_options) {
 	queue_rebuild();
 }
 
-Ref<TileMapPathGraphOptions> TileMapPathGraphEditor::_get_graph_options() const {
+Ref<TileMapPathGraphOptions> TileMapPathGraphEditor::_get_graph_options(const TileMapLayer *p_layer) const {
 	// The overlay follows the layer while painting: a copy with auto_update, so the picked resource stays as it is.
 	Ref<TileMapPathGraphOptions> graph_options;
 	if (options.is_valid()) {
 		graph_options = options->duplicate();
 	} else {
 		graph_options.instantiate();
+		// Without picked options the overlay works on its own: it uses the custom data layers named "blocked" (bool) and
+		// "cost" (float) of the TileSet when it has them, so blocked cells and costs show without any setup (#785).
+		const Ref<TileSet> tile_set = p_layer ? p_layer->get_tile_set() : Ref<TileSet>();
+		if (tile_set.is_valid()) {
+			const int blocked_index = tile_set->get_custom_data_layer_by_name("blocked");
+			if (blocked_index >= 0 && tile_set->get_custom_data_layer_type(blocked_index) == Variant::BOOL) {
+				graph_options->set_blocked_data_layer("blocked");
+			}
+			const int cost_index = tile_set->get_custom_data_layer_by_name("cost");
+			if (cost_index >= 0 && (tile_set->get_custom_data_layer_type(cost_index) == Variant::FLOAT || tile_set->get_custom_data_layer_type(cost_index) == Variant::INT)) {
+				graph_options->set_cost_data_layer("cost");
+			}
+		}
 	}
 	graph_options->set_auto_update(true);
 	return graph_options;
@@ -84,9 +140,7 @@ void TileMapPathGraphEditor::_graph_updated() {
 
 void TileMapPathGraphEditor::queue_rebuild() {
 	graph_dirty = true;
-	if (toggle_button->is_pressed()) {
-		CanvasItemEditor::get_singleton()->update_viewport();
-	}
+	CanvasItemEditor::get_singleton()->update_viewport(); // Also for the layer's Debug properties, which change with undo/redo.
 }
 
 int TileMapPathGraphEditor::_get_edges(const Vector2i &p_cell, Vector2i *r_neighbor_cells, int *r_bits) const {
@@ -114,7 +168,7 @@ bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &
 		return false; // Not drawn yet, so no arrows to click.
 	}
 	if (graph_dirty) {
-		graph->set_options(_get_graph_options());
+		graph->set_options(_get_graph_options(p_layer));
 		graph->update_all();
 		graph_dirty = false;
 	}
@@ -254,15 +308,22 @@ bool TileMapPathGraphEditor::forward_canvas_gui_input(TileMapLayer *p_layer, con
 }
 
 void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, const Transform2D &p_xform) {
-	if (!toggle_button->is_pressed()) {
+	// The toolbar toggles switch the overlay for the edited layer, the layer's Debug properties for that layer only (#785).
+	if (!p_layer) {
+		return;
+	}
+	const bool toolbar_on = toggle_button->is_pressed();
+	const bool draw_cells = toolbar_on || p_layer->is_debug_show_path();
+	const bool draw_neighbors = (toolbar_on && neighbors_button->is_pressed()) || p_layer->is_debug_show_neighbors();
+	if (!draw_cells && !draw_neighbors) {
 		return;
 	}
 	if (graph.is_null() || graph->get_layer() != p_layer) {
-		graph = TileMapPathGraph::create(p_layer, _get_graph_options());
+		graph = TileMapPathGraph::create(p_layer, _get_graph_options(p_layer));
 		graph->connect("updated", callable_mp(this, &TileMapPathGraphEditor::_graph_updated));
 		path_cell_count = 0;
 	} else if (graph_dirty) {
-		graph->set_options(_get_graph_options());
+		graph->set_options(_get_graph_options(p_layer));
 		graph->update_all();
 	}
 	graph_dirty = false;
@@ -277,12 +338,15 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 	screen_rect.expand_to(tile_set->local_to_map(xform_inv.xform(screen_size)));
 
 	p_overlay->draw_set_transform_matrix(p_xform);
-	graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1));
+	if (draw_cells) {
+		// Blocked cells are a strong red, walkable cells a light green that gets deeper with the cost.
+		graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1), Color(TileMapPathGraphStyle::get_blocked_color(), 0.7), Color(TileMapPathGraphStyle::get_walkable_color(), 0.6), Color(TileMapPathGraphStyle::get_walkable_color(), 0.2));
+	}
 	p_overlay->draw_set_transform_matrix(Transform2D());
 
 	// Neighbors mode: one arrow per open exit of each cell on screen, in the cell's half of the edge.
-	// A closed exit is a bar across the edge, so it differs from the red of blocked cells.
-	if (neighbors_button->is_pressed()) {
+	// A closed exit is a red bar across the edge, an open one a green arrow, both with a black outline (#785).
+	if (draw_neighbors) {
 		const Rect2i arrow_rect = graph->get_region().intersection(screen_rect.grow(1));
 		if (arrow_rect.get_area() > MAX_ARROW_CELLS) {
 			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
@@ -292,9 +356,9 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 			p_overlay->draw_string(font, hint_pos + Vector2(1, 1), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8));
 			p_overlay->draw_string(font, hint_pos, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 1));
 		} else {
-			const Color open_color = SceneTree::get_singleton()->get_debug_paths_color();
-			const Color closed_color(1, 0.5, 0, 0.9);
-			const real_t width = 2 * EDSCALE;
+			// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
+			const real_t tile_px = TileMapPathGraphStyle::get_tile_px(tile_set->get_tile_size(), p_xform);
+			const TileMapPathGraphStyle::ExitStyle exit_style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
 			const Vector2i arrow_end = arrow_rect.get_end();
 			for (int y = arrow_rect.position.y; y < arrow_end.y; y++) {
 				for (int x = arrow_rect.position.x; x < arrow_end.x; x++) {
@@ -309,24 +373,15 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 					const int count = _get_edges(cell, neighbor_cells, bits);
 					for (int i = 0; i < count; i++) {
 						const Vector2 to_neighbor = tile_set->map_to_local(neighbor_cells[i]) - center;
-						const Vector2 from = p_xform.xform(center + to_neighbor * 0.15f);
-						const Vector2 to = p_xform.xform(center + to_neighbor * 0.45f);
-						if (mask & bits[i]) {
-							const Vector2 head = (from - to).normalized() * 5 * EDSCALE;
-							p_overlay->draw_line(from, to, open_color, width);
-							p_overlay->draw_line(to, to + head.rotated(real_t(Math::PI / 6)), open_color, width);
-							p_overlay->draw_line(to, to + head.rotated(real_t(-Math::PI / 6)), open_color, width);
-						} else {
-							// A bar across the edge, short stem towards the cell.
-							const Vector2 bar_center = to;
-							const Vector2 bar = (to - from).normalized().orthogonal() * 4 * EDSCALE;
-							p_overlay->draw_line(from, to, closed_color, width);
-							p_overlay->draw_line(bar_center - bar, bar_center + bar, closed_color, width * 1.5f);
-						}
+						TileMapPathGraphStyle::draw_exit(p_overlay, exit_style, p_xform.xform(center), p_xform.basis_xform(to_neighbor), (mask & bits[i]) != 0, tile_px, EDSCALE);
 					}
 				}
 			}
 		}
+	}
+
+	if (!toolbar_on) {
+		return; // The path preview belongs to the toolbar toggle.
 	}
 
 	// The path preview, with the same query as at runtime.
@@ -373,7 +428,7 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	options_picker = memnew(EditorResourcePicker);
 	options_picker->set_base_type("TileMapPathGraphOptions");
 	options_picker->set_custom_minimum_size(Size2(120 * EDSCALE, 0));
-	options_picker->set_tooltip_text(TTRC("Options of the previewed TileMapPathGraph. Empty uses the default options."));
+	options_picker->set_tooltip_text(TTRC("Options of the previewed TileMapPathGraph. Empty uses the default options, with the custom data layers \"blocked\" and \"cost\" of the TileSet if it has them."));
 	options_picker->connect("resource_changed", callable_mp(this, &TileMapPathGraphEditor::_options_picked));
 	options_picker->hide();
 	add_child(options_picker);
@@ -381,8 +436,12 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	neighbors_button = memnew(Button);
 	neighbors_button->set_theme_type_variation(SceneStringName(FlatButton));
 	neighbors_button->set_toggle_mode(true);
-	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (orange bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata."));
+	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (green arrows are open exits, red bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata."));
 	neighbors_button->connect(SceneStringName(toggled), callable_mp(this, &TileMapPathGraphEditor::queue_rebuild).unbind(1));
 	neighbors_button->hide();
 	add_child(neighbors_button);
+
+	exit_style_menu = memnew(TileMapPathGraphExitStyleMenu);
+	exit_style_menu->hide();
+	add_child(exit_style_menu);
 }

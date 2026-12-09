@@ -48,6 +48,7 @@ class DataTableView;
 class EditorDataTableGrid;
 class EditorFileDialog;
 class EditorLocaleDialog;
+class HFlowContainer;
 class HSplitContainer;
 class EditorDataSchemaPicker;
 class LineEdit;
@@ -282,7 +283,7 @@ public:
 	static bool open_large(const String &p_path, bool p_toast = false);
 
 	// For the extensions of modules.
-	HBoxContainer *get_toolbar() const;
+	HFlowContainer *get_toolbar() const;
 	TabContainer *get_tab_container() const { return tabs; }
 	DataTableContainer *get_container() const { return container; }
 	Ref<Resource> get_current_resource() const;
