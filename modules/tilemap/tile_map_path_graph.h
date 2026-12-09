@@ -195,6 +195,8 @@ public:
 	// Called by the TileMapLayer once per deferred update pass with the cells that changed. Runs one update_cells()
 	// when TileMapPathGraphOptions::auto_update is on and the graph was built.
 	void notify_layer_cells_updated(const TypedArray<Vector2i> &p_cells);
+	// True when notify_layer_cells_updated() would update: auto_update is on and the graph was built.
+	bool is_following_layer() const;
 
 	TileMapPathGraph();
 	~TileMapPathGraph();

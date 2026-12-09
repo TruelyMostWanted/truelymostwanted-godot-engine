@@ -813,6 +813,32 @@ TEST_CASE("[SceneTree][TileMapPathGraph] auto_update runs one update_cells() per
 	SIGNAL_UNWATCH(graph.ptr(), "updated");
 }
 
+TEST_CASE("[SceneTree][TileMapPathGraph] auto_update follows a hidden or disabled layer") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	TileMapLayer *layer = make_layer_in_tree(tile_set, Rect2i(0, 0, 5, 3));
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+
+	// A hidden logic layer still drives its graph.
+	layer->set_visible(false);
+	layer->update_internals();
+	layer->set_cell(Vector2i(2, 1), 0, WALL);
+	layer->update_internals();
+	CHECK(graph->is_cell_blocked(Vector2i(2, 1)));
+
+	// A disabled layer too.
+	layer->set_visible(true);
+	layer->set_enabled(false);
+	layer->update_internals();
+	layer->set_cell(Vector2i(2, 1), 0, FLOOR);
+	layer->update_internals();
+	CHECK_FALSE(graph->is_cell_blocked(Vector2i(2, 1)));
+
+	graph->set_layer(nullptr);
+	memdelete(layer);
+}
+
 TEST_CASE("[SceneTree][TileMapPathGraph] auto_update applies tile exits painted into the map on the graph backend") {
 	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_HEXAGON, TileSet::TILE_LAYOUT_STACKED);
 	tile_set->add_custom_data_layer();
@@ -884,7 +910,8 @@ static void measure_update(TileSet::TileShape p_shape, TileSet::TileLayout p_lay
 	memdelete(layer);
 }
 
-TEST_CASE("[SceneTree][TileMapPathGraph] Measurements of update_cells() and auto_update on 400x400 cells") {
+// Run on demand for the numbers in #512: `--test --test-case="*400x400*" --no-skip`.
+TEST_CASE("[SceneTree][TileMapPathGraph] Measurements of update_cells() and auto_update on 400x400 cells" * doctest::skip()) {
 	measure_update(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED, "grid, square");
 	measure_update(TileSet::TILE_SHAPE_HEXAGON, TileSet::TILE_LAYOUT_STACKED, "graph, hexagon");
 }

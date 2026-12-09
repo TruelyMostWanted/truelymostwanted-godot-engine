@@ -1894,7 +1894,19 @@ void TileMapLayer::remove_path_graph(ObjectID p_graph_id) {
 
 void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 	const bool script_overridden = GDVIRTUAL_IS_OVERRIDDEN(_update_cells);
-	if (!script_overridden && path_graphs.is_empty()) {
+
+	// Graphs follow the cells, not the rendering: they also update while the layer is hidden or disabled.
+	// A copy: a graph may attach or detach while it updates.
+	LocalVector<ObjectID> following_graphs;
+	if (!p_force_cleanup && tile_set.is_valid() && is_inside_tree()) {
+		for (const ObjectID &graph_id : path_graphs) {
+			const TileMapPathGraph *graph = ObjectDB::get_instance<TileMapPathGraph>(graph_id);
+			if (graph && graph->is_following_layer()) {
+				following_graphs.push_back(graph_id);
+			}
+		}
+	}
+	if (!script_overridden && following_graphs.is_empty()) {
 		return;
 	}
 
@@ -1909,12 +1921,19 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 
 	if (script_overridden) {
 		GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+
+		if (!following_graphs.is_empty()) {
+			// The script may have changed cells: pass those to the graphs too. A new array, the script may keep its own.
+			dirty_cell_positions = TypedArray<Vector2i>();
+			for (const CellData &cell_data : dirty.cell_list) {
+				dirty_cell_positions.push_back(cell_data.coords);
+			}
+		}
 	}
 
 	// One update per pass for every graph that follows the layer.
-	if (!forced_cleanup && !dirty_cell_positions.is_empty()) {
-		const LocalVector<ObjectID> graph_ids(path_graphs); // A graph may attach or detach while it updates.
-		for (const ObjectID &graph_id : graph_ids) {
+	if (!dirty_cell_positions.is_empty()) {
+		for (const ObjectID &graph_id : following_graphs) {
 			TileMapPathGraph *graph = ObjectDB::get_instance<TileMapPathGraph>(graph_id);
 			if (graph) {
 				graph->notify_layer_cells_updated(dirty_cell_positions);

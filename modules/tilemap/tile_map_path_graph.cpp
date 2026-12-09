@@ -249,12 +249,14 @@ void TileMapPathGraph::set_layer(TileMapLayer *p_layer) {
 	}
 }
 
+bool TileMapPathGraph::is_following_layer() const {
+	// Never built: the first update_all() or update_cells() call builds it.
+	return options.is_valid() && options->is_auto_update() && (astar_grid.is_valid() || astar.is_valid());
+}
+
 void TileMapPathGraph::notify_layer_cells_updated(const TypedArray<Vector2i> &p_cells) {
-	if (options.is_null() || !options->is_auto_update() || p_cells.is_empty()) {
+	if (p_cells.is_empty() || !is_following_layer()) {
 		return;
-	}
-	if (astar_grid.is_null() && astar.is_null()) {
-		return; // Never built: the first update_all() or update_cells() call builds it.
 	}
 	update_cells(p_cells);
 }
