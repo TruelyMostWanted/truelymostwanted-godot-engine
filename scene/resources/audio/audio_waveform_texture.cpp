@@ -202,7 +202,7 @@ int AudioWaveformTexture::get_height() const {
 	return height;
 }
 
-void AudioWaveformTexture::set_mode(Mode p_mode) {
+void AudioWaveformTexture::set_mode(DrawMode p_mode) {
 	ERR_FAIL_INDEX(int(p_mode), 2);
 	if (mode == p_mode) {
 		return;
@@ -211,11 +211,11 @@ void AudioWaveformTexture::set_mode(Mode p_mode) {
 	_queue_update();
 }
 
-AudioWaveformTexture::Mode AudioWaveformTexture::get_mode() const {
+AudioWaveformTexture::DrawMode AudioWaveformTexture::get_mode() const {
 	return mode;
 }
 
-void AudioWaveformTexture::set_channels(Channels p_channels) {
+void AudioWaveformTexture::set_channels(ChannelLayout p_channels) {
 	ERR_FAIL_INDEX(int(p_channels), 2);
 	if (channels == p_channels) {
 		return;
@@ -224,7 +224,7 @@ void AudioWaveformTexture::set_channels(Channels p_channels) {
 	_queue_update();
 }
 
-AudioWaveformTexture::Channels AudioWaveformTexture::get_channels() const {
+AudioWaveformTexture::ChannelLayout AudioWaveformTexture::get_channels() const {
 	return channels;
 }
 

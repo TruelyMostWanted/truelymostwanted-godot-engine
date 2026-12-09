@@ -40,12 +40,12 @@ class AudioWaveformTexture : public Texture2D {
 	GDCLASS(AudioWaveformTexture, Texture2D);
 
 public:
-	enum Mode {
+	enum DrawMode {
 		MODE_WAVEFORM,
 		MODE_VOLUME,
 	};
 
-	enum Channels {
+	enum ChannelLayout {
 		CHANNELS_MIXED,
 		CHANNELS_SEPARATE,
 	};
@@ -60,8 +60,8 @@ private:
 
 	int width = 512;
 	int height = 128;
-	Mode mode = MODE_WAVEFORM;
-	Channels channels = CHANNELS_MIXED;
+	DrawMode mode = MODE_WAVEFORM;
+	ChannelLayout channels = CHANNELS_MIXED;
 	Color color = Color(1, 1, 1);
 	Color background_color = Color(0, 0, 0, 0);
 	float begin_time = 0.0;
@@ -86,10 +86,10 @@ public:
 	void set_height(int p_height);
 	virtual int get_height() const override;
 
-	void set_mode(Mode p_mode);
-	Mode get_mode() const;
-	void set_channels(Channels p_channels);
-	Channels get_channels() const;
+	void set_mode(DrawMode p_mode);
+	DrawMode get_mode() const;
+	void set_channels(ChannelLayout p_channels);
+	ChannelLayout get_channels() const;
 
 	void set_color(const Color &p_color);
 	Color get_color() const;
@@ -109,5 +109,5 @@ public:
 	~AudioWaveformTexture();
 };
 
-VARIANT_ENUM_CAST(AudioWaveformTexture::Mode);
-VARIANT_ENUM_CAST(AudioWaveformTexture::Channels);
+VARIANT_ENUM_CAST(AudioWaveformTexture::DrawMode);
+VARIANT_ENUM_CAST(AudioWaveformTexture::ChannelLayout);

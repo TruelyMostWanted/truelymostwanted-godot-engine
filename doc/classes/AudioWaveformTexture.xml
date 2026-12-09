@@ -22,7 +22,7 @@
 		texture.Stream = GD.Load&lt;AudioStream&gt;("res://music.ogg");
 		texture.Width = 256;
 		texture.Height = 64;
-		texture.Mode = AudioWaveformTexture.ModeEnum.Volume;
+		texture.Mode = AudioWaveformTexture.DrawMode.Volume;
 		texture.Changed += () =&gt; GD.Print("Waveform ready");
 		GetNode&lt;TextureRect&gt;("TextureRect").Texture = texture;
 		[/csharp]
@@ -38,7 +38,7 @@
 		<member name="begin_time" type="float" setter="set_begin_time" getter="get_begin_time" default="0.0">
 			The time in seconds where the drawn part starts.
 		</member>
-		<member name="channels" type="int" setter="set_channels" getter="get_channels" enum="AudioWaveformTexture.Channels" default="0">
+		<member name="channels" type="int" setter="set_channels" getter="get_channels" enum="AudioWaveformTexture.ChannelLayout" default="0">
 			Whether both channels are drawn as one waveform or as one band each.
 		</member>
 		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)">
@@ -50,7 +50,7 @@
 		<member name="height" type="int" setter="set_height" getter="get_height" default="128">
 			The height of the texture in pixels.
 		</member>
-		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="AudioWaveformTexture.Mode" default="0">
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="AudioWaveformTexture.DrawMode" default="0">
 			What is drawn per column: the peaks or the volume.
 		</member>
 		<member name="stream" type="AudioStream" setter="set_stream" getter="get_stream">
@@ -61,16 +61,16 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="MODE_WAVEFORM" value="0" enum="Mode">
+		<constant name="MODE_WAVEFORM" value="0" enum="DrawMode">
 			Draws the minimum and maximum sample of each column around a center line, like the waveform in the Inspector.
 		</constant>
-		<constant name="MODE_VOLUME" value="1" enum="Mode">
+		<constant name="MODE_VOLUME" value="1" enum="DrawMode">
 			Draws the RMS volume of each column as a bar from the bottom edge.
 		</constant>
-		<constant name="CHANNELS_MIXED" value="0" enum="Channels">
+		<constant name="CHANNELS_MIXED" value="0" enum="ChannelLayout">
 			Draws both channels as one waveform.
 		</constant>
-		<constant name="CHANNELS_SEPARATE" value="1" enum="Channels">
+		<constant name="CHANNELS_SEPARATE" value="1" enum="ChannelLayout">
 			Draws one band per channel: left on top, right below.
 		</constant>
 	</constants>
