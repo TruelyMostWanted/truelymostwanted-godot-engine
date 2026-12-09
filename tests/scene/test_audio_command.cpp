@@ -58,7 +58,7 @@ struct MixerReset {
 	}
 };
 
-// Saves a silent 16-bit mono WAV of p_seconds as a .tres file and returns its path.
+// Saves a silent 16-bit mono WAV of p_seconds as a .wav file and returns its path (#752).
 static String save_wav(const String &p_file, double p_seconds) {
 	Ref<AudioStreamWAV> wav;
 	wav.instantiate();
@@ -279,8 +279,8 @@ TEST_CASE("[Audio][AudioCommand] Queue commands without playback") {
 	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
 	REQUIRE(mixer != nullptr);
 	mixer->add_channel(make_channel("music"));
-	const String track_a = save_wav("audio_command_track_a.tres", 1.0);
-	const String track_b = save_wav("audio_command_track_b.tres", 1.0);
+	const String track_a = save_wav("audio_command_track_a.wav", 1.0);
+	const String track_b = save_wav("audio_command_track_b.wav", 1.0);
 
 	Ref<AudioCommand> enqueue = make_command("add", AudioCommand::COMMAND_ENQUEUE, "music", track_a);
 	CHECK(mixer->execute(enqueue) == OK);
@@ -327,7 +327,7 @@ TEST_CASE("[Audio][AudioCommand] A soundboard of five toggles") {
 	for (int i = 0; i < 5; i++) {
 		const StringName pad = vformat("pad_%d", i + 1);
 		mixer->add_channel(make_channel(pad));
-		paths.push_back(save_wav(vformat("audio_command_pad_%d.tres", i + 1), 10.0));
+		paths.push_back(save_wav(vformat("audio_command_pad_%d.wav", i + 1), 10.0));
 		board->add_command(make_command(pad, AudioCommand::COMMAND_TOGGLE, pad, paths[i]));
 	}
 	CHECK(board->preload_streams() == OK);
@@ -370,8 +370,8 @@ TEST_CASE("[Audio][AudioCommand] A group starts all ambience commands") {
 	MixerReset reset;
 	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
 	REQUIRE(mixer != nullptr);
-	const String birds_path = save_wav("audio_command_birds.tres", 10.0);
-	const String wind_path = save_wav("audio_command_wind.tres", 10.0);
+	const String birds_path = save_wav("audio_command_birds.wav", 10.0);
+	const String wind_path = save_wav("audio_command_wind.wav", 10.0);
 
 	Ref<AudioCommands> ambience;
 	ambience.instantiate();
@@ -415,7 +415,7 @@ TEST_CASE("[Audio][AudioCommand] An invalid command fails alone") {
 	REQUIRE(mixer != nullptr);
 	mixer->add_channel(make_channel("music"));
 	mixer->add_channel(make_channel("sfx"));
-	const String song = save_wav("audio_command_song.tres", 10.0);
+	const String song = save_wav("audio_command_song.wav", 10.0);
 	CHECK(mixer->execute(make_command("song", AudioCommand::COMMAND_PLAY, "music", song)) == OK);
 	REQUIRE(mixer->is_playing("music"));
 
