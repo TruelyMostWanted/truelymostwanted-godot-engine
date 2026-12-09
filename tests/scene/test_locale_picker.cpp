@@ -34,10 +34,12 @@ TEST_FORCE_LINK(test_locale_picker)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/input/input_event.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
 #include "core/templates/local_vector.h"
 #include "scene/gui/item_list.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/locale_dialog.h"
 #include "scene/gui/locale_option_button.h"
 #include "scene/gui/locale_picker.h"
@@ -202,6 +204,23 @@ TEST_CASE("[SceneTree][LocalePicker] Languages show their native names") {
 	memdelete(picker);
 }
 
+TEST_CASE("[SceneTree][LocalePicker] The languages are sorted by the name shown") {
+	LocalePicker *picker = memnew(LocalePicker);
+	SceneTree::get_singleton()->get_root()->add_child(picker);
+	ItemList *languages = _get_list(picker, 0);
+
+	for (const bool native : { true, false }) {
+		picker->set_show_native_names(native);
+		bool sorted = languages->get_item_count() > 1;
+		for (int idx = 1; idx < languages->get_item_count(); idx++) {
+			sorted = sorted && languages->get_item_text(idx - 1).naturalnocasecmp_to(languages->get_item_text(idx)) <= 0;
+		}
+		CHECK(sorted);
+	}
+
+	memdelete(picker);
+}
+
 TEST_CASE("[SceneTree][LocalePicker] Limiting to the locales of the project") {
 	TestSetup setup;
 	LocalePicker *picker = memnew(LocalePicker);
@@ -253,6 +272,22 @@ TEST_CASE("[SceneTree][LocalePicker] Keyboard and gamepad focus") {
 
 	picker->focus_language_list();
 	CHECK(languages->has_focus());
+
+	// Down in the filter moves to the languages although the line edit uses it for the caret.
+	LineEdit *filter = Object::cast_to<LineEdit>(picker->find_children("*", "LineEdit", true, false)[0]);
+	filter->grab_focus();
+	CHECK(filter->has_focus());
+	Ref<InputEventKey> down;
+	down.instantiate();
+	down->set_keycode(Key::DOWN);
+	down->set_pressed(true);
+	filter->emit_signal(SceneStringName(gui_input), down);
+	CHECK(languages->has_focus());
+
+	// Tab: filter, languages, countries.
+	CHECK(filter->get_node(filter->get_focus_next()) == languages);
+	CHECK(languages->get_node(languages->get_focus_next()) == countries);
+	CHECK(countries->get_node(countries->get_focus_previous()) == languages);
 
 	memdelete(picker);
 }

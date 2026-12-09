@@ -185,6 +185,14 @@ void LocalePicker::_filter_changed(const String &p_text) {
 	refresh();
 }
 
+void LocalePicker::_filter_gui_input(const Ref<InputEvent> &p_event) {
+	// The line edit uses Down for the caret (ui_text_caret_down), so the focus neighbor would never be reached.
+	if (p_event->is_action_pressed("ui_text_caret_down", true) || p_event->is_action_pressed("ui_down", true)) {
+		language_list->grab_focus();
+		filter->accept_event();
+	}
+}
+
 void LocalePicker::_language_selected(int p_idx) {
 	language = String(language_list->get_item_metadata(p_idx));
 	country = String();
@@ -315,6 +323,7 @@ LocalePicker::LocalePicker() {
 	filter = memnew(LineEdit);
 	filter->set_clear_button_enabled(true);
 	filter->connect(SceneStringName(text_changed), callable_mp(this, &LocalePicker::_filter_changed));
+	filter->connect(SceneStringName(gui_input), callable_mp(this, &LocalePicker::_filter_gui_input));
 	add_child(filter);
 
 	lists = memnew(HBoxContainer);
@@ -353,6 +362,11 @@ LocalePicker::LocalePicker() {
 	language_list->set_focus_neighbor(SIDE_RIGHT, language_list->get_path_to(country_list));
 	country_list->set_focus_neighbor(SIDE_TOP, country_list->get_path_to(filter));
 	country_list->set_focus_neighbor(SIDE_LEFT, country_list->get_path_to(language_list));
+	// Tab: filter, languages, countries.
+	filter->set_focus_next(filter->get_path_to(language_list));
+	language_list->set_focus_previous(language_list->get_path_to(filter));
+	language_list->set_focus_next(language_list->get_path_to(country_list));
+	country_list->set_focus_previous(country_list->get_path_to(language_list));
 
 	_update_texts();
 }

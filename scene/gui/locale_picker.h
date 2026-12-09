@@ -79,6 +79,7 @@ class LocalePicker : public VBoxContainer {
 	void _update_texts();
 
 	void _filter_changed(const String &p_text);
+	void _filter_gui_input(const Ref<InputEvent> &p_event);
 	void _language_selected(int p_idx);
 	void _country_selected(int p_idx);
 	void _item_activated(int p_idx);
