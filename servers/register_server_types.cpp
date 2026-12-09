@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/resource_own_formats.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -258,6 +259,7 @@ void register_server_types() {
 	ResourceLoader::add_resource_format_loader(resource_loader_subtitle);
 	resource_saver_subtitle.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_subtitle);
+	ResourceOwnFormats::add_class("Subtitle");
 
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
 	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
@@ -608,6 +610,7 @@ void unregister_server_types() {
 	memdelete(shader_types);
 	ResourceLoader::remove_resource_format_loader(resource_loader_subtitle);
 	resource_loader_subtitle.unref();
+	ResourceOwnFormats::remove_class("Subtitle");
 	ResourceSaver::remove_resource_format_saver(resource_saver_subtitle);
 	resource_saver_subtitle.unref();
 	memdelete(subtitle_server);
