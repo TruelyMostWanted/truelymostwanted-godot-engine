@@ -39,6 +39,7 @@ class NavigationMeshSourceGeometryData2D;
 #endif // NAVIGATION_2D_DISABLED
 class TileSetAtlasSource;
 class TileMap;
+class TileMapPathGraph;
 
 enum TileMapLayerDataFormat {
 	TILE_MAP_LAYER_DATA_FORMAT_0 = 0,
@@ -440,6 +441,7 @@ private:
 	void _clear_runtime_update_tile_data();
 	void _clear_runtime_update_tile_data_for_cell(CellData &r_cell_data);
 	void _update_cells_callback(bool p_force_cleanup);
+	LocalVector<ObjectID> path_graphs; // TileMapPathGraph instances built from this layer.
 
 	// Coords to quadrant coords
 	Vector2i _coords_to_quadrant_coords(const Vector2i &p_coords, const int p_quadrant_size) const;
@@ -597,6 +599,12 @@ public:
 	// --- Runtime ---
 	void update_internals();
 	void notify_runtime_tile_data_update();
+
+	// --- Path graphs ---
+	// truely-godot-engine: graphs with auto_update get the cells of each deferred update pass.
+	void add_path_graph(ObjectID p_graph_id);
+	void remove_path_graph(ObjectID p_graph_id);
+
 	GDVIRTUAL1R(bool, _use_tile_data_runtime_update, Vector2i);
 	GDVIRTUAL2(_tile_data_runtime_update, Vector2i, TileData *);
 	GDVIRTUAL2(_update_cells, TypedArray<Vector2i>, bool);

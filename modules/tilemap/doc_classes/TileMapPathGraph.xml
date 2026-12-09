@@ -262,7 +262,7 @@
 	<signals>
 		<signal name="updated">
 			<description>
-				Emitted after [method update_all], [method update_cells] and [method set_cell_neighbors], for example to redraw a debug overlay.
+				Emitted after [method update_all], [method update_cells] and [method set_cell_neighbors], and once per automatic update with [member TileMapPathGraphOptions.auto_update], for example to redraw a debug overlay.
 			</description>
 		</signal>
 	</signals>

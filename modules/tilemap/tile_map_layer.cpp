@@ -31,6 +31,7 @@
 #include "tile_map_layer.h"
 
 #include "tile_map.h"
+#include "tile_map_path_graph.h"
 
 #include "core/config/engine.h"
 #include "core/io/marshalls.h"
@@ -1881,8 +1882,19 @@ void TileMapLayer::_clear_runtime_update_tile_data_for_cell(CellData &r_cell_dat
 	}
 }
 
+void TileMapLayer::add_path_graph(ObjectID p_graph_id) {
+	if (!path_graphs.has(p_graph_id)) {
+		path_graphs.push_back(p_graph_id);
+	}
+}
+
+void TileMapLayer::remove_path_graph(ObjectID p_graph_id) {
+	path_graphs.erase(p_graph_id);
+}
+
 void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
-	if (!GDVIRTUAL_IS_OVERRIDDEN(_update_cells)) {
+	const bool script_overridden = GDVIRTUAL_IS_OVERRIDDEN(_update_cells);
+	if (!script_overridden && path_graphs.is_empty()) {
 		return;
 	}
 
@@ -1895,7 +1907,20 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 		dirty_cell_positions.push_back(cell_data.coords);
 	}
 
-	GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+	if (script_overridden) {
+		GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+	}
+
+	// One update per pass for every graph that follows the layer.
+	if (!forced_cleanup && !dirty_cell_positions.is_empty()) {
+		const LocalVector<ObjectID> graph_ids = path_graphs; // A graph may attach or detach while it updates.
+		for (const ObjectID &graph_id : graph_ids) {
+			TileMapPathGraph *graph = ObjectDB::get_instance<TileMapPathGraph>(graph_id);
+			if (graph) {
+				graph->notify_layer_cells_updated(dirty_cell_positions);
+			}
+		}
+	}
 }
 
 TileSet::TerrainsPattern TileMapLayer::_get_best_terrain_pattern_for_constraints(int p_terrain_set, const Vector2i &p_position, const RBSet<TerrainConstraint> &p_constraints, TileSet::TerrainsPattern p_current_pattern) const {
