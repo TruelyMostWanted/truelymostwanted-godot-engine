@@ -5,7 +5,7 @@
 #   artifacts-dir  bin/ files of all build jobs (godot.<platform>.<target>.<arch>...),
 #                  <platform>/GodotSharp/ for linuxbsd, windows and macos, ios.zip and ios.mono.zip,
 #                  android-editor/ (editor APKs), android-standard/ and android-mono/ (Android templates)
-#   name           e.g. Truely-v0.1.0_Godot4.8-beta5_a1b2c3d
+#   name           e.g. Truely0.3.1-Godot4.8-RC3_a1b2c3d
 #   config         version.txt of the standard templates, e.g. 4.8.beta5 (.NET gets ".mono", Godot's template folder name)
 #
 # File names (#337): <name>_<platform>-<arch>[_dotnet].zip, <name>_android-editor[-<distro>].apk,

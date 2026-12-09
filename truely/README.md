@@ -94,7 +94,7 @@ Development and publishing are separate:
 - The script moves the release branch to the commit by fast-forward.
 - The push starts the full CI on `truely-godot-engine-releases`.
 - When the CI is green, the workflow [`truely_release.yml`](../.github/workflows/truely_release.yml) (`workflow_run`) starts and builds exactly this commit (`head_sha`).
-- It releases only if files other than `*.md` and `.agents/` changed since the last release tag (`truely-v*`, older `truely-godot*`). `doc/classes/` counts.
+- It releases only if files other than `*.md` and `.agents/` changed since the last release tag (`truely-<truely>-*`, older `truely-v*` and `truely-godot*`). `doc/classes/` counts.
 - By hand: *Actions → 📦 Truely Release → Run workflow* (option `draft` for a draft). This always releases.
 
 ### Release notes
@@ -116,15 +116,15 @@ Development and publishing are separate:
 ### Contents and names
 
 - **Contents:** editors (standard and Mono) for Windows, Linux and macOS (universal, with `lipo`), a web editor and Android editor, and export templates (`.tpz` with `templates/version.txt`) for Windows, Linux, macOS and web, with and without threads. Built with `production=yes`, without SCons cache.
-- **Names (since #265):** `Truely-v<Truely>_Godot<Godot>-<Status>_<Hash>_<platform>`. Order: our own version, Godot base (Godot's short form `4.8`, `4.8.1`), commit, platform.
+- **Names (since #760):** `Truely<Truely>-Godot<Godot>-<Status>_<Hash>_<platform>-<arch>[_dotnet]`. Order: our own version, Godot base (Godot's short form `4.8`, `4.8.1`), Godot status as Godot writes it (`RC3`, `Beta5`, `Dev1`; none for stable), commit, platform.
 - **Examples:**
-  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64.zip`
-  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64_dotnet.zip`
-  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates.tpz`
-  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates_dotnet.tpz`
+  - `Truely0.3.1-Godot4.8-RC3_a1b2c3d_windows-x86_64.zip`
+  - `Truely0.3.1-Godot4.8-RC3_a1b2c3d_windows-x86_64_dotnet.zip`
+  - `Truely0.3.1-Godot4.8-RC3_a1b2c3d_export-templates.tpz`
+  - `Truely0.3.1-Godot4.8-RC3_a1b2c3d_export-templates_dotnet.tpz`
 - **"dotnet" instead of "mono" (#337):** in all our own names. The engine binaries keep Godot's `.mono`.
-- **Tag and title:** tag `truely-v0.1.0-godot4.8-beta5` (without hash, points to the commit), title "Truely v0.1.0 (Godot 4.8 beta 5, a1b2c3d)".
-- **Older releases** keep their names (`Truely_Godot…`, tag `truely-godot…`).
+- **Tag and title:** tag `truely-0.3.1-godot4.8-rc3` (lower case, without hash, points to the commit), title "Truely 0.3.1 (Godot 4.8 RC3, a1b2c3d)"; stable: `Truely0.4.0-Godot4.8_a1b2c3d…`, tag `truely-0.4.0-godot4.8`.
+- **Older releases** keep their names (`Truely-v0.2.2_Godot4.8-rc1_…`, tag `truely-v…`; `Truely_Godot…`, tag `truely-godot…`); all three tag forms are found.
 
 ### Truely version
 
