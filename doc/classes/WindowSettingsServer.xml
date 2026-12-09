@@ -88,6 +88,12 @@
 				Returns the pending value of [member WindowSettings.gpu_index].
 			</description>
 		</method>
+		<method name="get_gpu_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the pending value of [member WindowSettings.gpu_name], the adapter name stored by [method set_gpu_index].
+			</description>
+		</method>
 		<method name="get_hdr_max_luminance" qualifiers="const">
 			<return type="float" />
 			<description>
@@ -241,7 +247,7 @@
 			<return type="void" />
 			<param index="0" name="index" type="int" />
 			<description>
-				Sets [member WindowSettings.gpu_index]. The value is read once while the game starts, before the [RenderingDevice] exists, so it needs a restart ([signal SettingsServer.restart_required]).
+				Sets [member WindowSettings.gpu_index] and stores the name of that adapter in [member WindowSettings.gpu_name] (empty when no [RenderingDevice] exists). The value is read once while the game starts, before the [RenderingDevice] exists, so it needs a restart ([signal SettingsServer.restart_required]). At the start the index is used only if the adapter still has that name and can present to the window; otherwise the GPU is chosen automatically.
 			</description>
 		</method>
 		<method name="set_hdr_max_luminance">

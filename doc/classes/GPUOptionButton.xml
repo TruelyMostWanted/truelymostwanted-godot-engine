@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[GPUOptionButton] is an [OptionButton] that lists "Automatic" ([constant GPU_INDEX_AUTOMATIC]) and the adapters of the [RenderingDevice] ([method get_adapter_names]), for example [code]0: NVIDIA GeForce RTX 4070[/code]. Godot picks the GPU once, while the game starts, so a choice takes effect on the next start.
-		Selecting an entry emits [signal gpu_selected]. With [member apply_to_settings] it also sets [method WindowSettingsServer.set_gpu_index]: the value is saved with the window settings and read before the [RenderingDevice] is created, like the [code]--gpu-index[/code] command line argument (which wins when both are set). The server reports the change in [signal SettingsServer.restart_required]. The selection follows [signal WindowSettingsServer.gpu_index_changed]. A stored adapter that is gone stays in the list.
+		Selecting an entry emits [signal gpu_selected]. With [member apply_to_settings] it also sets [method WindowSettingsServer.set_gpu_index]: the value is saved with the window settings and read before the [RenderingDevice] is created, like the [code]--gpu-index[/code] command line argument (which wins when both are set). The server reports the change in [signal SettingsServer.restart_required]. The selection follows [signal WindowSettingsServer.gpu_index_changed]. A stored adapter that is gone stays in the list. At the next start a stored adapter whose name changed (other driver, API or hardware) falls back to automatic selection.
 		[codeblocks]
 		[gdscript]
 		var gpus = GPUOptionButton.new()

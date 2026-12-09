@@ -37,7 +37,8 @@
 #include "core/templates/local_vector.h"
 #include "main/main.h"
 #include "scene/main/scene_tree.h"
-#include "servers/rendering/rendering_server.h"
+#include "servers/rendering/rendering_context_driver.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/settings/accessibility_settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/window_settings.h"
@@ -129,7 +130,7 @@ WindowSettingsServer::Target WindowSettingsServer::_get_target(const StringName 
 	if (p_name == SNAME("screen") || p_name == SNAME("window_position") || p_name == SNAME("window_centered")) {
 		return TARGET_PLACEMENT;
 	}
-	if (p_name == SNAME("window_states") || p_name == SNAME("gpu_index")) {
+	if (p_name == SNAME("window_states") || p_name == SNAME("gpu_index") || p_name == SNAME("gpu_name")) {
 		return TARGET_NONE;
 	}
 	const String name = p_name;
@@ -682,9 +683,13 @@ bool WindowSettingsServer::is_value_supported(const StringName &p_name) const {
 		return display_server->has_feature(DisplayServerEnums::FEATURE_SUBWINDOWS) && display_server->has_feature(DisplayServerEnums::FEATURE_WINDOW_TRANSPARENCY) && OS::get_singleton()->is_layered_allowed();
 	} else if (String(p_name).begins_with("hdr_")) {
 		return display_server->has_feature(DisplayServerEnums::FEATURE_HDR_OUTPUT);
-	} else if (p_name == SNAME("gpu_index")) {
+	} else if (p_name == SNAME("gpu_index") || p_name == SNAME("gpu_name")) {
 		// Only the RenderingDevice renderers pick an adapter (not Compatibility, not the Web).
-		return RenderingServer::get_singleton() != nullptr && RenderingServer::get_singleton()->get_rendering_device() != nullptr;
+#ifdef RD_ENABLED
+		return RenderingDevice::get_singleton() != nullptr;
+#else
+		return false;
+#endif // RD_ENABLED
 	}
 	const Target target = _get_target(p_name);
 	if (target == TARGET_BOOT || target == TARGET_PLACEMENT) {
@@ -840,11 +845,25 @@ float WindowSettingsServer::get_content_scale_factor() const {
 }
 
 void WindowSettingsServer::set_gpu_index(int p_index) {
+	// The name goes first so that gpu_index_changed sees both values.
+	String name;
+#ifdef RD_ENABLED
+	const RenderingDevice *device = RenderingDevice::get_singleton();
+	const RenderingContextDriver *context = device != nullptr ? device->get_context_driver() : nullptr;
+	if (context != nullptr && p_index >= 0 && p_index < int(context->device_get_count())) {
+		name = context->device_get(p_index).name;
+	}
+#endif // RD_ENABLED
+	set_value(SNAME("gpu_name"), name);
 	set_value(SNAME("gpu_index"), p_index);
 }
 
 int WindowSettingsServer::get_gpu_index() const {
 	return get_value(SNAME("gpu_index"));
+}
+
+String WindowSettingsServer::get_gpu_name() const {
+	return get_value(SNAME("gpu_name"));
 }
 
 void WindowSettingsServer::set_hdr_output_requested(bool p_requested) {
@@ -942,6 +961,7 @@ void WindowSettingsServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_gpu_index", "index"), &WindowSettingsServer::set_gpu_index);
 	ClassDB::bind_method(D_METHOD("get_gpu_index"), &WindowSettingsServer::get_gpu_index);
+	ClassDB::bind_method(D_METHOD("get_gpu_name"), &WindowSettingsServer::get_gpu_name);
 	ClassDB::bind_method(D_METHOD("set_hdr_output_requested", "requested"), &WindowSettingsServer::set_hdr_output_requested);
 	ClassDB::bind_method(D_METHOD("is_hdr_output_requested"), &WindowSettingsServer::is_hdr_output_requested);
 	ClassDB::bind_method(D_METHOD("set_hdr_reference_luminance", "luminance"), &WindowSettingsServer::set_hdr_reference_luminance);
@@ -990,6 +1010,7 @@ WindowSettingsServer::WindowSettingsServer() {
 
 	// Read by Main before the RenderingDevice exists: a change needs a restart.
 	set_setting_flags(SNAME("gpu_index"), SETTING_FLAG_RESTART_REQUIRED);
+	set_setting_flags(SNAME("gpu_name"), SETTING_FLAG_RESTART_REQUIRED);
 
 	connect(SNAME("loaded"), callable_mp(this, &WindowSettingsServer::_on_loaded));
 	SettingsServerManager *manager = SettingsServerManager::get_singleton();

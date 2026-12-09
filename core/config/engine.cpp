@@ -291,6 +291,10 @@ int32_t Engine::get_gpu_index() const {
 	return gpu_idx;
 }
 
+String Engine::get_gpu_name() const {
+	return gpu_name;
+}
+
 bool Engine::is_validation_layers_enabled() const {
 	return use_validation_layers;
 }

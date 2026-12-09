@@ -157,6 +157,7 @@ public:
 	// GPU for the next start (#750): read by Main before the RenderingDevice exists; --gpu-index wins.
 	void set_gpu_index(int p_index);
 	int get_gpu_index() const;
+	String get_gpu_name() const;
 
 	// HDR output of the main window.
 	void set_hdr_output_requested(bool p_requested);

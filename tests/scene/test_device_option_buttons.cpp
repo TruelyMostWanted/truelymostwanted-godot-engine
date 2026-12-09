@@ -114,7 +114,7 @@ TEST_CASE("[SceneTree][InputDeviceOptionButton] Selecting the mouse keeps it sel
 	SIGNAL_WATCH(button, "device_selected");
 	button->select(mouse);
 	button->emit_signal("item_selected", mouse);
-	SIGNAL_CHECK("device_selected", Array({ Array({ 0 }) }));
+	SIGNAL_CHECK("device_selected", { { 0 } });
 	SIGNAL_UNWATCH(button, "device_selected");
 	CHECK(InputSettingsServer::get_singleton()->get_first_player_device_id() == 0);
 	CHECK(button->get_selected() == mouse);
@@ -137,7 +137,7 @@ TEST_CASE("[SceneTree][ScreenOptionButton] Primary first, then one entry per scr
 
 	SIGNAL_WATCH(button, "screen_selected");
 	button->emit_signal("item_selected", 0);
-	SIGNAL_CHECK("screen_selected", Array({ Array({ int(DisplayServerEnums::SCREEN_PRIMARY) }) }));
+	SIGNAL_CHECK("screen_selected", { { int(DisplayServerEnums::SCREEN_PRIMARY) } });
 	SIGNAL_UNWATCH(button, "screen_selected");
 	CHECK(button->get_screen() == DisplayServerEnums::SCREEN_PRIMARY);
 
@@ -166,7 +166,7 @@ TEST_CASE("[SceneTree][ResolutionOptionButton] Own sizes are sorted and a stored
 
 	SIGNAL_WATCH(button, "resolution_selected");
 	button->emit_signal("item_selected", 0);
-	SIGNAL_CHECK("resolution_selected", Array({ Array({ Vector2i(button->get_item_metadata(0)) }) }));
+	SIGNAL_CHECK("resolution_selected", { { Vector2i(button->get_item_metadata(0)) } });
 	SIGNAL_UNWATCH(button, "resolution_selected");
 
 	memdelete(button);
@@ -203,7 +203,7 @@ TEST_CASE("[SceneTree][GPUOptionButton] Without a RenderingDevice only Automatic
 
 	SIGNAL_WATCH(button, "gpu_selected");
 	button->emit_signal("item_selected", 0);
-	SIGNAL_CHECK("gpu_selected", Array({ Array({ GPUOptionButton::GPU_INDEX_AUTOMATIC }) }));
+	SIGNAL_CHECK("gpu_selected", { { GPUOptionButton::GPU_INDEX_AUTOMATIC } });
 	SIGNAL_UNWATCH(button, "gpu_selected");
 
 	memdelete(button);
@@ -215,8 +215,13 @@ TEST_CASE("[SceneTree][GPUOptionButton] The stored GPU is a window setting that 
 	REQUIRE(settings != nullptr);
 	CHECK(settings->get_setting_flags("gpu_index").has_flag(SettingsServer::SETTING_FLAG_RESTART_REQUIRED));
 	CHECK(int(settings->get_default_value("gpu_index")) == GPUOptionButton::GPU_INDEX_AUTOMATIC);
+	CHECK(settings->get_setting_flags("gpu_name").has_flag(SettingsServer::SETTING_FLAG_RESTART_REQUIRED));
+	CHECK(String(settings->get_default_value("gpu_name")).is_empty());
 	settings->set_gpu_index(1);
 	CHECK(settings->get_gpu_index() == 1);
+	// The adapter name is stored with the index; without a RenderingDevice (tests) no name is known.
+	const PackedStringArray adapters = GPUOptionButton::get_adapter_names();
+	CHECK(settings->get_gpu_name() == (adapters.size() > 1 ? adapters[1] : String()));
 	settings->set_gpu_index(GPUOptionButton::GPU_INDEX_AUTOMATIC);
 }
 
@@ -241,7 +246,7 @@ TEST_CASE("[SceneTree][WindowOptionButton] The root first, windows follow the tr
 	const int tool_item = find_item_with_text(button, "Tool window");
 	button->select(tool_item);
 	button->emit_signal("item_selected", tool_item);
-	SIGNAL_CHECK("window_selected", Array({ Array({ tool }) }));
+	SIGNAL_CHECK("window_selected", { { tool } });
 	SIGNAL_UNWATCH(button, "window_selected");
 
 	memdelete(tool);
@@ -267,7 +272,7 @@ TEST_CASE("[SceneTree][InputActionOptionButton] Own actions, built-in actions on
 	CHECK(button->get_selected() == jump);
 	SIGNAL_WATCH(button, "action_selected");
 	button->emit_signal("item_selected", jump);
-	SIGNAL_CHECK("action_selected", Array({ Array({ StringName("test_option_button_jump") }) }));
+	SIGNAL_CHECK("action_selected", { { StringName("test_option_button_jump") } });
 	SIGNAL_UNWATCH(button, "action_selected");
 
 	InputMap::get_singleton()->erase_action("test_option_button_jump");
@@ -291,7 +296,7 @@ TEST_CASE("[SceneTree][TTSVoiceOptionButton] Default first; without text-to-spee
 
 	SIGNAL_WATCH(button, "voice_selected");
 	button->emit_signal("item_selected", 0);
-	SIGNAL_CHECK("voice_selected", Array({ Array({ String() }) }));
+	SIGNAL_CHECK("voice_selected", { { String() } });
 	SIGNAL_UNWATCH(button, "voice_selected");
 	CHECK(button->get_voice().is_empty());
 

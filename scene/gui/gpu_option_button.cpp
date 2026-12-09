@@ -35,13 +35,12 @@
 #include "core/object/class_db.h"
 #include "servers/rendering/rendering_context_driver.h"
 #include "servers/rendering/rendering_device.h"
-#include "servers/rendering/rendering_server.h"
 #include "servers/settings/window_settings_server.h"
 
 PackedStringArray GPUOptionButton::get_adapter_names() {
 	PackedStringArray names;
-	const RenderingServer *rendering_server = RenderingServer::get_singleton();
-	const RenderingDevice *device = rendering_server != nullptr ? rendering_server->get_rendering_device() : nullptr;
+#ifdef RD_ENABLED
+	const RenderingDevice *device = RenderingDevice::get_singleton();
 	const RenderingContextDriver *context = device != nullptr ? device->get_context_driver() : nullptr;
 	if (context == nullptr) {
 		return names;
@@ -49,6 +48,7 @@ PackedStringArray GPUOptionButton::get_adapter_names() {
 	for (uint32_t i = 0; i < context->device_get_count(); i++) {
 		names.push_back(context->device_get(i).name);
 	}
+#endif // RD_ENABLED
 	return names;
 }
 

@@ -3408,6 +3408,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_PRE_DISPLAY);
 		if (WindowSettingsServer::get_singleton() && Engine::singleton->gpu_idx < 0) { // The stored GPU (#750); --gpu-index wins.
 			Engine::singleton->gpu_idx = WindowSettingsServer::get_singleton()->get_gpu_index();
+			// The RenderingDevice uses the index only if the adapter still has this name and supports present.
+			Engine::singleton->gpu_name = WindowSettingsServer::get_singleton()->get_gpu_name();
 		}
 		if (WindowSettingsServer::get_singleton() && !init_embed_parent_window_id) { // The stored main window (#20).
 			WindowSettingsServer::BootWindow boot_window = { window_mode, window_vsync_mode, window_flags, window_size };

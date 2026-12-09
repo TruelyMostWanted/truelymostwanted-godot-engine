@@ -167,6 +167,15 @@ int WindowSettings::get_gpu_index() const {
 	return gpu_index;
 }
 
+void WindowSettings::set_gpu_name(const String &p_name) {
+	gpu_name = p_name;
+	emit_changed();
+}
+
+String WindowSettings::get_gpu_name() const {
+	return gpu_name;
+}
+
 void WindowSettings::set_hdr_output_requested(bool p_requested) {
 	hdr_output_requested = p_requested;
 	emit_changed();
@@ -234,6 +243,8 @@ void WindowSettings::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_content_scale_factor"), &WindowSettings::get_content_scale_factor);
 	ClassDB::bind_method(D_METHOD("set_gpu_index", "index"), &WindowSettings::set_gpu_index);
 	ClassDB::bind_method(D_METHOD("get_gpu_index"), &WindowSettings::get_gpu_index);
+	ClassDB::bind_method(D_METHOD("set_gpu_name", "name"), &WindowSettings::set_gpu_name);
+	ClassDB::bind_method(D_METHOD("get_gpu_name"), &WindowSettings::get_gpu_name);
 	ClassDB::bind_method(D_METHOD("set_hdr_output_requested", "requested"), &WindowSettings::set_hdr_output_requested);
 	ClassDB::bind_method(D_METHOD("is_hdr_output_requested"), &WindowSettings::is_hdr_output_requested);
 	ClassDB::bind_method(D_METHOD("set_hdr_reference_luminance", "luminance"), &WindowSettings::set_hdr_reference_luminance);
@@ -264,5 +275,6 @@ void WindowSettings::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hdr_max_luminance", PROPERTY_HINT_RANGE, "-1,10000,0.1,suffix:nits"), "set_hdr_max_luminance", "get_hdr_max_luminance");
 	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "gpu_index", PROPERTY_HINT_RANGE, "-1,16,1,or_greater"), "set_gpu_index", "get_gpu_index");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "gpu_name"), "set_gpu_name", "get_gpu_name");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "window_states"), "set_window_states", "get_window_states");
 }
