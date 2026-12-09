@@ -31,6 +31,8 @@
 #include "tile_data_editors.h"
 
 #include "../tile_map_path_graph.h"
+#include "tile_map_path_graph_editor.h"
+#include "tile_map_path_graph_style.h"
 #include "tile_set_editor.h"
 
 #include "core/math/geometry_2d.h"
@@ -3079,22 +3081,15 @@ void TileDataPathNeighborsEditor::_draw_arrows(CanvasItem *p_canvas_item, const 
 	const int count = TileMapPathGraph::get_shape_neighbors(tile_set, neighbors);
 	const int exits = TileMapPathGraph::value_to_neighbors(int(p_tile_data->get(property)));
 
+	// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
+	const real_t tile_px = TileMapPathGraphStyle::get_tile_px(tile_set->get_tile_size(), p_transform);
+
+	const TileMapPathGraphStyle::ExitStyle exit_style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
 	p_canvas_item->draw_set_transform_matrix(Transform2D());
 	for (int i = 0; i < count; i++) {
-		const Vector2 tip = p_transform.xform(_get_marker(neighbors[i]));
-		const Vector2 start = p_transform.xform(_get_marker(neighbors[i]) * 0.3);
-		const Vector2 direction = (tip - start).normalized();
-		const Vector2 side = direction.orthogonal();
-		if (exits & (1 << i)) {
-			const Color color = Color(0.3, 1.0, 0.4, 0.95);
-			p_canvas_item->draw_line(start, tip, color, 2.0);
-			p_canvas_item->draw_colored_polygon(Vector<Vector2>{ tip + direction * 3, tip - direction * 5 + side * 4, tip - direction * 5 - side * 4 }, color);
-		} else {
-			// A closed exit is a bar across the way.
-			const Color color = Color(1.0, 0.5, 0.1, 0.95);
-			p_canvas_item->draw_line(start, tip, Color(color, 0.4), 1.0);
-			p_canvas_item->draw_line(tip + side * 5, tip - side * 5, color, 3.0);
-		}
+		// The marker is MARKER_SCALE of the way to the neighbor: arrows run from a third of it to its tip.
+		const Vector2 to_neighbor = p_transform.basis_xform(_get_marker(neighbors[i]) / MARKER_SCALE);
+		TileMapPathGraphStyle::draw_exit(p_canvas_item, exit_style, p_transform.get_origin(), to_neighbor, (exits & (1 << i)) != 0, tile_px, EDSCALE, MARKER_SCALE * 0.3, MARKER_SCALE);
 	}
 }
 
@@ -3136,6 +3131,21 @@ void TileDataPathNeighborsEditor::_click(TileSetAtlasSource *p_atlas_source, con
 	undo_redo->add_do_property(p_atlas_source, path, new_value);
 	undo_redo->add_undo_property(p_atlas_source, path, old_value);
 	undo_redo->commit_action(true);
+	emit_signal(SNAME("needs_redraw"));
+}
+
+TileDataPathNeighborsEditor::TileDataPathNeighborsEditor() {
+	TileMapPathGraphExitStyleMenu *exit_style_menu = memnew(TileMapPathGraphExitStyleMenu);
+	exit_style_menu->set_text(TTR("Exit style"));
+	exit_style_menu->set_flat(true);
+	exit_style_menu->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	exit_style_menu->set_icon_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	exit_style_menu->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
+	exit_style_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &TileDataPathNeighborsEditor::_exit_style_changed).unbind(1));
+	static_cast<Control *>(get_toolbar())->add_child(exit_style_menu); // Next to the picker, so it stays visible at the default panel height.
+}
+
+void TileDataPathNeighborsEditor::_exit_style_changed() {
 	emit_signal(SNAME("needs_redraw"));
 }
 

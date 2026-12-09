@@ -424,7 +424,8 @@ TEST_CASE("[SceneTree][TileMapPathGraph] draw_debug() draws into a canvas item f
 		REQUIRE(graph->get_cell_cost(Vector2i(3, 3)) == doctest::Approx(20.0));
 
 		graph->draw_debug(canvas_item); // The whole region.
-		graph->draw_debug(canvas_item, Rect2i(1, 1, 2, 2), Color(1, 0, 0), Color(0, 0, 1)); // A visible part.
+		graph->draw_debug(canvas_item, Rect2i(1, 1, 2, 2), Color(1, 0, 0), Color(0, 0, 1), Color(0, 1, 0)); // A visible part.
+		graph->draw_debug(canvas_item, Rect2i(), Color(1, 0, 0, 0), Color(0, 0, 1, 0), Color(0, 1, 0, 0)); // Fully transparent colors: nothing drawn.
 		graph->draw_debug(canvas_item, Rect2i(100, 100, 5, 5)); // Outside the region: nothing.
 	}
 
