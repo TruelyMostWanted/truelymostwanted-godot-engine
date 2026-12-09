@@ -51,6 +51,24 @@ static const Vector2i BUILTIN_RESOLUTIONS[] = {
 	Vector2i(3840, 2160),
 };
 
+// True if `p_size` is one of the sizes on offer (own or built-in), not only listed because it is stored.
+static bool _is_offered(const PackedVector2Array &p_resolutions, const Vector2i &p_size) {
+	if (p_resolutions.is_empty()) {
+		for (const Vector2i &size : BUILTIN_RESOLUTIONS) {
+			if (size == p_size) {
+				return true;
+			}
+		}
+		return false;
+	}
+	for (const Vector2 &size : p_resolutions) {
+		if (Vector2i(size) == p_size) {
+			return true;
+		}
+	}
+	return false;
+}
+
 LocalVector<Vector2i> ResolutionOptionButton::get_listed_resolutions() const {
 	LocalVector<Vector2i> sizes;
 	if (resolutions.is_empty()) {
@@ -160,16 +178,27 @@ void ResolutionOptionButton::refresh() {
 		resolution = settings->get_window_size();
 		screen = settings->get_screen();
 	}
+	// Nothing stored yet: show the size the window has now instead of an empty selection.
+	Vector2i shown = resolution;
+	const DisplayServer *display_server = DisplayServer::get_singleton();
+	if ((shown.x <= 0 || shown.y <= 0) && include_current && display_server != nullptr) {
+		shown = display_server->window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+	}
 	clear();
 	int selected_item = -1;
 	for (const Vector2i &size : get_listed_resolutions()) {
-		add_item(vformat(String(U"%d \u00D7 %d"), size.x, size.y));
+		const String size_text = vformat(String(U"%d \u00D7 %d"), size.x, size.y);
+		const bool custom = size == resolution && !_is_offered(resolutions, size);
+		add_item(custom ? vformat(RTR("Custom (%s)"), size_text) : size_text);
 		set_item_metadata(get_item_count() - 1, size);
-		if (size == resolution) {
+		if (size == shown) {
 			selected_item = get_item_count() - 1;
 		}
 	}
 	select(selected_item);
+	if (selected_item < 0) {
+		set_text(RTR("Select a resolution"));
+	}
 }
 
 void ResolutionOptionButton::set_resolution(const Vector2i &p_resolution) {

@@ -133,6 +133,10 @@ void InputActionOptionButton::refresh() {
 		}
 	}
 	select(selected_item);
+	if (selected_item < 0) {
+		// No blank button: a stored action that is not listed (removed, or a hidden built-in one) shows its name.
+		set_text(action == StringName() ? RTR("Select an action") : String(action));
+	}
 }
 
 void InputActionOptionButton::set_action(const StringName &p_action) {

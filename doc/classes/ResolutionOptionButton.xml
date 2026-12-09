@@ -41,7 +41,7 @@
 			If [code]true[/code], the current size of the main window is listed too.
 		</member>
 		<member name="resolution" type="Vector2i" setter="set_resolution" getter="get_resolution" default="Vector2i(0, 0)">
-			The selected resolution in pixels. [code]Vector2i(0, 0)[/code] selects no entry.
+			The selected resolution in pixels. A stored size that is not one of the offered sizes is listed as [code]Custom (width × height)[/code]. [code]Vector2i(0, 0)[/code] selects the current window size when [member include_current] is [code]true[/code] and keeps [member resolution] at [code]Vector2i(0, 0)[/code] until the player selects an entry; without an entry the button shows [code]Select a resolution[/code].
 		</member>
 		<member name="resolutions" type="PackedVector2Array" setter="set_resolutions" getter="get_resolutions" default="PackedVector2Array()">
 			The sizes to offer. Empty: the built-in list from 1280 × 720 to 3840 × 2160.

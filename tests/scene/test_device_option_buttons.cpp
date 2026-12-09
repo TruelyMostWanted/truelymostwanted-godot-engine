@@ -188,6 +188,34 @@ TEST_CASE("[SceneTree][ResolutionOptionButton] The built-in list is used without
 	memdelete(button);
 }
 
+TEST_CASE("[SceneTree][ResolutionOptionButton] A stored size that is not offered is Custom; never a blank selection") {
+	ResolutionOptionButton *button = memnew(ResolutionOptionButton);
+	button->set_include_current(false);
+	button->set_resolutions(PackedVector2Array({ Vector2(640, 480) }));
+	SceneTree::get_singleton()->get_root()->add_child(button);
+
+	CHECK(button->get_selected() == -1);
+	CHECK(button->get_text() == "Select a resolution");
+
+	button->set_resolution(Vector2i(10000, 9000));
+	REQUIRE(button->get_selected() >= 0);
+	CHECK(button->get_item_text(button->get_selected()) == String(U"Custom (10000 \u00D7 9000)"));
+	CHECK(button->get_text() == String(U"Custom (10000 \u00D7 9000)"));
+
+	// Nothing stored and the current window size listed: the window size is shown, the stored value stays empty.
+	button->set_resolution(Vector2i());
+	button->set_include_current(true);
+	button->refresh();
+	const Vector2i window_size = DisplayServer::get_singleton()->window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+	if (window_size.x > 0 && window_size.y > 0) {
+		REQUIRE(button->get_selected() >= 0);
+		CHECK(Vector2i(button->get_item_metadata(button->get_selected())) == window_size);
+	}
+	CHECK(button->get_resolution() == Vector2i());
+
+	memdelete(button);
+}
+
 TEST_CASE("[SceneTree][GPUOptionButton] Without a RenderingDevice only Automatic, disabled") {
 	GPUOptionButton *button = memnew(GPUOptionButton);
 	SceneTree::get_singleton()->get_root()->add_child(button);
@@ -287,6 +315,21 @@ TEST_CASE("[SceneTree][InputActionOptionButton] Own actions, built-in actions on
 	InputMap::get_singleton()->erase_action("test_option_button_jump");
 	MessageQueue::get_singleton()->flush();
 	CHECK(find_item_with_text(button, "test_option_button_jump") == -1);
+	memdelete(button);
+}
+
+TEST_CASE("[SceneTree][InputActionOptionButton] No blank button without a listed action") {
+	InputActionOptionButton *button = memnew(InputActionOptionButton);
+	SceneTree::get_singleton()->get_root()->add_child(button);
+
+	CHECK(button->get_selected() == -1);
+	CHECK(button->get_text() == "Select an action");
+
+	button->set_action("test_option_button_missing");
+	CHECK(button->get_selected() == -1);
+	CHECK(button->get_text() == "test_option_button_missing");
+	CHECK(find_item_with_text(button, "test_option_button_missing") == -1);
+
 	memdelete(button);
 }
 
