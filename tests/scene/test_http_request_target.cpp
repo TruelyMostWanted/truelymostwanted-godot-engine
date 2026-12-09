@@ -136,7 +136,7 @@ TEST_CASE("[HTTPRequest] A target inherits or overrides timeout, max_redirects a
 	}
 }
 
-TEST_CASE("[HTTPRequest] request_target(null) sends the target property") {
+TEST_CASE("[SceneTree][HTTPRequest] request_target(null) sends the target property") {
 	// A loopback server, so the request only has to start; nothing leaves the machine.
 	Ref<TCPServer> server;
 	server.instantiate();
