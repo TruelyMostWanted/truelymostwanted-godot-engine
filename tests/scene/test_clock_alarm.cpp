@@ -104,6 +104,30 @@ TEST_CASE("[SceneTree][ClockAlarm] Every day at a time, and a jump triggers noth
 	server->remove_clock("world");
 }
 
+TEST_CASE("[SceneTree][ClockAlarm] A fast clock never misses the moment") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("world", Clock::CLOCK_KIND_SIMULATION, MONDAY + 8.0 * HOUR + 59.0 * MINUTE));
+	ClockAlarm *alarm = make_alarm(ClockAlarm::REPEAT_EVERY_DAY, -1, 9, 30);
+
+	step(3.0 * HOUR); // One frame: 08:59 to 11:59, 09:30 lies inside.
+	CHECK(triggered_count == 1);
+	step(DAY); // 11:59 to 11:59: exactly one more.
+	CHECK(triggered_count == 2);
+	step(3.0 * DAY);
+	CHECK(triggered_count == 5);
+
+	// A moment already behind the last check does not fire again.
+	step(MINUTE);
+	CHECK(triggered_count == 5);
+
+	memdelete(alarm);
+	ClockAlarm *hourly = make_alarm(ClockAlarm::REPEAT_EVERY_HOUR, -1, -1, 0);
+	step(5.0 * HOUR + 10.0 * MINUTE);
+	CHECK(triggered_count == 5); // One per hour inside the step.
+	memdelete(hourly);
+	server->remove_clock("world");
+}
+
 TEST_CASE("[SceneTree][ClockAlarm] Once triggers once until the node enters the tree again") {
 	TimeServer *server = TimeServer::get_singleton();
 	server->add_clock(make_clock("world", Clock::CLOCK_KIND_SIMULATION, MONDAY + 8.0 * HOUR + 59.0 * MINUTE));

@@ -51,7 +51,7 @@ private:
 	int from_minute = 0;
 	int to_hour = 18;
 	int to_minute = 0;
-	int weekdays = 127;
+	int weekdays = 0x7fffffff;
 	EffectMode effect = EFFECT_NONE;
 	bool active = false;
 	ProcessMode saved_process_mode = PROCESS_MODE_INHERIT; // Of the parent, restored when the schedule is active.

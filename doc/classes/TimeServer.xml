@@ -104,7 +104,15 @@
 			<return type="Dictionary" />
 			<param index="0" name="name" type="StringName" />
 			<description>
-				Returns the time of the clock [param name] as a [Dictionary] with the keys [code]year[/code], [code]month[/code], [code]day[/code], [code]weekday[/code], [code]hour[/code], [code]minute[/code], [code]second[/code], [code]month_name[/code] and [code]weekday_name[/code]. A real clock uses the Gregorian calendar in the time zone of the system (local time); a simulation clock without [member Clock.calendar] uses the Gregorian calendar as [method Time.get_datetime_dict_from_unix_time] (with English names); a simulation clock with a [ClockCalendar] uses its days, months and names. A session or play clock has no date: [code]day[/code] counts the days passed, [code]year[/code], [code]month[/code] and [code]weekday[/code] are [code]0[/code] and the names are empty.
+				Returns the time of the clock [param name] as a [Dictionary] with the keys [code]year[/code], [code]month[/code], [code]day[/code], [code]weekday[/code], [code]hour[/code], [code]minute[/code], [code]second[/code], [code]month_name[/code], [code]weekday_name[/code] and [code]weekday_count[/code] (the days of a week: [code]7[/code], or the length of [member ClockCalendar.weekday_names] of a simulation clock). A real clock uses the Gregorian calendar in the time zone of the system (local time); a simulation clock without [member Clock.calendar] uses the Gregorian calendar as [method Time.get_datetime_dict_from_unix_time] (with English names); a simulation clock with a [ClockCalendar] uses its days, months and names. A session or play clock has no date: [code]day[/code] counts the days passed, [code]year[/code], [code]month[/code] and [code]weekday[/code] are [code]0[/code] and the names are empty.
+			</description>
+		</method>
+		<method name="clock_get_datetime_at" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="time" type="float" />
+			<description>
+				Like [method clock_get_datetime], but for the clock time [param time] (in seconds, as [method clock_get_time]) instead of the current time. Use it to ask what date the clock will show later, for example [code]clock_get_datetime_at("world", clock_get_time("world") + 86400.0)[/code].
 			</description>
 		</method>
 		<method name="clock_get_kind" qualifiers="const">

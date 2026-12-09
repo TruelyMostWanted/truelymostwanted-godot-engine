@@ -34,7 +34,8 @@
 #include "scene/resources/clock.h"
 
 // Emits `triggered` when a clock of TimeServer (#790) shows a moment (day, hour, minute). Checks on the minute
-// signal of the server, never per frame; a clock jump (`clock_set_time()`, `set_state()`) triggers nothing.
+// signal of the server, never per frame, and every minute since the last check (a fast clock skips minutes between
+// two frames); a clock jump (`clock_set_time()`, `set_state()`) triggers nothing.
 class ClockAlarm : public Node {
 	GDCLASS(ClockAlarm, Node);
 
@@ -54,8 +55,11 @@ private:
 	int hour = -1;
 	int minute = 0;
 	bool fired = false; // REPEAT_ONCE: has triggered.
+	int64_t last_minute = INT64_MIN; // The minute of the clock at the last check; INT64_MIN: none yet.
 
 	void _unit_changed(const StringName &p_clock, int p_unit, int64_t p_value);
+	void _sync_minute();
+	void _clock_set(const StringName &p_clock);
 	bool _matches(const Dictionary &p_time) const;
 
 protected:

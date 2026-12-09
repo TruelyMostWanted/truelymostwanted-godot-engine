@@ -43,8 +43,8 @@
 		<member name="to_minute" type="int" setter="set_to_minute" getter="get_to_minute" default="0">
 			The minute when the schedule becomes inactive.
 		</member>
-		<member name="weekdays" type="int" setter="set_weekdays" getter="get_weekdays" default="127">
-			The weekdays on which the schedule can be active, as flags: bit 0 is Sunday, bit 1 Monday and so on (the weekday of [method TimeServer.clock_get_datetime]). The default is every day. It assumes a week of 7 days.
+		<member name="weekdays" type="int" setter="set_weekdays" getter="get_weekdays" default="2147483647">
+			The weekdays on which the schedule can be active, as flags: bit 0 is Sunday, bit 1 Monday and so on (the weekday of [method TimeServer.clock_get_datetime]). The default is every day. The week has as many days as the calendar of the clock ([member ClockCalendar.weekday_names]), 7 for the Gregorian calendar; bits beyond the week are ignored.
 		</member>
 	</members>
 	<signals>

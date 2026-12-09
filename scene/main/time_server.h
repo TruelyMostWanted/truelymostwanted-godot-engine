@@ -259,11 +259,14 @@ public:
 	void add_clock(const Ref<Clock> &p_clock);
 	void remove_clock(const StringName &p_name);
 	bool has_clock(const StringName &p_name) const;
+	// The nine clocks of the engine; they can't be removed or changed.
+	bool is_builtin_clock(const StringName &p_name) const;
 	TypedArray<StringName> get_clocks() const;
 	Clock::ClockKind clock_get_kind(const StringName &p_name) const;
 	double clock_get_time(const StringName &p_name) const;
 	void clock_set_time(const StringName &p_name, double p_time);
 	Dictionary clock_get_datetime(const StringName &p_name) const;
+	Dictionary clock_get_datetime_at(const StringName &p_name, double p_time) const;
 	// 0..1 through the current second, minute, hour, day, month or year of the clock.
 	double clock_get_progress(const StringName &p_name, Clock::ClockUnit p_unit) const;
 	// Comma-separated clock names for the Inspector hint of `clock` properties.

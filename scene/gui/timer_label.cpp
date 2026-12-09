@@ -53,7 +53,6 @@ void TimerLabel::_connect_timer() {
 	target->connect(SNAME("stopped"), callable_mp(this, &TimerLabel::_update_text));
 	target->connect(SNAME("timeout"), callable_mp(this, &TimerLabel::_update_text));
 	target->connect(SNAME("pause_changed"), callable_mp(this, &TimerLabel::_update_text).unbind(1));
-	target->connect(SNAME("ticked"), callable_mp(this, &TimerLabel::_update_text).unbind(1));
 }
 
 void TimerLabel::_disconnect_timer() {
@@ -66,11 +65,12 @@ void TimerLabel::_disconnect_timer() {
 	old->disconnect(SNAME("stopped"), callable_mp(this, &TimerLabel::_update_text));
 	old->disconnect(SNAME("timeout"), callable_mp(this, &TimerLabel::_update_text));
 	old->disconnect(SNAME("pause_changed"), callable_mp(this, &TimerLabel::_update_text).unbind(1));
-	old->disconnect(SNAME("ticked"), callable_mp(this, &TimerLabel::_update_text).unbind(1));
 }
 
 void TimerLabel::_update_text() {
 	const Timer *target = _get_timer();
+	// Every frame while the timer runs, idle otherwise (works for every Timer, no tick_interval needed).
+	set_process(target && !target->is_stopped() && !target->is_paused());
 	if (!target) {
 		set_text(String());
 		return;
@@ -97,6 +97,10 @@ void TimerLabel::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			_disconnect_timer();
+			set_process(false);
+		} break;
+		case NOTIFICATION_PROCESS: {
+			_update_text();
 		} break;
 	}
 }

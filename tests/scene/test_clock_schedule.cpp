@@ -190,4 +190,40 @@ TEST_CASE("[SceneTree][ClockSchedule] Weekdays, windows over midnight and proces
 	server->remove_clock("world");
 }
 
+TEST_CASE("[SceneTree][ClockSchedule] The week length comes from the calendar") {
+	TimeServer *server = TimeServer::get_singleton();
+	Ref<ClockCalendar> calendar;
+	calendar.instantiate();
+	PackedStringArray names;
+	for (int idx = 0; idx < 10; idx++) {
+		names.push_back("Day" + itos(idx));
+	}
+	calendar->set_weekday_names(names);
+	Ref<Clock> clock = make_clock("world", Clock::CLOCK_KIND_SIMULATION, 0.0);
+	clock->set_calendar(calendar);
+	server->add_clock(clock);
+	CHECK(server->clock_get_datetime("world")["weekday_count"] == Variant(10));
+
+	Control *shop = memnew(Control);
+	SceneTree::get_singleton()->get_root()->add_child(shop);
+	ClockSchedule *schedule = make_schedule(shop, 0, 0);
+	// Only the last day (index 9) of a 10-day week.
+	schedule->set_weekdays(1 << 9);
+	server->clock_set_time("world", 9.0 * DAY + HOUR);
+	CHECK(schedule->is_active());
+	server->clock_set_time("world", 10.0 * DAY + HOUR); // Day 0 of the next week.
+	CHECK_FALSE(schedule->is_active());
+	// The default is every day of the week, whatever its length.
+	schedule->set_weekdays(0x7fffffff);
+	CHECK(schedule->is_active());
+
+	memdelete(shop);
+	server->remove_clock("world");
+
+	// Gregorian: 7 days.
+	server->add_clock(make_clock("world", Clock::CLOCK_KIND_SIMULATION, 0.0));
+	CHECK(server->clock_get_datetime("world")["weekday_count"] == Variant(7));
+	server->remove_clock("world");
+}
+
 } // namespace TestClockSchedule

@@ -57,13 +57,35 @@ bool ClockAlarm::_matches(const Dictionary &p_time) const {
 	}
 }
 
+void ClockAlarm::_sync_minute() {
+	const TimeServer *server = TimeServer::get_singleton();
+	last_minute = server && server->has_clock(clock) ? (int64_t)Math::floor(server->clock_get_time(clock) / 60.0) : INT64_MIN;
+}
+
+// A fast clock passes several minutes in one frame: every minute in (last check, now] is tested, so the moment is
+// never missed. The span is capped (about one year of minutes), older minutes after a huge step are dropped.
 void ClockAlarm::_unit_changed(const StringName &p_clock, int p_unit, int64_t p_value) {
 	if (p_clock != clock || p_unit != (int)Clock::CLOCK_UNIT_MINUTE || (repeat == REPEAT_ONCE && fired)) {
 		return;
 	}
-	if (_matches(TimeServer::get_singleton()->clock_get_datetime(clock))) {
-		fired = true;
-		emit_signal(SNAME("triggered"));
+	TimeServer *server = TimeServer::get_singleton();
+	const int64_t now = (int64_t)Math::floor(server->clock_get_time(clock) / 60.0);
+	const int64_t first = last_minute == INT64_MIN ? now : MAX(last_minute + 1, now - 527040);
+	last_minute = now;
+	for (int64_t minute_index = first; minute_index <= now; minute_index++) {
+		if (_matches(server->clock_get_datetime_at(clock, double(minute_index * 60)))) {
+			fired = true;
+			emit_signal(SNAME("triggered"));
+			if (repeat == REPEAT_ONCE || !is_inside_tree()) {
+				return;
+			}
+		}
+	}
+}
+
+void ClockAlarm::_clock_set(const StringName &p_clock) {
+	if (p_clock == clock) {
+		_sync_minute(); // A jump triggers nothing.
 	}
 }
 
@@ -82,15 +104,18 @@ void ClockAlarm::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			fired = false;
+			_sync_minute();
 			TimeServer *server = TimeServer::get_singleton();
 			if (server) {
 				server->connect(SNAME("clock_unit_changed"), callable_mp(this, &ClockAlarm::_unit_changed));
+				server->connect(SNAME("clock_time_set"), callable_mp(this, &ClockAlarm::_clock_set));
 			}
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			TimeServer *server = TimeServer::get_singleton();
 			if (server) {
 				server->disconnect(SNAME("clock_unit_changed"), callable_mp(this, &ClockAlarm::_unit_changed));
+				server->disconnect(SNAME("clock_time_set"), callable_mp(this, &ClockAlarm::_clock_set));
 			}
 		} break;
 	}
@@ -99,6 +124,9 @@ void ClockAlarm::_notification(int p_what) {
 void ClockAlarm::set_clock(const StringName &p_clock) {
 	clock = p_clock;
 	fired = false;
+	if (is_inside_tree()) {
+		_sync_minute();
+	}
 }
 
 void ClockAlarm::set_repeat(RepeatMode p_repeat) {

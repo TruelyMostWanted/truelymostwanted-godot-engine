@@ -37,6 +37,7 @@
 #include "core/os/thread.h"
 #include "core/os/time.h"
 #include "core/templates/sort_array.h"
+#include "scene/main/time_server_debugger.h"
 #include "scene/resources/clock_set.h"
 
 // The heaps and the RID owner are not thread-safe.
@@ -1039,6 +1040,11 @@ bool TimeServer::has_clock(const StringName &p_name) const {
 	return clock_indices.has(p_name);
 }
 
+bool TimeServer::is_builtin_clock(const StringName &p_name) const {
+	const int index = _find_clock(p_name);
+	return index >= 0 && index < CLOCK_BUILTIN_MAX;
+}
+
 TypedArray<StringName> TimeServer::get_clocks() const {
 	TypedArray<StringName> names;
 	for (const ClockState &clock : clocks) {
@@ -1078,8 +1084,14 @@ void TimeServer::clock_set_time(const StringName &p_name, double p_time) {
 Dictionary TimeServer::clock_get_datetime(const StringName &p_name) const {
 	const int index = _find_clock(p_name);
 	ERR_FAIL_COND_V_MSG(index < 0, Dictionary(), vformat("No clock named '%s'.", p_name));
+	return clock_get_datetime_at(p_name, clock_get_time(p_name));
+}
+
+Dictionary TimeServer::clock_get_datetime_at(const StringName &p_name, double p_time) const {
+	const int index = _find_clock(p_name);
+	ERR_FAIL_COND_V_MSG(index < 0, Dictionary(), vformat("No clock named '%s'.", p_name));
 	const ClockState &clock = clocks[index];
-	int64_t sec = (int64_t)Math::floor(clock_get_time(p_name));
+	int64_t sec = (int64_t)Math::floor(p_time);
 	if (clock.kind == Clock::CLOCK_KIND_REAL) {
 		sec += time_server_local_offset(); // The date is local time.
 	}
@@ -1111,6 +1123,7 @@ Dictionary TimeServer::clock_get_datetime(const StringName &p_name) const {
 		}
 		result["month_name"] = month_name;
 		result["weekday_name"] = weekday_name;
+		result["weekday_count"] = calendar ? calendar->get_weekday_count() : 7;
 	} else {
 		// A session or play clock has no date: `day` counts the days passed.
 		result["year"] = 0;
@@ -1119,6 +1132,7 @@ Dictionary TimeServer::clock_get_datetime(const StringName &p_name) const {
 		result["weekday"] = 0;
 		result["month_name"] = String();
 		result["weekday_name"] = String();
+		result["weekday_count"] = 7;
 	}
 	result["hour"] = second_of_day / hour_span;
 	result["minute"] = (second_of_day % hour_span) / minute_span;
@@ -1400,6 +1414,7 @@ void TimeServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clock_set_time", "name", "time_sec"), &TimeServer::clock_set_time);
 	ClassDB::bind_method(D_METHOD("clock_get_datetime", "name"), &TimeServer::clock_get_datetime);
 	ClassDB::bind_method(D_METHOD("clock_format", "name", "format"), &TimeServer::clock_format, DEFVAL("{dd}:{hh}:{mm}:{ss}"));
+	ClassDB::bind_method(D_METHOD("clock_get_datetime_at", "name", "time"), &TimeServer::clock_get_datetime_at);
 	ClassDB::bind_method(D_METHOD("clock_get_progress", "name", "unit"), &TimeServer::clock_get_progress);
 	ClassDB::bind_method(D_METHOD("clock_set_paused", "name", "paused"), &TimeServer::clock_set_paused);
 	ClassDB::bind_method(D_METHOD("clock_is_paused", "name"), &TimeServer::clock_is_paused);
@@ -1441,6 +1456,9 @@ void TimeServer::timer_set_engine_owned(const RID &p_timer, bool p_engine_owned)
 
 TimeServer::TimeServer() {
 	singleton = this;
+#ifdef DEBUG_ENABLED
+	TimeServerDebugger::register_capture();
+#endif
 	// Opt-in: off, Timer nodes keep Godot's own code path (internal processing).
 	used_for_timer_nodes = GLOBAL_DEF_RST("application/run/timer_nodes_use_time_server", false);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "time/clocks", PROPERTY_HINT_FILE, "*.tres,*.res"), "");
@@ -1469,6 +1487,9 @@ TimeServer::TimeServer() {
 }
 
 TimeServer::~TimeServer() {
+#ifdef DEBUG_ENABLED
+	TimeServerDebugger::unregister_capture();
+#endif
 	// Free what is left (code timers still referenced at exit); objects held while running die after the singleton is gone.
 	LocalVector<Ref<RefCounted>> holds;
 	for (const RID &rid : timer_owner.get_owned_list()) {

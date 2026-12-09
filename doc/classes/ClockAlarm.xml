@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Use a [ClockAlarm] when you want to react to a moment of a [TimeServer] clock, such as "every day at 9:00" or "on day 10 at 22:00", without connecting [signal TimeServer.clock_unit_changed] and comparing values yourself. It checks when the minute of the clock changes and emits [signal triggered] when the time matches [member repeat], [member day], [member hour] and [member minute]. A value of [code]-1[/code] matches any value.
-		The alarm only reacts to time that passes. A jump of the clock ([method TimeServer.clock_set_time], [method TimeServer.set_state] after loading a save) triggers nothing, so skipped moments do not fire. On a very fast clock that passes several minutes in one frame, a moment inside the skipped minutes is missed.
+		The alarm only reacts to time that passes. A jump of the clock ([method TimeServer.clock_set_time], [method TimeServer.set_state] after loading a save) triggers nothing, so skipped moments do not fire. On a very fast clock that passes several minutes in one frame, every minute since the last check is tested, so the moment is never missed; if a moment lies in several of them (for example every hour), the signal is emitted once for each.
 		[codeblock]
 		func _ready():
 			$WolfAlarm.clock = &amp;"world"

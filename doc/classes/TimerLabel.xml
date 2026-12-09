@@ -4,13 +4,11 @@
 		A [Label] that shows the time of a [Timer].
 	</brief_description>
 	<description>
-		Use a [TimerLabel] when you want to show a countdown such as "Bomb in 00:42" or a round timer without a script. It shows the time of the [Timer] at [member timer] with the text [member format] and updates when the timer emits [signal Timer.started], [signal Timer.stopped], [signal Timer.timeout], [signal Timer.pause_changed] or [signal Timer.ticked], never per frame. The text is not stored in the scene.
-		[b]Note:[/b] [signal Timer.ticked] is only emitted for a timer that runs on [TimeServer] (see [member ProjectSettings.application/run/timer_nodes_use_time_server], or a user clock in [member TimerInfo.clock]) and has a [member TimerInfo.tick_interval]. Set the tick interval to [code]1.0[/code] to update the label every second.
+		Use a [TimerLabel] when you want to show a countdown such as "Bomb in 00:42" or a round timer without a script. It shows the time of the [Timer] at [member timer] with the text [member format] and updates every frame while the timer runs and when it starts, stops, times out or is paused; it does nothing while the timer is idle. The text is not stored in the scene.
 		[codeblock]
 		func _ready():
 			var info = TimerInfo.new()
 			info.total_time = 60.0
-			info.tick_interval = 1.0
 			$RoundTimer.timer_info = info
 			$TimerLabel.timer = $TimerLabel.get_path_to($RoundTimer)
 			$TimerLabel.round_up = true

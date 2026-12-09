@@ -34,8 +34,8 @@
 
 class Timer;
 
-// Shows the time of a `Timer` node (#790) as text from `format` (`TimeServer.format_time()` keys). Updates on the
-// signals of the timer, never per frame.
+// Shows the time of a `Timer` node (#790) as text from `format` (`TimeServer.format_time()` keys). Updates every frame
+// while the timer runs, idle otherwise.
 class TimerLabel : public Label {
 	GDCLASS(TimerLabel, Label);
 

@@ -46,16 +46,17 @@ bool ClockSchedule::_evaluate() const {
 	const int from = from_hour * 10000 + from_minute;
 	const int to = to_hour * 10000 + to_minute;
 	int weekday = time["weekday"];
+	const int week = MAX(1, MIN((int)time["weekday_count"], 31));
 	bool inside = true;
 	if (from < to) {
 		inside = now >= from && now < to;
 	} else if (from > to) {
 		inside = now >= from || now < to;
 		if (now < to) {
-			weekday = (weekday + 6) % 7;
+			weekday = (weekday + week - 1) % week;
 		}
 	}
-	return inside && weekday >= 0 && weekday < 7 && (weekdays & (1 << weekday));
+	return inside && weekday >= 0 && weekday < week && (weekdays & (1 << weekday));
 }
 
 void ClockSchedule::_apply_effect() {
@@ -183,7 +184,7 @@ void ClockSchedule::set_to_minute(int p_minute) {
 }
 
 void ClockSchedule::set_weekdays(int p_weekdays) {
-	weekdays = p_weekdays & 127;
+	weekdays = p_weekdays & 0x7fffffff;
 	if (is_inside_tree()) {
 		_update(true);
 	}

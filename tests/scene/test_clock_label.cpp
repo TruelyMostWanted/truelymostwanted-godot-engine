@@ -129,6 +129,12 @@ TEST_CASE("[SceneTree][ClockLabel] Built-in clocks send unit signals") {
 	memdelete(label);
 }
 
+// One frame of the scene: the server advances, then the label processes.
+static void frame(TimerLabel *p_label, double p_delta) {
+	step(p_delta);
+	p_label->notification(Node::NOTIFICATION_PROCESS);
+}
+
 TEST_CASE("[SceneTree][TimerLabel] Shows the time of a Timer") {
 	TimeServer *server = TimeServer::get_singleton();
 	server->set_used_for_timer_nodes(true);
@@ -139,7 +145,6 @@ TEST_CASE("[SceneTree][TimerLabel] Shows the time of a Timer") {
 	Ref<TimerInfo> info;
 	info.instantiate();
 	info->set_total_time(10.0);
-	info->set_tick_interval(1.0);
 	timer->set_timer_info(info);
 	root->add_child(timer);
 
@@ -147,15 +152,18 @@ TEST_CASE("[SceneTree][TimerLabel] Shows the time of a Timer") {
 	label->set_timer(NodePath("../RoundTimer"));
 	root->add_child(label);
 	CHECK(label->get_text() == "00:10");
+	CHECK_FALSE(label->is_processing()); // Idle timer: idle label.
 	timer->start();
-	step(1.0);
+	CHECK(label->is_processing());
+	frame(label, 1.0);
 	CHECK(label->get_text() == "00:09");
-	step(8.5);
+	frame(label, 8.5);
 	CHECK(label->get_text() == "00:00"); // 0.5 s left, shown rounded down.
 	label->set_round_up(true);
 	CHECK(label->get_text() == "00:01");
-	step(1.0);
+	frame(label, 1.0);
 	CHECK(label->get_text() == "00:00"); // Timeout.
+	CHECK_FALSE(label->is_processing());
 	label->set_format("{s}s");
 	timer->start(5.0);
 	CHECK(label->get_text() == "5s");
@@ -167,9 +175,40 @@ TEST_CASE("[SceneTree][TimerLabel] Shows the time of a Timer") {
 	CHECK(label->get_text() == "5s");
 	CHECK_FALSE(has_property(label, "text"));
 
+	// A paused timer stops the refresh.
+	timer->set_paused(true);
+	CHECK_FALSE(label->is_processing());
+	timer->set_paused(false);
+	CHECK(label->is_processing());
+
 	memdelete(label);
 	memdelete(timer);
 	server->set_used_for_timer_nodes(false);
+}
+
+TEST_CASE("[SceneTree][TimerLabel] Works with a Timer without tick_interval and without TimeServer") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->set_used_for_timer_nodes(false);
+	Window *root = SceneTree::get_singleton()->get_root();
+
+	Timer *timer = memnew(Timer);
+	timer->set_name("LegacyTimer");
+	timer->set_wait_time(5.0);
+	root->add_child(timer);
+	TimerLabel *label = memnew(TimerLabel);
+	label->set_timer(NodePath("../LegacyTimer"));
+	root->add_child(label);
+	CHECK_FALSE(label->is_processing());
+	timer->start();
+	CHECK(label->is_processing());
+	CHECK(label->get_text() == "00:05");
+	label->notification(Node::NOTIFICATION_PROCESS);
+	CHECK(label->get_text() == "00:05"); // No time passed in the test.
+	timer->stop();
+	CHECK_FALSE(label->is_processing());
+
+	memdelete(label);
+	memdelete(timer);
 }
 #endif // ADVANCED_GUI_DISABLED
 
