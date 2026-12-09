@@ -25,6 +25,10 @@
 		<member name="reverse_sort" type="bool" setter="set_reverse_sort" getter="is_reverse_sort" default="false">
 			If [code]true[/code], the [BoxContainer] will arrange its children in reverse order.
 		</member>
+		<member name="separation" type="int" setter="set_separation" getter="get_separation" default="4">
+			The space between the [BoxContainer]'s children, in pixels. Negative values are allowed.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
+		</member>
 		<member name="vertical" type="bool" setter="set_vertical" getter="is_vertical" default="false">
 			If [code]true[/code], the [BoxContainer] will arrange its children vertically, rather than horizontally.
 			Can't be changed when using [HBoxContainer] and [VBoxContainer].

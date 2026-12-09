@@ -323,6 +323,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 		StateBuffer state_buffer;
 
 		Size2i ssize = texture_storage->render_target_get_size(p_to_render_target);
+		command_cull_screen_rect = Rect2(Point2(), ssize).grow(COMMAND_CULL_MARGIN);
 
 		// If we've overridden the render target's color texture, then we need
 		// to invert the Y axis, so 2D texture appear right side up.
@@ -642,9 +643,11 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 		}
 
 		GLES3::CanvasShaderData::BlendMode blend_mode = shader_data_cache ? shader_data_cache->blend_mode : GLES3::CanvasShaderData::BLEND_MODE_MIX;
+		// A material can move vertices in its shader, so only items with the default shader cull their commands.
+		const bool cull_commands = material.is_null();
 
 		if (!ci->repeat_size.x && !ci->repeat_size.y) {
-			_record_item_commands(ci, p_to_render_target, p_canvas_transform_inverse, current_clip, blend_mode, p_lights, index, batch_broken, r_sdf_used, Point2());
+			_record_item_commands(ci, p_to_render_target, p_canvas_transform_inverse, current_clip, blend_mode, p_lights, index, batch_broken, r_sdf_used, Point2(), cull_commands);
 		} else {
 			Point2 start_pos = ci->repeat_size * -(ci->repeat_times / 2);
 			Point2 offset;
@@ -655,7 +658,7 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 				offset.y = start_pos.y + ry * ci->repeat_size.y;
 				for (int rx = 0; rx <= repeat_times_x; rx++) {
 					offset.x = start_pos.x + rx * ci->repeat_size.x;
-					_record_item_commands(ci, p_to_render_target, p_canvas_transform_inverse, current_clip, blend_mode, p_lights, index, batch_broken, r_sdf_used, offset);
+					_record_item_commands(ci, p_to_render_target, p_canvas_transform_inverse, current_clip, blend_mode, p_lights, index, batch_broken, r_sdf_used, offset, cull_commands);
 				}
 			}
 		}
@@ -811,7 +814,7 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 	state.last_item_index += index;
 }
 
-void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_render_target, const Transform2D &p_canvas_transform_inverse, Item *&current_clip, GLES3::CanvasShaderData::BlendMode p_blend_mode, Light *p_lights, uint32_t &r_index, bool &r_batch_broken, bool &r_sdf_used, const Point2 &p_repeat_offset) {
+void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_render_target, const Transform2D &p_canvas_transform_inverse, Item *&current_clip, GLES3::CanvasShaderData::BlendMode p_blend_mode, Light *p_lights, uint32_t &r_index, bool &r_batch_broken, bool &r_sdf_used, const Point2 &p_repeat_offset, bool p_cull_commands) {
 	RSE::CanvasItemTextureFilter texture_filter = p_item->texture_filter == RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT ? state.default_filter : p_item->texture_filter;
 	const uint64_t specialization_command_mask = ~(CanvasShaderGLES3::USE_NINEPATCH | CanvasShaderGLES3::USE_PRIMITIVE | CanvasShaderGLES3::USE_ATTRIBUTES | CanvasShaderGLES3::USE_INSTANCING);
 
@@ -825,6 +828,13 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
 	if (p_item->repeat_source_item && (p_repeat_offset.x || p_repeat_offset.y)) {
 		base_transform.columns[2] += p_item->repeat_source_item->final_transform.basis_xform(p_repeat_offset);
 	}
+
+	// Skip rect commands that are fully off screen, unless the whole item is on screen.
+	// For repeat items global_rect_cache is the merged rect of all repeats, so "enclosed" means no cull (safe).
+	const Transform2D screen_transform = base_transform;
+	Rect2 cull_rect;
+	bool cull = p_cull_commands && !command_cull_screen_rect.encloses(p_item->global_rect_cache) && get_command_cull_rect(command_cull_screen_rect, screen_transform, cull_rect);
+
 	base_transform = p_canvas_transform_inverse * base_transform;
 
 	Transform2D draw_transform; // Used by transform command
@@ -879,6 +889,11 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
 	const Item::Command *c = p_item->commands;
 	while (c) {
 		if (skipping && c->type != Item::Command::TYPE_ANIMATION_SLICE) {
+			c = c->next;
+			continue;
+		}
+
+		if (cull && c->type == Item::Command::TYPE_RECT && !cull_rect.intersects(static_cast<const Item::CommandRect *>(c)->rect.abs())) {
 			c = c->next;
 			continue;
 		}
@@ -1252,6 +1267,9 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
 			case Item::Command::TYPE_TRANSFORM: {
 				const Item::CommandTransform *transform = static_cast<const Item::CommandTransform *>(c);
 				draw_transform = transform->xform;
+				if (cull) {
+					cull = get_command_cull_rect(command_cull_screen_rect, screen_transform * draw_transform, cull_rect);
+				}
 			} break;
 
 			case Item::Command::TYPE_CLIP_IGNORE: {

@@ -37,20 +37,20 @@
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
 #include "servers/settings/input_map_settings_records.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 
 // Settings domain `input_map` (#18, layers #172): the player's events of the InputMap actions.
 // The settings resource is an InputActions with one InputAction per action. The file stores it as
 // InputMapSettingsActions (one InputMapSettingsAction per action with one InputMapSettingsEvent per event;
-// CSV: one InputMapSettingsEventRow per event). The events of the settings are always in their canonical form
+// CSV: one InputMapSettingEvent per event). The events of the settings are always in their canonical form
 // (one code, device -1 or one joypad), so a value read back from the file equals the value that was saved.
 // Applying replaces the key, mouse button and joypad events of each
 // action in InputMap; other event types stay. The defaults are the InputMap of the project settings at
 // startup, so reset_action() and reset_all() give back the project events.
 // `save_mode` decides which layer is stored: the custom actions only (default) or the built-in `ui_*`
 // actions too.
-class InputMapSettingsServer : public ListSettingsServer {
-	GDCLASS(InputMapSettingsServer, ListSettingsServer);
+class InputMapSettingsServer : public RecordSettingsServer {
+	GDCLASS(InputMapSettingsServer, RecordSettingsServer);
 
 public:
 	enum SaveMode {
@@ -116,8 +116,8 @@ public:
 	virtual StringName get_domain() const override;
 	virtual int get_format_version() const override;
 	virtual ApplyPhase get_apply_phase() const override;
-	virtual StringName get_list_property() const override;
-	virtual StringName get_entry_key() const override;
+	virtual StringName get_records_property() const override;
+	virtual StringName get_record_key() const override;
 
 	void set_save_mode(SaveMode p_save_mode);
 	SaveMode get_save_mode() const;

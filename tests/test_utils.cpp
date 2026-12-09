@@ -52,3 +52,7 @@ String TestUtils::get_temp_path(const String &p_suffix) {
 String &TestProjectSettingsInternalsAccessor::resource_path() {
 	return ProjectSettings::get_singleton()->resource_path;
 }
+
+bool &TestProjectSettingsInternalsAccessor::using_datapack() {
+	return ProjectSettings::get_singleton()->using_datapack;
+}

@@ -30,7 +30,9 @@
 
 #include "script_editor_base.h"
 
+#include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
@@ -612,9 +614,14 @@ void TextEditorBase::set_edited_resource(const Ref<Resource> &p_res) {
 		text = text_file->get_text();
 	}
 
-	Ref<JSON> json_file = edited_res;
-	if (json_file.is_valid()) {
-		text = json_file->get_parsed_text();
+	// Data files (JSON, INI, CSV, ...): the kept text, or the data as text if it was changed (no kept text: set_data(), a
+	// new or reloaded file; the live parse of the Script tab would parse "" and report an empty text).
+	Ref<TextDataFile> data_file = edited_res;
+	if (data_file.is_valid()) {
+		text = data_file->get_parsed_text();
+		if (text.is_empty()) {
+			text = data_file->encode_to_text();
+		}
 	}
 
 	code_editor->get_text_editor()->set_text(text);
@@ -648,9 +655,11 @@ void TextEditorBase::reload_text() {
 		te->set_text(text_file->get_text());
 	}
 
-	Ref<JSON> json_file = edited_res;
-	if (json_file.is_valid()) {
-		te->set_text(json_file->get_parsed_text());
+	// Truely (#481): set_data() drops the kept text (a table edit in the Data Tables dock): show the data.
+	Ref<TextDataFile> data_file = edited_res;
+	if (data_file.is_valid()) {
+		const String data_text = data_file->get_parsed_text();
+		te->set_text(data_text.is_empty() ? data_file->encode_to_text() : data_text);
 	}
 
 	Ref<Script> script = edited_res;
@@ -721,8 +730,8 @@ void TextEditorBase::set_edit_state(const Variant &p_state, bool p_grab_focus) {
 	}
 }
 
-TextEditorBase::TextEditorBase() {
-	code_editor = memnew(CodeTextEditor);
+TextEditorBase::TextEditorBase(CodeEdit *p_text_editor) {
+	code_editor = memnew(CodeTextEditor(p_text_editor));
 	code_editor->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	code_editor->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	code_editor->get_text_editor()->set_context_menu_enabled(false);

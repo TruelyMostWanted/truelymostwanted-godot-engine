@@ -30,6 +30,7 @@
 
 #include "input_action.h"
 
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
 
@@ -133,7 +134,8 @@ static String _key_to_text(Key p_key) {
 static Key _text_to_key(const String &p_text) {
 	if (p_text.begins_with("#")) {
 		const String number = p_text.substr(1);
-		return number.is_valid_int() ? Key(number.to_int()) : Key::NONE;
+		const int64_t key = number.is_valid_int() ? NumberText::to_int(number) : 0;
+		return key >= INT32_MIN && key <= INT32_MAX ? Key(key) : Key::NONE;
 	}
 	if (p_text.nocasecmp_to("Meta") == 0 || p_text.nocasecmp_to("Command") == 0 || p_text.nocasecmp_to("Windows") == 0) {
 		return Key::META;
@@ -160,9 +162,9 @@ static int _text_to_index(const String &p_text, const char *const *p_names, int 
 		}
 	}
 	if (p_text.is_valid_int()) {
-		const int index = p_text.to_int();
+		const int64_t index = NumberText::to_int(p_text);
 		if (index >= 0 && index < p_max) {
-			return index;
+			return int(index);
 		}
 	}
 	return -1;
@@ -231,8 +233,9 @@ Ref<InputEvent> InputAction::text_to_event(const String &p_text) {
 	const int at = text.rfind_char('@');
 	if (at > 0) {
 		const String suffix = text.substr(at + 1).strip_edges();
-		if (suffix.nocasecmp_to("Any") == 0 || (suffix.is_valid_int() && suffix.to_int() >= 0)) {
-			device = suffix.is_valid_int() ? int(suffix.to_int()) : -1;
+		const int64_t number = suffix.is_valid_int() ? NumberText::to_int(suffix) : -1;
+		if (suffix.nocasecmp_to("Any") == 0 || (number >= 0 && number <= INT32_MAX)) {
+			device = int(number);
 			text = text.substr(0, at).strip_edges();
 		}
 	}
@@ -245,10 +248,11 @@ Ref<InputEvent> InputAction::text_to_event(const String &p_text) {
 	if (type.nocasecmp_to("Any") == 0 || type.begins_with("Device")) {
 		if (type.begins_with("Device")) {
 			const String number = type.substr(6);
-			if (!number.is_valid_int() || number.to_int() < 0) {
+			const int64_t device_number = number.is_valid_int() ? NumberText::to_int(number) : -1;
+			if (device_number < 0 || device_number > INT32_MAX) {
 				return Ref<InputEvent>();
 			}
-			device = int(number.to_int());
+			device = int(device_number);
 		}
 		text = text.substr(colon + 1);
 		colon = text.find_char(':');
@@ -309,8 +313,8 @@ Ref<InputEvent> InputAction::text_to_event(const String &p_text) {
 				break;
 			}
 		}
-		if (index < 0 && button.is_valid_int() && button.to_int() > 0 && button.to_int() <= 32) {
-			index = int(button.to_int());
+		if (index < 0 && button.is_valid_int() && NumberText::to_int(button) > 0 && NumberText::to_int(button) <= 32) {
+			index = int(NumberText::to_int(button));
 		}
 		if (index < 0) {
 			return Ref<InputEvent>();
@@ -403,10 +407,20 @@ float InputAction::get_deadzone() const {
 
 void InputAction::set_events(const TypedArray<InputEvent> &p_events) {
 	events.clear();
+	event_slots.clear();
+	bool has_empty_slot = false;
 	for (int i = 0; i < p_events.size(); i++) {
 		const Ref<InputEvent> event = p_events[i];
 		if (event.is_valid()) {
 			events.push_back(event);
+		} else {
+			has_empty_slot = true;
+		}
+	}
+	if (has_empty_slot) {
+		// Kept for the Inspector, which sets the whole array again once the slot has an event.
+		for (int i = 0; i < p_events.size(); i++) {
+			event_slots.push_back(p_events[i]);
 		}
 	}
 	emit_changed();
@@ -414,7 +428,7 @@ void InputAction::set_events(const TypedArray<InputEvent> &p_events) {
 
 TypedArray<InputEvent> InputAction::get_events() const {
 	TypedArray<InputEvent> result;
-	for (const Ref<InputEvent> &event : events) {
+	for (const Ref<InputEvent> &event : event_slots.is_empty() ? events : event_slots) {
 		result.push_back(event);
 	}
 	return result;
@@ -426,6 +440,7 @@ void InputAction::add_event(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	events.push_back(p_event);
+	event_slots.clear();
 	emit_changed();
 }
 
@@ -448,6 +463,7 @@ bool InputAction::remove_event(const Ref<InputEvent> &p_event) {
 	for (int i = 0; i < events.size(); i++) {
 		if (events[i] == p_event || events[i]->is_match(p_event, true)) {
 			events.remove_at(i);
+			event_slots.clear();
 			emit_changed();
 			return true;
 		}
@@ -458,20 +474,23 @@ bool InputAction::remove_event(const Ref<InputEvent> &p_event) {
 void InputAction::push_event(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND_MSG(p_event.is_null(), "InputAction: the event is null.");
 	events.push_back(p_event);
+	event_slots.clear();
 	emit_changed();
 }
 
 void InputAction::remove_event_at(int p_index) {
 	ERR_FAIL_INDEX(p_index, events.size());
 	events.remove_at(p_index);
+	event_slots.clear();
 	emit_changed();
 }
 
 void InputAction::clear_events() {
-	if (events.is_empty()) {
+	if (events.is_empty() && event_slots.is_empty()) {
 		return;
 	}
 	events.clear();
+	event_slots.clear();
 	emit_changed();
 }
 
@@ -508,7 +527,8 @@ void InputAction::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_event_count"), &InputAction::get_event_count);
 	ClassDB::bind_method(D_METHOD("get_device_events", "device"), &InputAction::get_device_events);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "action"), "set_action", "get_action");
+	// The Inspector suggests the actions of the project (#398); other names can still be typed.
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "action", PROPERTY_HINT_INPUT_NAME, "show_builtin,loose_mode"), "set_action", "get_action");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "deadzone", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_deadzone", "get_deadzone");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "events", PROPERTY_HINT_ARRAY_TYPE, "InputEvent"), "set_events", "get_events");
 

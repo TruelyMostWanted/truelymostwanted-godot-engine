@@ -107,6 +107,13 @@
 				This method is similar (but not identical) to the [code][][/code] operator. Most notably, when this method fails, it doesn't pause project execution if run from the editor.
 			</description>
 		</method>
+		<method name="get_capacity" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of elements the array can hold without reallocating. It is always at least [method size]. Use [method reserve] to grow it and [method trim_excess] to shrink it to [method size].
+				Appending past the capacity grows it by 1.5 times. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(element)[/code].
+			</description>
+		</method>
 		<method name="has" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="value" type="int" />
@@ -140,6 +147,14 @@
 			<param index="0" name="index" type="int" />
 			<description>
 				Removes an element from the array by index. If [param index] is out-of-bounds or negative, this method fails.
+			</description>
+		</method>
+		<method name="reserve">
+			<return type="int" />
+			<param index="0" name="capacity" type="int" />
+			<description>
+				Makes sure the array can hold at least [param capacity] elements without reallocating. Never shrinks the array and never changes its size. The array may reserve more than requested, as it grows by 1.5 times. Reserving before a long run of [method append] calls avoids repeated reallocations.
+				Returns [constant OK] on success, or one of the following [enum Error] constants: [constant ERR_INVALID_PARAMETER] if [param capacity] is negative or larger than [code]2147483647[/code], or [constant ERR_OUT_OF_MEMORY] if the allocation fails.
 			</description>
 		</method>
 		<method name="resize">
@@ -199,6 +214,13 @@
 			<description>
 				Returns a copy of the data converted to a [PackedByteArray], where each element has been encoded as 8 bytes.
 				The size of the new array will be [code]int64_array.size() * 8[/code].
+			</description>
+		</method>
+		<method name="trim_excess">
+			<return type="int" />
+			<description>
+				Reduces the capacity ([method get_capacity]) to [method size], freeing unused memory. If the memory is shared with a copy of this array, this array gets its own copy first.
+				Returns [constant OK] on success or [constant ERR_OUT_OF_MEMORY] if the allocation fails.
 			</description>
 		</method>
 	</methods>

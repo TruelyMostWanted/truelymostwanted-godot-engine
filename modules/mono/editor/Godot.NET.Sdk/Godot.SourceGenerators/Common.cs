@@ -226,5 +226,35 @@ namespace Godot.SourceGenerators
                 isEnabledByDefault: true,
                 "The class must not be generic. Make the class non-generic, or remove the '[GlobalClass]' attribute.",
                 helpLinkUri: string.Format(_helpLinkFormat, "GD0402"));
+
+        public static readonly DiagnosticDescriptor DataTableRowMustBePartialRule =
+            new DiagnosticDescriptor(id: "GD0501",
+                title: "The type with the DataTableRow attribute must be a partial, non-generic class",
+                messageFormat: "The type '{0}' with the DataTableRow attribute must be a partial class (not a record, struct or generic class), and its containing types must be partial",
+                category: "Usage",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true,
+                "The source generator adds the column setters to the class. Declare it and its containing types with the partial modifier, and make it a non-generic class (records, structs and generic classes are not supported).",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0501"));
+
+        public static readonly DiagnosticDescriptor DataTableRowMemberTypeNotSupportedRule =
+            new DiagnosticDescriptor(id: "GD0502",
+                title: "The member type is not supported as a column",
+                messageFormat: "The member '{0}' of type '{1}' is not supported as a column and is skipped",
+                category: "Usage",
+                DiagnosticSeverity.Warning,
+                isEnabledByDefault: true,
+                "A column is an integer, float, double, bool, string, StringName or enum member. Other types (nullable, Vector2, decimal, char, collections) are skipped; mark the member with [IgnoreMember] to silence this warning.",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0502"));
+
+        public static readonly DiagnosticDescriptor DataTableRowDuplicateColumnRule =
+            new DiagnosticDescriptor(id: "GD0503",
+                title: "Two members have the same column name",
+                messageFormat: "The member '{0}' has the column name '{1}' that another member already has (ignoring case) and is skipped",
+                category: "Usage",
+                DiagnosticSeverity.Warning,
+                isEnabledByDefault: true,
+                "Column names are compared ignoring case. Rename one member with [DataTableRowColumn] or mark it with [IgnoreMember].",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0503"));
     }
 }

@@ -1,0 +1,80 @@
+/**************************************************************************/
+/*  text_file.h                                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/resource.h"
+
+// A text file as a Resource: the text, the file it came from, load and save, and the error of the last read with
+// line and column (0 = unknown). Godot's TextFile API (has_text, get_text, set_text, load_text, reload_from_file) is
+// unchanged. Base of the data files (TextDataFile: JSON, CSV, INI, CFG, XML, YAML, TOML), which keep the text of
+// the last parse here (#612).
+class TextFile : public Resource {
+	GDCLASS(TextFile, Resource);
+
+private:
+	String path;
+
+protected:
+	String text;
+	String error_message;
+	int error_line = 0;
+	int error_column = 0;
+
+	static void _bind_methods();
+
+	virtual bool editor_can_reload_from_file() override { return false; }
+	void _clear_error();
+
+public:
+	virtual bool has_text() const;
+	virtual String get_text() const;
+	virtual void set_text(const String &p_code);
+	virtual void reload_from_file() override;
+
+	void set_file_path(const String &p_path) { path = p_path; }
+	String get_file_path() const { return path; }
+	Error load_text(const String &p_path);
+
+	// Reads the file into the text (like ConfigFile.load(); no resource cache, resource_path unchanged). The data
+	// files parse it.
+	virtual Error load(const String &p_path);
+	// Writes the text to a file. The data files write their kept text or their data.
+	virtual Error save(const String &p_path);
+
+	// The error of the last read or parse: empty message when there was none; the line is 1-based, 0 = unknown.
+	String get_error_message() const { return error_message; }
+	int get_error_line() const { return error_line; }
+	int get_error_column() const { return error_column; }
+
+	// The warning of the resource loaders and savers when a text file is stored inside a resource or scene file
+	// (`p_file`) instead of in its own file. Not bound.
+	static void warn_embedded(const String &p_file, const String &p_type, bool p_saving);
+};

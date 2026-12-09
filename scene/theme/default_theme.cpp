@@ -79,8 +79,8 @@ static Ref<StyleBoxFlat> sb_expand(Ref<StyleBoxFlat> p_sbox, float p_left, float
 }
 
 // See also `editor_generate_icon()` in `editor/themes/editor_icons.cpp`.
-static Ref<DPITexture> generate_icon(int p_index) {
-	return DPITexture::create_from_string(default_theme_icons_sources[p_index], scale);
+static Ref<DPITexture> generate_icon(int p_index, float p_scale = 1) {
+	return DPITexture::create_from_string(default_theme_icons_sources[p_index], p_scale * scale);
 }
 
 static Ref<StyleBox> make_empty_stylebox(float p_margin_left = -1, float p_margin_top = -1, float p_margin_right = -1, float p_margin_bottom = -1) {
@@ -538,6 +538,18 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("line_spacing", "CodeEdit", Math::round(4 * scale));
 	theme->set_constant("outline_size", "CodeEdit", 0);
 
+	// DataEdit (fork, #584): the colors of the format highlighters and of the marked lines; the rest comes from CodeEdit.
+	theme->set_color("mark_color", "DataEdit", Color(0.9, 0.29, 0.3, 0.2));
+	theme->set_color("mark_gutter_color", "DataEdit", Color(0.9, 0.29, 0.3));
+	theme->set_color("symbol_color", "DataEdit", Color(0.67, 0.79, 1));
+	theme->set_color("number_color", "DataEdit", Color(0.63, 1, 0.88));
+	theme->set_color("string_color", "DataEdit", Color(1, 0.93, 0.63));
+	theme->set_color("comment_color", "DataEdit", Color(0.8, 0.81, 0.82, 0.5));
+	theme->set_color("keyword_color", "DataEdit", Color(1, 0.44, 0.52));
+	theme->set_color("function_color", "DataEdit", Color(0.34, 0.7, 1));
+	theme->set_color("member_variable_color", "DataEdit", Color(0.74, 0.88, 1));
+	theme->set_color("base_type_color", "DataEdit", Color(0.26, 1, 0.76));
+
 	Ref<Texture2D> empty_icon = memnew(ImageTexture);
 
 	const Ref<StyleBoxFlat> style_h_scrollbar = make_flat_stylebox(style_normal_color, 0, 4, 0, 4, 10);
@@ -966,6 +978,59 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("scrollbar_h_separation", "Tree", Math::round(4 * scale));
 	theme->set_constant("scrollbar_v_separation", "Tree", Math::round(4 * scale));
 
+	// Achievements (fork, #652).
+	theme->set_stylebox(SceneStringName(panel), "AchievementItem", make_flat_stylebox(style_normal_color, 8, 8, 8, 8));
+	theme->set_constant("icon_size", "AchievementItem", Math::round(64 * scale));
+	theme->set_constant("separation", "AchievementItem", Math::round(8 * scale));
+	theme->set_color("icon_locked_modulate", "AchievementItem", Color(0.35, 0.35, 0.35));
+	theme->set_color("description_color", "AchievementItem", control_font_low_color);
+	theme->set_constant("separation", "AchievementView", Math::round(4 * scale));
+	theme->set_stylebox(SceneStringName(panel), "AchievementPopup", make_flat_stylebox(style_popup_color, 4, 4, 4, 4));
+	theme->set_constant("margin", "AchievementPopup", Math::round(16 * scale));
+
+	// CommandConsole (fork, #650).
+	theme->set_stylebox(SceneStringName(panel), "CommandConsole", make_flat_stylebox(Color(0, 0, 0, 0.8), 8, 8, 8, 8, 0));
+	theme->set_font(SceneStringName(font), "CommandConsole", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "CommandConsole", -1);
+	theme->set_color(SceneStringName(font_color), "CommandConsole", control_font_color);
+	theme->set_color("warning_color", "CommandConsole", Color(1, 0.87, 0.4));
+	theme->set_color("error_color", "CommandConsole", Color(1, 0.47, 0.42));
+	theme->set_color("command_color", "CommandConsole", Color(0.55, 0.8, 1));
+	theme->set_constant("separation", "CommandConsole", Math::round(4 * scale));
+
+	// DataTableContainer (fork, #527).
+	theme->set_stylebox(SceneStringName(panel), "DataTableContainer", make_empty_stylebox(0, 0, 0, 0));
+	theme->set_constant("separation", "DataTableContainer", Math::round(4 * scale));
+
+	// DataTableGrid (fork, #479): the look of Tree.
+
+	theme->set_stylebox(SceneStringName(panel), "DataTableGrid", make_flat_stylebox(style_normal_color, 4, 4, 4, 5));
+	theme->set_stylebox("focus", "DataTableGrid", focus);
+	theme->set_stylebox("title_button_normal", "DataTableGrid", make_flat_stylebox(style_pressed_color, 4, 4, 4, 4));
+	theme->set_stylebox("hovered", "DataTableGrid", make_flat_stylebox(Color(1, 1, 1, 0.07)));
+	theme->set_stylebox("selected", "DataTableGrid", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("selected_focus", "DataTableGrid", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("cursor", "DataTableGrid", focus);
+	theme->set_stylebox("cursor_unfocused", "DataTableGrid", focus);
+	theme->set_stylebox("title_type_chip", "DataTableGrid", make_flat_stylebox(Color(1, 1, 1, 0.1), 2, 0, 2, 0, 3));
+	theme->set_font(SceneStringName(font), "DataTableGrid", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "DataTableGrid", -1);
+	theme->set_font("title_button_font", "DataTableGrid", Ref<Font>());
+	theme->set_font_size("title_button_font_size", "DataTableGrid", -1);
+	theme->set_color(SceneStringName(font_color), "DataTableGrid", control_font_low_color);
+	theme->set_color("font_selected_color", "DataTableGrid", control_font_pressed_color);
+	theme->set_color("font_disabled_color", "DataTableGrid", control_font_disabled_color);
+	theme->set_color("title_button_color", "DataTableGrid", control_font_color);
+	theme->set_color("guide_color", "DataTableGrid", Color(0.7, 0.7, 0.7, 0.25));
+	theme->set_color("row_header_duplicate_color", "DataTableGrid", Color(1, 0.45, 0.4));
+	theme->set_icon("checked", "DataTableGrid", icons["checked"]);
+	theme->set_icon("unchecked", "DataTableGrid", icons["unchecked"]);
+	theme->set_icon("sort_ascending", "DataTableGrid", icons["arrow_up"]);
+	theme->set_icon("sort_descending", "DataTableGrid", icons["arrow_down"]);
+	theme->set_constant("h_separation", "DataTableGrid", Math::round(4 * scale));
+	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
+	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));
@@ -1301,6 +1366,8 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("autohide", "SplitContainer", 1);
 	theme->set_constant("autohide", "HSplitContainer", 1);
 	theme->set_constant("autohide", "VSplitContainer", 1);
+	theme->set_constant("gap", "FlexContainer", Math::round(4 * scale));
+	theme->set_constant("line_gap", "FlexContainer", Math::round(4 * scale));
 	theme->set_constant("h_separation", "FlowContainer", Math::round(4 * scale));
 	theme->set_constant("v_separation", "FlowContainer", Math::round(4 * scale));
 	theme->set_constant("h_separation", "HFlowContainer", Math::round(4 * scale));
@@ -1458,3 +1525,18 @@ void make_default_theme(float p_scale, Ref<Font> p_font, TextServer::SubpixelPos
 	ThemeDB::get_singleton()->set_fallback_font(default_font);
 	ThemeDB::get_singleton()->set_fallback_font_size(default_font_size * default_scale);
 }
+
+#ifdef TOOLS_ENABLED
+void regenerate_debug_icons(Ref<Theme> &theme, float p_scale) {
+	for (int i = 0; i < default_theme_icons_count; i++) {
+		String name = default_theme_icons_names[i];
+		if (name == "debug_pivot") {
+			theme->set_icon("pivot", "Debug", generate_icon(i, p_scale));
+		} else if (name == "debug_resize") {
+			theme->set_icon("resize", "Debug", generate_icon(i, p_scale));
+		} else if (name == "debug_anchor") {
+			theme->set_icon("anchor", "Debug", generate_icon(i, p_scale));
+		}
+	}
+}
+#endif

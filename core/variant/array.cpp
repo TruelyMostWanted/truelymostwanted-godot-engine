@@ -35,6 +35,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, Object);
 STATIC_ASSERT_INCOMPLETE_TYPE(class, String);
 
 #include "core/math/math_funcs.h"
+#include "core/math/math_funcs_binary.h"
 #include "core/object/script_language.h"
 #include "core/templates/hashfuncs.h"
 #include "core/templates/vector.h"
@@ -326,9 +327,57 @@ Error Array::resize(int p_new_size) {
 	return err;
 }
 
-Error Array::reserve(int p_new_size) {
+Error Array::reserve(int64_t p_capacity) {
 	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
-	return _p->array.reserve(p_new_size);
+	ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
+	ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+	return _p->array.reserve(p_capacity);
+}
+
+int64_t Array::capacity() const {
+	return _p->array.capacity();
+}
+
+Error Array::set_capacity(int64_t p_capacity) {
+	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
+	ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
+	ERR_FAIL_COND_V_MSG(p_capacity < size(), ERR_INVALID_PARAMETER, vformat("Capacity %d must not be smaller than the size %d.", p_capacity, size()));
+	ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+	return _p->array.reserve_exact(p_capacity);
+}
+
+Error Array::trim_excess() {
+	ERR_FAIL_COND_V_MSG(_p->read_only, ERR_LOCKED, "Array is in read-only state.");
+	return _p->array.shrink_to_fit();
+}
+
+Array Array::with_capacity(int64_t p_capacity) {
+	Array result;
+	result.reserve(p_capacity);
+	return result;
+}
+
+Array Array::with_capacity_typed(int64_t p_capacity, uint32_t p_type, const StringName &p_class_name, const Variant &p_script) {
+	Array result(Array(), p_type, p_class_name, p_script);
+	result.reserve(p_capacity);
+	return result;
+}
+
+Array Array::copy_of(const Array &p_from) {
+	Array result;
+	result._p->typed = p_from._p->typed;
+	const int count = p_from.size();
+	if (count == 0) {
+		return result;
+	}
+	result._p->array.reserve_exact(MIN(Math::next_power_of_2((uint32_t)count), (uint32_t)INT32_MAX));
+	result._p->array.resize(count);
+	Variant *write = result._p->array.ptrw();
+	const Variant *read = p_from._p->array.ptr();
+	for (int i = 0; i < count; i++) {
+		write[i] = read[i];
+	}
+	return result;
 }
 
 Error Array::insert(int p_pos, const Variant &p_value) {

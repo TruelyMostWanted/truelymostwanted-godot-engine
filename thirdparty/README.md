@@ -944,6 +944,8 @@ Collection of single-file libraries used in Godot components.
   * Version: 1.6.2 (69ba68f1ea666c9136cf56e0105b0cbbe9cd1534, 2026)
   * License: Public Domain or Unlicense
   * Modifications: Added implementation through `r128.c`.
+  * Patches:
+    - `r128-0001-uint32-overflow.patch` ([GH-125958](https://github.com/godotengine/godot/pull/125958))
 - `smaz.{c,h}`
   * Upstream: https://github.com/antirez/smaz
   * Version: git (2f625846a775501fb69456567409a8b12f10ea25, 2012)
@@ -1190,6 +1192,17 @@ Patches:
 - `0001-zero-size-for-sc-sized-arrays.patch` ([GH-94985](https://github.com/godotengine/godot/pull/94985))
 - `0002-spirv-headers.patch` ([GH-111452](https://github.com/godotengine/godot/pull/111452))
 - `0003-findnode-id-lookup-table.patch` ([GH-121835](https://github.com/godotengine/godot/pull/121835))
+
+
+## sqlite
+
+- Upstream: https://sqlite.org
+- Version: 3.54.1 (555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76, 2026)
+- License: Public Domain
+
+Files extracted from the upstream amalgamation (`sqlite-amalgamation-3540100.zip`):
+
+- `sqlite3.c`, `sqlite3.h`
 
 
 ## swappy-frame-pacing

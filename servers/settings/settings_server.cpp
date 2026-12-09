@@ -32,15 +32,22 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/string/char_utils.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/viewport_server.h"
+#include "scene/main/window.h"
 #include "servers/settings/settings_server_manager.h"
 
 static constexpr const char *SETTING_GENERAL_FOLDER = "settings/general/folder";
@@ -179,11 +186,11 @@ void SettingsServer::get_float_step(const PropertyInfo &p_info, double &r_step, 
 		return;
 	}
 	const Vector<String> parts = p_info.hint_string.split(",");
-	if (parts.size() < 3 || !parts[2].is_valid_float() || parts[2].to_float() < FLOAT_STEP) {
+	if (parts.size() < 3 || !parts[2].is_valid_float() || NumberText::to_float(parts[2]) < FLOAT_STEP) {
 		return;
 	}
-	r_step = parts[2].to_float();
-	r_offset = parts[0].is_valid_float() ? parts[0].to_float() : 0.0;
+	r_step = NumberText::to_float(parts[2]);
+	r_offset = parts[0].is_valid_float() ? NumberText::to_float(parts[0]) : 0.0;
 }
 
 Variant SettingsServer::snap_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value) {
@@ -222,12 +229,12 @@ void SettingsServer::snap_resource_floats(const Ref<Resource> &p_resource) {
 				p_resource->set(info.name, snapped);
 			}
 		} else if (value.get_type() == Variant::ARRAY) {
-			// List entries. Entries with a resource path are shared (like copy_value(), which keeps them) and left alone.
+			// List records. Records with a resource path are shared (like copy_value(), which keeps them) and left alone.
 			const Array list = value;
 			for (int i = 0; i < list.size(); i++) {
-				const Ref<Resource> entry = list[i];
-				if (entry.is_valid() && entry != p_resource && entry->get_path().is_empty()) {
-					snap_resource_floats(entry);
+				const Ref<Resource> record = list[i];
+				if (record.is_valid() && record != p_resource && record->get_path().is_empty()) {
+					snap_resource_floats(record);
 				}
 			}
 		}
@@ -238,7 +245,8 @@ void SettingsServer::snap_resource_floats(const Ref<Resource> &p_resource) {
 // Project settings.
 
 void SettingsServer::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_GENERAL_FOLDER, PROPERTY_HINT_DIR), "user://settings");
+	// No folder picker: PROPERTY_HINT_DIR browses only `res://`, and the folder belongs in `user://` (#404).
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_GENERAL_FOLDER, PROPERTY_HINT_PLACEHOLDER_TEXT, "user://settings"), "user://settings");
 	// Values of ResourceTextSerializer::Format.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_GENERAL_DEFAULT_FORMAT, PROPERTY_HINT_ENUM, "JSON,INI,CSV,XML,TOML,YAML"), ResourceTextSerializer::FORMAT_INI);
 	GLOBAL_DEF(SETTING_ONLY_CHANGED, true);
@@ -273,6 +281,8 @@ void SettingsServer::register_domain_settings(const StringName &p_domain, bool p
 	// Values of ResourceTextSerializer::Format. CSV only for list domains.
 	const String formats = p_csv ? "JSON:0,INI:1,CSV:2,XML:3,TOML:4,YAML:5" : "JSON:0,INI:1,XML:3,TOML:4,YAML:5";
 	GLOBAL_DEF(PropertyInfo(Variant::INT, get_domain_setting_name(p_domain, SETTING_KEY_FORMAT), PROPERTY_HINT_ENUM, formats), ResourceTextSerializer::FORMAT_INI);
+	// The optional project defaults of the domain (read by _initialize()), with a file picker (#404).
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_DEFAULTS_PREFIX + String(p_domain), PROPERTY_HINT_FILE, "*.tres,*.res"), String());
 }
 
 // A format value of the project settings: a Format value, or a format name written by hand into project.godot ("json", "ini", ...).
@@ -371,6 +381,33 @@ Variant SettingsServer::_validate_setting(const StringName &p_name, const Varian
 String SettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
 	const Ref<Resource> storage_defaults = _settings_to_storage_for_format(defaults, p_format);
 	return ResourceTextSerializer::get_type_name(storage_defaults.ptr());
+}
+
+String SettingsServer::_rename_type_names(const String &p_text, const Dictionary &p_names) {
+	if (p_names.is_empty()) {
+		return p_text;
+	}
+	// One pass over the identifiers, so names that swap their meaning (an old name that is the current name of
+	// another class) are not renamed twice.
+	String result;
+	const int length = p_text.length();
+	int i = 0;
+	while (i < length) {
+		const char32_t c = p_text[i];
+		if (is_ascii_identifier_char(c)) {
+			int end = i;
+			while (end < length && is_ascii_identifier_char(p_text[end])) {
+				end++;
+			}
+			const String token = p_text.substr(i, end - i);
+			result += p_names.has(token) ? String(p_names[token]) : token;
+			i = end;
+		} else {
+			result += c;
+			i++;
+		}
+	}
+	return result;
 }
 
 Dictionary SettingsServer::_migrate_settings(int p_from_version, const Dictionary &p_data) {
@@ -561,8 +598,8 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 		if (info.hint == PROPERTY_HINT_RANGE && (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT)) {
 			const Vector<String> parts = info.hint_string.split(",");
 			if (parts.size() >= 2 && parts[0].is_valid_float() && parts[1].is_valid_float()) {
-				const double min_value = parts[0].to_float();
-				const double max_value = parts[1].to_float();
+				const double min_value = NumberText::to_float(parts[0]);
+				const double max_value = NumberText::to_float(parts[1]);
 				const bool or_greater = parts.has("or_greater");
 				const bool or_less = parts.has("or_less");
 				double number = value;
@@ -580,7 +617,9 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 					number = max_value;
 				}
 				if (info.type == Variant::INT) {
-					value = int64_t(Math::round(number));
+					int64_t whole = number < 0.0 ? INT64_MIN : INT64_MAX; // Beyond 64 bits (or_greater, or_less): clamped (#721).
+					NumberText::float_to_int(Math::round(number), whole);
+					value = whole;
 				} else {
 					value = snap_float(number);
 				}
@@ -596,8 +635,8 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 			bool known = false;
 			for (const String &entry : entries) {
 				const int colon = entry.rfind_char(':');
-				const int64_t entry_value = colon >= 0 ? entry.substr(colon + 1).to_int() : next;
-				next = entry_value + 1;
+				const int64_t entry_value = colon >= 0 ? NumberText::to_int(entry.substr(colon + 1)) : next;
+				next = int64_t(uint64_t(entry_value) + 1); // Wraps instead of overflowing (#721).
 				if (entry_value == int64_t(value)) {
 					known = true;
 					break;
@@ -1143,28 +1182,43 @@ Error SettingsServer::load() {
 	// The pending values before the load: settings_changed() names the values the load changed.
 	const Ref<Resource> previous = settings;
 
+	// The file that is read: the settings file, or once the file of the old domain name (#243).
+	String read_path = path;
+	bool legacy = false;
+	legacy_file_loaded = false;
 	if (!FileAccess::exists(path)) {
-		// The normal first start: the defaults stay. Not a failure.
-		print_verbose(vformat("Settings domain \"%s\": no file at \"%s\" yet; the defaults are used.", domain, path));
-		settings = copy_settings(defaults);
-		_emit_settings_changed(_get_changed_names(previous, settings));
-		emit_signal(SNAME("loaded"));
-		return ERR_FILE_NOT_FOUND;
+		const String legacy_name = _get_legacy_file_name();
+		const String legacy_path = legacy_name.is_empty() ? String() : path.get_base_dir().path_join(legacy_name + "." + path.get_extension());
+		if (!legacy_path.is_empty() && legacy_path != path && FileAccess::exists(legacy_path)) {
+			print_verbose(vformat("Settings domain \"%s\": no file at \"%s\" yet; the file of the old domain name \"%s\" is read.", domain, path, legacy_path));
+			read_path = legacy_path;
+			legacy = true;
+		} else {
+			// The normal first start: the defaults stay. Not a failure.
+			print_verbose(vformat("Settings domain \"%s\": no file at \"%s\" yet; the defaults are used.", domain, path));
+			settings = copy_settings(defaults);
+			_emit_settings_changed(_get_changed_names(previous, settings));
+			emit_signal(SNAME("loaded"));
+			return ERR_FILE_NOT_FOUND;
+		}
 	}
 
 	Error err = OK;
-	const String text = FileAccess::get_file_as_string(path, &err);
+	String text = FileAccess::get_file_as_string(read_path, &err);
 	String error;
 	Ref<Resource> loaded;
 	PackedStringArray present;
 	// The extension decides; an unknown extension is read in the format of the domain.
-	const ResourceTextSerializer::Format format = _get_format_for_path(path);
+	const ResourceTextSerializer::Format format = _get_format_for_path(read_path);
+	if (err == OK && format != ResourceTextSerializer::FORMAT_CSV) {
+		text = _rename_type_names(text, _get_legacy_type_names(text));
+	}
 	const String type_name = _get_storage_type_for_text(text, format);
 
 	if (err != OK) {
 		error = vformat("can't read the file (%s)", error_names[err]);
 	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = ResourceTextSerializer::parse_csv(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
+		err = CSV::parse_resource(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
 		if (err == OK) {
 			// CSV holds only the list; the other values keep their defaults.
 			LocalVector<PropertyInfo> infos;
@@ -1190,7 +1244,7 @@ Error SettingsServer::load() {
 				tree = json->get_data();
 			}
 		} else if (format == ResourceTextSerializer::FORMAT_INI || format == ResourceTextSerializer::FORMAT_MAX) {
-			err = ResourceTextSerializer::parse_ini_tree(text, tree, error);
+			err = INI::parse_tree(text, tree, error);
 		} else {
 			// XML, TOML, YAML: the format reads the resource, the tree is taken from it. These files hold all values
 			// (see save()), so every value of the tree is present in the file.
@@ -1209,6 +1263,10 @@ Error SettingsServer::load() {
 				version = int(tree[version_key]);
 				tree.erase(version_key);
 			}
+			if (legacy) {
+				// The old file names the class of the settings before the rename: read it as the current class.
+				tree.erase("$type");
+			}
 			String decode_type = type_name;
 			if (version < current_version) {
 				const String old_type = tree.get("$type", String());
@@ -1220,7 +1278,7 @@ Error SettingsServer::load() {
 					decode_type = new_type;
 				}
 			} else if (version > current_version) {
-				WARN_PRINT(vformat("Settings domain \"%s\": \"%s\" was written with version %d; this game reads version %d.", domain, path, version, current_version));
+				WARN_PRINT(vformat("Settings domain \"%s\": \"%s\" was written with version %d; this game reads version %d.", domain, read_path, version, current_version));
 			}
 			for (const KeyValue<Variant, Variant> &kv : tree) {
 				const String key = kv.key;
@@ -1242,10 +1300,10 @@ Error SettingsServer::load() {
 
 	if (err != OK || loaded.is_null()) {
 		// The file is kept as it is until the next save().
-		WARN_PRINT(vformat("Settings domain \"%s\": can't load \"%s\" (%s); the defaults are used and the file is not overwritten until the next save.", domain, path, error));
+		WARN_PRINT(vformat("Settings domain \"%s\": can't load \"%s\" (%s); the defaults are used and the file is not overwritten until the next save.", domain, read_path, error));
 		const Error result_error = err != OK ? err : ERR_FILE_CORRUPT;
 		settings = copy_settings(defaults);
-		emit_signal(SNAME("load_failed"), int(result_error), path);
+		emit_signal(SNAME("load_failed"), int(result_error), read_path);
 		_emit_settings_changed(_get_changed_names(previous, settings));
 		emit_signal(SNAME("loaded"));
 		return result_error;
@@ -1265,6 +1323,7 @@ Error SettingsServer::load() {
 		}
 	}
 	_validate_loaded_settings(settings);
+	legacy_file_loaded = legacy;
 	_emit_settings_changed(_get_changed_names(previous, settings));
 	emit_signal(SNAME("loaded"));
 	return OK;
@@ -1294,7 +1353,7 @@ Error SettingsServer::save() {
 		err = ERR_INVALID_DATA;
 		error = "the settings can't be converted to their storage form";
 	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = ResourceTextSerializer::write_csv(storage, options, text, error);
+		err = CSV::write_resource(storage, options, text, error);
 	} else {
 		Ref<Resource> copy = storage == data ? data->duplicate(false) : storage;
 		copy->set_meta(META_SETTINGS_VERSION, get_format_version());
@@ -1316,11 +1375,11 @@ Error SettingsServer::save() {
 			options.defaults = compared_defaults;
 		}
 		if (format == ResourceTextSerializer::FORMAT_JSON) {
-			err = ResourceTextSerializer::write_json(copy, options, text, error);
+			err = JSON::write_resource(copy, options, text, error);
 		} else if (tree_format) {
 			// Plain INI: players and other tools can edit it.
 			options.ini_plain_values = true;
-			err = ResourceTextSerializer::write_ini(copy, options, text, error);
+			err = INI::write_resource(copy, options, text, error);
 		} else {
 			err = ResourceTextSerializer::write_format(format, copy, options, text, error);
 		}
@@ -1390,6 +1449,11 @@ void SettingsServer::startup() {
 	// The engine runs with these values now: nothing waits for a restart.
 	restart_baseline = copy_settings(applied);
 	restart_required_names.clear();
+	if (legacy_file_loaded) {
+		// The values came from the file of the old domain name: written once under the new name (the old file stays).
+		legacy_file_loaded = false;
+		save();
+	}
 	in_startup = false;
 }
 
@@ -1399,6 +1463,47 @@ bool SettingsServer::is_started() const {
 
 /////////////////////////////////////////////////////////////////////////////
 // Bindings.
+
+LocalVector<Viewport *> SettingsServer::_get_target_viewports(ViewportTargetMode p_target, const StringName &p_group, LocalVector<ObjectID> &r_extra) {
+	LocalVector<Viewport *> targets;
+	SceneTree *tree = SceneTree::get_singleton();
+	if (tree != nullptr && tree->get_root().ptr() != nullptr) {
+		targets.push_back(tree->get_root().ptr());
+	}
+	for (uint32_t i = 0; i < r_extra.size();) {
+		Viewport *viewport = ObjectDB::get_instance<Viewport>(r_extra[i]);
+		if (viewport == nullptr) {
+			r_extra.remove_at_unordered(i); // Freed without remove_viewport().
+			continue;
+		}
+		if (!targets.has(viewport)) {
+			targets.push_back(viewport);
+		}
+		i++;
+	}
+	if (p_target == VIEWPORT_TARGET_ALL_VIEWPORTS) {
+		ViewportServer *viewport_server = ViewportServer::get_singleton();
+		const TypedArray<Viewport> viewports = viewport_server != nullptr ? viewport_server->get_viewports() : TypedArray<Viewport>();
+		for (int i = 0; i < viewports.size(); i++) {
+			Viewport *viewport = Object::cast_to<Viewport>(viewports[i]);
+			if (viewport != nullptr && !targets.has(viewport)) {
+				targets.push_back(viewport);
+			}
+		}
+	} else if (p_target == VIEWPORT_TARGET_GROUP && tree != nullptr) {
+		for (Node *node : tree->get_nodes_in_group(p_group)) {
+			Viewport *viewport = Object::cast_to<Viewport>(node);
+			if (viewport != nullptr && !targets.has(viewport)) {
+				targets.push_back(viewport);
+			}
+		}
+	}
+	return targets;
+}
+
+bool SettingsServer::_is_viewport_targeted(ViewportTargetMode p_target, const StringName &p_group, const Viewport *p_viewport) {
+	return p_target == VIEWPORT_TARGET_ALL_VIEWPORTS || (p_target == VIEWPORT_TARGET_GROUP && p_viewport->is_in_group(p_group));
+}
 
 void SettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_domain"), &SettingsServer::get_domain);
@@ -1477,6 +1582,10 @@ void SettingsServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(APPLY_PHASE_SERVERS);
 	BIND_ENUM_CONSTANT(APPLY_PHASE_SCENE);
 	BIND_ENUM_CONSTANT(APPLY_PHASE_MAX);
+
+	BIND_ENUM_CONSTANT(VIEWPORT_TARGET_ROOT_ONLY);
+	BIND_ENUM_CONSTANT(VIEWPORT_TARGET_GROUP);
+	BIND_ENUM_CONSTANT(VIEWPORT_TARGET_ALL_VIEWPORTS);
 
 	BIND_BITFIELD_FLAG(SETTING_FLAG_NONE);
 	BIND_BITFIELD_FLAG(SETTING_FLAG_RESTART_REQUIRED);

@@ -1154,6 +1154,22 @@ int64_t godotsharp_array_resize(Array *p_self, int32_t p_new_size) {
 	return (int64_t)p_self->resize(p_new_size);
 }
 
+int32_t godotsharp_array_capacity(const Array *p_self) {
+	return (int32_t)p_self->capacity();
+}
+
+int64_t godotsharp_array_reserve(Array *p_self, int32_t p_capacity) {
+	return (int64_t)p_self->reserve(p_capacity);
+}
+
+int64_t godotsharp_array_set_capacity(Array *p_self, int32_t p_capacity) {
+	return (int64_t)p_self->set_capacity(p_capacity);
+}
+
+int64_t godotsharp_array_trim_excess(Array *p_self) {
+	return (int64_t)p_self->trim_excess();
+}
+
 void godotsharp_array_reverse(Array *p_self) {
 	p_self->reverse();
 }
@@ -1738,6 +1754,10 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_array_recursive_equal,
 	(void *)godotsharp_array_remove_at,
 	(void *)godotsharp_array_resize,
+	(void *)godotsharp_array_capacity,
+	(void *)godotsharp_array_reserve,
+	(void *)godotsharp_array_set_capacity,
+	(void *)godotsharp_array_trim_excess,
 	(void *)godotsharp_array_reverse,
 	(void *)godotsharp_array_shuffle,
 	(void *)godotsharp_array_slice,

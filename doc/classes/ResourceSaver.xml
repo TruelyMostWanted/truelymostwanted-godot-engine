@@ -103,6 +103,7 @@
 			<description>
 				Saves a resource to disk to the given path, using a [ResourceFormatSaver] that recognizes the resource object. If [param path] is empty, [ResourceSaver] will try to use [member Resource.resource_path].
 				The [param flags] bitmask can be specified to customize the save behavior.
+				Saving does not change [member Resource.resource_path]: without [constant FLAG_CHANGE_PATH] the path is not touched, and with it the path is only changed for the duration of the save (see [constant FLAG_CHANGE_PATH]). To give the resource its new path, set [member Resource.resource_path] or call [method Resource.take_over_path] after saving.
 				Returns [constant OK] on success. Use [method save_result] to get the saver's message as well.
 				[b]Note:[/b] When the project is running, any generated UID associated with the resource will not be saved as the required code is only executed in editor mode.
 			</description>
@@ -129,6 +130,33 @@
 				// Or: ResourceSaver.TrySave(settings, "user://settings.tres", out Error error).
 				[/csharp]
 				[/codeblocks]
+			</description>
+		</method>
+		<method name="save_threaded_request">
+			<return type="SaveRequest" />
+			<param index="0" name="resource" type="Resource" />
+			<param index="1" name="path" type="String" default="&quot;&quot;" />
+			<param index="2" name="flags" type="int" enum="ResourceSaver.SaverFlags" is_bitfield="true" default="0" />
+			<description>
+				Saves a resource like [method save], but writes the file on a thread of the [WorkerThreadPool]. Returns a [SaveRequest] that is already running; it is never [code]null[/code]. Connect to [signal SaveRequest.finished] and [signal SaveRequest.failed]: one of them arrives on the main thread, never inside this call. If [param path] is empty, [member Resource.resource_path] is used.
+				Serializing the resource still runs on the calling thread, so the game can change the resource right after the call. Only compressing, writing [code]&lt;path&gt;.tmp[/code] and replacing [param path] with it leave the frame. A failed, canceled or killed save leaves the old file at [param path] unchanged.
+				[codeblocks]
+				[gdscript]
+				var request := ResourceSaver.save_threaded_request(world, "user://world.res", ResourceSaver.FLAG_COMPRESS)
+				request.finished.connect(_on_world_saved)
+				request.failed.connect(func(error): push_error(request.result.error_message))
+				[/gdscript]
+				[csharp]
+				SaveRequest request = ResourceSaver.SaveThreadedRequest(world, "user://world.res", ResourceSaver.SaverFlags.Compress);
+				request.Finished += OnWorldSaved;
+				request.Failed += error =&gt; GD.PushError(request.Result.ErrorMessage);
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] Only the binary ([code].res[/code], [code].scn[/code]) and text ([code].tres[/code], [code].tscn[/code]) formats serialize into memory. Any other saver, including [ResourceFormatSaver] scripts and extension savers, writes [code]&lt;path&gt;.tmp[/code] completely inside this call; the request then only replaces the file, so there is no frame gain.
+				[b]Note:[/b] Threaded saving supports savers that write one file. Savers that write several files (for example glTF with a [code].bin[/code] file and images) must use [method save].
+				[b]Note:[/b] [method save], [method save_result] and savers that write by path wait until a threaded save to the same path has written its file, then write. That call blocks.
+				[b]Note:[/b] Call this method on the main thread only. From another thread it returns a request that already failed with [constant ERR_UNAVAILABLE].
+				[b]Note:[/b] On the Web without threads, the file is written inside this call: [member SaveRequest.state] and [member SaveRequest.result] are final on return, and only the signals arrive later.
 			</description>
 		</method>
 		<method name="set_uid">
@@ -159,7 +187,7 @@
 			Bundles external resources.
 		</constant>
 		<constant name="FLAG_CHANGE_PATH" value="4" enum="SaverFlags" is_bitfield="true">
-			Changes the [member Resource.resource_path] of the saved resource to match its new location.
+			Sets [member Resource.resource_path] of the saved resource to its new location while the [ResourceFormatSaver] writes it, so that references to the resource itself are stored relative to that location. After a successful save, the previous path is restored. If another loaded resource holds the new path, the path is not taken over: an error is printed, the resource is saved without a path, and its previous path is restored afterwards.
 		</constant>
 		<constant name="FLAG_OMIT_EDITOR_PROPERTIES" value="8" enum="SaverFlags" is_bitfield="true">
 			Do not save editor-specific metadata (identified by their [code]__editor[/code] prefix).

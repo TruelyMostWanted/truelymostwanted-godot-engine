@@ -33,11 +33,11 @@
 #include "core/object/object.h"
 #include "core/os/mutex.h"
 #include "core/variant/binder_common.h"
-#include "scene/resources/input_icon_set.h"
+#include "scene/resources/input_icon_theme.h"
 
-// Holds one InputIconSet per device family (#198) and returns the icon of an input event: the family comes from the
+// Holds one InputIconTheme per device family (#198) and returns the icon of an input event: the family comes from the
 // event's device (joypad name and vendor id), the sets from the project settings `input_devices/icons/<family>` or
-// from set_icon_set() at runtime. Used by the editor's Input Map and by in-game button prompts.
+// from set_icon_theme() at runtime. Used by the editor's Input Map and by in-game button prompts.
 class InputIconServer : public Object {
 	GDCLASS(InputIconServer, Object);
 
@@ -56,7 +56,7 @@ private:
 	static InputIconServer *singleton;
 
 	struct Slot {
-		Ref<InputIconSet> set;
+		Ref<InputIconTheme> set;
 		bool overridden = false; // Set at runtime; the project setting is ignored.
 		bool loaded = false; // Loaded from loaded_path.
 		String loaded_path;
@@ -69,12 +69,12 @@ private:
 	static String _get_setting_name(InputIconFamily p_family);
 	static String _get_setting_path(InputIconFamily p_family);
 	// The set of a family; loads it from the project setting on first use. Never emits a signal.
-	Ref<InputIconSet> _get_set(InputIconFamily p_family);
+	Ref<InputIconTheme> _get_set(InputIconFamily p_family);
 	// Connects the `changed` signal of a new set and disconnects the old one; call without the lock.
-	void _update_connections(const Ref<InputIconSet> &p_old, const Ref<InputIconSet> &p_new);
+	void _update_connections(const Ref<InputIconTheme> &p_old, const Ref<InputIconTheme> &p_new);
 	void _on_set_changed(ObjectID p_set_id);
 	void _on_settings_changed();
-	void _emit_icon_set_changed(InputIconFamily p_family);
+	void _emit_icon_theme_changed(InputIconFamily p_family);
 	InputIconFamily _resolve_family(const Ref<InputEvent> &p_event, InputIconFamily p_family) const;
 
 protected:
@@ -83,11 +83,11 @@ protected:
 public:
 	static InputIconServer *get_singleton();
 
-	void set_icon_set(InputIconFamily p_family, const Ref<InputIconSet> &p_set);
-	Ref<InputIconSet> get_icon_set(InputIconFamily p_family);
-	// Drops the set of set_icon_set(); the project setting applies again.
-	void reset_icon_set(InputIconFamily p_family);
-	bool has_icon_set_override(InputIconFamily p_family) const;
+	void set_icon_theme(InputIconFamily p_family, const Ref<InputIconTheme> &p_theme);
+	Ref<InputIconTheme> get_icon_theme(InputIconFamily p_family);
+	// Drops the set of set_icon_theme(); the project setting applies again.
+	void reset_icon_theme(InputIconFamily p_family);
+	bool has_icon_theme_override(InputIconFamily p_family) const;
 
 	void set_gamepad_family(InputIconFamily p_family);
 	InputIconFamily get_gamepad_family() const;

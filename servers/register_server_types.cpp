@@ -88,34 +88,39 @@
 #include "servers/settings/camera_3d_settings_server.h"
 #include "servers/settings/engine_settings.h"
 #include "servers/settings/engine_settings_server.h"
+#include "servers/settings/graphics_preset.h"
+#include "servers/settings/graphics_preset_settings.h"
+#include "servers/settings/graphics_preset_settings_server.h"
 #include "servers/settings/input_action_rebinder.h"
 #include "servers/settings/input_map_settings_server.h"
 #include "servers/settings/input_settings.h"
 #include "servers/settings/input_settings_server.h"
 #include "servers/settings/language_settings.h"
 #include "servers/settings/language_settings_server.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
+#include "servers/settings/render_effect_settings.h"
+#include "servers/settings/render_effect_settings_server.h"
+#include "servers/settings/render_quality_settings.h"
+#include "servers/settings/render_quality_settings_server.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
+#include "servers/settings/shadow_settings.h"
+#include "servers/settings/shadow_settings_server.h"
+#include "servers/settings/texture_settings.h"
+#include "servers/settings/texture_settings_server.h"
+#include "servers/settings/texture_streaming_settings.h"
+#include "servers/settings/texture_streaming_settings_server.h"
 #include "servers/settings/tts_persona_settings.h"
 #include "servers/settings/tts_persona_settings_server.h"
-#include "servers/settings/video_effect_settings.h"
-#include "servers/settings/video_effect_settings_server.h"
-#include "servers/settings/video_preset.h"
-#include "servers/settings/video_preset_settings.h"
-#include "servers/settings/video_preset_settings_server.h"
-#include "servers/settings/video_quality_settings.h"
-#include "servers/settings/video_quality_settings_server.h"
-#include "servers/settings/video_shadow_settings.h"
-#include "servers/settings/video_shadow_settings_server.h"
-#include "servers/settings/video_texture_settings.h"
-#include "servers/settings/video_texture_settings_server.h"
-#include "servers/settings/video_texture_streaming_settings.h"
-#include "servers/settings/video_texture_streaming_settings_server.h"
-#include "servers/settings/video_window_settings.h"
-#include "servers/settings/video_window_settings_server.h"
+#include "servers/settings/window_settings.h"
+#include "servers/settings/window_settings_server.h"
 #include "servers/settings/xr_settings.h"
 #include "servers/settings/xr_settings_server.h"
+#include "servers/subtitle/dialogue_speaker.h"
+#include "servers/subtitle/subtitle.h"
+#include "servers/subtitle/subtitle_playback.h"
+#include "servers/subtitle/subtitle_resource_format.h"
+#include "servers/subtitle/subtitle_server.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
 #include "servers/text/text_server_extension.h"
@@ -192,23 +197,26 @@ static bool has_server_feature_callback(const String &p_feature) {
 
 static MovieWriterPNGWAV *writer_pngwav = nullptr;
 static TTSServer *tts_server = nullptr;
+static SubtitleServer *subtitle_server = nullptr;
+static Ref<ResourceFormatLoaderSubtitle> resource_loader_subtitle;
+static Ref<ResourceFormatSaverSubtitle> resource_saver_subtitle;
 static SettingsServerManager *settings_server_manager = nullptr;
 static AudioDeviceSettingsServer *audio_device_settings_server = nullptr;
 static AudioBusSettingsServer *audio_bus_settings_server = nullptr;
 static LanguageSettingsServer *language_settings_server = nullptr;
 static InputSettingsServer *input_settings_server = nullptr;
 static InputMapSettingsServer *input_map_settings_server = nullptr;
-static VideoWindowSettingsServer *video_window_settings_server = nullptr;
+static WindowSettingsServer *window_settings_server = nullptr;
 static EngineSettingsServer *engine_settings_server = nullptr;
-static VideoQualitySettingsServer *video_quality_settings_server = nullptr;
-static VideoShadowSettingsServer *video_shadow_settings_server = nullptr;
-static VideoTextureSettingsServer *video_texture_settings_server = nullptr;
-static VideoEffectSettingsServer *video_effect_settings_server = nullptr;
-static VideoPresetSettingsServer *video_preset_settings_server = nullptr;
+static RenderQualitySettingsServer *render_quality_settings_server = nullptr;
+static ShadowSettingsServer *shadow_settings_server = nullptr;
+static TextureSettingsServer *texture_settings_server = nullptr;
+static RenderEffectSettingsServer *render_effect_settings_server = nullptr;
+static GraphicsPresetSettingsServer *graphics_preset_settings_server = nullptr;
 static AccessibilitySettingsServer *accessibility_settings_server = nullptr;
 static TTSPersonaSettingsServer *tts_persona_settings_server = nullptr;
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
-static VideoTextureStreamingSettingsServer *video_texture_streaming_settings_server = nullptr;
+static TextureStreamingSettingsServer *texture_streaming_settings_server = nullptr;
 #endif
 #ifndef _3D_DISABLED
 static Camera3DSettingsServer *camera_3d_settings_server = nullptr;
@@ -237,17 +245,29 @@ void register_server_types() {
 	tts_server = memnew(TTSServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TTSServer", TTSServer::get_singleton(), "TTSServer"));
 
+	GDREGISTER_CLASS(SubtitleSegment);
+	GDREGISTER_CLASS(SubtitleValidation);
+	GDREGISTER_CLASS(Subtitle);
+	GDREGISTER_CLASS(SubtitlePlayback);
+	GDREGISTER_CLASS(DialogueSpeaker);
+	GDREGISTER_CLASS(DialogueSpeakers);
+	GDREGISTER_ABSTRACT_CLASS(SubtitleServer);
+	subtitle_server = memnew(SubtitleServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("SubtitleServer", SubtitleServer::get_singleton(), "SubtitleServer"));
+	resource_loader_subtitle.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_subtitle);
+	resource_saver_subtitle.instantiate();
+	ResourceSaver::add_resource_format_saver(resource_saver_subtitle);
+
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
-	GDREGISTER_VIRTUAL_CLASS(ListSettingsServer);
+	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
 	GDREGISTER_ABSTRACT_CLASS(SettingsServerManager);
 	settings_server_manager = memnew(SettingsServerManager);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("SettingsServerManager", SettingsServerManager::get_singleton(), "SettingsServerManager"));
 
 	GDREGISTER_CLASS(AudioDeviceSettings);
+	GDREGISTER_CLASS(AudioBusSetting);
 	GDREGISTER_CLASS(AudioBusSettings);
-	GDREGISTER_CLASS(AudioBusListSettings);
-	GDREGISTER_CLASS(AudioBusSettingsRow);
-	GDREGISTER_CLASS(AudioBusSettingsRows);
 	GDREGISTER_ABSTRACT_CLASS(AudioDeviceSettingsServer);
 	GDREGISTER_ABSTRACT_CLASS(AudioBusSettingsServer);
 	audio_device_settings_server = memnew(AudioDeviceSettingsServer);
@@ -269,71 +289,71 @@ void register_server_types() {
 	GDREGISTER_CLASS(InputMapSettingsEvent);
 	GDREGISTER_CLASS(InputMapSettingsAction);
 	GDREGISTER_CLASS(InputMapSettingsActions);
-	GDREGISTER_CLASS(InputMapSettingsEventRow);
-	GDREGISTER_CLASS(InputMapSettingsEventRows);
-	GDREGISTER_CLASS(InputMapSettingsRow);
-	GDREGISTER_CLASS(InputMapSettingsRows);
+	GDREGISTER_CLASS(InputMapSettingEvent);
+	GDREGISTER_CLASS(InputMapSettingEvents);
+	GDREGISTER_CLASS(InputMapSetting);
+	GDREGISTER_CLASS(InputMapSettings);
 	GDREGISTER_ABSTRACT_CLASS(InputMapSettingsServer);
 	GDREGISTER_CLASS(InputActionRebinder);
 	input_map_settings_server = memnew(InputMapSettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("InputMapSettingsServer", InputMapSettingsServer::get_singleton(), "InputMapSettingsServer"));
 	settings_server_manager->register_server(input_map_settings_server);
-	GDREGISTER_CLASS(VideoWindowSettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoWindowSettingsServer);
-	video_window_settings_server = memnew(VideoWindowSettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoWindowSettingsServer", VideoWindowSettingsServer::get_singleton(), "VideoWindowSettingsServer"));
-	settings_server_manager->register_server(video_window_settings_server);
+	GDREGISTER_CLASS(WindowSettings);
+	GDREGISTER_ABSTRACT_CLASS(WindowSettingsServer);
+	window_settings_server = memnew(WindowSettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("WindowSettingsServer", WindowSettingsServer::get_singleton(), "WindowSettingsServer"));
+	settings_server_manager->register_server(window_settings_server);
 	GDREGISTER_CLASS(EngineSettings);
 	GDREGISTER_ABSTRACT_CLASS(EngineSettingsServer);
 	engine_settings_server = memnew(EngineSettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("EngineSettingsServer", EngineSettingsServer::get_singleton(), "EngineSettingsServer"));
 	settings_server_manager->register_server(engine_settings_server);
-	GDREGISTER_CLASS(VideoQualitySettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoQualitySettingsServer);
-	video_quality_settings_server = memnew(VideoQualitySettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoQualitySettingsServer", VideoQualitySettingsServer::get_singleton(), "VideoQualitySettingsServer"));
-	settings_server_manager->register_server(video_quality_settings_server);
-	GDREGISTER_CLASS(VideoShadowSettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoShadowSettingsServer);
-	video_shadow_settings_server = memnew(VideoShadowSettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoShadowSettingsServer", VideoShadowSettingsServer::get_singleton(), "VideoShadowSettingsServer"));
-	settings_server_manager->register_server(video_shadow_settings_server);
-	GDREGISTER_CLASS(VideoTextureSettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoTextureSettingsServer);
-	video_texture_settings_server = memnew(VideoTextureSettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoTextureSettingsServer", VideoTextureSettingsServer::get_singleton(), "VideoTextureSettingsServer"));
-	settings_server_manager->register_server(video_texture_settings_server);
-	GDREGISTER_CLASS(VideoEffectSettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoEffectSettingsServer);
-	video_effect_settings_server = memnew(VideoEffectSettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoEffectSettingsServer", VideoEffectSettingsServer::get_singleton(), "VideoEffectSettingsServer"));
-	settings_server_manager->register_server(video_effect_settings_server);
+	GDREGISTER_CLASS(RenderQualitySettings);
+	GDREGISTER_ABSTRACT_CLASS(RenderQualitySettingsServer);
+	render_quality_settings_server = memnew(RenderQualitySettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("RenderQualitySettingsServer", RenderQualitySettingsServer::get_singleton(), "RenderQualitySettingsServer"));
+	settings_server_manager->register_server(render_quality_settings_server);
+	GDREGISTER_CLASS(ShadowSettings);
+	GDREGISTER_ABSTRACT_CLASS(ShadowSettingsServer);
+	shadow_settings_server = memnew(ShadowSettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ShadowSettingsServer", ShadowSettingsServer::get_singleton(), "ShadowSettingsServer"));
+	settings_server_manager->register_server(shadow_settings_server);
+	GDREGISTER_CLASS(TextureSettings);
+	GDREGISTER_ABSTRACT_CLASS(TextureSettingsServer);
+	texture_settings_server = memnew(TextureSettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("TextureSettingsServer", TextureSettingsServer::get_singleton(), "TextureSettingsServer"));
+	settings_server_manager->register_server(texture_settings_server);
+	GDREGISTER_CLASS(RenderEffectSettings);
+	GDREGISTER_ABSTRACT_CLASS(RenderEffectSettingsServer);
+	render_effect_settings_server = memnew(RenderEffectSettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("RenderEffectSettingsServer", RenderEffectSettingsServer::get_singleton(), "RenderEffectSettingsServer"));
+	settings_server_manager->register_server(render_effect_settings_server);
 	// After the four video domains it applies presets to (#25).
-	GDREGISTER_CLASS(VideoPreset);
-	GDREGISTER_CLASS(VideoPresetSettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoPresetSettingsServer);
-	video_preset_settings_server = memnew(VideoPresetSettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoPresetSettingsServer", VideoPresetSettingsServer::get_singleton(), "VideoPresetSettingsServer"));
-	settings_server_manager->register_server(video_preset_settings_server);
+	GDREGISTER_CLASS(GraphicsPreset);
+	GDREGISTER_CLASS(GraphicsPresetSettings);
+	GDREGISTER_ABSTRACT_CLASS(GraphicsPresetSettingsServer);
+	graphics_preset_settings_server = memnew(GraphicsPresetSettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("GraphicsPresetSettingsServer", GraphicsPresetSettingsServer::get_singleton(), "GraphicsPresetSettingsServer"));
+	settings_server_manager->register_server(graphics_preset_settings_server);
 	GDREGISTER_CLASS(AccessibilitySettings);
 	GDREGISTER_CLASS(AccessibilityColorScheme);
 	GDREGISTER_ABSTRACT_CLASS(AccessibilitySettingsServer);
 	accessibility_settings_server = memnew(AccessibilitySettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AccessibilitySettingsServer", AccessibilitySettingsServer::get_singleton(), "AccessibilitySettingsServer"));
 	settings_server_manager->register_server(accessibility_settings_server);
+	GDREGISTER_CLASS(TTSPersonaSetting);
 	GDREGISTER_CLASS(TTSPersonaSettings);
-	GDREGISTER_CLASS(TTSPersonaListSettings);
 	GDREGISTER_ABSTRACT_CLASS(TTSPersonaSettingsServer);
 	tts_persona_settings_server = memnew(TTSPersonaSettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TTSPersonaSettingsServer", TTSPersonaSettingsServer::get_singleton(), "TTSPersonaSettingsServer"));
 	settings_server_manager->register_server(tts_persona_settings_server);
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	// Only with the texture_streaming module (#22); otherwise the domain is missing.
-	GDREGISTER_CLASS(VideoTextureStreamingSettings);
-	GDREGISTER_ABSTRACT_CLASS(VideoTextureStreamingSettingsServer);
-	video_texture_streaming_settings_server = memnew(VideoTextureStreamingSettingsServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("VideoTextureStreamingSettingsServer", VideoTextureStreamingSettingsServer::get_singleton(), "VideoTextureStreamingSettingsServer"));
-	settings_server_manager->register_server(video_texture_streaming_settings_server);
+	GDREGISTER_CLASS(TextureStreamingSettings);
+	GDREGISTER_ABSTRACT_CLASS(TextureStreamingSettingsServer);
+	texture_streaming_settings_server = memnew(TextureStreamingSettingsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("TextureStreamingSettingsServer", TextureStreamingSettingsServer::get_singleton(), "TextureStreamingSettingsServer"));
+	settings_server_manager->register_server(texture_streaming_settings_server);
 #endif
 #ifndef _3D_DISABLED
 	// Not with disable_3d (#28): Camera3D is missing.
@@ -493,6 +513,7 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(PhysicsRayQueryParameters2D);
 	GDREGISTER_CLASS(PhysicsIntersectRayResult2D);
+	GDREGISTER_CLASS(PhysicsIntersectRaysResult2D);
 	GDREGISTER_CLASS(PhysicsPointQueryParameters2D);
 	GDREGISTER_CLASS(PhysicsIntersectPointResult2D);
 	GDREGISTER_CLASS(PhysicsShapeQueryParameters2D);
@@ -542,6 +563,7 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(PhysicsRayQueryParameters3D);
 	GDREGISTER_CLASS(PhysicsIntersectRayResult3D);
+	GDREGISTER_CLASS(PhysicsIntersectRaysResult3D);
 	GDREGISTER_CLASS(PhysicsPointQueryParameters3D);
 	GDREGISTER_CLASS(PhysicsIntersectPointResult3D);
 	GDREGISTER_CLASS(PhysicsShapeQueryParameters3D);
@@ -584,6 +606,12 @@ void unregister_server_types() {
 
 	ServersDebugger::deinitialize();
 	memdelete(shader_types);
+	ResourceLoader::remove_resource_format_loader(resource_loader_subtitle);
+	resource_loader_subtitle.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_subtitle);
+	resource_saver_subtitle.unref();
+	memdelete(subtitle_server);
+	subtitle_server = nullptr;
 	memdelete(tts_server);
 	tts_server = nullptr;
 	// Settings domains unregister from the manager in their destructor, so they go first.
@@ -596,27 +624,27 @@ void unregister_server_types() {
 	camera_3d_settings_server = nullptr;
 #endif
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
-	memdelete(video_texture_streaming_settings_server);
-	video_texture_streaming_settings_server = nullptr;
+	memdelete(texture_streaming_settings_server);
+	texture_streaming_settings_server = nullptr;
 #endif
-	memdelete(video_preset_settings_server);
-	video_preset_settings_server = nullptr;
-	memdelete(video_effect_settings_server);
-	video_effect_settings_server = nullptr;
+	memdelete(graphics_preset_settings_server);
+	graphics_preset_settings_server = nullptr;
+	memdelete(render_effect_settings_server);
+	render_effect_settings_server = nullptr;
 	memdelete(tts_persona_settings_server);
 	tts_persona_settings_server = nullptr;
 	memdelete(accessibility_settings_server);
 	accessibility_settings_server = nullptr;
-	memdelete(video_texture_settings_server);
-	video_texture_settings_server = nullptr;
-	memdelete(video_shadow_settings_server);
-	video_shadow_settings_server = nullptr;
-	memdelete(video_quality_settings_server);
-	video_quality_settings_server = nullptr;
+	memdelete(texture_settings_server);
+	texture_settings_server = nullptr;
+	memdelete(shadow_settings_server);
+	shadow_settings_server = nullptr;
+	memdelete(render_quality_settings_server);
+	render_quality_settings_server = nullptr;
 	memdelete(engine_settings_server);
 	engine_settings_server = nullptr;
-	memdelete(video_window_settings_server);
-	video_window_settings_server = nullptr;
+	memdelete(window_settings_server);
+	window_settings_server = nullptr;
 	memdelete(input_map_settings_server);
 	input_map_settings_server = nullptr;
 	memdelete(input_settings_server);

@@ -1229,6 +1229,18 @@ namespace Godot.NativeInterop
         }
     }
 
+    /// <summary>
+    /// Storable twin of the typed packed array structs above: the same layout, but not a
+    /// <see langword="ref struct"/>, so a class can keep it in a field (<c>PackedArray&lt;T&gt;</c>).
+    /// It is created from, and released through, the typed struct of its element type.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe struct godot_packed_array
+    {
+        internal IntPtr _writeProxy;
+        internal void* _ptr;
+    }
+
     public enum godot_error_handler_type
     {
         ERR_HANDLER_ERROR = 0,
