@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_http_request_target)
 #include "core/io/tcp_server.h"
 #include "scene/main/http_request.h"
 #include "scene/main/http_response.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/http_request_target.h"
 
