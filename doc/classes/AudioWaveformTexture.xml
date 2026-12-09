@@ -35,9 +35,6 @@
 		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0, 0, 0, 0)">
 			The color of the pixels without waveform. Transparent by default.
 		</member>
-		<member name="start_time" type="float" setter="set_start_time" getter="get_start_time" default="0.0">
-			The time in seconds where the drawn part starts.
-		</member>
 		<member name="channels" type="int" setter="set_channels" getter="get_channels" enum="AudioWaveformTexture.ChannelLayout" default="0">
 			Whether both channels are drawn as one waveform or as one band each.
 		</member>
@@ -52,6 +49,10 @@
 		</member>
 		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="AudioWaveformTexture.DrawMode" default="0">
 			What is drawn per column: the peaks or the volume.
+		</member>
+		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="false" />
+		<member name="start_time" type="float" setter="set_start_time" getter="get_start_time" default="0.0">
+			The time in seconds where the drawn part starts.
 		</member>
 		<member name="stream" type="AudioStream" setter="set_stream" getter="get_stream">
 			The stream whose waveform is drawn. Setting another stream decodes it in the background.

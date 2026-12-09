@@ -37,6 +37,9 @@
 			</description>
 		</method>
 	</methods>
+	<members>
+		<member name="auto_translate_mode" type="int" setter="set_auto_translate_mode" getter="get_auto_translate_mode" overrides="Node" enum="Node.AutoTranslateMode" default="2" />
+	</members>
 	<signals>
 		<signal name="window_selected">
 			<param index="0" name="window" type="Window" />

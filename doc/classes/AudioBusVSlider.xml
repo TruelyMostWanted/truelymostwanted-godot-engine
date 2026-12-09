@@ -10,7 +10,7 @@
 		[codeblocks]
 		[gdscript]
 		var slider = AudioBusVSlider.new()
-		slider.bus_name = &quot;Music&quot;
+		slider.bus_name = "Music"
 		add_child(slider)
 		[/gdscript]
 		[csharp]
