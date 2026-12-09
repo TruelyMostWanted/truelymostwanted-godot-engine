@@ -340,7 +340,7 @@ TEST_CASE("[SubtitlesDock][Audio] Dialogue lines with a voice start from the lin
 	// Saved next to the voice, where SubtitlePlayer finds it.
 	CHECK(SubtitlePlayer::get_stream_sidecar_path(media.ptr()) == voice_path.get_basename() + ".srt");
 
-	// One segment with speaker and text; an empty voice has no length, so the reading time is used (at least 1 s).
+	// One segment with speaker and text, as long as the voice (4410 samples at 44100 Hz).
 	const Ref<Subtitle> subtitle = SubtitlesDock::make_source_subtitle(line.ptr(), media);
 	REQUIRE(subtitle.is_valid());
 	REQUIRE(subtitle->get_segment_count() == 1);
@@ -348,9 +348,14 @@ TEST_CASE("[SubtitlesDock][Audio] Dialogue lines with a voice start from the lin
 	CHECK(segment->get_text() == "Ready?");
 	CHECK(segment->get_speaker() == StringName("anna"));
 	CHECK(segment->get_start_time() == 0.0);
-	CHECK(segment->get_end_time() == doctest::Approx(1.0));
+	CHECK(segment->get_end_time() == doctest::Approx(0.1));
+
+	// A voice without samples has no length, so the reading time is used (at least 1 s).
+	Ref<AudioStreamWAV> empty_voice;
+	empty_voice.instantiate();
+	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), empty_voice)->get_segment(0)->get_end_time() == doctest::Approx(1.0));
 	line->set_text(String("Long line. ").repeat(4)); // 44 characters at 15 per second.
-	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), media)->get_segment(0)->get_end_time() == doctest::Approx(44.0 / 15.0));
+	CHECK(SubtitlesDock::make_source_subtitle(line.ptr(), empty_voice)->get_segment(0)->get_end_time() == doctest::Approx(44.0 / 15.0));
 }
 
 static SubtitlesDock *make_dock() {
