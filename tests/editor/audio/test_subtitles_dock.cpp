@@ -315,7 +315,8 @@ TEST_CASE("[SubtitlesDock] Video cutscenes are timing sources, scene cutscenes a
 }
 
 #ifdef MODULE_FLOW_GRAPH_ENABLED
-TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text") {
+// [Audio]: AudioStreamWAV::set_data() locks the AudioServer, so the case needs one (like the AudioStreamWAV tests).
+TEST_CASE("[SubtitlesDock][Audio] Dialogue lines with a voice start from the line text") {
 	Ref<DialogueLineNode> line;
 	line.instantiate();
 	line->set_speaker("anna");
