@@ -130,18 +130,11 @@ TEST_CASE("[SceneTree][DataTableContainer] Layout") {
 		CHECK(box->get_combined_minimum_size().width < width + extra->get_combined_minimum_size().width * 4);
 	}
 
-	SUBCASE("The search field has its own row below the toolbar") {
-		box->set_size(Size2(600, 400));
+	SUBCASE("The search field is the last toolbar child, also after buttons are added") {
+		box->get_toolbar()->add_child(memnew(Button("Extra")));
 		MessageQueue::get_singleton()->flush();
-		LineEdit *search = nullptr;
-		for (int i = 0; i < box->get_child_count(true); i++) {
-			if (LineEdit *line = Object::cast_to<LineEdit>(box->get_child(i, true))) {
-				search = line;
-			}
-		}
-		REQUIRE(search != nullptr);
-		CHECK(search->get_position().y >= box->get_toolbar()->get_position().y + box->get_toolbar()->get_size().y);
-		CHECK(search->get_size().x > box->get_size().x / 2);
+		LineEdit *search = Object::cast_to<LineEdit>(box->get_toolbar()->get_child(-1));
+		CHECK(search != nullptr);
 	}
 
 	SUBCASE("The toolbar buttons follow the bit field") {

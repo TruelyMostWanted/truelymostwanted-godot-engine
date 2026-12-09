@@ -133,6 +133,7 @@ private:
 	void _update_status();
 	void _table_rows_changed(int p_row, int p_count);
 	void _update_history_buttons();
+	void _keep_search_last();
 	void _search_changed(const String &p_text);
 	void _show_goto();
 	void _goto_submitted(const String &p_text);

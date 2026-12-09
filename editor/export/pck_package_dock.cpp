@@ -306,6 +306,13 @@ void PCKPackageDock::_update_folders() {
 }
 
 void PCKPackageDock::_update_table() {
+	// Without a package every toolbar button has nothing to act on.
+	for (int i = 0; i < container->get_toolbar()->get_child_count(); i++) {
+		BaseButton *button = Object::cast_to<BaseButton>(container->get_toolbar()->get_child(i));
+		if (button) {
+			button->set_disabled(package.is_null());
+		}
+	}
 	if (package.is_null()) {
 		container->set_table(Ref<DataTable>());
 		table.unref();

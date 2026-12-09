@@ -347,6 +347,12 @@ void DataTableContainer::update_status() {
 	_update_status();
 }
 
+void DataTableContainer::_keep_search_last() {
+	if (toolbar->get_child_count() > 0 && toolbar->get_child(-1) != search) {
+		toolbar->move_child(search, -1);
+	}
+}
+
 void DataTableContainer::_search_changed(const String &p_text) {
 	if (view.is_valid()) {
 		filter_timer->start(); // The filter scans the file: wait until the typing stops.
@@ -661,7 +667,7 @@ void DataTableContainer::shortcut_input(const Ref<InputEvent> &p_event) {
 	get_viewport()->set_input_as_handled();
 }
 
-// Layout: toolbar, search, grid, status bar, separated by the theme constant.
+// Layout: toolbar (the search field is its last child), grid, status bar, separated by the theme constant.
 
 void DataTableContainer::_notification(int p_what) {
 	switch (p_what) {
@@ -691,6 +697,7 @@ void DataTableContainer::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_status_text_width();
 			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 10, 0));
+			search->set_custom_minimum_size(Size2(get_theme_default_font_size() * 12, 0));
 			update_minimum_size();
 			queue_sort();
 			queue_redraw();
@@ -708,11 +715,6 @@ void DataTableContainer::_notification(int p_what) {
 			if (toolbar_visible) {
 				const float height = toolbar->get_combined_minimum_size().height;
 				fit_child_in_rect(toolbar, Rect2(area.position.x, top, area.size.width, height));
-				top += height + separation;
-			}
-			if (search_visible) {
-				const float height = search->get_combined_minimum_size().height;
-				fit_child_in_rect(search, Rect2(area.position.x, top, area.size.width, height));
 				top += height + separation;
 			}
 			if (status_bar_visible) {
@@ -735,11 +737,6 @@ Size2 DataTableContainer::get_minimum_size() const {
 		const Size2 toolbar_min = toolbar->get_combined_minimum_size();
 		size.width = MAX(size.width, toolbar_min.width);
 		size.height += toolbar_min.height + separation;
-	}
-	if (search_visible) {
-		const Size2 search_min = search->get_combined_minimum_size();
-		size.width = MAX(size.width, search_min.width);
-		size.height += search_min.height + separation;
 	}
 	if (status_bar_visible) {
 		// The texts clip and the paging bar collapses, so the bar needs no more than the shortest form of it.
@@ -1151,7 +1148,10 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	search->set_placeholder(RTR("Search"));
 	search->set_clear_button_enabled(true);
 	search->connect(SceneStringName(text_changed), callable_mp(this, &DataTableContainer::_search_changed));
-	add_child(search, false, INTERNAL_MODE_FRONT);
+	// The search field ends the last toolbar line when it fits there, and wraps to a line of its own when it does not.
+	search->set_h_size_flags(SIZE_EXPAND_FILL);
+	toolbar->add_child(search);
+	toolbar->connect("child_order_changed", callable_mp(this, &DataTableContainer::_keep_search_last));
 
 	grid = p_grid;
 	add_child(grid, false, INTERNAL_MODE_FRONT);
