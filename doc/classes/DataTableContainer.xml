@@ -87,9 +87,9 @@
 			</description>
 		</method>
 		<method name="get_toolbar" qualifiers="const">
-			<return type="HBoxContainer" />
+			<return type="HFlowContainer" />
 			<description>
-				Returns the toolbar. It holds the four built-in buttons (shown as set in [member toolbar_buttons]); children you add come after them.
+				Returns the toolbar. It holds the four built-in buttons (shown as set in [member toolbar_buttons]); children you add come after them. It is a [HFlowContainer]: when the table is narrow, the buttons wrap to a second line.
 			</description>
 		</method>
 		<method name="get_view" qualifiers="const">

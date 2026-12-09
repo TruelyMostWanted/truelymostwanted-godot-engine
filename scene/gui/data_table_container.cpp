@@ -43,6 +43,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
@@ -1126,7 +1127,7 @@ DataTableContainer::DataTableContainer() :
 		DataTableContainer(memnew(DataTableGrid)) {}
 
 DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
-	toolbar = memnew(HBoxContainer);
+	toolbar = memnew(HFlowContainer);
 	add_child(toolbar, false, INTERNAL_MODE_FRONT);
 	const auto add_toolbar_button = [&](const String &p_text, void (DataTableContainer::*p_method)()) {
 		Button *button = memnew(Button);

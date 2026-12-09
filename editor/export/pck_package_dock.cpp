@@ -58,6 +58,7 @@
 #include "scene/gui/check_box.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/split_container.h"
@@ -954,7 +955,7 @@ PCKPackageDock::PCKPackageDock() {
 	SET_DRAG_FORWARDING_GCDU(grid, PCKPackageDock);
 	split->add_child(container);
 
-	HBoxContainer *toolbar = container->get_toolbar();
+	HFlowContainer *toolbar = container->get_toolbar();
 	add_folder_button = DataTableActions::make_tool_button(TTR("Add all files of a folder, with their paths."));
 	add_folder_button->set_text(TTR("Add Folder..."));
 	add_folder_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_file_dialog).bind(FILE_ACTION_ADD_FOLDER));

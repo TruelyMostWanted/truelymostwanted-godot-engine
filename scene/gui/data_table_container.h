@@ -41,6 +41,7 @@ class DataTableLoadTask;
 class DataTableSchema;
 class SerializerOptions;
 class HBoxContainer;
+class HFlowContainer;
 class Label;
 class LineEdit;
 class OptionButton;
@@ -64,7 +65,7 @@ public:
 
 private:
 	DataTableGrid *grid = nullptr;
-	HBoxContainer *toolbar = nullptr;
+	HFlowContainer *toolbar = nullptr;
 	Button *add_button = nullptr;
 	Button *remove_button = nullptr;
 	Button *undo_button = nullptr;
@@ -205,7 +206,7 @@ public:
 	UndoRedo *get_undo_redo() const { return _get_undo_redo(); }
 
 	DataTableGrid *get_grid() const { return grid; }
-	HBoxContainer *get_toolbar() const { return toolbar; }
+	HFlowContainer *get_toolbar() const { return toolbar; }
 	// The toolbar buttons (not bound): a host can give them icons and tooltips.
 	Button *get_add_button() const { return add_button; }
 	Button *get_remove_button() const { return remove_button; }

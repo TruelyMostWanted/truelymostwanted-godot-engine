@@ -64,6 +64,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
@@ -1045,7 +1046,7 @@ DataTreeEditor::DataTreeEditor() {
 	content->add_child(container);
 
 	// The toolbar of the container (add, remove, undo, redo) gets the File menu in front and the file actions after.
-	HBoxContainer *toolbar = container->get_toolbar();
+	HFlowContainer *toolbar = container->get_toolbar();
 	file_menu = memnew(MenuButton);
 	file_menu->set_text(TTR("File"));
 	file_menu->set_flat(false);

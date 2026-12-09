@@ -2447,7 +2447,7 @@ SubtitlesDock::SubtitlesDock() {
 	table_view->connect("undo_requested", callable_mp(this, &SubtitlesDock::_undo_requested));
 	table_view->connect("redo_requested", callable_mp(this, &SubtitlesDock::_redo_requested));
 	// The segment actions sit next to Undo and Redo of the table they act on.
-	HBoxContainer *segment_toolbar = table_view->get_toolbar();
+	HFlowContainer *segment_toolbar = table_view->get_toolbar();
 	segment_toolbar->add_child(memnew(VSeparator));
 	add_button = _subtitles_dock_make_button(this, TTR("Add Segment"), TTR("Add a two-second segment at the playhead."), "subtitles_dock/add_segment");
 	add_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_add_segment));

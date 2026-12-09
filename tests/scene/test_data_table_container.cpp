@@ -118,6 +118,17 @@ TEST_CASE("[SceneTree][DataTableContainer] Layout") {
 		CHECK(box->get_grid()->get_size().y > height);
 	}
 
+	SUBCASE("Added toolbar buttons wrap instead of widening the minimum size") {
+		const float width = box->get_combined_minimum_size().width;
+		Button *extra = nullptr;
+		for (int i = 0; i < 12; i++) {
+			extra = memnew(Button("A wide toolbar button"));
+			box->get_toolbar()->add_child(extra);
+		}
+		// Twelve buttons in a row would need twelve times the width of one.
+		CHECK(box->get_combined_minimum_size().width < width + extra->get_combined_minimum_size().width * 4);
+	}
+
 	SUBCASE("The toolbar buttons follow the bit field") {
 		const BitField<DataTableContainer::ToolbarButton> default_buttons = box->get_toolbar_buttons();
 		CHECK(default_buttons.has_flag(DataTableContainer::TOOLBAR_ADD_ROW));
