@@ -1023,12 +1023,12 @@ TEST_CASE("[DataTable][Array] A column of resources in files and built-in ones k
 			CHECK(errors.messages.size() == 0);
 			check_mixed_rows(forms, back_conditions, back_achievements);
 		}
-		// The DataTable: Create Table and back, with the columns of the class and with flattened nested resources.
-		Ref<SerializerOptions> flatten;
-		flatten.instantiate();
-		flatten->set_nested_mode(SerializerOptions::NESTED_FLATTEN);
-		for (const Ref<SerializerOptions> &options : { Ref<SerializerOptions>(), flatten }) {
-			INFO(options.is_valid() ? "DataTable, flatten" : "DataTable");
+		// The DataTable: Create Table and back, in every nested mode.
+		for (const SerializerOptions::NestedLayout mode : { SerializerOptions::NESTED_DEFAULT, SerializerOptions::NESTED_FLATTEN, SerializerOptions::NESTED_OBJECT, SerializerOptions::NESTED_PATH }) {
+			INFO("DataTable, nested mode ", int(mode));
+			Ref<SerializerOptions> options;
+			options.instantiate();
+			options->set_nested_mode(mode);
 			const Ref<DataTable> conditions_table = DataTable::create_from_array(conditions, Ref<DataTableSchema>(), options);
 			const Ref<DataTable> achievements_table = DataTable::create_from_array(achievements, Ref<DataTableSchema>(), options);
 			REQUIRE(conditions_table.is_valid());
@@ -1059,6 +1059,37 @@ TEST_CASE("[DataTable][Array] A record written as the text of a path column is r
 	REQUIRE(back.size() == 2);
 	check_mixed_value(Ref<ArrayTestAchievement>(back[0])->get_icon(), MIXED_FILE, 0);
 	check_mixed_value(Ref<ArrayTestAchievement>(back[1])->get_icon(), MIXED_EMBEDDED, 1);
+}
+
+TEST_CASE("[DataTable][Array] A path inside a record that does not load or is of another class leaves the field null with a warning") {
+	PathGuard file;
+	make_achievements(file);
+	PathGuard other;
+	other.resource = make_item("other", 1, 1.0);
+	other.resource->set_path("res://array_test_other_item.tres", true);
+	Ref<FileAccess> csv = FileAccess::open("user://test_data_table_record_paths.csv", FileAccess::WRITE);
+	REQUIRE(csv.is_valid());
+	csv->store_string("title,icon\n"
+					  "missing,\"{ \"\"$type\"\": \"\"ArrayTestCondition\"\", \"\"kind\"\": \"\"a\"\", \"\"next\"\": \"\"res://array_test_missing.tres\"\" }\"\n"
+					  "other,\"{ \"\"$type\"\": \"\"ArrayTestCondition\"\", \"\"kind\"\": \"\"b\"\", \"\"next\"\": \"\"res://array_test_other_item.tres\"\" }\"\n");
+	csv.unref();
+	TypedArray<ArrayTestAchievement> back;
+	ErrorCollector errors;
+	REQUIRE(DataTable::load_array("user://test_data_table_record_paths.csv", back) == OK);
+	REQUIRE(back.size() == 2);
+	const char *kinds[] = { "a", "b" };
+	for (int row = 0; row < 2; row++) {
+		INFO("row ", row);
+		const Ref<ArrayTestCondition> icon = Ref<ArrayTestAchievement>(back[row])->get_icon();
+		REQUIRE(icon.is_valid()); // The record is kept; only its field is left out.
+		CHECK(icon->get_kind() == kinds[row]);
+		CHECK(icon->get_next().is_null());
+	}
+	int warnings = 0;
+	for (const String &message : errors.messages) {
+		warnings += message.contains("The column \"icon\": 2 cells");
+	}
+	CHECK(warnings == 1);
 }
 
 } // namespace TestDataTableArray
