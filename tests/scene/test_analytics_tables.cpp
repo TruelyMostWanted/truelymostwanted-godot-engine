@@ -312,13 +312,52 @@ TEST_CASE("[Achievements] set_from_data_table() skips empty rows and does not ad
 	CHECK(Ref<Achievement>(achievements->get_entries()[0]) == only_id);
 }
 
+// The rows that validate() reports as a repeated id.
+static PackedInt32Array duplicate_rows(const Ref<DataTable> &p_table) {
+	PackedInt32Array rows;
+	const Ref<DataTableValidation> issues = p_table->validate();
+	for (int i = 0; i < issues->get_issue_count(); i++) {
+		if (issues->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY && issues->get_issue_column_name(i) == "id") {
+			rows.push_back(issues->get_issue_row(i));
+		}
+	}
+	return rows;
+}
+
+TEST_CASE("[Statistics][Achievements] to_data_table() marks the id column unique, validate() reports an id used twice") {
+	Ref<Statistics> statistics;
+	statistics.instantiate();
+	TypedArray<Statistic> stats;
+	for (int i = 0; i < 2; i++) {
+		Ref<Statistic> statistic;
+		statistic.instantiate();
+		statistic->set_id("kills");
+		stats.push_back(statistic);
+	}
+	statistics->set_entries(stats);
+	CHECK(duplicate_rows(statistics->to_data_table()) == PackedInt32Array({ 1 }));
+
+	Ref<Achievements> achievements;
+	achievements.instantiate();
+	TypedArray<Achievement> list;
+	for (const char *id : { "slayer", "first_blood", "slayer" }) {
+		Ref<Achievement> achievement;
+		achievement.instantiate();
+		achievement->set_id(id);
+		list.push_back(achievement);
+	}
+	achievements->set_entries(list);
+	CHECK(duplicate_rows(achievements->to_data_table()) == PackedInt32Array({ 2 }));
+}
+
 #ifdef TOOLS_ENABLED
-TEST_CASE("[Achievements][Editor] the Data Table dock marks a conditions cell that does not parse with a warning") {
+TEST_CASE("[Achievements][Editor] a refused edit in the Data Table dock reverts the cell and keeps the reason") {
 	Ref<Achievements> achievements;
 	achievements.instantiate();
 	Ref<Achievement> achievement;
 	achievement.instantiate();
 	achievement->set_id("a");
+	achievement->set_display_name("A");
 	TypedArray<Achievement> list;
 	list.push_back(achievement);
 	achievements->set_entries(list);
@@ -333,13 +372,29 @@ TEST_CASE("[Achievements][Editor] the Data Table dock marks a conditions cell th
 	const int conditions_column = file->find_column("conditions");
 	const int name_column = file->find_column("display_name");
 	REQUIRE(conditions_column >= 0);
+
+	// A condition text that does not parse: the achievement keeps its old (empty) conditions, the cell shows them again.
 	file->get_table()->set_cell(0, conditions_column, "kills >>> 1");
-	CHECK(file->get_cell_state(0, conditions_column) == DataFileTable::CELL_STATE_WARNING);
-	CHECK_FALSE(file->get_cell_message(0, conditions_column).is_empty());
-	CHECK(file->get_cell_state(0, name_column) == DataFileTable::CELL_STATE_NONE);
-	file->get_table()->set_cell(0, conditions_column, "kills > 1");
-	CHECK(file->get_cell_state(0, conditions_column) == DataFileTable::CELL_STATE_NONE);
-	CHECK(file->get_cell_message(0, conditions_column).is_empty());
+	ERR_PRINT_OFF;
+	file->flush();
+	ERR_PRINT_ON;
+	CHECK(String(file->get_table()->get_cell(0, conditions_column)).is_empty());
+	CHECK(file->get_last_error_message().contains("do not parse"));
+	CHECK(file->take_last_error() == ERR_PARSE_ERROR);
+	CHECK(file->get_last_error_message().is_empty());
+
+	// A new row whose id is taken: nothing changes, the row stays and is empty again.
+	file->get_table()->add_row();
+	file->get_table()->set_cell(1, file->find_column("id"), "a");
+	ERR_PRINT_OFF;
+	file->flush();
+	ERR_PRINT_ON;
+	CHECK(file->get_row_count() == 2);
+	CHECK_FALSE(file->get_table()->has_cell(1, file->find_column("id")));
+	CHECK(file->get_last_error_message().contains("twice"));
+	CHECK(file->take_last_error() == ERR_INVALID_DATA);
+	REQUIRE(achievements->get_entries().size() == 1);
+	CHECK(String(file->get_table()->get_cell(0, name_column)) == "A");
 }
 #endif
 

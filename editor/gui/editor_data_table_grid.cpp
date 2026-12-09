@@ -144,7 +144,6 @@ Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
 		case DataFileTable::CELL_STATE_INVALID:
 			return get_theme_color(SNAME("error_color"), EditorStringName(Editor));
 		case DataFileTable::CELL_STATE_MISSING:
-		case DataFileTable::CELL_STATE_WARNING:
 			return get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
 		case DataFileTable::CELL_STATE_MODIFIED:
 			return get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
@@ -168,10 +167,8 @@ Color EditorDataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 		return color;
 	}
 	const DataFileTable *source = file.ptr();
-	// Invalid values stay readable in the error color, values the resource did not take in the warning color; gaps and
-	// pending edits are marked by their background.
-	const DataFileTable::CellState state = source ? source->get_cell_state(p_row, p_column) : DataFileTable::CELL_STATE_NONE;
-	return state == DataFileTable::CELL_STATE_INVALID || state == DataFileTable::CELL_STATE_WARNING ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
+	// Invalid values stay readable in the error color; gaps and pending edits are marked by their background.
+	return source && source->get_cell_state(p_row, p_column) == DataFileTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
 }
 
 String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {

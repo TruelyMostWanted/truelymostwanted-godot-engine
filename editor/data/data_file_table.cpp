@@ -39,6 +39,7 @@
 #include "core/io/json.h"
 #include "core/io/record_reader.h"
 #include "core/io/record_writer.h"
+#include "core/io/resource_error_capture.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
@@ -46,7 +47,6 @@
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
-#include "scene/resources/achievements.h"
 #include "servers/subtitle/subtitle.h"
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
@@ -810,9 +810,14 @@ protected:
 		return empty;
 	}
 
+	// After a refused write-back the table keeps its row count: rows the resource did not take come back empty.
+	bool keep_row_count = false;
+
 	virtual void _load() override {
-		const int kept_rows = _count_empty_rows();
 		const Ref<DataTable> source = resource->call(SNAME("to_data_table"));
+		const int source_rows = source.is_valid() ? source->get_row_count() : 0;
+		const int kept_rows = keep_row_count ? MAX(0, table->get_row_count() - source_rows) : _count_empty_rows();
+		keep_row_count = false;
 		table->clear_rows();
 		table->set_columns(source.is_valid() ? source->get_columns() : TypedArray<DataTableColumn>());
 		if (source.is_valid()) {
@@ -824,43 +829,18 @@ protected:
 	}
 
 	virtual void _commit() override {
+		ResourceErrorCapture capture; // The resource prints why it refuses a table; the dock shows it.
 		const Error err = Error(int(resource->call(SNAME("set_from_data_table"), table)));
 		if (err != OK) {
-			// The resource did not take the table: the edit stays in the table and is written again with the next one.
-			dirty = true;
-			last_error = err; // The dock shows it; the resource says why in the console.
+			// The table shows the resource again: a refused cell reverts to the value the resource kept.
+			last_error = err;
+			last_error_message = capture.get_message();
+			keep_row_count = true;
+			reload_after_commit = true;
 		}
-	}
-
-	// Why the resource cannot take a cell, empty when it can: a condition text of Achievements that does not parse
-	// (the achievement keeps its old conditions, a new one is not added).
-	String _get_cell_warning(int p_row, int p_column) const {
-		if (!Object::cast_to<Achievements>(resource.ptr()) || table->get_column_name(p_column) != SNAME("conditions") || !table->has_cell(p_row, p_column)) {
-			return String();
-		}
-		TypedArray<AchievementCondition> conditions;
-		String error;
-		return Achievements::parse_conditions_text(String(table->get_cell(p_row, p_column)), conditions, error) == OK ? String() : error;
 	}
 
 public:
-	virtual CellState get_cell_state(int p_row, int p_column) const override {
-		const CellState state = DataFileTable::get_cell_state(p_row, p_column);
-		if (state != CELL_STATE_NONE) {
-			return state;
-		}
-		return _get_cell_warning(p_row, p_column).is_empty() ? CELL_STATE_NONE : CELL_STATE_WARNING;
-	}
-
-	virtual String get_cell_message(int p_row, int p_column) const override {
-		const String message = DataFileTable::get_cell_message(p_row, p_column);
-		if (!message.is_empty()) {
-			return message;
-		}
-		const String warning = _get_cell_warning(p_row, p_column);
-		return warning.is_empty() ? String() : vformat(TTR("The conditions do not parse; the achievement keeps its old ones (a new one is not added): %s"), warning);
-	}
-
 	static bool is_table_resource(const Ref<Resource> &p_resource) {
 		return p_resource.is_valid() && p_resource->has_method(SNAME("to_data_table")) && p_resource->has_method(SNAME("set_from_data_table"));
 	}

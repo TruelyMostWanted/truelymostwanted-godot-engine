@@ -57,7 +57,6 @@ public:
 		CELL_STATE_INVALID, // An issue of set_issues().
 		CELL_STATE_MISSING, // A missing translation.
 		CELL_STATE_MODIFIED, // A pending edit that is written on Save (SQLite).
-		CELL_STATE_WARNING, // A value the resource cannot take; it keeps its old value (an Achievements condition text).
 	};
 
 	// Where a table is in a resource: the source `kind`, the `key` the source finds it by (a top-level key, an
@@ -108,6 +107,7 @@ protected:
 	bool dirty = false; // The table was edited: flush() writes it to the resource.
 	bool keep_origin = false; // flush() keeps origin: the rows stay related to the source rows (SQLite).
 	Error last_error = OK; // The error of the last write-back, see take_last_error().
+	String last_error_message; // The errors the resource printed when it refused the last write-back.
 	bool reload_after_commit = false; // The resource differs from the table after _commit(): flush() reloads.
 
 	// Reads the resource into `table` (with _fill()).
@@ -166,9 +166,12 @@ public:
 	virtual void clear_text_notice() {}
 	// The error of the last write-back (a Key that is taken: ERR_ALREADY_EXISTS), then OK again.
 	Error get_last_error() const { return last_error; }
+	// Why a resource refused the last write-back (the errors it printed, one per line); empty for the other sources.
+	String get_last_error_message() const { return last_error_message; }
 	Error take_last_error() {
 		const Error err = last_error;
 		last_error = OK;
+		last_error_message = String();
 		return err;
 	}
 
