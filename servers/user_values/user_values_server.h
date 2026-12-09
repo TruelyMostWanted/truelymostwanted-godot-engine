@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/file_access.h"
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "servers/user_values/user_values.h"
@@ -37,7 +38,7 @@
 // Small values a game keeps between runs (#759), like "tutorial seen" or the last save slot. Every Variant type
 // without objects: objects, resources, RIDs, callables and signals are refused, so a changed file cannot load code.
 // One binary file `user://user_values.bin`, written whole to `<file>.tmp` and moved over the old file. Saved at the
-// end of a frame with changes (Main::iteration()) and on quit. Project settings `application/user_values/`:
+// end of a frame with changes (Main::iteration(), at most once per second) and on quit. Project settings `application/user_values/`:
 // `max_size_kb` (a write over the limit fails and changes nothing) and `encryption_key` (FileAccessEncrypted).
 // The values load on the first call, or at the start of a game. Main thread only.
 class UserValuesServer : public Object {
@@ -57,6 +58,11 @@ private:
 	static constexpr uint32_t FILE_MAGIC = 0x4C415655; // "UVAL" in little endian.
 	static constexpr uint32_t FILE_FORMAT_VERSION = 1;
 	static constexpr int DICTIONARY_HEADER_SIZE = 8; // Type and entry count of an encoded Dictionary.
+	static constexpr int FILE_HEADER_SIZE = 12; // Magic, format version, payload length.
+	static constexpr int64_t FILE_OVERHEAD = 64 * 1024; // Header and encryption on top of max_size_kb.
+	// At most one automatic save and one debugger update per interval; save() and quit always write.
+	static constexpr uint64_t SAVE_INTERVAL_MSEC = 1000;
+	static constexpr uint64_t DEBUGGER_INTERVAL_MSEC = 500;
 
 	struct Entry {
 		Variant value;
@@ -72,6 +78,8 @@ private:
 	bool dirty = false;
 	bool save_failed = false; // The last save failed: process() waits for the next change instead of retrying every frame.
 	bool debugger_dirty = false;
+	uint64_t next_save_msec = 0;
+	uint64_t next_debugger_msec = 0;
 	bool file_unmovable = false; // A file that failed to load could not be moved to `.bad`: save() refuses to overwrite it.
 
 	void _ensure_loaded();
@@ -81,6 +89,11 @@ private:
 	int64_t _get_max_size() const;
 	String _get_encryption_key() const;
 	static bool _is_storable(const Variant &p_value, int p_depth);
+	// Same type, same container element types and same content.
+	static bool _is_same_value(const Variant &p_a, const Variant &p_b, int p_depth);
+	Ref<FileAccess> _open_file(const String &p_path, FileAccess::ModeFlags p_mode, Error &r_error) const;
+	// Reads <file>.tmp back: complete, with the header of a payload of p_length bytes.
+	bool _is_written(const String &p_temp_path, int p_length) const;
 	static int _get_encoded_size(const Variant &p_value);
 	// Reads the file into `entries`; the caller has emptied them.
 	Error _read_file();
@@ -111,7 +124,8 @@ public:
 
 	// Engine hooks, not bound. start(): Main::start() of a game loads the values and sends them to the debugger.
 	void start();
-	// Main::iteration(): saves a dirty file at the end of the frame and updates the debugger view.
+	// Main::iteration(): saves a dirty file at the end of the frame, at most once per SAVE_INTERVAL_MSEC, and updates
+	// the debugger view at most once per DEBUGGER_INTERVAL_MSEC.
 	void process();
 	// Main::cleanup(): saves a dirty file on quit.
 	void finish();

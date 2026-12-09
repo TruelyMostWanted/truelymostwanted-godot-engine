@@ -40,7 +40,7 @@ class Tree;
 class UserValuesDebuggerPlugin : public EditorDebuggerPlugin {
 	GDCLASS(UserValuesDebuggerPlugin, EditorDebuggerPlugin);
 
-	HashMap<int, Tree *> trees; // Session index -> tab.
+	HashMap<int, ObjectID> trees; // Session index -> tab; the session owns the tab, so it is looked up by id.
 
 	void _update_tree(Tree *p_tree, const Dictionary &p_values);
 

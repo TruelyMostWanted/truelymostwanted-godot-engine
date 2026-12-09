@@ -377,4 +377,118 @@ TEST_CASE("[UserValuesServer] Erase and clear are saved") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[UserValuesServer] Typed containers of objects are refused") {
+	UserValuesServer *server = make_server(make_file_path("typed_objects"));
+	Array objects;
+	objects.set_typed(Variant::OBJECT, SNAME("Resource"), Variant());
+	Dictionary object_values;
+	object_values.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, SNAME("Resource"), Variant());
+	Dictionary object_keys;
+	object_keys.set_typed(Variant::OBJECT, SNAME("Resource"), Variant(), Variant::INT, StringName(), Variant());
+	ERR_PRINT_OFF;
+	CHECK(server->set_value("objects", objects) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("object_values", object_values) == ERR_INVALID_PARAMETER);
+	CHECK(server->set_value("object_keys", object_keys) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(server->get_keys().is_empty());
+	memdelete(server);
+}
+
+TEST_CASE("[UserValuesServer] Typed and untyped arrays with the same content differ") {
+	UserValuesServer *server = make_server(make_file_path("typed_equality"));
+	changes.clear();
+	server->connect(SNAME("value_changed"), callable_mp_static(&record_change));
+	Array typed;
+	typed.set_typed(Variant::INT, StringName(), Variant());
+	typed.push_back(1);
+	Array untyped;
+	untyped.push_back(1);
+	CHECK(server->set_value("list", typed) == OK);
+	CHECK(server->set_value("list", untyped) == OK);
+	CHECK(server->set_value("list", untyped.duplicate()) == OK); // Equal: no signal.
+	CHECK(changes.size() == 2);
+	CHECK(Array(server->get_value("list")).is_typed() == false);
+	changes.clear();
+	memdelete(server);
+}
+
+TEST_CASE("[UserValuesServer] Frame-end save, at most once per interval") {
+	const String path = make_file_path("frame_end");
+	UserValuesServer *server = make_server(path);
+	CHECK(server->set_value("slot", 1) == OK);
+	server->process();
+	CHECK_FALSE(server->is_dirty());
+	CHECK(FileAccess::exists(path));
+
+	CHECK(server->set_value("slot", 2) == OK);
+	server->process(); // Within the interval: no second write.
+	CHECK(server->is_dirty());
+	UserValuesServer *between = make_server(path);
+	CHECK(between->get_value("slot") == Variant(1));
+	memdelete(between);
+
+	server->finish(); // Quit always writes.
+	CHECK_FALSE(server->is_dirty());
+	memdelete(server);
+	UserValuesServer *loaded = make_server(path);
+	CHECK(loaded->get_value("slot") == Variant(2));
+	memdelete(loaded);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[UserValuesServer] A cut-off file and a file over the limit move to .bad") {
+	const String path = make_file_path("broken");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_32(0x4C415655); // "UVAL"
+		file->store_32(1);
+		file->store_32(100); // 100 bytes announced, 10 written.
+		file->store_buffer(Vector<uint8_t>({ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }));
+	}
+	UserValuesServer *server = make_server(path);
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK(FileAccess::exists(path + ".bad"));
+
+	CHECK(server->set_value("big", String("x").repeat(2000)) == OK);
+	REQUIRE(server->save() == OK);
+	const Variant old_limit = GLOBAL_GET(UserValuesServer::SETTING_MAX_SIZE_KB);
+	set_project_setting(UserValuesServer::SETTING_MAX_SIZE_KB, 1);
+	const Vector<uint8_t> big_bytes = FileAccess::get_file_as_bytes(path);
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK(server->get_keys().is_empty());
+	CHECK(FileAccess::get_file_as_bytes(path + ".bad") == big_bytes);
+	set_project_setting(UserValuesServer::SETTING_MAX_SIZE_KB, old_limit);
+	memdelete(server);
+	DirAccess::remove_absolute(path + ".bad");
+}
+
+TEST_CASE("[UserValuesServer] A broken file that cannot move to .bad is never overwritten") {
+	const String path = make_file_path("unmovable");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("not a user values file");
+	}
+	const Vector<uint8_t> old_bytes = FileAccess::get_file_as_bytes(path);
+	// A folder where the .bad file goes: the move fails.
+	REQUIRE(DirAccess::make_dir_absolute(path + ".bad") == OK);
+
+	UserValuesServer *server = make_server(path);
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == ERR_FILE_UNRECOGNIZED);
+	CHECK(server->set_value("slot", 1) == OK);
+	CHECK(server->save() == ERR_FILE_CANT_WRITE);
+	ERR_PRINT_ON;
+	CHECK(FileAccess::get_file_as_bytes(path) == old_bytes);
+	memdelete(server);
+	DirAccess::remove_absolute(path + ".bad");
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestUserValuesServer

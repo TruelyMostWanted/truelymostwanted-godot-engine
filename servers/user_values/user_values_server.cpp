@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "core/os/thread.h"
 
 UserValuesServer *UserValuesServer::singleton = nullptr;
@@ -86,6 +87,45 @@ bool UserValuesServer::_is_storable(const Variant &p_value, int p_depth) {
 		}
 		default: {
 			return true;
+		}
+	}
+}
+
+bool UserValuesServer::_is_same_value(const Variant &p_a, const Variant &p_b, int p_depth) {
+	if (p_depth > Variant::MAX_RECURSION_DEPTH || p_a.get_type() != p_b.get_type()) {
+		return false;
+	}
+	// Variant's == ignores the element types of containers and compares 1 and 1.0 as equal: both are changes here.
+	switch (p_a.get_type()) {
+		case Variant::ARRAY: {
+			const Array a = p_a;
+			const Array b = p_b;
+			if (a.get_typed_builtin() != b.get_typed_builtin() || a.get_typed_class_name() != b.get_typed_class_name() || a.size() != b.size()) {
+				return false;
+			}
+			for (int i = 0; i < a.size(); i++) {
+				if (!_is_same_value(a[i], b[i], p_depth + 1)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		case Variant::DICTIONARY: {
+			const Dictionary a = p_a;
+			const Dictionary b = p_b;
+			if (a.get_typed_key_builtin() != b.get_typed_key_builtin() || a.get_typed_value_builtin() != b.get_typed_value_builtin() || a.get_typed_key_class_name() != b.get_typed_key_class_name() || a.get_typed_value_class_name() != b.get_typed_value_class_name() || a.size() != b.size()) {
+				return false;
+			}
+			for (const KeyValue<Variant, Variant> &kv : a) {
+				const Variant *other = b.getptr(kv.key);
+				if (!other || !_is_same_value(kv.value, *other, p_depth + 1)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		default: {
+			return p_a == p_b;
 		}
 	}
 }
@@ -173,16 +213,23 @@ Error UserValuesServer::_load_file() {
 	return error;
 }
 
-Error UserValuesServer::_read_file() {
+Ref<FileAccess> UserValuesServer::_open_file(const String &p_path, FileAccess::ModeFlags p_mode, Error &r_error) const {
 	const String key = _get_encryption_key();
-	Ref<FileAccess> file;
-	Error error = OK;
 	if (key.is_empty()) {
-		file = FileAccess::open(file_path, FileAccess::READ, &error);
-	} else {
-		file = FileAccess::open_encrypted_pass(file_path, FileAccess::READ, key);
-		error = ERR_FILE_CORRUPT;
+		return FileAccess::open(p_path, p_mode, &r_error);
 	}
+	Ref<FileAccess> file = FileAccess::open_encrypted_pass(p_path, p_mode, key);
+	r_error = file.is_valid() ? OK : ERR_FILE_CORRUPT;
+	return file;
+}
+
+Error UserValuesServer::_read_file() {
+	// The size is checked before the file is opened: an encrypted file is read and decrypted whole on open.
+	const int64_t max_size = _get_max_size();
+	const int64_t file_size = FileAccess::get_size(file_path);
+	ERR_FAIL_COND_V_MSG(file_size > max_size + FILE_OVERHEAD, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is %d bytes, over application/user_values/max_size_kb (%d bytes).", file_path, file_size, max_size));
+	Error error = OK;
+	Ref<FileAccess> file = _open_file(file_path, FileAccess::READ, error);
 	ERR_FAIL_COND_V_MSG(file.is_null(), error, vformat("UserValuesServer: cannot read \"%s\". With an encryption_key the key may be wrong or the file not encrypted.", file_path));
 
 	const uint32_t magic = file->get_32();
@@ -190,6 +237,7 @@ Error UserValuesServer::_read_file() {
 	const uint32_t version = file->get_32();
 	ERR_FAIL_COND_V_MSG(version == 0 || version > FILE_FORMAT_VERSION, ERR_FILE_UNRECOGNIZED, vformat("UserValuesServer: \"%s\" has the unknown format version %d.", file_path, version));
 	const uint32_t length = file->get_32();
+	ERR_FAIL_COND_V_MSG(int64_t(length) > max_size, ERR_FILE_CORRUPT, vformat("UserValuesServer: the values in \"%s\" are %d bytes, over application/user_values/max_size_kb (%d bytes).", file_path, length, max_size));
 	const uint64_t remaining = file->get_length() - file->get_position();
 	ERR_FAIL_COND_V_MSG(uint64_t(length) > remaining, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is cut off.", file_path));
 	const Vector<uint8_t> payload = file->get_buffer(length);
@@ -228,7 +276,7 @@ Error UserValuesServer::set_value(const String &p_key, const Variant &p_value) {
 	_ensure_loaded();
 
 	const Entry *old = entries.getptr(p_key);
-	if (old && old->value.get_type() == p_value.get_type() && old->value == p_value) {
+	if (old && _is_same_value(old->value, p_value, 0)) {
 		return OK;
 	}
 	const int key_size = _get_encoded_size(p_key);
@@ -315,6 +363,21 @@ Ref<UserValues> UserValuesServer::get_values() {
 	return values;
 }
 
+bool UserValuesServer::_is_written(const String &p_temp_path, int p_length) const {
+	Error error = OK;
+	Ref<FileAccess> file = _open_file(p_temp_path, FileAccess::READ, error);
+	if (file.is_null()) {
+		return false;
+	}
+	if (file->get_length() != uint64_t(FILE_HEADER_SIZE + p_length)) {
+		return false;
+	}
+	const uint32_t magic = file->get_32();
+	const uint32_t version = file->get_32();
+	const uint32_t length = file->get_32();
+	return magic == FILE_MAGIC && version == FILE_FORMAT_VERSION && length == uint32_t(p_length);
+}
+
 Error UserValuesServer::save() {
 	USER_VALUES_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	_ensure_loaded();
@@ -337,24 +400,20 @@ Error UserValuesServer::save() {
 	}
 	// Written whole to <file>.tmp and moved over the old file: a failed write leaves the old file as it was.
 	const String temp_path = file_path + ".tmp";
-	const String key = _get_encryption_key();
-	Ref<FileAccess> file;
-	if (key.is_empty()) {
-		file = FileAccess::open(temp_path, FileAccess::WRITE, &error);
-	} else {
-		file = FileAccess::open_encrypted_pass(temp_path, FileAccess::WRITE, key);
-	}
+	Ref<FileAccess> file = _open_file(temp_path, FileAccess::WRITE, error);
 	if (file.is_null()) {
 		save_failed = true;
 		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("UserValuesServer.save(): cannot open \"%s\" for writing.", temp_path));
 	}
-	file->store_32(FILE_MAGIC);
-	file->store_32(FILE_FORMAT_VERSION);
-	file->store_32(uint32_t(length));
-	file->store_buffer(payload);
+	bool stored = file->store_32(FILE_MAGIC);
+	stored = stored && file->store_32(FILE_FORMAT_VERSION);
+	stored = stored && file->store_32(uint32_t(length));
+	stored = stored && file->store_buffer(payload);
 	const Error file_error = file->get_error();
 	file.unref(); // Closes the file; an encrypted file is written here.
-	if (file_error != OK && file_error != ERR_FILE_EOF) {
+	// Read back before the move: a short or broken <file>.tmp (disk full) never replaces the good file.
+	const bool written = stored && (file_error == OK || file_error == ERR_FILE_EOF) && _is_written(temp_path, length);
+	if (!written) {
 		DirAccess::remove_absolute(temp_path);
 		save_failed = true;
 		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("UserValuesServer.save(): cannot write \"%s\".", temp_path));
@@ -368,6 +427,7 @@ Error UserValuesServer::save() {
 	}
 	dirty = false;
 	save_failed = false;
+	next_save_msec = OS::get_singleton()->get_ticks_msec() + SAVE_INTERVAL_MSEC;
 	return OK;
 }
 
@@ -393,10 +453,15 @@ void UserValuesServer::start() {
 }
 
 void UserValuesServer::process() {
-	if (dirty && !save_failed) {
+	if (!dirty && !debugger_dirty) {
+		return;
+	}
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	if (dirty && !save_failed && now >= next_save_msec) {
 		save();
 	}
-	if (debugger_dirty && loaded) {
+	if (debugger_dirty && loaded && now >= next_debugger_msec) {
+		next_debugger_msec = now + DEBUGGER_INTERVAL_MSEC;
 		_send_to_debugger();
 	}
 }

@@ -51,7 +51,7 @@ void UserValuesDebuggerPlugin::setup_session(int p_session) {
 	tree->set_select_mode(Tree::SELECT_ROW);
 	session->connect(SNAME("started"), callable_mp(tree, &Tree::clear));
 	session->add_session_tab(tree);
-	trees[p_session] = tree;
+	trees[p_session] = tree->get_instance_id();
 }
 
 bool UserValuesDebuggerPlugin::capture(const String &p_message, const Array &p_data, int p_session) {
@@ -59,9 +59,12 @@ bool UserValuesDebuggerPlugin::capture(const String &p_message, const Array &p_d
 		return false;
 	}
 	ERR_FAIL_COND_V(p_data.size() != 1 || p_data[0].get_type() != Variant::DICTIONARY, true);
-	Tree **tree = trees.getptr(p_session);
-	ERR_FAIL_NULL_V(tree, true);
-	_update_tree(*tree, p_data[0]);
+	const ObjectID *tree_id = trees.getptr(p_session);
+	ERR_FAIL_NULL_V(tree_id, true);
+	Tree *tree = ObjectDB::get_instance<Tree>(*tree_id);
+	if (tree) {
+		_update_tree(tree, p_data[0]);
+	}
 	return true;
 }
 
