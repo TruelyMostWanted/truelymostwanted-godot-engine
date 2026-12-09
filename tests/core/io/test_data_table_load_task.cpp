@@ -115,7 +115,7 @@ TEST_CASE("[DataTableReader] widen_type()") {
 }
 
 TEST_CASE("[DataTableLoadTask] The project setting and check_path()") {
-	CHECK(ProjectSettings::get_singleton()->has_setting("application/data_tables/document_limit_mb"));
+	CHECK(ProjectSettings::get_singleton()->has_setting("filesystem/data_tables/document_limit_mb"));
 	CHECK(DataTableLoadTask::get_document_limit() == 4 * 1024 * 1024);
 	const String path = write_numbers("check_path.csv", 1);
 	CHECK(DataTableLoadTask::check_path(path) == OK);

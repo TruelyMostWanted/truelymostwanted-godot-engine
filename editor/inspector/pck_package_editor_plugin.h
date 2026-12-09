@@ -102,36 +102,19 @@ public:
 	static PackedStringArray remove_removals(const PackedStringArray &p_removals, const PackedStringArray &p_targets);
 };
 
-// The summary of a `PCKPackage` in the Inspector: read-only. The files are edited in the PCK Package dock
-// (`PCKPackageDock`). The actions of a description are "Build Pack...", of a package opened from a `.pck`
-// "Create Description...".
+// The summary of a `PCKPackage` in the Inspector: read-only. The files and the actions ("Build Pack...",
+// "Create Description...", "Extract Pack...") are in the PCK Package dock (`PCKPackageDock`).
 class PCKPackageEditor : public VBoxContainer {
 	GDCLASS(PCKPackageEditor, VBoxContainer);
-
-	enum FileAction {
-		FILE_ACTION_CREATE_DESCRIPTION,
-	};
 
 	Ref<PCKPackage> package;
 	bool read_only = false;
 	bool update_queued = false;
 
 	Label *summary_label = nullptr;
-	Button *build_button = nullptr;
-	Button *create_description_button = nullptr;
-
-	EditorFileDialog *file_dialog = nullptr;
-	FileAction file_action = FILE_ACTION_CREATE_DESCRIPTION;
-
-	PCKPackageBuildDialog *build_dialog = nullptr;
 
 	void _queue_update();
 	void _update_summary();
-
-	void _popup_file_dialog(int p_action);
-	void _file_selected(const String &p_path);
-
-	void _create_description(const String &p_path);
 
 protected:
 	void _notification(int p_what);

@@ -704,7 +704,7 @@ DataTableViewScan::~DataTableViewScan() {
 // DataTableView.
 
 int64_t DataTableView::get_memory_budget() {
-	const int megabytes = GLOBAL_GET("application/data_tables/memory_budget_mb");
+	const int megabytes = GLOBAL_GET("filesystem/data_tables/memory_budget_mb");
 	return int64_t(MAX(megabytes, 0)) * 1024 * 1024;
 }
 

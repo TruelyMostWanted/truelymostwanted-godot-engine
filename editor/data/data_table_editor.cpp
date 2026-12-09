@@ -46,10 +46,12 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
+#include "core/string/localization_catalog.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_schema_picker.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_tree_editor.h"
+#include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
@@ -1068,7 +1070,7 @@ void DataTableEditor::_update() {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
 	}
 	if (!file) {
-		container->set_empty_text(TTR("Open a data file in the FileSystem dock: a CSV file (data or translations), a localization catalog, a database, a .gdtable file, or a JSON, YAML, TOML, INI or XML file with table-shaped data. Double-click it, or use \"Open in Data Table Dock\" in its context menu."));
+		container->set_empty_text(TTR("Open a data file in the FileSystem dock: a CSV file (data or translations), a localization catalog, a database, a .gdtable file, or a JSON, YAML, TOML, INI or XML file with table-shaped data. Double-click it, or use \"Open as Table\" in its context menu."));
 	} else if (table.is_null() && data_file.is_null()) {
 		// A parse error leaves no data; the Script tab shows where.
 		const String error = _get_error(_get_data(*file).ptr());
@@ -1095,6 +1097,7 @@ void DataTableEditor::_update() {
 		popup->set_item_disabled(popup->get_item_index(FILE_OPEN_TEXT), data_file.is_valid());
 	}
 	table_menu->set_disabled(table.is_null() || view.is_valid());
+	table_menu->get_popup()->set_item_disabled(table_menu->get_popup()->get_item_index(TABLE_SAVE_POT), Object::cast_to<TextLocalizationCatalog>(file ? file->resource.ptr() : nullptr) == nullptr);
 	schema_picker->set_visible(table.is_valid() && editable && !file->translation && view.is_null());
 	schema_picker->set_edited_resource(file ? file->schema : Ref<DataTableSchema>());
 	schema_picker->set_source(table, file ? file->resource->get_path() : String());
@@ -1181,16 +1184,16 @@ void DataTableEditor::_validate() {
 	PackedStringArray missing_counts;
 	if (catalog.is_valid()) {
 		for (const String &locale : catalog->get_locales()) {
-			missing_counts.push_back(vformat("%s: %d", locale, catalog->get_key_count() - catalog->get_translated_count(locale)));
+			missing_counts.push_back(LocalizationCatalogSummary::get_missing_text(locale, catalog->get_key_count() - catalog->get_translated_count(locale)));
 		}
 	} else {
 		for (const KeyValue<int, int> &E : missing) {
 			if (E.key >= 0 && E.key < table->get_column_count()) {
-				missing_counts.push_back(vformat("%s: %d", table->get_column_name(E.key), E.value));
+				missing_counts.push_back(LocalizationCatalogSummary::get_missing_text(table->get_column_name(E.key), E.value));
 			}
 		}
 	}
-	counts = issue_count == 0 ? TTR("No issues") : vformat(TTR("%d issue(s): hover a marked cell"), issue_count);
+	counts = LocalizationCatalogSummary::get_issue_text(issue_count, issue_count == 0 ? String() : TTR("hover a marked cell"));
 	if (!missing_counts.is_empty()) {
 		counts = vformat(TTR("Missing translations: %s"), String(", ").join(missing_counts)) + "  |  " + counts;
 	}
@@ -1234,6 +1237,10 @@ void DataTableEditor::_table_menu_id_pressed(int p_id) {
 		_set_row_header(p_id == TABLE_USE_ROW_HEADER);
 		return;
 	}
+	if (p_id == TABLE_SAVE_POT) {
+		pot_dialog->popup_file_dialog();
+		return;
+	}
 	if (p_id == TABLE_NEW_MATRIX) {
 		matrix_dialog->popup_centered(Size2(460, 0) * EDSCALE);
 		matrix_key_edit->grab_focus();
@@ -1241,6 +1248,19 @@ void DataTableEditor::_table_menu_id_pressed(int p_id) {
 		return;
 	}
 	_popup_export_dialog(p_id);
+}
+
+void DataTableEditor::_save_pot(const String &p_path) {
+	const Ref<TextLocalizationCatalog> catalog = _get_catalog();
+	ERR_FAIL_COND(catalog.is_null());
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	if (file.is_null()) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Cannot write \"%s\"."), p_path), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	file->store_string(catalog->to_po());
+	file.unref();
+	EditorFileSystem::get_singleton()->update_file(p_path); // Listed in the FileSystem dock right away.
 }
 
 void DataTableEditor::_matrix_dialog_confirmed() {
@@ -1600,9 +1620,9 @@ void DataTableEditor::_large_file_saved(Error p_error, int p_history_id, const S
 
 DataTableEditor::DataTableEditor() {
 	singleton = this;
-	set_name(TTRC("Data Table"));
+	set_name(TTRC("Data Tables"));
 	set_icon_name("Grid");
-	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_data_table_bottom_panel", TTRC("Toggle Data Table Dock")));
+	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_data_table_bottom_panel", TTRC("Toggle Data Tables Dock")));
 	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 	set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 	set_global(false);
@@ -1664,6 +1684,8 @@ DataTableEditor::DataTableEditor() {
 	table_menu->get_popup()->add_item(TTR("New Table..."), TABLE_NEW);
 	table_menu->get_popup()->add_item(TTR("New Matrix Table..."), TABLE_NEW_MATRIX);
 	table_menu->get_popup()->add_item(TTR("Save Table As..."), TABLE_SAVE_AS);
+	table_menu->get_popup()->add_item(TTR("Save POT..."), TABLE_SAVE_POT);
+	table_menu->get_popup()->set_item_tooltip(table_menu->get_popup()->get_item_index(TABLE_SAVE_POT), TTR("Writes a gettext template of the keys, contexts, plural keys and translator notes."));
 	table_menu->get_popup()->add_separator();
 	table_menu->get_popup()->add_item(TTR("Use Column as Row Header"), TABLE_USE_ROW_HEADER);
 	table_menu->get_popup()->add_item(TTR("No Row Header"), TABLE_NO_ROW_HEADER);
@@ -1793,6 +1815,13 @@ DataTableEditor::DataTableEditor() {
 	export_dialog->connect("file_selected", callable_mp(this, &DataTableEditor::_export));
 	add_child(export_dialog);
 
+	pot_dialog = memnew(EditorFileDialog);
+	pot_dialog->set_file_mode(FileDialog::FILE_MODE_SAVE_FILE);
+	pot_dialog->set_access(FileDialog::ACCESS_RESOURCES);
+	pot_dialog->add_filter("*.pot", TTR("gettext Template"));
+	pot_dialog->connect("file_selected", callable_mp(this, &DataTableEditor::_save_pot));
+	add_child(pot_dialog);
+
 	// Open files follow external changes: deleted ones close, catalogs reload (#403).
 	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &DataTableEditor::_filesystem_changed));
 
@@ -1828,7 +1857,7 @@ bool DataTableEditor::open_large(const String &p_path, bool p_toast) {
 	}
 	data_table_editor->make_visible();
 	if (p_toast) {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Table dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is larger than the document limit: it opens in the Data Tables dock."), p_path.get_file()), EditorToaster::SEVERITY_INFO);
 	}
 	return true;
 }
@@ -1840,7 +1869,7 @@ void EditorContextMenuPluginDataTable::_open_text(const Dictionary &p_data) {
 	if (EditorDataFile::is_large(selected[0])) {
 		const String size = String::humanize_size(FileAccess::get_size(selected[0]));
 		if (DataTableEditor::open_large(selected[0])) {
-			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens in the Data Table dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s); it opens in the Data Tables dock."), selected[0].get_file(), size), EditorToaster::SEVERITY_INFO);
 		} else {
 			EditorToaster::get_singleton()->popup_str(vformat(TTR("\"%s\" is too large for the text editor (%s) and can't be opened as a table."), selected[0].get_file(), size), EditorToaster::SEVERITY_WARNING);
 		}
@@ -1901,17 +1930,17 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 	const String type = ResourceLoader::get_resource_type(selected[0]);
 	Control *gui_base = EditorNode::get_singleton()->get_gui_base();
 	if (type == "SQLiteDatabase" || type == "DataTable") {
-		add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
+		add_context_menu_item(TTR("Open as Table"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 		return;
 	}
 	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
 		return;
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));
-	add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
+	add_context_menu_item(TTR("Open as Table"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
 	// A CSV has a data tree only in path form: the first line is read, the file is not loaded.
 	if (!ClassDB::is_parent_class(type, "CSV") || has_path_header(selected[0])) {
-		add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+		add_context_menu_item(TTR("Open as Tree"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
 	}
 }
 

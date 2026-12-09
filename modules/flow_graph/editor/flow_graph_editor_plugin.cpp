@@ -1200,24 +1200,6 @@ bool FlowGraphDebuggerPlugin::has_capture(const String &p_capture) const {
 	return p_capture == FlowGraphDebugger::CAPTURE;
 }
 
-// Inspector button.
-
-void EditorInspectorPluginFlowGraph::_open(const Ref<FlowGraph> &p_graph) {
-	editor->edit(p_graph);
-	editor->make_visible();
-}
-
-bool EditorInspectorPluginFlowGraph::can_handle(Object *p_object) {
-	return Object::cast_to<FlowGraph>(p_object) != nullptr;
-}
-
-void EditorInspectorPluginFlowGraph::parse_begin(Object *p_object) {
-	Button *button = memnew(Button);
-	button->set_text(TTR("Open Graph Editor"));
-	button->connect(SceneStringName(pressed), callable_mp(this, &EditorInspectorPluginFlowGraph::_open).bind(Ref<FlowGraph>(Object::cast_to<FlowGraph>(p_object))));
-	add_custom_control(button);
-}
-
 // Plugin.
 
 void FlowGraphEditorPlugin::edit(Object *p_object) {
@@ -1240,10 +1222,9 @@ void FlowGraphEditorPlugin::_notification(int p_what) {
 }
 
 void FlowGraphEditorPlugin::make_visible(bool p_visible) {
+	// The dock stays open when another object is edited; it is closed by the user, like the other docks.
 	if (p_visible) {
 		editor->make_visible();
-	} else {
-		editor->close();
 	}
 }
 
@@ -1257,10 +1238,6 @@ FlowGraphEditorPlugin::FlowGraphEditorPlugin() {
 	editor->set_custom_minimum_size(Size2(0, 300) * EDSCALE);
 	EditorDockManager::get_singleton()->add_dock(editor);
 	editor->close();
-
-	Ref<EditorInspectorPluginFlowGraph> inspector_plugin;
-	inspector_plugin.instantiate(editor);
-	add_inspector_plugin(inspector_plugin);
 
 	debugger_plugin.instantiate(editor);
 }

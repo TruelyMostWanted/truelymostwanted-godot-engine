@@ -106,6 +106,18 @@ static PackedStringArray _keep_csv_file(const String &p_path) {
 /////////////////////////////////////////////////////////////////////////////
 // Inspector.
 
+String LocalizationCatalogSummary::get_issue_text(int p_count, const String &p_hint) {
+	if (p_count == 0) {
+		return TTR("No issues");
+	}
+	const String text = vformat(TTRN("%d issue", "%d issues", p_count), p_count);
+	return p_hint.is_empty() ? text : text + ": " + p_hint;
+}
+
+String LocalizationCatalogSummary::get_missing_text(const String &p_locale, int p_missing) {
+	return vformat("%s: %d", p_locale, p_missing);
+}
+
 void LocalizationCatalogIssues::_queue_update() {
 	if (update_timer->is_inside_tree()) {
 		update_timer->start();
@@ -123,16 +135,16 @@ void LocalizationCatalogIssues::_update() {
 			issue_count++;
 		}
 	}
-	status->set_text(issue_count == 0 ? TTR("No issues.") : vformat(TTR("%d issue(s). First: %s"), issue_count, first_issue));
+	status->set_text(LocalizationCatalogSummary::get_issue_text(issue_count, first_issue));
 
-	// Missing keys per locale, collapsed; the Data Table dock shows them in place.
+	// Missing keys per locale, collapsed; the Data Tables dock shows them in place.
 	missing_tree->clear();
 	TreeItem *root = missing_tree->create_item();
 	const int key_count = catalog->get_key_count();
 	for (const String &locale : catalog->get_locales()) {
 		const int missing = key_count - catalog->get_translated_count(locale);
 		TreeItem *locale_item = missing_tree->create_item(root);
-		locale_item->set_text(0, vformat(TTR("%s: %d missing"), locale, missing));
+		locale_item->set_text(0, LocalizationCatalogSummary::get_missing_text(locale, missing));
 		locale_item->set_collapsed(true);
 		if (missing == 0) {
 			continue;
@@ -165,11 +177,13 @@ LocalizationCatalogIssues::LocalizationCatalogIssues(const Ref<LocalizationCatal
 
 	missing_tree = memnew(Tree);
 	missing_tree->set_hide_root(true);
+	missing_tree->set_column_titles_visible(true);
+	missing_tree->set_column_title(0, TTR("Missing translations"));
 	missing_tree->set_custom_minimum_size(Size2(0, 120 * EDSCALE));
-	missing_tree->set_tooltip_text(TTR("Missing translations per locale. Edit them in the Data Table dock."));
+	missing_tree->set_tooltip_text(TTR("Missing translations per locale. Edit them in the Data Tables dock."));
 	add_child(missing_tree);
 
-	// Large catalogs: validated once after a burst of edits, like the Data Table dock.
+	// Large catalogs: validated once after a burst of edits, like the Data Tables dock.
 	update_timer = memnew(Timer);
 	update_timer->set_one_shot(true);
 	update_timer->set_wait_time(0.5);
@@ -182,34 +196,13 @@ bool EditorInspectorPluginLocalizationCatalog::can_handle(Object *p_object) {
 	return Object::cast_to<LocalizationCatalog>(p_object) != nullptr;
 }
 
-void EditorInspectorPluginLocalizationCatalog::_save_pot(const String &p_path, const Ref<LocalizationCatalog> &p_catalog) {
-	const Ref<TextLocalizationCatalog> catalog = p_catalog;
-	ERR_FAIL_COND(catalog.is_null());
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
-	ERR_FAIL_COND_MSG(file.is_null(), vformat("Cannot write \"%s\".", p_path));
-	file->store_string(catalog->to_po());
-	file.unref();
-	EditorFileSystem::get_singleton()->update_file(p_path); // Listed in the FileSystem dock right away.
-}
-
 void EditorInspectorPluginLocalizationCatalog::parse_begin(Object *p_object) {
 	const Ref<LocalizationCatalog> catalog(Object::cast_to<LocalizationCatalog>(p_object));
 	VBoxContainer *box = memnew(VBoxContainer);
 
-	// No dock button: the Data Table dock opens with the catalog (DataTableEditor::can_open_automatically()).
-	box->add_child(memnew(LocalizationCatalogIssues(catalog))); // Follows edits in the Data Table dock.
+	// No dock button: the Data Tables dock opens with the catalog (DataTableEditor::can_open_automatically()).
+	box->add_child(memnew(LocalizationCatalogIssues(catalog))); // Follows edits in the Data Tables dock.
 
-	if (Object::cast_to<TextLocalizationCatalog>(p_object)) {
-		EditorFileDialog *dialog = memnew(EditorFileDialog);
-		dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
-		dialog->add_filter("*.pot", TTR("gettext Template"));
-		dialog->connect("file_selected", callable_mp(this, &EditorInspectorPluginLocalizationCatalog::_save_pot).bind(catalog));
-		box->add_child(dialog);
-		Button *pot_button = memnew(Button(TTR("Save POT...")));
-		pot_button->set_tooltip_text(TTR("Writes a gettext template of the keys, contexts, plural keys and translator notes."));
-		pot_button->connect(SceneStringName(pressed), callable_mp((FileDialog *)dialog, &FileDialog::popup_file_dialog));
-		box->add_child(pot_button);
-	}
 	add_custom_control(box);
 }
 

@@ -50,7 +50,7 @@ class SettingsServerManager : public Object {
 
 	mutable Mutex mutex;
 	LocalVector<Entry> servers;
-	LocalVector<ObjectID> owned; // Created from `settings/startup/custom_servers`.
+	LocalVector<ObjectID> owned; // Created from `settings/general/custom_servers`.
 	SettingsServer::ApplyPhase startup_phase = SettingsServer::APPLY_PHASE_NONE; // Last phase passed to startup().
 	bool startup_enabled = false;
 

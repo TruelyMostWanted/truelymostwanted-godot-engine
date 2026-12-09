@@ -33,7 +33,7 @@
 #include "core/io/data_table_schema.h"
 
 // Finds the DataTableSchema of a data file in the editor: the first schema listed in the project setting
-// `filesystem/data/schema_files` with a `file_patterns` glob that matches the path. Editor only; runtime
+// `filesystem/data_tables/schema_files` with a `file_patterns` glob that matches the path. Editor only; runtime
 // code passes the schema to validate() itself.
 class EditorDataTableSchemaLookup {
 public:

@@ -478,7 +478,7 @@ void DataTableActions::_apply_confirmed(int p_history_id, const String &p_name, 
 }
 
 bool DataTableActions::_ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
-	const int64_t limit = int64_t(int(GLOBAL_GET("application/data_tables/undo_confirm_mb"))) * 1024 * 1024;
+	const int64_t limit = int64_t(int(GLOBAL_GET("filesystem/data_tables/undo_confirm_mb"))) * 1024 * 1024;
 	if (limit <= 0 || !EditorNode::get_singleton()) {
 		return false;
 	}
@@ -497,7 +497,7 @@ bool DataTableActions::_ask_large_edit(int p_history_id, const String &p_name, c
 	}
 	// The dialog holds the edit until OK: a static Ref would outlive ObjectDB at exit.
 	dialog->set_meta(SNAME("_pending_edit"), callable_mp_static(&DataTableActions::_apply_confirmed).bind(p_history_id, p_name, p_table, p_operation));
-	dialog->set_text(vformat(TTR("\"%s\" keeps %s for undo, more than %s (application/data_tables/undo_confirm_mb).\nContinue?"), p_name, String::humanize_size(bytes), String::humanize_size(limit)));
+	dialog->set_text(vformat(TTR("\"%s\" keeps %s for undo, more than %s (filesystem/data_tables/undo_confirm_mb).\nContinue?"), p_name, String::humanize_size(bytes), String::humanize_size(limit)));
 	dialog->popup_centered();
 	return true;
 }

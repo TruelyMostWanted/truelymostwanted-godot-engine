@@ -39,10 +39,10 @@ class DataTable;
 class DataTableLoadTask;
 class SerializerOptions;
 
-// A table file above application/data_tables/document_limit_mb in the editor (#554): a DataTable filled in chunks by a
+// A table file above filesystem/data_tables/document_limit_mb in the editor (#554): a DataTable filled in chunks by a
 // DataTableLoadTask, with no text and no Variant tree. The table is the one of a DataFileTable without a resource, so
-// the Data Table dock edits it with DataOperations once it is loaded (#555); save() writes it in the background. A file
-// above application/data_tables/memory_budget_mb (CSV, JSON, binary rows) is a DataTableView instead (#557): its table is
+// the Data Tables dock edits it with DataOperations once it is loaded (#555); save() writes it in the background. A file
+// above filesystem/data_tables/memory_budget_mb (CSV, JSON, binary rows) is a DataTableView instead (#557): its table is
 // the page that the view reads, edits go through the view and save() writes the file on the caller. Not bound.
 class EditorDataFile : public RefCounted {
 	GDCLASS(EditorDataFile, RefCounted);

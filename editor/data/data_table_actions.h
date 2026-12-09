@@ -84,7 +84,7 @@ class DataTableActions {
 	static UndoRedo *_get_history(int p_history_id);
 	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 
-	// The undo cap (application/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog.
+	// The undo cap (filesystem/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog.
 	static inline ObjectID confirm_dialog;
 	static void _large_edit_confirmed();
 	static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
@@ -116,7 +116,7 @@ public:
 	static String step_history(int p_history_id, bool p_redo);
 	// Applies `p_operation` to the table and records it as one action of the history. False (nothing recorded) when the
 	// operation does not apply (the reason shows in a toast), when the source refuses it (take_last_error()) or, with
-	// `p_ask`, when it keeps more than application/data_tables/undo_confirm_mb for undo: then a dialog asks and OK
+	// `p_ask`, when it keeps more than filesystem/data_tables/undo_confirm_mb for undo: then a dialog asks and OK
 	// applies it. Without an editor (unit tests) nothing asks.
 	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false);
 	// A whole-file action: runs `p_do` on the table and records it with snapshots of the file when the source has them,

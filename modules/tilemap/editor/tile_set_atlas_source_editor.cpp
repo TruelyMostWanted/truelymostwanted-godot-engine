@@ -840,7 +840,7 @@ void TileSetAtlasSourceEditor::_update_tile_data_editors() {
 
 		// If the type of the edited property has been changed, delete the
 		// editor and create a new one.
-		// truely-godot-engine: an int layer named by tile_map/path_graph/neighbors_data_layer is painted with arrows (#512).
+		// truely-godot-engine: an int layer named by navigation/path_graph/neighbors_data_layer is painted with arrows (#512).
 		const bool paints_neighbors = prop_type == Variant::INT && !prop_name.is_empty() && prop_name == TileMapPathGraphOptions::get_default_neighbors_data_layer();
 		if (tile_data_editors.has(editor_name) && (((TileDataDefaultEditor *)tile_data_editors[editor_name])->get_property_type() != prop_type || (Object::cast_to<TileDataPathNeighborsEditor>(tile_data_editors[editor_name]) != nullptr) != paints_neighbors)) {
 			tile_data_editors[vformat("custom_data_%d", i)]->queue_free();

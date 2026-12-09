@@ -65,7 +65,7 @@ protected:
 
 public:
 	// Project setting with the name of the TileSet custom data layer that holds the exits of each tile.
-	static constexpr const char *NEIGHBORS_LAYER_SETTING = "tile_map/path_graph/neighbors_data_layer";
+	static constexpr const char *NEIGHBORS_LAYER_SETTING = "navigation/path_graph/neighbors_data_layer";
 	static constexpr const char *NEIGHBORS_LAYER_DEFAULT = "path_neighbors";
 	static String get_default_neighbors_data_layer();
 

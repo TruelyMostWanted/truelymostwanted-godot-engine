@@ -36,8 +36,8 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
-#include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/subtitle_segment_panel.h"
+#include "editor/data/data_table_actions.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/inspector_dock.h"
@@ -56,6 +56,7 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/gui/aspect_ratio_container.h"
+#include "scene/gui/audio_waveform.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_container.h"
@@ -77,6 +78,7 @@
 #include "scene/main/subtitle_player.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/cutscene.h"
+#include "scene/resources/style_box.h"
 #include "scene/resources/video_stream.h"
 #include "scene/scene_string_names.h"
 #include "servers/tts/tts_server.h"
@@ -88,9 +90,17 @@ bool SubtitlesTableGrid::_is_time_column(int p_column) const {
 	return segments.is_valid() && p_column >= 0 && p_column < segments->get_column_count() && (segments->get_column_name(p_column) == SNAME("start_time") || segments->get_column_name(p_column) == SNAME("end_time"));
 }
 
+bool SubtitlesTableGrid::_is_text_column(int p_column) const {
+	const Ref<DataTable> &segments = dock->table;
+	return segments.is_valid() && p_column >= 0 && p_column < segments->get_column_count() && segments->get_column_name(p_column) == SNAME("text");
+}
+
 String SubtitlesTableGrid::_get_cell_text(int p_row, int p_column) const {
 	if (dock != nullptr && _is_time_column(p_column) && dock->table->has_cell(p_row, p_column)) {
 		return SubtitleEditorHelper::format_short_time(double(dock->table->get_cell(p_row, p_column)) + dock->_get_offset());
+	}
+	if (dock != nullptr && _is_text_column(p_column) && dock->table->has_cell(p_row, p_column)) {
+		return SubtitleEditorHelper::to_cell_text(String(dock->table->get_cell(p_row, p_column)));
 	}
 	return DataTableGrid::_get_cell_text(p_row, p_column);
 }
@@ -99,6 +109,9 @@ Variant SubtitlesTableGrid::_parse_cell_text(int p_row, int p_column, const Stri
 	double seconds = 0.0;
 	if (dock != nullptr && _is_time_column(p_column) && SubtitleEditorHelper::parse_short_time(p_text, seconds)) {
 		return seconds - dock->_get_offset();
+	}
+	if (dock != nullptr && _is_text_column(p_column)) {
+		return SubtitleEditorHelper::from_cell_text(p_text);
 	}
 	return Variant();
 }
@@ -477,9 +490,9 @@ void SubtitlesDock::_get_status(String &r_status, String &r_save_tooltip) const 
 	} else if (stream.is_null()) {
 		r_status += ". " + TTR("Pick an audio or video stream to see and hear it; without one, Play runs a clock.");
 	}
-	const String extension = subtitle->get_path().get_extension().to_lower();
-	if (subtitle->get_time_offset() != 0.0 && Subtitle::get_recognized_extensions().has(extension)) {
-		r_save_tooltip += "\n" + vformat(TTR("Saving as .%s adds the time offset to the written times, because the format has no offset field."), extension);
+	const String save_note = SubtitleEditorHelper::get_save_note(subtitle);
+	if (!save_note.is_empty()) {
+		r_save_tooltip += "\n" + save_note;
 	}
 }
 
@@ -809,13 +822,18 @@ void SubtitlesDock::_update_scroll() {
 }
 
 void SubtitlesDock::_update_time_label() {
-	time_label->set_text(SubtitleEditorHelper::format_short_time(playhead) + " / " + SubtitleEditorHelper::format_short_time(_get_length()));
+	// One length display: the field itself while the length is editable, else the text.
+	const bool editable = length_spin->is_visible();
+	const String played = SubtitleEditorHelper::format_short_time(playhead) + " /";
+	time_label->set_text(editable ? played : played + " " + SubtitleEditorHelper::format_short_time(_get_length()));
 }
 
 void SubtitlesDock::_update_length_field() {
 	// With a stream its length, read-only; without one the length of the timeline, set per file.
 	const bool has_stream = stream.is_valid() || video.is_valid();
-	length_spin->set_editable(subtitle.is_valid() && !has_stream && !tts_line);
+	const bool editable = subtitle.is_valid() && !has_stream && !tts_line;
+	length_spin->set_editable(editable);
+	length_spin->set_visible(editable);
 	length_spin->set_value_no_signal(_get_length());
 	String length_tooltip = TTR("The length of the timeline without a stream, remembered for this file. Segments after it are cut off.");
 	if (subtitle.is_null()) {
@@ -826,6 +844,8 @@ void SubtitlesDock::_update_length_field() {
 		length_tooltip = TTR("The length of a text to speech line is estimated from its text: it cannot be changed here.");
 	}
 	length_spin->set_tooltip_text(length_tooltip);
+	time_label->set_tooltip_text(length_tooltip);
+	_update_time_label();
 }
 
 void SubtitlesDock::_length_changed(double p_length) {
@@ -1279,21 +1299,24 @@ void SubtitlesDock::_update_levels() {
 	if (stream.is_null() || stream->get_length() <= 0.0) {
 		levels.clear();
 		levels_stream = ObjectID();
+		levels_ready = false;
 		return;
 	}
-	const Ref<AudioStreamPreview> preview = AudioStreamPreviewGenerator::get_singleton()->generate_preview(stream);
-	if (preview.is_null() || (levels_stream == stream->get_instance_id() && levels_version == preview->get_version())) {
+	// Read from the timeline waveform's data: the stream is decoded once for both.
+	timeline_waveform->set_stream(stream);
+	const Ref<AudioWaveformData> data = timeline_waveform->get_data();
+	if (data.is_null() || (levels_stream == stream->get_instance_id() && levels_ready)) {
 		return;
 	}
-	// The preview is generated on a thread and grows: rebuilt whenever its version changes.
+	// The data is generated in the background and grows: rebuilt until it is complete.
 	levels_stream = stream->get_instance_id();
-	levels_version = preview->get_version();
-	levels.resize(MAX(0, int(Math::ceil(preview->get_length() / LEVEL_WINDOW))));
+	levels_ready = data->is_ready();
+	levels.resize(MAX(0, int(Math::ceil(data->get_length() / LEVEL_WINDOW))));
 	float peak = 0.0f;
 	for (int i = 0; i < levels.size(); i++) {
 		const float from = float(i * LEVEL_WINDOW);
 		const float to = float((i + 1) * LEVEL_WINDOW);
-		const float level = MAX(Math::abs(preview->get_max(from, to)), Math::abs(preview->get_min(from, to)));
+		const float level = MAX(Math::abs(data->get_max(from, to)), Math::abs(data->get_min(from, to)));
 		levels.write[i] = level;
 		peak = MAX(peak, level);
 	}
@@ -1439,13 +1462,35 @@ void SubtitlesDock::_mute_toggled(bool p_muted) {
 	video_player->set_volume(p_muted ? 0.0f : 1.0f);
 }
 
-void SubtitlesDock::_preview_updated(ObjectID p_id) {
-	if (stream.is_valid() && stream->get_instance_id() == p_id) {
-		timeline->queue_redraw();
+// Timeline
+
+void SubtitlesDock::_timeline_back_draw() {
+	const Size2 size = timeline_back->get_size();
+	const real_t lane_top = size.height - _get_lane_height();
+	timeline_back->draw_rect(Rect2(Point2(), size), get_theme_color(SNAME("dark_color_2"), EditorStringName(Editor)));
+	timeline_back->draw_rect(Rect2(0, lane_top, size.width, _get_lane_height()), get_theme_color(SNAME("dark_color_1"), EditorStringName(Editor)));
+	const real_t end_x = _time_to_x(_get_length());
+	if (end_x < size.width) {
+		timeline_back->draw_rect(Rect2(end_x, 0, size.width - end_x, size.height), get_theme_color(SNAME("dark_color_3"), EditorStringName(Editor)));
 	}
 }
 
-// Timeline
+// The waveform between ruler and segment lane is an AudioWaveform (#755) showing the visible part of the stream.
+void SubtitlesDock::_update_timeline_waveform(real_t p_ruler, real_t p_lane_top, real_t p_end_x) {
+	const real_t left = MAX(real_t(0), _time_to_x(0));
+	const real_t right = MIN(timeline->get_size().width, p_end_x);
+	const bool visible = stream.is_valid() && stream->get_length() > 0.0 && right > left;
+	timeline_waveform->set_visible(visible);
+	timeline_back->queue_redraw();
+	if (!visible) {
+		return;
+	}
+	timeline_waveform->set_stream(stream);
+	timeline_waveform->set_start_time(float(_x_to_time(left)));
+	timeline_waveform->set_end_time(float(_x_to_time(right)));
+	timeline_waveform->set_position(Point2(left, p_ruler));
+	timeline_waveform->set_size(Size2(right - left, MAX(real_t(1), p_lane_top - p_ruler)));
+}
 
 void SubtitlesDock::_timeline_draw() {
 	const Size2 size = timeline->get_size();
@@ -1456,36 +1501,7 @@ void SubtitlesDock::_timeline_draw() {
 	const Color warning_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
 	const real_t ruler = _get_ruler_height();
 	const real_t lane_top = size.height - _get_lane_height();
-	const double length = _get_length();
-
-	timeline->draw_rect(Rect2(Point2(), size), get_theme_color(SNAME("dark_color_2"), EditorStringName(Editor)));
-	timeline->draw_rect(Rect2(0, lane_top, size.width, _get_lane_height()), get_theme_color(SNAME("dark_color_1"), EditorStringName(Editor)));
-	const real_t end_x = _time_to_x(length);
-	if (end_x < size.width) {
-		timeline->draw_rect(Rect2(end_x, 0, size.width - end_x, size.height), get_theme_color(SNAME("dark_color_3"), EditorStringName(Editor)));
-	}
-
-	// Waveform between ruler and segment lane.
-	if (stream.is_valid() && stream->get_length() > 0.0) {
-		const Ref<AudioStreamPreview> preview = AudioStreamPreviewGenerator::get_singleton()->generate_preview(stream);
-		const float preview_length = preview.is_valid() ? preview->get_length() : 0.0f;
-		const real_t wave_height = lane_top - ruler;
-		Vector<Vector2> points;
-		for (int x = 0; x < int(MIN(size.width, end_x)); x++) {
-			const float from = float(_x_to_time(x));
-			const float to = float(_x_to_time(x + 1));
-			if (from >= preview_length) {
-				break;
-			}
-			const float max = preview->get_max(from, to) * 0.5f + 0.5f;
-			const float min = preview->get_min(from, to) * 0.5f + 0.5f;
-			points.push_back(Vector2(x + 0.5, ruler + (1.0f - max) * wave_height));
-			points.push_back(Vector2(x + 0.5, ruler + (1.0f - min) * wave_height + 1.0));
-		}
-		if (!points.is_empty()) {
-			timeline->draw_multiline(points, get_theme_color(SNAME("contrast_color_2"), EditorStringName(Editor)));
-		}
-	}
+	_update_timeline_waveform(ruler, lane_top, _time_to_x(_get_length()));
 
 	// Ruler: a step that keeps labels apart.
 	static const double steps[] = { 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600 };
@@ -1974,7 +1990,6 @@ void SubtitlesDock::input(const Ref<InputEvent> &p_event) {
 void SubtitlesDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
-			AudioStreamPreviewGenerator::get_singleton()->connect(SNAME("preview_updated"), callable_mp(this, &SubtitlesDock::_preview_updated));
 			EditorUndoRedoManager::get_singleton()->connect(SNAME("history_changed"), callable_mp(this, &SubtitlesDock::_update_file_label));
 			EditorUndoRedoManager::get_singleton()->connect(SNAME("history_changed"), callable_mp(this, &SubtitlesDock::_update_history_buttons));
 			EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &SubtitlesDock::_update_file_label).unbind(1));
@@ -2000,9 +2015,12 @@ void SubtitlesDock::_notification(int p_what) {
 			add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 			remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
 			save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
+			DataTableActions::style_toolbar(table_view, this); // Undo and Redo as in the Data Table dock.
 			video_text_label->add_theme_color_override(SceneStringName(font_color), Color(1, 1, 1));
 			video_text_label->add_theme_color_override("font_outline_color", Color(0, 0, 0));
 			time_label->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("status_source"), EditorStringName(EditorFonts)));
+			timeline_waveform->add_theme_color_override(SNAME("waveform_color"), get_theme_color(SNAME("contrast_color_2"), EditorStringName(Editor)));
+			timeline_waveform->add_theme_color_override(SNAME("played_color"), get_theme_color(SNAME("contrast_color_2"), EditorStringName(Editor)));
 			shown_segments.clear(); // Rebuild the rows with the new colors.
 			_queue_update();
 		} break;
@@ -2301,43 +2319,6 @@ SubtitlesDock::SubtitlesDock() {
 	toolbar->add_child(length_spin);
 	toolbar->add_child(memnew(VSeparator));
 
-	add_button = _subtitles_dock_make_button(this, TTR("Add Segment"), TTR("Add a two-second segment at the playhead."), "subtitles_dock/add_segment");
-	add_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_add_segment));
-	toolbar->add_child(add_button);
-	remove_button = _subtitles_dock_make_button(this, TTR("Remove Segment"), TTR("Remove the selected segment."), "subtitles_dock/remove_segment");
-	remove_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_remove_segment));
-	toolbar->add_child(remove_button);
-	spot_start_button = _subtitles_dock_make_button(this, TTR("Set Start"), TTR("Set the start of the selected segment at the playhead. Without a selected segment, add one there."), "subtitles_dock/spot_start");
-	spot_start_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_spot).bind(false));
-	toolbar->add_child(spot_start_button);
-	spot_end_button = _subtitles_dock_make_button(this, TTR("Set End"), TTR("Set the end of the selected segment at the playhead and select the next segment."), "subtitles_dock/spot_end");
-	spot_end_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_spot).bind(true));
-	toolbar->add_child(spot_end_button);
-	split_button = _subtitles_dock_make_button(this, TTR("Split"), TTR("Split the selected segment at the playhead."), "subtitles_dock/split_segment");
-	split_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_split_segment));
-	toolbar->add_child(split_button);
-	merge_button = _subtitles_dock_make_button(this, TTR("Merge"), TTR("Merge the selected segment with the next one."), "subtitles_dock/merge_segments");
-	merge_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_merge_segments));
-	toolbar->add_child(merge_button);
-	timing_menu = memnew(MenuButton);
-	timing_menu->set_text(TTR("Timing"));
-	timing_menu->set_flat(true);
-	timing_menu->set_tooltip_text(TTR("Shift, sync, split and merge segments, and snapping to silence."));
-	timing_menu->set_meta(SNAME("subtitles_dock_tooltip"), timing_menu->get_tooltip_text());
-	PopupMenu *timing_popup = timing_menu->get_popup();
-	timing_popup->add_item(TTR("Shift All Segments..."), TIMING_SHIFT);
-	timing_popup->set_item_tooltip(-1, TTR("Move every segment earlier or later by the same time."));
-	timing_popup->add_item(TTR("Two-Point Sync..."), TIMING_SYNC);
-	timing_popup->set_item_tooltip(-1, TTR("Move and stretch all times so that two segments start where they should: fixes subtitles that drift."));
-	timing_popup->add_separator();
-	timing_popup->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/split_segment"), TIMING_SPLIT);
-	timing_popup->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/merge_segments"), TIMING_MERGE);
-	timing_popup->add_separator();
-	timing_popup->add_check_item(TTR("Snap to Silence"), TIMING_SNAP);
-	timing_popup->set_item_checked(-1, snap);
-	timing_popup->set_item_tooltip(-1, TTR("Dragged edges snap to where speech starts or stops in the waveform, and to the edges of other segments. Hold Shift while dragging to place an edge freely."));
-	timing_popup->connect(SceneStringName(id_pressed), callable_mp(this, &SubtitlesDock::_timing_menu_id_pressed));
-	toolbar->add_child(timing_menu);
 	side_panel_button = _subtitles_dock_make_button(this, TTR("Side Panel"), TTR("Show or hide the panel beside the timeline and the table: the selected segment and the problems."), String());
 	side_panel_button->set_toggle_mode(true);
 	toolbar->add_child(side_panel_button);
@@ -2424,6 +2405,21 @@ SubtitlesDock::SubtitlesDock() {
 	timeline->connect(SceneStringName(gui_input), callable_mp(this, &SubtitlesDock::_timeline_gui_input));
 	timeline->connect(SceneStringName(resized), callable_mp(this, &SubtitlesDock::_update_scroll));
 	timeline_vbox->add_child(timeline);
+	// Behind the timeline's own drawing: the background, then the waveform (#755).
+	timeline_back = memnew(Control);
+	timeline_back->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	timeline_back->set_draw_behind_parent(true);
+	timeline_back->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
+	timeline_back->connect(SceneStringName(draw), callable_mp(this, &SubtitlesDock::_timeline_back_draw));
+	timeline->add_child(timeline_back);
+	timeline_waveform = memnew(AudioWaveform);
+	timeline_waveform->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	timeline_waveform->set_draw_behind_parent(true);
+	timeline_waveform->set_show_playhead(false);
+	timeline_waveform->set_seek_on_click(false);
+	timeline_waveform->set_visible(false);
+	timeline_waveform->add_theme_style_override(SNAME("background"), Ref<StyleBoxEmpty>(memnew(StyleBoxEmpty)));
+	timeline->add_child(timeline_waveform);
 	// Zoom buttons left of the scroll bar: in a corner of the timeline they covered the waveform.
 	HBoxContainer *scroll_row = memnew(HBoxContainer);
 	timeline_vbox->add_child(scroll_row);
@@ -2447,9 +2443,49 @@ SubtitlesDock::SubtitlesDock() {
 	table_view->set_toolbar_buttons(DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO);
 	table_view->set_status_bar_visible(false);
 	table_view->set_empty_text(TTR("No segments"));
-	table_view->set_tooltip_text(TTR("Click a cell of a selected row to edit it. Right-click a row for the segment menu."));
+	table_view->set_tooltip_text(TTR("Click a cell of a selected row to edit it. Right-click a row for the segment menu. A line break of a text shows as \" / \"; type \" / \" for one."));
 	table_view->connect("undo_requested", callable_mp(this, &SubtitlesDock::_undo_requested));
 	table_view->connect("redo_requested", callable_mp(this, &SubtitlesDock::_redo_requested));
+	// The segment actions sit next to Undo and Redo of the table they act on.
+	HBoxContainer *segment_toolbar = table_view->get_toolbar();
+	segment_toolbar->add_child(memnew(VSeparator));
+	add_button = _subtitles_dock_make_button(this, TTR("Add Segment"), TTR("Add a two-second segment at the playhead."), "subtitles_dock/add_segment");
+	add_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_add_segment));
+	segment_toolbar->add_child(add_button);
+	remove_button = _subtitles_dock_make_button(this, TTR("Remove Segment"), TTR("Remove the selected segment."), "subtitles_dock/remove_segment");
+	remove_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_remove_segment));
+	segment_toolbar->add_child(remove_button);
+	spot_start_button = _subtitles_dock_make_button(this, TTR("Set Start"), TTR("Set the start of the selected segment at the playhead. Without a selected segment, add one there."), "subtitles_dock/spot_start");
+	spot_start_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_spot).bind(false));
+	segment_toolbar->add_child(spot_start_button);
+	spot_end_button = _subtitles_dock_make_button(this, TTR("Set End"), TTR("Set the end of the selected segment at the playhead and select the next segment."), "subtitles_dock/spot_end");
+	spot_end_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_spot).bind(true));
+	segment_toolbar->add_child(spot_end_button);
+	split_button = _subtitles_dock_make_button(this, TTR("Split"), TTR("Split the selected segment at the playhead."), "subtitles_dock/split_segment");
+	split_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_split_segment));
+	segment_toolbar->add_child(split_button);
+	merge_button = _subtitles_dock_make_button(this, TTR("Merge"), TTR("Merge the selected segment with the next one."), "subtitles_dock/merge_segments");
+	merge_button->connect(SceneStringName(pressed), callable_mp(this, &SubtitlesDock::_merge_segments));
+	segment_toolbar->add_child(merge_button);
+	timing_menu = memnew(MenuButton);
+	timing_menu->set_text(TTR("Timing"));
+	timing_menu->set_flat(true);
+	timing_menu->set_tooltip_text(TTR("Shift, sync, split and merge segments, and snapping to silence."));
+	timing_menu->set_meta(SNAME("subtitles_dock_tooltip"), timing_menu->get_tooltip_text());
+	PopupMenu *timing_popup = timing_menu->get_popup();
+	timing_popup->add_item(TTR("Shift All Segments..."), TIMING_SHIFT);
+	timing_popup->set_item_tooltip(-1, TTR("Move every segment earlier or later by the same time."));
+	timing_popup->add_item(TTR("Two-Point Sync..."), TIMING_SYNC);
+	timing_popup->set_item_tooltip(-1, TTR("Move and stretch all times so that two segments start where they should: fixes subtitles that drift."));
+	timing_popup->add_separator();
+	timing_popup->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/split_segment"), TIMING_SPLIT);
+	timing_popup->add_shortcut(ED_GET_SHORTCUT("subtitles_dock/merge_segments"), TIMING_MERGE);
+	timing_popup->add_separator();
+	timing_popup->add_check_item(TTR("Snap to Silence"), TIMING_SNAP);
+	timing_popup->set_item_checked(-1, snap);
+	timing_popup->set_item_tooltip(-1, TTR("Dragged edges snap to where speech starts or stops in the waveform, and to the edges of other segments. Hold Shift while dragging to place an edge freely."));
+	timing_popup->connect(SceneStringName(id_pressed), callable_mp(this, &SubtitlesDock::_timing_menu_id_pressed));
+	segment_toolbar->add_child(timing_menu);
 	DataTableGrid *grid = table_view->get_grid();
 	grid->set_commit_edits(false);
 	grid->set_column_types_visible(false); // Start and End are plainly times: the types only take room in the titles.

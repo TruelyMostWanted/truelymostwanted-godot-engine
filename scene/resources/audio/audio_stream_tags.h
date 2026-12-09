@@ -40,7 +40,7 @@ class AudioStreamTags {
 public:
 	// Fills the fields of `p_stream` from the bytes of its file. Ogg files use the comments already parsed into `get_tags()`.
 	static void read_tags(AudioStream *p_stream, const Vector<uint8_t> &p_file_data);
-	// Called by the loaders (`load_from_buffer()`): reads the tags when `audio/info/read_file_tags` is on.
+	// Called by the loaders (`load_from_buffer()`): reads the tags when `audio/general/read_file_tags` is on.
 	static void read_file_tags(AudioStream *p_stream, const Vector<uint8_t> &p_file_data);
 
 	// Returns the size of the ID3v2 tag at the start of `p_data` (header and footer included), 0 without a tag.

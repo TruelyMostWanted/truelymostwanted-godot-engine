@@ -415,7 +415,7 @@ public:
 };
 
 // truely-godot-engine: the exits of a tile for TileMapPathGraph (#512). Replaces the number of the int custom data
-// layer named by the project setting tile_map/path_graph/neighbors_data_layer with one clickable arrow per exit.
+// layer named by the project setting navigation/path_graph/neighbors_data_layer with one clickable arrow per exit.
 class TileDataPathNeighborsEditor : public TileDataDefaultEditor {
 	GDCLASS(TileDataPathNeighborsEditor, TileDataDefaultEditor);
 

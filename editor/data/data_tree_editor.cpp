@@ -752,7 +752,7 @@ void DataTreeEditor::_update() {
 	}
 	tree->set_visible(file != nullptr);
 	if (!file) {
-		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI, CFG or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Table dock; \"Open in Data Tree Dock\" in the context menu opens them here."));
+		container->set_empty_text(TTR("Select a JSON, YAML, TOML, INI, CFG or XML file, or a CSV with the header Path,Key,Value, in the FileSystem dock. Files with table-shaped data open in the Data Tables dock; \"Open as Tree\" in the context menu opens them here."));
 	} else if (!error.is_empty()) {
 		container->set_empty_text(vformat(TTR("The text can't be parsed: %s"), error));
 	} else {
@@ -763,7 +763,6 @@ void DataTreeEditor::_update() {
 	const UndoRedo *history = file && undo_redo->has_history(file->history_id) ? undo_redo->get_history_undo_redo(file->history_id) : nullptr;
 	container->set_undo_enabled(history && history->has_undo());
 	container->set_redo_enabled(history && history->has_redo());
-	open_table_button->set_disabled(!editable);
 	const bool single = editable && shown->is_single_record();
 	view_button->set_visible(single);
 	view_button->select(file && file->as_record ? 1 : 0);
@@ -921,7 +920,6 @@ void DataTreeEditor::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY) {
 		EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &DataTreeEditor::_resource_saved));
 	} else if (p_what == NOTIFICATION_THEME_CHANGED) {
-		open_table_button->set_button_icon(get_editor_theme_icon(SNAME("Grid")));
 		save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
 		DataTableActions::style_toolbar(container, this);
 		tree_dirty = true; // The item icons.
@@ -1037,7 +1035,7 @@ DataTreeEditor::DataTreeEditor() {
 	tree_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DataTreeEditor::_tree_menu_id_pressed));
 	add_child(tree_menu);
 
-	// The selected container: the same grid, toolbar, search and status as the Data Table dock.
+	// The selected container: the same grid, toolbar, search and status as the Data Tables dock.
 	grid = memnew(EditorDataTableGrid);
 	container = memnew(DataTableContainer(grid));
 	container->set_h_size_flags(SIZE_EXPAND_FILL);
@@ -1068,10 +1066,6 @@ DataTreeEditor::DataTreeEditor() {
 	toolbar->move_child(file_menu, 0);
 
 	toolbar->add_child(memnew(VSeparator));
-	open_table_button = DataTableActions::make_tool_button(TTR("Show this container in the Data Table dock."));
-	open_table_button->set_text(TTR("Open as Table"));
-	open_table_button->connect(SceneStringName(pressed), callable_mp(this, &DataTreeEditor::_open_as_table));
-	toolbar->add_child(open_table_button);
 	view_button = memnew(OptionButton);
 	view_button->set_flat(true);
 	view_button->set_tooltip_text(TTR("How a single node with plain values shows: as one row with a column per value, or as one row per value. Saved per file."));

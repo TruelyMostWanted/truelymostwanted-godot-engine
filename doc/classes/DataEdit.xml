@@ -93,7 +93,7 @@
 		<member name="gutters_draw_line_numbers" type="bool" setter="set_draw_line_numbers" getter="is_draw_line_numbers_enabled" overrides="CodeEdit" default="true" />
 		<member name="indent_automatic" type="bool" setter="set_auto_indent_enabled" getter="is_auto_indent_enabled" overrides="CodeEdit" default="true" />
 		<member name="max_check_size" type="int" setter="set_max_check_size" getter="get_max_check_size" default="-1">
-			The largest text in bytes that [method check] parses. [code]-1[/code] uses the project setting [member ProjectSettings.application/data_tables/document_limit_mb]. Above the limit the state is [constant CHECK_STATE_SKIPPED].
+			The largest text in bytes that [method check] parses. [code]-1[/code] uses the project setting [member ProjectSettings.filesystem/data_tables/document_limit_mb]. Above the limit the state is [constant CHECK_STATE_SKIPPED].
 		</member>
 		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
 			If set, the parsed data is validated against this schema and the lines of the issues are marked. The parse error comes first: without a parsed text there is nothing to validate.

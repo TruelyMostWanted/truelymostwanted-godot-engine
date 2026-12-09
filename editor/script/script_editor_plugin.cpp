@@ -2499,7 +2499,7 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 		return false;
 	}
 	// Truely (#554): every other way into the Script editor (Find in Files, File > Open, drag and drop, edit_resource())
-	// shows a table file above the document limit in the Data Table dock: the text editor never gets it.
+	// shows a table file above the document limit in the Data Tables dock: the text editor never gets it.
 	if (Object::cast_to<TextDataFile>(p_resource.ptr()) && DataTableEditor::open_large(p_resource->get_path())) {
 		return true;
 	}
@@ -3538,7 +3538,7 @@ void DocumentEditorContainer::set_window_layout(Ref<ConfigFile> p_layout) {
 		}
 
 		// Truely (#554): a data file above the document limit is never restored as a text tab (script or TextFile); it
-		// loads in the background in the Data Table dock instead of blocking the editor start.
+		// loads in the background in the Data Tables dock instead of blocking the editor start.
 		if (EditorDataFile::is_large(path)) {
 			callable_mp_static(&DataTableEditor::open_large).call_deferred(path, false);
 			continue;

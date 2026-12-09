@@ -157,8 +157,8 @@ TEST_CASE("[Editor][DataFileEditor] Schema lookup by file_patterns of the schema
 	REQUIRE(ResourceSaver::save(schema, schema_path) == OK);
 
 	ProjectSettings *settings = ProjectSettings::get_singleton();
-	const Variant previous = settings->get_setting("filesystem/data/schema_files", PackedStringArray());
-	settings->set_setting("filesystem/data/schema_files", PackedStringArray{ root.path_join("missing.tres"), schema_path });
+	const Variant previous = settings->get_setting("filesystem/data_tables/schema_files", PackedStringArray());
+	settings->set_setting("filesystem/data_tables/schema_files", PackedStringArray{ root.path_join("missing.tres"), schema_path });
 
 	Ref<DataTableSchema> found = EditorDataTableSchemaLookup::find_schema("res://data/items_weapons.csv");
 	REQUIRE(found.is_valid());
@@ -166,7 +166,7 @@ TEST_CASE("[Editor][DataFileEditor] Schema lookup by file_patterns of the schema
 	CHECK(EditorDataTableSchemaLookup::find_schema("res://data/enemies.csv").is_null());
 	CHECK(EditorDataTableSchemaLookup::find_schema("").is_null());
 
-	settings->set_setting("filesystem/data/schema_files", previous);
+	settings->set_setting("filesystem/data_tables/schema_files", previous);
 }
 
 // The validation of TextEditor is protected; the test calls it directly.

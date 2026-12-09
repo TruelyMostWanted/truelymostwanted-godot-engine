@@ -43,6 +43,7 @@ class ProjectSettings : public Object {
 	_THREAD_SAFE_CLASS_
 	friend class TestProjectSettingsInternalsAccessor;
 	friend class PCKPackageServer;
+	friend class ProjectSettingsMigration;
 
 	bool is_changed = false;
 
@@ -170,8 +171,6 @@ public:
 #endif
 
 	void set_setting(const String &p_setting, const Variant &p_value);
-	// Moves the old `statistics/*` and `achievements/*` settings to `analytics/*` (#638); not bound.
-	void migrate_analytics_settings();
 	Variant get_setting(const String &p_setting, const Variant &p_default_value = Variant()) const;
 	TypedArray<Dictionary> get_global_class_list();
 	void refresh_global_class_list();

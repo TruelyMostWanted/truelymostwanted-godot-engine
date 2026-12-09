@@ -78,7 +78,7 @@ TEST_CASE("[DataTableEditor] Tables of JSON data") {
 	CHECK(DataTableEditor::can_edit(json.ptr()));
 	CHECK(DataTableEditor::can_open_automatically(json.ptr()));
 
-	// Opened on double-click only when at least two records share a key; "Open in Data Table Dock" opens any table.
+	// Opened on double-click only when at least two records share a key; "Open as Table" opens any table.
 	json = make_json(R"([{"event": "start"}, {"action": "jump"}])");
 	CHECK(DataTableEditor::can_edit(json.ptr()));
 	CHECK_FALSE(DataTableEditor::can_open_automatically(json.ptr()));
@@ -211,7 +211,7 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	CHECK(tables[0].key == Variant("knight"));
 	CHECK(tables[1].row_count == 1);
 	CHECK(DataTableEditor::can_edit(ini.ptr()));
-	// The Data Tree opens INI files; the Data Table dock only with "Open in Data Table Dock".
+	// The Data Tree opens INI files; the Data Tables dock only with "Open as Table".
 	CHECK_FALSE(DataTableEditor::can_open_automatically(ini.ptr()));
 
 	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are the rows of the table Items.
@@ -247,7 +247,7 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	// Rows with text-only child elements only: their children are the columns (#481).
 	xml->parse(R"(<units><unit><hp>1</hp></unit><unit><hp>2</hp></unit></units>)");
 	CHECK(DataFileTable::find_tables(xml).size() == 1);
-	// A table with two rows opens the Data Table dock on selection, like elements with attributes.
+	// A table with two rows opens the Data Tables dock on selection, like elements with attributes.
 	CHECK(DataTableEditor::can_open_automatically(xml.ptr()));
 }
 
@@ -391,7 +391,7 @@ TEST_CASE("[DataTableEditor] A TOML edit at depth 2 writes only its top-level ke
 }
 #endif // MODULE_TOML_ENABLED
 
-TEST_CASE("[DataTableEditor] Catalogs and CSVs opened as TextFile open in the Data Table dock") {
+TEST_CASE("[DataTableEditor] Catalogs and CSVs opened as TextFile open in the Data Tables dock") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
 	CHECK(DataTableEditor::can_edit(catalog.ptr()));
@@ -446,9 +446,9 @@ TEST_CASE("[DataTableEditor] A table file above the document limit loads as a re
 		REQUIRE(file.is_valid());
 		file->store_string("[{\"n\":1}]");
 	}
-	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
+	const Variant limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
 	CHECK_FALSE(EditorDataFile::is_large(path)); // 4 MiB: a small file opens as text.
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 0);
 	CHECK(EditorDataFile::is_large(path));
 	CHECK_FALSE(EditorDataFile::is_large(path + ".missing"));
 	CHECK_FALSE(EditorDataFile::is_large(text)); // No table format.
@@ -469,7 +469,7 @@ TEST_CASE("[DataTableEditor] A table file above the document limit loads as a re
 	ERR_PRINT_OFF;
 	CHECK(EditorDataFile::open(path + ".missing").is_null());
 	ERR_PRINT_ON;
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", limit);
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(text);
 }
@@ -542,8 +542,8 @@ static Ref<DataOperation> make_large_edit(const Ref<EditorDataFile> &p_file, con
 }
 
 TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo and save") {
-	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const Variant limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 0);
 	Ref<JSON> compact_json;
 	compact_json.instantiate();
 	compact_json->set_indent(String());
@@ -575,12 +575,12 @@ TEST_CASE("[DataTableEditor] A large file keeps its layout after an edit, undo a
 		file.unref();
 		DirAccess::remove_absolute(path);
 	}
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", limit);
 }
 
 TEST_CASE("[DataTableEditor] A large file saves a snapshot: edits during the save wait for the next one") {
-	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const Variant limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 0);
 	const String path = make_large_file("snapshot_save.csv");
 	const Vector<uint8_t> original = FileAccess::get_file_as_bytes(path);
 	Ref<EditorDataFile> file = open_large_file(path);
@@ -607,12 +607,12 @@ TEST_CASE("[DataTableEditor] A large file saves a snapshot: edits during the sav
 	CHECK(FileAccess::get_file_as_bytes(path) != original);
 	file.unref();
 	DirAccess::remove_absolute(path);
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", limit);
 }
 
 TEST_CASE("[DataTableEditor] A large file reports a failed save and can save again") {
-	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const Variant limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 0);
 	const String path = make_large_file("failed_save.csv");
 	Ref<EditorDataFile> file = open_large_file(path);
 	large_save_error = OK;
@@ -634,12 +634,12 @@ TEST_CASE("[DataTableEditor] A large file reports a failed save and can save aga
 	CHECK(FileAccess::exists(path));
 	file.unref();
 	DirAccess::remove_absolute(path);
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", limit);
 }
 
 TEST_CASE("[DataTableEditor] Closing a large file during its save waits for the task and finishes the file") {
-	const Variant limit = GLOBAL_GET("application/data_tables/document_limit_mb");
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", 0);
+	const Variant limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 0);
 	const String path = make_large_file("close_save.csv");
 	for (int round = 0; round < 5; round++) {
 		Ref<EditorDataFile> file = open_large_file(path);
@@ -660,7 +660,7 @@ TEST_CASE("[DataTableEditor] Closing a large file during its save waits for the 
 	CHECK(again->get_table()->get_row_count() == 3000);
 	again.unref();
 	DirAccess::remove_absolute(path);
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/document_limit_mb", limit);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", limit);
 }
 
 TEST_CASE("[DataTableEditor] Only a source with its own Save has pending edits") {

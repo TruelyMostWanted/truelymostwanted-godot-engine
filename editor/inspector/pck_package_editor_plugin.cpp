@@ -47,6 +47,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/inspector/editor_properties.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
@@ -494,7 +495,7 @@ void PCKPackageEditor::_update_summary() {
 
 	String summary;
 	if (read_only) {
-		summary = vformat(TTR("Pack \"%s\" (format %d, engine %s): %d files, %s. Read-only: use \"Create Description...\" to edit a copy."), package->get_pack_path(), package->get_format_version(), package->get_engine_version(), file_count, String::humanize_size(total_size));
+		summary = vformat(TTR("Pack \"%s\": %d files, %s. Read-only: use \"Create Description...\" in the PCK Package dock to edit a copy."), package->get_pack_path(), file_count, String::humanize_size(total_size));
 	} else {
 		summary = vformat(TTR("Pack description: %d files (%s), %d removals, %d encrypted."), file_count, String::humanize_size(total_size), removal_count, encrypted_count);
 		if (missing_count > 0) {
@@ -503,53 +504,6 @@ void PCKPackageEditor::_update_summary() {
 		summary += " " + TTR("Edit the files in the PCK Package dock.");
 	}
 	summary_label->set_text(summary);
-}
-
-void PCKPackageEditor::_popup_file_dialog(int p_action) {
-	file_action = FileAction(p_action);
-	file_dialog->clear_filters();
-	switch (file_action) {
-		case FILE_ACTION_CREATE_DESCRIPTION: {
-			file_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
-			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
-			file_dialog->set_title(TTR("Create Pack Description"));
-			file_dialog->add_filter("*.tres", TTR("Text Resource"));
-			file_dialog->add_filter("*.res", TTR("Binary Resource"));
-			const String pack_path = ProjectSettings::get_singleton()->localize_path(package->get_pack_path());
-			file_dialog->set_current_path(pack_path.begins_with("res://") ? pack_path.get_basename() + ".tres" : String("res://pack_description.tres"));
-		} break;
-	}
-	file_dialog->popup_file_dialog();
-}
-
-void PCKPackageEditor::_file_selected(const String &p_path) {
-	if (file_action == FILE_ACTION_CREATE_DESCRIPTION) {
-		_create_description(p_path);
-	}
-}
-
-void PCKPackageEditor::_create_description(const String &p_path) {
-	Ref<PCKPackage> description;
-	description.instantiate();
-	description->set_base_pack(ProjectSettings::get_singleton()->localize_path(package->get_pack_path()));
-	description->set_alignment(package->get_alignment());
-	description->set_encrypted_directory(package->is_encrypted_directory());
-	// Every file of the opened pack becomes a `from_pack` entry of the base pack.
-	description->set("files", package->get("files"));
-	description->set("removals", package->get("removals"));
-	const Error err = ResourceSaver::save(description, p_path);
-	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Saving the pack description \"%s\" failed: %s."), p_path, error_names[err]));
-		return;
-	}
-	if (EditorFileSystem::get_singleton()) {
-		EditorFileSystem::get_singleton()->update_file(p_path);
-	}
-	const Ref<Resource> saved = ResourceLoader::load(p_path, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
-	if (saved.is_valid()) {
-		// Deferred: editing another resource frees this editor.
-		callable_mp(EditorInterface::get_singleton(), &EditorInterface::edit_resource).call_deferred(saved);
-	}
 }
 
 void PCKPackageEditor::_notification(int p_what) {
@@ -568,7 +522,6 @@ void PCKPackageEditor::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
-			build_button->set_button_icon(get_editor_theme_icon(SNAME("PCKPackage")));
 			_queue_update();
 		} break;
 	}
@@ -582,28 +535,6 @@ PCKPackageEditor::PCKPackageEditor(const Ref<PCKPackage> &p_package) {
 	summary_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	summary_label->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
 	add_child(summary_label);
-
-	HFlowContainer *toolbar = memnew(HFlowContainer);
-	add_child(toolbar);
-
-	build_dialog = memnew(PCKPackageBuildDialog);
-	add_child(build_dialog);
-
-	build_button = memnew(Button(TTR("Build Pack...")));
-	build_button->connect(SceneStringName(pressed), callable_mp(build_dialog, &PCKPackageBuildDialog::popup_for).bind(package));
-	toolbar->add_child(build_button);
-
-	create_description_button = memnew(Button(TTR("Create Description...")));
-	create_description_button->set_tooltip_text(TTR("Save an editable description of this pack: every file is taken from this pack."));
-	create_description_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageEditor::_popup_file_dialog).bind(FILE_ACTION_CREATE_DESCRIPTION));
-	toolbar->add_child(create_description_button);
-
-	build_button->set_visible(!read_only);
-	create_description_button->set_visible(read_only);
-
-	file_dialog = memnew(EditorFileDialog);
-	file_dialog->connect("file_selected", callable_mp(this, &PCKPackageEditor::_file_selected));
-	add_child(file_dialog);
 
 	package->connect_changed(callable_mp(this, &PCKPackageEditor::_queue_update));
 }
@@ -632,6 +563,13 @@ bool EditorInspectorPluginPCKPackage::parse_property(Object *p_object, const Var
 	if (package->is_description()) {
 		// Only an opened pack has these.
 		return p_path == "pack_path" || p_path == "format_version" || p_path == "engine_version";
+	}
+	// The format version is a number to read, not a spin box to change.
+	if (p_path == "format_version") {
+		EditorPropertyText *format = memnew(EditorPropertyText);
+		format->set_read_only(true);
+		add_property_editor(p_path, format);
+		return true;
 	}
 	// An opened pack is read-only: an edit followed by a save would rebuild it.
 	return p_path == "base_pack" || p_path == "alignment" || p_path == "encrypted_directory";

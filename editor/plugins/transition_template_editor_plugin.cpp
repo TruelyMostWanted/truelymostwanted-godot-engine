@@ -117,6 +117,11 @@ String TransitionTemplateEditorPlugin::get_last_dir() {
 	return EditorSettings::get_singleton() ? String(EditorSettings::get_singleton()->get_project_metadata("transition_templates", "last_dir", "res://")) : String("res://");
 }
 
+void TransitionTemplateEditorPlugin::create_splash_scene() {
+	ERR_FAIL_NULL(singleton);
+	singleton->_popup(TransitionScreen::TEMPLATE_SPLASH);
+}
+
 void TransitionTemplateEditorPlugin::_create_splash() {
 	_popup(TransitionScreen::TEMPLATE_SPLASH);
 }
@@ -155,6 +160,7 @@ void TransitionTemplateEditorPlugin::_use_as_boot_splash() {
 	if (ProjectSettings::get_singleton()->save() != OK) {
 		EditorToaster::get_singleton()->popup_str(TTR("Could not save the project settings."), EditorToaster::SEVERITY_ERROR);
 	}
+	ProjectSettings::get_singleton()->emit_signal(SNAME("settings_changed")); // The Scene field of the Project Settings shows it.
 }
 
 void TransitionTemplateEditorPlugin::_notification(int p_what) {
@@ -172,7 +178,16 @@ void TransitionTemplateEditorPlugin::_notification(int p_what) {
 	}
 }
 
+TransitionTemplateEditorPlugin *TransitionTemplateEditorPlugin::singleton = nullptr;
+
+TransitionTemplateEditorPlugin::~TransitionTemplateEditorPlugin() {
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
 TransitionTemplateEditorPlugin::TransitionTemplateEditorPlugin() {
+	singleton = this;
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
 	file_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
@@ -193,28 +208,15 @@ TransitionTemplateEditorPlugin::TransitionTemplateEditorPlugin() {
 	boot_splash_inspector = Ref<BootSplashInspectorPlugin>(memnew(BootSplashInspectorPlugin)); // Not instantiate(): that makes a plain EditorInspectorPlugin of the Ref type.
 }
 
-// The `scene` row of the Boot Splash page: the usual file field and a "Create from Default..." button below it.
+// The `scene` row of the Boot Splash page: the usual file field and a "Create Splash Screen Scene..." button below it,
+// the same action as in the Tools menu.
 class EditorPropertyBootSplashScene : public EditorProperty {
 	GDCLASS(EditorPropertyBootSplashScene, EditorProperty);
 
 	EditorProperty *path_property = nullptr;
 	Button *create_button = nullptr;
-	EditorFileDialog *dialog = nullptr;
 
-	void _create_pressed() {
-		dialog->set_current_dir(TransitionTemplateEditorPlugin::get_last_dir());
-		dialog->set_current_file("splash_screen.tscn");
-		dialog->popup_file_dialog();
-	}
-
-	void _file_selected(const String &p_path) {
-		if (!TransitionTemplateEditorPlugin::save_template_scene(TransitionScreen::TEMPLATE_SPLASH, p_path)) {
-			return;
-		}
-		ProjectSettings::get_singleton()->set_setting(BOOT_SPLASH_SCENE_SETTING, p_path);
-		if (ProjectSettings::get_singleton()->save() != OK) {
-			EditorToaster::get_singleton()->popup_str(TTR("Could not save the project settings."), EditorToaster::SEVERITY_ERROR);
-		}
+	void _settings_changed() {
 		path_property->update_property();
 	}
 
@@ -240,20 +242,13 @@ public:
 
 		HBoxContainer *row = memnew(HBoxContainer);
 		create_button = memnew(Button);
-		create_button->set_text(TTR("Create from Default..."));
-		create_button->set_tooltip_text(TTR("Saves a splash scene that looks like the default boot splash, sets it as the boot splash scene and opens it. Godot's logo is saved as splash_logo.png next to the scene; an existing splash_logo.png there is reused."));
-		create_button->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyBootSplashScene::_create_pressed));
+		create_button->set_text(TTR("Create Splash Screen Scene..."));
+		create_button->set_tooltip_text(TTR("Saves a splash scene that looks like the default boot splash and opens it. Asks before it replaces the boot splash scene. Godot's logo is saved as splash_logo.png next to the scene; an existing splash_logo.png there is reused."));
+		create_button->connect(SceneStringName(pressed), callable_mp_static(&TransitionTemplateEditorPlugin::create_splash_scene));
+		ProjectSettings::get_singleton()->connect(SNAME("settings_changed"), callable_mp(this, &EditorPropertyBootSplashScene::_settings_changed));
 		row->add_child(create_button);
 		add_child(row);
 		set_bottom_editor(row);
-
-		dialog = memnew(EditorFileDialog);
-		dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
-		dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
-		dialog->set_title(TTR("Create Splash Screen Scene"));
-		dialog->add_filter("*.tscn", TTR("Scene"));
-		dialog->connect("file_selected", callable_mp(this, &EditorPropertyBootSplashScene::_file_selected));
-		add_child(dialog);
 	}
 };
 

@@ -79,7 +79,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
 	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
-	CHECK(DataFileInspectorView::get_summary_text(csv) == "CSV: 2 rows");
+	CHECK(DataFileInspectorView::get_summary_text(csv) == "2 rows");
 
 	// A path CSV (Path,Key,Value) counts its top-level paths, as the Data Tree does.
 	Ref<CSV> path_csv;
@@ -91,7 +91,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	ini.instantiate();
 	REQUIRE(ini->parse("version=2\n\n[player]\nname=\"knight\"\nhp=100\n") == OK);
 	CHECK(DataFileInspectorView::get_row_count(ini) == 2); // The key without a section and the section.
-	CHECK(DataFileInspectorView::get_summary_text(ini) == "INI: 2 rows");
+	CHECK(DataFileInspectorView::get_summary_text(ini) == "2 rows");
 
 	Ref<XML> xml;
 	xml.instantiate();
@@ -101,11 +101,11 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"({"a": 1})") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(json) == "JSON: 1 row");
+	CHECK(DataFileInspectorView::get_summary_text(json) == "1 row");
 	REQUIRE(json->parse(R"([1, 2, 3])") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(json) == "JSON: 3 rows");
+	CHECK(DataFileInspectorView::get_summary_text(json) == "3 rows");
 	CHECK(json->parse("[1, 2") != OK);
-	CHECK(DataFileInspectorView::get_summary_text(json).begins_with("JSON: parse error at line"));
+	CHECK(DataFileInspectorView::get_summary_text(json).begins_with("Parse error at line"));
 }
 
 // The buttons anywhere below `p_node`.
@@ -145,7 +145,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 		memdelete(view);
 	}
 
-	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Table dock for every table.
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
 	CHECK(DataFileTable::can_open_automatically(data_csv));
 	CHECK(DataTableEditor::can_edit(data_csv.ptr()));
 	CHECK(DataTableEditor::can_edit(translation_csv.ptr()));
@@ -156,7 +156,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 	catalog.instantiate();
 	CHECK(DataTableEditor::can_edit(catalog.ptr()));
 
-	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Table dock.
+	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
 	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
 	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
@@ -174,7 +174,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 }
 
 TEST_CASE("[DataFileTable] find_tables() cost on large files") {
-	// The Data Table dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
+	// The Data Tables dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);

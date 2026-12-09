@@ -33,32 +33,38 @@
 #include "editor/data/data_file_table.h"
 #include "editor/inspector/editor_resource_picker.h"
 
+class CreateDialog;
 class EditorFileDialog;
 
 // The schema field of the data docks (Data Table, Data Tree): an EditorResourcePicker for a DataTableSchema. Clicking
-// it opens the schema in the Inspector. Its "New DataTableSchema" builds the schema from the columns of the shown table
-// (DataFileTable::create_schema()), asks where to save it, lists the file in the project setting
-// `filesystem/data/schema_files`, and then acts as if the schema was picked (`resource_changed`), so the dock types
+// it opens the schema in the Inspector. Its "New from This Table" builds the schema from the columns of the shown table
+// (DataFileTable::create_schema()), "New from Resource Class..." from the stored properties of a Resource class, asks where to save it, lists the file in the project setting
+// `filesystem/data_tables/schema_files`, and then acts as if the schema was picked (`resource_changed`), so the dock types
 // the cells with it and the next open of the file finds it.
 class EditorDataSchemaPicker : public EditorResourcePicker {
 	GDCLASS(EditorDataSchemaPicker, EditorResourcePicker);
 
 	enum {
 		OBJ_MENU_NEW_SCHEMA = 50,
+		OBJ_MENU_NEW_FROM_CLASS,
 	};
 
 	Ref<DataFileTable> table;
 	String file_path;
 	EditorFileDialog *dialog = nullptr;
+	CreateDialog *class_dialog = nullptr;
+	Ref<DataTableSchema> class_schema; // Built from a Resource class, waits for its path.
 
 	void _resource_selected(const Ref<Resource> &p_resource, bool p_inspect);
 	void _new_schema_path_selected(const String &p_path);
+	void _class_selected();
+	void _popup_save_dialog(const String &p_base_name);
 
 protected:
 	void _notification(int p_what);
 
 public:
-	// Lists a schema file in `filesystem/data/schema_files` (once) and saves the project settings; the error of the save.
+	// Lists a schema file in `filesystem/data_tables/schema_files` (once) and saves the project settings; the error of the save.
 	static Error add_schema_file(const String &p_path);
 
 	virtual void set_create_options(Object *p_menu_node) override;

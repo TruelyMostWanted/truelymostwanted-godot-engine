@@ -61,7 +61,7 @@ class Timer;
 class Tree;
 class TreeItem;
 
-// What a module adds to the Data Table dock for the files it handles (SQLite: the tabs SQL and Keys, the Database
+// What a module adds to the Data Tables dock for the files it handles (SQLite: the tabs SQL and Keys, the Database
 // menu, one transaction for Save). The extension is the content of its first tab (its name is the tab title); in its
 // constructor it adds itself and its other parts to the dock (get_tab_container(), get_toolbar()). Tabs and menus
 // show only while file_changed() says so. Registered with DataTableEditor::register_extension(); the editor itself
@@ -92,7 +92,7 @@ class DataTableEditor : public EditorDock {
 	GDCLASS(DataTableEditor, EditorDock);
 
 public:
-	// Larger files open as text only on double-click; "Open in Data Table Dock" opens them anyway (#420).
+	// Larger files open as text only on double-click; "Open as Table" opens them anyway (#420).
 	static constexpr int64_t AUTO_OPEN_SIZE = DataFileTable::AUTO_OPEN_SIZE;
 
 private:
@@ -102,6 +102,7 @@ private:
 	enum TableMenu {
 		TABLE_NEW,
 		TABLE_SAVE_AS,
+		TABLE_SAVE_POT,
 		TABLE_NEW_MATRIX,
 		TABLE_USE_ROW_HEADER,
 		TABLE_NO_ROW_HEADER,
@@ -178,6 +179,7 @@ private:
 	SpinBox *matrix_columns = nullptr;
 	ConfirmationDialog *close_dialog = nullptr;
 	EditorFileDialog *export_dialog = nullptr;
+	EditorFileDialog *pot_dialog = nullptr; // "Save POT..." of a TextLocalizationCatalog.
 
 	static String _get_error(const Resource *p_resource);
 	static Ref<Resource> _get_data(const OpenFile &p_file) { return p_file.text_csv.is_valid() ? Ref<Resource>(p_file.text_csv) : p_file.resource; }
@@ -211,6 +213,7 @@ private:
 	void _column_dialog_confirmed();
 	void _matrix_dialog_confirmed();
 	void _popup_export_dialog(int p_id);
+	void _save_pot(const String &p_path);
 	void _add_catalog_locale(const String &p_locale);
 	void _add_catalog_note(const String &p_name);
 	void _filesystem_changed();
@@ -263,7 +266,7 @@ public:
 	// A CSV imported as translation, or whose header columns after the first are all locales, notes (`_`) or
 	// `?context`/`?plural` with at least one known language: validated as translations, missing ones are gaps.
 	static bool is_translation_csv(const CSV *p_csv);
-	// "Open in Data Table Dock": any file with a table of DataFileTable::find_tables(), catalogs, INI files, databases
+	// "Open as Table": any file with a table of DataFileTable::find_tables(), catalogs, INI files, databases
 	// and CSVs opened as TextFile included.
 	static bool can_edit(const Object *p_object);
 	// Opened with the file on double-click: DataFileTable::can_open_automatically() and CSVs opened as TextFile.
@@ -273,7 +276,7 @@ public:
 	// data tree, see DataTreeAdapter::join_path(); empty for the top level) it shows that container as a table, also
 	// when the file has no table-shaped data (the Data Tree's "Open as Table").
 	void edit(const Ref<Resource> &p_resource, const Variant &p_document_key = Variant());
-	// The one entry of the editor for data files above application/data_tables/document_limit_mb (#554): opens a large
+	// The one entry of the editor for data files above filesystem/data_tables/document_limit_mb (#554): opens a large
 	// table file in the dock, loading in the background, and returns true; false for any other file or on an error (the
 	// caller opens it as before).
 	static bool open_large(const String &p_path, bool p_toast = false);
@@ -300,7 +303,7 @@ public:
 	~DataTableEditor();
 };
 
-// "Open as Text", "Open in Data Table Dock" and "Open in Data Tree Dock" in the context menu of a data file in the
+// "Open as Text", "Open as Table" and "Open as Tree" in the context menu of a data file in the
 // FileSystem dock (#420, #456).
 class EditorContextMenuPluginDataTable : public EditorContextMenuPlugin {
 	GDCLASS(EditorContextMenuPluginDataTable, EditorContextMenuPlugin);

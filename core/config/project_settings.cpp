@@ -30,6 +30,7 @@
 
 #include "project_settings.h"
 
+#include "core/config/project_settings_migration.h"
 #include "core/input/input_map.h"
 #include "core/io/compression.h"
 #include "core/io/config_file.h"
@@ -665,28 +666,6 @@ void ProjectSettings::_convert_to_last_version(int p_from_version) {
 	// Automatically adds overrides for project settings that were changed to editor settings.
 	_handle_editor_setting_compat("editor/script/search_in_file_extensions", "text_editor/behavior/general/find_in_file_extensions");
 #endif // DISABLE_DEPRECATED
-
-	migrate_analytics_settings();
-}
-
-// Truely (#638): statistics/* and achievements/* of #659 moved under analytics/. A new key set in the project wins;
-// one that only has the default of its registration (GLOBAL_DEF) takes the old value.
-void ProjectSettings::migrate_analytics_settings() {
-	for (const char *domain : { "statistics", "achievements" }) {
-		const bool is_statistics = String(domain) == "statistics";
-		const String keys[] = { is_statistics ? "values" : "states", "enabled", "definitions", "auto_save", "auto_save_interval", "auto_load_packs" };
-		for (const String &key : keys) {
-			const String old_name = String(domain) + "/" + key;
-			if (!has_setting(old_name)) {
-				continue;
-			}
-			const String new_name = "analytics/" + old_name;
-			if (!has_setting(new_name) || get_setting(new_name) == property_get_revert(new_name)) {
-				set_setting(new_name, get_setting(old_name));
-			}
-			set_setting(old_name, Variant());
-		}
-	}
 }
 
 #ifndef DISABLE_DEPRECATED
@@ -988,6 +967,8 @@ Error ProjectSettings::_load_settings_binary(const String &p_path) {
 		set(key, value);
 	}
 
+	// Truely (#756): a project.binary of an earlier build has the old names too.
+	ProjectSettingsMigration::migrate(this);
 	return OK;
 }
 
@@ -1023,6 +1004,9 @@ Error ProjectSettings::_load_settings_text(const String &p_path) {
 			// If we're loading a project.godot from source code, we can operate some
 			// ProjectSettings conversions if need be.
 			_convert_to_last_version(config_version);
+			// Truely (#756): our renamed settings move to their new names. An override file (override.cfg or a
+			// custom one) loads after project.godot: its old names win over the new names of the project.
+			ProjectSettingsMigration::migrate(this, p_path.get_extension() != "godot");
 			last_save_time = FileAccess::get_modified_time(get_resource_path().path_join("project.godot"));
 			return OK;
 		}
@@ -1845,7 +1829,7 @@ ProjectSettings::ProjectSettings() {
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/general/ios/session_category", PROPERTY_HINT_ENUM, "Ambient,Multi Route,Play and Record,Playback,Record,Solo Ambient"), 0);
 	GLOBAL_DEF("audio/general/ios/mix_with_others", false);
-	GLOBAL_DEF("audio/info/read_file_tags", true);
+	GLOBAL_DEF("audio/general/read_file_tags", true);
 
 	_add_builtin_input_map();
 

@@ -854,7 +854,7 @@ float DataTableContainer::get_load_progress() const {
 	return is_loading() ? load_task->get_progress() : 1.0f;
 }
 
-// A file above application/data_tables/memory_budget_mb: the grid shows the page table of a DataTableView. The columns are
+// A file above filesystem/data_tables/memory_budget_mb: the grid shows the page table of a DataTableView. The columns are
 // the columns of the file, so their edits are off; sorting and searching scan the file.
 Error DataTableContainer::_open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
 	Ref<DataTableView> opened;

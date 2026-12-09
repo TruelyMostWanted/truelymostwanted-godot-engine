@@ -107,7 +107,7 @@
 		<method name="is_paged" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if [method load_table] opened the file as a [DataTableView]: its estimated size as a [DataTable] is above [member ProjectSettings.application/data_tables/memory_budget_mb]. The grid then shows one page of the file ([member page_size] rows, [code]1000[/code] by default; the paging bar and [member page] go to the view, and its [b]All[/b] item is disabled), sorting by a column title and the search field scan the whole file in the background (the search waits 0.3 s after the last key), and the status bar shows the progress. Cell edits, pasted cells, added and removed rows go to the view and are written with [method DataTableView.save]. The columns are the columns of the file: renaming, retyping, inserting and removing columns is off.
+				Returns [code]true[/code] if [method load_table] opened the file as a [DataTableView]: its estimated size as a [DataTable] is above [member ProjectSettings.filesystem/data_tables/memory_budget_mb]. The grid then shows one page of the file ([member page_size] rows, [code]1000[/code] by default; the paging bar and [member page] go to the view, and its [b]All[/b] item is disabled), sorting by a column title and the search field scan the whole file in the background (the search waits 0.3 s after the last key), and the status bar shows the progress. Cell edits, pasted cells, added and removed rows go to the view and are written with [method DataTableView.save]. The columns are the columns of the file: renaming, retyping, inserting and removing columns is off.
 			</description>
 		</method>
 		<method name="load_table">

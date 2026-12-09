@@ -31,7 +31,6 @@
 #pragma once
 
 #include "editor/inspector/editor_context_menu_plugin.h"
-#include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
 
 class PCKExtractDialog;
@@ -45,17 +44,6 @@ class EditorContextMenuPluginPCK : public EditorContextMenuPlugin {
 public:
 	using EditorContextMenuPlugin::get_options;
 	virtual void get_options(const OptionsData &p_data) override;
-};
-
-// An "Extract…" button in the Inspector of a `PCKPackage` opened from a `.pck` file.
-class EditorInspectorPluginPCKExtract : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginPCKExtract, EditorInspectorPlugin);
-
-	void _extract_pressed(Object *p_package);
-
-public:
-	virtual bool can_handle(Object *p_object) override;
-	virtual void parse_category(Object *p_object, const String &p_category) override;
 };
 
 class PCKExtractEditorPlugin : public EditorPlugin {

@@ -277,7 +277,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	// The project setting application/data_tables/memory_budget_mb in bytes (0: never page).
+	// The project setting filesystem/data_tables/memory_budget_mb in bytes (0: never page).
 	static int64_t get_memory_budget();
 	// What the file costs as a DataTable, by its size and format; -1 if the file does not exist.
 	static int64_t estimate_table_bytes(const String &p_path);
@@ -329,7 +329,7 @@ public:
 	int insert_row(int p_page_row, const Dictionary &p_values = Dictionary());
 	// Removes rows of the page; returns their row ids.
 	PackedInt32Array remove_rows(const PackedInt32Array &p_page_rows);
-	// Removes rows by row id, on a page or not (C++: the undo history of the Data Table dock); returns the ids removed.
+	// Removes rows by row id, on a page or not (C++: the undo history of the Data Tables dock); returns the ids removed.
 	PackedInt32Array remove_row_ids(const PackedInt32Array &p_row_ids);
 	// The same by row id (the operations of an undo history): any row of the view, on a page or not.
 	Error set_row_cell(int p_row_id, int p_column, const Variant &p_value, bool p_present = true);

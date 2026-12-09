@@ -136,7 +136,7 @@
 			What happens with keys and columns that are not in [member columns].
 		</member>
 		<member name="file_patterns" type="PackedStringArray" setter="set_file_patterns" getter="get_file_patterns" default="PackedStringArray()">
-			Glob patterns of the files this schema describes (such as [code]"res://data/items_*.csv"[/code]). Used by the editor to find the schema of an open file when this schema is listed in [member ProjectSettings.filesystem/data/schema_files]; not used at runtime, where the schema is passed to [method validate] directly.
+			Glob patterns of the files this schema describes (such as [code]"res://data/items_*.csv"[/code]). Used by the editor to find the schema of an open file when this schema is listed in [member ProjectSettings.filesystem/data_tables/schema_files]; not used at runtime, where the schema is passed to [method validate] directly.
 		</member>
 		<member name="key_column" type="StringName" setter="set_key_column" getter="get_key_column" default="&amp;&quot;&quot;">
 			The name of the column that identifies a row, such as [code]id[/code]. [method DataTable.find_row] looks rows up by it. Empty: no key. Set [member DataTableColumn.unique] on the column to have [method validate] report repeated keys.

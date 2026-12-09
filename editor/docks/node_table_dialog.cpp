@@ -679,7 +679,7 @@ void NodeTableDialog::_notification(int p_what) {
 }
 
 NodeTableDialog::NodeTableDialog() {
-	set_ok_button_text(TTR("Open in Data Table Dock"));
+	set_ok_button_text(TTR("Open as Table"));
 	connect(SceneStringName(confirmed), callable_mp(this, &NodeTableDialog::_confirmed));
 	connect(SNAME("canceled"), callable_mp(this, &NodeTableDialog::_save_choice));
 	connect(SceneStringName(visibility_changed), callable_mp(this, &NodeTableDialog::_visibility_changed));

@@ -37,7 +37,7 @@
 
 class CheckBox;
 class GridContainer;
-class HSlider;
+class AudioBusHSlider;
 class Label;
 
 // A small mixer for an AudioBusSettings (#185): one row per player bus of the project's bus layout
@@ -58,7 +58,7 @@ class AudioBusSettingsMixer : public VBoxContainer {
 	struct Row {
 		LayoutBus bus;
 		CheckBox *listed = nullptr;
-		HSlider *volume = nullptr;
+		AudioBusHSlider *volume = nullptr;
 		Label *volume_value = nullptr;
 		CheckBox *mute = nullptr;
 		CheckBox *solo = nullptr;

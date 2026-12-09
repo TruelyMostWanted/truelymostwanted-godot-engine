@@ -26,7 +26,7 @@
 			The arguments passed to the callables.
 		</member>
 		<member name="call_name" type="StringName" setter="set_call_name" getter="get_call_name" default="&amp;&quot;&quot;">
-			The [CallableServer] name to call, for example [code]shop/buy[/code]. The Inspector suggests the names declared in [member ProjectSettings.application/callable_server/declared_call_names].
+			The [CallableServer] name to call, for example [code]shop/buy[/code]. The Inspector suggests the names declared in [member ProjectSettings.application/callables/declared_names].
 		</member>
 		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="NamedCall.CallMode" default="0">
 			Whether every callable of the name runs or only the first one.

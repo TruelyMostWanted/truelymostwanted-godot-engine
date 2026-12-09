@@ -1768,7 +1768,7 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 
 	Error err;
 
-	// Truely (#554): a table file above the document limit loads in the background in the Data Table dock (FileSystem
+	// Truely (#554): a table file above the document limit loads in the background in the Data Tables dock (FileSystem
 	// double-click, Quick Open, ...) instead of as a text document.
 	if (DataTableEditor::open_large(p_resource)) {
 		return OK;

@@ -51,7 +51,7 @@ class TreeItem;
 // "Create Node Table..." and "Apply Node Table..." of the Scene dock (#615). The dialog builds the property filter of
 // DataTable::create_from_nodes() (#614) from the classes found under a node (`c:`), the properties of a class (`p:`)
 // and Variant types (`t:`). The filter is also a text (the code format of #611) that can be edited and copied; the
-// first rows of the result are the preview. "Open in Data Table Dock" opens the whole table unsaved. The last choice
+// first rows of the result are the preview. "Open as Table" opens the whole table unsaved. The last choice
 // per scene and node is kept in the project's editor metadata. Apply reads a table file and writes it back as one
 // undo action of the edited scene.
 class NodeTableDialog : public ConfirmationDialog {

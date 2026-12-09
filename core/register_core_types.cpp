@@ -602,13 +602,13 @@ void register_core_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "network/tls/certificate_bundle_override", PROPERTY_HINT_FILE, "*.crt"), "");
 
 	// Data files above this size open as a table streamed in chunks (DataTableLoadTask, #554).
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/document_limit_mb", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:MiB"), 4);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "filesystem/data_tables/document_limit_mb", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:MiB"), 4);
 	// An edit in the data docks that keeps more for undo asks first (DataOperation::estimate_kept_bytes(), #555).
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/undo_confirm_mb", PROPERTY_HINT_RANGE, "0,4096,1,or_greater,suffix:MiB"), 32);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "filesystem/data_tables/undo_confirm_mb", PROPERTY_HINT_RANGE, "0,4096,1,or_greater,suffix:MiB"), 32);
 	// A table file whose estimated size as a DataTable is above this opens as a DataTableView (pages, #557); 0 never pages.
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/memory_budget_mb", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 256);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/memory_budget_mb.web", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 64);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/data_tables/memory_budget_mb.mobile", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 64);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "filesystem/data_tables/memory_budget_mb", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 256);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "filesystem/data_tables/memory_budget_mb.web", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 64);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "filesystem/data_tables/memory_budget_mb.mobile", PROPERTY_HINT_RANGE, "0,16384,1,or_greater,suffix:MiB"), 64);
 	GLOBAL_DEF("threading/worker_pool/max_threads", -1);
 	GLOBAL_DEF("threading/worker_pool/low_priority_thread_ratio", 0.3);
 

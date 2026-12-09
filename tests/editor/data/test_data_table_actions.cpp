@@ -568,7 +568,7 @@ TEST_CASE("[EditorDataFile] Closing a paged file twice is fine") {
 			file->store_string(vformat("%d,Unit %d\n", row, row));
 		}
 	}
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
 	{
 		Ref<EditorDataFile> data_file = EditorDataFile::open(path);
 		REQUIRE(data_file.is_valid());
@@ -576,7 +576,7 @@ TEST_CASE("[EditorDataFile] Closing a paged file twice is fine") {
 		data_file->close();
 		data_file->close(); // The destructor closes once more: no error about a missing connection.
 	}
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
 
 } // namespace TestDataTableActions

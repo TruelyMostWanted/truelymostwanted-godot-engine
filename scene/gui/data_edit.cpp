@@ -137,7 +137,7 @@ int64_t DataEdit::_get_check_limit() const {
 	if (max_check_size >= 0) {
 		return max_check_size;
 	}
-	return int64_t(GLOBAL_GET("application/data_tables/document_limit_mb")) * 1024 * 1024;
+	return int64_t(GLOBAL_GET("filesystem/data_tables/document_limit_mb")) * 1024 * 1024;
 }
 
 void DataEdit::_update_highlighter() {
