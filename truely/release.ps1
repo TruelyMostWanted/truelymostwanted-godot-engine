@@ -59,7 +59,7 @@ if ($LASTEXITCODE -eq 0) {
     $tagged = (& git rev-parse "$tag^{commit}").Trim()
     if ($tagged -ne $sha) { throw "Tag $tag already exists on $($tagged.Substring(0, 7)). Raise truely/version.txt (MINOR for features, PATCH for fixes) first." }
 }
-Write-Host "==> Release Truely $truely (Godot $godot$(if ($shown) { " $shown" }) at $($sha.Substring(0, 7)), tag $tag" -ForegroundColor Cyan
+Write-Host "==> Release Truely $truely (Godot $godot$(if ($shown) { " $shown" })) at $($sha.Substring(0, 7)), tag $tag" -ForegroundColor Cyan
 
 & git push origin "${sha}:refs/heads/$ReleaseBranch"
 if ($LASTEXITCODE -ne 0) { throw "Push to $ReleaseBranch failed (not a fast-forward?)." }

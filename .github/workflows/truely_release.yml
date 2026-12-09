@@ -11,7 +11,7 @@ name: 📦 Truely Release
 # Starts by itself after a green "🔗 GHA" run on the release branch truely-godot-engine-releases
 # (fast-forwarded from truely-godot-engine by truely/release.ps1), built from the exact commit that
 # run tested, but only if files other than Markdown and .agents/ changed since the last release tag
-# (truely-v* or the older truely-godot*). By hand (workflow_dispatch) it always releases the selected
+# (truely-<truely>-*, truely-v* or the older truely-godot*). By hand (workflow_dispatch) it always releases the selected
 # commit (or `ref`). `dry_run` builds and packs only: it uploads the release files as the artifact
 # "truely-release-files" and publishes nothing, also on feature branches; truely_release_update.yml
 # can publish such a run later (e.g. new files for an existing post, without a new tag).
