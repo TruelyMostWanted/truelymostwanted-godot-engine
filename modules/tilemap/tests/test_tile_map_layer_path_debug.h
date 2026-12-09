@@ -136,6 +136,26 @@ TEST_CASE("[TileMapLayer][PathDebug] Exit sizes follow the tile on screen within
 	CHECK(get_line_width(32, 2) == doctest::Approx(2 * get_line_width(32, 1))); // The editor scale applies on top.
 	CHECK(get_outline_width(1) == doctest::Approx(1)); // The outline does not follow the zoom.
 }
+
+TEST_CASE("[TileMapLayer][PathDebug] Arrows are hidden on small tiles, Edges and Points are not") {
+	using namespace TileMapPathGraphStyle;
+	CHECK_FALSE(is_exit_drawn(EXIT_STYLE_ARROWS, 8)); // 16 px tile at 50 % zoom.
+	CHECK_FALSE(is_exit_drawn(EXIT_STYLE_ARROWS, 11.9));
+	CHECK(is_exit_drawn(EXIT_STYLE_ARROWS, ARROWS_MIN_TILE_PX));
+	CHECK(is_exit_drawn(EXIT_STYLE_ARROWS, 64));
+	CHECK(is_exit_drawn(EXIT_STYLE_EDGES, 4));
+	CHECK(is_exit_drawn(EXIT_STYLE_POINTS, 4));
+}
+
+TEST_CASE("[TileMapLayer][PathDebug] The exit style value maps to the enum, a wrong value falls back to Arrows") {
+	using namespace TileMapPathGraphStyle;
+	CHECK(get_exit_style_from_value(0) == EXIT_STYLE_ARROWS);
+	CHECK(get_exit_style_from_value(1) == EXIT_STYLE_EDGES);
+	CHECK(get_exit_style_from_value(2) == EXIT_STYLE_POINTS);
+	CHECK(get_exit_style_from_value(3) == EXIT_STYLE_ARROWS);
+	CHECK(get_exit_style_from_value(-1) == EXIT_STYLE_ARROWS);
+	CHECK(String(get_exit_style_setting()) == "editors/tiles_editor/path_graph_exit_style");
+}
 #endif // TOOLS_ENABLED
 
 } // namespace TestTileMapLayerPathDebug

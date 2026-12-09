@@ -67,12 +67,59 @@ inline real_t get_outline_width(real_t p_scale) {
 	return 1 * p_scale;
 }
 
-// An exit from p_from to p_to (screen space): an arrow for an open exit, a stem with a bar across the edge for a closed one.
-inline void draw_exit(CanvasItem *p_canvas_item, const Vector2 &p_from, const Vector2 &p_to, bool p_open, real_t p_tile_px, real_t p_scale) {
+// How the exits of a cell are drawn. The value is the editor setting editors/tiles_editor/path_graph_exit_style.
+enum ExitStyle {
+	EXIT_STYLE_ARROWS, // An arrow for an open exit, a stem with a bar for a closed one.
+	EXIT_STYLE_EDGES, // The border towards the neighbor: green if open, red if closed.
+	EXIT_STYLE_POINTS, // One dot per direction: green if open, red if closed.
+	EXIT_STYLE_MAX,
+};
+
+inline const char *get_exit_style_setting() {
+	return "editors/tiles_editor/path_graph_exit_style";
+}
+
+inline ExitStyle get_exit_style_from_value(int p_value) {
+	return (p_value >= 0 && p_value < EXIT_STYLE_MAX) ? ExitStyle(p_value) : EXIT_STYLE_ARROWS;
+}
+
+// Arrows and bars merge into blobs on tiles smaller than this on screen, so the Arrows style draws no exits there.
+// Edges and Points stay readable at any size (#785).
+inline constexpr real_t ARROWS_MIN_TILE_PX = 12;
+
+inline bool is_exit_drawn(ExitStyle p_style, real_t p_tile_px) {
+	return p_style != EXIT_STYLE_ARROWS || p_tile_px >= ARROWS_MIN_TILE_PX;
+}
+
+// The exit of a cell towards one neighbor, in screen space. p_center is the cell center and p_to_neighbor the vector
+// from there to the neighbor's center. Arrows run from p_arrow_from to p_arrow_to times p_to_neighbor.
+inline void draw_exit(CanvasItem *p_canvas_item, ExitStyle p_style, const Vector2 &p_center, const Vector2 &p_to_neighbor, bool p_open, real_t p_tile_px, real_t p_scale, real_t p_arrow_from = 0.15, real_t p_arrow_to = 0.45) {
+	if (!is_exit_drawn(p_style, p_tile_px)) {
+		return;
+	}
 	const real_t width = get_line_width(p_tile_px, p_scale);
 	const real_t outline = get_outline_width(p_scale);
-	const Vector2 direction = (p_to - p_from).normalized();
+	const Vector2 direction = p_to_neighbor.normalized();
 	const Color color = p_open ? get_walkable_color() : get_blocked_color();
+
+	if (p_style == EXIT_STYLE_POINTS) {
+		const Vector2 point = p_center + p_to_neighbor * 0.35f;
+		const real_t radius = get_size_for_tile(p_tile_px, 0.06, 1.5, 4, p_scale);
+		p_canvas_item->draw_circle(point, radius + outline, get_outline_color());
+		p_canvas_item->draw_circle(point, radius, color);
+		return;
+	}
+	if (p_style == EXIT_STYLE_EDGES) {
+		// A segment on the edge, a little inside the cell; the neighbor draws its own on its side.
+		const Vector2 middle = p_center + p_to_neighbor * 0.45f;
+		const Vector2 half = direction.orthogonal() * (p_to_neighbor.length() * 0.3f);
+		p_canvas_item->draw_line(middle - half, middle + half, get_outline_color(), width + 2 * outline);
+		p_canvas_item->draw_line(middle - half, middle + half, color, width);
+		return;
+	}
+
+	const Vector2 from = p_center + p_to_neighbor * p_arrow_from;
+	const Vector2 to = p_center + p_to_neighbor * p_arrow_to;
 	const real_t head_length = get_size_for_tile(p_tile_px, 0.1, 3, 8, p_scale);
 	const real_t bar_half_length = get_size_for_tile(p_tile_px, 0.07, 2.5, 6, p_scale);
 	// Each pass draws all lines of the exit: first the black ones, wider by the outline on each side, then the colored ones.
@@ -82,13 +129,13 @@ inline void draw_exit(CanvasItem *p_canvas_item, const Vector2 &p_from, const Ve
 		const real_t extra = is_outline ? 2 * outline : 0;
 		if (p_open) {
 			const Vector2 head = -direction * head_length;
-			p_canvas_item->draw_line(p_from, p_to, line_color, width + extra);
-			p_canvas_item->draw_line(p_to, p_to + head.rotated(real_t(Math::PI / 6)), line_color, width + extra);
-			p_canvas_item->draw_line(p_to, p_to + head.rotated(real_t(-Math::PI / 6)), line_color, width + extra);
+			p_canvas_item->draw_line(from, to, line_color, width + extra);
+			p_canvas_item->draw_line(to, to + head.rotated(real_t(Math::PI / 6)), line_color, width + extra);
+			p_canvas_item->draw_line(to, to + head.rotated(real_t(-Math::PI / 6)), line_color, width + extra);
 		} else {
 			const Vector2 bar = direction.orthogonal() * bar_half_length;
-			p_canvas_item->draw_line(p_from, p_to, line_color, width + extra);
-			p_canvas_item->draw_line(p_to - bar, p_to + bar, line_color, width * 1.25f + extra);
+			p_canvas_item->draw_line(from, to, line_color, width + extra);
+			p_canvas_item->draw_line(to - bar, to + bar, line_color, width * 1.25f + extra);
 		}
 	}
 }

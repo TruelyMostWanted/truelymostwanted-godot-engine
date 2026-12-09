@@ -36,17 +36,59 @@
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/font.h"
 
+void TileMapPathGraphExitStyleMenu::_id_pressed(int p_id) {
+	EditorSettings::get_singleton()->set(TileMapPathGraphStyle::get_exit_style_setting(), p_id);
+	_update_checks();
+	CanvasItemEditor::get_singleton()->update_viewport();
+}
+
+void TileMapPathGraphExitStyleMenu::_update_checks() {
+	const int style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
+	PopupMenu *style_popup = get_popup();
+	for (int i = 0; i < style_popup->get_item_count(); i++) {
+		style_popup->set_item_checked(i, style_popup->get_item_id(i) == style);
+	}
+}
+
+void TileMapPathGraphExitStyleMenu::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
+		} break;
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (is_visible()) {
+				_update_checks();
+			}
+		} break;
+	}
+}
+
+TileMapPathGraphExitStyleMenu::TileMapPathGraphExitStyleMenu() {
+	set_flat(false);
+	set_theme_type_variation(SceneStringName(FlatButton));
+	set_tooltip_text(TTRC("Exit style of the path graph: Arrows, Edges or Points. Arrows are hidden on tiles smaller than 12 px on screen, Edges and Points stay."));
+	PopupMenu *style_popup = get_popup();
+	style_popup->add_radio_check_item(TTRC("Arrows"), TileMapPathGraphStyle::EXIT_STYLE_ARROWS);
+	style_popup->add_radio_check_item(TTRC("Edges"), TileMapPathGraphStyle::EXIT_STYLE_EDGES);
+	style_popup->add_radio_check_item(TTRC("Points"), TileMapPathGraphStyle::EXIT_STYLE_POINTS);
+	style_popup->connect(SceneStringName(id_pressed), callable_mp(this, &TileMapPathGraphExitStyleMenu::_id_pressed));
+	_update_checks();
+}
+
 void TileMapPathGraphEditor::_toggled(bool p_pressed) {
 	options_picker->set_visible(p_pressed);
 	neighbors_button->set_visible(p_pressed);
+	exit_style_menu->set_visible(p_pressed);
 	left_press_consumed = false;
 	path_cell_count = 0;
 	graph_dirty = true;
@@ -317,6 +359,7 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 			// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
 			const Vector2 tile_size = tile_set->get_tile_size() * p_xform.get_scale().abs();
 			const real_t tile_px = MIN(tile_size.x, tile_size.y);
+			const TileMapPathGraphStyle::ExitStyle exit_style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
 			const Vector2i arrow_end = arrow_rect.get_end();
 			for (int y = arrow_rect.position.y; y < arrow_end.y; y++) {
 				for (int x = arrow_rect.position.x; x < arrow_end.x; x++) {
@@ -331,9 +374,7 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 					const int count = _get_edges(cell, neighbor_cells, bits);
 					for (int i = 0; i < count; i++) {
 						const Vector2 to_neighbor = tile_set->map_to_local(neighbor_cells[i]) - center;
-						const Vector2 from = p_xform.xform(center + to_neighbor * 0.15f);
-						const Vector2 to = p_xform.xform(center + to_neighbor * 0.45f);
-						TileMapPathGraphStyle::draw_exit(p_overlay, from, to, (mask & bits[i]) != 0, tile_px, EDSCALE);
+						TileMapPathGraphStyle::draw_exit(p_overlay, exit_style, p_xform.xform(center), p_xform.basis_xform(to_neighbor), (mask & bits[i]) != 0, tile_px, EDSCALE);
 					}
 				}
 			}
@@ -400,4 +441,8 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	neighbors_button->connect(SceneStringName(toggled), callable_mp(this, &TileMapPathGraphEditor::queue_rebuild).unbind(1));
 	neighbors_button->hide();
 	add_child(neighbors_button);
+
+	exit_style_menu = memnew(TileMapPathGraphExitStyleMenu);
+	exit_style_menu->hide();
+	add_child(exit_style_menu);
 }

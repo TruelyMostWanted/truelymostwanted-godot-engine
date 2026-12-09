@@ -33,11 +33,27 @@
 #include "../tile_map_path_graph.h"
 
 #include "scene/gui/box_container.h"
+#include "scene/gui/menu_button.h"
 
 class Button;
 class EditorResourcePicker;
 class InputEvent;
 class TileMapLayer;
+
+// truely-godot-engine: menu to choose how the exits of the path graph are drawn: Arrows, Edges or Points (#785).
+// The choice is the editor setting editors/tiles_editor/path_graph_exit_style, shared by the TileSet and the TileMap editor.
+class TileMapPathGraphExitStyleMenu : public MenuButton {
+	GDCLASS(TileMapPathGraphExitStyleMenu, MenuButton);
+
+	void _id_pressed(int p_id);
+	void _update_checks();
+
+protected:
+	void _notification(int p_what);
+
+public:
+	TileMapPathGraphExitStyleMenu();
+};
 
 // truely-godot-engine: TileMap editor toolbar toggle that overlays a TileMapPathGraph on the edited layer:
 // blocked cells, cost shading and a path preview between two Alt+clicked cells. In the Neighbors mode it draws
@@ -49,6 +65,7 @@ class TileMapPathGraphEditor : public HBoxContainer {
 
 	Button *toggle_button = nullptr;
 	Button *neighbors_button = nullptr;
+	TileMapPathGraphExitStyleMenu *exit_style_menu = nullptr;
 	EditorResourcePicker *options_picker = nullptr;
 	Ref<TileMapPathGraphOptions> options;
 	Ref<TileMapPathGraph> graph;

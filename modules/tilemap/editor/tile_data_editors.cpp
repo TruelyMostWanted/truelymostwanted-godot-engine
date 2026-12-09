@@ -31,6 +31,7 @@
 #include "tile_data_editors.h"
 
 #include "../tile_map_path_graph.h"
+#include "tile_map_path_graph_editor.h"
 #include "tile_map_path_graph_style.h"
 #include "tile_set_editor.h"
 
@@ -3084,11 +3085,12 @@ void TileDataPathNeighborsEditor::_draw_arrows(CanvasItem *p_canvas_item, const 
 	const Vector2 tile_size = tile_set->get_tile_size() * p_transform.get_scale().abs();
 	const real_t tile_px = MIN(tile_size.x, tile_size.y);
 
+	const TileMapPathGraphStyle::ExitStyle exit_style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
 	p_canvas_item->draw_set_transform_matrix(Transform2D());
 	for (int i = 0; i < count; i++) {
-		const Vector2 tip = p_transform.xform(_get_marker(neighbors[i]));
-		const Vector2 start = p_transform.xform(_get_marker(neighbors[i]) * 0.3);
-		TileMapPathGraphStyle::draw_exit(p_canvas_item, start, tip, (exits & (1 << i)) != 0, tile_px, EDSCALE);
+		// The marker is MARKER_SCALE of the way to the neighbor: arrows run from a third of it to its tip.
+		const Vector2 to_neighbor = p_transform.basis_xform(_get_marker(neighbors[i]) / MARKER_SCALE);
+		TileMapPathGraphStyle::draw_exit(p_canvas_item, exit_style, p_transform.get_origin(), to_neighbor, (exits & (1 << i)) != 0, tile_px, EDSCALE, MARKER_SCALE * 0.3, MARKER_SCALE);
 	}
 }
 
@@ -3130,6 +3132,16 @@ void TileDataPathNeighborsEditor::_click(TileSetAtlasSource *p_atlas_source, con
 	undo_redo->add_do_property(p_atlas_source, path, new_value);
 	undo_redo->add_undo_property(p_atlas_source, path, old_value);
 	undo_redo->commit_action(true);
+	emit_signal(SNAME("needs_redraw"));
+}
+
+TileDataPathNeighborsEditor::TileDataPathNeighborsEditor() {
+	TileMapPathGraphExitStyleMenu *exit_style_menu = memnew(TileMapPathGraphExitStyleMenu);
+	exit_style_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &TileDataPathNeighborsEditor::_exit_style_changed).unbind(1));
+	add_child(exit_style_menu);
+}
+
+void TileDataPathNeighborsEditor::_exit_style_changed() {
 	emit_signal(SNAME("needs_redraw"));
 }
 
