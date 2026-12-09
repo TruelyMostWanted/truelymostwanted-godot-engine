@@ -17,7 +17,7 @@
 | [`BUILDING.md`](BUILDING.md) | Requirements, editor, export templates, troubleshooting |
 | [`.agents/project.md`](.agents/project.md) | Working with agents: parameters, board IDs, state; continue with `Mode=Resume` |
 | [Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki) | Feature docs and [How to develop a feature](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/How-To-Develop-A-Feature) |
-| [Test project](https://github.com/TruelyMostWanted/godot-custom-build-project) | One folder per feature, checks in GDScript and C# |
+| [Test project](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing) | One folder per feature, checks in GDScript and C# |
 | Tracker issue | Order of the running issues: `gh issue list --label "flag: tracker"` |
 
 ## Repository
