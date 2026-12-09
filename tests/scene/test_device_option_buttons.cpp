@@ -35,15 +35,20 @@ TEST_FORCE_LINK(test_device_option_buttons)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/config/project_settings.h"
-#include "scene/gui/graphics_preset_option_button.h"
+#include "core/input/input_map.h"
+#include "core/object/message_queue.h"
+#include "scene/gui/gpu_option_button.h"
+#include "scene/gui/input_action_option_button.h"
 #include "scene/gui/input_device_option_button.h"
 #include "scene/gui/resolution_option_button.h"
 #include "scene/gui/screen_option_button.h"
+#include "scene/gui/tts_voice_option_button.h"
+#include "scene/gui/window_option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
-#include "servers/settings/graphics_preset_settings_server.h"
 #include "servers/settings/input_settings_server.h"
+#include "servers/settings/window_settings_server.h"
 #include "tests/signal_watcher.h"
 
 namespace TestDeviceOptionButtons {
@@ -183,23 +188,112 @@ TEST_CASE("[SceneTree][ResolutionOptionButton] The built-in list is used without
 	memdelete(button);
 }
 
-TEST_CASE("[SceneTree][GraphicsPresetOptionButton] The presets plus Custom") {
-	GraphicsPresetOptionButton *button = memnew(GraphicsPresetOptionButton);
+TEST_CASE("[SceneTree][GPUOptionButton] Without a RenderingDevice only Automatic, disabled") {
+	GPUOptionButton *button = memnew(GPUOptionButton);
 	SceneTree::get_singleton()->get_root()->add_child(button);
 
-	const GraphicsPresetSettingsServer *settings = GraphicsPresetSettingsServer::get_singleton();
-	const int preset_count = settings != nullptr ? settings->get_preset_names().size() : 0;
-	REQUIRE(button->get_item_count() == preset_count + 1);
-	const int custom = button->get_item_count() - 1;
-	CHECK(String(button->get_item_metadata(custom)) == GraphicsPresetSettingsServer::get_custom_preset_name());
+	const int adapters = GPUOptionButton::get_adapter_names().size();
+	CHECK(button->get_item_count() == adapters + 1);
+	CHECK(int(button->get_item_metadata(0)) == GPUOptionButton::GPU_INDEX_AUTOMATIC);
+	CHECK(button->get_selected() == 0);
+	CHECK(button->is_disabled() == (adapters == 0));
 
-	button->set_preset("Missing preset");
-	CHECK(String(button->get_item_metadata(button->get_selected())) == "Missing preset");
+	button->set_gpu_index(adapters + 3);
+	CHECK(int(button->get_item_metadata(button->get_selected())) == adapters + 3);
 
-	SIGNAL_WATCH(button, "preset_selected");
-	button->emit_signal("item_selected", custom);
-	SIGNAL_CHECK("preset_selected", Array({ Array({ GraphicsPresetSettingsServer::get_custom_preset_name() }) }));
-	SIGNAL_UNWATCH(button, "preset_selected");
+	SIGNAL_WATCH(button, "gpu_selected");
+	button->emit_signal("item_selected", 0);
+	SIGNAL_CHECK("gpu_selected", Array({ Array({ GPUOptionButton::GPU_INDEX_AUTOMATIC }) }));
+	SIGNAL_UNWATCH(button, "gpu_selected");
+
+	memdelete(button);
+}
+
+TEST_CASE("[SceneTree][GPUOptionButton] The stored GPU is a window setting that needs a restart") {
+	TestSetup setup;
+	WindowSettingsServer *settings = WindowSettingsServer::get_singleton();
+	REQUIRE(settings != nullptr);
+	CHECK(settings->get_setting_flags("gpu_index").has_flag(SettingsServer::SETTING_FLAG_RESTART_REQUIRED));
+	CHECK(int(settings->get_default_value("gpu_index")) == GPUOptionButton::GPU_INDEX_AUTOMATIC);
+	settings->set_gpu_index(1);
+	CHECK(settings->get_gpu_index() == 1);
+	settings->set_gpu_index(GPUOptionButton::GPU_INDEX_AUTOMATIC);
+}
+
+TEST_CASE("[SceneTree][WindowOptionButton] The root first, windows follow the tree") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	WindowOptionButton *button = memnew(WindowOptionButton);
+	root->add_child(button);
+	const int count = button->get_item_count();
+	REQUIRE(count >= 1);
+	CHECK(button->get_selected() == 0);
+	CHECK(button->get_selected_window() == root);
+
+	Window *tool = memnew(Window);
+	tool->set_title("Tool window");
+	root->add_child(tool);
+	MessageQueue::get_singleton()->flush();
+	CHECK(button->get_item_count() == count + 1);
+	CHECK(find_item_with_text(button, "Tool window") >= 0);
+	CHECK(button->get_selected_window() == root);
+
+	SIGNAL_WATCH(button, "window_selected");
+	const int tool_item = find_item_with_text(button, "Tool window");
+	button->select(tool_item);
+	button->emit_signal("item_selected", tool_item);
+	SIGNAL_CHECK("window_selected", Array({ Array({ tool }) }));
+	SIGNAL_UNWATCH(button, "window_selected");
+
+	memdelete(tool);
+	MessageQueue::get_singleton()->flush();
+	CHECK(button->get_item_count() == count);
+	memdelete(button);
+}
+
+TEST_CASE("[SceneTree][InputActionOptionButton] Own actions, built-in actions on request, changes follow") {
+	InputActionOptionButton *button = memnew(InputActionOptionButton);
+	SceneTree::get_singleton()->get_root()->add_child(button);
+	CHECK(find_item_with_text(button, "ui_accept") == -1);
+
+	button->set_show_builtin_actions(true);
+	CHECK(find_item_with_text(button, "ui_accept") >= 0);
+
+	InputMap::get_singleton()->add_action("test_option_button_jump");
+	MessageQueue::get_singleton()->flush();
+	const int jump = find_item_with_text(button, "test_option_button_jump");
+	CHECK(jump >= 0);
+
+	button->set_action("test_option_button_jump");
+	CHECK(button->get_selected() == jump);
+	SIGNAL_WATCH(button, "action_selected");
+	button->emit_signal("item_selected", jump);
+	SIGNAL_CHECK("action_selected", Array({ Array({ StringName("test_option_button_jump") }) }));
+	SIGNAL_UNWATCH(button, "action_selected");
+
+	InputMap::get_singleton()->erase_action("test_option_button_jump");
+	MessageQueue::get_singleton()->flush();
+	CHECK(find_item_with_text(button, "test_option_button_jump") == -1);
+	memdelete(button);
+}
+
+TEST_CASE("[SceneTree][TTSVoiceOptionButton] Default first; without text-to-speech the button is disabled") {
+	TTSVoiceOptionButton *button = memnew(TTSVoiceOptionButton);
+	button->set_language("en");
+	SceneTree::get_singleton()->get_root()->add_child(button);
+
+	CHECK(button->get_language() == "en");
+	CHECK(String(button->get_item_metadata(0)).is_empty());
+	CHECK(button->get_selected() == 0);
+	CHECK(button->is_disabled() == !TTSVoiceOptionButton::is_tts_available());
+
+	button->set_voice("voice-that-does-not-exist");
+	CHECK(String(button->get_item_metadata(button->get_selected())) == "voice-that-does-not-exist");
+
+	SIGNAL_WATCH(button, "voice_selected");
+	button->emit_signal("item_selected", 0);
+	SIGNAL_CHECK("voice_selected", Array({ Array({ String() }) }));
+	SIGNAL_UNWATCH(button, "voice_selected");
+	CHECK(button->get_voice().is_empty());
 
 	memdelete(button);
 }

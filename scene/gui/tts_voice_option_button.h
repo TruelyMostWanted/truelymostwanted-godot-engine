@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  graphics_preset_option_button.h                                       */
+/*  tts_voice_option_button.h                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -32,20 +32,18 @@
 
 #include "scene/gui/option_button.h"
 
-// A graphics preset menu (#750): GraphicsPresetSettingsServer.get_preset_names() plus "Custom". The preset list can
-// change at runtime: it is rebuilt when the button enters the tree and when the popup opens. With `apply_to_settings`
-// a selection applies the preset and the button follows GraphicsPresetSettingsServer.preset_changed. In the editor the
-// list stays empty.
-class GraphicsPresetOptionButton : public OptionButton {
-	GDCLASS(GraphicsPresetOptionButton, OptionButton);
+// A text-to-speech voice menu (#750): "Default" (an empty voice id), then DisplayServer.tts_get_voices() whose language
+// starts with `language` (empty: all), as "name (language)". With text-to-speech off
+// (ProjectSettings audio/general/text_to_speech) or a display server without it, only "Default" is listed and the
+// button is disabled. The list is rebuilt when the button enters the tree and when the popup opens.
+// Selecting an entry emits `voice_selected`. In the editor the list stays empty.
+class TTSVoiceOptionButton : public OptionButton {
+	GDCLASS(TTSVoiceOptionButton, OptionButton);
 
-	String preset;
-	bool apply_to_settings = false;
-	bool connected = false;
+	String voice;
+	String language;
 
 	void _on_item_selected(int p_idx);
-	void _on_settings_changed(const String &p_preset);
-	void _on_about_to_popup();
 	void _refresh_if_inside_tree();
 
 protected:
@@ -53,13 +51,16 @@ protected:
 	static void _bind_methods();
 
 public:
-	void set_preset(const String &p_preset);
-	String get_preset() const;
-	void set_apply_to_settings(bool p_apply);
-	bool is_applying_to_settings() const;
+	// True when the project enables text-to-speech and the display server supports it.
+	static bool is_tts_available();
 
-	// Rebuilds the list from the presets.
+	void set_voice(const String &p_voice);
+	String get_voice() const;
+	void set_language(const String &p_language);
+	String get_language() const;
+
+	// Rebuilds the list from the voices of the system.
 	void refresh();
 
-	GraphicsPresetOptionButton();
+	TTSVoiceOptionButton();
 };

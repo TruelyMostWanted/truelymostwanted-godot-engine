@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GPUOptionButton" inherits="OptionButton" api_type="core" keywords="gpu, graphics card, adapter, device, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the GPUs of the system for the next start.
+	</brief_description>
+	<description>
+		[GPUOptionButton] is an [OptionButton] that lists "Automatic" ([constant GPU_INDEX_AUTOMATIC]) and the adapters of the [RenderingDevice] ([method get_adapter_names]), for example [code]0: NVIDIA GeForce RTX 4070[/code]. Godot picks the GPU once, while the game starts, so a choice takes effect on the next start.
+		Selecting an entry emits [signal gpu_selected]. With [member apply_to_settings] it also sets [method WindowSettingsServer.set_gpu_index]: the value is saved with the window settings and read before the [RenderingDevice] is created, like the [code]--gpu-index[/code] command line argument (which wins when both are set). The server reports the change in [signal SettingsServer.restart_required]. The selection follows [signal WindowSettingsServer.gpu_index_changed]. A stored adapter that is gone stays in the list.
+		[codeblocks]
+		[gdscript]
+		var gpus = GPUOptionButton.new()
+		gpus.apply_to_settings = true
+		add_child(gpus)
+		[/gdscript]
+		[csharp]
+		var gpus = new GPUOptionButton();
+		gpus.ApplyToSettings = true;
+		AddChild(gpus);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] The Compatibility renderer and the Web have no adapter list: the button lists only "Automatic" and is disabled.
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_adapter_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the adapters in index order. Empty without a [RenderingDevice] (Compatibility renderer, Web, headless).
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="apply_to_settings" type="bool" setter="set_apply_to_settings" getter="is_applying_to_settings" default="false">
+			If [code]true[/code], selecting an entry sets [method WindowSettingsServer.set_gpu_index] for the next start, and [member gpu_index] follows the settings.
+		</member>
+		<member name="gpu_index" type="int" setter="set_gpu_index" getter="get_gpu_index" default="-1">
+			The selected adapter: [constant GPU_INDEX_AUTOMATIC] or an index of [method get_adapter_names].
+		</member>
+	</members>
+	<signals>
+		<signal name="gpu_selected">
+			<param index="0" name="index" type="int" />
+			<description>
+				Emitted when the player selects an entry, after the settings were set if [member apply_to_settings] is [code]true[/code].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="GPU_INDEX_AUTOMATIC" value="-1">
+			The "Automatic" entry: Godot prefers a discrete GPU.
+		</constant>
+	</constants>
+</class>

@@ -154,6 +154,10 @@ public:
 	void set_content_scale_factor(float p_factor);
 	float get_content_scale_factor() const;
 
+	// GPU for the next start (#750): read by Main before the RenderingDevice exists; --gpu-index wins.
+	void set_gpu_index(int p_index);
+	int get_gpu_index() const;
+
 	// HDR output of the main window.
 	void set_hdr_output_requested(bool p_requested);
 	bool is_hdr_output_requested() const;
