@@ -45,12 +45,14 @@
 		<member name="locale" type="String" setter="set_locale" getter="get_locale" default="&quot;&quot;">
 			The picked locale, see [member LocalePicker.locale].
 		</member>
+		<member name="ok_button_text" type="String" setter="set_ok_button_text" getter="get_ok_button_text" overrides="AcceptDialog" default="&quot;Select&quot;" />
 		<member name="project_locales_only" type="bool" setter="set_project_locales_only" getter="is_project_locales_only" default="false">
 			Limits the lists to the locales of the project, see [member LocalePicker.project_locales_only].
 		</member>
 		<member name="show_native_names" type="bool" setter="set_show_native_names" getter="is_showing_native_names" default="true">
 			Shows the languages in their own language, see [member LocalePicker.show_native_names].
 		</member>
+		<member name="title" type="String" setter="set_title" getter="get_title" overrides="Window" default="&quot;Select a Locale&quot;" />
 	</members>
 	<signals>
 		<signal name="locale_selected">
