@@ -1913,7 +1913,7 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 
 	// One update per pass for every graph that follows the layer.
 	if (!forced_cleanup && !dirty_cell_positions.is_empty()) {
-		const LocalVector<ObjectID> graph_ids = path_graphs; // A graph may attach or detach while it updates.
+		const LocalVector<ObjectID> graph_ids(path_graphs); // A graph may attach or detach while it updates.
 		for (const ObjectID &graph_id : graph_ids) {
 			TileMapPathGraph *graph = ObjectDB::get_instance<TileMapPathGraph>(graph_id);
 			if (graph) {
