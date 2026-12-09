@@ -27,6 +27,7 @@
 		Records inside a domain ([AudioBusSetting], [TTSPersonaSetting], [GraphicsPreset], ...) do not extend [Settings].
 		[b]Note:[/b] Saved [code].tres[/code] and [code].res[/code] files store the class name, not its parent, so files written before this base class existed load unchanged.
 		[b]Note:[/b] In C#, a class named [code skip-lint]Settings[/code] in the global namespace of your project hides [code]Godot.Settings[/code]; write [code]Godot.Settings[/code] there.
+		[b]Note:[/b] In GDScript, a script with [code]class_name Settings[/code] no longer parses, because the name hides this native class. Rename the script class (for example to [code]GameSettings[/code]) and update its uses.
 	</description>
 	<tutorials>
 	</tutorials>

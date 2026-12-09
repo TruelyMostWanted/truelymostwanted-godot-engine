@@ -81,7 +81,9 @@ static const char *DOMAINS[] = {
 	"AccessibilitySettings",
 	"AudioBusSettings",
 	"AudioDeviceSettings",
-	"Camera3DSettings",
+#ifndef _3D_DISABLED
+	"Camera3DSettings", // Registered only with 3D, like its server.
+#endif
 	"EngineSettings",
 	"GraphicsPresetSettings",
 	"InputMapSettings",
@@ -94,7 +96,9 @@ static const char *DOMAINS[] = {
 	"TextureStreamingSettings",
 	"TTSPersonaSettings",
 	"WindowSettings",
-	"XRSettings",
+#if defined(MODULE_OPENXR_ENABLED) && !defined(XR_DISABLED)
+	"XRSettings", // Registered only with the openxr module, like its server.
+#endif
 };
 
 TEST_CASE("[Settings] Settings is a virtual base that scripts can extend") {
