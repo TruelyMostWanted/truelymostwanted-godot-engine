@@ -1226,4 +1226,181 @@ TEST_CASE("[SceneTree][TimeServer] Date of another time and days from a date") {
 	server->remove_clock("dated");
 }
 
+TEST_CASE("[TimeServer] add_clock rejects null, unnamed and duplicate clocks") {
+	TimeServer *server = TimeServer::get_singleton();
+	const int before = server->get_clocks().size();
+	ERR_PRINT_OFF;
+	server->add_clock(Ref<Clock>());
+	server->add_clock(make_clock(StringName(), Clock::CLOCK_KIND_SESSION));
+	server->add_clock(make_clock("game", Clock::CLOCK_KIND_SESSION)); // Built-in name.
+	ERR_PRINT_ON;
+	CHECK(server->get_clocks().size() == before);
+
+	server->add_clock(make_clock("twice", Clock::CLOCK_KIND_SESSION, 5.0));
+	ERR_PRINT_OFF;
+	server->add_clock(make_clock("twice", Clock::CLOCK_KIND_SESSION, 9.0));
+	ERR_PRINT_ON;
+	CHECK(server->get_clocks().size() == before + 1);
+	CHECK(server->clock_get_time("twice") == doctest::Approx(5.0)); // The first one stays.
+	server->remove_clock("twice");
+	CHECK(server->get_clocks().size() == before);
+}
+
+TEST_CASE("[TimeServer] Unknown clock names fail softly") {
+	TimeServer *server = TimeServer::get_singleton();
+	CHECK_FALSE(server->has_clock("nope"));
+	ERR_PRINT_OFF;
+	CHECK(server->clock_get_time("nope") == 0.0);
+	CHECK(server->clock_get_time_scale("nope") == 1.0);
+	CHECK_FALSE(server->clock_is_paused("nope"));
+	CHECK(server->clock_get_progress("nope", Clock::CLOCK_UNIT_SECOND) == 0.0);
+	CHECK(server->clock_format("nope") == String());
+	CHECK(server->clock_get_datetime("nope").is_empty());
+	CHECK(server->clock_get_datetime_at("nope", 1.0).is_empty());
+	server->clock_set_time("nope", 1.0);
+	server->clock_set_paused("nope", true);
+	server->clock_set_time_scale("nope", 2.0);
+	server->remove_clock("nope");
+	const RID rid = make_timer(1.0);
+	server->timer_set_clock(rid, "nope");
+	ERR_PRINT_ON;
+	CHECK(server->timer_get_clock(rid) == StringName("game")); // Unchanged.
+	server->free_rid(rid);
+}
+
+TEST_CASE("[TimeServer] Real and play clocks reject what does not fit them") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("my_play", Clock::CLOCK_KIND_PLAY, 10.0));
+	server->add_clock(make_clock("my_real", Clock::CLOCK_KIND_REAL));
+
+	ERR_PRINT_OFF;
+	server->clock_set_time_scale("my_play", 5.0);
+	server->clock_set_time_scale("my_real", 5.0);
+	server->clock_set_paused("my_real", true);
+	server->clock_set_time("my_real", 5.0);
+	ERR_PRINT_ON;
+	CHECK(server->clock_get_time_scale("my_play") == 1.0);
+	CHECK(server->clock_get_time_scale("my_real") == 1.0);
+	CHECK_FALSE(server->clock_is_paused("my_real"));
+	CHECK(server->clock_get_time("my_real") > 1.0e9); // Still Unix time.
+
+	// A play clock can be paused and set.
+	server->clock_set_paused("my_play", true);
+	CHECK(server->clock_is_paused("my_play"));
+	server->clock_set_time("my_play", 42.0);
+	CHECK(server->clock_get_time("my_play") == doctest::Approx(42.0));
+	server->remove_clock("my_play");
+	server->remove_clock("my_real");
+}
+
+TEST_CASE("[TimeServer] clock_set_time_scale: negative is refused, zero freezes, built-ins are frozen") {
+	TimeServer *server = TimeServer::get_singleton();
+	Ref<Clock> world = make_clock("scaled", Clock::CLOCK_KIND_SIMULATION, 0.0);
+	server->add_clock(world);
+	ERR_PRINT_OFF;
+	server->clock_set_time_scale("scaled", -2.0);
+	server->clock_set_time_scale("game", 2.0);
+	ERR_PRINT_ON;
+	CHECK(server->clock_get_time_scale("scaled") == 1.0);
+	CHECK(server->clock_get_time_scale("game") == 1.0);
+	server->clock_set_time_scale("scaled", 0.0);
+	step(5.0);
+	CHECK(server->clock_get_time("scaled") == doctest::Approx(0.0));
+	server->clock_set_time_scale("scaled", 2.0);
+	step(5.0);
+	CHECK(server->clock_get_time("scaled") == doctest::Approx(10.0));
+	server->remove_clock("scaled");
+}
+
+TEST_CASE("[TimeServer] A removed clock slot is reused and an old timer does not leak onto the new clock") {
+	TimeServer *server = TimeServer::get_singleton();
+	reset_events();
+	server->add_clock(make_clock("first", Clock::CLOCK_KIND_SESSION, 0.0));
+	const RID rid = make_timer(3.0);
+	server->timer_set_clock(rid, "first");
+	server->timer_start(rid);
+	server->remove_clock("first");
+	CHECK(server->timer_get_clock(rid) == StringName("game"));
+
+	server->add_clock(make_clock("second", Clock::CLOCK_KIND_SESSION, 100.0));
+	CHECK(server->has_clock("second"));
+	CHECK_FALSE(server->has_clock("first"));
+	CHECK(server->clock_get_time("second") == doctest::Approx(100.0));
+	server->clock_set_time("second", 500.0);
+	CHECK_FALSE(server->timer_is_running(rid)); // Moved to game and stopped by remove_clock.
+	server->free_rid(rid);
+	server->remove_clock("second");
+}
+
+TEST_CASE("[TimeServer] Pause signal fires on change only") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("sig", Clock::CLOCK_KIND_SESSION));
+	SIGNAL_WATCH(server, "clock_paused_changed");
+	server->clock_set_paused("sig", false); // Already running.
+	SIGNAL_CHECK_FALSE("clock_paused_changed");
+	server->clock_set_paused("sig", true);
+	Array args;
+	args.push_back(StringName("sig"));
+	args.push_back(true);
+	Array emissions;
+	emissions.push_back(args);
+	SIGNAL_CHECK("clock_paused_changed", emissions);
+	server->clock_set_paused("sig", true);
+	SIGNAL_CHECK_FALSE("clock_paused_changed");
+	SIGNAL_UNWATCH(server, "clock_paused_changed");
+	server->remove_clock("sig");
+}
+
+TEST_CASE("[TimeServer] clock_get_progress: bad unit, negative time and paused clock") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("prog", Clock::CLOCK_KIND_SESSION, -30.0));
+	// -30 s is second 30 of the minute before the epoch: half a minute.
+	CHECK(server->clock_get_progress("prog", Clock::CLOCK_UNIT_MINUTE) == doctest::Approx(0.5));
+	const double value = server->clock_get_progress("prog", Clock::CLOCK_UNIT_SECOND);
+	CHECK(value >= 0.0);
+	CHECK(value < 1.0);
+	ERR_PRINT_OFF;
+	CHECK(server->clock_get_progress("prog", Clock::ClockUnit(99)) == 0.0);
+	CHECK(server->clock_get_progress("prog", Clock::ClockUnit(-1)) == 0.0);
+	ERR_PRINT_ON;
+	server->remove_clock("prog");
+}
+
+TEST_CASE("[TimeServer] get_clock_suggestions lists the built-ins first and each name once") {
+	const String suggestions = TimeServer::get_clock_suggestions();
+	const PackedStringArray parts = suggestions.split(",");
+	REQUIRE(parts.size() >= 9);
+	CHECK(parts[0] == "game");
+	CHECK(parts[8] == "real");
+	CHECK(parts.count("game") == 1);
+}
+
+TEST_CASE("[TimeServer] set_state ignores unknown clocks and malformed entries") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("saved", Clock::CLOCK_KIND_SIMULATION, 10.0));
+	Dictionary entry;
+	entry["time"] = 99.0;
+	Dictionary clocks;
+	clocks["saved"] = entry;
+	clocks["ghost"] = entry; // Not in the server.
+	Dictionary state;
+	state["version"] = 1;
+	state["clocks"] = clocks;
+	ERR_PRINT_OFF;
+	server->set_state(state);
+	ERR_PRINT_ON;
+	CHECK(server->clock_get_time("saved") == doctest::Approx(99.0));
+	CHECK_FALSE(server->has_clock("ghost"));
+
+	Dictionary bad;
+	bad["version"] = 1;
+	bad["clocks"] = 5;
+	ERR_PRINT_OFF;
+	server->set_state(bad);
+	server->set_state(Dictionary());
+	ERR_PRINT_ON;
+	CHECK(server->clock_get_time("saved") == doctest::Approx(99.0));
+	server->remove_clock("saved");
+}
+
 } // namespace TestTimeServer
