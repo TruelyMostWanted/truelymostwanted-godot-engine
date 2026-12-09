@@ -65,13 +65,26 @@ void TileMapPathGraphEditor::_options_picked(const Ref<Resource> &p_options) {
 	queue_rebuild();
 }
 
-Ref<TileMapPathGraphOptions> TileMapPathGraphEditor::_get_graph_options() const {
+Ref<TileMapPathGraphOptions> TileMapPathGraphEditor::_get_graph_options(const TileMapLayer *p_layer) const {
 	// The overlay follows the layer while painting: a copy with auto_update, so the picked resource stays as it is.
 	Ref<TileMapPathGraphOptions> graph_options;
 	if (options.is_valid()) {
 		graph_options = options->duplicate();
 	} else {
 		graph_options.instantiate();
+		// Without picked options the overlay works on its own: it uses the custom data layers named "blocked" (bool) and
+		// "cost" (float) of the TileSet when it has them, so blocked cells and costs show without any setup (#785).
+		const Ref<TileSet> tile_set = p_layer ? p_layer->get_tile_set() : Ref<TileSet>();
+		if (tile_set.is_valid()) {
+			const int blocked_index = tile_set->get_custom_data_layer_by_name("blocked");
+			if (blocked_index >= 0 && tile_set->get_custom_data_layer_type(blocked_index) == Variant::BOOL) {
+				graph_options->set_blocked_data_layer("blocked");
+			}
+			const int cost_index = tile_set->get_custom_data_layer_by_name("cost");
+			if (cost_index >= 0 && (tile_set->get_custom_data_layer_type(cost_index) == Variant::FLOAT || tile_set->get_custom_data_layer_type(cost_index) == Variant::INT)) {
+				graph_options->set_cost_data_layer("cost");
+			}
+		}
 	}
 	graph_options->set_auto_update(true);
 	return graph_options;
@@ -113,7 +126,7 @@ bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &
 		return false; // Not drawn yet, so no arrows to click.
 	}
 	if (graph_dirty) {
-		graph->set_options(_get_graph_options());
+		graph->set_options(_get_graph_options(p_layer));
 		graph->update_all();
 		graph_dirty = false;
 	}
@@ -264,11 +277,11 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 		return;
 	}
 	if (graph.is_null() || graph->get_layer() != p_layer) {
-		graph = TileMapPathGraph::create(p_layer, _get_graph_options());
+		graph = TileMapPathGraph::create(p_layer, _get_graph_options(p_layer));
 		graph->connect("updated", callable_mp(this, &TileMapPathGraphEditor::_graph_updated));
 		path_cell_count = 0;
 	} else if (graph_dirty) {
-		graph->set_options(_get_graph_options());
+		graph->set_options(_get_graph_options(p_layer));
 		graph->update_all();
 	}
 	graph_dirty = false;
@@ -284,7 +297,8 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 
 	p_overlay->draw_set_transform_matrix(p_xform);
 	if (draw_cells) {
-		graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1), Color(TileMapPathGraphStyle::get_blocked_color(), 0.5), Color(TileMapPathGraphStyle::get_walkable_color(), 0.5));
+		// Blocked cells are a strong red, walkable cells a light green that gets deeper with the cost.
+		graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1), Color(TileMapPathGraphStyle::get_blocked_color(), 0.7), Color(TileMapPathGraphStyle::get_walkable_color(), 0.6), Color(TileMapPathGraphStyle::get_walkable_color(), 0.2));
 	}
 	p_overlay->draw_set_transform_matrix(Transform2D());
 
@@ -300,6 +314,9 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 			p_overlay->draw_string(font, hint_pos + Vector2(1, 1), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8));
 			p_overlay->draw_string(font, hint_pos, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 1));
 		} else {
+			// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
+			const Vector2 tile_size = tile_set->get_tile_size() * p_xform.get_scale().abs();
+			const real_t tile_px = MIN(tile_size.x, tile_size.y);
 			const Vector2i arrow_end = arrow_rect.get_end();
 			for (int y = arrow_rect.position.y; y < arrow_end.y; y++) {
 				for (int x = arrow_rect.position.x; x < arrow_end.x; x++) {
@@ -316,7 +333,7 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 						const Vector2 to_neighbor = tile_set->map_to_local(neighbor_cells[i]) - center;
 						const Vector2 from = p_xform.xform(center + to_neighbor * 0.15f);
 						const Vector2 to = p_xform.xform(center + to_neighbor * 0.45f);
-						TileMapPathGraphStyle::draw_exit(p_overlay, from, to, (mask & bits[i]) != 0, EDSCALE);
+						TileMapPathGraphStyle::draw_exit(p_overlay, from, to, (mask & bits[i]) != 0, tile_px, EDSCALE);
 					}
 				}
 			}
@@ -371,7 +388,7 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	options_picker = memnew(EditorResourcePicker);
 	options_picker->set_base_type("TileMapPathGraphOptions");
 	options_picker->set_custom_minimum_size(Size2(120 * EDSCALE, 0));
-	options_picker->set_tooltip_text(TTRC("Options of the previewed TileMapPathGraph. Empty uses the default options."));
+	options_picker->set_tooltip_text(TTRC("Options of the previewed TileMapPathGraph. Empty uses the default options, with the custom data layers \"blocked\" and \"cost\" of the TileSet if it has them."));
 	options_picker->connect("resource_changed", callable_mp(this, &TileMapPathGraphEditor::_options_picked));
 	options_picker->hide();
 	add_child(options_picker);

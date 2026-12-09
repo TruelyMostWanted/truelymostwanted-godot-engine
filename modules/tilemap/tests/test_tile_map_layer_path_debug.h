@@ -32,6 +32,10 @@
 
 #include "../tile_map_layer.h"
 
+#ifdef TOOLS_ENABLED
+#include "../editor/tile_map_path_graph_style.h"
+#endif
+
 #include "scene/resources/packed_scene.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
@@ -112,5 +116,26 @@ TEST_CASE("[SceneTree][TileMapLayer][PathDebug] A saved scene keeps the toggles"
 	CHECK_FALSE(restored_layer->is_debug_show_path());
 	memdelete(restored);
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[TileMapLayer][PathDebug] Exit sizes follow the tile on screen within a minimum and a maximum") {
+	using namespace TileMapPathGraphStyle;
+	// 16 px tile at 50 % zoom, 16 px, 32 px, 64 px at 100 %, 64 px at 200 %.
+	const real_t tile_px[] = { 8, 16, 32, 64, 128 };
+	real_t previous = 0;
+	for (real_t px : tile_px) {
+		const real_t width = get_line_width(px, 1);
+		CHECK(width >= 1.5);
+		CHECK(width <= 4);
+		CHECK(width >= previous);
+		previous = width;
+	}
+	CHECK(get_line_width(8, 1) == doctest::Approx(1.5)); // Minimum at a tiny tile.
+	CHECK(get_line_width(32, 1) == doctest::Approx(1.6)); // The playtest case: thinner than the former 3.5 px.
+	CHECK(get_line_width(1000, 1) == doctest::Approx(4)); // Maximum at a huge tile.
+	CHECK(get_line_width(32, 2) == doctest::Approx(2 * get_line_width(32, 1))); // The editor scale applies on top.
+	CHECK(get_outline_width(1) == doctest::Approx(1)); // The outline does not follow the zoom.
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestTileMapLayerPathDebug

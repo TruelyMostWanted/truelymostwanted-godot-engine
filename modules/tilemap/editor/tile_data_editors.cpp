@@ -3080,11 +3080,15 @@ void TileDataPathNeighborsEditor::_draw_arrows(CanvasItem *p_canvas_item, const 
 	const int count = TileMapPathGraph::get_shape_neighbors(tile_set, neighbors);
 	const int exits = TileMapPathGraph::value_to_neighbors(int(p_tile_data->get(property)));
 
+	// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
+	const Vector2 tile_size = tile_set->get_tile_size() * p_transform.get_scale().abs();
+	const real_t tile_px = MIN(tile_size.x, tile_size.y);
+
 	p_canvas_item->draw_set_transform_matrix(Transform2D());
 	for (int i = 0; i < count; i++) {
 		const Vector2 tip = p_transform.xform(_get_marker(neighbors[i]));
 		const Vector2 start = p_transform.xform(_get_marker(neighbors[i]) * 0.3);
-		TileMapPathGraphStyle::draw_exit(p_canvas_item, start, tip, (exits & (1 << i)) != 0, EDSCALE);
+		TileMapPathGraphStyle::draw_exit(p_canvas_item, start, tip, (exits & (1 << i)) != 0, tile_px, EDSCALE);
 	}
 }
 
