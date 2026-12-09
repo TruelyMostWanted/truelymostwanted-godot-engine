@@ -91,7 +91,9 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
+#include "scene/gui/locale_dialog.h"
 #include "scene/gui/locale_option_button.h"
+#include "scene/gui/locale_picker.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
@@ -691,6 +693,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(MenuButton);
 	GDREGISTER_CLASS(OptionButton);
 	GDREGISTER_CLASS(LocaleOptionButton);
+	GDREGISTER_CLASS(LocalePicker); // Fork: language and country lists with a filter (#789).
+	GDREGISTER_CLASS(LocaleDialog); // Fork: ConfirmationDialog around LocalePicker (#789).
 	GDREGISTER_CLASS(AudioDeviceOptionButton);
 	GDREGISTER_CLASS(InputDeviceOptionButton);
 	GDREGISTER_CLASS(ScreenOptionButton);
