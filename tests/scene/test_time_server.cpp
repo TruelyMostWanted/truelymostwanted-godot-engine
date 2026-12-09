@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_time_server)
 #include "scene/main/time_server.h"
 #include "scene/main/timer.h"
 #include "scene/main/window.h"
+#include "scene/resources/clocks.h"
 #include "tests/signal_watcher.h"
 
 namespace TestTimeServer {
@@ -259,11 +260,11 @@ TEST_CASE("[TimeServer] Clocks: physics, unscaled and tree pause") {
 	TimeServer *server = TimeServer::get_singleton();
 	reset_events();
 	const RID physics = make_timer(1.0);
-	server->timer_set_process_in_physics(physics, true);
+	server->timer_set_clock(physics, "physics");
 	const RID unscaled = make_timer(1.0);
-	server->timer_set_ignore_time_scale(unscaled, true);
+	server->timer_set_clock(unscaled, "game_unscaled");
 	const RID always = make_timer(1.0);
-	server->timer_set_process_always(always, true);
+	server->timer_set_clock(always, "always");
 	server->timer_start(physics);
 	server->timer_start(unscaled);
 	server->timer_start(always);
@@ -350,10 +351,10 @@ TEST_CASE("[TimeServer] TimerInstance, TimerInfo, lookup and pause_all") {
 	SIGNAL_WATCH(instance.ptr(), SNAME("pause_changed"));
 	instance->start();
 	step(0.5);
-	server->pause_all();
+	server->pause_all_timers();
 	CHECK(instance->is_paused());
 	SIGNAL_CHECK(SNAME("pause_changed"), emissions_with(true));
-	server->resume_all();
+	server->resume_all_timers();
 	CHECK_FALSE(instance->is_paused());
 	CHECK(instance->get_time_text() == "00:02");
 
@@ -479,12 +480,12 @@ TEST_CASE("[TimeServer] Engine-owned timers are skipped by pause_all, resume_all
 	const RID own = make_timer(1.0);
 	server->timer_set_engine_owned(own, true);
 	server->timer_start(own);
-	server->pause_all();
+	server->pause_all_timers();
 	CHECK_FALSE(server->timer_is_paused(own));
-	server->stop_all();
+	server->stop_all_timers();
 	CHECK(server->timer_is_running(own));
 	server->timer_set_paused(own, true);
-	server->resume_all();
+	server->resume_all_timers();
 	CHECK(server->timer_is_paused(own));
 	server->free_rid(own);
 }
@@ -699,9 +700,9 @@ TEST_CASE("[SceneTree][TimeServer] Timer node, setting on: timeout after the nod
 	Timer *internal = memnew(Timer);
 	tree->get_root()->add_child(internal, false, Node::INTERNAL_MODE_FRONT);
 	internal->start(1.0);
-	server->pause_all();
+	server->pause_all_timers();
 	CHECK_FALSE(internal->is_paused());
-	server->stop_all();
+	server->stop_all_timers();
 	CHECK_FALSE(internal->is_stopped());
 
 	memdelete(internal);
@@ -737,10 +738,10 @@ TEST_CASE("[SceneTree][TimeServer] Timer node: tree pause, process mode, TimerIn
 	SUBCASE("pause_all acts on Timer nodes") {
 		SIGNAL_WATCH(timer, SNAME("pause_changed"));
 		timer->start(1.0);
-		server->pause_all();
+		server->pause_all_timers();
 		CHECK(timer->is_paused());
 		SIGNAL_CHECK(SNAME("pause_changed"), emissions_with(true));
-		server->stop_all();
+		server->stop_all_timers();
 		CHECK(timer->is_stopped());
 		timer->resume();
 		SIGNAL_UNWATCH(timer, SNAME("pause_changed"));
@@ -779,6 +780,278 @@ TEST_CASE("[SceneTree][TimeServer] Timer node: tree pause, process mode, TimerIn
 
 	memdelete(timer);
 	CHECK_FALSE(server->timer_is_valid(rid));
+}
+
+/* Named clocks (#790) */
+
+static Ref<Clock> make_clock(const StringName &p_name, Clock::ClockKind p_kind, double p_start = 0.0) {
+	Ref<Clock> clock;
+	clock.instantiate();
+	clock->set_clock_name(p_name);
+	clock->set_kind(p_kind);
+	clock->set_start_time(p_start);
+	clock->set_notify_units(0);
+	return clock;
+}
+
+TEST_CASE("[TimeServer] Built-in clocks keep the bit layout") {
+	TimeServer *server = TimeServer::get_singleton();
+	const TypedArray<StringName> names = server->get_clocks();
+	REQUIRE(names.size() >= 9);
+	CHECK(StringName(names[0]) == StringName("game"));
+	CHECK(StringName(names[1]) == StringName("physics"));
+	CHECK(StringName(names[2]) == StringName("always"));
+	CHECK(StringName(names[3]) == StringName("physics_always"));
+	CHECK(StringName(names[4]) == StringName("game_unscaled"));
+	CHECK(StringName(names[5]) == StringName("physics_unscaled"));
+	CHECK(StringName(names[6]) == StringName("always_unscaled"));
+	CHECK(StringName(names[7]) == StringName("physics_always_unscaled"));
+	CHECK(StringName(names[8]) == StringName("real"));
+	CHECK(server->get_builtin_clock(true, true, true) == StringName("physics_always_unscaled"));
+	CHECK(server->get_builtin_clock_bits("always_unscaled") == 6);
+	CHECK(server->get_builtin_clock_bits("real") == -1);
+	CHECK(server->clock_get_kind("game") == Clock::CLOCK_KIND_SESSION);
+	CHECK(server->clock_get_kind("real") == Clock::CLOCK_KIND_REAL);
+
+	const RID rid = make_timer(1.0);
+	CHECK(server->timer_get_clock(rid) == StringName("game"));
+	Ref<TimerInfo> info;
+	info.instantiate();
+	info->set_process_callback(TimerInfo::PROCESS_CALLBACK_PHYSICS);
+	info->set_ignore_time_scale(true);
+	server->timer_set_info(rid, info);
+	CHECK(server->timer_get_clock(rid) == StringName("physics_unscaled"));
+
+	ERR_PRINT_OFF;
+	server->clock_set_paused("game", true); // Built-in clocks can't be changed.
+	server->remove_clock("game");
+	ERR_PRINT_ON;
+	CHECK_FALSE(server->clock_is_paused("game"));
+	CHECK(server->has_clock("game"));
+	server->free_rid(rid);
+}
+
+TEST_CASE("[TimeServer] User clocks: speed, pause, tree pause and timers") {
+	TimeServer *server = TimeServer::get_singleton();
+	reset_events();
+	Ref<Clock> fast = make_clock("fast", Clock::CLOCK_KIND_SIMULATION, 100.0);
+	fast->set_time_scale(10.0);
+	server->add_clock(fast);
+	REQUIRE(server->has_clock("fast"));
+	fast->set_time_scale(1.0); // Later edits do not reach the server.
+	CHECK(server->clock_get_time_scale("fast") == doctest::Approx(10.0));
+
+	const RID rid = make_timer(30.0);
+	server->timer_set_clock(rid, "fast");
+	CHECK(server->timer_get_clock(rid) == StringName("fast"));
+	server->timer_start(rid);
+	step(1.0);
+	CHECK(server->clock_get_time("fast") == doctest::Approx(110.0));
+	CHECK(server->timer_get_time_left(rid) == doctest::Approx(20.0));
+
+	server->clock_set_paused("fast", true);
+	step(1.0);
+	CHECK(server->clock_is_paused("fast"));
+	CHECK(server->timer_get_time_left(rid) == doctest::Approx(20.0));
+	CHECK(server->timer_is_running(rid));
+	CHECK_FALSE(server->timer_is_paused(rid));
+	server->clock_set_paused("fast", false);
+
+	server->process(1.0, 1.0, false, true); // Tree paused: a pausable clock stops.
+	CHECK(server->timer_get_time_left(rid) == doctest::Approx(20.0));
+
+	step(2.0);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
+	server->free_rid(rid);
+	server->remove_clock("fast");
+	CHECK_FALSE(server->has_clock("fast"));
+}
+
+TEST_CASE("[TimeServer] Clock jumps rebase timers; remove_clock moves them to game") {
+	TimeServer *server = TimeServer::get_singleton();
+	reset_events();
+	server->add_clock(make_clock("world", Clock::CLOCK_KIND_SIMULATION));
+	const RID rid = make_timer(10.0);
+	server->timer_set_clock(rid, "world");
+	server->timer_start(rid);
+	step(4.0);
+
+	SIGNAL_WATCH(server, SNAME("clock_time_set"));
+	server->clock_set_time("world", 1000000.0);
+	Array args;
+	args.push_back(StringName("world"));
+	Array emissions;
+	emissions.push_back(args);
+	SIGNAL_CHECK(SNAME("clock_time_set"), emissions);
+	SIGNAL_UNWATCH(server, SNAME("clock_time_set"));
+	step(1.0);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 0);
+	CHECK(server->timer_get_time_left(rid) == doctest::Approx(5.0));
+
+	ERR_PRINT_OFF; // One warning: the timer on the removed clock.
+	server->remove_clock("world");
+	ERR_PRINT_ON;
+	CHECK(event_count[TimeServer::TIMER_EVENT_STOPPED] == 1);
+	CHECK_FALSE(server->timer_is_running(rid));
+	CHECK(server->timer_get_clock(rid) == StringName("game"));
+	server->free_rid(rid);
+}
+
+TEST_CASE("[TimeServer] Loops shorter than a frame: skipped on user clocks, carried on built-in clocks") {
+	TimeServer *server = TimeServer::get_singleton();
+	reset_events();
+	Ref<Clock> fast = make_clock("fast", Clock::CLOCK_KIND_SESSION);
+	fast->set_time_scale(10.0);
+	server->add_clock(fast);
+	const RID user = make_timer(1.0, true);
+	server->timer_set_clock(user, "fast");
+	server->timer_start(user);
+	step(0.35); // 3.5 seconds of the clock.
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 1);
+	CHECK(server->timer_get_time_left(user) == doctest::Approx(0.5));
+	server->free_rid(user);
+	server->remove_clock("fast");
+
+	reset_events();
+	const RID builtin = make_timer(1.0, true);
+	server->timer_start(builtin);
+	step(3.5);
+	step(0.0);
+	CHECK(event_count[TimeServer::TIMER_EVENT_TIMEOUT] == 2); // One per frame; the rest is carried over.
+	server->free_rid(builtin);
+}
+
+TEST_CASE("[TimeServer] Play clocks stop while the app is unfocused") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("play", Clock::CLOCK_KIND_PLAY));
+	server->process(1.0, 2.0, false, false);
+	CHECK(server->clock_get_time("play") == doctest::Approx(2.0)); // Unscaled.
+	server->set_application_unfocused(true);
+	step(1.0);
+	CHECK(server->clock_get_time("play") == doctest::Approx(2.0));
+	server->set_application_unfocused(false);
+	step(1.0); // The first frame after focus is skipped.
+	step(1.0);
+	CHECK(server->clock_get_time("play") == doctest::Approx(3.0));
+	server->remove_clock("play");
+}
+
+TEST_CASE("[TimeServer] Unit signals: one per unit and frame, newest value") {
+	TimeServer *server = TimeServer::get_singleton();
+	Ref<Clock> world = make_clock("world", Clock::CLOCK_KIND_SIMULATION);
+	world->set_notify_units(1 << Clock::CLOCK_UNIT_HOUR);
+	server->add_clock(world);
+	SIGNAL_WATCH(server, SNAME("clock_unit_changed"));
+	step(3.0 * 3600.0 + 1.0);
+	Array args;
+	args.push_back(StringName("world"));
+	args.push_back(Clock::CLOCK_UNIT_HOUR);
+	args.push_back(3);
+	Array emissions;
+	emissions.push_back(args);
+	SIGNAL_CHECK(SNAME("clock_unit_changed"), emissions);
+	step(1.0);
+	SIGNAL_CHECK_FALSE(SNAME("clock_unit_changed"));
+	SIGNAL_UNWATCH(server, SNAME("clock_unit_changed"));
+	server->remove_clock("world");
+}
+
+TEST_CASE("[TimeServer] Dates, calendars and formatting") {
+	TimeServer *server = TimeServer::get_singleton();
+	CHECK(TimeServer::format_time(90061.0, "{d}:{hh}:{mm}:{ss}") == "1:01:01:01");
+	CHECK(TimeServer::format_time(90061.0, "{dd} {hh}") == "01 01");
+
+	server->add_clock(make_clock("gregorian", Clock::CLOCK_KIND_SIMULATION, 86400.0 + 3600.0 * 14.0 + 5.0 * 60.0));
+	const Dictionary date = server->clock_get_datetime("gregorian");
+	CHECK(int(date["year"]) == 1970);
+	CHECK(int(date["month"]) == 1);
+	CHECK(int(date["day"]) == 2);
+	CHECK(String(date["month_name"]) == "January");
+	CHECK(String(date["weekday_name"]) == "Friday");
+	CHECK(server->clock_format("gregorian", "{d}. {month_name} {year}, {hh}:{mm}") == "2. January 1970, 14:05");
+	server->remove_clock("gregorian");
+
+	Ref<ClockCalendar> calendar;
+	calendar.instantiate();
+	calendar->set_hours_per_day(20);
+	PackedInt32Array days;
+	days.push_back(30);
+	days.push_back(30);
+	calendar->set_days_per_month(days);
+	PackedStringArray months;
+	months.push_back("Frostfall");
+	months.push_back("Seedmoon");
+	calendar->set_month_names(months);
+	Ref<Clock> elder = make_clock("elder", Clock::CLOCK_KIND_SIMULATION, 61.0 * 20.0 * 3600.0 + 3.0 * 3600.0); // Day 61: year 2.
+	elder->set_calendar(calendar);
+	server->add_clock(elder);
+	const Dictionary elder_date = server->clock_get_datetime("elder");
+	CHECK(int(elder_date["year"]) == 2);
+	CHECK(int(elder_date["month"]) == 1);
+	CHECK(int(elder_date["day"]) == 2);
+	CHECK(int(elder_date["hour"]) == 3);
+	CHECK(String(elder_date["month_name"]) == "Frostfall");
+	server->remove_clock("elder");
+
+	server->add_clock(make_clock("session", Clock::CLOCK_KIND_SESSION, 90061.0));
+	CHECK(server->clock_format("session") == "01:01:01:01");
+	CHECK(int(server->clock_get_datetime("session")["day"]) == 1);
+	server->remove_clock("session");
+}
+
+TEST_CASE("[TimeServer] get_state and set_state") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("play", Clock::CLOCK_KIND_PLAY, 45296.5));
+	Ref<Clock> world = make_clock("world", Clock::CLOCK_KIND_SIMULATION, 1000.0);
+	world->set_time_scale(60.0);
+	server->add_clock(world);
+	server->add_clock(make_clock("session", Clock::CLOCK_KIND_SESSION, 5.0));
+
+	const Dictionary state = server->get_state();
+	CHECK(int(state["version"]) == 1);
+	const Dictionary clocks = state["clocks"];
+	CHECK(clocks.size() == 2); // Session, real and built-in clocks are never saved.
+	CHECK(double(Dictionary(clocks["play"])["time"]) == doctest::Approx(45296.5));
+	CHECK(double(Dictionary(clocks["world"])["time_scale"]) == doctest::Approx(60.0));
+
+	server->clock_set_time("play", 0.0);
+	server->clock_set_time_scale("world", 1.0);
+	server->set_state(state);
+	CHECK(server->clock_get_time("play") == doctest::Approx(45296.5));
+	CHECK(server->clock_get_time_scale("world") == doctest::Approx(60.0));
+
+	Dictionary future = state.duplicate(true);
+	future["version"] = 2;
+	server->clock_set_time("play", 7.0);
+	ERR_PRINT_OFF;
+	server->set_state(future);
+	ERR_PRINT_ON;
+	CHECK(server->clock_get_time("play") == doctest::Approx(7.0)); // Unchanged.
+
+	server->remove_clock("play");
+	server->remove_clock("world");
+	server->remove_clock("session");
+}
+
+TEST_CASE("[TimeServer] TimerInfo.clock and clocks from a Clocks resource") {
+	TimeServer *server = TimeServer::get_singleton();
+	Ref<Clocks> set;
+	set.instantiate();
+	TypedArray<Clock> list;
+	list.push_back(make_clock("world", Clock::CLOCK_KIND_SIMULATION));
+	set->set_clocks(list);
+	CHECK(set->get_clocks().size() == 1);
+	server->add_clock(set->get_clocks()[0]);
+
+	Ref<TimerInfo> info;
+	info.instantiate();
+	info->set_clock("world");
+	Ref<TimerInstance> instance = server->create_timer(info);
+	CHECK(server->timer_get_clock(instance->get_rid()) == StringName("world"));
+	ERR_PRINT_OFF; // One warning: the timer on the removed clock.
+	server->remove_clock("world");
+	ERR_PRINT_ON;
+	CHECK(server->timer_get_clock(instance->get_rid()) == StringName("game"));
 }
 
 } // namespace TestTimeServer
