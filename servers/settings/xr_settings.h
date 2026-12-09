@@ -34,14 +34,14 @@
 
 #if defined(MODULE_OPENXR_ENABLED) && !defined(XR_DISABLED)
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 #include "core/variant/binder_common.h"
 
 // Data of the `xr` settings domain (#30): OpenXR foveation, render target size, display refresh rate, Vulkan VRS,
 // CPU and GPU performance levels, hand motion ranges and the game-side hand tracking switch.
 // XRSettingsServer pushes the values to the OpenXR interface of XRServer. Only built with the openxr module.
-class XRSettings : public Resource {
-	GDCLASS(XRSettings, Resource);
+class XRSettings : public Settings {
+	GDCLASS(XRSettings, Settings);
 
 public:
 	// The values of OpenXRInterface.foveation_level.

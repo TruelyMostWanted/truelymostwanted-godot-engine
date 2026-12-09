@@ -206,6 +206,19 @@ bool _array_object_matches(const Object *p_object, const ArrayKind &p_kind) {
 	return true;
 }
 
+// The resource in a file at `p_path` for a property declared as `p_declared` (empty: any resource). Loaded with the
+// native class as type hint; null and `r_state.failed` if it does not load or is not of the declared class.
+Ref<Resource> _array_load_declared(const String &p_path, const String &p_declared, ArrayConvertState &r_state) {
+	ArrayKind kind;
+	const bool typed = !p_declared.is_empty() && _array_class_to_kind(p_declared, kind);
+	const Ref<Resource> loaded = ResourceLoader::load(p_path, typed ? String(kind.native) : String());
+	if (loaded.is_null() || (typed && !_array_object_matches(loaded.ptr(), kind))) {
+		r_state.failed = true;
+		return Ref<Resource>();
+	}
+	return loaded;
+}
+
 Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_current, ArrayConvertState &r_state, int p_depth = 0);
 Variant _array_restore(const Variant &p_value, ArrayConvertState &r_state, int p_depth);
 
@@ -280,6 +293,14 @@ Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_inf
 		if (p_value.get_type() == Variant::DICTIONARY) {
 			return _array_make_resource(p_value, p_info.hint_string.get_slicec(',', 0), r_state, p_depth);
 		}
+		if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME) {
+			// A resource in a file inside a record: its path.
+			const String path = p_value;
+			if (path.is_empty()) {
+				return Variant();
+			}
+			return _array_load_declared(path, p_info.hint_string.get_slicec(',', 0), r_state);
+		}
 		return p_value;
 	}
 	if (p_info.type == Variant::DICTIONARY) {
@@ -312,6 +333,35 @@ Variant _array_from_cell_value(const Variant &p_value, const PropertyInfo &p_inf
 		}
 	}
 	return typed;
+}
+
+// A cell of a resource property `p_info`: a path (a resource in a file), a record (a built-in resource) or the text of
+// a record, as the formats without nested values write it; an empty text is null. False if it is none of these; a
+// record whose fields did not all convert is kept and sets `r_state.failed`.
+bool _array_object_from_cell(const Variant &p_cell, const PropertyInfo &p_info, ArrayConvertState &r_state, Variant &r_value) {
+	Variant record = p_cell;
+	if (p_cell.get_type() == Variant::STRING || p_cell.get_type() == Variant::STRING_NAME) {
+		const String text = p_cell;
+		if (text.is_empty()) {
+			r_value = Variant();
+			return true;
+		}
+		// A path never starts with a brace: such a cell is a record that a column of any type wrote as text.
+		if (!text.strip_edges().begins_with("{")) {
+			ArrayConvertState load_state;
+			const Ref<Resource> loaded = _array_load_declared(text, p_info.hint_string.get_slicec(',', 0), load_state);
+			r_value = loaded;
+			return loaded.is_valid();
+		}
+		if (!DataTableColumn::text_to_type(Variant::DICTIONARY, text, record)) {
+			return false;
+		}
+	}
+	if (record.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	r_value = _array_from_cell_value(record, p_info, Variant(), r_state);
+	return r_value.get_type() == Variant::OBJECT && r_value.operator Object *() != nullptr;
 }
 
 // The schema of a typed array of resources. A resource column is a path (resource in a file); it takes any value
@@ -358,23 +408,48 @@ class ArrayRowSource : public DataTableRowSource {
 	bool field_warned = false;
 	static constexpr int MAX_FLATTEN_DEPTH = 4; // Levels of nested resources that become columns.
 
+	// The value at `p_parts` of one element; null when a resource on the way is missing.
+	static Variant _value_at(const Variant &p_element, const LocalVector<StringName> &p_parts) {
+		Variant current = p_element;
+		for (const StringName &part : p_parts) {
+			Object *object = current.get_type() == Variant::OBJECT ? current.operator Object *() : nullptr;
+			if (object == nullptr) {
+				return Variant();
+			}
+			current = object->get(part);
+		}
+		return current;
+	}
+
 	// The first value at `p_parts` of the elements that has one: the type and the nested resource of a column.
 	Variant _sample(const LocalVector<StringName> &p_parts) const {
 		for (const Variant &element : array) {
-			Variant current = element;
-			for (const StringName &part : p_parts) {
-				Object *object = current.get_type() == Variant::OBJECT ? current.operator Object *() : nullptr;
-				if (object == nullptr) {
-					current = Variant();
-					break;
-				}
-				current = object->get(part);
-			}
+			const Variant current = _value_at(element, p_parts);
 			if (current.get_type() != Variant::NIL) {
 				return current;
 			}
 		}
 		return Variant();
+	}
+
+	// The resources at `p_parts` over all elements: whether some are in a file, whether some are built in (the first
+	// one is `r_built_in`), and whether every built-in one is of the class `p_declared`.
+	void _scan_resources(const LocalVector<StringName> &p_parts, const StringName &p_declared, bool &r_in_file, Ref<Resource> &r_built_in, bool &r_declared_only) const {
+		for (const Variant &element : array) {
+			const Variant value = _value_at(element, p_parts);
+			const Ref<Resource> resource = value.get_type() == Variant::OBJECT ? Ref<Resource>(value) : Ref<Resource>();
+			if (resource.is_null()) {
+				continue;
+			}
+			if (!resource->is_built_in()) {
+				r_in_file = true;
+				continue;
+			}
+			if (r_built_in.is_null()) {
+				r_built_in = resource;
+			}
+			r_declared_only = r_declared_only && p_declared != StringName() && _array_type_name(resource.ptr()) == String(p_declared);
+		}
 	}
 
 	// The declared resource class of the property at `p_parts`, from the property list of its parent.
@@ -437,15 +512,28 @@ class ArrayRowSource : public DataTableRowSource {
 		} else if (DataTableColumn::is_data_type(sample.get_type())) {
 			type = sample.get_type();
 		}
-		const Ref<Resource> resource = sample.get_type() == Variant::OBJECT ? Ref<Resource>(sample) : Ref<Resource>();
-		if (resource.is_valid() && !resource->is_built_in()) {
-			type = Variant::STRING; // A resource in a file is one column with its path, never flattened.
+		// The kind of a resource column is decided over all elements, never by the first one alone.
+		const bool has_resource = sample.get_type() == Variant::OBJECT;
+		const StringName declared_class = has_resource ? _declared_class(path_parts) : StringName();
+		bool in_file = false;
+		bool declared_only = true;
+		Ref<Resource> resource;
+		if (has_resource) {
+			_scan_resources(path_parts, declared_class, in_file, resource, declared_only);
+		}
+		if (in_file && resource.is_valid()) {
+			// Resources in files and built-in ones: each cell keeps its own form, the path or the record, never flattened.
+			type = Variant::NIL;
+		} else if (in_file) {
+			type = Variant::STRING; // Only resources in files: one column with their paths, never flattened.
 		} else if (resource.is_valid()) {
-			if (p_flatten && p_depth >= MAX_FLATTEN_DEPTH && !depth_warned) {
+			// Flattened only when every resource reads back as it was: the field columns create the declared class.
+			const bool flatten = p_flatten && declared_only;
+			if (flatten && p_depth >= MAX_FLATTEN_DEPTH && !depth_warned) {
 				depth_warned = true;
 				WARN_PRINT(vformat("Nested resources are flattened up to %d levels; the column \"%s\" holds the resource path.", MAX_FLATTEN_DEPTH, p_path));
 			}
-			if (p_flatten && p_depth < MAX_FLATTEN_DEPTH) {
+			if (flatten && p_depth < MAX_FLATTEN_DEPTH) {
 				LocalVector<PropertyInfo> properties;
 				ResourceTextSerializer::get_serialized_properties(resource.ptr(), properties);
 				for (const PropertyInfo &info : properties) {
@@ -457,12 +545,12 @@ class ArrayRowSource : public DataTableRowSource {
 				}
 				return;
 			}
-			type = nested == SerializerOptions::NESTED_OBJECT ? Variant::DICTIONARY : (path_parts.size() == 1 ? type : Variant::STRING);
+			type = nested == SerializerOptions::NESTED_OBJECT ? Variant::DICTIONARY : (path_parts.size() == 1 || !declared_only ? type : Variant::STRING);
 		}
 		r_names.push_back(p_path);
 		r_types.push_back(type);
 		r_parts.push_back(path_parts);
-		r_declared.push_back(resource.is_valid() ? _declared_class(path_parts) : StringName());
+		r_declared.push_back(declared_class);
 	}
 
 	// The columns of the options: the filter chooses and orders the properties, the nested mode turns nested resources into
@@ -702,6 +790,8 @@ class ArrayFiller : public DataTableRowSink {
 		Variant::Type type = Variant::NIL;
 		bool ignored = false;
 		LocalVector<StringName> path; // `data.price`: the field of a nested resource; empty for a property.
+		bool field_known = false; // The property of the field at `path` was looked up (once per column).
+		PropertyInfo field; // That property when it is a resource, else its type is NIL.
 		int failures = 0;
 		int first_row = 0;
 		Dictionary enum_values; // Normalized name to value; empty if the property is no enum.
@@ -813,6 +903,32 @@ class ArrayFiller : public DataTableRowSink {
 			}
 		}
 		const StringName &field = r_column.path[r_column.path.size() - 1];
+		if (!r_column.field_known) {
+			// The nested resources are created from the declared classes: the property is the same in every row.
+			r_column.field_known = true;
+			List<PropertyInfo> field_properties;
+			object->get_property_list(&field_properties);
+			for (const PropertyInfo &info : field_properties) {
+				if (info.name == field && info.type == Variant::OBJECT) {
+					r_column.field = info;
+					break;
+				}
+			}
+		}
+		if (r_column.field.type == Variant::OBJECT) {
+			// A resource field of a nested resource: its path or its record, as for a property of the element.
+			ArrayConvertState state;
+			Variant resource;
+			if (!_array_object_from_cell(p_value, r_column.field, state, resource)) {
+				_fail(r_column);
+				return;
+			}
+			object->set(field, resource);
+			if (state.failed) {
+				_fail(r_column); // A field of the record that did not convert is left at its default.
+			}
+			return;
+		}
 		const Variant::Type target = object->get(field).get_type();
 		Variant value = p_value;
 		if (target != Variant::NIL && target != p_value.get_type() && !DataTableColumn::coerce(target, p_value, value)) {
@@ -924,16 +1040,9 @@ public:
 		const Variant *enum_value = nullptr;
 		bool converted = false;
 		const Variant::Type cell_type = p_value.get_type();
+		ArrayConvertState state;
 		if (column.type == Variant::OBJECT) {
-			if (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) {
-				const String path = p_value;
-				value = path.is_empty() ? Variant() : Variant(ResourceLoader::load(path));
-				converted = path.is_empty() || value.get_type() == Variant::OBJECT;
-			} else if (cell_type == Variant::DICTIONARY) {
-				ArrayConvertState state;
-				value = _array_from_cell_value(p_value, properties[column.name], Variant(), state);
-				converted = value.get_type() == Variant::OBJECT && !state.failed;
-			}
+			converted = _array_object_from_cell(p_value, properties[column.name], state, value);
 		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
 			value = *enum_value; // An enum by name.
 			converted = true;
@@ -942,16 +1051,15 @@ public:
 		} else {
 			converted = DataTableColumn::coerce(column.type, p_value, value);
 			if (converted && (column.type == Variant::ARRAY || column.type == Variant::DICTIONARY)) {
-				ArrayConvertState state;
 				value = _array_from_cell_value(value, properties[column.name], current->get(column.name), state);
-				if (state.failed) {
-					_fail(column); // The elements that did not convert are left out.
-				}
 			}
 		}
 		if (!converted) {
 			_fail(column);
 			return;
+		}
+		if (state.failed) {
+			_fail(column); // The elements and fields that did not convert are left out or at their default.
 		}
 		_write(column, value);
 		_check(column, value);

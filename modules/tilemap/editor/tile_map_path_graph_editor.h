@@ -57,6 +57,8 @@ class TileMapPathGraphEditor : public HBoxContainer {
 	int path_cell_count = 0;
 	bool left_press_consumed = false; // The left button press was handled here, so its motion and release are too.
 
+	Ref<TileMapPathGraphOptions> _get_graph_options() const;
+	void _graph_updated();
 	void _toggled(bool p_pressed);
 	void _options_picked(const Ref<Resource> &p_options);
 	int _get_edges(const Vector2i &p_cell, Vector2i *r_neighbor_cells, int *r_bits) const;

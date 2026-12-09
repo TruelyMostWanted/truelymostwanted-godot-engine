@@ -212,9 +212,9 @@
 			<param index="0" name="target" type="HTTPRequestTarget" />
 			<param index="1" name="variables" type="Dictionary" default="{}" />
 			<description>
-				Sends the request described by [param target]: [method HTTPRequestTarget.build_url], [method HTTPRequestTarget.build_headers] and [method HTTPRequestTarget.build_body] are called with [param variables] to fill the [code]{name}[/code] placeholders, and the method of [member HTTPRequestTarget.method] is used. The target's [member HTTPRequestTarget.timeout], [member HTTPRequestTarget.accept_gzip] and [member HTTPRequestTarget.max_redirects] replace the node's [member timeout], [member accept_gzip] and [member max_redirects] for this request only; the node's properties do not change.
-				When the request is completed, [signal request_completed] and then [signal response_received] are emitted; [member HTTPResponse.target] is [param target].
-				Returns the same errors as [method request], and [constant ERR_INVALID_PARAMETER] if [param target] is [code]null[/code].
+				Sends the request described by [param target], or by [member target] if [param target] is [code]null[/code]: [method HTTPRequestTarget.build_url], [method HTTPRequestTarget.build_headers] and [method HTTPRequestTarget.build_body] are called with [param variables] to fill the [code]{name}[/code] placeholders, and the method of [member HTTPRequestTarget.method] is used. A target field replaces the node's value for this request only, unless it inherits: [member HTTPRequestTarget.timeout] ([code]-1[/code]), [member HTTPRequestTarget.max_redirects] ([code]-2[/code]) and [member HTTPRequestTarget.gzip] ([constant HTTPRequestTarget.GZIP_MODE_INHERIT]) then use [member timeout], [member max_redirects] and [member accept_gzip] of the node. The node's properties never change. [method request] and [method request_raw] ignore [member target].
+				When the request is completed, [signal request_completed] and then [signal response_received] are emitted; [member HTTPResponse.target] is the sent target ([param target], or [member target] when [param target] is [code]null[/code]).
+				Returns the same errors as [method request], and [constant ERR_INVALID_PARAMETER] if [param target] and [member target] are both [code]null[/code].
 			</description>
 		</method>
 		<method name="set_http_proxy">
@@ -270,6 +270,9 @@
 		</member>
 		<member name="max_redirects" type="int" setter="set_max_redirects" getter="get_max_redirects" default="8">
 			Maximum number of allowed redirects.
+		</member>
+		<member name="target" type="HTTPRequestTarget" setter="set_target" getter="get_target">
+			The request that [method request_target] sends when it is called with [code]null[/code]. It lets a scene wire "this node sends that request" in the Inspector. The shared fields [member HTTPRequestTarget.timeout], [member HTTPRequestTarget.max_redirects] and [member HTTPRequestTarget.gzip] of the target can inherit the values of this node.
 		</member>
 		<member name="timeout" type="float" setter="set_timeout" getter="get_timeout" default="0.0">
 			The duration to wait before a request times out, in seconds (independent of [member Engine.time_scale]). If [member timeout] is set to [code]0.0[/code], the request will never time out.

@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_settings_server)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -59,8 +60,8 @@ struct TestEngine {
 	static double get_volume() { return volume; }
 };
 
-class TestDomainSettings : public Resource {
-	GDCLASS(TestDomainSettings, Resource);
+class TestDomainSettings : public Settings {
+	GDCLASS(TestDomainSettings, Settings);
 
 	double volume = 0.5;
 	int quality = 1;
@@ -167,8 +168,8 @@ public:
 	int64_t get_level() const { return level; }
 };
 
-class TestListSettings : public Resource {
-	GDCLASS(TestListSettings, Resource);
+class TestListSettings : public Settings {
+	GDCLASS(TestListSettings, Settings);
 
 	TypedArray<TestListEntry> entries;
 

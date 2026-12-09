@@ -579,3 +579,5 @@
 /servers/settings/                            @TruelyMostWanted
 /servers/settings/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
 /modules/mono/tests/                          @TruelyMostWanted @godotengine/dotnet @godotengine/tests
+/servers/user_values/                         @TruelyMostWanted
+/servers/user_values/**/SCsub                 @TruelyMostWanted @godotengine/buildsystem

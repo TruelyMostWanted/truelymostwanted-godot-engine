@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_settings_float_precision)
 
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -50,8 +51,8 @@ TEST_FORCE_LINK(test_settings_float_precision)
 namespace TestSettingsFloatPrecision {
 
 // Settings with 32-bit members, as most engine settings resources store them.
-class FloatPrecisionSettings : public Resource {
-	GDCLASS(FloatPrecisionSettings, Resource);
+class FloatPrecisionSettings : public Settings {
+	GDCLASS(FloatPrecisionSettings, Settings);
 
 	float volume_db = 0.0f;
 	float deadzone = 0.2f;
@@ -146,8 +147,8 @@ public:
 	float get_rate() const { return rate; }
 };
 
-class FloatPrecisionList : public Resource {
-	GDCLASS(FloatPrecisionList, Resource);
+class FloatPrecisionList : public Settings {
+	GDCLASS(FloatPrecisionList, Settings);
 
 	TypedArray<FloatPrecisionEntry> entries;
 

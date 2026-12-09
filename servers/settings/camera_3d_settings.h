@@ -32,14 +32,14 @@
 
 #ifndef _3D_DISABLED
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 #include "scene/3d/camera_3d.h"
 
 // Data of the `camera` settings domain (#28): field of view (and whether it is vertical or horizontal), near and far
 // clip plane, and the game-side motion values (camera shake, head bob, motion blur).
 // Camera3DSettingsServer pushes the camera values to the Camera3D nodes in its group and to the cameras added to it.
-class Camera3DSettings : public Resource {
-	GDCLASS(Camera3DSettings, Resource);
+class Camera3DSettings : public Settings {
+	GDCLASS(Camera3DSettings, Settings);
 
 	bool enabled = true;
 	float field_of_view = 75.0;

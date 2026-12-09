@@ -96,6 +96,7 @@ private:
 	void _on_node_added(Node *p_node);
 	void _on_loaded();
 	void _on_startup_applied(ApplyPhase p_phase);
+	void _check_stored_gpu();
 
 protected:
 	static void _bind_methods();
@@ -153,6 +154,14 @@ public:
 	Window::ContentScaleStretch get_content_scale_stretch() const;
 	void set_content_scale_factor(float p_factor);
 	float get_content_scale_factor() const;
+
+	// GPU for the next start (#750): read by Main before the RenderingDevice exists; --gpu-index wins.
+	void set_gpu_index(int p_index);
+	int get_gpu_index() const;
+	String get_gpu_name() const;
+	// Whether the adapter in use still is the stored GPU: true for -1 (automatic), an empty name or the same name.
+	// On a mismatch on_display_server_created() warns and resets gpu_index to -1 for the next start. Not bound.
+	static bool is_stored_gpu_current(int p_gpu_index, const String &p_gpu_name, const String &p_device_name);
 
 	// HDR output of the main window.
 	void set_hdr_output_requested(bool p_requested);

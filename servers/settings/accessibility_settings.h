@@ -30,12 +30,12 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 
 // Data of the `accessibility` settings domain (#27). No engine dependency: AccessibilitySettingsServer pushes
 // the UI values to the root window, its theme and TTSServer, and offers helpers for the game-side values.
-class AccessibilitySettings : public Resource {
-	GDCLASS(AccessibilitySettings, Resource);
+class AccessibilitySettings : public Settings {
+	GDCLASS(AccessibilitySettings, Settings);
 
 	// Engine-applied.
 	float ui_scale = 1.0;

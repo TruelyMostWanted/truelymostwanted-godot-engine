@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResolutionOptionButton" inherits="OptionButton" api_type="core" keywords="resolution, window size, display, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists window resolutions that fit on a screen.
+	</brief_description>
+	<description>
+		[ResolutionOptionButton] is an [OptionButton] that lists [member resolutions] (empty: a built-in list of common 16:9 and 16:10 sizes from 1280 × 720 to 3840 × 2160), without the sizes larger than [member screen], smallest first. With [member include_current] the current window size is listed too. The list is built when the button enters the scene tree and each time the popup opens.
+		Selecting an entry emits [signal resolution_selected]. With [member apply_to_settings] it also sets [method WindowSettingsServer.set_window_size], and [member resolution] and [member screen] follow [signal WindowSettingsServer.window_size_changed] and [signal WindowSettingsServer.screen_changed]. A stored resolution that is not in the list stays in it.
+		[codeblocks]
+		[gdscript]
+		var resolutions = ResolutionOptionButton.new()
+		resolutions.apply_to_settings = true
+		resolutions.resolution_selected.connect(func(size): print("Window size: ", size))
+		add_child(resolutions)
+		[/gdscript]
+		[csharp]
+		var resolutions = new ResolutionOptionButton();
+		resolutions.ApplyToSettings = true;
+		resolutions.ResolutionSelected += (size) =&gt; GD.Print("Window size: ", size);
+		AddChild(resolutions);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+		[b]Note:[/b] On the Web the browser decides the canvas size; the list only shows sizes. Android and iOS have a fixed window size: hide the button there, for example with [code]OS.has_feature("mobile")[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="apply_to_settings" type="bool" setter="set_apply_to_settings" getter="is_applying_to_settings" default="false">
+			If [code]true[/code], selecting an entry sets [method WindowSettingsServer.set_window_size], and [member resolution] and [member screen] follow the settings.
+		</member>
+		<member name="include_current" type="bool" setter="set_include_current" getter="is_including_current" default="true">
+			If [code]true[/code], the current size of the main window is listed too.
+		</member>
+		<member name="resolution" type="Vector2i" setter="set_resolution" getter="get_resolution" default="Vector2i(0, 0)">
+			The selected resolution in pixels. A stored size that is not one of the offered sizes is listed as [code]Custom (width × height)[/code]. [code]Vector2i(0, 0)[/code] selects the current window size when [member include_current] is [code]true[/code] and keeps [member resolution] at [code]Vector2i(0, 0)[/code] until the player selects an entry; without an entry the button shows [code]Select a resolution[/code].
+		</member>
+		<member name="resolutions" type="PackedVector2Array" setter="set_resolutions" getter="get_resolutions" default="PackedVector2Array()">
+			The sizes to offer. Empty: the built-in list from 1280 × 720 to 3840 × 2160.
+		</member>
+		<member name="screen" type="int" setter="set_screen" getter="get_screen" default="-2">
+			The screen whose size limits the list: [constant DisplayServer.SCREEN_PRIMARY] or a screen index. Sizes larger than the screen are hidden.
+		</member>
+	</members>
+	<signals>
+		<signal name="resolution_selected">
+			<param index="0" name="size" type="Vector2i" />
+			<description>
+				Emitted when the player selects an entry, after the settings were set if [member apply_to_settings] is [code]true[/code].
+			</description>
+		</signal>
+	</signals>
+</class>
