@@ -509,8 +509,8 @@ void AchievementsServer::start() {
 		return;
 	}
 	started = true;
-	if (String(GLOBAL_GET(SETTING_STATES)) == String(GLOBAL_GET("statistics/values"))) {
-		WARN_PRINT("AchievementsServer: achievements/states and statistics/values are the same file; each save writes the whole file, so use two files.");
+	if (String(GLOBAL_GET(SETTING_STATES)) == String(GLOBAL_GET("analytics/statistics/values"))) {
+		WARN_PRINT("AchievementsServer: analytics/achievements/states and analytics/statistics/values are the same file; each save writes the whole file, so use two files.");
 	}
 	load();
 	const String definitions_path = GLOBAL_GET(SETTING_DEFINITIONS);

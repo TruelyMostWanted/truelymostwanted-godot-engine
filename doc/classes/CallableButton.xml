@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Set [member calls] in the Inspector, for example a [NamedCall] with the name [code]shop/buy[/code] and the arguments [code][1001, 2][/code]. When the button is pressed in the running project, it runs [method NamedCalls.run] with itself as the source.
-		In the editor a pressed button runs nothing, because the callables are registered by the running project. The scene tree shows a warning if [member calls] is empty, if a call has no name, or if a name is not declared in [member ProjectSettings.application/callable_server/names] (only when that list is not empty).
+		In the editor a pressed button runs nothing, because the callables are registered by the running project. The scene tree shows a warning if [member calls] is empty, if a call has no name, or if a name is not declared in [member ProjectSettings.application/callable_server/declared_call_names] (only when that list is not empty).
 	</description>
 	<tutorials>
 	</tutorials>

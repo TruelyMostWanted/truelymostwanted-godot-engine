@@ -39,6 +39,7 @@
 #include "core/io/json.h"
 #include "core/io/record_reader.h"
 #include "core/io/record_writer.h"
+#include "core/io/resource_error_capture.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
@@ -809,9 +810,14 @@ protected:
 		return empty;
 	}
 
+	// After a refused write-back the table keeps its row count: rows the resource did not take come back empty.
+	bool keep_row_count = false;
+
 	virtual void _load() override {
-		const int kept_rows = _count_empty_rows();
 		const Ref<DataTable> source = resource->call(SNAME("to_data_table"));
+		const int source_rows = source.is_valid() ? source->get_row_count() : 0;
+		const int kept_rows = keep_row_count ? MAX(0, table->get_row_count() - source_rows) : _count_empty_rows();
+		keep_row_count = false;
 		table->clear_rows();
 		table->set_columns(source.is_valid() ? source->get_columns() : TypedArray<DataTableColumn>());
 		if (source.is_valid()) {
@@ -823,11 +829,14 @@ protected:
 	}
 
 	virtual void _commit() override {
+		ResourceErrorCapture capture; // The resource prints why it refuses a table; the dock shows it.
 		const Error err = Error(int(resource->call(SNAME("set_from_data_table"), table)));
 		if (err != OK) {
-			// The resource did not take the table: the edit stays in the table and is written again with the next one.
-			dirty = true;
-			last_error = err; // The dock shows it; the resource says why in the console.
+			// The table shows the resource again: a refused cell reverts to the value the resource kept.
+			last_error = err;
+			last_error_message = capture.get_message();
+			keep_row_count = true;
+			reload_after_commit = true;
 		}
 	}
 
