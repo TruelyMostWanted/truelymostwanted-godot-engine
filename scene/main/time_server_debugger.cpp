@@ -77,7 +77,7 @@ static void _send_state(const TimeServer *p_server, const StringName &p_selected
 	Array data;
 	data.push_back(_get_clocks(p_server));
 	data.push_back(p_selected);
-	data.push_back(p_server->has_clock(p_selected) ? _get_timers(p_server, p_selected) : Array());
+	data.push_back(p_selected != StringName() && p_server->has_clock(p_selected) ? _get_timers(p_server, p_selected) : Array());
 	EngineDebugger::get_singleton()->send_message(MESSAGE_STATE, data);
 }
 

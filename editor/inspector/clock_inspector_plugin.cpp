@@ -262,7 +262,11 @@ EditorPropertyClockStart::EditorPropertyClockStart() {
 /* ClockPreview */
 
 static String clock_number(double p_value) {
-	return String::num(p_value, 3);
+	String text = String::num(p_value, 3);
+	if (text.contains(".")) {
+		text = text.rstrip("0").rstrip("."); // 60.000 -> 60, 0.500 -> 0.5
+	}
+	return text;
 }
 
 // A span of real seconds in the largest unit that keeps the number readable.

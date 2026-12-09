@@ -113,8 +113,17 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 	clocks->clear();
 	TreeItem *root = clocks->create_item();
 	TreeItem *to_select = nullptr;
-	for (int idx = 0; idx < p_clocks.size(); idx++) {
-		const Dictionary entry = p_clocks[idx];
+	// The clocks of the project first, they are the ones to look at; the built-in clocks follow.
+	Array ordered;
+	for (int pass = 0; pass < 2; pass++) {
+		for (int idx = 0; idx < p_clocks.size(); idx++) {
+			if (bool(Dictionary(p_clocks[idx])["builtin"]) == (pass == 1)) {
+				ordered.push_back(p_clocks[idx]);
+			}
+		}
+	}
+	for (int idx = 0; idx < ordered.size(); idx++) {
+		const Dictionary entry = ordered[idx];
 		TreeItem *item = clocks->create_item(root);
 		const StringName name = entry["name"];
 		const bool builtin = entry["builtin"];
@@ -122,7 +131,7 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 		item->set_metadata(0, entry);
 		item->set_text(1, builtin ? TTR("Built-in") + ", " + time_debugger_kind_name(entry["kind"]) : time_debugger_kind_name(entry["kind"]));
 		item->set_text(2, entry["text"]);
-		item->set_text(3, vformat("x%s", String::num(double(entry["scale"]), 3)));
+		item->set_text(3, vformat("x%s", String::num(double(entry["scale"]))));
 		item->set_text(4, bool(entry["paused"]) ? TTR("Paused") : String());
 		if (builtin) {
 			item->set_custom_color(0, clocks->get_theme_color(SNAME("font_readonly_color"), EditorStringName(Editor)));
@@ -225,7 +234,7 @@ void TimeDebuggerPanel::_set_time_confirmed() {
 TimeDebuggerPanel::TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session) {
 	session = p_session;
 	set_name(TTRC("Time"));
-	selected = SNAME("game");
+	// No clock selected yet: the first answer selects the first clock of the project.
 
 	HBoxContainer *toolbar = memnew(HBoxContainer);
 	add_child(toolbar);
