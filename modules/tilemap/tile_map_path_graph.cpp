@@ -591,7 +591,7 @@ TileSet::CellNeighbor TileMapPathGraph::get_bit_neighbor(BitField<Neighbors> p_b
 	return TileSet::CELL_NEIGHBOR_MAX;
 }
 
-void TileMapPathGraph::draw_debug(RID p_canvas_item, const Rect2i &p_cells, const Color &p_blocked_color, const Color &p_cost_color) const {
+void TileMapPathGraph::draw_debug(RID p_canvas_item, const Rect2i &p_cells, const Color &p_blocked_color, const Color &p_cost_color, const Color &p_walkable_color) const {
 	ERR_FAIL_COND_MSG(!p_canvas_item.is_valid(), "Invalid canvas item.");
 	const Rect2i cells = p_cells.has_area() ? region.intersection(p_cells) : region;
 	if (tile_set.is_null() || !cells.has_area()) {
@@ -599,7 +599,7 @@ void TileMapPathGraph::draw_debug(RID p_canvas_item, const Rect2i &p_cells, cons
 	}
 	const Vector2i end = cells.get_end();
 
-	// The cost shading goes from the cheapest to the most expensive walkable cell drawn.
+	// Walkable cells are filled with the walkable color; the cost shading goes from it (cheapest cell drawn) to the cost color (most expensive).
 	bool has_cost = false;
 	real_t min_cost = 0;
 	real_t max_cost = 0;
@@ -632,11 +632,10 @@ void TileMapPathGraph::draw_debug(RID p_canvas_item, const Rect2i &p_cells, cons
 			Color color = p_blocked_color;
 			if (!is_cell_blocked(cell)) {
 				const real_t weight = cost_range > 0 ? (get_cell_cost(cell) - min_cost) / cost_range : 0;
-				if (weight <= 0) {
+				color = p_walkable_color.lerp(p_cost_color, weight);
+				if (color.a <= 0) {
 					continue;
 				}
-				color = p_cost_color;
-				color.a *= weight;
 			}
 			const int first = points.size();
 			const Vector2 center = tile_set->map_to_local(cell);
@@ -690,7 +689,7 @@ void TileMapPathGraph::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_cell_neighbors", "cell"), &TileMapPathGraph::get_cell_neighbors);
 	ClassDB::bind_method(D_METHOD("get_neighbor_bit", "neighbor"), &TileMapPathGraph::get_neighbor_bit);
 	ClassDB::bind_method(D_METHOD("get_bit_neighbor", "bit"), &TileMapPathGraph::get_bit_neighbor);
-	ClassDB::bind_method(D_METHOD("draw_debug", "canvas_item", "cells", "blocked_color", "cost_color"), &TileMapPathGraph::draw_debug, DEFVAL(Rect2i()), DEFVAL(Color(1, 0.2, 0.1, 0.5)), DEFVAL(Color(1, 0.8, 0, 0.5)));
+	ClassDB::bind_method(D_METHOD("draw_debug", "canvas_item", "cells", "blocked_color", "cost_color", "walkable_color"), &TileMapPathGraph::draw_debug, DEFVAL(Rect2i()), DEFVAL(Color(1, 0.1, 0.1, 0.6)), DEFVAL(Color(1, 0.8, 0, 0.5)), DEFVAL(Color(0.2, 0.9, 0.3, 0.25)));
 
 	ClassDB::bind_method(D_METHOD("get_backend"), &TileMapPathGraph::get_backend);
 	ClassDB::bind_method(D_METHOD("get_astar_grid"), &TileMapPathGraph::get_astar_grid);
