@@ -1781,6 +1781,9 @@
 		<member name="TranslationServer" type="TranslationServer" setter="" getter="">
 			The [TranslationServer] singleton.
 		</member>
+		<member name="UserValuesServer" type="UserValuesServer" setter="" getter="">
+			The [UserValuesServer] singleton.
+		</member>
 		<member name="ViewportServer" type="ViewportServer" setter="" getter="">
 			The [ViewportServer] singleton.
 		</member>

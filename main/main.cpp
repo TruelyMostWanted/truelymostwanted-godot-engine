@@ -97,6 +97,7 @@
 #include "servers/settings/window_settings_server.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
+#include "servers/user_values/user_values_server.h"
 
 #include "modules/register_module_types.h"
 #include "platform/register_platform_apis.h"
@@ -4718,6 +4719,8 @@ int Main::start() {
 			StatisticsServer::get_singleton()->start();
 			// Truely (#652, #659): unlock state and `analytics/achievements/definitions` (with `analytics/achievements/enabled`).
 			AchievementsServer::get_singleton()->start();
+			// Truely (#759): the player's user values, before the autoloads; sends them to the debugger view.
+			UserValuesServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
@@ -5361,6 +5364,10 @@ bool Main::iteration() {
 	if (AchievementsServer::get_singleton()) {
 		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
 	}
+	// Truely (#759): saves changed user values at the end of the frame.
+	if (UserValuesServer::get_singleton()) {
+		UserValuesServer::get_singleton()->process();
+	}
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5499,6 +5506,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (StatisticsServer::get_singleton()) {
 		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.
+	}
+	if (UserValuesServer::get_singleton()) {
+		UserValuesServer::get_singleton()->finish(); // Truely (#759): saves changed user values on quit.
 	}
 
 	GDExtensionManager::get_singleton()->shutdown();
