@@ -345,8 +345,8 @@
 		<member name="application/boot_splash/use_filter" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], applies linear filtering when scaling the image (recommended for high-resolution artwork). If [code]false[/code], uses nearest-neighbor interpolation (recommended for pixel art).
 		</member>
-		<member name="application/callable_server/names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
-			The names a project calls through the [CallableServer], for example [code]shop/buy[/code]. The Inspector suggests them for [member NamedCall.call_name], and a [CallableButton] warns about a call name that is not in this list. When the list is empty, nothing is suggested and no name is reported.
+		<member name="application/callable_server/declared_call_names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			Optional list of the call names of this project, for example [code]shop/buy[/code]. A call name is the text you pass to [method CallableServer.call_named] and set in [member NamedCall.call_name] or in a [CallableButton]. Listing the names changes nothing at runtime: it only lets the editor help you. The Inspector suggests them for [member NamedCall.call_name], and a [CallableButton] warns about a call name that is not in this list. When the list is empty, nothing is suggested and no name is reported.
 		</member>
 		<member name="application/commands/console" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], a developer console may also open in release builds (see [method CommandServer.is_console_available]). Debug builds always allow it. Commands run from code and chat lines work in every build; [constant Command.KIND_DEBUG] commands never run in release builds.

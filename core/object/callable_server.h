@@ -68,7 +68,9 @@ protected:
 	static void _bind_methods();
 
 public:
-	static constexpr const char *SETTING_NAMES = "application/callable_server/names";
+	static constexpr const char *SETTING_NAMES = "application/callable_server/declared_call_names";
+	// The key of earlier builds: read when SETTING_NAMES is not set.
+	static constexpr const char *SETTING_NAMES_LEGACY = "application/callable_server/names";
 
 	static CallableServer *get_singleton() { return singleton; }
 	// True when the object of the callable was freed; such entries are dropped on the next lookup.
