@@ -31,6 +31,7 @@
 #include "tile_map_path_graph_editor.h"
 
 #include "../tile_map_layer.h"
+#include "tile_map_path_graph_style.h"
 
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
@@ -84,9 +85,7 @@ void TileMapPathGraphEditor::_graph_updated() {
 
 void TileMapPathGraphEditor::queue_rebuild() {
 	graph_dirty = true;
-	if (toggle_button->is_pressed()) {
-		CanvasItemEditor::get_singleton()->update_viewport();
-	}
+	CanvasItemEditor::get_singleton()->update_viewport(); // Also for the layer's Debug properties, which change with undo/redo.
 }
 
 int TileMapPathGraphEditor::_get_edges(const Vector2i &p_cell, Vector2i *r_neighbor_cells, int *r_bits) const {
@@ -254,7 +253,14 @@ bool TileMapPathGraphEditor::forward_canvas_gui_input(TileMapLayer *p_layer, con
 }
 
 void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, const Transform2D &p_xform) {
-	if (!toggle_button->is_pressed()) {
+	// The toolbar toggles switch the overlay for the edited layer, the layer's Debug properties for that layer only (#785).
+	if (!p_layer) {
+		return;
+	}
+	const bool toolbar_on = toggle_button->is_pressed();
+	const bool draw_cells = toolbar_on || p_layer->is_debug_show_path();
+	const bool draw_neighbors = (toolbar_on && neighbors_button->is_pressed()) || p_layer->is_debug_show_neighbors();
+	if (!draw_cells && !draw_neighbors) {
 		return;
 	}
 	if (graph.is_null() || graph->get_layer() != p_layer) {
@@ -277,12 +283,14 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 	screen_rect.expand_to(tile_set->local_to_map(xform_inv.xform(screen_size)));
 
 	p_overlay->draw_set_transform_matrix(p_xform);
-	graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1));
+	if (draw_cells) {
+		graph->draw_debug(p_overlay->get_canvas_item(), screen_rect.grow(1), Color(TileMapPathGraphStyle::get_blocked_color(), 0.5), Color(TileMapPathGraphStyle::get_walkable_color(), 0.5));
+	}
 	p_overlay->draw_set_transform_matrix(Transform2D());
 
 	// Neighbors mode: one arrow per open exit of each cell on screen, in the cell's half of the edge.
-	// A closed exit is a bar across the edge, so it differs from the red of blocked cells.
-	if (neighbors_button->is_pressed()) {
+	// A closed exit is a red bar across the edge, an open one a green arrow, both with a black outline (#785).
+	if (draw_neighbors) {
 		const Rect2i arrow_rect = graph->get_region().intersection(screen_rect.grow(1));
 		if (arrow_rect.get_area() > MAX_ARROW_CELLS) {
 			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
@@ -292,9 +300,6 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 			p_overlay->draw_string(font, hint_pos + Vector2(1, 1), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.8));
 			p_overlay->draw_string(font, hint_pos, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 1));
 		} else {
-			const Color open_color = SceneTree::get_singleton()->get_debug_paths_color();
-			const Color closed_color(1, 0.5, 0, 0.9);
-			const real_t width = 2 * EDSCALE;
 			const Vector2i arrow_end = arrow_rect.get_end();
 			for (int y = arrow_rect.position.y; y < arrow_end.y; y++) {
 				for (int x = arrow_rect.position.x; x < arrow_end.x; x++) {
@@ -311,22 +316,15 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 						const Vector2 to_neighbor = tile_set->map_to_local(neighbor_cells[i]) - center;
 						const Vector2 from = p_xform.xform(center + to_neighbor * 0.15f);
 						const Vector2 to = p_xform.xform(center + to_neighbor * 0.45f);
-						if (mask & bits[i]) {
-							const Vector2 head = (from - to).normalized() * 5 * EDSCALE;
-							p_overlay->draw_line(from, to, open_color, width);
-							p_overlay->draw_line(to, to + head.rotated(real_t(Math::PI / 6)), open_color, width);
-							p_overlay->draw_line(to, to + head.rotated(real_t(-Math::PI / 6)), open_color, width);
-						} else {
-							// A bar across the edge, short stem towards the cell.
-							const Vector2 bar_center = to;
-							const Vector2 bar = (to - from).normalized().orthogonal() * 4 * EDSCALE;
-							p_overlay->draw_line(from, to, closed_color, width);
-							p_overlay->draw_line(bar_center - bar, bar_center + bar, closed_color, width * 1.5f);
-						}
+						TileMapPathGraphStyle::draw_exit(p_overlay, from, to, (mask & bits[i]) != 0, EDSCALE);
 					}
 				}
 			}
 		}
+	}
+
+	if (!toolbar_on) {
+		return; // The path preview belongs to the toolbar toggle.
 	}
 
 	// The path preview, with the same query as at runtime.
@@ -381,7 +379,7 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	neighbors_button = memnew(Button);
 	neighbors_button->set_theme_type_variation(SceneStringName(FlatButton));
 	neighbors_button->set_toggle_mode(true);
-	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (orange bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata."));
+	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (green arrows are open exits, red bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata."));
 	neighbors_button->connect(SceneStringName(toggled), callable_mp(this, &TileMapPathGraphEditor::queue_rebuild).unbind(1));
 	neighbors_button->hide();
 	add_child(neighbors_button);

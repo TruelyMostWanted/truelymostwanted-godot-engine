@@ -412,6 +412,12 @@
 		<member name="disabled_physics_quadrants" type="Vector2i[]" setter="set_disabled_physics_quadrants" getter="get_disabled_physics_quadrants" default="[]">
 			The physics quadrants that are turned off, as integer quadrant coordinates. Saved in the scene and editable in the Inspector. Changing [member physics_quadrant_size] clears the list. See [method set_physics_quadrant_enabled].
 		</member>
+		<member name="debug_show_neighbors" type="bool" setter="set_debug_show_neighbors" getter="is_debug_show_neighbors" default="false">
+			If [code]true[/code], the TileMap editor draws the exits of each cell of this layer as arrows (open exits, green) and bars (closed exits, red) while the layer is edited, even when the Neighbors button of the path graph toolbar is off. Saved with the scene and only used in the editor.
+		</member>
+		<member name="debug_show_path" type="bool" setter="set_debug_show_path" getter="is_debug_show_path" default="false">
+			If [code]true[/code], the TileMap editor shades the cells of this layer as a [TileMapPathGraph] while the layer is edited, even when the path graph button of the toolbar is off: blocked cells in red, walkable cells in green. Saved with the scene and only used in the editor.
+		</member>
 		<member name="disabled_rendering_quadrants" type="Vector2i[]" setter="set_disabled_rendering_quadrants" getter="get_disabled_rendering_quadrants" default="[]">
 			The rendering quadrants that are turned off, as integer quadrant coordinates. Saved in the scene and editable in the Inspector. Changing [member rendering_quadrant_size] clears the list. See [method set_rendering_quadrant_enabled].
 		</member>

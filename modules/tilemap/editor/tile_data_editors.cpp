@@ -31,6 +31,7 @@
 #include "tile_data_editors.h"
 
 #include "../tile_map_path_graph.h"
+#include "tile_map_path_graph_style.h"
 #include "tile_set_editor.h"
 
 #include "core/math/geometry_2d.h"
@@ -3083,18 +3084,7 @@ void TileDataPathNeighborsEditor::_draw_arrows(CanvasItem *p_canvas_item, const 
 	for (int i = 0; i < count; i++) {
 		const Vector2 tip = p_transform.xform(_get_marker(neighbors[i]));
 		const Vector2 start = p_transform.xform(_get_marker(neighbors[i]) * 0.3);
-		const Vector2 direction = (tip - start).normalized();
-		const Vector2 side = direction.orthogonal();
-		if (exits & (1 << i)) {
-			const Color color = Color(0.3, 1.0, 0.4, 0.95);
-			p_canvas_item->draw_line(start, tip, color, 2.0);
-			p_canvas_item->draw_colored_polygon(Vector<Vector2>{ tip + direction * 3, tip - direction * 5 + side * 4, tip - direction * 5 - side * 4 }, color);
-		} else {
-			// A closed exit is a bar across the way.
-			const Color color = Color(1.0, 0.5, 0.1, 0.95);
-			p_canvas_item->draw_line(start, tip, Color(color, 0.4), 1.0);
-			p_canvas_item->draw_line(tip + side * 5, tip - side * 5, color, 3.0);
-		}
+		TileMapPathGraphStyle::draw_exit(p_canvas_item, start, tip, (exits & (1 << i)) != 0, EDSCALE);
 	}
 }
 
