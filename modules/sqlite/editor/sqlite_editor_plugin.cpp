@@ -177,7 +177,7 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 	Label *hint = memnew(Label);
 	hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	hint->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
-	hint->set_text(TTR("This database has no database file yet. Save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables."));
+	hint->set_text(TTR("Save the database to a .db file first. It has no database file yet: save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables in the Data Table dock."));
 	add_custom_control(hint);
 }
 

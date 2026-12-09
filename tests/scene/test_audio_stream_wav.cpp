@@ -211,13 +211,15 @@ TEST_CASE("[Audio][AudioStreamWAV] Save empty file") {
 	run_test("test_empty.wav", AudioStreamWAV::FORMAT_8_BITS, false, WAV_RATE, 0);
 }
 
-TEST_CASE("[Audio][AudioStreamWAV] Saving IMA ADPCM is not supported") {
+TEST_CASE("[Audio][AudioStreamWAV] IMA ADPCM is saved as 16-bit PCM") {
+	// IMA ADPCM and QOA are decoded on save (#752); round trips with data are in test_audio_stream_wav_resource_format.cpp.
 	String save_path = TestUtils::get_temp_path("test_adpcm.wav");
 	Ref<AudioStreamWAV> stream = memnew(AudioStreamWAV);
 	stream->set_format(AudioStreamWAV::FORMAT_IMA_ADPCM);
-	ERR_PRINT_OFF;
-	CHECK(stream->save_to_wav(save_path) == ERR_UNAVAILABLE);
-	ERR_PRINT_ON;
+	CHECK(stream->save_to_wav(save_path) == OK);
+	Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_file(save_path, Dictionary());
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_format() == AudioStreamWAV::FORMAT_16_BITS);
 }
 
 } // namespace TestAudioStreamWAV

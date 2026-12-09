@@ -1450,6 +1450,10 @@ void DataTableEditor::edit(const Ref<Resource> &p_resource, const Variant &p_doc
 	const bool large = path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
 	if (index < 0) {
 		if (!can_edit(p_resource.ptr()) && !(has_key && DataTreeEditor::can_edit(p_resource.ptr()))) {
+			if (p_resource->is_class("SQLiteDatabase") && p_resource->is_built_in() && sqlite_save_hint_shown != p_resource->get_instance_id()) {
+				sqlite_save_hint_shown = p_resource->get_instance_id();
+				EditorToaster::get_singleton()->popup_str(TTR("Save the database to a .db file first."), EditorToaster::SEVERITY_WARNING);
+			}
 			return;
 		}
 		open_files.push_back(OpenFile());

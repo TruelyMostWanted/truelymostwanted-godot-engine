@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -4883,6 +4884,10 @@ FileSystemDock::FileSystemDock() {
 	new_resource_dialog = memnew(CreateDialog);
 	add_child(new_resource_dialog);
 	new_resource_dialog->set_base_type("Resource");
+	// Types without a saver of their own (MP3, Ogg Vorbis, Opus, Theora, WebM streams) could not be saved here (#752).
+	HashSet<StringName> uncreatable_classes;
+	ResourceOwnFormats::get_uncreatable_classes(&uncreatable_classes);
+	new_resource_dialog->set_type_blocklist(uncreatable_classes);
 	new_resource_dialog->connect("create", callable_mp(this, &FileSystemDock::_resource_created));
 
 	conversion_dialog = memnew(ConfirmationDialog);
