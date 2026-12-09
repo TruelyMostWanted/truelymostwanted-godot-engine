@@ -4,7 +4,7 @@
 		Describes a named clock of [TimeServer]: kind, start, speed and the unit signals it emits.
 	</brief_description>
 	<description>
-		A [Clock] describes one clock of [TimeServer]. Add it with [method TimeServer.add_clock] or list it in a [Clocks] resource set in [member ProjectSettings.time/clocks]. The server copies the values when the clock is added; later changes of the resource do not reach the running clock. Timers run on it with [method TimeServer.timer_set_clock] or [member TimerInfo.clock].
+		A [Clock] describes one clock of [TimeServer]. Add it with [method TimeServer.add_clock] or list it in a [ClockSet] resource set in [member ProjectSettings.time/clocks]. The server copies the values when the clock is added; later changes of the resource do not reach the running clock. Timers run on it with [method TimeServer.timer_set_clock] or [member TimerInfo.clock].
 		The [member kind] decides how the clock advances: [constant CLOCK_KIND_REAL] reads the system time, [constant CLOCK_KIND_SESSION] counts this session, [constant CLOCK_KIND_PLAY] counts the play time over all sessions (saved with [method TimeServer.get_state]), [constant CLOCK_KIND_SIMULATION] is an in-game date with its own speed and calendar (saved too).
 		[codeblocks]
 		[gdscript]

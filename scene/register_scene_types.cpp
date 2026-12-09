@@ -176,7 +176,7 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
-#include "scene/resources/clocks.h"
+#include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/compressed_texture.h"
@@ -586,7 +586,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(TimerInstance);
 	GDREGISTER_CLASS(ClockCalendar); // Fork: named clocks of TimeServer (#790).
 	GDREGISTER_CLASS(Clock);
-	GDREGISTER_CLASS(Clocks);
+	GDREGISTER_CLASS(ClockSet);
 	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
 	// Scene transitions (#399).

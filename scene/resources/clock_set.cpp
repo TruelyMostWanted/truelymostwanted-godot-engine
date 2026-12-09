@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  clocks.cpp                                                            */
+/*  clock_set.cpp                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,22 +28,22 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "clocks.h"
+#include "clock_set.h"
 
 #include "core/object/class_db.h"
 
-void Clocks::set_clocks(const TypedArray<Clock> &p_clocks) {
+void ClockSet::set_clocks(const TypedArray<Clock> &p_clocks) {
 	clocks = p_clocks;
 	emit_changed();
 }
 
-TypedArray<Clock> Clocks::get_clocks() const {
+TypedArray<Clock> ClockSet::get_clocks() const {
 	return clocks;
 }
 
-void Clocks::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_clocks", "clocks"), &Clocks::set_clocks);
-	ClassDB::bind_method(D_METHOD("get_clocks"), &Clocks::get_clocks);
+void ClockSet::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_clocks", "clocks"), &ClockSet::set_clocks);
+	ClassDB::bind_method(D_METHOD("get_clocks"), &ClockSet::get_clocks);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "clocks", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("Clock")), "set_clocks", "get_clocks");
 }

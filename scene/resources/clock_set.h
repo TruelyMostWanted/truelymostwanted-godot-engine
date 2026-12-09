@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  clocks.h                                                              */
+/*  clock_set.h                                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -35,8 +35,8 @@
 
 // The clocks of a game in one file (#790). The project setting `time/clocks` names it; `TimeServer` adds every entry
 // with `add_clock()` before the autoloads run.
-class Clocks : public Resource {
-	GDCLASS(Clocks, Resource);
+class ClockSet : public Resource {
+	GDCLASS(ClockSet, Resource);
 
 	TypedArray<Clock> clocks;
 

@@ -130,6 +130,7 @@ private:
 		int64_t last[Clock::CLOCK_UNIT_MAX] = {}; // Last unit counters, for clock_unit_changed.
 		LocalVector<HeapEntry> heap;
 		uint32_t stale = 0; // Entries in heap that no longer match their timer.
+		int64_t utc_offset = 0; // Real clock: seconds from UTC to local time, read when the second changes.
 		int notify_units = 0;
 		bool physics = false;
 		bool always = false;
@@ -263,6 +264,10 @@ public:
 	double clock_get_time(const StringName &p_name) const;
 	void clock_set_time(const StringName &p_name, double p_time);
 	Dictionary clock_get_datetime(const StringName &p_name) const;
+	// 0..1 through the current second, minute, hour, day, month or year of the clock.
+	double clock_get_progress(const StringName &p_name, Clock::ClockUnit p_unit) const;
+	// Comma-separated clock names for the Inspector hint of `clock` properties.
+	static String get_clock_suggestions();
 	String clock_format(const StringName &p_name, const String &p_format = "{dd}:{hh}:{mm}:{ss}") const;
 	void clock_set_paused(const StringName &p_name, bool p_paused);
 	bool clock_is_paused(const StringName &p_name) const;

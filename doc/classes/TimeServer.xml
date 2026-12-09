@@ -104,7 +104,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="name" type="StringName" />
 			<description>
-				Returns the time of the clock [param name] as a [Dictionary] with the keys [code]year[/code], [code]month[/code], [code]day[/code], [code]weekday[/code], [code]hour[/code], [code]minute[/code], [code]second[/code], [code]month_name[/code] and [code]weekday_name[/code]. A real clock and a simulation clock without [member Clock.calendar] use the Gregorian calendar (UTC, as [method Time.get_datetime_dict_from_unix_time], with English names); a simulation clock with a [ClockCalendar] uses its days, months and names. A session or play clock has no date: [code]day[/code] counts the days passed, [code]year[/code], [code]month[/code] and [code]weekday[/code] are [code]0[/code] and the names are empty.
+				Returns the time of the clock [param name] as a [Dictionary] with the keys [code]year[/code], [code]month[/code], [code]day[/code], [code]weekday[/code], [code]hour[/code], [code]minute[/code], [code]second[/code], [code]month_name[/code] and [code]weekday_name[/code]. A real clock uses the Gregorian calendar in the time zone of the system (local time); a simulation clock without [member Clock.calendar] uses the Gregorian calendar as [method Time.get_datetime_dict_from_unix_time] (with English names); a simulation clock with a [ClockCalendar] uses its days, months and names. A session or play clock has no date: [code]day[/code] counts the days passed, [code]year[/code], [code]month[/code] and [code]weekday[/code] are [code]0[/code] and the names are empty.
 			</description>
 		</method>
 		<method name="clock_get_kind" qualifiers="const">
@@ -112,6 +112,18 @@
 			<param index="0" name="name" type="StringName" />
 			<description>
 				Returns the kind of the clock [param name]. The built-in clocks are [constant Clock.CLOCK_KIND_SESSION] clocks, except [code]real[/code].
+			</description>
+		</method>
+		<method name="clock_get_progress" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="unit" type="int" enum="Clock.ClockUnit" />
+			<description>
+				Returns how far the clock [param name] is through its current [param unit], from [code]0.0[/code] to [code]1.0[/code]: [code]0.5[/code] for [constant Clock.CLOCK_UNIT_DAY] at noon. Use it for things that follow the time of day smoothly, such as the sun, without building a date each frame ([ClockCycle] does exactly that). Months and years are only available on real and simulation clocks; on a session or play clock they return [code]0.0[/code]. A real clock uses local time.
+				[codeblock]
+				var day_progress = TimeServer.clock_get_progress(&amp;"world", Clock.CLOCK_UNIT_DAY)
+				$Sun.rotation_degrees.x = day_progress * 360.0
+				[/codeblock]
 			</description>
 		</method>
 		<method name="clock_get_time" qualifiers="const">
@@ -497,7 +509,7 @@
 			<param index="1" name="unit" type="int" enum="Clock.ClockUnit" />
 			<param index="2" name="value" type="int" />
 			<description>
-				Emitted when [param unit] of [param clock] changes, for the units in [member Clock.notify_units]: at most once per unit, clock and frame, with the newest [param value], after the timer events of the frame. [param value] is the second, minute or hour of the day, the day of the month, the month or the year; on a session or play clock the day counts the days passed and months and years are not emitted. Built-in clocks emit no unit signals.
+				Emitted when [param unit] of [param clock] changes, for the units in [member Clock.notify_units]: at most once per unit, clock and frame, with the newest [param value], after the timer events of the frame. [param value] is the second, minute or hour of the day, the day of the month, the month or the year; on a session or play clock the day counts the days passed and months and years are not emitted. Built-in clocks emit the signal for all units, so a [ClockLabel] works on [code]real[/code] and [code]game[/code]; the date of [code]real[/code] is local time.
 			</description>
 		</signal>
 		<signal name="timer_registered">

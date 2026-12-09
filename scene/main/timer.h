@@ -58,6 +58,7 @@ class Timer : public Node {
 	void _update_suspended();
 	void _apply_timer_info();
 	void _update_server_clock();
+	bool _wants_server() const;
 	void _set_server_total_time(const Ref<TimerInfo> &p_info);
 	void _on_event(int p_event, double p_time);
 

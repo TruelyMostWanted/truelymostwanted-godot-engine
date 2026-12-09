@@ -131,9 +131,22 @@ void Timer::_notification(int p_what) {
 
 // The timer runs on an "always" clock and is suspended while the node can't process, so tree pause, `process_mode`
 // and a suspended tree act on it exactly as on Godot's internal processing, without the node being processed.
+// A user clock in TimerInfo.clock (#790) runs the timer on the TimeServer without the project setting.
+bool Timer::_wants_server() const {
+	const TimeServer *server = TimeServer::get_singleton();
+	if (!server) {
+		return false;
+	}
+	if (server->is_used_for_timer_nodes()) {
+		return true;
+	}
+	const StringName clock = timer_info.is_valid() ? timer_info->get_clock() : StringName();
+	return clock != StringName() && server->get_builtin_clock_bits(clock) < 0 && server->has_clock(clock);
+}
+
 void Timer::_create_timer() {
 	TimeServer *server = TimeServer::get_singleton();
-	if (!server || !server->is_used_for_timer_nodes()) {
+	if (!_wants_server()) {
 		return;
 	}
 	timer = server->timer_create();
@@ -152,6 +165,7 @@ void Timer::_create_timer() {
 	_update_server_clock();
 	_apply_timer_info();
 	server->timer_set_callback(timer, callable_mp(this, &Timer::_on_event)); // Last: the setup emits no signals.
+	_update_suspended();
 }
 
 void Timer::_update_suspended() {
@@ -165,6 +179,10 @@ void Timer::_apply_timer_info() {
 		return;
 	}
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::_apply_timer_info).call_deferred());
+	if (!timer.is_valid() && is_inside_tree() && !processing && _wants_server()) {
+		_create_timer(); // Calls this method again with the server timer.
+		return;
+	}
 	if (timer_info->get_total_time() > 0.0 || timer_info->get_tick_mode() == TimerInfo::TICK_MODE_STOPWATCH) {
 		wait_time = timer_info->get_total_time(); // A stopwatch with total_time 0 counts up without an end.
 	}
@@ -180,10 +198,7 @@ void Timer::_apply_timer_info() {
 		physics = (bits & 1) != 0;
 		ignore_time_scale = (bits & 4) != 0;
 	} else if (clock != StringName()) {
-		const TimeServer *server = TimeServer::get_singleton();
-		if (!server->is_used_for_timer_nodes()) {
-			WARN_PRINT(vformat("Timer '%s': the clock '%s' needs the project setting application/run/timer_nodes_use_time_server; the timer uses a built-in clock.", get_name(), clock));
-		} else if (timer.is_valid() && !server->has_clock(clock)) {
+		if (!TimeServer::get_singleton()->has_clock(clock)) {
 			WARN_PRINT(vformat("Timer '%s': no clock named '%s'; the timer uses a built-in clock.", get_name(), clock));
 		}
 	}

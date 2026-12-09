@@ -35,11 +35,12 @@ TEST_FORCE_LINK(test_time_server)
 
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/time_server.h"
 #include "scene/main/timer.h"
 #include "scene/main/window.h"
-#include "scene/resources/clocks.h"
+#include "scene/resources/clock_set.h"
 #include "tests/signal_watcher.h"
 
 namespace TestTimeServer {
@@ -936,23 +937,33 @@ TEST_CASE("[TimeServer] Play clocks stop while the app is unfocused") {
 	server->remove_clock("play");
 }
 
+static int world_unit_count = 0;
+static int world_unit = -1;
+static int64_t world_value = -1;
+
+static void on_world_unit_changed(const StringName &p_clock, int p_unit, int64_t p_value) {
+	if (p_clock == StringName("world")) { // The built-in clocks send their own signals.
+		world_unit_count++;
+		world_unit = p_unit;
+		world_value = p_value;
+	}
+}
+
 TEST_CASE("[TimeServer] Unit signals: one per unit and frame, newest value") {
 	TimeServer *server = TimeServer::get_singleton();
 	Ref<Clock> world = make_clock("world", Clock::CLOCK_KIND_SIMULATION);
 	world->set_notify_units(1 << Clock::CLOCK_UNIT_HOUR);
 	server->add_clock(world);
-	SIGNAL_WATCH(server, SNAME("clock_unit_changed"));
+	world_unit_count = 0;
+	const Callable callable = callable_mp_static(&on_world_unit_changed);
+	server->connect("clock_unit_changed", callable);
 	step(3.0 * 3600.0 + 1.0);
-	Array args;
-	args.push_back(StringName("world"));
-	args.push_back(Clock::CLOCK_UNIT_HOUR);
-	args.push_back(3);
-	Array emissions;
-	emissions.push_back(args);
-	SIGNAL_CHECK(SNAME("clock_unit_changed"), emissions);
+	CHECK(world_unit_count == 1);
+	CHECK(world_unit == Clock::CLOCK_UNIT_HOUR);
+	CHECK(world_value == 3);
 	step(1.0);
-	SIGNAL_CHECK_FALSE(SNAME("clock_unit_changed"));
-	SIGNAL_UNWATCH(server, SNAME("clock_unit_changed"));
+	CHECK(world_unit_count == 1);
+	server->disconnect("clock_unit_changed", callable);
 	server->remove_clock("world");
 }
 
@@ -1033,9 +1044,9 @@ TEST_CASE("[TimeServer] get_state and set_state") {
 	server->remove_clock("session");
 }
 
-TEST_CASE("[TimeServer] TimerInfo.clock and clocks from a Clocks resource") {
+TEST_CASE("[TimeServer] TimerInfo.clock and clocks from a ClockSet resource") {
 	TimeServer *server = TimeServer::get_singleton();
-	Ref<Clocks> set;
+	Ref<ClockSet> set;
 	set.instantiate();
 	TypedArray<Clock> list;
 	list.push_back(make_clock("world", Clock::CLOCK_KIND_SIMULATION));
@@ -1052,6 +1063,137 @@ TEST_CASE("[TimeServer] TimerInfo.clock and clocks from a Clocks resource") {
 	server->remove_clock("world");
 	ERR_PRINT_ON;
 	CHECK(server->timer_get_clock(instance->get_rid()) == StringName("game"));
+}
+
+TEST_CASE("[TimeServer] A real clock shows local time while clock_get_time stays Unix time") {
+	TimeServer *server = TimeServer::get_singleton();
+	const double before = Time::get_singleton()->get_unix_time_from_system();
+	const double unix_time = server->clock_get_time("real");
+	const Dictionary date = server->clock_get_datetime("real");
+	const double after = Time::get_singleton()->get_unix_time_from_system();
+	CHECK(unix_time >= before);
+	CHECK(unix_time <= after);
+	CHECK(unix_time > 1.7e9);
+	const int64_t bias = (int64_t)Time::get_singleton()->get_time_zone_from_system()["bias"] * 60;
+	// The second may turn between the reads: the date matches one of the two local times.
+	const Dictionary local_before = Time::get_singleton()->get_datetime_dict_from_unix_time((int64_t)Math::floor(before) + bias);
+	const Dictionary local_after = Time::get_singleton()->get_datetime_dict_from_unix_time((int64_t)Math::floor(after) + bias);
+	const bool matches_before = int(date["hour"]) == int(local_before["hour"]) && int(date["day"]) == int(local_before["day"]);
+	const bool matches_after = int(date["hour"]) == int(local_after["hour"]) && int(date["day"]) == int(local_after["day"]);
+	CHECK((matches_before || matches_after));
+	CHECK(int(date["weekday"]) >= 0);
+	CHECK(server->clock_format("real", "{hh}").length() == 2);
+}
+
+TEST_CASE("[TimeServer] clock_get_progress through second, minute, hour, day, month and year") {
+	TimeServer *server = TimeServer::get_singleton();
+	server->add_clock(make_clock("world", Clock::CLOCK_KIND_SIMULATION, 12.0 * 3600.0));
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_DAY) == doctest::Approx(0.5));
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_HOUR) == doctest::Approx(0.0));
+	server->clock_set_time("world", 12.0 * 3600.0 + 15.0 * 60.0 + 30.5);
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_HOUR) == doctest::Approx(930.5 / 3600.0));
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_MINUTE) == doctest::Approx(30.5 / 60.0));
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_SECOND) == doctest::Approx(0.5));
+	server->clock_set_time("world", 15.0 * 86400.0); // 1970-01-16, 31 days in the month.
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_MONTH) == doctest::Approx(15.0 / 31.0));
+	CHECK(server->clock_get_progress("world", Clock::CLOCK_UNIT_YEAR) == doctest::Approx(15.0 / 365.0));
+	server->remove_clock("world");
+
+	// A calendar of 2 months of 30 days and 20-hour days.
+	Ref<ClockCalendar> calendar;
+	calendar.instantiate();
+	calendar->set_hours_per_day(20);
+	PackedInt32Array days;
+	days.push_back(30);
+	days.push_back(30);
+	calendar->set_days_per_month(days);
+	Ref<Clock> elder = make_clock("elder", Clock::CLOCK_KIND_SIMULATION, 35.0 * 20.0 * 3600.0 + 10.0 * 3600.0); // Day 36: month 2, day 6, 10:00.
+	elder->set_calendar(calendar);
+	server->add_clock(elder);
+	CHECK(server->clock_get_progress("elder", Clock::CLOCK_UNIT_DAY) == doctest::Approx(0.5));
+	CHECK(server->clock_get_progress("elder", Clock::CLOCK_UNIT_MONTH) == doctest::Approx((5.0 + 0.5) / 30.0));
+	CHECK(server->clock_get_progress("elder", Clock::CLOCK_UNIT_YEAR) == doctest::Approx((30.0 + 5.0 + 0.5) / 60.0));
+	server->remove_clock("elder");
+
+	// A session clock has no months and years.
+	server->add_clock(make_clock("session", Clock::CLOCK_KIND_SESSION, 90.0));
+	CHECK(server->clock_get_progress("session", Clock::CLOCK_UNIT_MINUTE) == doctest::Approx(0.5));
+	CHECK(server->clock_get_progress("session", Clock::CLOCK_UNIT_YEAR) == 0.0);
+	server->remove_clock("session");
+	ERR_PRINT_OFF;
+	CHECK(server->clock_get_progress("missing", Clock::CLOCK_UNIT_DAY) == 0.0);
+	ERR_PRINT_ON;
+}
+
+static bool game_second_changed = false;
+
+static void on_unit_changed(const StringName &p_clock, int p_unit, int64_t p_value) {
+	game_second_changed = game_second_changed || (p_clock == StringName("game") && p_unit == Clock::CLOCK_UNIT_SECOND);
+}
+
+TEST_CASE("[TimeServer] Built-in clocks send unit signals") {
+	TimeServer *server = TimeServer::get_singleton();
+	game_second_changed = false;
+	const Callable callable = callable_mp_static(&on_unit_changed);
+	server->connect("clock_unit_changed", callable);
+	step(1.0);
+	CHECK(game_second_changed);
+	server->disconnect("clock_unit_changed", callable);
+}
+
+TEST_CASE("[SceneTree][TimeServer] Timer node: a user clock in TimerInfo.clock runs on the server without the setting") {
+	TimeServer *server = TimeServer::get_singleton();
+	CHECK_FALSE(server->is_used_for_timer_nodes());
+	Ref<Clock> fast = make_clock("fast", Clock::CLOCK_KIND_SESSION);
+	fast->set_time_scale(10.0);
+	server->add_clock(fast);
+	SceneTree *tree = SceneTree::get_singleton();
+
+	Ref<TimerInfo> info;
+	info.instantiate();
+	info->set_clock("fast");
+	info->set_total_time(10.0);
+
+	Timer *timer = memnew(Timer);
+	timer->set_timer_info(info);
+	tree->get_root()->add_child(timer);
+	CHECK(timer->get_timer_rid().is_valid());
+	CHECK(server->timer_get_clock(timer->get_timer_rid()) == StringName("fast"));
+	timer->start();
+	tree->process(0.5);
+	CHECK(timer->get_time_left() == doctest::Approx(5.0));
+	tree->process(0.5);
+	CHECK(timer->is_stopped());
+
+	// A built-in clock keeps Godot's own code path while the setting is off, as does a node without TimerInfo.
+	Timer *builtin = memnew(Timer);
+	Ref<TimerInfo> builtin_info;
+	builtin_info.instantiate();
+	builtin_info->set_clock("always");
+	builtin->set_timer_info(builtin_info);
+	tree->get_root()->add_child(builtin);
+	CHECK_FALSE(builtin->get_timer_rid().is_valid());
+
+	// Setting the clock on a node that is in the tree and not running moves it to the server.
+	builtin_info->set_clock("fast");
+	CHECK(builtin->get_timer_rid().is_valid());
+	CHECK(server->timer_get_clock(builtin->get_timer_rid()) == StringName("fast"));
+
+	// An unknown clock falls back to the built-in clock; no server timer is created.
+	Timer *unknown = memnew(Timer);
+	Ref<TimerInfo> unknown_info;
+	unknown_info.instantiate();
+	unknown_info->set_clock("nowhere");
+	ERR_PRINT_OFF; // One warning: no clock named 'nowhere'.
+	unknown->set_timer_info(unknown_info);
+	tree->get_root()->add_child(unknown);
+	ERR_PRINT_ON;
+	CHECK_FALSE(unknown->get_timer_rid().is_valid());
+
+	memdelete(unknown);
+	memdelete(builtin);
+	memdelete(timer);
+	server->remove_clock("fast");
 }
 
 } // namespace TestTimeServer

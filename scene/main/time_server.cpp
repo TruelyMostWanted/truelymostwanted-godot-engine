@@ -37,7 +37,7 @@
 #include "core/os/thread.h"
 #include "core/os/time.h"
 #include "core/templates/sort_array.h"
-#include "scene/resources/clocks.h"
+#include "scene/resources/clock_set.h"
 
 // The heaps and the RID owner are not thread-safe.
 #define TIME_SERVER_MAIN_THREAD_GUARD ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "TimeServer can only be changed from the main thread.")
@@ -288,10 +288,7 @@ void TimeServer::process(double p_delta, double p_unscaled_delta, bool p_physics
 	due.clear();
 
 	// Unit signals last, after the timer events of this frame (#790).
-	if (clocks.size() <= CLOCK_BUILTIN_MAX) {
-		return;
-	}
-	for (uint32_t idx = CLOCK_BUILTIN_MAX; idx < clocks.size(); idx++) {
+	for (uint32_t idx = 0; idx < clocks.size(); idx++) {
 		ClockState &clock = clocks[idx];
 		if (clock.advanced && clock.notify_units != 0) {
 			_check_units(clock);
@@ -773,6 +770,11 @@ static _FORCE_INLINE_ bool time_server_is_number(const Variant &p_value) {
 	return p_value.get_type() == Variant::INT || p_value.get_type() == Variant::FLOAT;
 }
 
+// Seconds to add to the Unix time to get the local time of the system (the date of a real clock).
+static int64_t time_server_local_offset() {
+	return Time::get_singleton() ? (int64_t)Time::get_singleton()->get_time_zone_from_system().get("bias", 0) * 60 : 0;
+}
+
 static const char *time_server_month_names[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
 static const char *time_server_weekday_names[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
@@ -819,7 +821,8 @@ void TimeServer::_get_date(const ClockState &p_clock, int64_t p_days, int64_t &r
 }
 
 void TimeServer::_sync_units(ClockState &r_clock) const {
-	const int64_t sec = (int64_t)Math::floor(r_clock.now);
+	r_clock.utc_offset = r_clock.kind == Clock::CLOCK_KIND_REAL ? time_server_local_offset() : 0;
+	const int64_t sec = (int64_t)Math::floor(r_clock.now) + r_clock.utc_offset;
 	int64_t minute_span, hour_span, day_span;
 	_get_spans(r_clock, minute_span, hour_span, day_span);
 	r_clock.last[Clock::CLOCK_UNIT_SECOND] = sec;
@@ -842,9 +845,13 @@ void TimeServer::_sync_units(ClockState &r_clock) const {
 
 // One change per unit and frame with the newest value; the date is only built when the day changes.
 void TimeServer::_check_units(ClockState &r_clock) {
-	const int64_t sec = (int64_t)Math::floor(r_clock.now);
+	int64_t sec = (int64_t)Math::floor(r_clock.now) + r_clock.utc_offset;
 	if (sec == r_clock.last[Clock::CLOCK_UNIT_SECOND]) {
 		return;
+	}
+	if (r_clock.kind == Clock::CLOCK_KIND_REAL) {
+		r_clock.utc_offset = time_server_local_offset(); // Read once per second, not per frame; follows summer time.
+		sec = (int64_t)Math::floor(r_clock.now) + r_clock.utc_offset;
 	}
 	const bool has_date = _has_date(r_clock);
 	const ClockCalendar *calendar = _get_calendar(r_clock);
@@ -929,8 +936,8 @@ void TimeServer::start() {
 	if (path.is_empty()) {
 		return;
 	}
-	const Ref<Clocks> set = ResourceLoader::load(path);
-	ERR_FAIL_COND_MSG(set.is_null(), vformat("Project setting 'time/clocks': '%s' is not a Clocks resource.", path));
+	const Ref<ClockSet> set = ResourceLoader::load(path);
+	ERR_FAIL_COND_MSG(set.is_null(), vformat("Project setting 'time/clocks': '%s' is not a ClockSet resource.", path));
 	const TypedArray<Clock> list = set->get_clocks();
 	for (int idx = 0; idx < list.size(); idx++) {
 		const Ref<Clock> clock = list[idx];
@@ -1072,7 +1079,10 @@ Dictionary TimeServer::clock_get_datetime(const StringName &p_name) const {
 	const int index = _find_clock(p_name);
 	ERR_FAIL_COND_V_MSG(index < 0, Dictionary(), vformat("No clock named '%s'.", p_name));
 	const ClockState &clock = clocks[index];
-	const int64_t sec = (int64_t)Math::floor(clock_get_time(p_name));
+	int64_t sec = (int64_t)Math::floor(clock_get_time(p_name));
+	if (clock.kind == Clock::CLOCK_KIND_REAL) {
+		sec += time_server_local_offset(); // The date is local time.
+	}
 	int64_t minute_span, hour_span, day_span;
 	_get_spans(clock, minute_span, hour_span, day_span);
 	const int64_t days = ClockCalendar::floor_div(sec, day_span);
@@ -1114,6 +1124,96 @@ Dictionary TimeServer::clock_get_datetime(const StringName &p_name) const {
 	result["minute"] = (second_of_day % hour_span) / minute_span;
 	result["second"] = second_of_day % minute_span;
 	return result;
+}
+
+static bool time_server_is_leap_year(int64_t p_year) {
+	return (p_year % 4 == 0 && p_year % 100 != 0) || p_year % 400 == 0;
+}
+
+double TimeServer::clock_get_progress(const StringName &p_name, Clock::ClockUnit p_unit) const {
+	const int index = _find_clock(p_name);
+	ERR_FAIL_COND_V_MSG(index < 0, 0.0, vformat("No clock named '%s'.", p_name));
+	ERR_FAIL_INDEX_V(p_unit, Clock::CLOCK_UNIT_MAX, 0.0);
+	const ClockState &clock = clocks[index];
+	double now = clock_get_time(p_name);
+	if (clock.kind == Clock::CLOCK_KIND_REAL) {
+		now += time_server_local_offset();
+	}
+	int64_t minute_span, hour_span, day_span;
+	_get_spans(clock, minute_span, hour_span, day_span);
+	switch (p_unit) {
+		case Clock::CLOCK_UNIT_SECOND:
+			return now - Math::floor(now);
+		case Clock::CLOCK_UNIT_MINUTE:
+			return Math::fposmod(now, (double)minute_span) / (double)minute_span;
+		case Clock::CLOCK_UNIT_HOUR:
+			return Math::fposmod(now, (double)hour_span) / (double)hour_span;
+		case Clock::CLOCK_UNIT_DAY:
+			return Math::fposmod(now, (double)day_span) / (double)day_span;
+		default:
+			break;
+	}
+	if (!_has_date(clock)) {
+		return 0.0; // A session or play clock has no months and years.
+	}
+	const double day_fraction = Math::fposmod(now, (double)day_span) / (double)day_span;
+	int64_t year;
+	int month, day, weekday;
+	_get_date(clock, ClockCalendar::floor_div((int64_t)Math::floor(now), day_span), year, month, day, weekday);
+	const ClockCalendar *calendar = _get_calendar(clock);
+	static const int gregorian_days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	const PackedInt32Array calendar_days = calendar ? calendar->get_days_per_month() : PackedInt32Array();
+	const int month_count = calendar ? calendar->get_month_count() : 12;
+	const bool leap = !calendar && time_server_is_leap_year(year);
+	int days_before = 0;
+	int days_in_month = 1;
+	int days_in_year = 0;
+	for (int idx = 0; idx < month_count; idx++) {
+		const int length = calendar ? calendar_days[idx] : gregorian_days[idx] + (idx == 1 && leap ? 1 : 0);
+		if (idx < month - 1) {
+			days_before += length;
+		} else if (idx == month - 1) {
+			days_in_month = length;
+		}
+		days_in_year += length;
+	}
+	if (p_unit == Clock::CLOCK_UNIT_MONTH) {
+		return days_in_month > 0 ? CLAMP(((day - 1) + day_fraction) / days_in_month, 0.0, 1.0) : 0.0;
+	}
+	return days_in_year > 0 ? CLAMP((days_before + (day - 1) + day_fraction) / days_in_year, 0.0, 1.0) : 0.0;
+}
+
+String TimeServer::get_clock_suggestions() {
+	// The built-in clocks first, then the clocks of `time/clocks` and the clocks added from code.
+	Vector<String> names;
+	static const char *builtin_names[CLOCK_BUILTIN_MAX] = { "game", "physics", "always", "physics_always", "game_unscaled", "physics_unscaled", "always_unscaled", "physics_always_unscaled", "real" };
+	for (int idx = 0; idx < CLOCK_BUILTIN_MAX; idx++) {
+		names.push_back(builtin_names[idx]);
+	}
+	if (ProjectSettings::get_singleton()->has_setting("time/clocks")) {
+		const String path = GLOBAL_GET("time/clocks");
+		if (!path.is_empty() && ResourceLoader::exists(path)) {
+			const Ref<ClockSet> set = ResourceLoader::load(path);
+			if (set.is_valid()) {
+				const TypedArray<Clock> list = set->get_clocks();
+				for (int idx = 0; idx < list.size(); idx++) {
+					const Ref<Clock> clock = list[idx];
+					if (clock.is_valid() && clock->get_clock_name() != StringName() && !names.has(String(clock->get_clock_name()))) {
+						names.push_back(clock->get_clock_name());
+					}
+				}
+			}
+		}
+	}
+	if (singleton) {
+		for (uint32_t idx = CLOCK_BUILTIN_MAX; idx < singleton->clocks.size(); idx++) {
+			const String name = singleton->clocks[idx].name;
+			if (!name.is_empty() && !names.has(name)) {
+				names.push_back(name);
+			}
+		}
+	}
+	return String(",").join(names);
 }
 
 String TimeServer::clock_format(const StringName &p_name, const String &p_format) const {
@@ -1300,6 +1400,7 @@ void TimeServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clock_set_time", "name", "time_sec"), &TimeServer::clock_set_time);
 	ClassDB::bind_method(D_METHOD("clock_get_datetime", "name"), &TimeServer::clock_get_datetime);
 	ClassDB::bind_method(D_METHOD("clock_format", "name", "format"), &TimeServer::clock_format, DEFVAL("{dd}:{hh}:{mm}:{ss}"));
+	ClassDB::bind_method(D_METHOD("clock_get_progress", "name", "unit"), &TimeServer::clock_get_progress);
 	ClassDB::bind_method(D_METHOD("clock_set_paused", "name", "paused"), &TimeServer::clock_set_paused);
 	ClassDB::bind_method(D_METHOD("clock_is_paused", "name"), &TimeServer::clock_is_paused);
 	ClassDB::bind_method(D_METHOD("clock_set_time_scale", "name", "scale"), &TimeServer::clock_set_time_scale);
@@ -1350,6 +1451,7 @@ TimeServer::TimeServer() {
 	for (uint32_t idx = 0; idx < CLOCK_BUILTIN_MAX; idx++) {
 		ClockState &clock = clocks[idx];
 		clock.name = StringName(builtin_names[idx]);
+		clock.notify_units = Clock::ALL_UNITS; // For ClockLabel and ClockAlarm on a built-in clock.
 		clock_indices[clock.name] = idx;
 		if (idx == CLOCK_REAL) {
 			clock.kind = Clock::CLOCK_KIND_REAL;
@@ -1360,6 +1462,9 @@ TimeServer::TimeServer() {
 		clock.physics = (idx & CLOCK_PHYSICS) != 0;
 		clock.always = (idx & CLOCK_ALWAYS) != 0;
 		clock.ignore_time_scale = (idx & CLOCK_UNSCALED) != 0;
+	}
+	for (ClockState &clock : clocks) {
+		_sync_units(clock);
 	}
 }
 
