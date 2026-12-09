@@ -397,6 +397,8 @@ protected:
 	// resource type hint (see PROPERTY_HINT_FILE and PROPERTY_HINT_RESOURCE_TYPE of DataTableColumn).
 	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const;
 	bool _drop_matches_column(int p_column, const String &p_path) const;
+	// The first editable column that takes the drop for a new row; only when row_drop_requested is connected.
+	bool _get_new_row_drop(const Variant &p_data, int &r_column, Variant &r_value) const;
 
 	GDVIRTUAL3RC(Variant, _get_drop_value, int, int, Variant)
 	GDVIRTUAL3RC(bool, _filter_row, int, String, int)

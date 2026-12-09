@@ -9,7 +9,7 @@
 		[b]Selection:[/b] see [member select_mode]. The keyboard moves the selected cell with the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd]; [kbd]Shift[/kbd] extends the selection and [kbd]Ctrl + A[/kbd] selects everything. [kbd]Ctrl + C[/kbd] copies the selected cells as tab-separated text, the format spreadsheets use; [kbd]Ctrl + V[/kbd] pastes such text from the selected cell on and reports it with one [signal cells_pasted].
 		[b]Editing:[/b] if [member editable] is [code]true[/code], [kbd]Enter[/kbd], [kbd]F2[/kbd] or a double click opens an editor over the cell: a [SpinBox] for [int] columns and [float] columns with a range hint, an [OptionButton] for columns with an enum hint, a [ColorPickerButton] for [Color] columns, a [TextEdit] with one line per item for [PackedStringArray] columns (and for [PackedStringArray] cells of columns without a type, such as plural forms) and a [LineEdit] for every other type. [bool] cells are check boxes that toggle with a click or [kbd]Space[/kbd]. [kbd]Enter[/kbd] or [kbd]Tab[/kbd] applies the value, [kbd]Escape[/kbd] cancels. Override [method _create_cell_editor] for other editors, [method _get_cell_background_color], [method _get_cell_font_color] and [method _get_cell_tooltip] to mark single cells, and [method _get_cell_text] with [method _parse_cell_text] for another text format of the values. [kbd]Delete[/kbd] emits [signal rows_removal_requested] and [kbd]Insert[/kbd] emits [signal row_add_requested]; the grid does not remove or add rows itself.
 		[b]Header editing:[/b] with [member column_edit], the user can rename a column in place (double click on the title or [kbd]Shift + F2[/kbd]), change its type (a click on the type in the title opens a menu; a change that loses cells asks first), and use the column menu (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]; see [method get_column_menu]) to sort, insert and remove columns. Each edit emits [signal column_edit_requested]; with [member commit_edits] the grid also changes the table.
-		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written.
+		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written. A drop that no cell takes can add a row, see [signal row_drop_requested].
 		[b]Filter:[/b] [member filter_text] shows only the rows that match it, see [method _filter_row].
 		[b]Paging:[/b] [member row_offset] and [member row_limit] cut the view to a page: the view rows from [member row_offset] up to, not including, [code]row_offset + row_limit[/code] of the sorted and filtered order, so sorting and filtering always cover the whole table and a page change copies no rows. The selection stays in table rows across pages. [kbd]Ctrl + A[/kbd] selects every row of the table, not only the shown page (as a spreadsheet does), and [kbd]Ctrl + C[/kbd] copies all of them. [kbd]Delete[/kbd] with selected rows on other pages asks first ("Remove 100,000 rows? 99,000 of them are on other pages."). The page stays inside the shown rows when rows are removed or the filter hides rows. [kbd]Ctrl + Page Down[/kbd] and [kbd]Ctrl + Page Up[/kbd] step one page ([member row_limit] rows) and stop at the first and the last page; the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd] stay on the shown page. [method ensure_cell_visible] shows the page of a row.
 		[b]Touch and accessibility:[/b] on a touchscreen, a finger that moves more than [member ProjectSettings.gui/common/default_scroll_deadzone] (at least 8 pixels) scrolls the grid and lets it coast; a tap selects the cell and a double tap edits it. Screen readers see a table with column headers and the rows and cells in view.
@@ -118,7 +118,7 @@
 			<param index="1" name="column" type="int" />
 			<param index="2" name="data" type="Variant" />
 			<description>
-				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
+				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. For a drop that adds a row (see [signal row_drop_requested]), [param row] is the row count: a row that does not exist yet. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
 			</description>
 		</method>
 		<method name="_parse_cell_text" qualifiers="virtual const">
@@ -466,6 +466,14 @@
 		<signal name="row_range_changed">
 			<description>
 				Emitted when [member row_offset] or [member row_limit] changed.
+			</description>
+		</signal>
+		<signal name="row_drop_requested">
+			<param index="0" name="row" type="int" />
+			<param index="1" name="column" type="int" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Emitted when data is dropped on an [member editable] grid below the rows, on a row number or on an empty table (not on a cell, which takes the data or refuses it) and this signal has a connection. [param column] is the first editable column that takes the data and [param value] what [method _get_drop_value] returned for it. [param row] is the row count: the new row goes to the end. The grid does not add the row itself. Without a connection such a drop is refused.
 			</description>
 		</signal>
 		<signal name="rows_removal_requested">

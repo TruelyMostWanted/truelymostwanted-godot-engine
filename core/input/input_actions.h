@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/input/input_action.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
@@ -40,8 +41,8 @@
 // The list is the typed array `actions` for the Inspector. add_action() with a name that is already used
 // replaces the old action; set_actions() keeps all entries (the Inspector's "Duplicate Element", a name typed twice)
 // and warns, the last action of a name wins.
-class InputActions : public Resource {
-	GDCLASS(InputActions, Resource);
+class InputActions : public Settings {
+	GDCLASS(InputActions, Settings);
 
 	LocalVector<Ref<InputAction>> actions; // Never null; may hold a name more than once (set_actions()).
 	// `actions` with its empty (null) slots, as the Inspector sets it ("Add Element" adds a null slot first);

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputActionOptionButton" inherits="OptionButton" api_type="core" keywords="input, action, input map, rebind, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the actions of the [InputMap].
+	</brief_description>
+	<description>
+		[InputActionOptionButton] is an [OptionButton] that lists the actions of [method InputMap.get_actions]. Godot's built-in [code]ui_*[/code] actions are listed only with [member show_builtin_actions]. An entry shows the [InputIconServer] icon of the first event of its action when an icon set has one.
+		The list follows the [signal Resource.changed] signal of both action layers ([method InputMap.get_input_actions]) and [signal InputMap.project_settings_loaded], so an added, removed or renamed action shows up in the next frame. Selecting an entry emits [signal action_selected].
+		[codeblocks]
+		[gdscript]
+		var actions = InputActionOptionButton.new()
+		actions.action_selected.connect(func(action): print("Rebind ", action))
+		add_child(actions)
+		[/gdscript]
+		[csharp]
+		var actions = new InputActionOptionButton();
+		actions.ActionSelected += (action) =&gt; GD.Print("Rebind ", action);
+		AddChild(actions);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list from the [InputMap]. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="action" type="StringName" setter="set_action" getter="get_action" default="&amp;&quot;&quot;">
+			The name of the selected action. An empty name or an action that is not listed selects no entry: the button then shows [code]Select an action[/code] or the stored name.
+		</member>
+		<member name="show_builtin_actions" type="bool" setter="set_show_builtin_actions" getter="is_showing_builtin_actions" default="false">
+			If [code]true[/code], Godot's built-in [code]ui_*[/code] actions are listed too.
+		</member>
+	</members>
+	<signals>
+		<signal name="action_selected">
+			<param index="0" name="action" type="StringName" />
+			<description>
+				Emitted when the player selects an entry.
+			</description>
+		</signal>
+	</signals>
+</class>

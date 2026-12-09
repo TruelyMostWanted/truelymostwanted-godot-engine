@@ -82,6 +82,18 @@
 				Returns the pending value of [member WindowSettings.content_scale_stretch]. See [method set_content_scale_stretch].
 			</description>
 		</method>
+		<method name="get_gpu_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the pending value of [member WindowSettings.gpu_index].
+			</description>
+		</method>
+		<method name="get_gpu_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the pending value of [member WindowSettings.gpu_name], the adapter name stored by [method set_gpu_index].
+			</description>
+		</method>
 		<method name="get_hdr_max_luminance" qualifiers="const">
 			<return type="float" />
 			<description>
@@ -231,6 +243,13 @@
 				Sets [member WindowSettings.content_scale_stretch]. Whether the root window scales by fractional or by integer factors ([member Window.content_scale_stretch]). The default is [member ProjectSettings.display/window/stretch/scale_mode].
 			</description>
 		</method>
+		<method name="set_gpu_index">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Sets [member WindowSettings.gpu_index] and stores the name of that adapter in [member WindowSettings.gpu_name] (empty when no [RenderingDevice] exists). The value is read once while the game starts, before the [RenderingDevice] exists, so it needs a restart ([signal SettingsServer.restart_required]). After the [DisplayServer] is created, the server compares the adapter in use ([method RenderingDevice.get_device_name]) with the stored name; on a mismatch it prints a warning, sets [member WindowSettings.gpu_index] back to [code]-1[/code] (automatic) and saves it for the next start. A [code]--gpu-index[/code] argument skips this check.
+			</description>
+		</method>
 		<method name="set_hdr_max_luminance">
 			<return type="void" />
 			<param index="0" name="luminance" type="float" />
@@ -333,6 +352,12 @@
 			<param index="0" name="mode" type="int" enum="Window.ContentScaleMode" />
 			<description>
 				Emitted once when a changed [member WindowSettings.content_scale_mode] reached the engine: by [method SettingsServer.apply] (also at startup after the settings file is loaded, and after [method SettingsServer.reset_to_defaults] in [constant SettingsServer.APPLY_MODE_IMMEDIATE]), [method SettingsServer.apply_with_confirmation], [method SettingsServer.cancel_confirmation] (with the restored value) or a session override. Not emitted for pending changes in [constant SettingsServer.APPLY_MODE_MANUAL]; [signal SettingsServer.value_changed] reports those.
+			</description>
+		</signal>
+		<signal name="gpu_index_changed">
+			<param index="0" name="index" type="int" />
+			<description>
+				Emitted when [member WindowSettings.gpu_index] was applied. It takes effect on the next start.
 			</description>
 		</signal>
 		<signal name="hdr_output_requested_changed">

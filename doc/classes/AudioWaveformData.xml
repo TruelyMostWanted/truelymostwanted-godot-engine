@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioWaveformData" inherits="RefCounted" api_type="core" keywords="audio, waveform, peaks, preview" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Min/max peaks of an [AudioStream], generated in the background.
+	</brief_description>
+	<description>
+		[AudioWaveformData] holds the minimum and maximum sample and the RMS volume of every block of [code]frames_per_peak[/code] frames of an [AudioStream], per channel, six bytes per block. At 20 frames per peak that is about 13 KB per second at 44.1 kHz. Use it to draw or analyze a waveform without a node; [AudioWaveform] and [AudioWaveformTexture] draw it. [method get_min] and [method get_max] cover both channels.
+		Create it with [method create]. The generation starts at once and [signal generated] is emitted when it is done. Until then [method get_min] and [method get_max] return [code]0.0[/code] for the part that is not generated yet. Keep a reference to the object while it generates: when the last reference is gone, the generation stops.
+		Streams without a length ([AudioStreamGenerator], [AudioStreamMicrophone], interactive streams) give data with a length of [code]0.0[/code] that is ready at once, without an error.
+		[codeblocks]
+		[gdscript]
+		var data = AudioWaveformData.create(preload("res://music.ogg"))
+		await data.generated
+		print(data.get_max(0.0, 1.0))
+		[/gdscript]
+		[csharp]
+		AudioWaveformData data = AudioWaveformData.Create(GD.Load&lt;AudioStream&gt;("res://music.ogg"));
+		await ToSignal(data, AudioWaveformData.SignalName.Generated);
+		GD.Print(data.GetMax(0.0f, 1.0f));
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] On platforms with threads the generation runs in a [WorkerThreadPool] task. Without threads (the default Web export) it runs in slices of about 4 ms per frame on the main thread, so a long stream fills in over several frames.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create" qualifiers="static">
+			<return type="AudioWaveformData" />
+			<param index="0" name="stream" type="AudioStream" />
+			<param index="1" name="frames_per_peak" type="int" default="20" />
+			<description>
+				Creates the data for [param stream] and starts the generation. Each peak covers [param frames_per_peak] frames at the mix rate of the [AudioServer]; a smaller value gives more detail and uses more memory. Returns [code]null[/code] if [param stream] is [code]null[/code] or [param frames_per_peak] is less than [code]1[/code].
+			</description>
+		</method>
+		<method name="get_length" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the length of the stream in seconds, or [code]0.0[/code] for a stream without a length.
+			</description>
+		</method>
+		<method name="get_max" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="from" type="float" />
+			<param index="1" name="to" type="float" />
+			<description>
+				Returns the highest sample between [param from] and [param to] seconds, in the range [code]-1.0[/code] to [code]1.0[/code]. Returns [code]0.0[/code] for a part that is not generated yet.
+			</description>
+		</method>
+		<method name="get_min" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="from" type="float" />
+			<param index="1" name="to" type="float" />
+			<description>
+				Returns the lowest sample between [param from] and [param to] seconds, in the range [code]-1.0[/code] to [code]1.0[/code]. Returns [code]0.0[/code] for a part that is not generated yet.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the generation is done.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="generated">
+			<description>
+				Emitted on the main thread when the generation is done.
+			</description>
+		</signal>
+	</signals>
+</class>

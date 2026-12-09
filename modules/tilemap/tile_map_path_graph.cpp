@@ -32,6 +32,7 @@
 
 #include "tile_map_layer.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -103,6 +104,23 @@ bool TileMapPathGraphOptions::is_empty_cells_blocked() const {
 	return empty_cells_blocked;
 }
 
+void TileMapPathGraphOptions::set_auto_update(bool p_auto_update) {
+	auto_update = p_auto_update;
+	emit_changed();
+}
+
+bool TileMapPathGraphOptions::is_auto_update() const {
+	return auto_update;
+}
+
+String TileMapPathGraphOptions::get_default_neighbors_data_layer() {
+	return GLOBAL_GET(NEIGHBORS_LAYER_SETTING);
+}
+
+TileMapPathGraphOptions::TileMapPathGraphOptions() {
+	neighbors_data_layer = get_default_neighbors_data_layer();
+}
+
 void TileMapPathGraphOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_neighbor_mode", "mode"), &TileMapPathGraphOptions::set_neighbor_mode);
 	ClassDB::bind_method(D_METHOD("get_neighbor_mode"), &TileMapPathGraphOptions::get_neighbor_mode);
@@ -118,6 +136,8 @@ void TileMapPathGraphOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_default_cost"), &TileMapPathGraphOptions::get_default_cost);
 	ClassDB::bind_method(D_METHOD("set_empty_cells_blocked", "blocked"), &TileMapPathGraphOptions::set_empty_cells_blocked);
 	ClassDB::bind_method(D_METHOD("is_empty_cells_blocked"), &TileMapPathGraphOptions::is_empty_cells_blocked);
+	ClassDB::bind_method(D_METHOD("set_auto_update", "auto_update"), &TileMapPathGraphOptions::set_auto_update);
+	ClassDB::bind_method(D_METHOD("is_auto_update"), &TileMapPathGraphOptions::is_auto_update);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "neighbor_mode", PROPERTY_HINT_ENUM, "Sides,Sides and Corners"), "set_neighbor_mode", "get_neighbor_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "diagonal_mode", PROPERTY_HINT_ENUM, "Always,Never,At Least One Walkable,Only If No Obstacles"), "set_diagonal_mode", "get_diagonal_mode");
@@ -126,6 +146,7 @@ void TileMapPathGraphOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "neighbors_data_layer"), "set_neighbors_data_layer", "get_neighbors_data_layer");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "default_cost", PROPERTY_HINT_RANGE, "0,100,0.01,or_greater"), "set_default_cost", "get_default_cost");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "empty_cells_blocked"), "set_empty_cells_blocked", "is_empty_cells_blocked");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_update"), "set_auto_update", "is_auto_update");
 
 	BIND_ENUM_CONSTANT(NEIGHBOR_MODE_SIDES);
 	BIND_ENUM_CONSTANT(NEIGHBOR_MODE_SIDES_AND_CORNERS);
@@ -148,7 +169,7 @@ TileMapPathGraph::Backend TileMapPathGraph::_get_backend_for(const Ref<TileSet> 
 	return BACKEND_GRAPH;
 }
 
-int TileMapPathGraph::_get_shape_neighbors(const Ref<TileSet> &p_tile_set, TileSet::CellNeighbor *r_neighbors) {
+int TileMapPathGraph::get_shape_neighbors(const Ref<TileSet> &p_tile_set, TileSet::CellNeighbor *r_neighbors) {
 	int count = 0;
 	for (int i = 0; i < TileSet::CELL_NEIGHBOR_MAX && count < 8; i++) {
 		if (p_tile_set->is_existing_neighbor(TileSet::CellNeighbor(i))) {
@@ -167,6 +188,21 @@ int TileMapPathGraph::_resolve_data_layer(const Ref<TileSet> &p_tile_set, const 
 		WARN_PRINT(vformat("TileMapPathGraph: the TileSet has no custom data layer \"%s\"; %s.", p_name, p_fallback));
 	}
 	return index;
+}
+
+uint8_t TileMapPathGraph::value_to_neighbors(int p_value) {
+	const int mask = p_value & NEIGHBORS_ALL;
+	return uint8_t(mask != 0 ? mask : NEIGHBORS_ALL);
+}
+
+int TileMapPathGraph::toggle_value_exit(int p_value, int p_bit, int p_shape_bits) {
+	const int shape_bits = p_shape_bits & NEIGHBORS_ALL;
+	const int exits = value_to_neighbors(p_value) & shape_bits;
+	const int toggled = (exits ^ (p_bit & shape_bits)) & shape_bits;
+	if (toggled == 0) {
+		return p_value;
+	}
+	return toggled == shape_bits ? 0 : toggled;
 }
 
 int64_t TileMapPathGraph::cell_to_point_id(const Vector2i &p_cell) {
@@ -203,7 +239,26 @@ Ref<TileMapPathGraphOptions> TileMapPathGraph::get_options() const {
 }
 
 void TileMapPathGraph::set_layer(TileMapLayer *p_layer) {
+	TileMapLayer *old_layer = _get_layer_or_null();
+	if (old_layer) {
+		old_layer->remove_path_graph(get_instance_id());
+	}
 	layer_id = p_layer ? p_layer->get_instance_id() : ObjectID();
+	if (p_layer) {
+		p_layer->add_path_graph(get_instance_id());
+	}
+}
+
+bool TileMapPathGraph::is_following_layer() const {
+	// Never built: the first update_all() or update_cells() call builds it.
+	return options.is_valid() && options->is_auto_update() && (astar_grid.is_valid() || astar.is_valid());
+}
+
+void TileMapPathGraph::notify_layer_cells_updated(const TypedArray<Vector2i> &p_cells) {
+	if (p_cells.is_empty() || !is_following_layer()) {
+		return;
+	}
+	update_cells(p_cells);
 }
 
 TileMapLayer *TileMapPathGraph::get_layer() const {
@@ -225,10 +280,7 @@ Ref<TileSet> TileMapPathGraph::_get_tile_set() const {
 uint8_t TileMapPathGraph::_get_tile_neighbors(const TileData *p_tile_data) const {
 	// Unpainted custom data is 0, so 0 means "not set": all exits.
 	if (p_tile_data && neighbors_layer_index >= 0) {
-		const int mask = int(p_tile_data->get_custom_data_by_layer_id(neighbors_layer_index)) & NEIGHBORS_ALL;
-		if (mask != 0) {
-			return uint8_t(mask);
-		}
+		return value_to_neighbors(int(p_tile_data->get_custom_data_by_layer_id(neighbors_layer_index)));
 	}
 	return NEIGHBORS_ALL;
 }
@@ -334,7 +386,13 @@ Error TileMapPathGraph::update_all() {
 	// Resolve the custom data layers once per build.
 	cost_layer_index = _resolve_data_layer(tile_set, options->get_cost_data_layer(), warned_cost_layer, "default_cost is used");
 	blocked_layer_index = _resolve_data_layer(tile_set, options->get_blocked_data_layer(), warned_blocked_layer, "no tile is blocked by data");
-	neighbors_layer_index = _resolve_data_layer(tile_set, options->get_neighbors_data_layer(), warned_neighbors_layer, "every tile has all exits");
+	// The default name of the project setting is not an error when the TileSet has no such layer: most projects have none.
+	const String neighbors_name = options->get_neighbors_data_layer();
+	if (neighbors_name == TileMapPathGraphOptions::get_default_neighbors_data_layer()) {
+		neighbors_layer_index = neighbors_name.is_empty() ? -1 : tile_set->get_custom_data_layer_by_name(neighbors_name);
+	} else {
+		neighbors_layer_index = _resolve_data_layer(tile_set, neighbors_name, warned_neighbors_layer, "every tile has all exits");
+	}
 
 	const bool corners = options->get_neighbor_mode() == TileMapPathGraphOptions::NEIGHBOR_MODE_SIDES_AND_CORNERS;
 	const Vector2i end = region.get_end();
@@ -342,7 +400,7 @@ Error TileMapPathGraph::update_all() {
 	// Bit i is the i-th existing neighbor; even CellNeighbor values are sides, odd values are corners.
 	// Square and diamond cells have the same offset per neighbor in every cell, which gives the grid flag.
 	static const Vector2i grid_offsets[8] = { Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1) };
-	bit_neighbor_count = _get_shape_neighbors(tile_set, bit_neighbors);
+	bit_neighbor_count = get_shape_neighbors(tile_set, bit_neighbors);
 	connected_bits = 0;
 	for (int i = 0; i < bit_neighbor_count; i++) {
 		if (corners || bit_neighbors[i] % 2 == 0) {
@@ -511,7 +569,7 @@ BitField<TileMapPathGraph::Neighbors> TileMapPathGraph::get_neighbor_bit(TileSet
 	const Ref<TileSet> shape_tile_set = _get_tile_set();
 	ERR_FAIL_COND_V_MSG(shape_tile_set.is_null(), 0, "TileMapPathGraph has no TileSet. Call set_layer() first.");
 	TileSet::CellNeighbor neighbors[8];
-	const int count = _get_shape_neighbors(shape_tile_set, neighbors);
+	const int count = get_shape_neighbors(shape_tile_set, neighbors);
 	for (int i = 0; i < count; i++) {
 		if (neighbors[i] == p_neighbor) {
 			return 1 << i;
@@ -524,7 +582,7 @@ TileSet::CellNeighbor TileMapPathGraph::get_bit_neighbor(BitField<Neighbors> p_b
 	const Ref<TileSet> shape_tile_set = _get_tile_set();
 	ERR_FAIL_COND_V_MSG(shape_tile_set.is_null(), TileSet::CELL_NEIGHBOR_MAX, "TileMapPathGraph has no TileSet. Call set_layer() first.");
 	TileSet::CellNeighbor neighbors[8];
-	const int count = _get_shape_neighbors(shape_tile_set, neighbors);
+	const int count = get_shape_neighbors(shape_tile_set, neighbors);
 	for (int i = 0; i < count; i++) {
 		if (int64_t(p_bit) == (int64_t(1) << i)) {
 			return neighbors[i];
@@ -663,4 +721,11 @@ void TileMapPathGraph::_bind_methods() {
 
 TileMapPathGraph::TileMapPathGraph() {
 	options.instantiate();
+}
+
+TileMapPathGraph::~TileMapPathGraph() {
+	TileMapLayer *layer = _get_layer_or_null();
+	if (layer) {
+		layer->remove_path_graph(get_instance_id());
+	}
 }

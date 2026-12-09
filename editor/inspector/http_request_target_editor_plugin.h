@@ -47,6 +47,7 @@ class HTTPRequestTargetPreview : public VBoxContainer {
 	TextEdit *text = nullptr;
 
 	void _update_preview();
+	String _get_options_preview() const;
 
 protected:
 	void _notification(int p_what);

@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -484,6 +485,9 @@ void SettingsServer::_initialize() {
 	if (defaults.is_null()) {
 		ERR_PRINT(vformat("Settings domain \"%s\" returned no settings resource from _create_settings(); an empty Resource is used.", get_domain()));
 		defaults.instantiate();
+	} else if (Object::cast_to<Settings>(defaults.ptr()) == nullptr) {
+		// Still works (#751): the bound API keeps Ref<Resource> for script domains on Resource.
+		WARN_PRINT(vformat("Settings domain \"%s\": its resource is a %s; extend Settings to show it under Settings.", get_domain(), defaults->get_class()));
 	}
 	// The engine state at this point (project settings, bus layout, ...) becomes the default.
 	_read_from_engine_into(defaults);

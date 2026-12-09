@@ -77,6 +77,7 @@
 #include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
+#include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
@@ -825,6 +826,8 @@ Error Main::test_setup() {
 #endif // NAVIGATION_2D_DISABLED
 
 	register_scene_types();
+	// Truely (#440): the splash template shows this logo; `scene/` does not include `main/`.
+	TransitionScreen::set_default_boot_logo_png(boot_splash_png, sizeof(boot_splash_png));
 	register_driver_types();
 
 	register_scene_singletons();
@@ -3407,6 +3410,9 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 	if (!editor && !project_manager) { // Player settings, phase 1: before the DisplayServer exists.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_PRE_DISPLAY);
+		if (WindowSettingsServer::get_singleton() && Engine::singleton->gpu_idx < 0) { // The stored GPU (#750); --gpu-index wins.
+			Engine::singleton->gpu_idx = WindowSettingsServer::get_singleton()->get_gpu_index();
+		}
 		if (WindowSettingsServer::get_singleton() && !init_embed_parent_window_id) { // The stored main window (#20).
 			WindowSettingsServer::BootWindow boot_window = { window_mode, window_vsync_mode, window_flags, window_size };
 			WindowSettingsServer::get_singleton()->get_boot_window(boot_window);
@@ -3923,6 +3929,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 #endif // NAVIGATION_2D_DISABLED
 
 	register_scene_types();
+	// Truely (#440): the splash template shows this logo; `scene/` does not include `main/`.
+	TransitionScreen::set_default_boot_logo_png(boot_splash_png, sizeof(boot_splash_png));
 	register_driver_types();
 
 	register_scene_singletons();
@@ -4707,9 +4715,9 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
-			// Truely (#651, #659): the player's statistics and `statistics/definitions` (with `statistics/enabled`), before the autoloads.
+			// Truely (#651, #659): the player's statistics and `analytics/statistics/definitions` (with `analytics/statistics/enabled`), before the autoloads.
 			StatisticsServer::get_singleton()->start();
-			// Truely (#652, #659): unlock state and `achievements/definitions` (with `achievements/enabled`).
+			// Truely (#652, #659): unlock state and `analytics/achievements/definitions` (with `analytics/achievements/enabled`).
 			AchievementsServer::get_singleton()->start();
 			// Truely (#759): the player's user values, before the autoloads; sends them to the debugger view.
 			UserValuesServer::get_singleton()->start();

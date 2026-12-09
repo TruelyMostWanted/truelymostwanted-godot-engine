@@ -41,6 +41,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/pck_package_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/themes/editor_scale.h"
@@ -108,6 +109,12 @@ String PCKPackageTableGrid::_get_cell_text(int p_row, int p_column) const {
 		return String::humanize_size(uint64_t(int64_t(rows->get_cell(p_row, p_column))));
 	}
 	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
+String PCKPackageTableGrid::_get_column_title(int p_column) const {
+	const String name = DataTableGrid::_get_column_title(p_column);
+	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
+	return names ? names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style()) : name;
 }
 
 // PCKPackageDock
@@ -280,6 +287,7 @@ void PCKPackageDock::_update_table() {
 	container->set_toolbar_buttons(editable ? (DataTableContainer::TOOLBAR_ADD_ROW | DataTableContainer::TOOLBAR_REMOVE_ROWS | DataTableContainer::TOOLBAR_UNDO | DataTableContainer::TOOLBAR_REDO) : 0);
 	subfolders_check->set_disabled(removals_shown);
 	add_folder_button->set_visible(editable && !removals_shown);
+	build_button->set_visible(editable);
 
 	Ref<DataTable> &shown = removals_shown ? removal_table : table;
 	const Ref<DataTable> fresh = removals_shown ? _make_removal_table(package) : _make_file_table(package);
@@ -515,6 +523,12 @@ void PCKPackageDock::_popup_file_dialog(int p_action) {
 		} break;
 	}
 	file_dialog->popup_file_dialog();
+}
+
+void PCKPackageDock::_popup_build_dialog() {
+	if (package.is_valid()) {
+		build_dialog->popup_for(package);
+	}
 }
 
 void PCKPackageDock::_files_selected(const PackedStringArray &p_paths) {
@@ -791,6 +805,7 @@ void PCKPackageDock::_notification(int p_what) {
 			container->get_add_button()->set_tooltip_text(TTR("Add files to the pack."));
 			container->get_remove_button()->set_tooltip_text(TTR("Remove the selected files from the pack."));
 			add_folder_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
+			build_button->set_button_icon(get_editor_theme_icon(SNAME("PCKPackage")));
 			_queue_update();
 		} break;
 	}
@@ -852,6 +867,10 @@ PCKPackageDock::PCKPackageDock() {
 	add_folder_button->set_text(TTR("Add Folder..."));
 	add_folder_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_file_dialog).bind(FILE_ACTION_ADD_FOLDER));
 	toolbar->add_child(add_folder_button);
+	build_button = DataTableActions::make_tool_button(TTR("Build a pack file from this description."));
+	build_button->set_text(TTR("Build Pack..."));
+	build_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_build_dialog));
+	toolbar->add_child(build_button);
 	subfolders_check = memnew(CheckBox(TTR("Subfolders")));
 	subfolders_check->set_pressed_no_signal(true);
 	subfolders_check->set_tooltip_text(TTR("Show the files of the folders below the selected folder too."));
@@ -862,6 +881,9 @@ PCKPackageDock::PCKPackageDock() {
 	file_dialog->connect("files_selected", callable_mp(this, &PCKPackageDock::_files_selected));
 	file_dialog->connect("dir_selected", callable_mp(this, &PCKPackageDock::_dir_selected));
 	add_child(file_dialog);
+
+	build_dialog = memnew(PCKPackageBuildDialog);
+	add_child(build_dialog);
 
 	destination_dialog = memnew(ConfirmationDialog);
 	destination_dialog->set_title(TTR("Destination Folder"));

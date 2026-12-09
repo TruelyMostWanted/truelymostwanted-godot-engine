@@ -61,6 +61,9 @@ protected:
 	virtual bool _is_cell_editable(int p_row, int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
+	// A resource table (Achievements, Statistics, a Subtitle, a script resource) titles its property columns as the
+	// Inspector does ("Display Name"); files, databases and localization catalogs (locale codes) keep the column names.
+	virtual String _get_column_title(int p_column) const override;
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;

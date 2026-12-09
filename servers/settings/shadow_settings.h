@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -38,8 +38,8 @@
 // positional shadow atlas (size, 16-bit depth, subdivision of the four quadrants) and the soft shadow filter
 // quality of directional and positional lights.
 // ShadowSettingsServer pushes the values to the root Viewport (and further viewports) and RenderingServer.
-class ShadowSettings : public Resource {
-	GDCLASS(ShadowSettings, Resource);
+class ShadowSettings : public Settings {
+	GDCLASS(ShadowSettings, Settings);
 
 	int directional_shadow_atlas_size = 4096;
 	bool directional_shadow_16_bits = true;
