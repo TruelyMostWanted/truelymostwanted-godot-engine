@@ -66,6 +66,9 @@ public:
 		Variant key;
 		String name;
 		int row_count = 0;
+		// A document container that is a single node with plain values (DataTableRecords::is_single_record()) is one row,
+		// its keys the columns; false: one row per value (`Key`, `value`), "As Record" of the Data Tree (#729).
+		bool single_as_row = true;
 	};
 
 	typedef void (*FindFunc)(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
@@ -117,6 +120,8 @@ protected:
 	// column takes the type of the hint schema when all its cells convert, else its file type from `p_types`. With
 	// `p_text_cells`, an empty text is an absent cell in a column that is not text.
 	void _fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows, bool p_text_cells = false);
+	// New rows without a Key in the first column get one ("new_key", "new_key_2"), so a row can be added before its Key is typed.
+	void _name_new_keys();
 	// JSON.set_data() or TextDataFile.set_data() with the (edited) data of the file.
 	void _commit_data(const Variant &p_data);
 	// The text of a JSON or TextDataFile resource, and the resource parsed from such a text (then reloaded).
@@ -181,6 +186,8 @@ public:
 	// pattern, so the schema is found for the file once it is listed in `filesystem/data/schema_files`.
 	Ref<DataTableSchema> create_schema(const String &p_file_path) const;
 
+	// True when the table is a single node with plain values (see Location::single_as_row), in either view.
+	virtual bool is_single_record() const { return false; }
 	virtual bool is_column_read_only(int p_column) const { return false; }
 	// By default is_column_read_only(); a source can lock single cells.
 	virtual bool is_cell_read_only(int p_row, int p_column) const { return is_column_read_only(p_column); }

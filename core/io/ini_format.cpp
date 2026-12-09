@@ -33,6 +33,7 @@
 #include "core/io/file_access_encrypted.h"
 #include "core/io/json.h"
 #include "core/io/key_value_scanner.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 #include "core/variant/variant_parser.h"
@@ -446,7 +447,7 @@ static Variant _ini_parse_value(const String &p_raw) {
 	if (text.is_empty()) {
 		return String();
 	}
-	if (text.is_valid_int()) {
+	if (text.is_valid_int() && NumberText::int_fits(text)) {
 		return text.to_int();
 	}
 	if (text == "true") {
@@ -459,7 +460,12 @@ static Variant _ini_parse_value(const String &p_raw) {
 		return Variant();
 	}
 	if (text.is_valid_float()) {
-		return text.to_float();
+		// A whole number beyond 64 bits is a float; beyond double (`1e999`) the value stays text (#721).
+		double number = 0.0;
+		if (NumberText::to_float(text, number)) {
+			return number;
+		}
+		return text;
 	}
 	if (_ini_is_typed_syntax(text)) {
 		VariantParser::StreamString stream;
@@ -648,7 +654,7 @@ static Variant _container_get(const Variant &p_container, const String &p_key) {
 	}
 	if (p_container.get_type() == Variant::ARRAY && p_key.is_valid_int()) {
 		const Array array = p_container;
-		const int64_t index = p_key.to_int();
+		const int64_t index = NumberText::to_int(p_key);
 		if (index >= 0 && index < array.size()) {
 			return array[index];
 		}
@@ -664,7 +670,7 @@ static bool _container_set(const Variant &p_container, const String &p_key, cons
 	}
 	if (p_container.get_type() == Variant::ARRAY && p_key.is_valid_int()) {
 		Array array = p_container;
-		const int64_t index = p_key.to_int();
+		const int64_t index = NumberText::to_int(p_key);
 		if (index < 0 || index > 1000000) {
 			return false;
 		}

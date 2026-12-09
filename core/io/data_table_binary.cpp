@@ -272,7 +272,7 @@ static Error write_table(const DataTableRowSource &p_source, DataTableCodecConte
 	LocalVector<Column> columns;
 	columns.resize(column_count);
 	LocalVector<int> nullable;
-	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::TABLE_LAYOUT_COLUMNS ? FLAG_COLUMN_MAJOR : 0);
+	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::TABLE_LAYOUT_COLUMNS ? uint32_t(FLAG_COLUMN_MAJOR) : 0u);
 	Variant value;
 	// Numbers are 32-bit only when no value changes.
 	LocalVector<uint8_t> int32;

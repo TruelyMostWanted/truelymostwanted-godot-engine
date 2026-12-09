@@ -397,7 +397,8 @@ $RECYCLE.BIN/
 *.lnk
 *.generated.props
 
-# Truely: local agent state and agent worktrees
+# Truely: local agent state, agent worktrees and the local CI check (truely/ci_local.py)
 /.agents/state/
 /.claude/worktrees/
 /.agents/skills/
+/.ci-local/

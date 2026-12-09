@@ -36,7 +36,9 @@ TEST_FORCE_LINK(test_subtitle_formats)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "servers/subtitle/subtitle.h"
+#include "servers/subtitle/subtitle_format_srt.h"
 #include "servers/subtitle/subtitle_formats.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestSubtitleFormats {
@@ -264,6 +266,17 @@ TEST_CASE("[Subtitle] The save dialog offers only subtitle extensions") {
 	const String tres_path = TestUtils::get_temp_path("subtitle_refused.tres");
 	CHECK(ResourceSaver::save(subtitle, tres_path) != OK);
 	CHECK_FALSE(FileAccess::exists(tres_path));
+}
+
+TEST_CASE("[Subtitle][Formats] Times with numbers beyond 64 bits or double print nothing") {
+	ErrorDetector errors;
+	Vector<Ref<SubtitleSegment>> segments;
+	SubtitleFormatSRT::parse("1\n99999999999999999999:00:00,000 --> 00:00:01,99999999999999999999\nHi\n", segments);
+	segments.clear();
+	SubtitleFormatVTT::parse("WEBVTT\n\n1e999:00:00.000 --> 00:00:01.000\nHi\n", segments);
+	segments.clear();
+	SubtitleFormatTTML::parse("<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"1e999s\" end=\"99999999999999999999s\">Hi</p></div></body></tt>", segments);
+	CHECK_FALSE(errors.has_error);
 }
 
 } // namespace TestSubtitleFormats

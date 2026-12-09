@@ -34,6 +34,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/key_value_scanner.h"
 #include "core/io/record_reader.h"
 #include "core/object/class_db.h"
 
@@ -474,6 +475,242 @@ void CSVWriter::_bind_methods() {
 
 // INIWriter.
 
+static bool _ini_writer_header(const String &p_line, String &r_name) {
+	const String line = p_line.strip_edges();
+	if (line.length() < 2 || line[0] != '[' || line[line.length() - 1] != ']') {
+		return false;
+	}
+	r_name = line.substr(1, line.length() - 2).strip_edges();
+	return true;
+}
+
+static bool _ini_writer_comment(const String &p_line) {
+	const String line = p_line.strip_edges();
+	return !line.is_empty() && (line[0] == ';' || line[0] == '#');
+}
+
+bool INIWriter::split_table_text(const String &p_text, const String &p_table, TableText &r_text) {
+	r_text = TableText();
+	r_text.before = p_text;
+	const Vector<String> lines = p_text.split("\n");
+	// The empty element after a final line break is no line of a block.
+	const int line_count = lines.size() > 0 && lines[lines.size() - 1].is_empty() ? lines.size() - 1 : lines.size();
+	// A section starts with the comment lines directly above its header; it ends where the next section starts.
+	LocalVector<int> starts;
+	LocalVector<int> headers;
+	LocalVector<bool> own;
+	LocalVector<String> names;
+	bool listed = false;
+	bool bare = false;
+	for (int i = 0; i < lines.size(); i++) {
+		String name;
+		if (!_ini_writer_header(lines[i], name)) {
+			continue;
+		}
+		int start = i;
+		const int limit = headers.is_empty() ? 0 : headers[headers.size() - 1] + 1;
+		while (start > limit && _ini_writer_comment(lines[start - 1])) {
+			start--;
+		}
+		const bool mine = !name.is_empty() && INIReader::get_section_table(name) == p_table;
+		if (mine && name.length() > p_table.length()) {
+			listed = true;
+			if (r_text.separator.is_empty()) {
+				r_text.separator = name.substr(p_table.length(), 1);
+			}
+		} else if (mine) {
+			bare = true;
+		}
+		starts.push_back(start);
+		headers.push_back(i);
+		own.push_back(mine);
+		names.push_back(name);
+	}
+	r_text.one_section = bare && !listed;
+	int first = -1;
+	for (uint32_t k = 0; k < headers.size(); k++) {
+		if (own[k]) {
+			first = int(k);
+			break;
+		}
+	}
+	if (first == -1) {
+		return false;
+	}
+	// The text before the first header of the table (with its comment lines), every other section after it.
+	r_text.before = String("\n").join(lines.slice(0, headers[first]));
+	if (headers[first] > 0) {
+		r_text.before += "\n";
+	}
+	PackedStringArray kept;
+	for (uint32_t k = first; k < headers.size(); k++) {
+		const int end = k + 1 < headers.size() ? starts[k + 1] : line_count;
+		if (own[k]) {
+			r_text.names.push_back(names[k]);
+			r_text.blocks.push_back(lines.slice(k == uint32_t(first) ? headers[k] : starts[k], MAX(end, headers[k] + 1)));
+			continue;
+		}
+		if (kept.is_empty() && k > uint32_t(first) && own[k - 1]) {
+			r_text.rest_after = int(r_text.blocks.size()) - 1;
+		}
+		for (int i = starts[k]; i < (k + 1 < headers.size() ? starts[k + 1] : lines.size()); i++) {
+			kept.push_back(lines[i]);
+		}
+	}
+	r_text.rest = String("\n").join(kept);
+	return true;
+}
+
+Error INIWriter::_write_begin() {
+	rest = String();
+	one_section = false;
+	held = String();
+	held_body = String();
+	old_sections.clear();
+	old_blocks.clear();
+	rest_after = -1;
+	last_block = -2;
+	last_blank = false;
+	const bool merge = _is_buffer_mode() ? has_base_text : FileAccess::exists(path);
+	if (!merge) {
+		return OK;
+	}
+	// The file keeps its other tables (#728).
+	TableText text;
+	const bool found = split_table_text(_is_buffer_mode() ? base_text : FileAccess::get_file_as_string(path), _get_table_name_or_default(), text);
+	if (!text.separator.is_empty()) {
+		text_options.ini_list_separator = text.separator;
+	}
+	rest = text.rest;
+	one_section = text.one_section && key_index < 0;
+	for (uint32_t k = 0; k < text.names.size(); k++) {
+		if (!old_sections.has(text.names[k])) {
+			old_sections.insert(text.names[k], int(k));
+		}
+	}
+	old_blocks = text.blocks;
+	rest_after = text.rest_after;
+	String before = text.before;
+	if (!found && !before.strip_edges().is_empty()) {
+		// Appended after the last section, one blank line apart.
+		before = before.strip_edges(false, true) + "\n\n";
+	}
+	if (found || !before.strip_edges().is_empty()) {
+		_write(before);
+	}
+	return OK;
+}
+
+String INIWriter::_section_of_record() const {
+	if (key_index >= 0) {
+		return _get_table_name_or_default() + text_options.ini_list_separator + _key_text();
+	}
+	return _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
+}
+
+// The lines of a section of the file with the keys of the record: a key whose value is the same keeps its line, a
+// changed one gets the new value after its `=`, a key the record does not have goes, a new one follows the last key.
+// Comment and blank lines stay, so the comments around a changed key do too (#578 edits the Data Tree's INI the same way).
+String INIWriter::_patch_block(const Vector<String> &p_lines, const LocalVector<int> &p_columns) const {
+	HashMap<String, int> wanted;
+	for (const int column : p_columns) {
+		wanted.insert(columns[column], column);
+	}
+	HashSet<String> written;
+	PackedStringArray result;
+	int header = -1;
+	int insert_at = -1;
+	for (int i = 0; i < p_lines.size(); i++) {
+		String name;
+		String value;
+		String scan_error;
+		const KeyValueScanner::Kind kind = KeyValueScanner::classify(p_lines[i].trim_suffix("\r"), false, name, value, scan_error);
+		if (kind == KeyValueScanner::KIND_SECTION && header < 0) {
+			header = i;
+			insert_at = result.size() + 1;
+		} else if (kind == KeyValueScanner::KIND_ENTRY && header >= 0) {
+			const HashMap<String, int>::ConstIterator column = wanted.find(name);
+			if (!column) {
+				continue; // The record has no such key.
+			}
+			written.insert(name);
+			const Variant cell = DataTableRecords::to_tree_value(cells[column->value]);
+			const String text = INI::value_to_text(cell, text_options.ini_plain_values);
+			const String old_text = value.trim_suffix("\r").strip_edges();
+			bool same = text == old_text;
+			if (!same) {
+				const Variant old_value = INI::text_to_value(old_text);
+				bool valid = false;
+				Variant equal;
+				Variant::evaluate(Variant::OP_EQUAL, old_value, cell, equal, valid);
+				same = valid && bool(equal) && (old_value.get_type() == cell.get_type() || (old_value.is_num() && cell.is_num()));
+			}
+			if (same) {
+				result.push_back(p_lines[i]);
+			} else {
+				const String line = p_lines[i].trim_suffix("\r");
+				const int equal_at = line.find_char('=');
+				const bool space = line.substr(equal_at + 1).begins_with(" ");
+				result.push_back(line.substr(0, equal_at + 1) + (space ? " " : "") + text + (p_lines[i].ends_with("\r") ? "\r" : ""));
+			}
+			insert_at = result.size();
+			continue;
+		}
+		result.push_back(p_lines[i]);
+	}
+	const String cr = header >= 0 && p_lines[header].ends_with("\r") ? "\r" : "";
+	// The line of a key in the result, -1 if the section has none.
+	const auto line_of = [&](const String &p_key) -> int {
+		for (int i = header + 1; header >= 0 && i < result.size(); i++) {
+			String name;
+			String value;
+			String scan_error;
+			const KeyValueScanner::Kind kind = KeyValueScanner::classify(result[i].trim_suffix("\r"), false, name, value, scan_error);
+			if (kind == KeyValueScanner::KIND_ENTRY && name == p_key) {
+				return i;
+			}
+		}
+		return -1;
+	};
+	// A new key goes after the key of the previous column the section has, else before the one of the next column.
+	for (int c = 0; c < (int)p_columns.size(); c++) {
+		const String &key = columns[p_columns[c]];
+		if (written.has(key)) {
+			continue;
+		}
+		int at = insert_at < 0 ? result.size() : insert_at;
+		bool placed = false;
+		for (int p = c - 1; p >= 0 && !placed; p--) {
+			const int line = line_of(columns[p_columns[p]]);
+			if (line >= 0) {
+				at = line + 1;
+				placed = true;
+			}
+		}
+		for (int n = c + 1; n < (int)p_columns.size() && !placed; n++) {
+			const int line = line_of(columns[p_columns[n]]);
+			if (line >= 0) {
+				at = line;
+				placed = true;
+			}
+		}
+		result.insert(at, key.property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[p_columns[c]]), text_options.ini_plain_values) + cr);
+		written.insert(key);
+	}
+	return String("\n").join(result) + "\n";
+}
+
+// Writes the text of one section; a blank line apart from the one before, unless both were next to each other in the file.
+void INIWriter::_write_block(const String &p_text, int p_block) {
+	const bool adjacent = p_block >= 0 && last_block >= 0 && p_block == last_block + 1;
+	if (last_block != -2 && !last_blank && !adjacent) {
+		_write("\n");
+	}
+	_write(p_text);
+	last_block = p_block;
+	last_blank = p_text.ends_with("\n\n") || p_text.ends_with("\n\r\n");
+}
+
 Error INIWriter::_write_record() {
 	if (ordered_columns != columns.size()) {
 		// The order of the keys: the columns, sorted with sort_keys.
@@ -490,22 +727,19 @@ Error INIWriter::_write_record() {
 			order.push_back(column_indices[name]);
 		}
 	}
-	String section;
 	if (key_index >= 0) {
 		const String key = _key_text();
 		if (key.is_empty() || key.contains_char('.') || key.contains_char('/')) {
 			error_message = vformat("The Key \"%s\" cannot be a section name: it is empty or holds '.' or '/'.", key);
 			return ERR_INVALID_DATA;
 		}
-		section = _get_table_name_or_default() + text_options.ini_list_separator + key;
-	} else {
-		section = _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
 	}
+	const String section = _section_of_record();
 	if (section.contains_char('\n') || section.contains_char(']')) {
 		error_message = vformat("\"%s\" is not a valid INI section name.", section);
 		return ERR_INVALID_DATA;
 	}
-	_write((record_count > 0 ? "\n[" : "[") + section + "]\n");
+	LocalVector<int> keys;
 	for (const int column : order) {
 		if (column == key_index || !present[column]) {
 			continue;
@@ -514,8 +748,43 @@ Error INIWriter::_write_record() {
 			error_message = vformat("The section \"%s\" has an empty key.", section);
 			return ERR_INVALID_DATA;
 		}
-		_write(columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n");
+		keys.push_back(column);
 	}
+	String body;
+	for (const int column : keys) {
+		body += columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n";
+	}
+	if (one_section && record_count == 0) {
+		// `[Window]` if no second record follows.
+		const HashMap<String, int>::ConstIterator old = old_sections.find(_get_table_name_or_default());
+		held = old ? _patch_block(old_blocks[old->value], keys) : "[" + _get_table_name_or_default() + "]\n" + body;
+		held_body = body;
+		return OK;
+	}
+	if (one_section && record_count == 1) {
+		_write_block("[" + _get_table_name_or_default() + text_options.ini_list_separator + "0]\n" + held_body, -1);
+		held = String();
+	}
+	const HashMap<String, int>::ConstIterator old = old_sections.find(section);
+	if (old) {
+		_write_block(_patch_block(old_blocks[old->value], keys), old->value);
+	} else {
+		_write_block("[" + section + "]\n" + body, -1);
+	}
+	return OK;
+}
+
+Error INIWriter::_write_end() {
+	if (one_section && record_count == 1) {
+		const HashMap<String, int>::ConstIterator old = old_sections.find(_get_table_name_or_default());
+		_write_block(held, old ? old->value : -1);
+		held = String();
+	}
+	if (!rest.is_empty()) {
+		const bool adjacent = rest_after >= 0 && last_block == rest_after;
+		_write(rest.begins_with("\n") || record_count == 0 || last_blank || adjacent ? rest : "\n" + rest);
+	}
+	rest = String();
 	return OK;
 }
 

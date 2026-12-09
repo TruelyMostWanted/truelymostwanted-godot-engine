@@ -31,6 +31,7 @@
 #include "command.h"
 
 #include "core/io/data_table_column.h"
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 
 String Command::kind_name(CommandKind p_kind) {
@@ -61,11 +62,11 @@ void Command::get_enum_items(const DataTableColumn *p_column, PackedStringArray 
 		String item_name = item.strip_edges();
 		if (colon != -1 && item.substr(colon + 1).strip_edges().is_valid_int()) {
 			item_name = item.substr(0, colon).strip_edges();
-			next = item.substr(colon + 1).strip_edges().to_int();
+			next = NumberText::to_int(item.substr(colon + 1).strip_edges());
 		}
 		r_names.push_back(item_name);
 		r_values.push_back(next);
-		next++;
+		next = int64_t(uint64_t(next) + 1); // Wraps instead of overflowing (#721).
 	}
 }
 

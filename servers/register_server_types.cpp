@@ -515,6 +515,7 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(PhysicsRayQueryParameters2D);
 	GDREGISTER_CLASS(PhysicsIntersectRayResult2D);
+	GDREGISTER_CLASS(PhysicsIntersectRaysResult2D);
 	GDREGISTER_CLASS(PhysicsPointQueryParameters2D);
 	GDREGISTER_CLASS(PhysicsIntersectPointResult2D);
 	GDREGISTER_CLASS(PhysicsShapeQueryParameters2D);
@@ -564,6 +565,7 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(PhysicsRayQueryParameters3D);
 	GDREGISTER_CLASS(PhysicsIntersectRayResult3D);
+	GDREGISTER_CLASS(PhysicsIntersectRaysResult3D);
 	GDREGISTER_CLASS(PhysicsPointQueryParameters3D);
 	GDREGISTER_CLASS(PhysicsIntersectPointResult3D);
 	GDREGISTER_CLASS(PhysicsShapeQueryParameters3D);

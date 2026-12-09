@@ -780,13 +780,14 @@ bool INIReader::_read_line_bytes(int &r_line) {
 bool INIReader::_section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const {
 	r_sub = p_name_end;
 	r_sub_end = p_name_end;
-	if (!listed) {
-		r_id = p_name;
-		r_id_end = p_name_end;
-		return p_name_end > p_name;
-	}
 	const size_t prefix_length = prefix_utf8.length();
 	const size_t length = size_t(p_name_end - p_name);
+	if (!listed) {
+		// A one-row table: only the section named like the table.
+		r_id = p_name;
+		r_id_end = p_name_end;
+		return length > 0 && length == prefix_length && memcmp(p_name, prefix_utf8.get_data(), prefix_length) == 0;
+	}
 	if (length <= prefix_length + 1 || memcmp(p_name, prefix_utf8.get_data(), prefix_length) != 0 || (p_name[prefix_length] != '.' && p_name[prefix_length] != '/')) {
 		return false;
 	}
@@ -820,42 +821,78 @@ static bool _ini_is_int(const char *p_begin, const char *p_end) {
 	return true;
 }
 
+String INIReader::get_section_table(const String &p_section) {
+	for (int i = 0; i < p_section.length(); i++) {
+		if (p_section[i] == '.' || p_section[i] == '/') {
+			return i > 0 ? p_section.substr(0, i) : p_section;
+		}
+	}
+	return p_section;
+}
+
 Error INIReader::_start() {
-	// Pass 1 over the section lines: the prefix of the listed sections (the codec rules: the table name, or the first
-	// section with a '.' or '/'). Pass 2: numbered ids, the records together, the record count. Both read the bytes of the
-	// window; no String is made for a plain section line.
-	prefix = table_hint;
-	prefix_utf8 = prefix.utf8();
-	listed = false;
+	// Pass 1 over the section lines: the tables of the file (#728), one per prefix before '.' or '/' (a list of records) and
+	// one per section without a separator (a one-row table). The table is the table name, else the first one; a name that
+	// is no table of the file reads the first one too (the SQLite rule). Pass 2: numbered ids, the records together, the
+	// record count. Both read the bytes of the window; no String is made for a plain section line.
+	file_tables.clear();
+	HashMap<String, bool> table_listed; // Table name -> one of its sections has a separator.
+	LocalVector<char> last_table; // The table of the last section line, as bytes.
+	bool has_last_table = false;
+	bool last_listed = false;
 	_for_each_line([&](const char *p_begin, const char *p_end, int p_line) {
+		if (fast_scan) {
+			const char *first = p_begin;
+			while (first < p_end && uint8_t(*first) <= ' ') {
+				first++;
+			}
+			if (first < p_end && *first != '[') {
+				return true; // No section line, a key or a comment: pass 2 checks it.
+			}
+		}
 		const char *name = nullptr;
 		const char *name_end = nullptr;
 		const LineKind kind = _classify_line(p_begin, p_end, p_line, name, name_end);
 		if (kind == LINE_ERROR) {
 			return false;
 		}
-		if (kind != LINE_SECTION) {
+		if (kind != LINE_SECTION || name == name_end) {
 			return true;
 		}
 		const char *separator = name;
 		while (separator < name_end && *separator != '.' && *separator != '/') {
 			separator++;
 		}
-		if (separator > name && separator < name_end) {
-			listed = true;
-			if (prefix.is_empty()) {
-				prefix = String::utf8(name, int(separator - name));
-				prefix_utf8 = prefix.utf8();
-			}
-			if (size_t(separator - name) == prefix_utf8.length() && memcmp(name, prefix_utf8.get_data(), prefix_utf8.length()) == 0) {
-				return false;
-			}
+		const bool has_separator = separator > name && separator < name_end;
+		const size_t length = size_t((has_separator ? separator : name_end) - name);
+		if (has_last_table && has_separator == last_listed && last_table.size() == length && memcmp(last_table.ptr(), name, length) == 0) {
+			return true; // The next section of the same table: no String.
+		}
+		last_table.resize(length);
+		memcpy(last_table.ptr(), name, length);
+		has_last_table = true;
+		last_listed = has_separator;
+		const String table = String::utf8(name, int(length));
+		bool *found = table_listed.getptr(table);
+		if (found == nullptr) {
+			file_tables.push_back(table);
+			table_listed.insert(table, has_separator);
+		} else if (has_separator) {
+			*found = true;
 		}
 		return true;
 	});
 	if (error != OK) {
 		return error;
 	}
+	prefix = String();
+	if (!table_hint.is_empty() && table_listed.has(table_hint)) {
+		prefix = table_hint;
+	} else if (!file_tables.is_empty()) {
+		prefix = file_tables[0];
+	}
+	prefix_utf8 = prefix.utf8();
+	listed = !prefix.is_empty() && table_listed[prefix];
 	window.rewind_to_start();
 	bool numbered = listed;
 	bool together = true;
@@ -915,8 +952,8 @@ Error INIReader::_start() {
 		return error;
 	}
 	window.rewind_to_start();
-	keyed = !numbered;
-	if (listed) {
+	keyed = listed && !numbered;
+	if (!prefix.is_empty()) {
 		table_name = prefix;
 	}
 	if (together) {
@@ -932,7 +969,6 @@ Error INIReader::_start() {
 		_fail(err, parse_error.begins_with("Line ") || error_at <= 0 ? parse_error : vformat("Line %d: %s", error_at, parse_error), error_at);
 		return err;
 	}
-	LocalVector<String> ids;
 	Array rows;
 	HashMap<String, int> row_of_id;
 	for (const KeyValue<Variant, Variant> &entry : sections) {

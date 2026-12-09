@@ -37,6 +37,7 @@
 #include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
@@ -699,7 +700,7 @@ void DataTableEditor::_export(const String &p_path) {
 				EditorNode::get_singleton()->show_warning(vformat(TTR("The row key \"%s\" is not an integer."), key));
 				return;
 			}
-			row_keys.push_back(int_keys ? Variant(key.to_int()) : Variant(key));
+			row_keys.push_back(int_keys ? Variant(NumberText::to_int(key)) : Variant(key));
 		}
 		for (int row = 1; row_keys.is_empty() && row <= int(matrix_rows->get_value()); row++) {
 			row_keys.push_back(int_keys ? Variant(row) : Variant(vformat("row_%d", row)));
@@ -867,7 +868,7 @@ void DataTableEditor::_update_side_bar() {
 			file_item->select(0);
 		}
 		// A file with one table of its own (a CSV, a catalog) is that table.
-		const bool named = file.locations.size() > 1 || (file.locations.size() == 1 && (file.locations[0].kind == SNAME("document") || file.locations[0].kind == SNAME("sqlite")));
+		const bool named = file.locations.size() > 1 || (file.locations.size() == 1 && (file.locations[0].kind == SNAME("document") || file.locations[0].kind == SNAME("ini") || file.locations[0].kind == SNAME("sqlite")));
 		for (int table_idx = 0; named && table_idx < file.locations.size(); table_idx++) {
 			const DataFileTable::Location &location = file.locations[table_idx];
 			const String id = _get_table_id(location);
@@ -936,6 +937,10 @@ void DataTableEditor::_update_status() {
 		if (!counts.is_empty()) {
 			parts.push_back(counts);
 		}
+		// An edit that could not keep the comments of the file says so, as in the Data Tree dock (#477, #729).
+		if (!file->table->get_text_notice().is_empty()) {
+			parts.push_back(file->table->get_text_notice());
+		}
 	}
 	container->set_status_message(String("  |  ").join(parts));
 	container->update_status();
@@ -950,6 +955,9 @@ void DataTableEditor::_show_error(Error p_error) {
 			break;
 		case ERR_INVALID_DATA:
 			message = TTR("The file's format cannot hold this edit, it was not applied.");
+			break;
+		case ERR_INVALID_PARAMETER:
+			message = TTR("This table is a single section or node of the file: it keeps its one row, rows are not added or removed.");
 			break;
 		default:
 			message = TTR("The edit was not applied. The resource says why in the console.");
@@ -1313,6 +1321,9 @@ void DataTableEditor::_resource_saved(Object *p_resource) {
 		EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 		if (undo_redo->has_history(open_files[idx].history_id)) {
 			undo_redo->set_history_as_saved(open_files[idx].history_id);
+		}
+		if (open_files[idx].table.is_valid()) {
+			open_files[idx].table->clear_text_notice(); // The saved file is the encoded data now.
 		}
 		const String path = open_files[idx].resource->get_path();
 		const LocalizationCatalog *catalog = Object::cast_to<LocalizationCatalog>(p_resource);
@@ -1869,7 +1880,25 @@ void EditorContextMenuPluginDataTable::get_options(const OptionsData &p_data) {
 	}
 	add_context_menu_item(TTR("Open as Text"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_text), gui_base->get_editor_theme_icon(SNAME("TextFile")));
 	add_context_menu_item(TTR("Open in Data Table Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_table), gui_base->get_editor_theme_icon(SNAME("Grid")));
-	add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+	// A CSV has a data tree only in path form: the first line is read, the file is not loaded.
+	if (!ClassDB::is_parent_class(type, "CSV") || has_path_header(selected[0])) {
+		add_context_menu_item(TTR("Open in Data Tree Dock"), callable_mp(this, &EditorContextMenuPluginDataTable::_open_data_tree), gui_base->get_editor_theme_icon(SNAME("Tree")));
+	}
+}
+
+bool EditorContextMenuPluginDataTable::has_path_header(const String &p_path) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return false;
+	}
+	const String line = file->get_line().trim_prefix(String::chr(0xFEFF)).strip_edges();
+	for (const String &delimiter : { String(","), String(";"), String("\t") }) {
+		const PackedStringArray header = line.split(delimiter);
+		if (header.size() == 3 && header[0].strip_edges().to_lower() == "path" && header[1].strip_edges().to_lower() == "key" && header[2].strip_edges().to_lower() == "value") {
+			return true; // CSVTreeAdapter::is_path_form() on the loaded file.
+		}
+	}
+	return false;
 }
 
 void DataTableEditorPlugin::edit(Object *p_object) {

@@ -37,6 +37,7 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/callable_mp.h"
@@ -185,11 +186,11 @@ void SettingsServer::get_float_step(const PropertyInfo &p_info, double &r_step, 
 		return;
 	}
 	const Vector<String> parts = p_info.hint_string.split(",");
-	if (parts.size() < 3 || !parts[2].is_valid_float() || parts[2].to_float() < FLOAT_STEP) {
+	if (parts.size() < 3 || !parts[2].is_valid_float() || NumberText::to_float(parts[2]) < FLOAT_STEP) {
 		return;
 	}
-	r_step = parts[2].to_float();
-	r_offset = parts[0].is_valid_float() ? parts[0].to_float() : 0.0;
+	r_step = NumberText::to_float(parts[2]);
+	r_offset = parts[0].is_valid_float() ? NumberText::to_float(parts[0]) : 0.0;
 }
 
 Variant SettingsServer::snap_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value) {
@@ -597,8 +598,8 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 		if (info.hint == PROPERTY_HINT_RANGE && (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT)) {
 			const Vector<String> parts = info.hint_string.split(",");
 			if (parts.size() >= 2 && parts[0].is_valid_float() && parts[1].is_valid_float()) {
-				const double min_value = parts[0].to_float();
-				const double max_value = parts[1].to_float();
+				const double min_value = NumberText::to_float(parts[0]);
+				const double max_value = NumberText::to_float(parts[1]);
 				const bool or_greater = parts.has("or_greater");
 				const bool or_less = parts.has("or_less");
 				double number = value;
@@ -616,7 +617,9 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 					number = max_value;
 				}
 				if (info.type == Variant::INT) {
-					value = int64_t(Math::round(number));
+					int64_t whole = number < 0.0 ? INT64_MIN : INT64_MAX; // Beyond 64 bits (or_greater, or_less): clamped (#721).
+					NumberText::float_to_int(Math::round(number), whole);
+					value = whole;
 				} else {
 					value = snap_float(number);
 				}
@@ -632,8 +635,8 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 			bool known = false;
 			for (const String &entry : entries) {
 				const int colon = entry.rfind_char(':');
-				const int64_t entry_value = colon >= 0 ? entry.substr(colon + 1).to_int() : next;
-				next = entry_value + 1;
+				const int64_t entry_value = colon >= 0 ? NumberText::to_int(entry.substr(colon + 1)) : next;
+				next = int64_t(uint64_t(entry_value) + 1); // Wraps instead of overflowing (#721).
 				if (entry_value == int64_t(value)) {
 					known = true;
 					break;

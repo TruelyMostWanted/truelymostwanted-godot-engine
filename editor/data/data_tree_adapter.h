@@ -78,8 +78,9 @@ public:
 
 private:
 	struct Factory {
-		const char *class_name = nullptr;
-		CreateFunc create = nullptr;
+		// No default member initializers: GCC rejects them in a static inline array of this nested type. Static storage is zero.
+		const char *class_name;
+		CreateFunc create;
 	};
 	static constexpr int MAX_FACTORIES = 8;
 	static inline Factory factories[MAX_FACTORIES];
@@ -311,7 +312,9 @@ protected:
 	// For _build_flat(): adds p_value under p_key in the container named p_container_name.
 	void _add_flat(const String &p_container_name, const String &p_key, const Variant &p_value) const;
 	// The name in the file of the container at p_path: its segments joined with "/".
-	static String _get_container_name(const PackedStringArray &p_path);
+	virtual String _get_container_name(const PackedStringArray &p_path) const;
+	// The segments of a container name in the file: split at "/".
+	virtual Vector<String> _split_container_name(const String &p_name) const { return p_name.split("/"); }
 	// True if the tree was built, so the given node is a container of it.
 	bool _is_container(const Variant &p_node) const;
 
@@ -337,7 +340,9 @@ public:
 };
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
-// the first section are top-level values. Values keep their Variant type.
+// the first section are top-level values. Values keep their Variant type. A section whose group (the prefix before the
+// first separator, INIReader::get_section_table(), #728) ends at a "." is split at "." ("[Audiobus.Master]" is the row
+// Master of Audiobus, #729); its name in the file is kept, and a new section in such a group is joined with ".".
 // While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
 // (the edits of the former INI dock, #424): comments, blank lines and formatting stay; so they do when a key, a
 // section or a list item is moved (#578): the comment lines directly above a key or a header move with it. An edit
@@ -371,7 +376,12 @@ class INITreeAdapter : public FlatDataTreeAdapter {
 	// the moved tree. False (nothing done) when it cannot; true also when the node already is at p_index.
 	bool _move_text(const PackedStringArray &p_path, int p_index);
 
+	mutable HashMap<String, String> section_names; // join_path() of a "." section -> its name in the file.
+	mutable HashSet<String> dot_groups; // The groups whose sections are split at ".".
+
 protected:
+	virtual String _get_container_name(const PackedStringArray &p_path) const override;
+	virtual Vector<String> _split_container_name(const String &p_name) const override;
 	virtual void _build_flat() const override;
 	virtual void _write_flat(const Vector<String> &p_names, const Vector<Dictionary> &p_values) override;
 	virtual void _decorate(Entry &r_entry, int p_depth) const override;
@@ -381,6 +391,8 @@ public:
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;
 	virtual Error add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value) override;
+	// New keys of a record go after the key of the previous column the section has (#729).
+	virtual Error set_container(const PackedStringArray &p_path, const Variant &p_data, const PackedInt32Array &p_origin = PackedInt32Array()) override;
 	virtual Error add_container(const PackedStringArray &p_path, const String &p_key, NodeKind p_kind) override;
 	virtual Error rename(const PackedStringArray &p_path, const String &p_key) override;
 	virtual Error remove(const PackedStringArray &p_path) override;
@@ -449,6 +461,8 @@ class XMLTreeAdapter : public DataTreeAdapter {
 	Ref<XMLElement> _view(const Dictionary &p_element) const;
 	// The record of an element (its attributes and text-only children), or its text.
 	Variant _get_item_data(const Variant &p_node) const;
+	// The path of the container that p_path shows: the document (the empty path) shows its root element (#729).
+	PackedStringArray _container_path(const PackedStringArray &p_path) const;
 
 protected:
 	virtual Variant _get_root() const override;

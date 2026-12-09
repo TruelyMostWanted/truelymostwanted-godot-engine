@@ -30,6 +30,7 @@
 
 #include "data_table_validation.h"
 
+#include "core/io/number_text.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -123,7 +124,7 @@ void DataTableValidation::resolve_lines(const String &p_text) {
 		int skip = 0;
 		for (const String &segment : issue.path.split("/")) {
 			if (segment.is_valid_int()) {
-				skip = segment.to_int();
+				skip = NumberText::to_int(segment);
 				continue;
 			}
 			const String key = segment.replace("~1", "/").replace("~0", "~");

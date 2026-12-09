@@ -173,7 +173,7 @@ void FlexContainer::_resort() {
 
 		Control::FlexAlign align = c->get_flex_align_self();
 		if (align == Control::FLEX_ALIGN_AUTO) {
-			align = Control::FlexAlign(Control::FLEX_ALIGN_START + align_items);
+			align = Control::FlexAlign(int(Control::FLEX_ALIGN_START) + int(align_items));
 		}
 		item.align = align;
 		items.push_back(item);
@@ -432,7 +432,7 @@ bool FlexContainer::_property_get_revert(const StringName &p_name, Variant &r_pr
 }
 
 void FlexContainer::set_direction(DirectionMode p_direction) {
-	ERR_FAIL_INDEX(p_direction, 4);
+	ERR_FAIL_INDEX(int(p_direction), 4);
 	if (direction == p_direction) {
 		return;
 	}
@@ -473,7 +473,7 @@ FlexContainer::JustifyMode FlexContainer::get_justify() const {
 }
 
 void FlexContainer::set_align_items(AlignMode p_align_items) {
-	ERR_FAIL_INDEX(p_align_items, 4);
+	ERR_FAIL_INDEX(int(p_align_items), 4);
 	if (align_items == p_align_items) {
 		return;
 	}

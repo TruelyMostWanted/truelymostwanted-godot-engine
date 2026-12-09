@@ -35,6 +35,7 @@
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/xml_writer.h"
 #include "core/math/math_funcs.h"
@@ -45,6 +46,9 @@
 #include "core/templates/sort_array.h"
 
 #include <thirdparty/grisu2/grisu2.h>
+
+// Out of line: MinGW emits the TLS init function of an `inline thread_local String` in every unit (multiple definition).
+thread_local String DataTable::last_load_error;
 
 // Inserts `p_count` default values at `p_at`.
 template <typename T>
@@ -1163,7 +1167,7 @@ Ref<DataTable> DataTable::create_matrix(const Array &p_row_keys, const PackedStr
 
 PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) const {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), PackedInt32Array());
-	ERR_FAIL_INDEX_V(p_order, SORT_ORDER_DESCENDING + 1, PackedInt32Array());
+	ERR_FAIL_INDEX_V(int(p_order), SORT_ORDER_DESCENDING + 1, PackedInt32Array());
 	const int rows = get_row_count();
 	LocalVector<Variant> keys;
 	LocalVector<uint8_t> key_present;
@@ -1191,7 +1195,7 @@ PackedInt32Array DataTable::get_sorted_rows(int p_column, SortOrder p_order) con
 
 void DataTable::sort_rows(int p_column, SortOrder p_order) {
 	ERR_FAIL_INDEX(p_column, get_column_count());
-	ERR_FAIL_INDEX(p_order, SORT_ORDER_DESCENDING + 1);
+	ERR_FAIL_INDEX(int(p_order), SORT_ORDER_DESCENDING + 1);
 	const int rows = get_row_count();
 	const int column_count = get_column_count();
 	if (rows < 2) {
@@ -2114,9 +2118,11 @@ static Variant::Type _data_table_literal_type(const String &p_text) {
 		return Variant::STRING;
 	}
 	if (p_text.is_valid_int()) {
-		return String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
+		return NumberText::int_fits(p_text) && String::num_int64(p_text.to_int()) == p_text ? Variant::INT : Variant::STRING;
 	}
-	return p_text.is_valid_float() ? Variant::FLOAT : Variant::STRING;
+	// `1e999` reads as inf and writes back as `inf`: text (#721).
+	double number = 0.0;
+	return p_text.is_valid_float() && NumberText::to_float(p_text, number) ? Variant::FLOAT : Variant::STRING;
 }
 
 // The type of a column from its cells: one type, or FLOAT for INT and FLOAT. Text cells count as the type of their literal
@@ -2350,6 +2356,10 @@ bool DataTable::convert_read_cell(Variant::Type p_type, const Variant &p_value, 
 	return _data_table_to_cell(p_type, p_value, r_value);
 }
 
+Variant::Type DataTable::infer_text_type(const LocalVector<Variant> &p_texts) {
+	return _data_table_infer_type(p_texts, true, false, true);
+}
+
 // The columns of a schema as the expected columns of a codec (binary RAW).
 static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataTableSchema> &p_schema) {
 	if (p_schema.is_null()) {
@@ -2363,10 +2373,11 @@ static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataT
 	}
 }
 
-Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
+Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const StringName &p_table_name) {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, Ref<DataTable>(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	DataTableCodecContext context = _make_context(p_options, p_text_format);
+	context.table_name = p_table_name;
 	_data_table_expect(context, p_schema);
 	RowSink sink;
 	sink.hint = p_schema;
@@ -2582,6 +2593,25 @@ Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSc
 		return Ref<DataTable>();
 	}
 	return table;
+}
+
+Ref<DataTable> DataTable::create_from_text_table(const String &p_text, Format p_format, const StringName &p_table_name, const Ref<Resource> &p_text_format) {
+	return _create_from(p_text, p_format, Ref<DataTableSchema>(), Ref<SerializerOptions>(), p_text_format, p_table_name);
+}
+
+PackedStringArray DataTable::get_file_table_names(const String &p_path) {
+	const Format format = get_format_from_path(p_path);
+	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, PackedStringArray(), vformat("No DataTable format reads \"%s\".", p_path));
+	const DataTableCodec &codec = codecs[format];
+	PackedStringArray names;
+	if (codec.get_table_names == nullptr) {
+		return names;
+	}
+	DataTableCodecContext context = _make_context(Ref<SerializerOptions>());
+	context.extension = p_path.get_extension().to_lower();
+	const Error err = codec.get_table_names(p_path, context, names);
+	ERR_FAIL_COND_V_MSG(err != OK, PackedStringArray(), vformat("Cannot read the tables of \"%s\": %s", p_path, context.error));
+	return names;
 }
 
 String DataTable::get_format_issue(Format p_format) const {
@@ -2879,6 +2909,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("load", "path", "options", "text_format"), &DataTable::load, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("save", "path", "options", "text_format"), &DataTable::save, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_static_method("DataTable", D_METHOD("load_table", "path", "schema", "options", "text_format"), &DataTable::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("get_file_table_names", "path"), &DataTable::get_file_table_names);
 	ClassDB::bind_method(D_METHOD("get_format_issue", "format"), &DataTable::get_format_issue);
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "schema", "options"), &DataTable::create_from_array, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);

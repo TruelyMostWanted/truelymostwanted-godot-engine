@@ -29,6 +29,7 @@
 /**************************************************************************/
 
 #include "core/io/data_table.h"
+#include "core/io/number_text.h"
 #include "core/io/property_filter.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
@@ -133,14 +134,14 @@ bool _nodes_from_cell(const Object *p_object, const StringName &p_property, cons
 					String name = part.strip_edges();
 					const int colon = name.rfind(":");
 					if (colon >= 0 && name.substr(colon + 1).strip_edges().is_valid_int()) {
-						next_value = name.substr(colon + 1).strip_edges().to_int();
+						next_value = NumberText::to_int(name.substr(colon + 1).strip_edges());
 						name = name.substr(0, colon).strip_edges();
 					}
 					if (name == text) {
 						r_value = next_value;
 						return true;
 					}
-					next_value = info.hint == PROPERTY_HINT_FLAGS ? next_value * 2 : next_value + 1;
+					next_value = int64_t(info.hint == PROPERTY_HINT_FLAGS ? uint64_t(next_value) * 2 : uint64_t(next_value) + 1); // Wraps (#721).
 				}
 			}
 			break;

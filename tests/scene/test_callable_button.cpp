@@ -82,10 +82,13 @@ TEST_CASE("[SceneTree][CallableButton] Pressing runs the calls, not in the edito
 	CHECK(bought == 2);
 	CHECK(last_source == button);
 
+#ifdef TOOLS_ENABLED
+	// An export template has no editor hint to set.
 	Engine::get_singleton()->set_editor_hint(true);
 	button->press();
 	Engine::get_singleton()->set_editor_hint(false);
 	CHECK(bought == 2);
+#endif // TOOLS_ENABLED
 
 	button->set_disabled(true);
 	button->press();

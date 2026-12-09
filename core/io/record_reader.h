@@ -52,7 +52,7 @@ class RecordWindow {
 public:
 	static constexpr int CHUNK_SIZE = 65536;
 	// Open record files (readers and writers): every one must be closed again (checked by the unit tests).
-	static inline SafeNumeric<int> live_count;
+	static inline SafeNumeric<int> live_count{ 0 };
 
 	Ref<FileAccess> file;
 	LocalVector<uint8_t> chunk;
@@ -379,7 +379,11 @@ class INIReader : public RecordReader {
 	GDCLASS(INIReader, RecordReader);
 
 	String prefix;
+	// The selected table is a list of `[prefix.id]` sections; false: the one section `[prefix]` (a one-row table).
 	bool listed = false;
+	// The tables of the file in file order (pass 1 of _start()): one per section prefix before '.' or '/', one per
+	// section without a separator (#728).
+	PackedStringArray file_tables;
 
 	CharString prefix_utf8;
 	// The last line given to _classify_line() was told from its bytes (not by the String code).
@@ -414,6 +418,10 @@ protected:
 public:
 	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	// C++: the tables of the opened file in file order (DataTable.get_file_table_names()).
+	PackedStringArray get_file_tables() const { return file_tables; }
+	// The table of a section name: the text before the first '.' or '/', or the whole name.
+	static String get_section_table(const String &p_section);
 };
 
 // A JSON table: an array of records, or a dictionary of records, at the root or under one root key.

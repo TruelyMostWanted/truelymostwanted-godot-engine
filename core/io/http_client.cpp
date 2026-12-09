@@ -109,6 +109,30 @@ Error HTTPClient::verify_headers(const Vector<String> &p_headers) {
 	return OK;
 }
 
+Dictionary HTTPClient::parse_headers(const PackedStringArray &p_raw_headers) {
+	Dictionary headers;
+	for (const String &line : p_raw_headers) {
+		const int colon = line.find_char(':');
+		if (colon < 1) {
+			continue;
+		}
+		const String name = line.substr(0, colon).strip_edges().to_lower();
+		const String value = line.substr(colon + 1).strip_edges();
+		if (headers.has(name)) {
+			// Repeated headers are joined as defined by RFC 9110, section 5.3.
+			headers[name] = String(headers[name]) + ", " + value;
+		} else {
+			headers[name] = value;
+		}
+	}
+	return headers;
+}
+
+const char *HTTPClient::get_method_name(Method p_method) {
+	ERR_FAIL_INDEX_V(p_method, METHOD_MAX, "");
+	return _methods[p_method];
+}
+
 Dictionary HTTPClient::_get_response_headers_as_dictionary() {
 	List<String> rh;
 	get_response_headers(&rh);

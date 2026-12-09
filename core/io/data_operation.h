@@ -66,8 +66,9 @@ private:
 	// KIND_CELLS: a null value (also an old one) is an absent cell.
 	LocalVector<int32_t> rows;
 	LocalVector<int32_t> columns;
+	// The new value of each cell, then, after the first apply, its old value: [0, n) new, [n, 2n) old.
+	// One list instead of two keeps a cell edit 16 B smaller.
 	LocalVector<Variant> values;
-	LocalVector<Variant> old_values;
 
 	// The state of the row, column and group kinds, allocated by their constructors: a cell edit stays small.
 	struct Extra {

@@ -34,6 +34,7 @@
 #include "core/input/input_event.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -145,7 +146,7 @@ bool SpriteSheetEditing::parse_rect(const String &p_text, Rect2i &r_rect) {
 		if (!part.is_valid_int()) {
 			return false;
 		}
-		values[i] = part.to_int();
+		values[i] = NumberText::to_int(part);
 	}
 	r_rect = Rect2i(values[0], values[1], values[2], values[3]);
 	return true;

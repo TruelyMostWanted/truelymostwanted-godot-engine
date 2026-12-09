@@ -374,7 +374,9 @@ TEST_CASE("[TranslationCSV] Data CSV logs one warning, not one error per column"
 	int warnings;
 	{
 		CSVImportMessageCounter counter;
+		ERR_PRINT_OFF;
 		result = import_csv_translation->import(2810001, path, "", options, nullptr, &gen_files);
+		ERR_PRINT_ON;
 		errors = counter.errors;
 		warnings = counter.warnings;
 	}
@@ -401,7 +403,9 @@ TEST_CASE("[TranslationCSV] Header problems are reported once per file") {
 	int warnings;
 	{
 		CSVImportMessageCounter counter;
+		ERR_PRINT_OFF;
 		result = import_csv_translation->import(2810002, path, "", options, nullptr, &gen_files);
+		ERR_PRINT_ON;
 		errors = counter.errors;
 		warnings = counter.warnings;
 	}
@@ -430,7 +434,9 @@ TEST_CASE("[TranslationCSV] A second ?context column is reported and ignored") {
 	int errors;
 	{
 		CSVImportMessageCounter counter;
+		ERR_PRINT_OFF;
 		result = import_csv_translation->import(2800001, path, "", options, nullptr, &gen_files);
+		ERR_PRINT_ON;
 		errors = counter.errors;
 	}
 

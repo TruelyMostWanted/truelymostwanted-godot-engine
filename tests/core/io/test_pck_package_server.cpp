@@ -604,6 +604,7 @@ static void _mount_in_thread(void *p_path) {
 }
 
 TEST_CASE("[PCKPackageServer] Empty packs and mounts on other threads report to the signal") {
+	TestPackMountGuard pack_mount_guard; // mount() must not switch `res://` directory access for later tests.
 	PCKPackageServer *server = PCKPackageServer::get_singleton();
 	PackedData *packed_data = PackedData::get_singleton();
 	REQUIRE(packed_data);
