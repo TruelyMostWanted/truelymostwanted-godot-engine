@@ -665,6 +665,27 @@ void ProjectSettings::_convert_to_last_version(int p_from_version) {
 	// Automatically adds overrides for project settings that were changed to editor settings.
 	_handle_editor_setting_compat("editor/script/search_in_file_extensions", "text_editor/behavior/general/find_in_file_extensions");
 #endif // DISABLE_DEPRECATED
+
+	migrate_analytics_settings();
+}
+
+// Truely (#638): statistics/* and achievements/* of #659 moved under analytics/. An existing new key wins.
+void ProjectSettings::migrate_analytics_settings() {
+	for (const char *domain : { "statistics", "achievements" }) {
+		const bool is_statistics = String(domain) == "statistics";
+		const String keys[] = { is_statistics ? "values" : "states", "enabled", "definitions", "auto_save", "auto_save_interval", "auto_load_packs" };
+		for (const String &key : keys) {
+			const String old_name = String(domain) + "/" + key;
+			if (!has_setting(old_name)) {
+				continue;
+			}
+			const String new_name = "analytics/" + old_name;
+			if (!has_setting(new_name)) {
+				set_setting(new_name, get_setting(old_name));
+			}
+			set_setting(old_name, Variant());
+		}
+	}
 }
 
 #ifndef DISABLE_DEPRECATED

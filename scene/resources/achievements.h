@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
 #include "scene/resources/achievement.h"
@@ -62,4 +63,19 @@ public:
 	// Replaces the content with the JSON text of an achievements.json. Icon paths are relative to `p_base_dir` or absolute.
 	Error parse_json(const String &p_text, const String &p_base_dir = String());
 	String to_json() const;
+
+	// The entries as a table, one row per achievement (columns id, display_name, description, icon and icon_locked as
+	// resource paths, hidden, hidden_text, category, order, match_mode "all" or "any", conditions as text). The text of
+	// `conditions` is `<statistic id> <op> <value>` with `;` between conditions, `<op>` one of `== != < <= > >=`, for
+	// example `games_played >= 1; meatpack/kills > 10`. `id` and `priority` of the resource are not part of the table.
+	Ref<DataTable> to_data_table() const;
+	// Replaces the entries by the rows of the table. A row with an id of an existing entry updates that entry; a row
+	// without id is skipped. A condition text that does not parse, or an icon that does not load, keeps the old value of
+	// that cell and makes the result ERR_PARSE_ERROR; ERR_INVALID_DATA (nothing changed) for a missing `id` column,
+	// a double id or an unknown match_mode.
+	Error set_from_data_table(const Ref<DataTable> &p_table);
+
+	// The condition text of a list of conditions, and its inverse; `r_error` names the part that does not parse.
+	static String conditions_to_text(const TypedArray<AchievementCondition> &p_conditions);
+	static Error parse_conditions_text(const String &p_text, TypedArray<AchievementCondition> &r_conditions, String &r_error);
 };
