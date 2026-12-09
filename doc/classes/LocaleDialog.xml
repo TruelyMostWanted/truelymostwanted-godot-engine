@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LocaleDialog" inherits="ConfirmationDialog" api_type="core" keywords="language, locale, country, picker, dialog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A dialog with a [LocalePicker] to pick a locale.
+	</brief_description>
+	<description>
+		[LocaleDialog] is a [ConfirmationDialog] that holds a [LocalePicker] ([method get_picker]). The OK button is enabled once a language is picked; OK, or activating an entry, emits [signal locale_selected] and closes the dialog. The dialog never changes the language of the game: set it yourself in the handler of the signal.
+		The picker gets the focus when the dialog opens, so the dialog works with keyboard and gamepad.
+		[codeblocks]
+		[gdscript]
+		var dialog = LocaleDialog.new()
+		dialog.project_locales_only = true
+		dialog.locale_selected.connect(func(locale): TranslationServer.set_locale(locale))
+		add_child(dialog)
+		dialog.locale = TranslationServer.get_locale()
+		dialog.popup_locale_dialog()
+		[/gdscript]
+		[csharp]
+		var dialog = new LocaleDialog();
+		dialog.ProjectLocalesOnly = true;
+		dialog.LocaleSelected += (locale) =&gt; TranslationServer.SetLocale(locale);
+		AddChild(dialog);
+		dialog.Locale = TranslationServer.GetLocale();
+		dialog.PopupLocaleDialog();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_picker" qualifiers="const">
+			<return type="LocalePicker" />
+			<description>
+				Returns the [LocalePicker] of the dialog, for example to connect [signal LocalePicker.locale_selected] or to set [member LocalePicker.filter_text]. It belongs to the dialog: do not free it.
+			</description>
+		</method>
+		<method name="popup_locale_dialog">
+			<return type="void" />
+			<description>
+				Opens the dialog in the center of its parent window with a size of up to 640 by 480 pixels, at most 80% of the parent.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="locale" type="String" setter="set_locale" getter="get_locale" default="&quot;&quot;">
+			The picked locale, see [member LocalePicker.locale].
+		</member>
+		<member name="project_locales_only" type="bool" setter="set_project_locales_only" getter="is_project_locales_only" default="false">
+			Limits the lists to the locales of the project, see [member LocalePicker.project_locales_only].
+		</member>
+	</members>
+	<signals>
+		<signal name="locale_selected">
+			<param index="0" name="locale" type="String" />
+			<description>
+				Emitted when the player confirms a locale with OK or by activating an entry.
+			</description>
+		</signal>
+	</signals>
+</class>
