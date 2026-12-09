@@ -570,23 +570,72 @@ TEST_CASE("[Audio][AudioStreamTags] Import options show the file values as place
 			CHECK(option.default_value == "");
 		} else if (option.option.name == "info/track_number") {
 			found_track = true;
-			CHECK(option.option.type == Variant::INT);
-			CHECK(option.default_value == Variant(0));
+			// Numbers are text options too, so the Import dock can show the file value as placeholder.
+			CHECK(option.option.type == Variant::STRING);
+			CHECK(option.option.hint == PROPERTY_HINT_PLACEHOLDER_TEXT);
+			CHECK(option.option.hint_string == "3");
+			CHECK(option.default_value == "");
+		} else if (option.option.name == "info/track_count") {
+			CHECK(option.option.hint_string == "12");
+		} else if (option.option.name == "info/disc_number") {
+			CHECK(option.option.hint_string == "1");
+		} else if (option.option.name == "info/disc_count") {
+			CHECK(option.option.hint_string == "2");
+		} else if (option.option.name == "info/year") {
+			CHECK(option.option.hint_string == "2001");
 		}
 	}
 	CHECK(found_title);
 	CHECK(found_track);
 
-	// Empty options keep the file values; typed text overrides.
+	// Empty options keep the file values; typed text overrides, also for numbers (text from the Import dock,
+	// integers from the Inspector and older .import files).
 	Ref<AudioStream> stream = AudioStream::load_info(path);
 	REQUIRE(stream.is_valid());
 	values["info/title"] = "Override";
-	values["info/track_number"] = 7;
+	values["info/track_number"] = " 7 ";
+	values["info/disc_number"] = 4;
 	AudioStreamTags::apply_import_options(stream.ptr(), path, values);
 	CHECK(stream->get_title() == "Override");
 	CHECK(stream->get_track_number() == 7);
+	CHECK(stream->get_disc_number() == 4);
 	CHECK(stream->get_artist() == U"Café");
 	CHECK(stream->get_year() == 2001);
+
+	// "0" is no override; text that is not a whole number warns and keeps the file value.
+	stream = AudioStream::load_info(path);
+	REQUIRE(stream.is_valid());
+	values["info/track_number"] = "0";
+	values["info/year"] = "soon";
+	ERR_PRINT_OFF;
+	AudioStreamTags::apply_import_options(stream.ptr(), path, values);
+	ERR_PRINT_ON;
+	CHECK(stream->get_track_number() == 3);
+	CHECK(stream->get_year() == 2001);
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Import options of a missing or unreadable file have empty placeholders and print nothing") {
+	const String path = TestUtils::get_temp_path("track_info_corrupt.mp3");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	const uint8_t garbage[] = { 'n', 'o', 't', ' ', 'a', 'u', 'd', 'i', 'o' };
+	file->store_buffer(garbage, sizeof(garbage));
+	file->close();
+
+	ErrorDetector errors;
+	for (const String &source : { path, TestUtils::get_temp_path("track_info_missing.mp3") }) {
+		// Twice: the second call is answered from the cache.
+		for (int i = 0; i < 2; i++) {
+			List<ResourceImporter::ImportOption> options;
+			AudioStreamTags::get_import_options(source, &options);
+			for (const ResourceImporter::ImportOption &option : options) {
+				if (option.option.hint == PROPERTY_HINT_PLACEHOLDER_TEXT) {
+					CHECK(option.option.hint_string.is_empty());
+				}
+			}
+		}
+	}
+	CHECK_FALSE(errors.has_error);
 }
 #endif
 
@@ -603,7 +652,7 @@ TEST_CASE("[Audio][AudioStreamTags] Import options include one override per fiel
 	}
 	CHECK(defaults.has("info/read_file_tags"));
 	CHECK(defaults["info/title"] == Variant(String()));
-	CHECK(defaults["info/track_number"] == Variant(0));
+	CHECK(defaults["info/track_number"] == Variant(String()));
 	REQUIRE(defaults.has("info/cover"));
 	CHECK(defaults["info/cover"] == Variant(String()));
 }

@@ -180,7 +180,10 @@ void EditorInspectorPluginAudioStreamInfo::parse_begin(Object *p_object) {
 	}
 	view->saved.clear();
 	for (const KeyValue<StringName, Variant> &E : defaults) {
-		const Variant value = config->get_value("params", "info/" + String(E.key), E.value);
+		Variant value = config->get_value("params", "info/" + String(E.key), E.value);
+		if (E.value.get_type() == Variant::INT && value.get_type() == Variant::STRING) {
+			value = String(value).strip_edges().to_int(); // The Import dock stores numbers as text.
+		}
 		if (value.booleanize()) {
 			view->saved[E.key] = value;
 		}
@@ -316,7 +319,10 @@ EditorInspectorPluginAudioStreamInfo::EditorInspectorPluginAudioStreamInfo() {
 	AudioStreamTags::get_import_options(String(), &options);
 	for (const ResourceImporter::ImportOption &option : options) {
 		if (option.option.name.begins_with("info/") && option.option.name != "info/read_file_tags") {
-			defaults.insert(option.option.name.trim_prefix("info/"), option.default_value);
+			const String field = option.option.name.trim_prefix("info/");
+			// Numbers are text in the Import dock (for the placeholder) but integers in the Inspector.
+			const bool is_number = ClassDB::get_property_type("AudioStream", field) == Variant::INT;
+			defaults.insert(field, is_number ? Variant(0) : option.default_value);
 		}
 	}
 }

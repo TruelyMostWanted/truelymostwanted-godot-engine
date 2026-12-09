@@ -39,6 +39,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
+#include "core/os/mutex.h"
 #include "scene/resources/image_texture.h"
 #include "servers/subtitle/subtitle.h"
 
@@ -515,6 +516,67 @@ Vector<uint8_t> read_cover_file(const String &p_path) {
 	return image->save_png_to_buffer();
 }
 
+// track_number, track_count, disc_number, disc_count, year: integers in the stream, text in the import options.
+bool is_number_field(int p_index) {
+	return p_index >= 4 && p_index <= 8;
+}
+
+// Reads the track information of an open source file; null for an unknown or corrupt file, without an error.
+Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file) {
+	const uint64_t size = p_file->get_length();
+	const Vector<uint8_t> head = read_at(p_file, 0, 12);
+	if (head.size() >= 12 && memcmp(head.ptr(), "RIFF", 4) == 0) {
+		return load_wav_info(p_file, size);
+	} else if (head.size() >= 4 && memcmp(head.ptr(), "OggS", 4) == 0) {
+		return load_ogg_info(p_file, size);
+	}
+	return load_mp3_info(p_file, size);
+}
+
+// The placeholders of the "info/" import options per source file and modified time: EditorFileSystem asks for the
+// options on every import too, so the tags are read once per change of the file, not on every call.
+struct InfoPlaceholders {
+	uint64_t modified_time = 0;
+	Vector<String> texts;
+};
+BinaryMutex info_placeholders_mutex;
+HashMap<String, InfoPlaceholders> info_placeholders;
+constexpr uint32_t INFO_PLACEHOLDERS_MAX = 256;
+
+Vector<String> get_info_placeholders(const String &p_path) {
+	if (p_path.is_empty() || !FileAccess::exists(p_path)) {
+		return Vector<String>();
+	}
+	const uint64_t modified_time = FileAccess::get_modified_time(p_path);
+	{
+		MutexLock lock(info_placeholders_mutex);
+		const InfoPlaceholders *cached = info_placeholders.getptr(p_path);
+		if (cached && cached->modified_time == modified_time) {
+			return cached->texts;
+		}
+	}
+	InfoPlaceholders entry;
+	entry.modified_time = modified_time;
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	const Ref<AudioStream> info = file.is_valid() ? load_file_info(file) : Ref<AudioStream>();
+	if (info.is_valid()) {
+		for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
+			const Variant value = info->get(info_fields[i]);
+			if (is_number_field(i)) {
+				entry.texts.push_back(int64_t(value) > 0 ? String::num_int64(value) : String());
+			} else {
+				entry.texts.push_back(String(value).replace("\n", " "));
+			}
+		}
+	}
+	MutexLock lock(info_placeholders_mutex);
+	if (info_placeholders.size() >= INFO_PLACEHOLDERS_MAX) {
+		info_placeholders.clear();
+	}
+	info_placeholders[p_path] = entry;
+	return entry.texts;
+}
+
 } // namespace
 
 int64_t AudioStreamTags::get_id3v2_size(const uint8_t *p_data, int64_t p_size) {
@@ -781,37 +843,18 @@ Ref<AudioStream> AudioStreamTags::load_info(const String &p_path) {
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	ERR_FAIL_COND_V_MSG(file.is_null(), Ref<AudioStream>(), vformat("Cannot open audio file \"%s\".", p_path));
-	const uint64_t size = file->get_length();
-	const Vector<uint8_t> head = read_at(file, 0, 12);
-	Ref<AudioStream> stream;
-	if (head.size() >= 12 && memcmp(head.ptr(), "RIFF", 4) == 0) {
-		stream = load_wav_info(file, size);
-	} else if (head.size() >= 4 && memcmp(head.ptr(), "OggS", 4) == 0) {
-		stream = load_ogg_info(file, size);
-	} else {
-		stream = load_mp3_info(file, size);
-	}
+	const Ref<AudioStream> stream = load_file_info(file);
 	ERR_FAIL_COND_V_MSG(stream.is_null(), stream, vformat("Cannot read audio info of \"%s\".", p_path));
 	return stream;
 }
 
 void AudioStreamTags::get_import_options(const String &p_path, List<ResourceImporter::ImportOption> *r_options) {
 	// The values read from the file are shown as placeholder text, so the Import dock is not empty
-	// while an empty field still means "from the file" on every reimport.
-	Ref<AudioStream> info;
-	if (!p_path.is_empty() && FileAccess::exists(p_path)) {
-		info = load_info(p_path);
-	}
+	// while an empty field still means "from the file" on every reimport. Numbers are text options for the same reason.
+	const Vector<String> placeholders = get_info_placeholders(p_path);
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::BOOL, "info/read_file_tags"), true));
 	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
-		const bool is_number = i >= 4 && i <= 8;
-		if (is_number) {
-			// An integer property cannot show a placeholder; the Inspector shows the file value of numbers.
-			r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::INT, String("info/") + info_fields[i]), 0));
-			continue;
-		}
-		String placeholder = info.is_valid() ? String(info->get(info_fields[i])) : String();
-		placeholder = placeholder.replace("\n", " ").replace(",", ";"); // "," separates hint fields.
+		const String placeholder = i < placeholders.size() ? placeholders[i] : String();
 		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, String("info/") + info_fields[i], PROPERTY_HINT_PLACEHOLDER_TEXT, placeholder), String()));
 	}
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "info/cover", PROPERTY_HINT_FILE, COVER_PATH_HINT), String()));
@@ -826,12 +869,24 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 	} else if (!GLOBAL_GET_CACHED(bool, "audio/info/read_file_tags")) {
 		read_tags(p_stream, FileAccess::get_file_as_bytes(p_source_file)); // The loader skipped them.
 	}
-	for (const char *field : info_fields) {
-		const Variant *value = p_options.getptr(StringName(String("info/") + field));
+	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
+		const Variant *value = p_options.getptr(StringName(String("info/") + info_fields[i]));
 		if (!value || !value->booleanize()) {
 			continue;
 		}
-		p_stream->set(field, *value);
+		Variant field_value = *value;
+		if (is_number_field(i) && value->get_type() == Variant::STRING) {
+			// The Import dock stores numbers as text; the Inspector and older .import files store integers.
+			const String text = String(*value).strip_edges();
+			if (!text.is_valid_int()) {
+				WARN_PRINT(vformat("The import option \"info/%s\" of \"%s\" is not a whole number: \"%s\". The value of the file is kept.", info_fields[i], p_source_file, text));
+				continue;
+			}
+			field_value = text.to_int();
+		}
+		if (field_value.booleanize()) {
+			p_stream->set(info_fields[i], field_value);
+		}
 	}
 	const Variant *cover_path = p_options.getptr("info/cover");
 	if (cover_path && !String(*cover_path).is_empty()) {
