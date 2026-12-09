@@ -2489,6 +2489,9 @@ bool ResourceFormatSaverBinary::recognize(const Ref<Resource> &p_resource) const
 }
 
 void ResourceFormatSaverBinary::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
+	if (ResourceOwnFormats::has(p_resource)) {
+		return;
+	}
 	String base = p_resource->get_base_extension().to_lower();
 	p_extensions->push_back(base);
 	if (base != "res") {

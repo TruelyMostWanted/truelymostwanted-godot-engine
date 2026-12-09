@@ -2284,6 +2284,9 @@ bool ResourceFormatSaverText::recognize(const Ref<Resource> &p_resource) const {
 }
 
 void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
+	if (ResourceOwnFormats::has(p_resource)) {
+		return;
+	}
 	if (Ref<PackedScene>(p_resource).is_valid()) {
 		p_extensions->push_back("tscn"); // Text scene.
 	} else {

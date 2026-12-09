@@ -297,19 +297,10 @@ TEST_CASE("[Subtitle][SRT] ResourceLoader and ResourceSaver") {
 	CHECK(from_file->load_from_file(path) == OK);
 	CHECK(from_file->get_segment_count() == 2);
 
-	// As .tres, every property is kept.
-	subtitle->get_segment(0)->set_speaker("narrator");
-	subtitle->get_segment(0)->set_placement(SubtitleSegment::PLACEMENT_TOP);
-	subtitle->set_language("de");
-	subtitle->set_time_offset(-1.0);
+	// .tres and .res are not subtitle formats: a file save is refused (#233).
 	const String tres_path = TestUtils::get_temp_path("subtitle_test.tres");
-	REQUIRE(ResourceSaver::save(subtitle, tres_path) == OK);
-	Ref<Subtitle> tres = ResourceLoader::load(tres_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(tres.is_valid());
-	CHECK(tres->get_language() == "de");
-	CHECK(tres->get_time_offset() == -1.0);
-	CHECK(tres->get_segment(0)->get_speaker() == StringName("narrator"));
-	CHECK(tres->get_segment(0)->get_placement() == SubtitleSegment::PLACEMENT_TOP);
+	CHECK(ResourceSaver::save(subtitle, tres_path) != OK);
+	CHECK_FALSE(FileAccess::exists(tres_path));
 }
 
 TEST_CASE("[Subtitle] Changes of a segment reach the subtitle") {
