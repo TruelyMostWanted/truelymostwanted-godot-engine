@@ -43,6 +43,7 @@ TEST_FORCE_LINK(test_clock_label)
 
 namespace TestClockLabel {
 
+#ifndef ADVANCED_GUI_DISABLED
 static Ref<Clock> make_clock(const StringName &p_name, Clock::ClockKind p_kind, double p_start = 0.0) {
 	Ref<Clock> clock;
 	clock.instantiate();
@@ -73,7 +74,6 @@ static bool has_property(Object *p_object, const String &p_name, PropertyHint p_
 	return false;
 }
 
-#ifndef ADVANCED_GUI_DISABLED
 TEST_CASE("[SceneTree][ClockLabel] Shows the clock and follows the refresh unit") {
 	TimeServer *server = TimeServer::get_singleton();
 	server->add_clock(make_clock("world", Clock::CLOCK_KIND_SIMULATION, 9.0 * HOUR));
