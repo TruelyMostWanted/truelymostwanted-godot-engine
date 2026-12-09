@@ -278,10 +278,10 @@ TEST_CASE("[SceneTree][InputActionOptionButton] Own actions, built-in actions on
 
 TEST_CASE("[SceneTree][TTSVoiceOptionButton] Default first; without text-to-speech the button is disabled") {
 	TTSVoiceOptionButton *button = memnew(TTSVoiceOptionButton);
-	button->set_language("en");
+	button->set_voice_language("en");
 	SceneTree::get_singleton()->get_root()->add_child(button);
 
-	CHECK(button->get_language() == "en");
+	CHECK(button->get_voice_language() == "en");
 	CHECK(String(button->get_item_metadata(0)).is_empty());
 	CHECK(button->get_selected() == 0);
 	CHECK(button->is_disabled() == !TTSVoiceOptionButton::is_tts_available());

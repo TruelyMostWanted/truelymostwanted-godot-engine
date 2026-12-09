@@ -4,18 +4,18 @@
 		A menu that lists the text-to-speech voices of the system.
 	</brief_description>
 	<description>
-		[TTSVoiceOptionButton] is an [OptionButton] that lists "Default" (an empty voice id, the voice of the system) and the voices of [method DisplayServer.tts_get_voices] whose language starts with [member language], as [code]name (language)[/code]. The list is built when the button enters the scene tree and each time the popup opens.
+		[TTSVoiceOptionButton] is an [OptionButton] that lists "Default" (an empty voice id, the voice of the system) and the voices of [method DisplayServer.tts_get_voices] whose language starts with [member voice_language], as [code]name (language)[/code]. The list is built when the button enters the scene tree and each time the popup opens.
 		Selecting an entry emits [signal voice_selected] with the voice id, which [method DisplayServer.tts_speak] and [TTSPersona] accept. A stored voice that this system does not have stays in the list.
 		[codeblocks]
 		[gdscript]
 		var voices = TTSVoiceOptionButton.new()
-		voices.language = "en"
+		voices.voice_language = "en"
 		voices.voice_selected.connect(func(voice): print("Voice: ", voice))
 		add_child(voices)
 		[/gdscript]
 		[csharp]
 		var voices = new TtsVoiceOptionButton();
-		voices.Language = "en";
+		voices.VoiceLanguage = "en";
 		voices.VoiceSelected += (voice) =&gt; GD.Print("Voice: ", voice);
 		AddChild(voices);
 		[/csharp]
@@ -40,11 +40,11 @@
 		</method>
 	</methods>
 	<members>
-		<member name="language" type="String" setter="set_language" getter="get_language" default="&quot;&quot;">
-			Lists only voices whose language code starts with this text, for example [code]"en"[/code] for [code]en_US[/code] and [code]en_GB[/code]. Empty lists all voices.
-		</member>
 		<member name="voice" type="String" setter="set_voice" getter="get_voice" default="&quot;&quot;">
 			The id of the selected voice. Empty is "Default".
+		</member>
+		<member name="voice_language" type="String" setter="set_voice_language" getter="get_voice_language" default="&quot;&quot;">
+			Lists only voices whose language code starts with this text, for example [code]"en"[/code] for [code]en_US[/code] and [code]en_GB[/code]. Empty lists all voices.
 		</member>
 	</members>
 	<signals>

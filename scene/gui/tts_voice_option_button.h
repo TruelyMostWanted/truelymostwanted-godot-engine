@@ -33,7 +33,7 @@
 #include "scene/gui/option_button.h"
 
 // A text-to-speech voice menu (#750): "Default" (an empty voice id), then DisplayServer.tts_get_voices() whose language
-// starts with `language` (empty: all), as "name (language)". With text-to-speech off
+// starts with `voice_language` (empty: all), as "name (language)". With text-to-speech off
 // (ProjectSettings audio/general/text_to_speech) or a display server without it, only "Default" is listed and the
 // button is disabled. The list is rebuilt when the button enters the tree and when the popup opens.
 // Selecting an entry emits `voice_selected`. In the editor the list stays empty.
@@ -41,7 +41,7 @@ class TTSVoiceOptionButton : public OptionButton {
 	GDCLASS(TTSVoiceOptionButton, OptionButton);
 
 	String voice;
-	String language;
+	String voice_language;
 
 	void _on_item_selected(int p_idx);
 	void _refresh_if_inside_tree();
@@ -56,8 +56,8 @@ public:
 
 	void set_voice(const String &p_voice);
 	String get_voice() const;
-	void set_language(const String &p_language);
-	String get_language() const;
+	void set_voice_language(const String &p_voice_language);
+	String get_voice_language() const;
 
 	// Rebuilds the list from the voices of the system.
 	void refresh();

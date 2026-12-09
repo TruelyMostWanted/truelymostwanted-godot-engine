@@ -81,11 +81,11 @@ void TTSVoiceOptionButton::refresh() {
 		for (int i = 0; i < voices.size(); i++) {
 			const Dictionary entry = voices[i];
 			const String id = entry.get("id", String());
-			const String voice_language = entry.get("language", String());
-			if (id.is_empty() || !voice_language.begins_with(language)) {
+			const String entry_language = entry.get("language", String());
+			if (id.is_empty() || !entry_language.begins_with(voice_language)) {
 				continue;
 			}
-			add_item(vformat("%s (%s)", entry.get("name", id), voice_language));
+			add_item(vformat("%s (%s)", entry.get("name", id), entry_language));
 			set_item_metadata(get_item_count() - 1, id);
 			if (id == voice) {
 				selected_item = get_item_count() - 1;
@@ -114,16 +114,16 @@ String TTSVoiceOptionButton::get_voice() const {
 	return voice;
 }
 
-void TTSVoiceOptionButton::set_language(const String &p_language) {
-	if (language == p_language) {
+void TTSVoiceOptionButton::set_voice_language(const String &p_voice_language) {
+	if (voice_language == p_voice_language) {
 		return;
 	}
-	language = p_language;
+	voice_language = p_voice_language;
 	_refresh_if_inside_tree();
 }
 
-String TTSVoiceOptionButton::get_language() const {
-	return language;
+String TTSVoiceOptionButton::get_voice_language() const {
+	return voice_language;
 }
 
 void TTSVoiceOptionButton::_bind_methods() {
@@ -131,12 +131,12 @@ void TTSVoiceOptionButton::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_voice", "voice"), &TTSVoiceOptionButton::set_voice);
 	ClassDB::bind_method(D_METHOD("get_voice"), &TTSVoiceOptionButton::get_voice);
-	ClassDB::bind_method(D_METHOD("set_language", "language"), &TTSVoiceOptionButton::set_language);
-	ClassDB::bind_method(D_METHOD("get_language"), &TTSVoiceOptionButton::get_language);
+	ClassDB::bind_method(D_METHOD("set_voice_language", "voice_language"), &TTSVoiceOptionButton::set_voice_language);
+	ClassDB::bind_method(D_METHOD("get_voice_language"), &TTSVoiceOptionButton::get_voice_language);
 	ClassDB::bind_method(D_METHOD("refresh"), &TTSVoiceOptionButton::refresh);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "voice"), "set_voice", "get_voice");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "language", PROPERTY_HINT_LOCALE_ID), "set_language", "get_language");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "voice_language", PROPERTY_HINT_LOCALE_ID), "set_voice_language", "get_voice_language");
 
 	ADD_SIGNAL(MethodInfo("voice_selected", PropertyInfo(Variant::STRING, "voice")));
 }
