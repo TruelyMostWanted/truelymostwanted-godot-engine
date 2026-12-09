@@ -102,6 +102,7 @@
 #include "servers/settings/render_effect_settings_server.h"
 #include "servers/settings/render_quality_settings.h"
 #include "servers/settings/render_quality_settings_server.h"
+#include "servers/settings/settings.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/shadow_settings.h"
@@ -265,6 +266,7 @@ void register_server_types() {
 	settings_server_manager = memnew(SettingsServerManager);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("SettingsServerManager", SettingsServerManager::get_singleton(), "SettingsServerManager"));
 
+	GDREGISTER_VIRTUAL_CLASS(Settings);
 	GDREGISTER_CLASS(AudioDeviceSettings);
 	GDREGISTER_CLASS(AudioBusSetting);
 	GDREGISTER_CLASS(AudioBusSettings);

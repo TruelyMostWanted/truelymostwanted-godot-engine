@@ -43,6 +43,7 @@ TEST_FORCE_LINK(test_settings_server)
 #include "core/object/message_queue.h"
 #include "core/variant/typed_array.h"
 #include "servers/settings/record_settings_server.h"
+#include "servers/settings/settings.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "tests/signal_watcher.h"
@@ -59,8 +60,8 @@ struct TestEngine {
 	static double get_volume() { return volume; }
 };
 
-class TestDomainSettings : public Resource {
-	GDCLASS(TestDomainSettings, Resource);
+class TestDomainSettings : public Settings {
+	GDCLASS(TestDomainSettings, Settings);
 
 	double volume = 0.5;
 	int quality = 1;
@@ -167,8 +168,8 @@ public:
 	int64_t get_level() const { return level; }
 };
 
-class TestListSettings : public Resource {
-	GDCLASS(TestListSettings, Resource);
+class TestListSettings : public Settings {
+	GDCLASS(TestListSettings, Settings);
 
 	TypedArray<TestListEntry> entries;
 

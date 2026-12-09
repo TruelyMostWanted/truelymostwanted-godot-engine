@@ -30,12 +30,12 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "servers/settings/settings.h"
 
 // Data of the `language` settings domain (#17). No engine dependency: LanguageSettingsServer pushes the
 // values to TranslationServer and the root window.
-class LanguageSettings : public Resource {
-	GDCLASS(LanguageSettings, Resource);
+class LanguageSettings : public Settings {
+	GDCLASS(LanguageSettings, Settings);
 
 	String locale; // Empty: follow the OS (or the test locale of the project).
 	// Locale channels (#357), empty: same as `locale`.

@@ -30,16 +30,16 @@
 
 #pragma once
 
-#include "core/io/resource.h"
 #include "core/variant/dictionary.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
+#include "servers/settings/settings.h"
 
 // Data of the `window` settings domain (#20): the main window (mode, size, screen, position, flags,
 // V-Sync, content scale, HDR) and the stored states of further windows, keyed by node path.
 // WindowSettingsServer pushes the values to DisplayServer and the root window.
-class WindowSettings : public Resource {
-	GDCLASS(WindowSettings, Resource);
+class WindowSettings : public Settings {
+	GDCLASS(WindowSettings, Settings);
 
 	DisplayServerEnums::WindowMode window_mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
 	Size2i window_size = Size2i(1152, 648);

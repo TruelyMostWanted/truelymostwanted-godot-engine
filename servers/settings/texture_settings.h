@@ -30,16 +30,16 @@
 
 #pragma once
 
-#include "core/io/resource.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/settings/settings.h"
 
 // Data of the `texture` settings domain (#22): texture filtering (anisotropic filtering, mipmap bias,
 // light projector and decal filter) and Canvas2D (default canvas item texture filter and repeat, pixel snap,
 // SDF oversize and scale, canvas shadow atlas size).
 // TextureSettingsServer pushes the values to the root Viewport (and further viewports) and RenderingServer.
-class TextureSettings : public Resource {
-	GDCLASS(TextureSettings, Resource);
+class TextureSettings : public Settings {
+	GDCLASS(TextureSettings, Settings);
 
 	Viewport::AnisotropicFiltering anisotropic_filtering_level = Viewport::ANISOTROPY_4X;
 	float texture_mipmap_bias = 0.0;

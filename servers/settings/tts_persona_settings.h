@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
+#include "servers/settings/settings.h"
 #include "servers/tts/tts_persona.h"
 
 // One persona of the `tts_personas` settings domain (TTSPersonaSettingsServer): the values of a TTSPersona
@@ -76,8 +77,8 @@ public:
 };
 
 // Settings of the `tts_personas` domain: the player's personas. It holds nothing but the list, so it can be stored as CSV.
-class TTSPersonaSettings : public Resource {
-	GDCLASS(TTSPersonaSettings, Resource);
+class TTSPersonaSettings : public Settings {
+	GDCLASS(TTSPersonaSettings, Settings);
 
 	TypedArray<TTSPersonaSetting> personas;
 

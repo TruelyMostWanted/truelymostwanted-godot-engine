@@ -30,12 +30,12 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "servers/settings/settings.h"
 
 // Data of the `input` settings domain (#19). No engine dependency: InputSettingsServer pushes the three
 // Input options and offers helpers for the game-side values (sensitivity, inversion, deadzone, ...).
-class InputSettings : public Resource {
-	GDCLASS(InputSettings, Resource);
+class InputSettings : public Settings {
+	GDCLASS(InputSettings, Settings);
 
 	float keyboard_sensitivity = 1.0;
 	bool keyboard_x_inverted = false;

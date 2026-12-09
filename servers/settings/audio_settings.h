@@ -32,12 +32,13 @@
 
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
+#include "servers/settings/settings.h"
 
 // Data of the audio settings domains (#16). No engine dependency: the servers push the values to AudioServer.
 
 // Settings of the `audio_device` domain (AudioDeviceSettingsServer): the output and the input device.
-class AudioDeviceSettings : public Resource {
-	GDCLASS(AudioDeviceSettings, Resource);
+class AudioDeviceSettings : public Settings {
+	GDCLASS(AudioDeviceSettings, Settings);
 
 	String output_device = "Default";
 	String input_device = "Default";
@@ -104,8 +105,8 @@ public:
 };
 
 // Settings of the `audio_bus` domain: one record per player bus. In `res://` it is also a preset (AudioBusSettingsServer::apply_preset()). It is the file of the domain as well (CSV: one line per bus).
-class AudioBusSettings : public Resource {
-	GDCLASS(AudioBusSettings, Resource);
+class AudioBusSettings : public Settings {
+	GDCLASS(AudioBusSettings, Settings);
 
 	TypedArray<AudioBusSetting> buses;
 
