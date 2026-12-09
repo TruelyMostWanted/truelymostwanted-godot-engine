@@ -198,7 +198,8 @@ void Timer::_apply_timer_info() {
 		physics = (bits & 1) != 0;
 		ignore_time_scale = (bits & 4) != 0;
 	} else if (clock != StringName()) {
-		if (!TimeServer::get_singleton()->has_clock(clock)) {
+		// The editor does not start the clocks of the project (`time/clocks`), so it can't know them.
+		if (!Engine::get_singleton()->is_editor_hint() && !TimeServer::get_singleton()->has_clock(clock)) {
 			WARN_PRINT(vformat("Timer '%s': no clock named '%s'; the timer uses a built-in clock.", get_name(), clock));
 		}
 	}

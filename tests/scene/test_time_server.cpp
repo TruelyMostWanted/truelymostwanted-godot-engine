@@ -1196,4 +1196,34 @@ TEST_CASE("[SceneTree][TimeServer] Timer node: a user clock in TimerInfo.clock r
 	server->remove_clock("fast");
 }
 
+TEST_CASE("[SceneTree][TimeServer] Date of another time and days from a date") {
+	TimeServer *server = TimeServer::get_singleton();
+	Ref<ClockCalendar> calendar;
+	calendar.instantiate();
+	PackedInt32Array days;
+	days.push_back(30);
+	days.push_back(40);
+	calendar->set_days_per_month(days);
+	// The inverse of split_days(): every day of three years comes back as itself.
+	for (int64_t day_index = -5; day_index < 3 * 70; day_index++) {
+		int64_t year;
+		int month, day, weekday;
+		calendar->split_days(day_index, year, month, day, weekday);
+		CHECK(calendar->days_from_date(year, month, day) == day_index);
+	}
+	CHECK(calendar->days_from_date(1, 1, 1) == 0);
+	CHECK(calendar->days_from_date(2, 2, 1) == 70 + 30);
+
+	Ref<Clock> world = make_clock("dated", Clock::CLOCK_KIND_SIMULATION, 0.0);
+	world->set_calendar(calendar);
+	server->add_clock(world);
+	// clock_get_datetime_at() looks at another time, the clock itself does not move.
+	const Dictionary later = server->clock_get_datetime_at("dated", 31.0 * 86400.0);
+	CHECK(int(later["month"]) == 2);
+	CHECK(int(later["day"]) == 2);
+	CHECK(int(later["weekday_count"]) == 7);
+	CHECK(int(server->clock_get_datetime("dated")["month"]) == 1);
+	server->remove_clock("dated");
+}
+
 } // namespace TestTimeServer
