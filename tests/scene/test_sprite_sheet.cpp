@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_sprite_sheet)
 #include "scene/resources/image_texture.h"
 #include "scene/resources/sprite_frames.h"
 #include "scene/resources/sprite_sheet.h"
+#include "tests/test_tools.h"
 
 namespace TestSpriteSheet {
 
@@ -493,6 +494,21 @@ TEST_CASE("[SceneTree][SpriteSheet] Grid rectangles, unique names and add_region
 	CHECK(atlas->make_unique_region_name("bad/") == String());
 	ERR_PRINT_ON;
 	CHECK(atlas->get_region_count() == count);
+}
+
+TEST_CASE("[SceneTree][SpriteSheet] Coordinates beyond 32 bits are parse errors without console output") {
+	ErrorDetector errors;
+	String path;
+	LocalVector<SpriteSheet::Entry> entries;
+	String error;
+	for (const String &x : { String("\"99999999999999999999\""), String("1e300"), String("4294967296"), String("-1e300") }) {
+		const String json = vformat("{\"TexturePath\": \"res://a.png\", \"AtlasImages\": {\"a\": {\"X\": %s, \"Y\": 2, \"Width\": 3, \"Height\": 4}}}", x);
+		CHECK_MESSAGE(SpriteSheet::parse_json(json, path, entries, error) == ERR_PARSE_ERROR, x);
+	}
+	CHECK(SpriteSheet::parse_json("{\"TexturePath\": \"res://a.png\", \"AtlasImages\": {\"a\": {\"X\": \"2147483647\", \"Y\": 2, \"Width\": 3, \"Height\": 4}}}", path, entries, error) == OK);
+	REQUIRE(entries.size() == 1);
+	CHECK(entries[0].rect.position.x == 2147483647);
+	CHECK_FALSE(errors.has_error);
 }
 
 } // namespace TestSpriteSheet

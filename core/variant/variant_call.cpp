@@ -1234,6 +1234,18 @@ struct _VariantCall {
 		const_cast<GDType &>(Variant::_get_gdtype_for_type(static_cast<Variant::Type>(p_type))).bind_integer_constant(p_enum_type_name, p_enumeration_name, p_enum_value);
 	}
 
+	template <typename T>
+	static int64_t func_packed_get_capacity(Vector<T> *p_vector) {
+		return p_vector->capacity();
+	}
+
+	template <typename T>
+	static Error func_packed_reserve(Vector<T> *p_vector, int64_t p_capacity) {
+		ERR_FAIL_COND_V_MSG(p_capacity < 0, ERR_INVALID_PARAMETER, vformat("Capacity must not be negative, got %d.", p_capacity));
+		ERR_FAIL_COND_V_MSG(p_capacity > INT32_MAX, ERR_INVALID_PARAMETER, vformat("Capacity must not exceed %d, got %d.", INT32_MAX, p_capacity));
+		return p_vector->reserve(p_capacity);
+	}
+
 #ifndef DISABLE_DEPRECATED
 	template <typename T>
 	static Vector<T> _duplicate_bind_compat_112290(Vector<T> *p_vector) {
@@ -2634,6 +2646,11 @@ static void _register_variant_builtin_methods_misc() {
 template <typename T>
 static constexpr auto vector_append_array = static_cast<void (Vector<T>::*)(const Vector<T> &)>(&Vector<T>::append_array);
 
+#define BIND_PACKED_CAPACITY(m_type, m_elem) \
+	bind_function(m_type, get_capacity, _VariantCall::func_packed_get_capacity<m_elem>, sarray(), varray()); \
+	bind_functionnc(m_type, reserve, _VariantCall::func_packed_reserve<m_elem>, sarray("capacity"), varray()); \
+	bind_methodv(m_type, trim_excess, &m_type::shrink_to_fit, sarray(), varray())
+
 static void _register_variant_builtin_methods_array() {
 	/* Array */
 
@@ -2649,9 +2666,12 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(Array, append, sarray("value"), varray());
 	bind_method(Array, append_array, sarray("array"), varray());
 	bind_method(Array, resize, sarray("size"), varray());
+	bind_methodv(Array, get_capacity, &Array::capacity, sarray(), varray());
 	bind_method(Array, reserve, sarray("capacity"), varray());
 	bind_method(Array, trim_excess, sarray(), varray());
 	bind_static_method(Array, copy_of, sarray("from"), varray());
+	bind_static_method(Array, with_capacity, sarray("capacity"), varray());
+	bind_static_method(Array, with_capacity_typed, sarray("capacity", "type", "class_name", "script"), varray());
 	bind_method(Array, insert, sarray("position", "value"), varray());
 	bind_method(Array, remove_at, sarray("position"), varray());
 	bind_method(Array, fill, sarray("value"), varray());
@@ -2732,6 +2752,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedByteArray, sort, sarray(), varray());
 	bind_method(PackedByteArray, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedByteArray, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedByteArray, uint8_t);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedByteArray, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<uint8_t>, sarray(), varray());
 	bind_compat_functionnc(PackedByteArray, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<uint8_t>, sarray("value", "before"), varray(true));
@@ -2812,6 +2833,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedInt32Array, sort, sarray(), varray());
 	bind_method(PackedInt32Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedInt32Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedInt32Array, int32_t);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedInt32Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<int32_t>, sarray(), varray());
 	bind_compat_functionnc(PackedInt32Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<int32_t>, sarray("value", "before"), varray(true));
@@ -2840,6 +2862,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedInt64Array, sort, sarray(), varray());
 	bind_method(PackedInt64Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedInt64Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedInt64Array, int64_t);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedInt64Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<int64_t>, sarray(), varray());
 	bind_compat_functionnc(PackedInt64Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<int64_t>, sarray("value", "before"), varray(true));
@@ -2868,6 +2891,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedFloat32Array, sort, sarray(), varray());
 	bind_method(PackedFloat32Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedFloat32Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedFloat32Array, float);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedFloat32Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<float>, sarray(), varray());
 	bind_compat_functionnc(PackedFloat32Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<float>, sarray("value", "before"), varray(true));
@@ -2896,6 +2920,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedFloat64Array, sort, sarray(), varray());
 	bind_method(PackedFloat64Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedFloat64Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedFloat64Array, double);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedFloat64Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<double>, sarray(), varray());
 	bind_compat_functionnc(PackedFloat64Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<double>, sarray("value", "before"), varray(true));
@@ -2924,6 +2949,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedStringArray, sort, sarray(), varray());
 	bind_method(PackedStringArray, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedStringArray, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedStringArray, String);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedStringArray, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<String>, sarray(), varray());
 	bind_compat_functionnc(PackedStringArray, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<String>, sarray("value", "before"), varray(true));
@@ -2952,6 +2978,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedVector2Array, sort, sarray(), varray());
 	bind_method(PackedVector2Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedVector2Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedVector2Array, Vector2);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedVector2Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<Vector2>, sarray(), varray());
 	bind_compat_functionnc(PackedVector2Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<Vector2>, sarray("value", "before"), varray(true));
@@ -2980,6 +3007,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedVector3Array, sort, sarray(), varray());
 	bind_method(PackedVector3Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedVector3Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedVector3Array, Vector3);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedVector3Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<Vector3>, sarray(), varray());
 	bind_compat_functionnc(PackedVector3Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<Vector3>, sarray("value", "before"), varray(true));
@@ -3008,6 +3036,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedColorArray, sort, sarray(), varray());
 	bind_method(PackedColorArray, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedColorArray, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedColorArray, Color);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedColorArray, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<Color>, sarray(), varray());
 	bind_compat_functionnc(PackedColorArray, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<Color>, sarray("value", "before"), varray(true));
@@ -3036,6 +3065,7 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedVector4Array, sort, sarray(), varray());
 	bind_method(PackedVector4Array, bsearch, sarray("value", "before"), varray(true));
 	bind_method(PackedVector4Array, duplicate, sarray(), varray());
+	BIND_PACKED_CAPACITY(PackedVector4Array, Vector4);
 #ifndef DISABLE_DEPRECATED
 	bind_compat_functionnc(PackedVector4Array, duplicate, _duplicate_bind_compat_112290, _VariantCall::_duplicate_bind_compat_112290<Vector4>, sarray(), varray());
 	bind_compat_functionnc(PackedVector4Array, bsearch, _bsearch_bind_compat_112539, _VariantCall::_bsearch_bind_compat_112539<Vector4>, sarray("value", "before"), varray(true));
@@ -3045,6 +3075,8 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedVector4Array, count, sarray("value"), varray());
 	bind_method(PackedVector4Array, erase, sarray("value"), varray());
 }
+
+#undef BIND_PACKED_CAPACITY
 
 static void _register_variant_builtin_constants() {
 	/* Register constants */

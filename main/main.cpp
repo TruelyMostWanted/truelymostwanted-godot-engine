@@ -44,6 +44,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/file_access_zip.h"
+#include "core/io/http_server.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
 #include "core/io/resource_database.h"
@@ -5287,6 +5288,9 @@ bool Main::iteration() {
 	}
 	message_queue->flush();
 
+	GodotProfileZoneGrouped(_profile_zone, "HTTPServer::poll_listening_servers");
+	HTTPServer::poll_listening_servers();
+
 #ifndef NAVIGATION_2D_DISABLED
 	GodotProfileZoneGrouped(_profile_zone, "process 2D navigation");
 	NavigationServer2D::get_singleton()->process(process_step * time_scale);
@@ -5502,6 +5506,7 @@ void Main::cleanup(bool p_force) {
 		ResourceDatabase::get_singleton()->finish();
 	}
 	ResourceLoader::clear_thread_load_tasks();
+	ResourceSaver::clear_threaded_save_tasks();
 
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();

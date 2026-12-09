@@ -107,7 +107,7 @@ struct GDScriptUtilityFunctionsDefinitions {
 		DEBUG_VALIDATE_ARG_CUSTOM(1, Variant::INT, type < 0 || type >= Variant::VARIANT_MAX,
 				"Invalid type argument for convert(), use TYPE_* constants.");
 
-		Variant::construct_conversion(Variant::Type(type), *r_ret, p_args[0], r_error);
+		Variant::construct(Variant::Type(type), *r_ret, p_args, 1, r_error);
 	}
 
 	static inline void type_exists(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {

@@ -42,6 +42,7 @@ class EditorDataSchemaPicker;
 class EditorDataTableGrid;
 class HSplitContainer;
 class MenuButton;
+class OptionButton;
 class PopupMenu;
 class Tree;
 class TreeItem;
@@ -50,7 +51,8 @@ class TreeItem;
 // open files, in the middle the tree of containers (built on expand, labeled "Name (n rows)"), right the selected
 // container as a table in a DataTableContainer (typed cells, search, schema). The table follows the shape rule of
 // DataTableRecords::as_records(): an Array is one row per element, a Dictionary one row per entry with the column
-// `Key`. A nested container is a read-only cell (`{3 keys}`, `[4 items]`) that a double-click selects in the tree;
+// `Key`; a single node with plain values (an XML element with attributes, an INI section, an object of values) is one
+// row, its keys the columns, or one row per value with "As Record" (#729, saved per file in the project metadata). A nested container is a read-only cell (`{3 keys}`, `[4 items]`) that a double-click selects in the tree;
 // "Open as Table" shows the container in the Data Table dock. Replaces the INI dock (#424). Each file has its own undo
 // history (DataTableActions); every edit lands in the format resource and in an open Script tab right away; Save
 // writes the file. Opens with a file that has a data tree and that Data Table does not take.
@@ -81,6 +83,7 @@ class DataTreeEditor : public EditorDock {
 		Ref<DataFileTable> table; // The selected container as a document table (kind "document").
 		PackedStringArray expanded; // join_path() of the expanded containers.
 		Ref<DataTableSchema> schema; // Type hints and checks of the cells (DataTableSchema lookup or picked).
+		bool as_record = false; // A single node shows one row per value ("As Record"), not one row.
 	};
 
 	static inline DataTreeEditor *singleton = nullptr;
@@ -100,6 +103,7 @@ class DataTreeEditor : public EditorDock {
 	PopupMenu *side_bar_menu = nullptr;
 	MenuButton *file_menu = nullptr;
 	Button *open_table_button = nullptr;
+	OptionButton *view_button = nullptr; // "As Row" / "As Record" of a single node.
 	Button *save_button = nullptr;
 	Tree *tree = nullptr;
 	PopupMenu *tree_menu = nullptr;
@@ -122,6 +126,8 @@ class DataTreeEditor : public EditorDock {
 	void _fill_item(TreeItem *p_item);
 	void _build_tree();
 	void _item_collapsed(TreeItem *p_item);
+	// Fills an expanded item after the Tree's mouse event: the Tree creates no items during one.
+	void _fill_expanded(const PackedStringArray &p_path);
 	void _tree_item_selected();
 	void _tree_item_activated();
 	void _tree_item_edited();
@@ -131,6 +137,7 @@ class DataTreeEditor : public EditorDock {
 	bool _run_tree_edit(const String &p_action, int p_edit, const PackedStringArray &p_path, const String &p_key);
 
 	void _open_as_table();
+	void _view_selected(int p_index);
 	void _schema_changed(const Ref<Resource> &p_schema);
 	void _cell_activated(int p_row, int p_column);
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
@@ -171,8 +178,12 @@ public:
 	// The label after the name of a container in the tree: " (5 rows)".
 	static String get_rows_suffix(int p_count);
 	// The rows the table of the container at `p_path` has: the entries of its Array or Dictionary (the tree's own
-	// child count also counts child elements that are not rows of the table, as in a mixed XML parent).
-	static int get_row_count(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
+	// child count also counts child elements that are not rows of the table, as in a mixed XML parent); one for a single
+	// node with plain values with `p_single_as_row`.
+	static int get_row_count(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, bool p_single_as_row = true);
+	// The project metadata of the "As Record" choice: the paths of the files whose single nodes show one row per value.
+	static bool is_shown_as_record(const String &p_file);
+	static void set_shown_as_record(const String &p_file, bool p_as_record);
 	// "Open in Data Tree Dock": a resource with a data tree adapter (an INI file only with a recognized path).
 	static bool can_edit(const Object *p_object);
 	// Opened with the file on selection: can_edit(), not taken by Data Tables, not above AUTO_OPEN_SIZE.

@@ -515,6 +515,7 @@ TEST_CASE("[AchievementsServer] auto_load_packs loads achievements.json of a mou
 	}
 	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_ENABLED, true);
 	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_LOAD_PACKS, true);
+	TestPackMountGuard pack_mount_guard; // mount() must not switch `res://` directory access for later tests.
 	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
 	CHECK(server->has_achievements("autopack"));
 	CHECK(server->has_achievement("autopack/first_blood"));
@@ -576,6 +577,7 @@ TEST_CASE("[AchievementsServer] A pack with achievements that are loaded already
 	REQUIRE(server->add_achievements(make_achievements("twice")) == OK);
 	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_ENABLED, true);
 	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_LOAD_PACKS, true);
+	TestPackMountGuard pack_mount_guard; // mount() must not switch `res://` directory access for later tests.
 	REQUIRE(PCKPackageServer::get_singleton()->mount(pack_path) == OK);
 	CHECK(server->has_achievements("twice"));
 	REQUIRE(PCKPackageServer::get_singleton()->unmount(pack_path) == OK);
@@ -586,6 +588,8 @@ TEST_CASE("[AchievementsServer] A pack with achievements that are loaded already
 	clear_servers();
 }
 
+#ifndef ADVANCED_GUI_DISABLED
+// The achievement controls are registered only with the advanced GUI.
 TEST_CASE("[SceneTree][AchievementItem][AchievementProgressBar] Show an achievement and follow the signals") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	StatisticsServer *statistics = StatisticsServer::get_singleton();
@@ -680,5 +684,6 @@ TEST_CASE("[SceneTree][AchievementPopup] Shows unlocks one after another") {
 	memdelete(popup);
 	clear_servers();
 }
+#endif // ADVANCED_GUI_DISABLED
 
 } // namespace TestAchievementsServer

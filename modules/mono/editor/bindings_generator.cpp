@@ -1524,8 +1524,8 @@ void BindingsGenerator::_apply_prefix_to_enum_constants(BindingsGenerator::EnumI
 	}
 }
 
-Error BindingsGenerator::_populate_method_icalls_table(const TypeInterface &p_itype) {
-	for (const MethodInterface &imethod : p_itype.methods) {
+Error BindingsGenerator::_populate_method_icalls_table(const TypeInterface &p_itype, const List<MethodInterface> &p_methods) {
+	for (const MethodInterface &imethod : p_methods) {
 		if (imethod.is_virtual) {
 			continue;
 		}
@@ -2402,6 +2402,19 @@ Error BindingsGenerator::_generate_cs_type(const TypeInterface &itype, const Str
 		method_err = _generate_cs_method(itype, imethod, method_bind_count, output, true);
 		ERR_FAIL_COND_V_MSG(method_err != OK, method_err,
 				"Failed to generate span overload method '" + imethod.name + "' for class '" + itype.name + "'.");
+
+		if (imethod.is_compat) {
+			continue;
+		}
+
+		// The view sibling follows its getter directly, so that it can reuse the getter's method bind.
+		for (const MethodInterface &iview : itype.packed_view_methods) {
+			if (iview.cname == imethod.cname) {
+				method_err = _generate_cs_method(itype, iview, method_bind_count, output, false);
+				ERR_FAIL_COND_V_MSG(method_err != OK, method_err,
+						"Failed to generate packed view method '" + iview.proxy_name + "' for class '" + itype.name + "'.");
+			}
+		}
 	}
 
 	// Signals
@@ -2877,6 +2890,11 @@ Error BindingsGenerator::_generate_cs_method(const BindingsGenerator::TypeInterf
 		}
 	}
 
+	if (p_imethod.is_packed_view) {
+		// Generated right after its getter: reuse the getter's method bind.
+		p_method_bind_count--;
+	}
+
 	String method_bind_field = CS_STATIC_FIELD_METHOD_BIND_PREFIX + itos(p_method_bind_count);
 
 	String arguments_sig;
@@ -3032,7 +3050,7 @@ Error BindingsGenerator::_generate_cs_method(const BindingsGenerator::TypeInterf
 
 	// Generate method
 	{
-		if (!p_imethod.is_virtual && !p_imethod.requires_object_call && !p_use_span) {
+		if (!p_imethod.is_virtual && !p_imethod.requires_object_call && !p_use_span && !p_imethod.is_packed_view) {
 			p_output << MEMBER_BEGIN "[DebuggerBrowsable(DebuggerBrowsableState.Never)]\n"
 					 << INDENT1 "private static readonly IntPtr " << method_bind_field << " = ";
 
@@ -3047,9 +3065,13 @@ Error BindingsGenerator::_generate_cs_method(const BindingsGenerator::TypeInterf
 					 << ");\n";
 		}
 
-		if (p_imethod.method_doc && p_imethod.method_doc->description.size()) {
-			String xml_summary = bbcode_to_xml(fix_doc_description(p_imethod.method_doc->description), &p_itype);
+		if ((p_imethod.method_doc && p_imethod.method_doc->description.size()) || p_imethod.is_packed_view) {
+			String xml_summary = p_imethod.method_doc ? bbcode_to_xml(fix_doc_description(p_imethod.method_doc->description), &p_itype) : String();
 			Vector<String> summary_lines = xml_summary.length() ? xml_summary.split("\n") : Vector<String>();
+
+			if (p_imethod.is_packed_view) {
+				summary_lines.push_back("<para>Returns a read-only <see cref=\"Godot.Collections.PackedArray{T}\"/> view of the stored array instead of a copy. Dispose the view before the engine writes to the array, or the engine copies the whole buffer.</para>");
+			}
 
 			if (summary_lines.size()) {
 				p_output.append(MEMBER_BEGIN "/// <summary>\n");
@@ -4992,6 +5014,35 @@ void BindingsGenerator::_populate_builtin_type_interfaces() {
 
 #undef INSERT_ARRAY
 
+	// Fictitious return types of the `<Name>Packed()` siblings: a PackedArray<T> view that takes over
+	// the reference the ptrcall return holds, so the return local has no `using`.
+#define INSERT_ARRAY_VIEW(m_type, m_managed_type, m_proxy_t) \
+	{ \
+		itype = TypeInterface(); \
+		itype.name = #m_type "View"; \
+		itype.cname = itype.name; \
+		itype.proxy_name = "Godot.Collections.PackedArray<" #m_proxy_t ">"; \
+		itype.cs_type = itype.proxy_name; \
+		itype.c_out = "%5%4 %0.CreateTakingOwnership(*(godot_packed_array*)&%1);\n"; \
+		itype.c_type = #m_managed_type; \
+		itype.c_type_out = itype.proxy_name; \
+		itype.c_type_is_disposable_struct = false; /* [c_out] takes ownership */ \
+		itype.c_ret_needs_default_initialization = true; \
+		builtin_types.insert(itype.name, itype); \
+	}
+
+	INSERT_ARRAY_VIEW(PackedByteArray, godot_packed_byte_array, byte);
+	INSERT_ARRAY_VIEW(PackedInt32Array, godot_packed_int32_array, int);
+	INSERT_ARRAY_VIEW(PackedInt64Array, godot_packed_int64_array, long);
+	INSERT_ARRAY_VIEW(PackedFloat32Array, godot_packed_float32_array, float);
+	INSERT_ARRAY_VIEW(PackedFloat64Array, godot_packed_float64_array, double);
+	INSERT_ARRAY_VIEW(PackedVector2Array, godot_packed_vector2_array, Vector2);
+	INSERT_ARRAY_VIEW(PackedVector3Array, godot_packed_vector3_array, Vector3);
+	INSERT_ARRAY_VIEW(PackedVector4Array, godot_packed_vector4_array, Vector4);
+	INSERT_ARRAY_VIEW(PackedColorArray, godot_packed_color_array, Color);
+
+#undef INSERT_ARRAY_VIEW
+
 	// Array
 	itype = TypeInterface();
 	itype.name = "Array";
@@ -5213,6 +5264,67 @@ void BindingsGenerator::_log(const char *p_format, ...) {
 	}
 }
 
+// Getters whose C# binding also gets a `<Name>Packed()` sibling that returns a PackedArray<T> view
+// instead of a T[] copy. Each one returns the packed array it stores, so the ptrcall return only adds
+// a reference to the buffer (`core/variant/method_ptrcall.h`, `PtrToArgDirect`).
+static const struct {
+	const char *class_name;
+	const char *method_name;
+} packed_view_getters[] = {
+	{ "Image", "get_data" },
+	{ "StreamPeerBuffer", "get_data_array" },
+	{ "HeightMapShape3D", "get_map_data" },
+	{ "ConcavePolygonShape3D", "get_faces" },
+	{ "NavigationMesh", "get_vertices" },
+	{ "NavigationPolygon", "get_vertices" },
+	{ "NavigationMeshSourceGeometryData3D", "get_vertices" },
+	{ "NavigationMeshSourceGeometryData3D", "get_indices" },
+	{ "Occluder3D", "get_vertices" },
+	{ "Occluder3D", "get_indices" },
+	{ "FontFile", "get_data" },
+	{ "HTTPResponse", "get_body" },
+	{ "ImporterMesh", "get_surface_lod_indices" },
+	{ "MultiMesh", "get_buffer" },
+};
+
+bool BindingsGenerator::_populate_packed_view_methods() {
+	for (const auto &getter : packed_view_getters) {
+		const String entry = String(getter.class_name) + "." + getter.method_name;
+
+		TypeInterface *itype = obj_types.getptr(StringName(getter.class_name));
+		if (!itype) {
+			if (!ClassDB::class_exists(getter.class_name)) {
+				// The module or feature of the class is disabled in this build.
+				_log("Skipping packed view of '%s' because its class is not registered\n", entry.utf8().get_data());
+				continue;
+			}
+			ERR_FAIL_V_MSG(false, "Packed view allow-list entry '" + entry + "': the class is not exposed to C#. Update `packed_view_getters` in bindings_generator.cpp.");
+		}
+
+		const MethodInterface *imethod = itype->find_method_by_name(StringName(getter.method_name));
+		ERR_FAIL_NULL_V_MSG(imethod, false, "Packed view allow-list entry '" + entry + "': the method no longer exists. Update `packed_view_getters` in bindings_generator.cpp.");
+		ERR_FAIL_COND_V_MSG(imethod->is_compat || imethod->is_virtual || imethod->is_vararg || imethod->is_internal || imethod->requires_object_call, false,
+				"Packed view allow-list entry '" + entry + "': the method is not a plain bound getter. Update `packed_view_getters` in bindings_generator.cpp.");
+
+		const StringName view_type = String(imethod->return_type.cname) + "View";
+		ERR_FAIL_COND_V_MSG(!builtin_types.has(view_type), false,
+				"Packed view allow-list entry '" + entry + "': the method returns '" + imethod->return_type.cname + "', which has no PackedArray<T> view. Update `packed_view_getters` in bindings_generator.cpp.");
+
+		MethodInterface iview = *imethod;
+		iview.proxy_name += "Packed";
+		iview.return_type = TypeReference();
+		iview.return_type.cname = view_type;
+		iview.is_packed_view = true;
+
+		ERR_FAIL_COND_V_MSG(itype->find_method_by_proxy_name(iview.proxy_name) || itype->find_property_by_proxy_name(iview.proxy_name), false,
+				"Packed view allow-list entry '" + entry + "': '" + iview.proxy_name + "' already exists in '" + itype->proxy_name + "'.");
+
+		itype->packed_view_methods.push_back(iview);
+	}
+
+	return true;
+}
+
 void BindingsGenerator::_initialize() {
 	initialized = false;
 
@@ -5229,14 +5341,19 @@ void BindingsGenerator::_initialize() {
 
 	_populate_builtin_type_interfaces();
 
+	bool packed_view_ok = _populate_packed_view_methods();
+	ERR_FAIL_COND_MSG(!packed_view_ok, "Failed to generate the C# packed array view methods.");
+
 	_populate_global_constants();
 
 	// Generate internal calls (after populating type interfaces and global constants)
 
 	for (const KeyValue<StringName, TypeInterface> &E : obj_types) {
 		const TypeInterface &itype = E.value;
-		Error err = _populate_method_icalls_table(itype);
+		Error err = _populate_method_icalls_table(itype, itype.methods);
 		ERR_FAIL_COND_MSG(err != OK, "Failed to generate icalls table for type: " + itype.name);
+		err = _populate_method_icalls_table(itype, itype.packed_view_methods);
+		ERR_FAIL_COND_MSG(err != OK, "Failed to generate icalls table for the packed views of type: " + itype.name);
 	}
 
 	initialized = true;

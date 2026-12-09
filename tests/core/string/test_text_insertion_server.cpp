@@ -204,7 +204,12 @@ TEST_CASE("[TextInsertionServer] Parsed templates") {
 	Dictionary args;
 	args["name"] = "Mara";
 	args["gold"] = 1500;
+	// The separators follow the active locale, so I pin it.
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String previous_locale = translation_server->get_locale();
+	translation_server->set_locale("en");
 	CHECK(server->insert_template(parsed, args) == "Mara has 1,500 gold, Mara.");
+	translation_server->set_locale(previous_locale);
 }
 
 TEST_CASE("[TextInsertionServer] Signals") {

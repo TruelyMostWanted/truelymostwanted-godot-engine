@@ -529,6 +529,7 @@
 /tests/**/SConstruct                          @godotengine/tests @godotengine/buildsystem
 /tests/**/SCsub                               @godotengine/tests @godotengine/buildsystem
 /tests/editor/                                @godotengine/editor @godotengine/tests
+/tests/editor/doc/                            @godotengine/editor @godotengine/documentation @godotengine/tests
 
 # Thirdparty
 

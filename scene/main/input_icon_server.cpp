@@ -34,6 +34,7 @@
 #include "core/core_string_names.h"
 #include "core/input/input.h"
 #include "core/input/input_action.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -265,7 +266,8 @@ InputIconServer::InputIconFamily InputIconServer::get_device_family(int p_device
 	}
 	const Dictionary info = input->get_joy_info(p_device);
 	const String vendor = info.get("vendor_id", String());
-	return get_family_for_joy_name(input->get_joy_name(p_device), vendor.is_valid_int() ? int(vendor.to_int()) : -1);
+	const int64_t vendor_id = vendor.is_valid_int() ? NumberText::to_int(vendor) : -1;
+	return get_family_for_joy_name(input->get_joy_name(p_device), vendor_id >= 0 && vendor_id <= INT32_MAX ? int(vendor_id) : -1);
 }
 
 InputIconServer::InputIconFamily InputIconServer::get_family_for_joy_name(const String &p_joy_name, int p_vendor_id) {

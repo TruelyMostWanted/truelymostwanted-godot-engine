@@ -147,8 +147,6 @@ void register_named_setters_getters() {
 	REGISTER_MEMBER(Color, ok_hsl_h);
 	REGISTER_MEMBER(Color, ok_hsl_s);
 	REGISTER_MEMBER(Color, ok_hsl_l);
-
-	REGISTER_MEMBER(Array, capacity);
 }
 
 void unregister_named_setters_getters() {

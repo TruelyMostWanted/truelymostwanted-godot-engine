@@ -358,7 +358,14 @@ TEST_CASE("[CommandServer] Help lists the visible commands, completion follows t
 	CHECK_FALSE(String(result->get_value()).contains("/emote"));
 	CHECK(_run("/help nothing") == ERR_DOES_NOT_EXIST);
 
-	CHECK(server->complete("") == PackedStringArray({ "broken", "dance", "emote", "help", "item", "laugh", "noclip", "reload", "wave" }));
+	PackedStringArray all_names = { "broken", "dance", "emote", "help", "item", "laugh", "noclip", "reload", "wave" };
+	PackedStringArray help_names = { "broken", "emote", "item", "noclip", "reload" };
+#ifndef DEBUG_ENABLED
+	// A release build never enables debug commands, so they are not completed.
+	all_names.erase("noclip");
+	help_names.erase("noclip");
+#endif // DEBUG_ENABLED
+	CHECK(server->complete("") == all_names);
 	CHECK(server->complete("/it") == PackedStringArray({ "item" }));
 	CHECK(server->complete("/item ") == PackedStringArray({ "add", "slot" }));
 	CHECK(server->complete("/item add ") == PackedStringArray({ "all" }));
@@ -367,7 +374,7 @@ TEST_CASE("[CommandServer] Help lists the visible commands, completion follows t
 	CHECK(server->complete("/emote L") == PackedStringArray({ "Laugh" }));
 	CHECK(server->complete("/item add torch 2 {s").has("{self}"));
 	CHECK(server->complete("/cheats ").is_empty());
-	CHECK(server->complete("/help ") == PackedStringArray({ "broken", "emote", "item", "noclip", "reload" }));
+	CHECK(server->complete("/help ") == help_names);
 	CHECK(server->complete("/help i") == PackedStringArray({ "item" }));
 }
 
@@ -502,7 +509,8 @@ TEST_CASE("[CommandServer] The logger queues engine output with levels, strips A
 	CHECK(Array(outputs[CommandServer::MAX_QUEUED_LINES - 1])[0] == Variant(itos(CommandServer::MAX_QUEUED_LINES - 1)));
 	CHECK(Array(outputs[CommandServer::MAX_QUEUED_LINES]) == Array({ "5 output lines were dropped.", int(CommandServer::OUTPUT_WARNING) }));
 
-	// Not queued in the editor.
+#ifdef TOOLS_ENABLED
+	// Not queued in the editor. An export template has no editor hint to set.
 	outputs.clear();
 	Engine::get_singleton()->set_editor_hint(true);
 	server->flush_output();
@@ -511,6 +519,7 @@ TEST_CASE("[CommandServer] The logger queues engine output with levels, strips A
 	server->flush_output();
 	server->flush_output();
 	CHECK(outputs.is_empty());
+#endif // TOOLS_ENABLED
 
 	server->disconnect("output_added", recorder);
 	outputs.clear();

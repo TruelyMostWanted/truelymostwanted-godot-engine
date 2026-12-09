@@ -30,6 +30,7 @@
 
 #include "subtitle_formats.h"
 
+#include "core/io/number_text.h"
 #include "core/io/xml_parser.h"
 #include "core/string/char_utils.h"
 #include "servers/subtitle/subtitle_format_srt.h"
@@ -92,9 +93,9 @@ static bool _vtt_settings_top(const String &p_settings) {
 		}
 		const String value = setting.substr(5).get_slice(",", 0);
 		if (value.ends_with("%")) {
-			return value.trim_suffix("%").to_float() < 50.0;
+			return NumberText::to_float(value.trim_suffix("%")) < 50.0;
 		}
-		return value.is_valid_int() && value.to_int() >= 0 && value.to_int() <= 3;
+		return value.is_valid_int() && NumberText::to_int(value) >= 0 && NumberText::to_int(value) <= 3;
 	}
 	return false;
 }
@@ -218,9 +219,9 @@ bool SubtitleFormatTTML::parse_time(const String &p_text, double p_frame_rate, d
 				return false;
 			}
 		}
-		double seconds = parts[0].to_float() * 3600.0 + parts[1].to_float() * 60.0 + parts[2].to_float();
+		double seconds = NumberText::to_float(parts[0]) * 3600.0 + NumberText::to_float(parts[1]) * 60.0 + NumberText::to_float(parts[2]);
 		if (parts.size() == 4) {
-			seconds += parts[3].to_float() / MAX(p_frame_rate, 1.0);
+			seconds += NumberText::to_float(parts[3]) / MAX(p_frame_rate, 1.0);
 		}
 		r_seconds = seconds;
 		return true;
@@ -237,7 +238,7 @@ bool SubtitleFormatTTML::parse_time(const String &p_text, double p_frame_rate, d
 			if (!number.is_valid_float()) {
 				return false;
 			}
-			r_seconds = number.to_float() * unit.factor;
+			r_seconds = NumberText::to_float(number) * unit.factor;
 			return true;
 		}
 	}
@@ -316,13 +317,13 @@ Error SubtitleFormatTTML::parse(const String &p_text, Vector<Ref<SubtitleSegment
 						*r_language = parser->get_named_attribute_value_safe("xml:lang");
 					}
 					const String rate = parser->get_named_attribute_value_safe("ttp:frameRate");
-					if (rate.is_valid_float() && rate.to_float() > 0.0) {
-						frame_rate = rate.to_float();
+					if (rate.is_valid_float() && NumberText::to_float(rate) > 0.0) {
+						frame_rate = NumberText::to_float(rate);
 						tick_rate = frame_rate;
 					}
 					const String ticks = parser->get_named_attribute_value_safe("ttp:tickRate");
-					if (ticks.is_valid_float() && ticks.to_float() > 0.0) {
-						tick_rate = ticks.to_float();
+					if (ticks.is_valid_float() && NumberText::to_float(ticks) > 0.0) {
+						tick_rate = NumberText::to_float(ticks);
 					}
 				} else if (name == "p") {
 					in_paragraph = !parser->is_empty();

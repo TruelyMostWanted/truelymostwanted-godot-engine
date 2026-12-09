@@ -45,7 +45,7 @@ TEST_COMMAND='timeout 1500 bin/godot.windows.editor.x86_64.mono.console.exe --he
 DOCTOOL_COMMAND='bin/godot.windows.editor.x86_64.mono.console.exe --doctool --headless'
 DOCTOOL_PATHS='doc modules'
 LINT_COMMAND='python <skill>/scripts/integrate/lint-diff.py --base origin/truely-godot-engine --repo <worktree> --profile engine'
-CHECK_COMMAND='cd <testproject> && powershell.exe -NoProfile -ExecutionPolicy Bypass -File godot-project/checks/run-checks.ps1 -Godot <worktree>/bin/godot.windows.editor.x86_64.mono.console.exe -Feature <feature>'
+CHECK_COMMAND='cd <testproject> && powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/run-checks.ps1 -Godot <worktree>/bin/godot.windows.editor.x86_64.mono.console.exe -Feature <feature>'
 PLAYTEST_COMMAND='powershell.exe -NoProfile -ExecutionPolicy Bypass -File P:/wt/pt/p022/run.ps1 -Scenario pt_<feature> -Exe <worktree>/bin/godot.windows.editor.x86_64.mono.console.exe -TimeoutSec 180'
 PROCESS_PATTERN='scons*|godot*|cl.exe|link.exe'
 ```

@@ -204,22 +204,25 @@ TEST_CASE("[DataTableEditor] INI sections and XML elements") {
 	Ref<INI> ini;
 	ini.instantiate();
 	ini->parse("[knight]\nhp=100\n[archer]\nhp=80\n");
+	// A section without '.' or '/' is a table of its own with one row (#728).
 	Vector<DataFileTable::Location> tables = DataFileTable::find_tables(ini);
-	REQUIRE(tables.size() == 1);
-	CHECK(tables[0].kind == StringName("document"));
-	CHECK(tables[0].row_count == 2);
+	REQUIRE(tables.size() == 2);
+	CHECK(tables[0].kind == StringName("ini"));
+	CHECK(tables[0].key == Variant("knight"));
+	CHECK(tables[1].row_count == 1);
 	CHECK(DataTableEditor::can_edit(ini.ptr()));
 	// The Data Tree opens INI files; the Data Table dock only with "Open in Data Table Dock".
 	CHECK_FALSE(DataTableEditor::can_open_automatically(ini.ptr()));
 
-	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are rows with their names as the Key.
+	// The sections the codec writes for a list: [Items.0] .. [Items.n-1] are the rows of the table Items.
 	ini->parse("[Items.0]\nId=1\n[Items.1]\nId=2\n");
 	tables = DataFileTable::find_tables(ini);
 	REQUIRE(tables.size() == 1);
+	CHECK(tables[0].key == Variant("Items"));
 	CHECK(tables[0].row_count == 2);
 	const Ref<DataFileTable> list = DataFileTable::create_for(ini, tables[0]);
 	REQUIRE(list.is_valid());
-	list->get_table()->add_row(Dictionary{ { "Key", "Items.2" }, { "Id", 3 } });
+	list->get_table()->add_row(Dictionary{ { "Id", 3 } });
 	list->flush();
 	CHECK(Dictionary(ini->get_data()).has("Items.2"));
 
@@ -412,6 +415,22 @@ TEST_CASE("[DataTableEditor] Modules register extensions before the dock exists"
 	CHECK(DataTableEditor::get_extension_count() == before + 1);
 	DataTableEditor::unregister_extension(&create_test_extension);
 	CHECK(DataTableEditor::get_extension_count() == before);
+}
+
+TEST_CASE("[DataTableEditor] Only a path CSV offers the Data Tree dock") {
+	const String data = TestUtils::get_temp_path("data_tree_data.csv");
+	const String path_form = TestUtils::get_temp_path("data_tree_path.csv");
+	const String semicolon = TestUtils::get_temp_path("data_tree_semicolon.csv");
+	FileAccess::open(data, FileAccess::WRITE)->store_string("name,hp\nknight,100\n");
+	FileAccess::open(path_form, FileAccess::WRITE)->store_string("Path,Key,Value\nHero,hp,100\n");
+	FileAccess::open(semicolon, FileAccess::WRITE)->store_string("path; key; value\n");
+	CHECK_FALSE(EditorContextMenuPluginDataTable::has_path_header(data));
+	CHECK(EditorContextMenuPluginDataTable::has_path_header(path_form));
+	CHECK(EditorContextMenuPluginDataTable::has_path_header(semicolon));
+	CHECK_FALSE(EditorContextMenuPluginDataTable::has_path_header(data + ".missing"));
+	for (const String &file : { data, path_form, semicolon }) {
+		DirAccess::remove_absolute(file);
+	}
 }
 
 TEST_CASE("[DataTableEditor] A table file above the document limit loads as a read-only table") {

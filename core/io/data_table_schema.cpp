@@ -30,6 +30,7 @@
 
 #include "data_table_schema.h"
 
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
@@ -358,7 +359,7 @@ static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array
 		const int colon = p_info.hint_string.find_char(':');
 		const String type_part = (colon > 0 ? p_info.hint_string.substr(0, colon) : p_info.hint_string).get_slicec('/', 0);
 		if (type_part.is_valid_int()) {
-			element_type = Variant::Type(type_part.to_int());
+			element_type = Variant::Type(NumberText::to_int(type_part));
 			element_class = colon > 0 ? p_info.hint_string.substr(colon + 1) : String();
 		} else if (Variant::get_type_by_name(type_part) != Variant::VARIANT_MAX) {
 			element_type = Variant::get_type_by_name(type_part);

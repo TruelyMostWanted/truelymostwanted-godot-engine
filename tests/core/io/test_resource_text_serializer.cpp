@@ -803,7 +803,15 @@ TEST_CASE("[SerializerOptions] Saved as .tres gives the same output") {
 	REQUIRE(loaded.is_valid());
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, loaded, json_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options, json_format));
 	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, loaded, xml_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options, xml_format));
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_CSV, loaded, csv_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_CSV, options, csv_format));
+	// The settings do not fit CSV (they would serialize to an empty text with an error); a list does.
+	Ref<TextFormatList> list;
+	list.instantiate();
+	TypedArray<TextFormatEntry> entries;
+	entries.push_back(make_entry("Bob", 1, 0));
+	list->set_entries(entries);
+	const String csv_text = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options, csv_format);
+	CHECK(csv_text.contains("Bob;"));
+	CHECK(serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, loaded, csv_format) == csv_text);
 	DirAccess::remove_absolute(path);
 }
 
