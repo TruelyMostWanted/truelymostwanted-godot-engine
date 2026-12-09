@@ -489,6 +489,22 @@ TEST_CASE("[FlowGraphDialogue] load_subtitle: voice, subtitle_path, then the lin
 	CHECK(subtitle->get_segment_count() == 1);
 }
 
+TEST_CASE("[FlowGraphDialogue] A line timed by its subtitle_path has no warning about the advance delay") {
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_text("Ready?");
+	line->set_advance_mode(DialogueLineNode::ADVANCE_MODE_AFTER_VOICE);
+	line->set_advance_delay(0.0);
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_NONE);
+	CHECK(line->get_configuration_warnings().size() == 1); // No voice and no advance delay.
+
+	line->set_subtitle_path(save_two_speaker_subtitle("dialogue_line_warning.vtt"));
+	CHECK(line->get_configuration_warnings().is_empty()); // The file times the line.
+
+	line->set_subtitle_path("res://missing_subtitle_for_warning_test.vtt"); // Not loaded: no errors for a missing file.
+	CHECK(line->get_configuration_warnings().size() == 1);
+}
+
 TEST_CASE("[SceneTree][FlowGraphDialogue] A line without a voice plays its subtitle_path on a clock") {
 	Ref<FlowGraph> graph;
 	graph.instantiate();

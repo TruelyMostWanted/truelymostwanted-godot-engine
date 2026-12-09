@@ -176,7 +176,8 @@ PackedStringArray DialogueLineNode::_get_default_configuration_warnings() const 
 	if (text.strip_edges().is_empty()) {
 		warnings.push_back(RTR("The line has no text."));
 	}
-	if (advance_mode == ADVANCE_MODE_AFTER_VOICE && advance_delay <= 0.0 && get_voice_source() == VOICE_SOURCE_NONE) {
+	// A subtitle file times the line by itself (checked without loading it).
+	if (advance_mode == ADVANCE_MODE_AFTER_VOICE && advance_delay <= 0.0 && get_voice_source() == VOICE_SOURCE_NONE && (subtitle_path.is_empty() || !ResourceLoader::exists(subtitle_path, "Subtitle"))) {
 		warnings.push_back(RTR("The line has no voice and no advance delay: it continues after one frame."));
 	}
 	return warnings;

@@ -204,7 +204,8 @@ bool SubtitlesDock::can_edit(Object *p_object) {
 
 String SubtitlesDock::get_line_subtitle_path(Object *p_object) {
 	// Checked first: loading a missing file prints errors, and selecting the line must stay quiet.
-	if (p_object == nullptr || !p_object->is_class("DialogueLineNode") || int(p_object->call(SNAME("get_voice_source"))) != 0) {
+	// A recorded voice has its own subtitle; a TTS line, like a line without a voice, is timed by its file.
+	if (p_object == nullptr || !p_object->is_class("DialogueLineNode") || int(p_object->call(SNAME("get_voice_source"))) == 1) { // VOICE_SOURCE_STREAM.
 		return String();
 	}
 	const String path = p_object->get(SNAME("subtitle_path"));
@@ -2123,7 +2124,7 @@ bool SubtitlesDock::is_save_enabled() const {
 void SubtitlesDock::edit(const Ref<Resource> &p_resource) {
 	const String line_subtitle_path = get_line_subtitle_path(p_resource.ptr());
 	if (!line_subtitle_path.is_empty()) {
-		// A line without a voice that plays its own subtitle file: the file is edited, like a Subtitle resource.
+		// A line without a recorded voice (none or TTS) that plays its own subtitle file: the file is edited, like a Subtitle resource.
 		_load(ResourceLoader::load(line_subtitle_path, "Subtitle"));
 		return;
 	}

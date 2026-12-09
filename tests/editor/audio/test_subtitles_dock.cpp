@@ -468,6 +468,53 @@ TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A line without a voice open
 	free_dock(dock);
 }
 
+TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A TTS line with a subtitle_path opens the file, not its text") {
+	Ref<TTSPersona> persona;
+	persona.instantiate();
+	Ref<DialogueSpeaker> anna;
+	anna.instantiate();
+	anna->set_id("anna");
+	anna->set_tts_persona(persona);
+	Ref<DialogueSpeakers> speakers;
+	speakers.instantiate();
+	speakers->add_speaker(anna);
+	const Ref<DialogueSpeakers> previous = SubtitleServer::get_singleton()->get_speakers();
+	SubtitleServer::get_singleton()->set_speakers(speakers);
+
+	Ref<DialogueLineNode> line;
+	line.instantiate();
+	line->set_speaker("anna");
+	line->set_text("Line text");
+	REQUIRE(line->get_voice_source() == DialogueLineNode::VOICE_SOURCE_TTS);
+
+	Ref<Subtitle> file;
+	file.instantiate();
+	for (int i = 0; i < 2; i++) {
+		Ref<SubtitleSegment> segment;
+		segment.instantiate();
+		segment->set_start_time(i * 1.0);
+		segment->set_end_time(i * 1.0 + 1.0);
+		segment->set_text(i == 0 ? "From the file" : "Second segment");
+		file->add_segment(segment);
+	}
+	const String path = TestUtils::get_temp_path("subtitles_dock_tts_line_subtitle.srt");
+	REQUIRE(ResourceSaver::save(file, path) == OK);
+	line->set_subtitle_path(path);
+	CHECK(SubtitlesDock::get_line_subtitle_path(line.ptr()) == path);
+	CHECK(SubtitlesDock::can_edit(line.ptr()));
+
+	SubtitlesDock *dock = make_dock();
+	dock->edit(line);
+	REQUIRE(dock->get_subtitle().is_valid());
+	REQUIRE(dock->get_subtitle()->get_segment_count() == 2); // The file, not the line text as one segment.
+	CHECK(dock->get_subtitle()->get_segment(0)->get_text() == "From the file");
+	CHECK_FALSE(dock->is_tts_line());
+	CHECK(dock->is_save_enabled()); // The file is saved like a Subtitle resource.
+
+	free_dock(dock);
+	SubtitleServer::get_singleton()->set_speakers(previous);
+}
+
 TEST_CASE("[SubtitlesDock][SceneTree][Editor][Audio] A video cutscene whose file is missing says so") {
 	Ref<Cutscene> cutscene;
 	cutscene.instantiate();
