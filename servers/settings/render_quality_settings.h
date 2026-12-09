@@ -30,15 +30,15 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
 
 // Data of the `render_quality` settings domain (#21): 3D scaling (mode, scale, FSR sharpness), mesh LOD,
 // anti-aliasing (MSAA 2D/3D, FXAA/SMAA, TAA, debanding), variable rate shading and occlusion culling.
 // RenderQualitySettingsServer pushes the values to the root Viewport (and further viewports) and RenderingServer.
-class RenderQualitySettings : public Resource {
-	GDCLASS(RenderQualitySettings, Resource);
+class RenderQualitySettings : public Settings {
+	GDCLASS(RenderQualitySettings, Settings);
 
 	Viewport::Scaling3DMode scaling_3d_mode = Viewport::SCALING_3D_MODE_BILINEAR;
 	float scaling_3d_scale = 1.0;

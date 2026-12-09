@@ -30,14 +30,14 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 
 // Data of the `engine` settings domain (#26): frame rate limit, time scale, physics rate and interpolation,
 // audio playback speed and low-processor mode. Inspector-editable; EngineSettingsServer clamps the values
 // and pushes them to Engine, SceneTree, AudioServer and OS. The setters store values as they are, so the
 // server can warn about values out of range in a hand-edited file.
-class EngineSettings : public Resource {
-	GDCLASS(EngineSettings, Resource);
+class EngineSettings : public Settings {
+	GDCLASS(EngineSettings, Settings);
 
 	int max_fps = 0;
 	double time_scale = 1.0;

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/input/input_event.h"
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
@@ -212,8 +213,8 @@ public:
 	String get_bindings() const;
 };
 
-class InputMapSettings : public Resource {
-	GDCLASS(InputMapSettings, Resource);
+class InputMapSettings : public Settings {
+	GDCLASS(InputMapSettings, Settings);
 
 	TypedArray<InputMapSetting> actions;
 
