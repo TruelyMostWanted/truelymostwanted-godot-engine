@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioWaveformTexture" inherits="Texture2D" api_type="core" keywords="audio, waveform, volume, preview, texture" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A texture that shows the waveform of an [AudioStream].
+	</brief_description>
+	<description>
+		[AudioWaveformTexture] draws the waveform of [member stream] into an image of [member width] by [member height] pixels, like [NoiseTexture2D] and [GradientTexture2D] do for their data. Use it wherever a [Texture2D] fits: [TextureRect], [Sprite2D], button icons, [NinePatchRect] or materials.
+		The stream is decoded once in the background by [AudioWaveformData]. Until the image is ready, the texture is an empty placeholder; then [signal Resource.changed] is emitted. Changing the size, [member mode], [member channels], the colors or the time range only draws the image again from the decoded peaks.
+		A saved texture keeps only its settings; the image is generated again when the resource is loaded. Streams without a length (for example [AudioStreamGenerator]) give an image with only [member background_color], without an error.
+		[codeblocks]
+		[gdscript]
+		var texture = AudioWaveformTexture.new()
+		texture.stream = preload("res://music.ogg")
+		texture.width = 256
+		texture.height = 64
+		texture.mode = AudioWaveformTexture.MODE_VOLUME
+		texture.changed.connect(func(): print("Waveform ready"))
+		$TextureRect.texture = texture
+		[/gdscript]
+		[csharp]
+		var texture = new AudioWaveformTexture();
+		texture.Stream = GD.Load&lt;AudioStream&gt;("res://music.ogg");
+		texture.Width = 256;
+		texture.Height = 64;
+		texture.Mode = AudioWaveformTexture.ModeEnum.Volume;
+		texture.Changed += () =&gt; GD.Print("Waveform ready");
+		GetNode&lt;TextureRect&gt;("TextureRect").Texture = texture;
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] On platforms with threads the stream is decoded in a [WorkerThreadPool] task. Without threads (the default Web export) it is decoded in slices per frame on the main thread, so the image of a long stream is ready after several frames. Memory for the decoded peaks grows with the length of the stream (about 13 KB per second at 44.1 kHz); use [member end_time] or a shorter clip for long streams.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0, 0, 0, 0)">
+			The color of the pixels without waveform. Transparent by default.
+		</member>
+		<member name="begin_time" type="float" setter="set_begin_time" getter="get_begin_time" default="0.0">
+			The time in seconds where the drawn part starts.
+		</member>
+		<member name="channels" type="int" setter="set_channels" getter="get_channels" enum="AudioWaveformTexture.Channels" default="0">
+			Whether both channels are drawn as one waveform or as one band each.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)">
+			The color of the waveform, drawn over [member background_color].
+		</member>
+		<member name="end_time" type="float" setter="set_end_time" getter="get_end_time" default="0.0">
+			The time in seconds where the drawn part ends. [code]0.0[/code] draws up to the end of the stream.
+		</member>
+		<member name="height" type="int" setter="set_height" getter="get_height" default="128">
+			The height of the texture in pixels.
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="AudioWaveformTexture.Mode" default="0">
+			What is drawn per column: the peaks or the volume.
+		</member>
+		<member name="stream" type="AudioStream" setter="set_stream" getter="get_stream">
+			The stream whose waveform is drawn. Setting another stream decodes it in the background.
+		</member>
+		<member name="width" type="int" setter="set_width" getter="get_width" default="512">
+			The width of the texture in pixels. Each column covers an equal part of the drawn time range.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_WAVEFORM" value="0" enum="Mode">
+			Draws the minimum and maximum sample of each column around a center line, like the waveform in the Inspector.
+		</constant>
+		<constant name="MODE_VOLUME" value="1" enum="Mode">
+			Draws the RMS volume of each column as a bar from the bottom edge.
+		</constant>
+		<constant name="CHANNELS_MIXED" value="0" enum="Channels">
+			Draws both channels as one waveform.
+		</constant>
+		<constant name="CHANNELS_SEPARATE" value="1" enum="Channels">
+			Draws one band per channel: left on top, right below.
+		</constant>
+	</constants>
+</class>

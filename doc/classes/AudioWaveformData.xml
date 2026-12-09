@@ -4,7 +4,7 @@
 		Min/max peaks of an [AudioStream], generated in the background.
 	</brief_description>
 	<description>
-		[AudioWaveformData] holds the minimum and maximum sample of every block of [code]frames_per_peak[/code] frames of a mixed [AudioStream], two bytes per block. At 20 frames per peak that is about 4.4 KB per second at 44.1 kHz. Use it to draw or analyze a waveform without a node; [AudioWaveform] draws it.
+		[AudioWaveformData] holds the minimum and maximum sample and the RMS volume of every block of [code]frames_per_peak[/code] frames of an [AudioStream], per channel, six bytes per block. At 20 frames per peak that is about 13 KB per second at 44.1 kHz. Use it to draw or analyze a waveform without a node; [AudioWaveform] and [AudioWaveformTexture] draw it. [method get_min] and [method get_max] cover both channels.
 		Create it with [method create]. The generation starts at once and [signal generated] is emitted when it is done. Until then [method get_min] and [method get_max] return [code]0.0[/code] for the part that is not generated yet. Keep a reference to the object while it generates: when the last reference is gone, the generation stops.
 		Streams without a length ([AudioStreamGenerator], [AudioStreamMicrophone], interactive streams) give data with a length of [code]0.0[/code] that is ready at once, without an error.
 		[codeblocks]

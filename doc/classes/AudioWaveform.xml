@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[AudioWaveform] draws the waveform of [member stream], or of the stream of the [member player] node. When both are set, the player wins: the control draws the player's current stream, follows its playback position with a playhead and, with [member seek_on_click], seeks a playing player on a click. [member stream] is only used without a player.
-		The waveform is generated in the background by [AudioWaveformData] and fills in while it is generated. Streams without a length (for example [AudioStreamGenerator] or [AudioStreamMicrophone]) show an empty state text, without an error.
+		The waveform is generated in the background by [AudioWaveformData] and fills in while it is generated. To show a waveform as a plain texture (in a [TextureRect], [Sprite2D], button icon or material), use [AudioWaveformTexture]. Streams without a length (for example [AudioStreamGenerator] or [AudioStreamMicrophone]) show an empty state text, without an error.
 		[codeblocks]
 		[gdscript]
 		var waveform = AudioWaveform.new()
@@ -20,7 +20,7 @@
 		AddChild(waveform);
 		[/csharp]
 		[/codeblocks]
-		[b]Note:[/b] Memory grows with the length of the stream (2 bytes per [member frames_per_peak] frames). For long streams, use a shorter clip or a larger [member frames_per_peak].
+		[b]Note:[/b] Memory grows with the length of the stream (6 bytes per [member frames_per_peak] frames). For long streams, use a shorter clip or a larger [member frames_per_peak].
 	</description>
 	<tutorials>
 	</tutorials>

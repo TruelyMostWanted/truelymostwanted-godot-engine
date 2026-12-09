@@ -36,7 +36,7 @@
 #include "core/templates/safe_refcount.h"
 #include "scene/resources/audio/audio_stream.h"
 
-// Min/max peaks of a mixed AudioStream, generated in the background.
+// Min/max and RMS peaks of an AudioStream per channel, generated in the background.
 // Own generator in scene/: Godot's editor AudioStreamPreview stays untouched (#749).
 class AudioWaveformData : public RefCounted {
 	GDCLASS(AudioWaveformData, RefCounted);
@@ -46,8 +46,10 @@ class AudioWaveformData : public RefCounted {
 
 	Ref<AudioStream> stream;
 	Ref<AudioStreamPlayback> playback;
-	// One min and one max byte per peak, signed: -127..127 maps to -1..1.
+	// Per peak: left min, left max, right min, right max; signed, -127..127 maps to -1..1.
 	LocalVector<int8_t> peaks;
+	// Per peak: left RMS, right RMS; 0..255 maps to 0..1.
+	LocalVector<uint8_t> rms;
 	LocalVector<AudioFrame> mix_buffer;
 	float length = 0.0;
 	float mix_rate = 0.0;
@@ -83,6 +85,10 @@ public:
 	// C++ only: what the data was generated from.
 	Ref<AudioStream> get_stream() const;
 	int get_frames_per_peak() const;
+	// C++ only: p_channel 0 = left, 1 = right, -1 = both channels mixed.
+	float get_channel_min(int p_channel, float p_from, float p_to) const;
+	float get_channel_max(int p_channel, float p_from, float p_to) const;
+	float get_rms(int p_channel, float p_from, float p_to) const;
 
 	~AudioWaveformData();
 };

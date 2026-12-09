@@ -42,6 +42,7 @@ TEST_FORCE_LINK(test_audio_waveform)
 #include "scene/main/window.h"
 #include "scene/resources/audio/audio_stream_generator.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "scene/resources/audio/audio_waveform_texture.h"
 #include "scene/resources/style_box.h"
 #include "servers/audio/audio_server.h"
 #include "tests/signal_watcher.h"
@@ -199,6 +200,144 @@ TEST_CASE("[SceneTree][Audio][AudioWaveform] No stream: no click signal and no e
 	SIGNAL_UNWATCH(waveform, "position_clicked");
 
 	memdelete(waveform);
+}
+
+// Runs deferred calls until the texture has an image (at most 10 s).
+bool wait_for_image(const Ref<AudioWaveformTexture> &p_texture) {
+	const uint64_t until = OS::get_singleton()->get_ticks_msec() + 10000;
+	while (OS::get_singleton()->get_ticks_msec() < until) {
+		MessageQueue::get_singleton()->flush();
+		if (p_texture->get_image().is_valid()) {
+			return true;
+		}
+		OS::get_singleton()->delay_usec(1000);
+	}
+	return false;
+}
+
+// 100 x 101 px, red on opaque black, over the 1 s half-loud stream.
+Ref<AudioWaveformTexture> make_texture() {
+	Ref<AudioWaveformTexture> texture;
+	texture.instantiate();
+	texture->set_stream(make_half_loud_stream(1.0));
+	texture->set_width(100);
+	texture->set_height(101);
+	texture->set_color(Color(1, 0, 0));
+	texture->set_background_color(Color(0, 0, 0));
+	return texture;
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Size, placeholder and changed when ready") {
+	const Ref<AudioWaveformTexture> texture = make_texture();
+	SIGNAL_WATCH(texture.ptr(), "changed");
+	CHECK(texture->get_image().is_null());
+	CHECK(texture->get_rid().is_valid());
+	CHECK(texture->get_size() == Size2(100, 101));
+	REQUIRE(wait_for_image(texture));
+	Array no_args;
+	no_args.push_back(Array());
+	SIGNAL_CHECK("changed", no_args);
+	SIGNAL_UNWATCH(texture.ptr(), "changed");
+	CHECK(texture->get_image()->get_size() == Size2i(100, 101));
+
+	ERR_PRINT_OFF;
+	texture->set_width(0);
+	texture->set_height(-1);
+	texture->set_begin_time(-1.0);
+	ERR_PRINT_ON;
+	CHECK(texture->get_size() == Size2(100, 101));
+	CHECK(texture->get_begin_time() == 0.0);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Waveform mode draws the peaks") {
+	const Ref<AudioWaveformTexture> texture = make_texture();
+	REQUIRE(wait_for_image(texture));
+	const Ref<Image> image = texture->get_image();
+	// Silent first half: the center line only.
+	CHECK(image->get_pixel(10, 50) == Color(1, 0, 0));
+	CHECK(image->get_pixel(10, 25) == Color(0, 0, 0));
+	// Constant 0.5 in the second half: the row at 0.5, not the center.
+	CHECK(image->get_pixel(90, 25) == Color(1, 0, 0));
+	CHECK(image->get_pixel(90, 50) == Color(0, 0, 0));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Volume mode fills up to the RMS") {
+	const Ref<AudioWaveformTexture> texture = make_texture();
+	texture->set_mode(AudioWaveformTexture::MODE_VOLUME);
+	CHECK(texture->get_mode() == AudioWaveformTexture::MODE_VOLUME);
+	REQUIRE(wait_for_image(texture));
+	const Ref<Image> image = texture->get_image();
+	CHECK(image->get_pixel(10, 75) == Color(0, 0, 0));
+	CHECK(image->get_pixel(10, 100) == Color(1, 0, 0));
+	CHECK(image->get_pixel(90, 75) == Color(1, 0, 0));
+	CHECK(image->get_pixel(90, 25) == Color(0, 0, 0));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Separate channels draw one band each") {
+	const Ref<AudioWaveformTexture> texture = make_texture();
+	texture->set_channels(AudioWaveformTexture::CHANNELS_SEPARATE);
+	CHECK(texture->get_channels() == AudioWaveformTexture::CHANNELS_SEPARATE);
+	REQUIRE(wait_for_image(texture));
+	const Ref<Image> image = texture->get_image();
+	// Rows 0..49 left, 50..100 right; each band has its own center line.
+	CHECK(image->get_pixel(10, 25) == Color(1, 0, 0));
+	CHECK(image->get_pixel(10, 75) == Color(1, 0, 0));
+	CHECK(image->get_pixel(10, 50) == Color(0, 0, 0));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] begin_time and end_time choose the part") {
+	const Ref<AudioWaveformTexture> texture = make_texture();
+	texture->set_begin_time(0.5);
+	texture->set_end_time(1.0);
+	REQUIRE(wait_for_image(texture));
+	// Only the loud half: the first column shows 0.5 as well.
+	CHECK(texture->get_image()->get_pixel(10, 25) == Color(1, 0, 0));
+	CHECK(texture->get_image()->get_pixel(10, 50) == Color(0, 0, 0));
+
+	// The range only draws again: the decoded peaks stay.
+	texture->set_begin_time(0.0);
+	texture->set_end_time(0.5);
+	MessageQueue::get_singleton()->flush();
+	CHECK(texture->get_image()->get_pixel(90, 50) == Color(1, 0, 0));
+	CHECK(texture->get_image()->get_pixel(90, 25) == Color(0, 0, 0));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] No stream or no length: background only, no error") {
+	Ref<AudioWaveformTexture> texture;
+	texture.instantiate();
+	texture->set_width(8);
+	texture->set_height(9);
+	texture->set_background_color(Color(0, 0, 1));
+	REQUIRE(wait_for_image(texture));
+	CHECK(texture->get_image()->get_pixel(4, 4) == Color(0, 0, 1));
+
+	Ref<AudioStreamGenerator> generator;
+	generator.instantiate();
+	texture->set_stream(generator);
+	texture->set_mode(AudioWaveformTexture::MODE_VOLUME);
+	MessageQueue::get_singleton()->flush();
+	MessageQueue::get_singleton()->flush();
+	CHECK(texture->get_image()->get_pixel(4, 4) == Color(0, 0, 1));
+
+	texture->set_stream(Ref<AudioStream>());
+	CHECK(texture->get_stream().is_null());
+	MessageQueue::get_singleton()->flush();
+	CHECK(texture->get_image()->get_size() == Size2i(8, 9));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioWaveformTexture] Only the settings are stored") {
+	Ref<AudioWaveformTexture> texture;
+	texture.instantiate();
+	List<PropertyInfo> properties;
+	texture->get_property_list(&properties);
+	for (const PropertyInfo &property : properties) {
+		if (property.usage & PROPERTY_USAGE_STORAGE) {
+			CHECK_MESSAGE(property.name != "image", "The image must not be saved.");
+			CHECK_MESSAGE(property.type != Variant::PACKED_BYTE_ARRAY, "No pixel data may be saved.");
+		}
+	}
+	texture.unref();
+	MessageQueue::get_singleton()->flush();
 }
 
 } // namespace TestAudioWaveform

@@ -64,14 +64,15 @@ void AudioWaveformData::_start() {
 	}
 
 	const int64_t peak_count = (frames_total + frames_per_peak - 1) / frames_per_peak;
-	if (peak_count * 2 > int64_t(UINT32_MAX)) {
+	if (peak_count * 4 > int64_t(UINT32_MAX)) {
 		ERR_PRINT(vformat("The stream is too long for %d frames per peak; increase frames_per_peak.", frames_per_peak));
 		frames_total = 0;
 		playback.unref();
 		_finish();
 		return;
 	}
-	peaks.resize(uint32_t(peak_count * 2));
+	peaks.resize(uint32_t(peak_count * 4));
+	rms.resize(uint32_t(peak_count * 2));
 	const int peaks_per_chunk = MAX(1, CHUNK_FRAMES / frames_per_peak);
 	mix_buffer.resize(uint32_t(peaks_per_chunk * frames_per_peak));
 	playback->start(0.0);
@@ -92,6 +93,14 @@ void AudioWaveformData::_start() {
 #endif // THREADS_ENABLED
 }
 
+static int8_t _to_peak(float p_value) {
+	return int8_t(CLAMP(Math::round(p_value * 127.0f), -127.0f, 127.0f));
+}
+
+static uint8_t _to_rms(float p_value) {
+	return uint8_t(CLAMP(Math::round(p_value * 255.0f), 0.0f, 255.0f));
+}
+
 bool AudioWaveformData::_generate_chunk() {
 	const int64_t frames_left = frames_total - frames_done;
 	if (frames_left <= 0) {
@@ -106,15 +115,27 @@ bool AudioWaveformData::_generate_chunk() {
 	uint32_t peak = uint32_t(frames_done / frames_per_peak);
 	for (int from = 0; from < frames; from += frames_per_peak) {
 		const int to = MIN(from + frames_per_peak, frames);
-		float min_value = 1.0;
-		float max_value = -1.0;
+		float min_left = 1.0;
+		float max_left = -1.0;
+		float min_right = 1.0;
+		float max_right = -1.0;
+		float square_left = 0.0;
+		float square_right = 0.0;
 		for (int j = from; j < to; j++) {
 			const AudioFrame &frame = mix_buffer[j];
-			min_value = MIN(min_value, MIN(frame.left, frame.right));
-			max_value = MAX(max_value, MAX(frame.left, frame.right));
+			min_left = MIN(min_left, frame.left);
+			max_left = MAX(max_left, frame.left);
+			min_right = MIN(min_right, frame.right);
+			max_right = MAX(max_right, frame.right);
+			square_left += frame.left * frame.left;
+			square_right += frame.right * frame.right;
 		}
-		peaks[peak * 2 + 0] = int8_t(CLAMP(Math::round(min_value * 127.0f), -127.0f, 127.0f));
-		peaks[peak * 2 + 1] = int8_t(CLAMP(Math::round(max_value * 127.0f), -127.0f, 127.0f));
+		peaks[peak * 4 + 0] = _to_peak(min_left);
+		peaks[peak * 4 + 1] = _to_peak(max_left);
+		peaks[peak * 4 + 2] = _to_peak(min_right);
+		peaks[peak * 4 + 3] = _to_peak(max_right);
+		rms[peak * 2 + 0] = _to_rms(Math::sqrt(square_left / float(to - from)));
+		rms[peak * 2 + 1] = _to_rms(Math::sqrt(square_right / float(to - from)));
 		peak++;
 	}
 
@@ -178,7 +199,8 @@ void AudioWaveformData::_get_peak_range(float p_from, float p_to, uint32_t &r_be
 	r_end = uint32_t(MIN(end, int64_t(published)));
 }
 
-float AudioWaveformData::get_min(float p_from, float p_to) const {
+float AudioWaveformData::get_channel_min(int p_channel, float p_from, float p_to) const {
+	ERR_FAIL_COND_V(p_channel < -1 || p_channel > 1, 0.0);
 	uint32_t begin = 0;
 	uint32_t end = 0;
 	_get_peak_range(p_from, p_to, begin, end);
@@ -187,12 +209,18 @@ float AudioWaveformData::get_min(float p_from, float p_to) const {
 	}
 	int8_t value = 127;
 	for (uint32_t i = begin; i < end; i++) {
-		value = MIN(value, peaks[i * 2 + 0]);
+		if (p_channel != 1) {
+			value = MIN(value, peaks[i * 4 + 0]);
+		}
+		if (p_channel != 0) {
+			value = MIN(value, peaks[i * 4 + 2]);
+		}
 	}
 	return value / 127.0f;
 }
 
-float AudioWaveformData::get_max(float p_from, float p_to) const {
+float AudioWaveformData::get_channel_max(int p_channel, float p_from, float p_to) const {
+	ERR_FAIL_COND_V(p_channel < -1 || p_channel > 1, 0.0);
 	uint32_t begin = 0;
 	uint32_t end = 0;
 	_get_peak_range(p_from, p_to, begin, end);
@@ -201,9 +229,45 @@ float AudioWaveformData::get_max(float p_from, float p_to) const {
 	}
 	int8_t value = -127;
 	for (uint32_t i = begin; i < end; i++) {
-		value = MAX(value, peaks[i * 2 + 1]);
+		if (p_channel != 1) {
+			value = MAX(value, peaks[i * 4 + 1]);
+		}
+		if (p_channel != 0) {
+			value = MAX(value, peaks[i * 4 + 3]);
+		}
 	}
 	return value / 127.0f;
+}
+
+float AudioWaveformData::get_rms(int p_channel, float p_from, float p_to) const {
+	ERR_FAIL_COND_V(p_channel < -1 || p_channel > 1, 0.0);
+	uint32_t begin = 0;
+	uint32_t end = 0;
+	_get_peak_range(p_from, p_to, begin, end);
+	if (begin >= end) {
+		return 0.0;
+	}
+	// The mean of the squares over the range, then the root again.
+	double sum = 0.0;
+	int count = 0;
+	for (uint32_t i = begin; i < end; i++) {
+		for (int channel = 0; channel < 2; channel++) {
+			if (p_channel == -1 || p_channel == channel) {
+				const double value = rms[i * 2 + channel] / 255.0;
+				sum += value * value;
+				count++;
+			}
+		}
+	}
+	return float(Math::sqrt(sum / count));
+}
+
+float AudioWaveformData::get_min(float p_from, float p_to) const {
+	return get_channel_min(-1, p_from, p_to);
+}
+
+float AudioWaveformData::get_max(float p_from, float p_to) const {
+	return get_channel_max(-1, p_from, p_to);
 }
 
 float AudioWaveformData::get_length() const {
