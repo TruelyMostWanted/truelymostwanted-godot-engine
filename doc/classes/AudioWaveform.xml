@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioWaveform" inherits="Control" api_type="core" keywords="audio, waveform, seek, playhead, preview" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control that draws the waveform of an [AudioStream] or of an audio player.
+	</brief_description>
+	<description>
+		[AudioWaveform] draws the waveform of [member stream], or of the stream of the [member player] node. When both are set, the player wins: the control draws the player's current stream, follows its playback position with a playhead and, with [member seek_on_click], seeks the player on a click. [member stream] is only used without a player.
+		The waveform is generated in the background by [AudioWaveformData] and fills in while it is generated. Streams without a length (for example [AudioStreamGenerator] or [AudioStreamMicrophone]) show an empty state text, without an error.
+		[codeblocks]
+		[gdscript]
+		var waveform = AudioWaveform.new()
+		waveform.player = waveform.get_path_to($MusicPlayer)
+		waveform.position_clicked.connect(func(time): print("Clicked at ", time))
+		add_child(waveform)
+		[/gdscript]
+		[csharp]
+		var waveform = new AudioWaveform();
+		waveform.Player = waveform.GetPathTo(GetNode("MusicPlayer"));
+		waveform.PositionClicked += (time) =&gt; GD.Print("Clicked at ", time);
+		AddChild(waveform);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] Memory grows with the length of the stream (2 bytes per [member frames_per_peak] frames). For long streams, use a shorter clip or a larger [member frames_per_peak].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="end_time" type="float" setter="set_end_time" getter="get_end_time" default="0.0">
+			The time in seconds where the drawn part ends. [code]0.0[/code] draws up to the end of the stream.
+		</member>
+		<member name="frames_per_peak" type="int" setter="set_frames_per_peak" getter="get_frames_per_peak" default="20">
+			How many frames one peak covers. A smaller value gives more detail and uses more memory. Changing it generates the data again.
+		</member>
+		<member name="mirror" type="bool" setter="set_mirror" getter="is_mirror" default="false">
+			If [code]true[/code], the waveform is drawn symmetric around the center line, with the larger of the minimum and the maximum on both sides.
+		</member>
+		<member name="player" type="NodePath" setter="set_player" getter="get_player" default="NodePath(&quot;&quot;)">
+			An [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D]. If set, the control draws the player's stream instead of [member stream] and follows its playback position.
+		</member>
+		<member name="seek_on_click" type="bool" setter="set_seek_on_click" getter="is_seek_on_click" default="true">
+			If [code]true[/code], a left click seeks the [member player] to the clicked time. [signal position_clicked] is emitted either way.
+		</member>
+		<member name="show_playhead" type="bool" setter="set_show_playhead" getter="is_playhead_shown" default="true">
+			If [code]true[/code], a line marks the playback position of the [member player].
+		</member>
+		<member name="start_time" type="float" setter="set_start_time" getter="get_start_time" default="0.0">
+			The time in seconds where the drawn part starts.
+		</member>
+		<member name="stream" type="AudioStream" setter="set_stream" getter="get_stream">
+			The stream to draw when no [member player] is set.
+		</member>
+	</members>
+	<signals>
+		<signal name="position_clicked">
+			<param index="0" name="time" type="float" />
+			<description>
+				Emitted when the waveform is clicked with the left mouse button. [param time] is the clicked time in seconds.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="played_color" data_type="color" type="Color" default="Color(0.44, 0.73, 0.98, 1)">
+			The color of the part before the playback position of the [member player].
+		</theme_item>
+		<theme_item name="playhead_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			The color of the playhead line.
+		</theme_item>
+		<theme_item name="waveform_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
+			The color of the waveform and of the empty state text.
+		</theme_item>
+		<theme_item name="background" data_type="style" type="StyleBox">
+			The background of the control. Its content margins inset the waveform.
+		</theme_item>
+	</theme_items>
+</class>
