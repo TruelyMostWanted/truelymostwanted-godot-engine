@@ -477,7 +477,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### T
 
-**Test project**: separate public repository `godot-custom-build-project` with one folder per wiki guide (`Audio-Bus-Settings` → `audio-bus-settings/`). Files: `truely/FEATURE-WORKFLOW.md`.
+**Test project**: separate public repository `truelymostwanted-godot-engine-testing` with one folder per wiki guide (`Audio-Bus-Settings` → `audio-bus-settings/`). Files: `truely/FEATURE-WORKFLOW.md`.
   Details: Each folder has an `Example` (the guide's snippets, hands-on) and a `Test` (the full API, `FeatureTest`), both in GDScript and C#; `new-feature.ps1 -Name <guide>` creates the folder. See `truely/FEATURE-WORKFLOW.md` (section 4).
 
 **Text patch** (#577, concept #477): an edit in the Data Tree that changes only the entry in the kept text of a file (`JSON.get_parsed_text()`), so comments, key order, number spelling (`1.50`), line endings and indentation of everything else stay. Files: `editor/data/data_tree_adapter.*`. Wiki: [Data-Formats-Tree-Model](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Data-Formats-Tree-Model).

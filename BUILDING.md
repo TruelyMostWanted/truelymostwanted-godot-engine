@@ -234,7 +234,7 @@ scons platform=windows target=editor tests=yes
 ./bin/godot.windows.editor.x86_64.console.exe --test --headless --test-case="*[Engine]*" # a subset
 ```
 
-Feature checks in GDScript and C# for every feature of this fork are in the [godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project) test project; it shows how a C# project uses the local NuGet packages.
+Feature checks in GDScript and C# for every feature of this fork are in the [truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing) test project; it shows how a C# project uses the local NuGet packages.
 
 ## Troubleshooting
 
