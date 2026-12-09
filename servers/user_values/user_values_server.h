@@ -100,7 +100,6 @@ public:
 
 	// C++ only. The file; DEFAULT_FILE_PATH unless a test sets another one. Forgets the loaded values.
 	void set_file_path(const String &p_path);
-	String get_file_path() const { return file_path; }
 	// C++ only. Reads the file again and drops unsaved changes.
 	Error reload();
 	bool is_dirty() const { return dirty; }
