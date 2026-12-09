@@ -324,7 +324,11 @@ TEST_CASE("[SubtitlesDock] Dialogue lines with a voice start from the line text"
 
 	Ref<AudioStreamWAV> voice;
 	voice.instantiate();
-	const String voice_path = TestUtils::get_temp_path("subtitles_dock_line_voice.tres");
+	Vector<uint8_t> voice_data;
+	voice_data.resize(4410);
+	memset(voice_data.ptrw(), 0, voice_data.size());
+	voice->set_data(voice_data); // A .wav file needs samples.
+	const String voice_path = TestUtils::get_temp_path("subtitles_dock_line_voice.wav");
 	REQUIRE(ResourceSaver::save(voice, voice_path) == OK);
 	line->set_voice_path(voice_path);
 	CHECK(SubtitlesDock::is_timing_source(line.ptr()));
