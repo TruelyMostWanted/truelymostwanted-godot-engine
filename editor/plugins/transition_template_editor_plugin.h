@@ -49,6 +49,8 @@ class TransitionTemplateEditorPlugin : public EditorPlugin {
 	String created_path;
 	Ref<EditorInspectorPlugin> boot_splash_inspector;
 
+	static TransitionTemplateEditorPlugin *singleton;
+
 	void _create_splash();
 	void _create_loading();
 	void _popup(TransitionScreen::Template p_template);
@@ -62,16 +64,19 @@ public:
 	// Creates the scene of a template at `p_path` and opens it. The Godot boot logo of a splash scene is saved once as
 	// `splash_logo.png` next to the scene. Shows a toast and returns false on failure.
 	static bool save_template_scene(TransitionScreen::Template p_template, const String &p_path);
+	// Asks where to save the splash scene, as "Create Splash Screen Scene..." of the Tools menu.
+	static void create_splash_scene();
 	// The folder of the last template; the file dialogs start there.
 	static String get_last_dir();
 
 	virtual String get_plugin_name() const override { return "TransitionTemplates"; }
 
 	TransitionTemplateEditorPlugin();
+	~TransitionTemplateEditorPlugin();
 };
 
 // Groups the Boot Splash page of the Project Settings without renaming a key: a header with a help line over the boot
-// image settings and over the splash scene, and a "Create from Default..." button under `scene`.
+// image settings and over the splash scene, and a "Create Splash Screen Scene..." button under `scene`.
 class BootSplashInspectorPlugin : public EditorInspectorPlugin {
 	GDCLASS(BootSplashInspectorPlugin, EditorInspectorPlugin);
 

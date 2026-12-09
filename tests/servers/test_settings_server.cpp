@@ -258,7 +258,7 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 	REQUIRE(manager != nullptr);
 	CHECK(Engine::get_singleton()->has_singleton("SettingsServerManager"));
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/folder"));
-	CHECK(ProjectSettings::get_singleton()->has_setting("settings/startup/apply_on_startup"));
+	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/apply_on_startup"));
 	CHECK(manager->get_storage_folder() == "user://settings");
 	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_INI);
 
@@ -830,7 +830,7 @@ TEST_CASE("[SettingsServer] Domains registered after their phase start at once")
 	manager->startup(SettingsServer::APPLY_PHASE_SERVERS);
 	REQUIRE(int(manager->get_startup_phase()) >= int(SettingsServer::APPLY_PHASE_SERVERS));
 
-	// Like a script domain from `settings/startup/custom_servers` that asks for an earlier phase.
+	// Like a script domain from `settings/general/custom_servers` that asks for an earlier phase.
 	TestDomainServer *early = memnew(TestDomainServer);
 	early->domain = "test_early_phase";
 	early->phase = SettingsServer::APPLY_PHASE_PRE_DISPLAY;

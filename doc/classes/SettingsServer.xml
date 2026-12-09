@@ -6,7 +6,7 @@
 	<description>
 		A [SettingsServer] manages one [b]domain[/b] of settings, for example [code]"audio"[/code] or [code]"game"[/code]. The values of a domain are the stored properties of a [Resource] that the domain creates in [method _create_settings]. The server loads them from a file of the player, pushes them to the engine, reads the engine state back and saves the changes. [SettingsServerManager] keeps all settings servers and applies them while the game starts.
 		[b]Three copies.[/b] A server holds three copies of its settings resource:
-		- [b]defaults[/b] ([method get_default_settings]): the values a player gets without a settings file. They are built in this order: the default values of the class, then the engine state captured at startup ([method _read_from_engine] and the getters of the bindings), then an optional [code]res://[/code] resource named in the project setting [code]settings/defaults/&lt;domain&gt;[/code], for example [code]settings/defaults/audio = "res://audio_defaults.tres"[/code]. Only the properties that exist in both resources are taken from that resource.
+		- [b]defaults[/b] ([method get_default_settings]): the values a player gets without a settings file. They are built in this order: the default values of the class, then the engine state captured at startup ([method _read_from_engine] and the getters of the bindings), then an optional [code]res://[/code] resource named in the project setting [code]settings/&lt;domain&gt;/defaults[/code], for example [code]settings/audio/defaults = "res://audio_defaults.tres"[/code]. Only the properties that exist in both resources are taken from that resource.
 		- [b]applied[/b] ([method get_applied_settings]): what the engine uses now.
 		- [b]pending[/b] ([method get_settings]): what [method set_value] changes. [method get_dirty_setting_names] lists the values that differ from the applied copy.
 		[b]Apply mode.[/b] In [constant APPLY_MODE_IMMEDIATE] (the default), every [method set_value] calls [method apply] at once. In [constant APPLY_MODE_MANUAL] the changes stay pending until you call [method apply], for an options menu with an "Apply" button; [method revert] drops them. [method apply] pushes the changed values to the engine and emits [signal applied].
@@ -17,7 +17,7 @@
 		[b]Signals.[/b] A game can follow a server by its signals alone: [signal settings_changed] after every operation that changes pending values (or [signal value_changed] per value), [signal applied] when values reach the engine, [signal restart_required], [signal confirmation_requested] and [signal confirmation_finished] for the confirmation dialog, [signal loaded], [signal saved], [signal load_failed] and [signal save_failed] for the file, and [signal reset].
 		With [member ProjectSettings.settings/general/autosave], a save is queued after every [method apply] and runs at the end of the frame, at most once per frame. This is needed on the Web, where [code]user://[/code] is synchronized to IndexedDB asynchronously and the game gets no notification on exit, and on Android, where the process can be killed after the game is paused. On exit, [SettingsServerManager] runs queued saves.
 		[b]Session overrides.[/b] [method set_session_override] pushes a value to the engine without changing the stored value, for example from a command line argument. It is never saved. A later [method set_value] for the same setting removes the override.
-		[b]Writing a domain for your game.[/b] Extend [SettingsServer], implement [method _get_domain] and [method _create_settings] (return a resource that extends [Settings]; a plain [Resource] still works, with a warning), and list the script in the project setting [member ProjectSettings.settings/startup/custom_servers]. [SettingsServerManager] creates and starts it.
+		[b]Writing a domain for your game.[/b] Extend [SettingsServer], implement [method _get_domain] and [method _create_settings] (return a resource that extends [Settings]; a plain [Resource] still works, with a warning), and list the script in the project setting [member ProjectSettings.settings/general/custom_servers]. [SettingsServerManager] creates and starts it.
 		[codeblocks]
 		[gdscript]
 		# game_settings_resource.gd
@@ -28,7 +28,7 @@
 		@export_enum("Easy", "Normal", "Hard") var difficulty := 1
 		@export var show_hints := true
 
-		# game_settings.gd, listed in settings/startup/custom_servers.
+		# game_settings.gd, listed in settings/general/custom_servers.
 		extends SettingsServer
 
 		func _get_domain() -&gt; StringName:
@@ -57,7 +57,7 @@
 		    [Export] public bool ShowHints { get; set; } = true;
 		}
 
-		// GameSettings.cs, listed in settings/startup/custom_servers.
+		// GameSettings.cs, listed in settings/general/custom_servers.
 		public partial class GameSettings : SettingsServer
 		{
 		    public override StringName _GetDomain() =&gt; "game";
@@ -98,7 +98,7 @@
 			<return type="Resource" />
 			<description>
 				Returns a new [Resource] whose stored properties (for example [code]@export[/code] variables) are the settings of this domain, with the default values of the class. Called once, the first time the settings are needed. Required. If it returns [code]null[/code], an error is printed and an empty [Resource] is used.
-				After this call, the engine state is read into the resource ([method _read_from_engine] and the getters of the bindings), and the optional defaults from [code]settings/defaults/&lt;domain&gt;[/code] are applied. The result becomes [method get_default_settings].
+				After this call, the engine state is read into the resource ([method _read_from_engine] and the getters of the bindings), and the optional defaults from [code]settings/&lt;domain&gt;/defaults[/code] are applied. The result becomes [method get_default_settings].
 				Properties named [code]script[/code] or starting with [code]resource_[/code], [code]metadata/[/code] or [code]__[/code], and properties without storage usage, are not settings.
 			</description>
 		</method>
@@ -106,7 +106,7 @@
 			<return type="int" enum="SettingsServer.ApplyPhase" />
 			<description>
 				Returns the [enum ApplyPhase] in which [SettingsServerManager] starts this server while the game starts. The default is [constant APPLY_PHASE_SERVERS]. [constant APPLY_PHASE_NONE] and values outside the range of [enum ApplyPhase] are clamped to the first or the last phase.
-				[b]Note:[/b] A script domain listed in [member ProjectSettings.settings/startup/custom_servers] is created in [constant APPLY_PHASE_SCENE], the latest phase, and is started at once, whatever this method returns: scripts can't run before the [DisplayServer] exists. Only a domain written in C++ (an engine module or a GDExtension registered at the servers level) can start in [constant APPLY_PHASE_PRE_DISPLAY] or [constant APPLY_PHASE_SERVERS]. A domain registered after its phase (for example by an autoload) is started when it is registered.
+				[b]Note:[/b] A script domain listed in [member ProjectSettings.settings/general/custom_servers] is created in [constant APPLY_PHASE_SCENE], the latest phase, and is started at once, whatever this method returns: scripts can't run before the [DisplayServer] exists. Only a domain written in C++ (an engine module or a GDExtension registered at the servers level) can start in [constant APPLY_PHASE_PRE_DISPLAY] or [constant APPLY_PHASE_SERVERS]. A domain registered after its phase (for example by an autoload) is started when it is registered.
 			</description>
 		</method>
 		<method name="_get_domain" qualifiers="virtual const">
@@ -465,7 +465,7 @@
 		<member name="file_path" type="String" setter="set_file_path" getter="get_file_path">
 			The path of the settings file. The getter returns the path in use, which is the first of:
 			- the path set with the setter at runtime;
-			- [code]&lt;folder&gt;/&lt;file_name&gt;.&lt;extension of the format&gt;[/code] from the project settings, for example [code]user://settings/audio.ini[/code] (the default) or [code]user://settings/profiles/audio.json[/code]. The folder is [member ProjectSettings.settings/general/folder] (see [method SettingsServerManager.get_storage_folder]). The file name is [code]settings/&lt;domain&gt;/file_name[/code] without extension, by default the domain name; it may contain a relative subfolder, which [method save] creates. An absolute path, a path with [code]..[/code] or an empty folder name is rejected with an error and the domain name is used. The format is [member ProjectSettings.settings/general/default_format] (see [method SettingsServerManager.get_storage_format]), or [code]settings/&lt;domain&gt;/format[/code] if [code]settings/&lt;domain&gt;/override_format[/code] is [code]true[/code]. [SettingsServerManager] defines the three settings of the domain group when the domain registers, so the engine domains show them in [b]Project Settings &gt; Settings[/b] (advanced settings). Script domains from [member ProjectSettings.settings/startup/custom_servers] define them when the game runs; add them by hand in the editor with these names.
+			- [code]&lt;folder&gt;/&lt;file_name&gt;.&lt;extension of the format&gt;[/code] from the project settings, for example [code]user://settings/audio.ini[/code] (the default) or [code]user://settings/profiles/audio.json[/code]. The folder is [member ProjectSettings.settings/general/folder] (see [method SettingsServerManager.get_storage_folder]). The file name is [code]settings/&lt;domain&gt;/file_name[/code] without extension, by default the domain name; it may contain a relative subfolder, which [method save] creates. An absolute path, a path with [code]..[/code] or an empty folder name is rejected with an error and the domain name is used. The format is [member ProjectSettings.settings/general/default_format] (see [method SettingsServerManager.get_storage_format]), or [code]settings/&lt;domain&gt;/format[/code] if [code]settings/&lt;domain&gt;/override_format[/code] is [code]true[/code]. [SettingsServerManager] defines the three settings of the domain group when the domain registers, so the engine domains show them in [b]Project Settings &gt; Settings[/b] (advanced settings). Script domains from [member ProjectSettings.settings/general/custom_servers] define them when the game runs; add them by hand in the editor with these names.
 			For a path set at runtime, the format is taken from the extension of the path ([method ResourceTextSerializer.get_format_from_extension]): [code].json[/code], [code].ini[/code], [code].csv[/code] (only [RecordSettingsServer]), [code].xml[/code], [code].toml[/code], [code].yaml[/code] or [code].yml[/code]. An unknown extension, or a format whose module is not in the build, prints an error once that names the domain and the path; the file is then read and written in the format of [member ProjectSettings.settings/general/default_format] (or of its domain group [code]settings/&lt;domain&gt;/[/code]).
 			[b]Note:[/b] Use a [code]user://[/code] path. [code]res://[/code] is read-only in exported games, and on the Web only [code]user://[/code] is writable (kept in IndexedDB); absolute paths work on desktop platforms only.
 		</member>
@@ -560,7 +560,7 @@
 			Started after all servers and the script languages are initialized and the default bus layout is loaded. This is the default phase.
 		</constant>
 		<constant name="APPLY_PHASE_SCENE" value="2" enum="ApplyPhase">
-			Started after the [SceneTree] and the root window exist, before the main scene is loaded and before the [code]_ready()[/code] of the autoloads. Script domains from [member ProjectSettings.settings/startup/custom_servers] are started in this phase.
+			Started after the [SceneTree] and the root window exist, before the main scene is loaded and before the [code]_ready()[/code] of the autoloads. Script domains from [member ProjectSettings.settings/general/custom_servers] are started in this phase.
 		</constant>
 		<constant name="APPLY_PHASE_MAX" value="3" enum="ApplyPhase">
 			Represents the size of the [enum ApplyPhase] enum.

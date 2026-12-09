@@ -697,7 +697,7 @@ TEST_CASE("[DataTableView] Restores removed rows once and removes many rows of a
 }
 
 TEST_CASE("[DataTableView] The budget setting and which files page") {
-	CHECK(ProjectSettings::get_singleton()->has_setting("application/data_tables/memory_budget_mb"));
+	CHECK(ProjectSettings::get_singleton()->has_setting("filesystem/data_tables/memory_budget_mb"));
 	CHECK(DataTableView::get_memory_budget() == int64_t(256) * 1024 * 1024);
 	const String path = write_table("view_budget.csv", 20);
 	CHECK(DataTableView::is_pageable(path));
@@ -705,9 +705,9 @@ TEST_CASE("[DataTableView] The budget setting and which files page") {
 	CHECK(DataTableView::estimate_table_bytes(path) == FileAccess::get_size(path) * DataTableView::TEXT_MEMORY_FACTOR);
 	CHECK(DataTableView::estimate_table_bytes(path + ".missing") == -1);
 	CHECK_FALSE(DataTableView::needs_view(path));
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 0);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 0);
 	CHECK_FALSE(DataTableView::needs_view(path)); // 0 never pages.
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 	Ref<DataTableView> view;
 	view.instantiate();
 	CHECK(view->open(path + ".missing") == ERR_FILE_NOT_FOUND);

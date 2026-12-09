@@ -172,21 +172,6 @@ public:
 	FlowGraphEditor();
 };
 
-// Adds an "Open Graph Editor" button to the inspector of a FlowGraph.
-class EditorInspectorPluginFlowGraph : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginFlowGraph, EditorInspectorPlugin);
-
-	FlowGraphEditor *editor = nullptr;
-
-	void _open(const Ref<FlowGraph> &p_graph);
-
-public:
-	virtual bool can_handle(Object *p_object) override;
-	virtual void parse_begin(Object *p_object) override;
-
-	EditorInspectorPluginFlowGraph(FlowGraphEditor *p_editor = nullptr) { editor = p_editor; }
-};
-
 // Receives the playback states the running game sends (FlowGraphDebugger) and passes them to the editor.
 class FlowGraphDebuggerPlugin : public EditorDebuggerPlugin {
 	GDCLASS(FlowGraphDebuggerPlugin, EditorDebuggerPlugin);

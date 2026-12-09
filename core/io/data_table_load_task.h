@@ -83,7 +83,7 @@ private:
 	void _set_frame_connected(bool p_connected);
 
 public:
-	// The project setting application/data_tables/document_limit_mb in bytes: files above it open as a streamed table.
+	// The project setting filesystem/data_tables/document_limit_mb in bytes: files above it open as a streamed table.
 	static int64_t get_document_limit();
 	// ERR_FILE_NOT_FOUND, ERR_FILE_UNRECOGNIZED (no DataTable format for the extension) or OK. Does not read the file.
 	static Error check_path(const String &p_path);

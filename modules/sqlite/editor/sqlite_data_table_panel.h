@@ -42,7 +42,7 @@ class MenuButton;
 class TextEdit;
 class Tree;
 
-// The SQLite part of the Data Table dock (#437, #481): the tabs SQL (read-only queries, and SQL that changes the
+// The SQLite part of the Data Tables dock (#437, #481): the tabs SQL (read-only queries, and SQL that changes the
 // database in one transaction) and Keys (primary and foreign keys of the shown table), the Database menu (edit,
 // rename and delete tables and views, add a column, set a cell to NULL, revert the pending edits), and Save: the
 // pending edits of all tables in one transaction. Row edits stay pending per table (shown in the accent color,

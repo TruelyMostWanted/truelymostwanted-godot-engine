@@ -80,8 +80,7 @@ void EditorInspectorPluginInputAction::parse_category(Object *p_object, const St
 	if (p_category != "InputAction") {
 		return;
 	}
-	Button *read = memnew(Button);
-	read->set_text(TTR("Read from InputMap"));
+	EditorInspectorActionButton *read = memnew(EditorInspectorActionButton(TTRC("Read from Input Map"), SNAME("Reload")));
 	read->set_tooltip_text(TTR("Copies the deadzone and the events of the action named in \"action\" from the project's input map (Project Settings > Input Map)."));
 	read->connect(SceneStringName(pressed), callable_mp(this, &EditorInspectorPluginInputAction::_read_from_input_map).bind(p_object->get_instance_id()));
 	add_custom_control(read);

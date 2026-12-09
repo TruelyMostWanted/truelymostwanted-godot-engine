@@ -9,7 +9,7 @@
 		A list domain can be stored as CSV ([member ProjectSettings.settings/general/default_format], or the format of the domain group [code]settings/&lt;domain&gt;/[/code], set to [constant ResourceTextSerializer.FORMAT_CSV]) if its settings resource has exactly one typed array of resources with simple properties (see [method ResourceTextSerializer.can_serialize] with [constant ResourceTextSerializer.FORMAT_CSV]). The file then has one row per record. If the domain does not fit, INI is used and a warning is printed once.
 		[codeblocks]
 		[gdscript]
-		# voices_settings.gd, listed in settings/startup/custom_servers.
+		# voices_settings.gd, listed in settings/general/custom_servers.
 		extends RecordSettingsServer
 
 		func _get_domain() -&gt; StringName:
@@ -32,7 +32,7 @@
 			voices.set_record_value(index, "pitch", 0.8)
 		[/gdscript]
 		[csharp]
-		// VoicesSettings.cs, listed in settings/startup/custom_servers.
+		// VoicesSettings.cs, listed in settings/general/custom_servers.
 		public partial class VoicesSettings : RecordSettingsServer
 		{
 		    public override StringName _GetDomain() =&gt; "voices";

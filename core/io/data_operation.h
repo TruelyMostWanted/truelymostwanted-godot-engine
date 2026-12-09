@@ -141,7 +141,7 @@ public:
 	// Bytes this operation keeps (values, removed rows and columns), for the undo cap of the editor.
 	int64_t get_memory_usage() const;
 	// The bytes the operation keeps once applied to `p_table` as it is now (removed rows, a removed or retyped column):
-	// the editor asks before an edit that keeps more than application/data_tables/undo_confirm_mb (C++).
+	// the editor asks before an edit that keeps more than filesystem/data_tables/undo_confirm_mb (C++).
 	int64_t estimate_kept_bytes(const DataTable *p_table) const;
 
 	// OK if apply() would accept the operation on `p_table` now; else the error and, in `r_message`, the reason. Prints

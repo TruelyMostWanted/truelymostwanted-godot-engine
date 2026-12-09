@@ -109,7 +109,7 @@ private:
 	bool view_load_signaled = false;
 	int64_t view_estimate = 0; // What the file costs as a DataTable, read once when the view is attached.
 	bool setting_view = false; // _setup_view() sets the view's table, which may still be null while indexing.
-	bool view_owned = true; // False: the Data Table dock owns the view (attach_view()); closing the container only lets go.
+	bool view_owned = true; // False: the Data Tables dock owns the view (attach_view()); closing the container only lets go.
 	void _setup_view(const Ref<DataTableView> &p_view);
 	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
 	void _close_view();
@@ -178,7 +178,7 @@ public:
 	// True when load_table() opened the file as a DataTableView (it is above the memory budget).
 	bool is_paged() const { return view.is_valid(); }
 	Ref<DataTableView> get_view() const { return view; }
-	// Shows the page table of a view that another owner opened (the Data Table dock, #557): the paging bar, the search and the
+	// Shows the page table of a view that another owner opened (the Data Tables dock, #557): the paging bar, the search and the
 	// column titles scan the file; the edits are the owner's (commit_edits off: the grid's signals only report them).
 	void attach_view(const Ref<DataTableView> &p_view);
 	void cancel_load();

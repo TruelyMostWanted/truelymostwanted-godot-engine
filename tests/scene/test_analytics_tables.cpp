@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_analytics_tables)
 
 #include "core/config/project_settings.h"
+#include "core/config/project_settings_migration.h"
 #include "scene/resources/achievements.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/statistics.h"
@@ -398,7 +399,7 @@ TEST_CASE("[Achievements][Editor] a refused edit in the Data Table dock reverts 
 }
 #endif
 
-TEST_CASE("[ProjectSettings] migrate_analytics_settings() moves the old statistics and achievements keys") {
+TEST_CASE("[ProjectSettings] ProjectSettingsMigration moves the old statistics and achievements keys") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	const char *const old_keys[] = { "statistics/enabled", "statistics/definitions", "statistics/values", "statistics/auto_save", "statistics/auto_save_interval", "statistics/auto_load_packs", "achievements/enabled", "achievements/definitions", "achievements/states", "achievements/auto_save", "achievements/auto_save_interval", "achievements/auto_load_packs" };
 	// The analytics/* keys are registered by the servers (GLOBAL_DEF): their values are restored at the end, never erased.
@@ -422,7 +423,7 @@ TEST_CASE("[ProjectSettings] migrate_analytics_settings() moves the old statisti
 	// A key that exists in both places keeps the new value.
 	settings->set_setting("analytics/statistics/enabled", "new");
 
-	settings->migrate_analytics_settings();
+	ProjectSettingsMigration::migrate(settings);
 	for (const char *key : old_keys) {
 		CHECK_FALSE(settings->has_setting(key));
 		if (String(key) != "statistics/enabled") {
@@ -432,7 +433,7 @@ TEST_CASE("[ProjectSettings] migrate_analytics_settings() moves the old statisti
 	CHECK(String(settings->get_setting("analytics/statistics/enabled")) == "new");
 
 	// A second run changes nothing.
-	settings->migrate_analytics_settings();
+	ProjectSettingsMigration::migrate(settings);
 	CHECK(String(settings->get_setting("analytics/achievements/states")) == "old achievements/states");
 
 	for (const char *key : old_keys) {

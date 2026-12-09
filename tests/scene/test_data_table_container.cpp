@@ -638,7 +638,7 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 		}
 	}
 	// 1 MiB budget: the file (about 400 KB) costs eight times its size as a DataTable.
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
 	DataTableContainer *box = make_container(Ref<DataTable>());
 	SIGNAL_WATCH(box, "load_finished");
 	REQUIRE(box->load_table(path) == OK);
@@ -672,7 +672,7 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
 	CHECK(view->is_modified());
 	// Back to a small file: a full load.
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 	REQUIRE(box->load_table(path) == OK);
 	CHECK_FALSE(box->is_paged());
 	box->cancel_load();
@@ -757,7 +757,7 @@ TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes i
 			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
 		}
 	}
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 1);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
 	DataTableContainer *box = make_container(Ref<DataTable>());
 	REQUIRE(box->load_table(path) == OK);
 	for (int i = 0; i < 100000 && box->is_loading(); i++) {
@@ -772,7 +772,7 @@ TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes i
 	memdelete(box);
 	CHECK(view->get_state() == DataTableView::STATE_CLOSED);
 	CHECK(table->get_row_count() == 0);
-	ProjectSettings::get_singleton()->set_setting("application/data_tables/memory_budget_mb", 256);
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
 
 } // namespace TestDataTableContainer

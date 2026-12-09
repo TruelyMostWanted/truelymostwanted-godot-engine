@@ -6,7 +6,7 @@
 	<description>
 		The data of the settings domain [code]"window"[/code], which [WindowSettingsServer] stores, loads and applies: mode, size, screen, position, window flags and V-Sync mode of the main window, the content scale of the root window, HDR output and the stored states of further windows.
 		Each property is one stored value; its default is the project setting it replaces. The enums are those of the engine ([enum DisplayServer.WindowMode], [enum DisplayServer.VSyncMode], [enum Window.ContentScaleMode], [enum Window.ContentScaleAspect], [enum Window.ContentScaleStretch]).
-		A [WindowSettings] resource saved in [code]res://[/code] and named in the project setting [code]settings/defaults/window[/code] replaces the defaults, so a game can ship its own (for example fullscreen on the first start). Edit it in the Inspector like any resource.
+		A [WindowSettings] resource saved in [code]res://[/code] and named in the project setting [code]settings/window/defaults[/code] replaces the defaults, so a game can ship its own (for example fullscreen on the first start). Edit it in the Inspector like any resource.
 	</description>
 	<tutorials>
 	</tutorials>

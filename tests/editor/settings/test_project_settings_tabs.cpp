@@ -1,0 +1,210 @@
+/**************************************************************************/
+/*  test_project_settings_tabs.cpp                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_project_settings_tabs)
+
+#ifdef TOOLS_ENABLED
+
+#include "core/config/project_settings.h"
+#include "core/io/files_manifest.h"
+#include "core/string/localization_server.h"
+#include "editor/settings/localization_settings_editor.h"
+#include "editor/settings/preloads_settings_editor.h"
+
+namespace TestProjectSettingsTabs {
+
+TEST_CASE("[PreloadsSettingsEditor] Preloads files move like autoloads") {
+	const PackedStringArray paths = { "res://a.tres", "res://b.tres", "res://c.tres" };
+	CHECK(PreloadsSettingsEditor::move_path(paths, 2, -1) == PackedStringArray({ "res://a.tres", "res://c.tres", "res://b.tres" }));
+	CHECK(PreloadsSettingsEditor::move_path(paths, 0, 1) == PackedStringArray({ "res://b.tres", "res://a.tres", "res://c.tres" }));
+	// Moves that leave the list change nothing.
+	CHECK(PreloadsSettingsEditor::move_path(paths, 0, -1) == paths);
+	CHECK(PreloadsSettingsEditor::move_path(paths, 2, 1) == paths);
+	CHECK(PreloadsSettingsEditor::move_path(paths, 5, -1) == paths);
+	CHECK(PreloadsSettingsEditor::move_path(paths, -1, 1) == paths);
+}
+
+TEST_CASE("[PreloadsSettingsEditor] Named manifests keep their order when moved or renamed") {
+	Dictionary manifests;
+	manifests["music"] = "res://music.tres";
+	manifests["fonts"] = "res://fonts.tres";
+	manifests["videos"] = "res://videos.tres";
+
+	const Dictionary moved = PreloadsSettingsEditor::move_manifest(manifests, "videos", -1);
+	CHECK(moved.keys() == Array({ "music", "videos", "fonts" }));
+	CHECK(String(moved["videos"]) == "res://videos.tres");
+	CHECK(PreloadsSettingsEditor::move_manifest(manifests, "music", -1).keys() == manifests.keys());
+	CHECK(PreloadsSettingsEditor::move_manifest(manifests, "missing", 1).keys() == manifests.keys());
+
+	const Dictionary renamed = PreloadsSettingsEditor::rename_manifest(manifests, "fonts", "menu_fonts");
+	CHECK(renamed.keys() == Array({ "music", "menu_fonts", "videos" }));
+	CHECK(String(renamed["menu_fonts"]) == "res://fonts.tres");
+	// A taken or empty name is refused.
+	CHECK(PreloadsSettingsEditor::rename_manifest(manifests, "fonts", "music").keys() == manifests.keys());
+	CHECK(PreloadsSettingsEditor::rename_manifest(manifests, "fonts", " ").keys() == manifests.keys());
+}
+
+TEST_CASE("[PreloadsSettingsEditor] Manifest names are checked and made unique") {
+	Dictionary manifests;
+	manifests["music"] = "res://music.tres";
+	CHECK_FALSE(PreloadsSettingsEditor::get_manifest_name_error(manifests, "").is_empty());
+	CHECK_FALSE(PreloadsSettingsEditor::get_manifest_name_error(manifests, " music").is_empty());
+	CHECK_FALSE(PreloadsSettingsEditor::get_manifest_name_error(manifests, "music").is_empty());
+	CHECK(PreloadsSettingsEditor::get_manifest_name_error(manifests, "fonts").is_empty());
+
+	CHECK(PreloadsSettingsEditor::get_unique_manifest_name(manifests, "res://audio/music.tres") == "music_2");
+	CHECK(PreloadsSettingsEditor::get_unique_manifest_name(manifests, "res://fonts.tres") == "fonts");
+	manifests["music_2"] = "res://other/music.tres";
+	CHECK(PreloadsSettingsEditor::get_unique_manifest_name(manifests, "res://music.res") == "music_3");
+}
+
+TEST_CASE("[PreloadsSettingsEditor] Moved and removed files update the named manifests") {
+	Dictionary manifests;
+	manifests["music"] = "res://music.tres";
+	manifests["fonts"] = "res://fonts.tres";
+	const Dictionary moved = PreloadsSettingsEditor::replace_manifest_path(manifests, "res://fonts.tres", "res://ui/fonts.tres");
+	CHECK(moved.keys() == manifests.keys());
+	CHECK(String(moved["fonts"]) == "res://ui/fonts.tres");
+	CHECK(PreloadsSettingsEditor::replace_manifest_path(manifests, "res://other.tres", "res://x.tres") == manifests);
+
+	const Dictionary kept = PreloadsSettingsEditor::remove_manifest_path(manifests, "res://music.tres");
+	CHECK(kept.keys() == Array({ "fonts" }));
+}
+
+TEST_CASE("[PreloadsSettingsEditor] The preload settings are hidden from the General tab") {
+	PreloadsSettingsEditor::hide_settings_from_general();
+	PreloadsSettingsEditor::hide_settings_from_general(); // Twice is harmless.
+	List<PropertyInfo> infos;
+	ProjectSettings::get_singleton()->get_property_list(&infos);
+	int found = 0;
+	for (const PropertyInfo &info : infos) {
+		if (info.name == PreloadsSettingsEditor::SETTING_PRELOADS || info.name == PreloadsSettingsEditor::SETTING_MANIFESTS) {
+			found++;
+			// Still saved in project.godot, no longer shown in the inspector.
+			CHECK((info.usage & PROPERTY_USAGE_STORAGE) != 0);
+			CHECK((info.usage & PROPERTY_USAGE_EDITOR) == 0);
+		}
+	}
+	CHECK(found == 2);
+
+	// A feature override of a hidden setting stays visible in the General tab.
+	const String override_name = String(PreloadsSettingsEditor::SETTING_PRELOADS) + ".web";
+	ProjectSettings::get_singleton()->set_setting(override_name, PackedStringArray({ "res://web_preloads.tres" }));
+	infos.clear();
+	ProjectSettings::get_singleton()->get_property_list(&infos);
+	bool override_visible = false;
+	for (const PropertyInfo &info : infos) {
+		if (info.name == override_name) {
+			override_visible = (info.usage & PROPERTY_USAGE_EDITOR) != 0;
+		}
+	}
+	CHECK(override_visible);
+	ProjectSettings::get_singleton()->set_setting(override_name, Variant());
+}
+
+TEST_CASE("[LocalizationSettingsEditor] Moved files keep translations, POT files and remaps valid") {
+	const PackedStringArray pot_files = { "res://a.tscn", "res://b.gd" };
+	CHECK(LocalizationSettingsEditor::replace_path(pot_files, "res://a.tscn", "res://scenes/a.tscn") == PackedStringArray({ "res://scenes/a.tscn", "res://b.gd" }));
+	CHECK(LocalizationSettingsEditor::replace_path(pot_files, "res://c.gd", "res://d.gd") == pot_files);
+
+	Dictionary remaps;
+	remaps["res://logo.png"] = PackedStringArray({ "res://logo_de.png:de", "res://logo_fr.png:fr" });
+	remaps["res://intro.ogg"] = PackedStringArray({ "res://logo_de.png:de" });
+	// A moved key keeps its remaps; a moved remapped file keeps its locale.
+	Dictionary moved = LocalizationSettingsEditor::replace_remap_path(remaps, "res://logo.png", "res://ui/logo.png");
+	CHECK_FALSE(moved.has("res://logo.png"));
+	CHECK(PackedStringArray(moved["res://ui/logo.png"]) == PackedStringArray({ "res://logo_de.png:de", "res://logo_fr.png:fr" }));
+	moved = LocalizationSettingsEditor::replace_remap_path(remaps, "res://logo_de.png", "res://de/logo.png");
+	CHECK(PackedStringArray(moved["res://logo.png"]) == PackedStringArray({ "res://de/logo.png:de", "res://logo_fr.png:fr" }));
+	CHECK(PackedStringArray(moved["res://intro.ogg"]) == PackedStringArray({ "res://de/logo.png:de" }));
+	CHECK(LocalizationSettingsEditor::replace_remap_path(remaps, "res://none.png", "res://x.png") == remaps);
+}
+
+TEST_CASE("[LocalizationSettingsEditor] Translations and POT files reorder by drag like Godot's tab") {
+	const PackedStringArray paths = { "res://a.po", "res://b.po", "res://c.po" };
+	// Dropped below the last row.
+	CHECK(LocalizationSettingsEditor::drop_path(paths, 0, 2, 1) == PackedStringArray({ "res://b.po", "res://c.po", "res://a.po" }));
+	// Dropped above the first row.
+	CHECK(LocalizationSettingsEditor::drop_path(paths, 2, 0, -1) == PackedStringArray({ "res://c.po", "res://a.po", "res://b.po" }));
+	// Dropped on itself or right below itself: nothing moves.
+	CHECK(LocalizationSettingsEditor::drop_path(paths, 1, 1, 0) == paths);
+	CHECK(LocalizationSettingsEditor::drop_path(paths, 1, 0, 1) == paths);
+	CHECK(LocalizationSettingsEditor::drop_path(paths, 5, 0, 0) == paths);
+}
+
+TEST_CASE("[LocalizationSettingsEditor] Resource remaps are edited like in Godot's tab") {
+	Dictionary remaps = LocalizationSettingsEditor::add_remap_resources(Dictionary(), { "res://logo.png" });
+	CHECK(remaps.has("res://logo.png"));
+	CHECK(PackedStringArray(remaps["res://logo.png"]).is_empty());
+	// An existing resource keeps its remaps.
+	remaps = LocalizationSettingsEditor::add_remap_options(remaps, "res://logo.png", { "res://logo_de.png" });
+	CHECK(PackedStringArray(LocalizationSettingsEditor::add_remap_resources(remaps, { "res://logo.png" })["res://logo.png"]).size() == 1);
+	// New remaps start with `en`, like Godot's tab.
+	CHECK(PackedStringArray(remaps["res://logo.png"]) == PackedStringArray({ "res://logo_de.png:en" }));
+	remaps = LocalizationSettingsEditor::set_remap_locale(remaps, "res://logo.png", 0, "de");
+	CHECK(PackedStringArray(remaps["res://logo.png"]) == PackedStringArray({ "res://logo_de.png:de" }));
+	remaps = LocalizationSettingsEditor::remove_remap_option(remaps, "res://logo.png", 0);
+	CHECK(PackedStringArray(remaps["res://logo.png"]).is_empty());
+}
+
+TEST_CASE("[LocalizationSettingsEditor] The tab reads catalogs, legacy translations and remaps") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant saved_manifests = settings->get_setting(LocalizationServer::SETTING_CATALOG_MANIFESTS, Array());
+	const Variant saved_translations = settings->get_setting(LocalizationSettingsEditor::SETTING_TRANSLATIONS, PackedStringArray());
+	const Variant saved_remaps = settings->get_setting(LocalizationSettingsEditor::SETTING_TRANSLATION_REMAPS, Dictionary());
+
+	// A manifest of a missing folder lists nothing (the preview creates no folder and reports nothing).
+	Ref<FilesManifest> manifest;
+	manifest.instantiate();
+	manifest->set_folder_paths({ "res://test_project_settings_tabs_missing" });
+	settings->set_setting(LocalizationServer::SETTING_CATALOG_MANIFESTS, Array({ manifest }));
+	CHECK(LocalizationSettingsEditor::get_catalog_entries().is_empty());
+	CHECK(LocalizationSettingsEditor::get_catalog_paths().is_empty());
+	settings->set_setting(LocalizationServer::SETTING_CATALOG_MANIFESTS, Array());
+	CHECK(LocalizationSettingsEditor::get_catalog_entries().is_empty());
+
+	settings->set_setting(LocalizationSettingsEditor::SETTING_TRANSLATIONS, PackedStringArray({ "res://old.po" }));
+	CHECK(LocalizationSettingsEditor::get_legacy_translations() == PackedStringArray({ "res://old.po" }));
+
+	Dictionary remaps;
+	remaps["res://logo.png"] = PackedStringArray({ "res://logo_de.png:de" });
+	settings->set_setting(LocalizationSettingsEditor::SETTING_TRANSLATION_REMAPS, remaps);
+	CHECK(LocalizationSettingsEditor::get_legacy_remaps().has("res://logo.png"));
+
+	settings->set_setting(LocalizationServer::SETTING_CATALOG_MANIFESTS, saved_manifests);
+	settings->set_setting(LocalizationSettingsEditor::SETTING_TRANSLATIONS, saved_translations);
+	settings->set_setting(LocalizationSettingsEditor::SETTING_TRANSLATION_REMAPS, saved_remaps);
+}
+
+} // namespace TestProjectSettingsTabs
+
+#endif // TOOLS_ENABLED

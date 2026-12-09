@@ -34,18 +34,16 @@
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
 
-class Button;
 class Label;
 class Tree;
 
-// The tables of a database file in the Inspector: name, column count and row count (the quick path).
-// Read-only; the Database dock opens with the file (#437, #464).
+// The tables of a database file in the Inspector: "name (rows)", the columns in the tooltip. A read-only summary that
+// follows the file system; the Data Tables dock opens with the file (#437, #464).
 class SQLiteTableOverview : public VBoxContainer {
 	GDCLASS(SQLiteTableOverview, VBoxContainer);
 
 	String path;
 	Label *summary_label = nullptr;
-	Button *refresh_button = nullptr;
 	Tree *tree = nullptr;
 
 	void _update();

@@ -56,12 +56,12 @@ static constexpr const char *SETTING_GENERAL_DEFAULT_FORMAT = "settings/general/
 static constexpr const char *SETTING_ONLY_CHANGED = "settings/general/only_changed_values";
 static constexpr const char *SETTING_AUTOSAVE = "settings/general/autosave";
 static constexpr const char *SETTING_CONFIRMATION_TIMEOUT = "settings/general/confirmation_timeout";
-static constexpr const char *SETTING_DEFAULTS_PREFIX = "settings/defaults/";
 // Per domain: `settings/<domain>/<key>`.
 static constexpr const char *SETTING_DOMAIN_PREFIX = "settings/";
 static constexpr const char *SETTING_KEY_FILE_NAME = "file_name";
 static constexpr const char *SETTING_KEY_OVERRIDE_FORMAT = "override_format";
 static constexpr const char *SETTING_KEY_FORMAT = "format";
+static constexpr const char *SETTING_KEY_DEFAULTS = "defaults";
 
 // Metadata key in the settings file (INI and JSON) with the format version of the domain.
 static constexpr const char *META_SETTINGS_VERSION = "settings_version";
@@ -283,7 +283,7 @@ void SettingsServer::register_domain_settings(const StringName &p_domain, bool p
 	const String formats = p_csv ? "JSON:0,INI:1,CSV:2,XML:3,TOML:4,YAML:5" : "JSON:0,INI:1,XML:3,TOML:4,YAML:5";
 	GLOBAL_DEF(PropertyInfo(Variant::INT, get_domain_setting_name(p_domain, SETTING_KEY_FORMAT), PROPERTY_HINT_ENUM, formats), ResourceTextSerializer::FORMAT_INI);
 	// The optional project defaults of the domain (read by _initialize()), with a file picker (#404).
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_DEFAULTS_PREFIX + String(p_domain), PROPERTY_HINT_FILE, "*.tres,*.res"), String());
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, get_domain_setting_name(p_domain, SETTING_KEY_DEFAULTS), PROPERTY_HINT_FILE, "*.tres,*.res"), String());
 }
 
 // A format value of the project settings: a Format value, or a format name written by hand into project.godot ("json", "ini", ...).
@@ -492,10 +492,10 @@ void SettingsServer::_initialize() {
 	// The engine state at this point (project settings, bus layout, ...) becomes the default.
 	_read_from_engine_into(defaults);
 
-	// Optional defaults of the project: a resource in `res://` named in `settings/defaults/<domain>`.
+	// Optional defaults of the project: a resource in `res://` named in `settings/<domain>/defaults`.
 	const StringName domain = get_domain();
 	if (domain != StringName()) {
-		const String key = SETTING_DEFAULTS_PREFIX + String(domain);
+		const String key = get_domain_setting_name(domain, SETTING_KEY_DEFAULTS);
 		const String path = _get_project_setting(key, String());
 		if (!path.is_empty()) {
 			const Ref<Resource> project_defaults = ResourceLoader::load(path);

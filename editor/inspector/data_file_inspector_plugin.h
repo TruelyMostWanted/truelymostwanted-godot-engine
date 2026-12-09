@@ -39,7 +39,7 @@
 class Timer;
 
 // The inspector view of a data file (JSON, YAML, TOML, CSV, INI, XML): the format and the row count, read-only.
-// No tree and no table: browsing and editing go through the Data Tree, Data Table and Database docks, which open
+// No tree and no table: browsing and editing go through the Data Tree, Data Tables and Database docks, which open
 // with the file (#464). A file that can't be parsed shows its parse error instead of the row count.
 class DataFileInspectorView : public VBoxContainer {
 	GDCLASS(DataFileInspectorView, VBoxContainer);
@@ -93,7 +93,7 @@ public:
 	virtual bool can_handle(Object *p_object) override;
 };
 
-// The row count of a DataTable in the Inspector; follows the edits of the Data Table dock.
+// The row count of a DataTable in the Inspector; follows the edits of the Data Tables dock.
 class DataTableRowCountLabel : public Label {
 	GDCLASS(DataTableRowCountLabel, Label);
 
@@ -109,7 +109,7 @@ public:
 };
 
 // DataTable: the Inspector shows table_name, schema and the row count (read-only). row_name and columns are hidden
-// (API and file are unchanged); the Data Table dock edits them (#464).
+// (API and file are unchanged); the Data Tables dock edits them (#464).
 class EditorInspectorPluginDataTable : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginDataTable, EditorInspectorPlugin);
 

@@ -396,12 +396,12 @@ TEST_CASE("[SceneTree][DataTreeEditor] Nested containers are read-only cells tha
 
 TEST_CASE("[DataTreeEditor] A schema file is listed once") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();
-	const Variant old_value = settings->has_setting("filesystem/data/schema_files") ? settings->get_setting("filesystem/data/schema_files") : Variant();
-	settings->set_setting("filesystem/data/schema_files", PackedStringArray({ "res://a.tres", "res://b.tres" }));
+	const Variant old_value = settings->has_setting("filesystem/data_tables/schema_files") ? settings->get_setting("filesystem/data_tables/schema_files") : Variant();
+	settings->set_setting("filesystem/data_tables/schema_files", PackedStringArray({ "res://a.tres", "res://b.tres" }));
 	// Already listed: no change and no write of the project settings.
 	CHECK(EditorDataSchemaPicker::add_schema_file("res://b.tres") == OK);
-	CHECK(PackedStringArray(settings->get_setting("filesystem/data/schema_files")) == PackedStringArray({ "res://a.tres", "res://b.tres" }));
-	settings->set_setting("filesystem/data/schema_files", old_value);
+	CHECK(PackedStringArray(settings->get_setting("filesystem/data_tables/schema_files")) == PackedStringArray({ "res://a.tres", "res://b.tres" }));
+	settings->set_setting("filesystem/data_tables/schema_files", old_value);
 }
 
 TEST_CASE("[DataTreeEditor] The tree label counts the rows") {

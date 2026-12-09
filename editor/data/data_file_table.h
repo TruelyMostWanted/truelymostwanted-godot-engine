@@ -187,7 +187,7 @@ public:
 	void set_hint_schema(const Ref<DataTableSchema> &p_schema);
 	Ref<DataTableSchema> get_hint_schema() const { return hint_schema; }
 	// A new schema with one column (name and type) per column of the table and the path of the file as its file
-	// pattern, so the schema is found for the file once it is listed in `filesystem/data/schema_files`.
+	// pattern, so the schema is found for the file once it is listed in `filesystem/data_tables/schema_files`.
 	Ref<DataTableSchema> create_schema(const String &p_file_path) const;
 
 	// True when the table is a single node with plain values (see Location::single_as_row), in either view.

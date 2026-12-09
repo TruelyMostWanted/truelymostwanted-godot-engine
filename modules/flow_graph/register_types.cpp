@@ -97,7 +97,7 @@ void initialize_flow_graph_module(ModuleInitializationLevel p_level) {
 	ResourceLoader::add_resource_format_loader(resource_loader_mermaid);
 	resource_saver_mermaid.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_mermaid);
-	GLOBAL_DEF("flow_graph/export/convert_text_to_binary", true);
+	GLOBAL_DEF("editor/export/convert_flow_graphs_to_binary", true);
 #ifdef DEBUG_ENABLED
 	FlowGraphDebugger::initialize();
 #endif

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioBusVSlider" inherits="VSlider" api_type="core" keywords="audio, bus, volume, slider, mixer" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A vertical slider that sets the volume of one audio bus.
+	</brief_description>
+	<description>
+		[AudioBusVSlider] sets the volume of the audio bus [member bus_name], without script. The range follows [member display_mode]: [constant DISPLAY_LINEAR] is [code]0[/code] to [code]100[/code] percent ([code]100[/code] is 0 dB), [constant DISPLAY_DECIBEL] is [code]-80[/code] to [code]24[/code] dB, the range of the bus sliders in the editor. The slider follows volume changes made through [AudioBusSettingsServer] (for example by a second slider of the same bus) and reads the bus again when [signal AudioServer.bus_layout_changed] is emitted; [method AudioServer.set_bus_volume_db] alone emits no signal, so the slider does not see it. Changing [member display_mode] converts the shown value and leaves the bus volume unchanged.
+		With [member store], the volume is written through [AudioBusSettingsServer], so it is saved and restored at the next start. This works for the player buses of the project when the volume is stored ([code]settings/audio_bus/store_volume[/code]); for other buses the slider sets [AudioServer] directly. Without [member store], only [AudioServer] changes.
+		Without a [member bus_name], or with a name that is not a bus of the project, the slider is a plain slider with the range of the display mode and changes nothing. A node with an unknown bus shows a configuration warning.
+		[codeblocks]
+		[gdscript]
+		var slider = AudioBusVSlider.new()
+		slider.bus_name = &quot;Music&quot;
+		add_child(slider)
+		[/gdscript]
+		[csharp]
+		var slider = new AudioBusVSlider();
+		slider.BusName = "Music";
+		AddChild(slider);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] In the editor ([method Engine.is_editor_hint]), the slider neither changes the buses nor reads them: editing the value of a slider in a scene leaves the editor's buses and the stored settings alone.
+		[b]Note:[/b] The range properties of the slider ([member Range.min_value], [member Range.max_value], [member Range.step]) are set by [member display_mode].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="toggle_mute">
+			<return type="void" />
+			<description>
+				Mutes the bus of the slider, or unmutes it when it is muted. Does nothing for an unknown bus. The slider has no mute button of its own: call this from a button.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bus_name" type="StringName" setter="set_bus_name" getter="get_bus_name" default="&amp;&quot;&quot;">
+			The audio bus whose volume the slider sets. The Inspector offers the buses of the project.
+		</member>
+		<member name="display_mode" type="int" setter="set_display_mode" getter="get_display_mode" enum="AudioBusVSlider.DisplayMode" default="0">
+			The unit and range of the slider.
+		</member>
+		<member name="mute_on_zero" type="bool" setter="set_mute_on_zero" getter="is_mute_on_zero" default="false">
+			If [code]true[/code], the bus is muted when the slider reaches its minimum, and unmuted when it leaves it. A bus muted by [method toggle_mute] or by code is not unmuted by the slider.
+		</member>
+		<member name="store" type="bool" setter="set_store" getter="is_store" default="true">
+			If [code]true[/code], the volume is written through [AudioBusSettingsServer] and saved. If [code]false[/code], only [AudioServer] changes.
+		</member>
+	</members>
+	<constants>
+		<constant name="DISPLAY_LINEAR" value="0" enum="DisplayMode">
+			[code]0[/code] to [code]100[/code] percent of the full volume.
+		</constant>
+		<constant name="DISPLAY_DECIBEL" value="1" enum="DisplayMode">
+			[code]-80[/code] to [code]24[/code] dB.
+		</constant>
+	</constants>
+</class>

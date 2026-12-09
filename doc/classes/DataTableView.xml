@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[DataTableView] shows a table file, such as a CSV with a million rows, one page at a time. It indexes the file in the background, reads the rows of the current [member page] into one [DataTable] ([method get_table]) and sorts and filters the whole file by scanning one column. The file is not loaded whole: memory use is the page, a list of row ids (4 bytes per row) and, while a scan runs, one sort key per row. A [DataTableGrid] or [DataTableContainer] shows [method get_table] unchanged; the table is refilled when the page changes, so its signals tell the grid.
-		A table is paged when its estimated size as a [DataTable] is above the project setting [member ProjectSettings.application/data_tables/memory_budget_mb] ([method needs_view]). [method DataTableContainer.load_table] checks it for you. Use [DataTableView] yourself for tools and games that handle large data files.
+		A table is paged when its estimated size as a [DataTable] is above the project setting [member ProjectSettings.filesystem/data_tables/memory_budget_mb] ([method needs_view]). [method DataTableContainer.load_table] checks it for you. Use [DataTableView] yourself for tools and games that handle large data files.
 		[b]Which files:[/b] CSV, JSON and binary tables in the rows layout ([method is_pageable]). [method open] returns [constant @GlobalScope.ERR_UNAVAILABLE] for other files: load them with [method DataTable.load].
 		[b]Row ids:[/b] the rows of the file are [code]0[/code] to [code]get_row_count() - 1[/code] when the file is opened; rows inserted later get the next ids. A page row, a sorted or filtered view and an edit are all mapped through the row id ([method get_row_id]). A [method save] renumbers the rows ([method get_generation] counts the saves); [method translate_row_id] gives the new id of an id of an older generation, so an undo history that holds row ids stays valid.
 		[b]Threads:[/b] the indexing and the scans run on a worker thread. Without threads (Web) they run for a few milliseconds per frame, so a scan of a very large file takes seconds of frames and the application stays responsive. The signals and the page table are used on the main thread only.
@@ -101,7 +101,7 @@
 		<method name="get_memory_budget" qualifiers="static">
 			<return type="int" />
 			<description>
-				Returns [member ProjectSettings.application/data_tables/memory_budget_mb] in bytes.
+				Returns [member ProjectSettings.filesystem/data_tables/memory_budget_mb] in bytes.
 			</description>
 		</method>
 		<method name="get_page_count" qualifiers="const">

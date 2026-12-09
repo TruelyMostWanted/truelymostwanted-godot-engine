@@ -706,7 +706,7 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
 	}
 	// The view shows the format and the top-level rows only; the Data Tree dock shows the tree of the TOML adapter.
 	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
-	CHECK(DataFileInspectorView::get_summary_text(toml) == "TOML: 3 rows");
+	CHECK(DataFileInspectorView::get_summary_text(toml) == "3 rows");
 	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
 	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
 	LocalVector<DataTreeAdapter::Entry> rows;

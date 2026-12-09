@@ -36,6 +36,7 @@
 #include "scene/gui/data_table_grid.h"
 #include "servers/subtitle/subtitle.h"
 
+class AudioWaveform;
 class AudioStream;
 class AudioStreamPlayer;
 class AspectRatioContainer;
@@ -70,6 +71,7 @@ class SubtitlesTableGrid : public DataTableGrid {
 	SubtitlesDock *dock = nullptr;
 
 	bool _is_time_column(int p_column) const;
+	bool _is_text_column(int p_column) const; // Line breaks show as " / " (SubtitleEditorHelper::to_cell_text()).
 
 protected:
 	virtual String _get_cell_text(int p_row, int p_column) const override;
@@ -173,11 +175,11 @@ class SubtitlesDock : public EditorDock {
 	bool playing = false;
 	bool snap = true;
 
-	// Loudness of the stream per LEVEL_WINDOW, for snapping to silence; rebuilt when the preview changes.
+	// Loudness of the stream per LEVEL_WINDOW, for snapping to silence; read from the timeline waveform's data.
 	Vector<float> levels;
 	float level_threshold = 0.0f;
 	ObjectID levels_stream;
-	uint64_t levels_version = 0;
+	bool levels_ready = false; // `levels` covers the whole stream.
 	bool snap_line_visible = false; // Drawn while a dragged edge sits on a snap target.
 	double snap_line_time = 0.0; // In segment time.
 	uint64_t last_video_seek_msec = 0;
@@ -227,6 +229,8 @@ class SubtitlesDock : public EditorDock {
 	Label *sync_current[2] = {};
 	Label *sync_factor_label = nullptr;
 	Control *timeline = nullptr;
+	Control *timeline_back = nullptr;
+	AudioWaveform *timeline_waveform = nullptr;
 	HScrollBar *timeline_scroll = nullptr;
 	DataTableContainer *table_view = nullptr;
 	AudioStreamPlayer *player = nullptr;
@@ -300,7 +304,8 @@ class SubtitlesDock : public EditorDock {
 	void _set_stream(const Ref<Resource> &p_stream);
 	void _seek_video();
 	void _mute_toggled(bool p_muted);
-	void _preview_updated(ObjectID p_id);
+	void _timeline_back_draw();
+	void _update_timeline_waveform(real_t p_ruler, real_t p_lane_top, real_t p_end_x);
 
 	void _timeline_draw();
 	void _timeline_gui_input(const Ref<InputEvent> &p_event);

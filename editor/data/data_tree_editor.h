@@ -53,7 +53,7 @@ class TreeItem;
 // DataTableRecords::as_records(): an Array is one row per element, a Dictionary one row per entry with the column
 // `Key`; a single node with plain values (an XML element with attributes, an INI section, an object of values) is one
 // row, its keys the columns, or one row per value with "As Record" (#729, saved per file in the project metadata). A nested container is a read-only cell (`{3 keys}`, `[4 items]`) that a double-click selects in the tree;
-// "Open as Table" shows the container in the Data Table dock. Replaces the INI dock (#424). Each file has its own undo
+// "Open as Table" shows the container in the Data Tables dock. Replaces the INI dock (#424). Each file has its own undo
 // history (DataTableActions); every edit lands in the format resource and in an open Script tab right away; Save
 // writes the file. Opens with a file that has a data tree and that Data Table does not take.
 class DataTreeEditor : public EditorDock {
@@ -102,7 +102,6 @@ class DataTreeEditor : public EditorDock {
 	Tree *side_bar = nullptr;
 	PopupMenu *side_bar_menu = nullptr;
 	MenuButton *file_menu = nullptr;
-	Button *open_table_button = nullptr;
 	OptionButton *view_button = nullptr; // "As Row" / "As Record" of a single node.
 	Button *save_button = nullptr;
 	Tree *tree = nullptr;
@@ -184,7 +183,7 @@ public:
 	// The project metadata of the "As Record" choice: the paths of the files whose single nodes show one row per value.
 	static bool is_shown_as_record(const String &p_file);
 	static void set_shown_as_record(const String &p_file, bool p_as_record);
-	// "Open in Data Tree Dock": a resource with a data tree adapter (an INI file only with a recognized path).
+	// "Open as Tree": a resource with a data tree adapter (an INI file only with a recognized path).
 	static bool can_edit(const Object *p_object);
 	// Opened with the file on selection: can_edit(), not taken by Data Tables, not above AUTO_OPEN_SIZE.
 	static bool can_open_automatically(const Object *p_object);

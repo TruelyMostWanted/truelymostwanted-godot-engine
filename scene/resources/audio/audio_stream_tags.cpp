@@ -831,7 +831,7 @@ void AudioStreamTags::read_tags(AudioStream *p_stream, const Vector<uint8_t> &p_
 }
 
 void AudioStreamTags::read_file_tags(AudioStream *p_stream, const Vector<uint8_t> &p_file_data) {
-	if (p_stream && GLOBAL_GET_CACHED(bool, "audio/info/read_file_tags")) {
+	if (p_stream && GLOBAL_GET_CACHED(bool, "audio/general/read_file_tags")) {
 		read_tags(p_stream, p_file_data);
 	}
 }
@@ -866,7 +866,7 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 	const Variant *read = p_options.getptr("info/read_file_tags");
 	if (read && !bool(*read)) {
 		p_stream->clear_track_info();
-	} else if (!GLOBAL_GET_CACHED(bool, "audio/info/read_file_tags")) {
+	} else if (!GLOBAL_GET_CACHED(bool, "audio/general/read_file_tags")) {
 		read_tags(p_stream, FileAccess::get_file_as_bytes(p_source_file)); // The loader skipped them.
 	}
 	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {

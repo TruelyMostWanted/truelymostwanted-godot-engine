@@ -83,7 +83,7 @@
 			Overrides [member AudioStream.genre] of the imported stream. If empty, the value read from the file is kept.
 		</member>
 		<member name="info/read_file_tags" type="bool" setter="" getter="" default="true">
-			If [code]false[/code], no track information is read from the audio file; the imported resource only keeps the values set in the other [code]info/[/code] options. Overrides [member ProjectSettings.audio/info/read_file_tags] for this file.
+			If [code]false[/code], no track information is read from the audio file; the imported resource only keeps the values set in the other [code]info/[/code] options. Overrides [member ProjectSettings.audio/general/read_file_tags] for this file.
 		</member>
 		<member name="info/title" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.title] of the imported stream. If empty, the value read from the file is kept.

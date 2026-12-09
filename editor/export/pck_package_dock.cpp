@@ -30,15 +30,23 @@
 
 #include "pck_package_dock.h"
 
+#include "core/config/project_settings.h"
+#include "core/error/error_list.h"
 #include "core/input/input.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/file_system/pck_extract_dialog.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_property_name_processor.h"
@@ -101,6 +109,27 @@ void PCKPackageTableGrid::drop_data(const Point2 &p_point, const Variant &p_data
 	} else {
 		DataTableGrid::drop_data(p_point, p_data);
 	}
+}
+
+void PCKPackageTableGrid::set_missing_rows(const HashSet<int> &p_rows) {
+	missing_rows = p_rows;
+	queue_redraw();
+}
+
+Color PCKPackageTableGrid::_get_cell_background_color(int p_row, int p_column) const {
+	const Ref<DataTable> rows = get_table();
+	if (rows.is_valid() && missing_rows.has(p_row) && p_column == rows->find_column(SNAME("source_path"))) {
+		return get_theme_color(SNAME("warning_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.3); // Stays readable on a selected row.
+	}
+	return Color(0, 0, 0, 0);
+}
+
+String PCKPackageTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
+	const Ref<DataTable> rows = get_table();
+	if (rows.is_valid() && missing_rows.has(p_row) && p_column == rows->find_column(SNAME("source_path"))) {
+		return TTR("The source file is missing.");
+	}
+	return String();
 }
 
 String PCKPackageTableGrid::_get_cell_text(int p_row, int p_column) const {
@@ -200,7 +229,7 @@ void PCKPackageDock::_update_title() {
 	if (_is_editable()) {
 		title_label->set_text(vformat(TTR("%s - drop files and folders from the FileSystem dock to add them. Ctrl asks for the folder."), name));
 	} else {
-		title_label->set_text(vformat(TTR("%s - read-only: the pack file is not changed. Use \"Create Description...\" in the Inspector to edit a copy."), package->get_pack_path().get_file()));
+		title_label->set_text(vformat(TTR("%s - read-only: the pack file is not changed. Use \"Create Description...\" to edit a copy."), package->get_pack_path().get_file()));
 	}
 }
 
@@ -288,6 +317,8 @@ void PCKPackageDock::_update_table() {
 	subfolders_check->set_disabled(removals_shown);
 	add_folder_button->set_visible(editable && !removals_shown);
 	build_button->set_visible(editable);
+	create_description_button->set_visible(!editable);
+	extract_button->set_visible(!editable);
 
 	Ref<DataTable> &shown = removals_shown ? removal_table : table;
 	const Ref<DataTable> fresh = removals_shown ? _make_removal_table(package) : _make_file_table(package);
@@ -301,6 +332,21 @@ void PCKPackageDock::_update_table() {
 		container->set_table(shown);
 		callable_mp(this, &PCKPackageDock::_set_column_widths).call_deferred(); // The grid builds its columns first.
 	}
+	HashSet<int> missing_rows;
+	if (!removals_shown) {
+		// The rows of the table are the files of the package in the order of to_data_table().
+		int row = 0;
+		for (const KeyValue<String, PCKPackage::Entry> &kv : package->get_entry_map()) {
+			if (kv.value.removal) {
+				continue;
+			}
+			if (kv.value.source_type == PCKPackage::SOURCE_FILE && !FileAccess::exists(kv.value.source_path)) {
+				missing_rows.insert(row);
+			}
+			row++;
+		}
+	}
+	grid->set_missing_rows(missing_rows);
 	grid->set_folder(removals_shown ? String() : selected_folder, subfolders_check->is_pressed());
 	container->set_empty_text(removals_shown ? TTR("No removals") : TTR("No files. Drop files from the FileSystem dock here."));
 	container->update_status();
@@ -521,6 +567,14 @@ void PCKPackageDock::_popup_file_dialog(int p_action) {
 			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILES);
 			file_dialog->set_title(TTR("Remove Files of Earlier Packs"));
 		} break;
+		case FILE_ACTION_CREATE_DESCRIPTION: {
+			file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+			file_dialog->set_title(TTR("Create Pack Description"));
+			file_dialog->add_filter("*.tres", TTR("Text Resource"));
+			file_dialog->add_filter("*.res", TTR("Binary Resource"));
+			const String pack_path = package.is_valid() ? ProjectSettings::get_singleton()->localize_path(package->get_pack_path()) : String();
+			file_dialog->set_current_path(pack_path.begins_with("res://") ? pack_path.get_basename() + ".tres" : String("res://pack_description.tres"));
+		} break;
 	}
 	file_dialog->popup_file_dialog();
 }
@@ -528,6 +582,42 @@ void PCKPackageDock::_popup_file_dialog(int p_action) {
 void PCKPackageDock::_popup_build_dialog() {
 	if (package.is_valid()) {
 		build_dialog->popup_for(package);
+	}
+}
+
+void PCKPackageDock::_popup_extract_dialog() {
+	if (package.is_valid() && PCKExtractDialog::get_singleton()) {
+		PCKExtractDialog::get_singleton()->popup_for_package(package);
+	}
+}
+
+void PCKPackageDock::_file_selected(const String &p_path) {
+	if (file_action == FILE_ACTION_CREATE_DESCRIPTION && package.is_valid() && !_is_editable()) {
+		_create_description(p_path);
+	}
+}
+
+void PCKPackageDock::_create_description(const String &p_path) {
+	Ref<PCKPackage> description;
+	description.instantiate();
+	description->set_base_pack(ProjectSettings::get_singleton()->localize_path(package->get_pack_path()));
+	description->set_alignment(package->get_alignment());
+	description->set_encrypted_directory(package->is_encrypted_directory());
+	// Every file of the opened pack becomes a `from_pack` entry of the base pack.
+	description->set("files", package->get("files"));
+	description->set("removals", package->get("removals"));
+	const Error err = ResourceSaver::save(description, p_path);
+	if (err != OK) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Saving the pack description \"%s\" failed: %s."), p_path, error_names[err]));
+		return;
+	}
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(p_path);
+	}
+	const Ref<Resource> saved = ResourceLoader::load(p_path, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
+	if (saved.is_valid()) {
+		// Deferred: editing another resource frees the package this dock shows.
+		callable_mp(EditorInterface::get_singleton(), &EditorInterface::edit_resource).call_deferred(saved);
 	}
 }
 
@@ -806,6 +896,8 @@ void PCKPackageDock::_notification(int p_what) {
 			container->get_remove_button()->set_tooltip_text(TTR("Remove the selected files from the pack."));
 			add_folder_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
 			build_button->set_button_icon(get_editor_theme_icon(SNAME("PCKPackage")));
+			create_description_button->set_button_icon(get_editor_theme_icon(SNAME("Edit")));
+			extract_button->set_button_icon(get_editor_theme_icon(SNAME("Load")));
 			_queue_update();
 		} break;
 	}
@@ -871,6 +963,14 @@ PCKPackageDock::PCKPackageDock() {
 	build_button->set_text(TTR("Build Pack..."));
 	build_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_build_dialog));
 	toolbar->add_child(build_button);
+	create_description_button = DataTableActions::make_tool_button(TTR("Save an editable description of this pack: every file is taken from this pack."));
+	create_description_button->set_text(TTR("Create Description..."));
+	create_description_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_file_dialog).bind(FILE_ACTION_CREATE_DESCRIPTION));
+	toolbar->add_child(create_description_button);
+	extract_button = DataTableActions::make_tool_button(TTR("Write the files of this pack into a folder of the project."));
+	extract_button->set_text(TTR("Extract Pack..."));
+	extract_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_extract_dialog));
+	toolbar->add_child(extract_button);
 	subfolders_check = memnew(CheckBox(TTR("Subfolders")));
 	subfolders_check->set_pressed_no_signal(true);
 	subfolders_check->set_tooltip_text(TTR("Show the files of the folders below the selected folder too."));
@@ -878,6 +978,7 @@ PCKPackageDock::PCKPackageDock() {
 	toolbar->add_child(subfolders_check);
 
 	file_dialog = memnew(EditorFileDialog);
+	file_dialog->connect("file_selected", callable_mp(this, &PCKPackageDock::_file_selected));
 	file_dialog->connect("files_selected", callable_mp(this, &PCKPackageDock::_files_selected));
 	file_dialog->connect("dir_selected", callable_mp(this, &PCKPackageDock::_dir_selected));
 	add_child(file_dialog);

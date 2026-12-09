@@ -99,7 +99,7 @@ void TextEditor::_validate_script() {
 	}
 
 	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
-	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data/schema_files`).
+	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data_tables/schema_files`).
 
 	code_editor->set_error("");
 

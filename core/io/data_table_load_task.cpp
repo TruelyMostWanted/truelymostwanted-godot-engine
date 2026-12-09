@@ -38,7 +38,7 @@
 #include "core/os/os.h"
 
 int64_t DataTableLoadTask::get_document_limit() {
-	const int megabytes = GLOBAL_GET("application/data_tables/document_limit_mb");
+	const int megabytes = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
 	return int64_t(MAX(megabytes, 0)) * 1024 * 1024;
 }
 

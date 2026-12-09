@@ -43,6 +43,15 @@ class ConfirmationDialog;
 class Timer;
 class Tree;
 
+// The texts for the issue count and the missing translations of a catalog, shared by the Inspector and the Data Tables dock.
+class LocalizationCatalogSummary {
+public:
+	// "No issues", or "3 issues" with `: hint` when a hint is given.
+	static String get_issue_text(int p_count, const String &p_hint = String());
+	// "en: 3": the translations a locale (or column) misses.
+	static String get_missing_text(const String &p_locale, int p_missing);
+};
+
 // The validation result and the missing keys per locale of a catalog, updated (debounced) when it changes.
 class LocalizationCatalogIssues : public VBoxContainer {
 	GDCLASS(LocalizationCatalogIssues, VBoxContainer);
@@ -64,12 +73,10 @@ public:
 	LocalizationCatalogIssues(const Ref<LocalizationCatalog> &p_catalog = Ref<LocalizationCatalog>());
 };
 
-// Missing keys per locale, the validation result and "Save POT..." above the catalog's properties (#346).
-// Editing happens in the Data Tables dock, which opens with the catalog.
+// Missing keys per locale and the validation result above the catalog's properties (#346). Editing and "Save POT..."
+// are in the Data Tables dock, which opens with the catalog.
 class EditorInspectorPluginLocalizationCatalog : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginLocalizationCatalog, EditorInspectorPlugin);
-
-	void _save_pot(const String &p_path, const Ref<LocalizationCatalog> &p_catalog);
 
 public:
 	virtual bool can_handle(Object *p_object) override;

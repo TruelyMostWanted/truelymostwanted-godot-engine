@@ -483,7 +483,7 @@ public:
 	static bool is_list_element(const Dictionary &p_element, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>());
 
 	// The schema that decides lists (see is_list_element()). setup() takes the schema listed for the file
-	// (project setting filesystem/data/schema_files).
+	// (project setting filesystem/data_tables/schema_files).
 	void set_schema(const Ref<DataTableSchema> &p_schema);
 	Ref<DataTableSchema> get_schema() const { return schema; }
 	virtual void setup(const Ref<Resource> &p_resource) override;

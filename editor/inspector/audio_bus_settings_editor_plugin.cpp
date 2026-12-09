@@ -37,6 +37,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/grid_container.h"
@@ -334,10 +335,9 @@ void AudioBusSettingsMixer::_build() {
 		grid->add_child(row.listed);
 
 		if (store_volume) {
-			row.volume = memnew(HSlider);
-			row.volume->set_min(AudioBusSetting::MIN_VOLUME_DB);
-			row.volume->set_max(AudioBusSetting::MAX_VOLUME_DB);
-			row.volume->set_step(0.1);
+			// No bus_name: the mixer edits the layout entry, so the slider only provides the decibel range (#755).
+			row.volume = memnew(AudioBusHSlider);
+			row.volume->set_display_mode(AudioBusHSlider::DISPLAY_DECIBEL);
 			row.volume->set_h_size_flags(SIZE_EXPAND_FILL);
 			row.volume->set_v_size_flags(SIZE_SHRINK_CENTER);
 			row.volume->set_custom_minimum_size(Size2(100 * EDSCALE, 0));

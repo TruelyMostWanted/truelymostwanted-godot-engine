@@ -39,8 +39,9 @@
 #include "editor/settings/action_map_editor.h"
 #include "editor/settings/cheat_codes_settings_editor.h"
 #include "editor/settings/editor_autoload_settings.h"
+#include "editor/settings/localization_settings_editor.h"
+#include "editor/settings/preloads_settings_editor.h"
 #include "editor/shader/shader_globals_editor.h"
-#include "editor/translations/localization_editor.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/texture_rect.h"
@@ -67,11 +68,12 @@ class ProjectSettingsEditor : public AcceptDialog {
 	VBoxContainer *general_editor = nullptr;
 	SectionedInspector *general_settings_inspector = nullptr;
 	ActionMapEditor *action_map_editor = nullptr;
-	LocalizationEditor *localization_editor = nullptr;
+	LocalizationSettingsEditor *localization_editor = nullptr; // Truely (#756): replaces Godot's LocalizationEditor.
 	EditorAutoloadSettings *autoload_settings = nullptr;
 	ShaderGlobalsEditor *shaders_global_shader_uniforms_editor = nullptr;
 	GroupSettingsEditor *group_settings = nullptr;
 	CheatCodesSettingsEditor *cheat_codes_editor = nullptr; // Truely (#647).
+	PreloadsSettingsEditor *preloads_editor = nullptr; // Truely (#757).
 	TabContainer *addons_container = nullptr;
 	EditorPluginSettings *plugin_settings = nullptr;
 	ProjectSettingsGDExtension *gdextension_settings = nullptr;

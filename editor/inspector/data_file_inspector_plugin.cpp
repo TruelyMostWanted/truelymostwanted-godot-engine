@@ -74,10 +74,10 @@ String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) 
 	const String error = format.is_valid() ? format->get_error_message() : String();
 	if (!error.is_empty()) {
 		const int line = format->get_error_line() + (Object::cast_to<JSON>(p_resource.ptr()) ? 1 : 0); // JSON counts lines from 0.
-		return vformat(TTR("%s: parse error at line %d: %s"), p_resource->get_class(), line, error);
+		return vformat(TTR("Parse error at line %d: %s"), line, error);
 	}
 	const int rows = get_row_count(p_resource);
-	return vformat("%s: %s", p_resource->get_class(), vformat(TTRN("%d row", "%d rows", rows), rows));
+	return vformat(TTRN("%d row", "%d rows", rows), rows);
 }
 
 void DataFileInspectorView::_queue_update() {
@@ -159,7 +159,7 @@ void DataTableRowCountLabel::_update() {
 void DataTableRowCountLabel::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			// The Data Table dock edits the table; the count follows.
+			// The Data Tables dock edits the table; the count follows.
 			table->connect("cells_changed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(4));
 			table->connect("rows_inserted", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
 			table->connect("rows_removed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
@@ -194,7 +194,7 @@ String EditorInspectorPluginDataTable::get_row_count_text(const Ref<DataTable> &
 void EditorInspectorPluginDataTable::parse_begin(Object *p_object) {
 	Ref<DataTable> table = Object::cast_to<DataTable>(p_object);
 	DataTableRowCountLabel *label = memnew(DataTableRowCountLabel(table));
-	label->set_tooltip_text(TTR("Browse and edit the rows in the Data Table dock."));
+	label->set_tooltip_text(TTR("Browse and edit the rows in the Data Tables dock."));
 	add_custom_control(label);
 }
 
@@ -228,7 +228,7 @@ static void _generate_data_table_schema(const Ref<DataTableSchema> &p_schema, Ob
 }
 
 static Button *_make_data_table_schema_generate_button(const Ref<DataTableSchema> &p_schema) {
-	Button *button = memnew(Button(TTR("Generate from Resource...")));
+	EditorInspectorActionButton *button = memnew(EditorInspectorActionButton(TTRC("Generate from Resource..."), SNAME("Reload")));
 	button->set_tooltip_text(TTR("Replace the fields with one field per stored property of a Resource class, as the text formats write them."));
 	CreateDialog *dialog = memnew(CreateDialog);
 	dialog->set_base_type("Resource");

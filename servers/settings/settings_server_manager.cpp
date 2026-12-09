@@ -36,8 +36,8 @@
 #include "core/object/script_language.h"
 #include "servers/settings/record_settings_server.h"
 
-static constexpr const char *SETTING_APPLY_ON_STARTUP = "settings/startup/apply_on_startup";
-static constexpr const char *SETTING_CUSTOM_SERVERS = "settings/startup/custom_servers";
+static constexpr const char *SETTING_APPLY_ON_STARTUP = "settings/general/apply_on_startup";
+static constexpr const char *SETTING_CUSTOM_SERVERS = "settings/general/custom_servers";
 
 SettingsServerManager *SettingsServerManager::singleton = nullptr;
 

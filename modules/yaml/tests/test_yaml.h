@@ -747,7 +747,7 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Format and row count") {
 	// One document: the top-level keys are the rows; the Data Tree dock shows the tree.
 	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
 	REQUIRE(Object::cast_to<YAMLTreeAdapter>(adapter.ptr()) != nullptr);
-	CHECK(DataFileInspectorView::get_summary_text(yaml) == "YAML: 2 rows");
+	CHECK(DataFileInspectorView::get_summary_text(yaml) == "2 rows");
 	LocalVector<DataTreeAdapter::Entry> rows;
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
 	REQUIRE(rows.size() == 2);
@@ -755,7 +755,7 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Format and row count") {
 
 	// Several documents: one top-level row "Document N" of type Document per document.
 	REQUIRE(yaml->parse("name: knight\n---\nname: archer\n---\n- 1\n") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(yaml) == "YAML: 3 rows"); // One row per document.
+	CHECK(DataFileInspectorView::get_summary_text(yaml) == "3 rows"); // One row per document.
 	CHECK(adapter->get_value(PackedStringArray({ "1", "name" })) == Variant("archer"));
 	rows.clear();
 	adapter->get_children(PackedStringArray(), 0, -1, rows);

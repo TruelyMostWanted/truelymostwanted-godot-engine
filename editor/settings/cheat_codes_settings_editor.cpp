@@ -38,6 +38,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/settings/event_listener_line_edit.h"
 #include "editor/settings/input_event_configuration_dialog.h"
+#include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/label.h"
@@ -471,6 +472,8 @@ CheatCodesSettingsEditor::CheatCodesSettingsEditor() {
 	empty_label = memnew(Label);
 	empty_label->set_text(TTR("No cheat codes yet. Type a name like IDDQD and press Add: the name fills the Key column, one step per character."));
 	empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	// A wrapping Label without a minimum width would make the dialog thousands of pixels tall.
+	empty_label->set_custom_minimum_size(Size2(300 * EDSCALE, 0));
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	empty_label->set_v_size_flags(SIZE_EXPAND_FILL);
 	empty_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);

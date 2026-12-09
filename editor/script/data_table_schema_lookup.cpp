@@ -37,7 +37,7 @@ Ref<DataTableSchema> EditorDataTableSchemaLookup::find_schema(const String &p_pa
 	if (p_path.is_empty()) {
 		return Ref<DataTableSchema>();
 	}
-	const PackedStringArray schema_files = GLOBAL_GET("filesystem/data/schema_files");
+	const PackedStringArray schema_files = GLOBAL_GET("filesystem/data_tables/schema_files");
 	for (const String &schema_file : schema_files) {
 		// Loaded schemas stay in the resource cache, so the lookup is cheap on every validation. A missing
 		// file is skipped without an error (the check runs while typing).

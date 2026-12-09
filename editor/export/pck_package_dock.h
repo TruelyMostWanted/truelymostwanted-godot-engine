@@ -54,9 +54,12 @@ class PCKPackageTableGrid : public DataTableGrid {
 	String folder; // `res://maps/`; empty shows every row.
 	bool subfolders = true;
 	StringName column_name = SNAME("destination_path");
+	HashSet<int> missing_rows; // Rows (of the table) whose source file does not exist.
 
 protected:
 	virtual bool _has_row_filter() const override { return !folder.is_empty(); }
+	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
+	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
 	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 	// The column names as the Inspector shows them ("Source Path"); the table keeps its keys.
@@ -70,6 +73,8 @@ public:
 	// A folder with `res://` and a trailing slash, or empty for all files.
 	void set_folder(const String &p_folder, bool p_subfolders);
 	String get_folder() const { return folder; }
+	// Marks the source cell of these rows: the file is missing.
+	void set_missing_rows(const HashSet<int> &p_rows);
 };
 
 // Edits the files of a `PCKPackage` in a bottom dock: the folders of the pack on the left, the files of the selected
@@ -84,6 +89,7 @@ class PCKPackageDock : public EditorDock {
 		FILE_ACTION_ADD_FILES,
 		FILE_ACTION_ADD_FOLDER,
 		FILE_ACTION_ADD_REMOVALS,
+		FILE_ACTION_CREATE_DESCRIPTION,
 	};
 
 	Ref<PCKPackage> package;
@@ -105,6 +111,8 @@ class PCKPackageDock : public EditorDock {
 	PCKPackageTableGrid *grid = nullptr;
 	Button *add_folder_button = nullptr;
 	Button *build_button = nullptr;
+	Button *create_description_button = nullptr;
+	Button *extract_button = nullptr;
 	PCKPackageBuildDialog *build_dialog = nullptr;
 	CheckBox *subfolders_check = nullptr;
 	EditorFileDialog *file_dialog = nullptr;
@@ -137,6 +145,9 @@ class PCKPackageDock : public EditorDock {
 
 	void _popup_file_dialog(int p_action);
 	void _popup_build_dialog();
+	void _popup_extract_dialog();
+	void _file_selected(const String &p_path);
+	void _create_description(const String &p_path);
 	void _files_selected(const PackedStringArray &p_paths);
 	void _dir_selected(const String &p_dir);
 	void _destination_confirmed();
