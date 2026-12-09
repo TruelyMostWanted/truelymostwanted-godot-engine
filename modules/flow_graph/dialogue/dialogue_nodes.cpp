@@ -37,6 +37,7 @@
 #include "core/string/text_insertion_server.h"
 #include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
+#include "scene/main/subtitle_player.h"
 #include "servers/subtitle/subtitle_server.h"
 
 static TypedArray<FlowPort> _dialogue_flow_port(const StringName &p_name) {
@@ -237,6 +238,11 @@ void DialogueLineNode::set_voice_path(const String &p_path) {
 	emit_changed();
 }
 
+void DialogueLineNode::set_subtitle_path(const String &p_path) {
+	subtitle_path = p_path;
+	emit_changed();
+}
+
 void DialogueLineNode::set_portrait_path(const String &p_path) {
 	portrait_path = p_path;
 	emit_changed();
@@ -309,6 +315,25 @@ Ref<Subtitle> DialogueLineNode::to_subtitle(double p_duration) const {
 	return subtitle;
 }
 
+Ref<Subtitle> DialogueLineNode::load_subtitle() const {
+	// Through the ResourceLoader, so translation remaps apply and loaded subtitles are shared.
+	String path;
+	if (!voice_path.is_empty()) {
+		const Ref<AudioStream> voice = load_voice();
+		path = voice.is_valid() ? SubtitlePlayer::get_stream_subtitle_path(voice.ptr()) : String();
+	}
+	for (int i = 0; i < 2; i++) {
+		if (!path.is_empty()) {
+			const Ref<Subtitle> loaded = ResourceLoader::load(path, "Subtitle");
+			if (loaded.is_valid()) {
+				return loaded;
+			}
+		}
+		path = subtitle_path;
+	}
+	return to_subtitle();
+}
+
 void DialogueLineNode::_validate_property(PropertyInfo &p_property) const {
 	if (p_property.name == "speaker") {
 		SubtitleServer::add_speaker_id_hint(p_property);
@@ -326,6 +351,8 @@ void DialogueLineNode::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_translation_context"), &DialogueLineNode::get_translation_context);
 	ClassDB::bind_method(D_METHOD("set_voice_path", "path"), &DialogueLineNode::set_voice_path);
 	ClassDB::bind_method(D_METHOD("get_voice_path"), &DialogueLineNode::get_voice_path);
+	ClassDB::bind_method(D_METHOD("set_subtitle_path", "path"), &DialogueLineNode::set_subtitle_path);
+	ClassDB::bind_method(D_METHOD("get_subtitle_path"), &DialogueLineNode::get_subtitle_path);
 	ClassDB::bind_method(D_METHOD("set_portrait_path", "path"), &DialogueLineNode::set_portrait_path);
 	ClassDB::bind_method(D_METHOD("get_portrait_path"), &DialogueLineNode::get_portrait_path);
 	ClassDB::bind_method(D_METHOD("set_advance_mode", "mode"), &DialogueLineNode::set_advance_mode);
@@ -339,12 +366,14 @@ void DialogueLineNode::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_translated_text", "blackboard"), &DialogueLineNode::get_translated_text, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("get_translated_speaker_name"), &DialogueLineNode::get_translated_speaker_name);
 	ClassDB::bind_method(D_METHOD("to_subtitle", "duration"), &DialogueLineNode::to_subtitle, DEFVAL(-1.0));
+	ClassDB::bind_method(D_METHOD("load_subtitle"), &DialogueLineNode::load_subtitle);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "speaker"), "set_speaker", "get_speaker");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "text", PROPERTY_HINT_MULTILINE_TEXT), "set_text", "get_text");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "translation_context"), "set_translation_context", "get_translation_context");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "count_variable"), "set_count_variable", "get_count_variable");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "voice_path", PROPERTY_HINT_FILE, "*.ogg,*.mp3,*.wav,*.opus,*.tres,*.res"), "set_voice_path", "get_voice_path");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, "*.srt,*.vtt"), "set_subtitle_path", "get_subtitle_path");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "portrait_path", PROPERTY_HINT_FILE, "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.ktx,*.tres,*.res"), "set_portrait_path", "get_portrait_path");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "advance_mode", PROPERTY_HINT_ENUM, "Input,After Voice"), "set_advance_mode", "get_advance_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "advance_delay", PROPERTY_HINT_RANGE, "0,60,0.01,or_greater,suffix:s"), "set_advance_delay", "get_advance_delay");

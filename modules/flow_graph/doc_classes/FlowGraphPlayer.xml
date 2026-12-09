@@ -91,6 +91,9 @@
 		<member name="graph" type="FlowGraph" setter="set_graph" getter="get_graph">
 			The graph to play.
 		</member>
+		<member name="subtitle_player" type="NodePath" setter="set_subtitle_player" getter="get_subtitle_player" default="NodePath(&quot;&quot;)">
+			A [SubtitlePlayer] that shows the segments of a [DialogueLineNode] with a [member DialogueLineNode.subtitle_path] and no recorded voice. The player must not have a [member SubtitlePlayer.sync_node]; this node keeps the clock, so a segment that is still spoken delays the next one. If empty, the line is still timed and spoken, but nothing is shown.
+		</member>
 		<member name="voice_player" type="NodePath" setter="set_voice_player" getter="get_voice_player" default="NodePath(&quot;&quot;)">
 			An [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] for the recorded voices of dialogue lines. A waiting [DialogueLineNode] is voiced before [signal node_waiting] is emitted:
 			- [constant DialogueLineNode.VOICE_SOURCE_STREAM]: [method DialogueLineNode.load_voice] is played on this player. If [member voice_player] is empty, the line is not voiced. The stream is released when the voice ends or the line is left.
