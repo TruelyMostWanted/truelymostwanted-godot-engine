@@ -49,6 +49,7 @@
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_waveform_data.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/achievement_item.h"
 #include "scene/gui/achievement_popup.h"
@@ -56,6 +57,7 @@
 #include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
 #include "scene/gui/audio_device_option_button.h"
+#include "scene/gui/audio_waveform.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
@@ -157,6 +159,7 @@
 #include "scene/resources/audio/audio_stream_randomizer.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/audio/audio_stream_wav_resource_format.h"
+#include "scene/resources/audio/audio_waveform_texture.h"
 #include "scene/resources/bit_map.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/bone_map.h"
@@ -641,6 +644,7 @@ void register_scene_types() {
 	OS::get_singleton()->yield(); // may take time to init
 
 	GDREGISTER_CLASS(TextureProgressBar);
+	GDREGISTER_CLASS(AudioWaveform);
 	GDREGISTER_CLASS(ItemList);
 
 	GDREGISTER_CLASS(LineEdit);
@@ -1199,6 +1203,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioMixerLayout);
 	GDREGISTER_CLASS(AudioCommand);
 	GDREGISTER_CLASS(AudioCommands);
+	GDREGISTER_CLASS(AudioWaveformData);
+	GDREGISTER_CLASS(AudioWaveformTexture);
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
