@@ -45,12 +45,19 @@
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/animation/tween.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
+#include "scene/gui/achievement_item.h"
+#include "scene/gui/achievement_popup.h"
+#include "scene/gui/achievement_progress_bar.h"
+#include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
+#include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/callable_button.h"
 #include "scene/gui/center_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
@@ -58,9 +65,15 @@
 #include "scene/gui/color_picker.h"
 #include "scene/gui/color_picker_shape.h"
 #include "scene/gui/color_rect.h"
+#include "scene/gui/command_console.h"
+#include "scene/gui/command_line.h"
 #include "scene/gui/control.h"
+#include "scene/gui/data_edit.h"
+#include "scene/gui/data_table_container.h"
+#include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/file_dialog.h"
+#include "scene/gui/flex_container.h"
 #include "scene/gui/flow_container.h"
 #include "scene/gui/foldable_container.h"
 #include "scene/gui/graph_edit.h"
@@ -71,6 +84,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
+#include "scene/gui/locale_option_button.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
@@ -89,6 +103,9 @@
 #include "scene/gui/slider.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/statistic_label.h"
+#include "scene/gui/statistics_view.h"
+#include "scene/gui/subtitle_label.h"
 #include "scene/gui/subviewport_container.h"
 #include "scene/gui/tab_bar.h"
 #include "scene/gui/tab_container.h"
@@ -99,20 +116,36 @@
 #include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/gui/virtual_joystick.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/cutscene_player.h"
 #include "scene/main/http_request.h"
 #include "scene/main/http_response.h"
+#include "scene/main/input_icon_server.h"
 #include "scene/main/instance_placeholder.h"
+#include "scene/main/load_request.h"
+#include "scene/main/load_request_observer.h"
 #include "scene/main/missing_node.h"
 #include "scene/main/multiplayer_api.h"
+#include "scene/main/progress_bar_server.h"
 #include "scene/main/resource_preloader.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
+#include "scene/main/statistics_server.h"
 #include "scene/main/status_indicator.h"
+#include "scene/main/subtitle_player.h"
 #include "scene/main/timer.h"
+#include "scene/main/timer_server.h"
+#include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
+#include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
+#include "scene/resources/achievement.h"
+#include "scene/resources/achievement_condition.h"
+#include "scene/resources/achievement_state.h"
+#include "scene/resources/achievements.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
@@ -122,6 +155,7 @@
 #include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "scene/resources/audio/audio_stream_wav_resource_format.h"
 #include "scene/resources/bit_map.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/bone_map.h"
@@ -133,29 +167,39 @@
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/compressed_texture_resource_format.h"
 #include "scene/resources/curve_texture.h"
+#include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/external_texture.h"
 #include "scene/resources/font.h"
+#include "scene/resources/font_file_resource_format.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
+#include "scene/resources/image_save_options.h"
 #include "scene/resources/image_texture.h"
+#include "scene/resources/image_texture_resource_format.h"
 #include "scene/resources/immediate_mesh.h"
+#include "scene/resources/input_icon_theme.h"
 #include "scene/resources/label_settings.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh_data_tool.h"
 #include "scene/resources/mesh_texture.h"
 #include "scene/resources/multimesh.h"
-#include "scene/resources/texture_atlas.h"
+#include "scene/resources/sprite_sheet.h"
+#include "scene/resources/statistic.h"
+#include "scene/resources/statistic_state.h"
+#include "scene/resources/statistics.h"
 #if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
 #include "scene/resources/navigation_mesh.h"
 #endif // !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
 #include "scene/resources/audio/audio_stream_generator.h"
 #include "scene/resources/dpi_texture.h"
+#include "scene/resources/localized_text.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/portable_compressed_texture.h"
+#include "scene/resources/progress_bar_style.h"
 #include "scene/resources/resource_format_text.h"
 #include "scene/resources/shader_include.h"
 #include "scene/resources/shader_include_resource_format.h"
@@ -169,6 +213,7 @@
 #include "scene/resources/style_box_texture.h"
 #include "scene/resources/surface_tool.h"
 #include "scene/resources/syntax_highlighter.h"
+#include "scene/resources/system_font_resource_format.h"
 #include "scene/resources/text_line.h"
 #include "scene/resources/text_paragraph.h"
 #include "scene/resources/texture.h"
@@ -198,6 +243,7 @@
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/line_2d.h"
 #include "scene/2d/marker_2d.h"
+#include "scene/2d/mask_2d.h"
 #include "scene/2d/mesh_instance_2d.h"
 #include "scene/2d/multimesh_instance_2d.h"
 #include "scene/2d/parallax_2d.h"
@@ -386,6 +432,16 @@
 #endif // PHYSICS_3D_DISABLED
 
 static AudioMixerServer *audio_mixer_server = nullptr;
+static ScreenshotServer *screenshot_server = nullptr;
+static ViewportServer *viewport_server = nullptr;
+static InputIconServer *input_icon_server = nullptr;
+static ProgressBarServer *progress_bar_server = nullptr;
+static TimerServer *timer_server = nullptr;
+static StatisticsServer *statistics_server = nullptr;
+static AchievementsServer *achievements_server = nullptr;
+
+static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
+static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
 
 static Ref<ResourceFormatSaverText> resource_saver_text;
 static Ref<ResourceFormatLoaderText> resource_loader_text;
@@ -394,12 +450,18 @@ static Ref<ResourceFormatLoaderCompressedTexture2D> resource_loader_compressed_t
 static Ref<ResourceFormatLoaderStreamedTexture2D> resource_loader_streamed_texture;
 static Ref<ResourceFormatLoaderCompressedTextureLayered> resource_loader_texture_layered;
 static Ref<ResourceFormatLoaderCompressedTexture3D> resource_loader_texture_3d;
+static Ref<ResourceFormatLoaderImageTexture> resource_loader_image_texture;
+static Ref<ResourceFormatSaverImageTexture> resource_saver_image_texture;
 
 static Ref<ResourceFormatSaverShader> resource_saver_shader;
 static Ref<ResourceFormatLoaderShader> resource_loader_shader;
 
 static Ref<ResourceFormatSaverShaderInclude> resource_saver_shader_include;
 static Ref<ResourceFormatLoaderShaderInclude> resource_loader_shader_include;
+
+static Ref<ResourceFormatSaverFontFile> resource_saver_font_file;
+static Ref<ResourceFormatLoaderFontFile> resource_loader_font_file;
+static Ref<ResourceFormatLoaderSystemFont> resource_loader_system_font;
 
 void register_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Register Types");
@@ -430,6 +492,15 @@ void register_scene_types() {
 		ResourceLoader::add_resource_format_loader(resource_loader_texture_3d);
 	}
 
+	if constexpr (GD_IS_CLASS_ENABLED(ImageTexture)) {
+		// Loader not at the front: ResourceFormatImporter keeps precedence for imported images.
+		resource_loader_image_texture.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_image_texture);
+		// Saver at the front: takes PNG and WebP from ResourceSaverPNG and ResourceSaverWebP to apply ImageSaveOptions.
+		resource_saver_image_texture.instantiate();
+		ResourceSaver::add_resource_format_saver(resource_saver_image_texture, true);
+	}
+
 	resource_saver_text.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_text, true);
 
@@ -450,6 +521,20 @@ void register_scene_types() {
 
 		resource_loader_shader_include.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_shader_include, true);
+	}
+
+	if constexpr (GD_IS_CLASS_ENABLED(FontFile)) {
+		// Not at the front: ResourceFormatImporter keeps precedence for imported fonts.
+		resource_saver_font_file.instantiate();
+		ResourceSaver::add_resource_format_saver(resource_saver_font_file);
+
+		resource_loader_font_file.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_font_file);
+	}
+
+	if constexpr (GD_IS_CLASS_ENABLED(SystemFont)) {
+		resource_loader_system_font.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_system_font);
 	}
 
 	OS::get_singleton()->yield(); // may take time to init
@@ -481,7 +566,20 @@ void register_scene_types() {
 	GDREGISTER_CLASS(HTTPRequestTarget);
 	GDREGISTER_CLASS(HTTPResponse);
 	GDREGISTER_CLASS(Timer);
+	GDREGISTER_CLASS(TimerInfo);
+	GDREGISTER_CLASS(TimerInstance);
+	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
+	// Scene transitions (#399).
+	GDREGISTER_CLASS(LoadRequest);
+	LoadRequest::initialize();
+	GDREGISTER_CLASS(LoadRequestObserver);
+	GDREGISTER_CLASS(Cutscene); // Fork: cutscenes (#486).
+	GDREGISTER_CLASS(CutscenePlayer);
+	GDREGISTER_CLASS(TransitionScreen);
+	GDREGISTER_CLASS(LoadingScreen);
+	GDREGISTER_CLASS(SplashScreen);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/scene", PROPERTY_HINT_FILE, "*.tscn,*.scn,*.res"), String());
 	GDREGISTER_CLASS(ResourcePreloader);
 	GDREGISTER_CLASS(Window);
 
@@ -494,6 +592,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Control);
 	GDREGISTER_VIRTUAL_CLASS(BaseButton);
 	GDREGISTER_CLASS(Button);
+	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
 	GDREGISTER_CLASS(Label);
 	GDREGISTER_VIRTUAL_CLASS(Range);
 	GDREGISTER_ABSTRACT_CLASS(ScrollBar);
@@ -532,6 +631,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CenterContainer);
 	GDREGISTER_CLASS(ScrollContainer);
 	GDREGISTER_CLASS(PanelContainer);
+	GDREGISTER_CLASS(FlexContainer);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
@@ -560,15 +660,37 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CodeEdit);
 	GDREGISTER_CLASS(SyntaxHighlighter);
 	GDREGISTER_CLASS(CodeHighlighter);
+	GDREGISTER_CLASS(DataEdit); // Fork: CodeEdit that checks JSON, CSV, INI, XML, YAML and TOML while typing (#584).
+	// Runtime highlighters of DataEdit, created by DataSyntaxHighlighter::create() (#584).
+	GDREGISTER_INTERNAL_CLASS(DataSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(DataCodeSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(JSONSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(INISyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(DataLineStateSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(CSVSyntaxHighlighter);
+	GDREGISTER_INTERNAL_CLASS(XMLSyntaxHighlighter);
 
 	GDREGISTER_ABSTRACT_CLASS(TreeItem);
 	GDREGISTER_CLASS(MenuBar);
 	GDREGISTER_CLASS(MenuButton);
 	GDREGISTER_CLASS(OptionButton);
+	GDREGISTER_CLASS(LocaleOptionButton);
+	GDREGISTER_CLASS(AudioDeviceOptionButton);
 	GDREGISTER_CLASS(SpinBox);
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
+	GDREGISTER_CLASS(SubtitleLabel); // Fork: subtitle display (#324).
+	GDREGISTER_CLASS(DataTableGrid); // Fork: virtualized table control (#479).
+	GDREGISTER_CLASS(DataTableContainer); // Fork: toolbar, search and status bar around DataTableGrid (#527).
+	GDREGISTER_CLASS(CommandLine); // Fork: LineEdit that runs CommandServer lines (#650).
+	GDREGISTER_CLASS(CommandConsole); // Fork: in-app console control on CommandServer (#650).
+	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
+	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
+	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
+	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
+	GDREGISTER_CLASS(AchievementProgressBar); // Fork: progress of one achievement (#652).
+	GDREGISTER_CLASS(AchievementPopup); // Fork: shows unlocks one after another (#652).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
 
@@ -827,6 +949,7 @@ void register_scene_types() {
 #ifndef _2D_DISABLED
 	GDREGISTER_CLASS(Node2D);
 	GDREGISTER_CLASS(CanvasGroup);
+	GDREGISTER_CLASS(Mask2D);
 	GDREGISTER_CLASS(CPUParticles2D);
 	GDREGISTER_CLASS(GPUParticles2D);
 	GDREGISTER_CLASS(Sprite2D);
@@ -974,8 +1097,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StreamedTexture2D);
 	GDREGISTER_CLASS(PortableCompressedTexture2D);
 	GDREGISTER_CLASS(ImageTexture);
+	GDREGISTER_CLASS(ImageSaveOptions);
 	GDREGISTER_CLASS(AtlasTexture);
-	GDREGISTER_CLASS(TextureAtlas);
+	GDREGISTER_CLASS(SpriteSheet);
 	GDREGISTER_CLASS(MeshTexture);
 	GDREGISTER_CLASS(CurveTexture);
 	GDREGISTER_CLASS(CurveXYZTexture);
@@ -1039,9 +1163,19 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StyleBoxFlat);
 	GDREGISTER_CLASS(StyleBoxLine);
 	GDREGISTER_CLASS(Theme);
+	GDREGISTER_CLASS(InputIconTheme);
+	GDREGISTER_CLASS(ProgressBarStyle);
+	GDREGISTER_CLASS(LocalizedText);
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
+	GDREGISTER_CLASS(Statistic); // Fork: definition of one statistic (#651).
+	GDREGISTER_CLASS(StatisticState); // Fork: read-only copy of the state of one statistic (#651).
+	GDREGISTER_CLASS(AchievementCondition); // Fork: condition of an achievement on a statistic (#652).
+	GDREGISTER_CLASS(Achievement); // Fork: definition of one achievement (#652).
+	GDREGISTER_CLASS(Statistics); // Fork: statistic definitions of a game or pack (#659).
+	GDREGISTER_CLASS(Achievements); // Fork: achievements of a game or pack (#659).
+	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);
@@ -1062,6 +1196,21 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(AudioStreamPlaybackPolyphonic);
 	GDREGISTER_CLASS(AudioMixerChannel);
 	GDREGISTER_CLASS(AudioMixerLayout);
+	GDREGISTER_CLASS(AudioCommand);
+	GDREGISTER_CLASS(AudioCommands);
+#ifndef DISABLE_DEPRECATED
+	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
+	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
+#endif // DISABLE_DEPRECATED
+
+	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
+		// Not at the front: ResourceFormatImporter keeps precedence for imported WAV files.
+		resource_saver_audio_stream_wav.instantiate();
+		ResourceSaver::add_resource_format_saver(resource_saver_audio_stream_wav);
+
+		resource_loader_audio_stream_wav.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_audio_stream_wav);
+	}
 
 	OS::get_singleton()->yield(); // may take time to init
 
@@ -1367,10 +1516,49 @@ void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
 	SceneDebugger::deinitialize();
+	LoadRequest::finalize();
 
+	if (screenshot_server) {
+		memdelete(screenshot_server);
+		screenshot_server = nullptr;
+	}
+	if (viewport_server) {
+		memdelete(viewport_server);
+		viewport_server = nullptr;
+	}
 	if (audio_mixer_server) {
 		memdelete(audio_mixer_server);
 		audio_mixer_server = nullptr;
+	}
+
+	if (input_icon_server) {
+		memdelete(input_icon_server);
+		input_icon_server = nullptr;
+	}
+	if (progress_bar_server) {
+		memdelete(progress_bar_server);
+		progress_bar_server = nullptr;
+	}
+	if (timer_server) {
+		memdelete(timer_server);
+		timer_server = nullptr;
+	}
+	if (achievements_server) {
+		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
+		achievements_server = nullptr;
+	}
+	if (statistics_server) {
+		memdelete(statistics_server);
+		statistics_server = nullptr;
+	}
+	LocalizedText::finish();
+
+	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
+		ResourceSaver::remove_resource_format_saver(resource_saver_audio_stream_wav);
+		resource_saver_audio_stream_wav.unref();
+
+		ResourceLoader::remove_resource_format_loader(resource_loader_audio_stream_wav);
+		resource_loader_audio_stream_wav.unref();
 	}
 
 	if constexpr (GD_IS_CLASS_ENABLED(TextureLayered)) {
@@ -1381,6 +1569,13 @@ void unregister_scene_types() {
 	if constexpr (GD_IS_CLASS_ENABLED(Texture3D)) {
 		ResourceLoader::remove_resource_format_loader(resource_loader_texture_3d);
 		resource_loader_texture_3d.unref();
+	}
+
+	if constexpr (GD_IS_CLASS_ENABLED(ImageTexture)) {
+		ResourceLoader::remove_resource_format_loader(resource_loader_image_texture);
+		resource_loader_image_texture.unref();
+		ResourceSaver::remove_resource_format_saver(resource_saver_image_texture);
+		resource_saver_image_texture.unref();
 	}
 
 	if constexpr (GD_IS_CLASS_ENABLED(CompressedTexture2D)) {
@@ -1415,6 +1610,19 @@ void unregister_scene_types() {
 		resource_loader_shader_include.unref();
 	}
 
+	if constexpr (GD_IS_CLASS_ENABLED(FontFile)) {
+		ResourceSaver::remove_resource_format_saver(resource_saver_font_file);
+		resource_saver_font_file.unref();
+
+		ResourceLoader::remove_resource_format_loader(resource_loader_font_file);
+		resource_loader_font_file.unref();
+	}
+
+	if constexpr (GD_IS_CLASS_ENABLED(SystemFont)) {
+		ResourceLoader::remove_resource_format_loader(resource_loader_system_font);
+		resource_loader_system_font.unref();
+	}
+
 	// StandardMaterial3D is not initialized when 3D is disabled, so it shouldn't be cleaned up either
 #ifndef _3D_DISABLED
 	BaseMaterial3D::finish_shaders();
@@ -1430,6 +1638,9 @@ void unregister_scene_types() {
 	ColorPickerShape::finish_shaders();
 	BlitMaterial::cleanup_shader();
 	GraphEdit::finish_shaders();
+#ifndef _2D_DISABLED
+	Mask2D::finish_shaders();
+#endif // _2D_DISABLED
 	SceneStringNames::free();
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Unregister Types");
@@ -1445,6 +1656,34 @@ void register_scene_singletons() {
 	GDREGISTER_CLASS(AudioMixerServer);
 	audio_mixer_server = memnew(AudioMixerServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AudioMixerServer", AudioMixerServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ScreenshotServer);
+	screenshot_server = memnew(ScreenshotServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotServer", ScreenshotServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ViewportServer);
+	viewport_server = memnew(ViewportServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ViewportServer", ViewportServer::get_singleton()));
+
+	GDREGISTER_CLASS(InputIconServer);
+	input_icon_server = memnew(InputIconServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("InputIconServer", InputIconServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ProgressBarServer);
+	progress_bar_server = memnew(ProgressBarServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ProgressBarServer", ProgressBarServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(TimerServer);
+	timer_server = memnew(TimerServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("TimerServer", TimerServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
+	statistics_server = memnew(StatisticsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("StatisticsServer", StatisticsServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(AchievementsServer); // Fork: achievements on top of StatisticsServer (#652).
+	achievements_server = memnew(AchievementsServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("AchievementsServer", AchievementsServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

@@ -6,6 +6,7 @@
 	<description>
 		A singleton for saving resource types to the filesystem.
 		It uses the many [ResourceFormatSaver] classes registered in the engine (either built-in or from a plugin) to save resource data to text-based (e.g. [code].tres[/code] or [code].tscn[/code]) or binary files (e.g. [code].res[/code] or [code].scn[/code]).
+		A [PackedScene] can also be saved as [code].gltf[/code] (JSON with an external [code].bin[/code] buffer and image files) or [code].glb[/code] (one binary file), for example to [code]user://[/code]. In the editor these extensions are not offered in [method get_recognized_extensions].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -34,28 +35,28 @@
 				Returns the resource ID for the given path. If [param generate] is [code]true[/code], a new resource ID will be generated if one for the path is not found. If [param generate] is [code]false[/code] and the path is not found, [constant ResourceUID.INVALID_ID] is returned.
 			</description>
 		</method>
-		<method name="is_extension_registered">
+		<method name="has_extension_saver">
 			<return type="bool" />
 			<param index="0" name="extension" type="String" />
 			<description>
-				Returns [code]true[/code] if a save [Callable] is registered for [param extension] with [method register_extension]. The extension is compared without the leading dot and case-insensitively.
+				Returns [code]true[/code] if a save [Callable] is registered for [param extension] with [method register_extension_saver]. The extension is compared without the leading dot and case-insensitively.
 			</description>
 		</method>
-		<method name="register_extension">
+		<method name="register_extension_saver">
 			<return type="int" enum="Error" />
 			<param index="0" name="extension" type="String" />
-			<param index="1" name="save" type="Callable" />
+			<param index="1" name="saver" type="Callable" />
 			<param index="2" name="type" type="StringName" default="&amp;&quot;Resource&quot;" />
 			<param index="3" name="at_front" type="bool" default="false" />
 			<description>
-				Registers a simple resource format with one call: resources saved to a path ending with [param extension] are written by calling [param save], without writing a [ResourceFormatSaver]. Use [method ResourceLoader.register_extension] to load files of the same format.
-				[param extension] is given without the leading dot and is compared case-insensitively; it may contain dots, for example [code]"quiz.json"[/code]. [param save] receives the resource and the path ([code]func(resource: Resource, path: String)[/code]) and returns an [enum Error] code; a function without a return value counts as [constant OK].
+				Registers a simple resource format with one call: resources saved to a path ending with [param extension] are written by calling [param saver], without writing a [ResourceFormatSaver]. Use [method ResourceLoader.register_extension_loader] to load files of the same format.
+				[param extension] is given without the leading dot and is compared case-insensitively; it may contain dots, for example [code]"quiz.json"[/code]. [param saver] receives the resource and the path ([code]func(resource: Resource, path: String)[/code]) and returns an [enum Error] code; a function without a return value counts as [constant OK].
 				[param type] is the class of the resources this format saves: a [Resource] class or a global script class ([code]class_name[/code]) that extends [Resource]. Only resources of that class or of a class that inherits it are saved with this format. If [param at_front] is [code]true[/code], the format is asked before all other registered savers.
 				Registering an extension again replaces the previous [Callable]. Returns [constant OK], or [constant ERR_INVALID_PARAMETER] if the extension, the callable or the type is not valid.
 				[codeblocks]
 				[gdscript]
 				func _ready():
-					ResourceSaver.register_extension("quiz", _save_quiz, &amp;"QuizSet")
+					ResourceSaver.register_extension_saver("quiz", _save_quiz, &amp;"QuizSet")
 					ResourceSaver.save(my_quiz, "user://questions.quiz")
 
 				static func _save_quiz(quiz: QuizSet, path: String) -&gt; Error:
@@ -68,7 +69,7 @@
 				[csharp]
 				public override void _Ready()
 				{
-					ResourceSaver.RegisterExtension("quiz", Callable.From&lt;Resource, string, int&gt;(SaveQuiz), "QuizSet");
+					ResourceSaver.RegisterExtensionSaver("quiz", Callable.From&lt;Resource, string, int&gt;(SaveQuiz), "QuizSet");
 					ResourceSaver.Save(_myQuiz, "user://questions.quiz");
 				}
 
@@ -84,7 +85,7 @@
 				}
 				[/csharp]
 				[/codeblocks]
-				[b]Note:[/b] [param save] is called on the thread that calls [method save], with no engine lock held. If the object that [param save] is bound to is freed, saving fails with an error. All registrations are removed when the engine shuts down.
+				[b]Note:[/b] [param saver] is called on the thread that calls [method save], with no engine lock held. If the object that [param saver] is bound to is freed, saving fails with an error. All registrations are removed when the engine shuts down.
 			</description>
 		</method>
 		<method name="remove_resource_format_saver">
@@ -102,6 +103,7 @@
 			<description>
 				Saves a resource to disk to the given path, using a [ResourceFormatSaver] that recognizes the resource object. If [param path] is empty, [ResourceSaver] will try to use [member Resource.resource_path].
 				The [param flags] bitmask can be specified to customize the save behavior.
+				Saving does not change [member Resource.resource_path]: without [constant FLAG_CHANGE_PATH] the path is not touched, and with it the path is only changed for the duration of the save (see [constant FLAG_CHANGE_PATH]). To give the resource its new path, set [member Resource.resource_path] or call [method Resource.take_over_path] after saving.
 				Returns [constant OK] on success. Use [method save_result] to get the saver's message as well.
 				[b]Note:[/b] When the project is running, any generated UID associated with the resource will not be saved as the required code is only executed in editor mode.
 			</description>
@@ -130,6 +132,33 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="save_threaded_request">
+			<return type="SaveRequest" />
+			<param index="0" name="resource" type="Resource" />
+			<param index="1" name="path" type="String" default="&quot;&quot;" />
+			<param index="2" name="flags" type="int" enum="ResourceSaver.SaverFlags" is_bitfield="true" default="0" />
+			<description>
+				Saves a resource like [method save], but writes the file on a thread of the [WorkerThreadPool]. Returns a [SaveRequest] that is already running; it is never [code]null[/code]. Connect to [signal SaveRequest.finished] and [signal SaveRequest.failed]: one of them arrives on the main thread, never inside this call. If [param path] is empty, [member Resource.resource_path] is used.
+				Serializing the resource still runs on the calling thread, so the game can change the resource right after the call. Only compressing, writing [code]&lt;path&gt;.tmp[/code] and replacing [param path] with it leave the frame. A failed, canceled or killed save leaves the old file at [param path] unchanged.
+				[codeblocks]
+				[gdscript]
+				var request := ResourceSaver.save_threaded_request(world, "user://world.res", ResourceSaver.FLAG_COMPRESS)
+				request.finished.connect(_on_world_saved)
+				request.failed.connect(func(error): push_error(request.result.error_message))
+				[/gdscript]
+				[csharp]
+				SaveRequest request = ResourceSaver.SaveThreadedRequest(world, "user://world.res", ResourceSaver.SaverFlags.Compress);
+				request.Finished += OnWorldSaved;
+				request.Failed += error =&gt; GD.PushError(request.Result.ErrorMessage);
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] Only the binary ([code].res[/code], [code].scn[/code]) and text ([code].tres[/code], [code].tscn[/code]) formats serialize into memory. Any other saver, including [ResourceFormatSaver] scripts and extension savers, writes [code]&lt;path&gt;.tmp[/code] completely inside this call; the request then only replaces the file, so there is no frame gain.
+				[b]Note:[/b] Threaded saving supports savers that write one file. Savers that write several files (for example glTF with a [code].bin[/code] file and images) must use [method save].
+				[b]Note:[/b] [method save], [method save_result] and savers that write by path wait until a threaded save to the same path has written its file, then write. That call blocks.
+				[b]Note:[/b] Call this method on the main thread only. From another thread it returns a request that already failed with [constant ERR_UNAVAILABLE].
+				[b]Note:[/b] On the Web without threads, the file is written inside this call: [member SaveRequest.state] and [member SaveRequest.result] are final on return, and only the signals arrive later.
+			</description>
+		</method>
 		<method name="set_uid">
 			<return type="int" enum="Error" />
 			<param index="0" name="resource" type="String" />
@@ -139,11 +168,11 @@
 				Since resources will normally get a UID automatically, this method is only useful in very specific cases.
 			</description>
 		</method>
-		<method name="unregister_extension">
+		<method name="unregister_extension_saver">
 			<return type="int" enum="Error" />
 			<param index="0" name="extension" type="String" />
 			<description>
-				Removes the format registered for [param extension] with [method register_extension]. Returns [constant OK], or [constant ERR_DOES_NOT_EXIST] if no save [Callable] is registered for [param extension].
+				Removes the format registered for [param extension] with [method register_extension_saver]. Returns [constant OK], or [constant ERR_DOES_NOT_EXIST] if no save [Callable] is registered for [param extension].
 			</description>
 		</method>
 	</methods>
@@ -158,7 +187,7 @@
 			Bundles external resources.
 		</constant>
 		<constant name="FLAG_CHANGE_PATH" value="4" enum="SaverFlags" is_bitfield="true">
-			Changes the [member Resource.resource_path] of the saved resource to match its new location.
+			Sets [member Resource.resource_path] of the saved resource to its new location while the [ResourceFormatSaver] writes it, so that references to the resource itself are stored relative to that location. After a successful save, the previous path is restored. If another loaded resource holds the new path, the path is not taken over: an error is printed, the resource is saved without a path, and its previous path is restored afterwards.
 		</constant>
 		<constant name="FLAG_OMIT_EDITOR_PROPERTIES" value="8" enum="SaverFlags" is_bitfield="true">
 			Do not save editor-specific metadata (identified by their [code]__editor[/code] prefix).

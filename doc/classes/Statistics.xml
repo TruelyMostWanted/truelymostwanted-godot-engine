@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Statistics" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A set of [Statistic] definitions of a game, loaded into [StatisticsServer].
+	</brief_description>
+	<description>
+		A [Statistics] resource groups the [Statistic]s of a game, a mod or a pack. Load it with [method StatisticsServer.load_statistics] or [method StatisticsServer.add_statistics], or set it as [member ProjectSettings.statistics/definitions]. A file [code]statistics.json[/code] in a mounted pack is loaded with [member ProjectSettings.statistics/auto_load_packs].
+		A non-empty [member id] is added as a prefix to the ids of its entries ([code]id/local_id[/code]), so packs do not clash. On the same full id the resource with the higher [member priority] wins.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_prefixed_id" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="local_id" type="StringName" />
+			<description>
+				Returns [param local_id] with the prefix [member id], or [param local_id] itself if [member id] is empty.
+			</description>
+		</method>
+		<method name="parse_json">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Fills the resource from the JSON text of a [code]statistics.json[/code]: [member id], [member priority] and [member entries]. Returns [constant ERR_PARSE_ERROR] for text that is no JSON object.
+			</description>
+		</method>
+		<method name="to_json" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the resource as JSON text that [method parse_json] reads back.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="entries" type="Statistic[]" setter="set_entries" getter="get_entries" default="[]">
+			The Statistics of this resource.
+		</member>
+		<member name="id" type="StringName" setter="set_id" getter="get_id" default="&amp;&quot;&quot;">
+			The id of the resource, unique among the loaded ones, and the prefix of its entries. Empty: no prefix.
+		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="0">
+			On the same full id the resource with the higher priority wins; on equal priority the later loaded one.
+		</member>
+	</members>
+</class>

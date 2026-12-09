@@ -81,7 +81,7 @@ public:
 	virtual bool recognize_path(const String &p_path, const String &p_for_type = String()) const;
 	// True if recognize_path() matches only the suffixes from get_recognized_extensions(). ResourceLoader then finds
 	// the loader through its extension index (the list is read when the loader is added, when
-	// `ResourceLoader::refresh_format_index()` is called, and for C++ lists when ClassDB's resource extensions change);
+	// `ResourceLoader::rebuild_extension_index()` is called, and for C++ lists when ClassDB's resource extensions change);
 	// otherwise the loader is asked for every path.
 	virtual bool recognizes_path_by_extension() const;
 	// True if the loader is implemented by a script, C# or GDExtension, so its extension list comes from script code.
@@ -104,6 +104,8 @@ public:
 
 typedef void (*ResourceLoadErrorNotify)(const String &p_text);
 typedef void (*DependencyErrorNotify)(const String &p_loading, const String &p_which, const String &p_type);
+// Truely: told when a load task finishes or a loader reports a load step inside a file (LoadRequest, #488).
+typedef void (*LoadTaskNotify)(const String &p_local_path, int p_step, int p_steps, Error p_error, bool p_finished);
 
 typedef Error (*ResourceLoaderImport)(const String &p_path);
 typedef void (*ResourceLoadedCallback)(Ref<Resource> p_resource, const String &p_path);
@@ -187,6 +189,7 @@ struct ResourceLoaderFormatSnapshot {
 class ResourceLoader {
 	friend class LoadToken;
 	friend class CoreBind::ResourceLoader;
+	friend class LoadRequest; // Truely: matches the local paths of its events (#488).
 
 	struct ThreadLoadTask;
 
@@ -245,6 +248,7 @@ private:
 	static ResourceLoadErrorNotify err_notify;
 	static void *dep_err_notify_ud;
 	static DependencyErrorNotify dep_err_notify;
+	static LoadTaskNotify load_task_notify; // Truely (#488).
 	static bool abort_on_missing_resource;
 	static bool create_missing_resources_if_class_unavailable;
 	static HashMap<String, Vector<String>> translation_remaps;
@@ -308,6 +312,8 @@ private:
 				connections_propagated(false) {}
 	};
 	static void _run_load_task(void *p_userdata);
+	static void _release_task_token(LoadToken *p_token); // Truely (#488).
+	static void _free_load_token(uint64_t p_token);
 
 	static thread_local bool import_thread;
 	static thread_local int load_nesting;
@@ -353,7 +359,7 @@ public:
 	// The registered loaders and their extension index, for tests and diagnostics.
 	static ResourceLoaderFormatSnapshot get_format_snapshot() { return _get_loaders(); }
 	// Reads the extension lists of all registered loaders again and rebuilds the index.
-	static void refresh_format_index();
+	static void rebuild_extension_index();
 	static void remove_resource_format_loader(Ref<ResourceFormatLoader> p_format_loader);
 	static void get_classes_used(const String &p_path, HashSet<StringName> *r_classes);
 	static String get_resource_type(const String &p_path);
@@ -385,10 +391,22 @@ public:
 		dep_err_notify = p_err_notify;
 	}
 
+	// Truely (#488): set once at startup; called on the loading thread without a lock held.
+	static void set_load_task_notify_func(LoadTaskNotify p_notify) {
+		load_task_notify = p_notify;
+	}
+	// Truely (#488): a loader finished load step `p_step` of `p_steps` of the file it loads.
+	static void notify_load_step(int p_step, int p_steps);
+
 	static void set_abort_on_missing_resources(bool p_abort) { abort_on_missing_resource = p_abort; }
 	static bool get_abort_on_missing_resources() { return abort_on_missing_resource; }
 
 	static String path_remap(const String &p_path);
+	// Asked before translation_remaps (ResourceLocalizationServer, #344). Returns true if it handles `p_path`; its
+	// resources are not flagged as translation-remapped, it relocalizes them itself. A missing file falls back to
+	// `p_path` like a translation remap.
+	typedef bool (*PathLocalizer)(const String &p_path, String &r_path);
+	static PathLocalizer path_localizer;
 	static String import_remap(const String &p_path);
 
 	static void reload_translation_remaps();

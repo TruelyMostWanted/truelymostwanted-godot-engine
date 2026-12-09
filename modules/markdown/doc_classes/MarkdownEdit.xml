@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MarkdownEdit" inherits="CodeEdit" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A text edit for Markdown with live checks.
+	</brief_description>
+	<description>
+		[MarkdownEdit] edits Markdown in a game (notes, documentation of a mod). It is a [CodeEdit] with a built-in highlighter (set when it enters the tree and [member TextEdit.syntax_highlighter] is empty) and a gutter that marks the lines reported by [method Markdown.validate]; the tooltip of a mark shows the messages. Checks run [member check_delay] seconds after the last change, so typing stays fast in long files.
+		The [member markdown] property is two-way: what is typed goes into the [Markdown] (after the delay, or at once with [method check_now]), and a change of the [Markdown] from code shows in the edit. Without a [Markdown], the control checks its own text.
+		Auto-continuing lists and toggle actions are not part of this control.
+		[codeblocks]
+		[gdscript]
+		var edit := MarkdownEdit.new()
+		edit.markdown = load("res://notes.md")
+		edit.outline_changed.connect(func(): print(edit.get_sections().size()))
+		add_child(edit)
+		[/gdscript]
+		[csharp]
+		var edit = new MarkdownEdit();
+		edit.Markdown = GD.Load&lt;Markdown&gt;("res://notes.md");
+		edit.OutlineChanged += () =&gt; GD.Print(edit.GetSections().Count);
+		AddChild(edit);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="check_now">
+			<return type="void" />
+			<description>
+				Writes the text into [member markdown] and runs the checks now.
+			</description>
+		</method>
+		<method name="get_sections">
+			<return type="MarkdownSection[]" />
+			<description>
+				Returns the sections of the current text (see [method Markdown.get_sections]).
+			</description>
+		</method>
+		<method name="get_validation" qualifiers="const">
+			<return type="DataTableValidation" />
+			<description>
+				Returns the result of the last check, or [code]null[/code] before the first one.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="check_delay" type="float" setter="set_check_delay" getter="get_check_delay" default="0.3">
+			The time in seconds between the last change of the text and the check.
+		</member>
+		<member name="live_checks" type="bool" setter="set_live_checks" getter="is_live_checks" default="true">
+			If [code]true[/code], the text is checked while it changes and the lines are marked.
+		</member>
+		<member name="markdown" type="Markdown" setter="set_markdown" getter="get_markdown">
+			The bound [Markdown]. Reading it first writes the text typed since the last check into it.
+		</member>
+	</members>
+	<signals>
+		<signal name="outline_changed">
+			<description>
+				Emitted after a check when a heading, its level or its line changed.
+			</description>
+		</signal>
+		<signal name="validation_changed">
+			<description>
+				Emitted after each check. Use [method get_validation].
+			</description>
+		</signal>
+	</signals>
+</class>

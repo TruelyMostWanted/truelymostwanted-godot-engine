@@ -44,6 +44,7 @@
 #include "scene/main/instance_placeholder.h"
 #include "scene/main/missing_node.h"
 #include "scene/property_utils.h"
+#include "scene/resources/scene_instantiation.h" // Truely (#489).
 
 #ifndef _2D_DISABLED
 #include "scene/2d/node_2d.h"
@@ -224,8 +225,24 @@ Node *SceneState::instantiate(GenEditState p_edit_state) const {
 }
 
 Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const {
+	// Truely (#489): the loop state lives in a `SceneInstantiation`, so that `LoadRequest` can build the nodes in slices.
+	const int count = nodes.size();
+	ERR_FAIL_COND_V_MSG(count == 0, nullptr, vformat("Failed to instantiate scene state of \"%s\", node count is 0. Make sure the PackedScene resource is valid.", path));
+	SceneInstantiation instantiation;
+	instantiation.edit_state = p_edit_state;
+	instantiation.ret_nodes = (Node **)alloca(sizeof(Node *) * count);
+	instantiation.ret_nodes[0] = nullptr; // Sidesteps "maybe uninitialized" false-positives on GCC.
+	instantiation.gen_node_path_cache = p_edit_state != GEN_EDIT_STATE_DISABLED && node_path_cache.is_empty();
+	if (!_instantiate_nodes(instantiation, count)) {
+		return nullptr;
+	}
+	return _instantiate_finish(instantiation, r_parent_deferred_node_paths);
+}
+
+// Truely (#489): builds the next `p_count` nodes; the body of the loop is unchanged.
+Node *SceneState::_instantiate_nodes(SceneInstantiation &r_instantiation, int p_count) const {
 	// Nodes where instantiation failed (because something is missing.)
-	List<Node *> stray_instances;
+	List<Node *> &stray_instances = r_instantiation.stray_instances; // Truely (#489).
 
 #define NODE_FROM_ID(p_name, p_id) \
 	Node *p_name; \
@@ -259,18 +276,16 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 
 	const NodeData *nd = &nodes[0];
 
-	Node **ret_nodes = (Node **)alloca(sizeof(Node *) * nc);
-	ret_nodes[0] = nullptr; // Sidesteps "maybe uninitialized" false-positives on GCC.
+	// Truely (#489): the loop state of `r_instantiation`, under the names of the loop.
+	Node **ret_nodes = r_instantiation.ret_nodes;
+	const GenEditState p_edit_state = r_instantiation.edit_state;
+	const bool gen_node_path_cache = r_instantiation.gen_node_path_cache;
+	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &resources_local_to_scenes = r_instantiation.resources_local_to_scenes;
+	LocalVector<DeferredNodePathProperties> &deferred_node_paths = r_instantiation.deferred_node_paths;
+	bool &deep_search_warned = r_instantiation.deep_search_warned;
+	const int end = MIN(r_instantiation.next + p_count, nc);
 
-	bool gen_node_path_cache = p_edit_state != GEN_EDIT_STATE_DISABLED && node_path_cache.is_empty();
-
-	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> resources_local_to_scenes; // Record the mappings in sub-scenes.
-
-	LocalVector<DeferredNodePathProperties> deferred_node_paths;
-
-	bool deep_search_warned = false;
-
-	for (int i = 0; i < nc; i++) {
+	for (int i = r_instantiation.next; i < end; i++) { // Truely (#489).
 		const NodeData &n = nd[i];
 
 		Node *parent = nullptr;
@@ -669,6 +684,20 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 			node_path_cache[n2] = i;
 		}
 	}
+	r_instantiation.next = end; // Truely (#489).
+	return ret_nodes[0];
+}
+
+// Truely (#489): the end of `_instantiate()`, after the last node; unchanged.
+Node *SceneState::_instantiate_finish(SceneInstantiation &r_instantiation, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const {
+	List<Node *> &stray_instances = r_instantiation.stray_instances;
+	const int nc = nodes.size();
+	const StringName *snames = names.ptr();
+	const Variant *props = variants.ptr();
+	Node **ret_nodes = r_instantiation.ret_nodes;
+	const GenEditState p_edit_state = r_instantiation.edit_state;
+	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &resources_local_to_scenes = r_instantiation.resources_local_to_scenes;
+	const LocalVector<DeferredNodePathProperties> &deferred_node_paths = r_instantiation.deferred_node_paths;
 
 	if (r_parent_deferred_node_paths != nullptr) {
 		// Bubble deferred paths to the caller to be resolved after

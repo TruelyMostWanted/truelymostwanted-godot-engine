@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/pck_package_server.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -40,6 +41,7 @@
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/templates/local_vector.h"
 
 FilesManifestServer *FilesManifestServer::singleton = nullptr;
 
@@ -74,6 +76,23 @@ void FilesManifestServer::_changed(const String &p_name, Entry &r_entry) {
 		_scan(p_name, r_entry, false);
 	}
 	emit_signal(SNAME("manifest_changed"), p_name);
+}
+
+void FilesManifestServer::_on_pack(const String &p_path, const Ref<PCKMountResult> &p_result) {
+	// Not waiting for the next poll: watched manifests report `file_added` and `file_removed` now,
+	// the others scan again on their next read.
+	LocalVector<String> names;
+	for (KeyValue<String, Entry> &kv : manifests) {
+		kv.value.cached = kv.value.cached && kv.value.watching;
+		if (kv.value.watching) {
+			names.push_back(kv.key);
+		}
+	}
+	for (const String &name : names) {
+		if (Entry *entry = manifests.getptr(name)) {
+			_scan(name, *entry, true);
+		}
+	}
 }
 
 void FilesManifestServer::_scan(const String &p_name, Entry &r_entry, bool p_report) {
@@ -224,7 +243,7 @@ Error FilesManifestServer::remove_extension(const String &p_name, const String &
 	return _edit_extension(p_name, false, p_extension);
 }
 
-PackedStringArray FilesManifestServer::get_paths(const String &p_name) {
+PackedStringArray FilesManifestServer::get_file_paths(const String &p_name) {
 	Entry *entry = _get_entry(p_name);
 	ERR_FAIL_NULL_V(entry, PackedStringArray());
 	if (!entry->cached) {
@@ -240,17 +259,23 @@ Error FilesManifestServer::refresh(const String &p_name) {
 	return OK;
 }
 
-Dictionary FilesManifestServer::validate(const String &p_name) {
-	Dictionary result;
+Ref<FilesManifestValidation> FilesManifestServer::validate(const String &p_name) {
+	Ref<FilesManifestValidation> result;
+	result.instantiate();
 	Entry *entry = _get_entry(p_name);
-	ERR_FAIL_NULL_V(entry, result);
-	PackedStringArray missing_folders;
+	if (entry == nullptr) {
+		// `_get_entry()` already printed the error.
+		result->error = ERR_DOES_NOT_EXIST;
+		return result;
+	}
+	PackedStringArray &missing_folders = result->missing_folders;
 	for (const String &folder : entry->manifest->get_folder_paths()) {
-		if (!DirAccess::dir_exists_absolute(FilesManifest::normalize_path(folder))) {
+		// A wildcard entry is missing only if the part before its first wildcard is.
+		if (!DirAccess::dir_exists_absolute(FilesManifest::normalize_path(FilesManifest::get_folder_base(folder)))) {
 			missing_folders.push_back(folder);
 		}
 	}
-	PackedStringArray missing_files;
+	PackedStringArray &missing_files = result->missing_files;
 	for (const String &file : entry->manifest->get_file_paths()) {
 		if (!FileAccess::exists(FilesManifest::normalize_path(file))) {
 			missing_files.push_back(file);
@@ -258,17 +283,20 @@ Dictionary FilesManifestServer::validate(const String &p_name) {
 	}
 	List<String> known;
 	ResourceLoader::get_recognized_extensions_for_type("", &known);
-	PackedStringArray unknown_extensions;
+	PackedStringArray &unknown_extensions = result->unknown_extensions;
 	for (const String &extension : entry->manifest->get_extensions()) {
 		// Multi-part extensions (".tres.json") are known if their last part is.
 		if (!known.find(extension.get_extension().to_lower())) {
 			unknown_extensions.push_back(extension);
 		}
 	}
-	result["missing_folders"] = missing_folders;
-	result["missing_files"] = missing_files;
-	result["unknown_extensions"] = unknown_extensions;
-	result["valid"] = missing_folders.is_empty() && missing_files.is_empty() && unknown_extensions.is_empty();
+	if (!missing_folders.is_empty() || !missing_files.is_empty()) {
+		result->error = ERR_FILE_NOT_FOUND;
+	} else if (!unknown_extensions.is_empty()) {
+		result->error = ERR_FILE_UNRECOGNIZED;
+	} else {
+		result->error = OK;
+	}
 	return result;
 }
 
@@ -278,7 +306,7 @@ Error FilesManifestServer::create_missing_folders(const String &p_name) {
 	Error result = OK;
 	for (const String &folder : entry->manifest->get_folder_paths()) {
 		bool read_only = false;
-		const String path = FilesManifest::normalize_path(folder, &read_only);
+		const String path = FilesManifest::normalize_path(FilesManifest::get_folder_base(folder), &read_only);
 		if (DirAccess::dir_exists_absolute(path)) {
 			continue;
 		}
@@ -379,7 +407,7 @@ void FilesManifestServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_file", "name", "path"), &FilesManifestServer::remove_file);
 	ClassDB::bind_method(D_METHOD("add_extension", "name", "extension"), &FilesManifestServer::add_extension);
 	ClassDB::bind_method(D_METHOD("remove_extension", "name", "extension"), &FilesManifestServer::remove_extension);
-	ClassDB::bind_method(D_METHOD("get_paths", "name"), &FilesManifestServer::get_paths);
+	ClassDB::bind_method(D_METHOD("get_file_paths", "name"), &FilesManifestServer::get_file_paths);
 	ClassDB::bind_method(D_METHOD("refresh", "name"), &FilesManifestServer::refresh);
 	ClassDB::bind_method(D_METHOD("validate", "name"), &FilesManifestServer::validate);
 	ClassDB::bind_method(D_METHOD("create_missing_folders", "name"), &FilesManifestServer::create_missing_folders);
@@ -399,6 +427,10 @@ void FilesManifestServer::_bind_methods() {
 
 FilesManifestServer::FilesManifestServer() {
 	singleton = this;
+	if (PCKPackageServer *pack_server = PCKPackageServer::get_singleton()) {
+		pack_server->connect(SNAME("pack_mounted"), callable_mp(this, &FilesManifestServer::_on_pack));
+		pack_server->connect(SNAME("pack_unmounted"), callable_mp(this, &FilesManifestServer::_on_pack));
+	}
 }
 
 FilesManifestServer::~FilesManifestServer() {

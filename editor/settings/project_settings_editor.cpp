@@ -74,6 +74,7 @@ void ProjectSettingsEditor::popup_project_settings(bool p_clear_filter) {
 	localization_editor->update_translations();
 	autoload_settings->update_autoload();
 	group_settings->update_groups();
+	cheat_codes_editor->update_cheat_codes();
 	plugin_settings->update_plugins();
 	import_defaults_editor->clear();
 
@@ -636,7 +637,8 @@ void ProjectSettingsEditor::_update_action_map_editor() {
 		action_info.editable = true;
 		action_info.name = display_name;
 
-		const bool is_builtin_input = ProjectSettings::get_singleton()->get_input_presets().find(property_name) != nullptr;
+		// Godot's built-in actions, also with a feature suffix (`ui_*.macos`); a hash lookup (#172).
+		const bool is_builtin_input = InputMap::get_singleton()->is_builtin_action_name(display_name);
 		if (is_builtin_input) {
 			action_info.editable = false;
 			action_info.icon = builtin_icon;
@@ -855,6 +857,12 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	group_settings->set_name(TTRC("Groups"));
 	group_settings->connect("group_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	globals_container->add_child(group_settings);
+
+	// Truely (#647): cheat codes of `cheat_codes/<name>`, edited like the Input Map.
+	cheat_codes_editor = memnew(CheatCodesSettingsEditor);
+	cheat_codes_editor->set_name(TTRC("Cheat Codes"));
+	cheat_codes_editor->connect("cheat_codes_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
+	tab_container->add_child(cheat_codes_editor);
 
 	addons_container = memnew(TabContainer);
 	addons_container->set_theme_type_variation("TabContainerInner");

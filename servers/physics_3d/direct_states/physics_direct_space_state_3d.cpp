@@ -203,6 +203,84 @@ bool PhysicsDirectSpaceState3D::_get_rest_info_into(RequiredParam<PhysicsShapeQu
 	return rest_info(shape_query->get_parameters(), &result->result);
 }
 
+int PhysicsDirectSpaceState3D::_intersect_rays_into(RequiredParam<PhysicsRayQueryParameters3D> p_ray_query, const PackedVector3Array &p_from, const PackedVector3Array &p_to, RequiredParam<PhysicsIntersectRaysResult3D> p_result, const TypedArray<RID> &p_exclude_per_ray) {
+	EXTRACT_PARAM_OR_FAIL_V(result, p_result, 0);
+	if (unlikely(p_ray_query._is_null_dont_use())) {
+		result->_clear(); // A failed query leaves no stale rows.
+	}
+	EXTRACT_PARAM_OR_FAIL_V(ray_query, p_ray_query, 0);
+
+	const int count = p_from.size();
+	const bool use_per_ray = !p_exclude_per_ray.is_empty();
+	if (p_to.size() != count || (use_per_ray && p_exclude_per_ray.size() != count)) {
+		result->_clear();
+		ERR_FAIL_V_MSG(0, "intersect_rays_into(): 'from' and 'to' need the same size, and 'exclude_per_ray' must be empty or have the same size.");
+	}
+
+	result->_resize(count);
+	result->hit_count = 0;
+	if (count == 0) {
+		return 0;
+	}
+
+	// The raw pointers below stay valid because intersect_ray() never touches the result.
+	// One copy of the parameters per batch; from, to and the per-ray RID change per ray.
+	PS3DT::RayParameters params = ray_query->get_parameters();
+	uint8_t *hits = result->hits.ptrw();
+	Vector3 *positions = result->positions.ptrw();
+	Vector3 *normals = result->normals.ptrw();
+	int64_t *collider_ids = result->collider_ids.ptrw();
+	int32_t *shapes = result->collider_shapes.ptrw();
+	int32_t *faces = result->collider_face_indices.ptrw();
+	RID *rids = result->collider_rids.ptr();
+	const Vector3 *from = p_from.ptr();
+	const Vector3 *to = p_to.ptr();
+
+	int hit_count = 0;
+	for (int i = 0; i < count; i++) {
+		params.from = from[i];
+		params.to = to[i];
+
+		RID per_ray;
+		bool added = false;
+		if (use_per_ray) {
+			per_ray = p_exclude_per_ray[i];
+			added = per_ray.is_valid() && !params.exclude.has(per_ray);
+			if (added) {
+				params.exclude.insert(per_ray);
+			}
+		}
+
+		PS3DT::RayResult r; // Fresh per ray: backends leave it untouched on a miss.
+		const bool hit = intersect_ray(params, r);
+		if (hit) {
+			hits[i] = 1;
+			positions[i] = r.position;
+			normals[i] = r.normal;
+			collider_ids[i] = (int64_t)r.collider_id;
+			shapes[i] = r.shape;
+			faces[i] = r.face_index;
+			rids[i] = r.rid;
+			hit_count++;
+		} else {
+			hits[i] = 0;
+			positions[i] = Vector3();
+			normals[i] = Vector3();
+			collider_ids[i] = 0;
+			shapes[i] = 0;
+			faces[i] = -1;
+			rids[i] = RID();
+		}
+
+		if (added) {
+			params.exclude.erase(per_ray); // Never erase a RID of the shared set.
+		}
+	}
+
+	result->hit_count = hit_count;
+	return hit_count;
+}
+
 PhysicsDirectSpaceState3D::PhysicsDirectSpaceState3D() {
 }
 
@@ -220,4 +298,5 @@ void PhysicsDirectSpaceState3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("cast_motion_into", "parameters", "result"), &PhysicsDirectSpaceState3D::_cast_motion_into);
 	ClassDB::bind_method(D_METHOD("collide_shape_into", "parameters", "result"), &PhysicsDirectSpaceState3D::_collide_shape_into);
 	ClassDB::bind_method(D_METHOD("get_rest_info_into", "parameters", "result"), &PhysicsDirectSpaceState3D::_get_rest_info_into);
+	ClassDB::bind_method(D_METHOD("intersect_rays_into", "parameters", "from", "to", "result", "exclude_per_ray"), &PhysicsDirectSpaceState3D::_intersect_rays_into, DEFVAL(TypedArray<RID>()));
 }

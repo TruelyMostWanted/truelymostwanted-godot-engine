@@ -1609,7 +1609,7 @@ const char *RenamesMap3To4::class_renames[][2] = {
 	{ "StreamTexture2DArray", "CompressedTexture2DArray" },
 	{ "StreamTextureLayered", "CompressedTextureLayered" },
 	{ "TCP_Server", "TCPServer" },
-	{ "TextFile", "Node3D" },
+	// "TextFile" -> "Node3D" removed: Truely has its own TextFile class (core/io/text_file.h).
 	{ "Texture", "Texture2D" }, // May break TextureRect.
 	{ "TextureArray", "Texture2DArray" },
 	{ "TextureProgress", "TextureProgressBar" },

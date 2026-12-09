@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FlowCutsceneNode" inherits="FlowNode" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Plays a [Cutscene] from a flow graph and waits until it ends.
+	</brief_description>
+	<description>
+		Branching around cutscenes belongs in the graph: line, cutscene, choice, cutscene. With [member FlowGraphPlayer.cutscene_player] set, [FlowGraphPlayer] plays [member cutscene] on that [CutscenePlayer] and continues through [code]"out"[/code] on [signal CutscenePlayer.finished], whether the cutscene played to its end or was skipped. A cutscene that cannot play prints an error and the graph continues in the next frame. Leaving the node early (for example [method FlowGraphPlayer.stop]) stops the cutscene. Without a cutscene player, the node waits and the game handles [signal FlowGraphPlayer.node_waiting].
+		Restoring a [FlowGraphState] plays the cutscene again from its start: its position is not saved.
+		[codeblocks]
+		[gdscript]
+		var node := FlowCutsceneNode.new()
+		node.cutscene = preload("res://cutscenes/intro_door.tres")
+		var id := graph.add_node(node)
+		graph.connect_nodes(line_id, "out", id, "in")
+		graph.connect_nodes(id, "out", choice_id, "in")
+		[/gdscript]
+		[csharp]
+		var node = new FlowCutsceneNode();
+		node.Cutscene = GD.Load&lt;Cutscene&gt;("res://cutscenes/intro_door.tres");
+		int id = graph.AddNode(node);
+		graph.ConnectNodes(lineId, "out", id, "in");
+		graph.ConnectNodes(id, "out", choiceId, "in");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="cutscene" type="Cutscene" setter="set_cutscene" getter="get_cutscene">
+			The cutscene to play. Its [method Cutscene.validate] problems are the configuration warnings of the node.
+		</member>
+	</members>
+</class>

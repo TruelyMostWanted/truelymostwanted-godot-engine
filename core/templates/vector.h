@@ -142,6 +142,9 @@ public:
 		return _cowdata.reserve_exact(p_size);
 	}
 
+	/// Reduces the capacity to exactly the current size, freeing unused memory.
+	Error shrink_to_fit() { return _cowdata.shrink_to_fit(); }
+
 	_FORCE_INLINE_ const T &operator[](Size p_index) const _LIFETIME_BOUND_ { return _cowdata.get(p_index); }
 	// Must take a copy instead of a reference (see GH-31736).
 	Error insert(Size p_pos, T p_val) { return _cowdata.insert(p_pos, std::move(p_val)); }

@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-    Baut die eigene Engine-Version (Editor oder Export-Templates) mit SCons.
+    Builds our own engine version (editor or export templates) with SCons.
 
 .DESCRIPTION
-    Kennzeichnet den Build als eigene Version, ohne version.py zu aendern
-    (so entstehen beim Upstream-Sync keine Konflikte):
-      BUILD_NAME           -> z. B. "v4.7.dev.truely.<hash>"
-      GODOT_VERSION_STATUS -> optional, z. B. "truely" statt "dev"/"stable"
+    Marks the build as our own version without changing version.py
+    (so the upstream sync causes no conflicts):
+      BUILD_NAME           -> e.g. "v4.7.dev.truely.<hash>"
+      GODOT_VERSION_STATUS -> status of the Godot base, e.g. "beta5"; without -Status it is read from truely/godot-status.txt
 
-    Zusaetzliche SCons-Optionen werden einfach angehaengt, z. B. module_mono_enabled=yes.
-    Lokale Dauer-Optionen kannst du in custom.py im Repo-Root ablegen (ist in .gitignore).
+    Additional SCons options are simply appended, e.g. module_mono_enabled=yes.
+    You can put permanent local options in custom.py in the repo root (it is in .gitignore).
 
 .EXAMPLE
     ./truely/build.ps1                                  # Editor, Windows
     ./truely/build.ps1 -Target template_release         # Export-Template
-    ./truely/build.ps1 -Status truely module_mono_enabled=yes
+    ./truely/build.ps1 -Status beta5 module_mono_enabled=yes
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -32,6 +32,9 @@ $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
     $env:BUILD_NAME = $BuildName
+    # Without -Status the status of the Godot base comes from truely/godot-status.txt (e.g. "beta5").
+    $statusFile = Join-Path $PSScriptRoot 'godot-status.txt'
+    if (-not $Status -and (Test-Path $statusFile)) { $Status = (Get-Content $statusFile -TotalCount 1).Trim() }
     if ($Status) { $env:GODOT_VERSION_STATUS = $Status } else { Remove-Item Env:GODOT_VERSION_STATUS -ErrorAction SilentlyContinue }
 
     # Shared SCons cache for all working trees (git worktrees of agents reuse the objects).
@@ -42,7 +45,7 @@ try {
         $SconsArgs = @($SconsArgs) + @("cache_path=$($env:TRUELY_SCONS_CACHE)", "cache_limit=$limit")
     }
     $jobs = [Environment]::ProcessorCount
-    Write-Host "==> scons platform=$Platform target=$Target (BUILD_NAME=$BuildName) $SconsArgs" -ForegroundColor Cyan
+    Write-Host "==> scons platform=$Platform target=$Target (BUILD_NAME=$BuildName, status=$Status) $SconsArgs" -ForegroundColor Cyan
     & scons "platform=$Platform" "target=$Target" "-j$jobs" @SconsArgs
     exit $LASTEXITCODE
 } finally {

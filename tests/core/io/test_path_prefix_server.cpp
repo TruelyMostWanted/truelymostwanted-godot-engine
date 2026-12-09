@@ -132,19 +132,19 @@ TEST_CASE("[PathPrefixServer] resolve() reports unknown prefixes") {
 TEST_CASE("[PathPrefixServer] resolve_safe() rejects unsafe paths") {
 	PathPrefixServer *server = PathPrefixServer::get_singleton();
 
-	CHECK(server->resolve_safe("user://saves/a.json", true)->is_valid());
-	CHECK(server->resolve_safe("user://saves/../../x", false)->get_error() == ERR_FILE_BAD_PATH);
-	CHECK(server->resolve_safe("user://saves/../a.json", false)->get_error() == ERR_FILE_BAD_PATH);
-	CHECK(server->resolve_safe("/etc/passwd", false)->get_error() == ERR_FILE_BAD_PATH);
-	CHECK(server->resolve_safe("C:/Windows/win.ini", false)->get_error() == ERR_FILE_BAD_PATH);
-	CHECK(server->resolve_safe("nope://a", false)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("user://saves/a.json", PathPrefixServer::ACCESS_WRITE)->is_valid());
+	CHECK(server->resolve_safe("user://saves/../../x", PathPrefixServer::ACCESS_READ)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("user://saves/../a.json", PathPrefixServer::ACCESS_READ)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("/etc/passwd", PathPrefixServer::ACCESS_READ)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("C:/Windows/win.ini", PathPrefixServer::ACCESS_READ)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("nope://a", PathPrefixServer::ACCESS_READ)->get_error() == ERR_FILE_BAD_PATH);
 
 	PackedStringArray roots;
 	roots.push_back("user://saves/");
-	CHECK(server->resolve_safe("user://saves/a.json", true, roots)->is_valid());
-	CHECK(server->resolve_safe("user://saves", true, roots)->is_valid());
-	CHECK(server->resolve_safe("user://other/a.json", true, roots)->get_error() == ERR_FILE_BAD_PATH);
-	CHECK(server->resolve_safe("user://savesx/a.json", true, roots)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("user://saves/a.json", PathPrefixServer::ACCESS_WRITE, roots)->is_valid());
+	CHECK(server->resolve_safe("user://saves", PathPrefixServer::ACCESS_WRITE, roots)->is_valid());
+	CHECK(server->resolve_safe("user://other/a.json", PathPrefixServer::ACCESS_WRITE, roots)->get_error() == ERR_FILE_BAD_PATH);
+	CHECK(server->resolve_safe("user://savesx/a.json", PathPrefixServer::ACCESS_WRITE, roots)->get_error() == ERR_FILE_BAD_PATH);
 }
 
 TEST_CASE("[PathPrefixServer] Registered folder prefixes") {
@@ -290,6 +290,8 @@ TEST_CASE("[PathPrefixServer] Prefixes into res:// read from a mounted pack") {
 }
 
 TEST_CASE("[PathPrefixServer] Prefixes into user:// use the user:// access") {
+	// CI runners start without a user data folder; the editor and games create it on startup.
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
 	PathPrefixServer *server = PathPrefixServer::get_singleton();
 	REQUIRE(server->register_prefix_folder("unittestuser://", "user://unittest_87") == OK);
 
@@ -318,6 +320,54 @@ TEST_CASE("[PathPrefixServer] Prefixes into user:// use the user:// access") {
 	CHECK(DirAccess::remove_absolute("unittestuser://") == OK);
 
 	CHECK(server->unregister_prefix("unittestuser://") == OK);
+}
+
+// A read-only logic into user://, like `streaming://` in exports.
+class TestReadOnlyPathPrefix : public PathPrefix {
+	GDSOFTCLASS(TestReadOnlyPathPrefix, PathPrefix);
+
+public:
+	virtual String globalize_path(const String &p_prefix, const String &p_path) const override {
+		return "user://unittest_88_ro/" + p_path.substr(p_prefix.length());
+	}
+	virtual bool is_read_only() const override { return true; }
+};
+
+TEST_CASE("[PathPrefixServer] Read-only prefixes refuse writes") {
+	DirAccess::make_dir_recursive_absolute("user://unittest_88_ro/sub");
+	{
+		Ref<FileAccess> file = FileAccess::open("user://unittest_88_ro/a.txt", FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("Shipped");
+	}
+	PathPrefixServer *server = PathPrefixServer::get_singleton();
+	REQUIRE(server->register_prefix("unittestro://", Ref<PathPrefix>(memnew(TestReadOnlyPathPrefix))) == OK);
+
+	// Reads still work.
+	CHECK(FileAccess::get_file_as_string("unittestro://a.txt") == "Shipped");
+	CHECK(DirAccess::dir_exists_absolute("unittestro://sub"));
+	CHECK(server->check_writable("user://a.txt") == OK);
+	CHECK(server->check_writable("C:/a.txt") == OK);
+
+	ERR_PRINT_OFF;
+	Error err = OK;
+	CHECK(FileAccess::open("unittestro://a.txt", FileAccess::WRITE, &err).is_null());
+	CHECK(err == ERR_FILE_NO_PERMISSION);
+	CHECK(FileAccess::open("unittestro://a.txt", FileAccess::READ_WRITE, &err).is_null());
+	CHECK(err == ERR_FILE_NO_PERMISSION);
+	CHECK(DirAccess::make_dir_absolute("unittestro://new") == ERR_FILE_NO_PERMISSION);
+	CHECK(DirAccess::make_dir_recursive_absolute("unittestro://new/deep") == ERR_FILE_NO_PERMISSION);
+	CHECK(DirAccess::remove_absolute("unittestro://a.txt") == ERR_FILE_NO_PERMISSION);
+	CHECK(DirAccess::rename_absolute("unittestro://a.txt", "user://unittest_88_b.txt") == ERR_FILE_NO_PERMISSION);
+	CHECK(DirAccess::copy_absolute("user://unittest_88_ro/a.txt", "unittestro://b.txt") == ERR_FILE_NO_PERMISSION);
+	ERR_PRINT_ON;
+	CHECK(FileAccess::get_file_as_string("unittestro://a.txt") == "Shipped");
+	CHECK_FALSE(DirAccess::dir_exists_absolute("user://unittest_88_ro/new"));
+
+	CHECK(server->unregister_prefix("unittestro://") == OK);
+	DirAccess::remove_absolute("user://unittest_88_ro/a.txt");
+	DirAccess::remove_absolute("user://unittest_88_ro/sub");
+	DirAccess::remove_absolute("user://unittest_88_ro");
 }
 
 } // namespace TestPathPrefixServer

@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_control)
 #include "scene/gui/control.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/style_box_flat.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
@@ -1283,6 +1284,88 @@ TEST_CASE("[SceneTree][Control] Grow direction") {
 	}
 
 	memdelete(test_control);
+}
+
+// Truely (#664): theme overrides are created lazily; the behavior stays the same.
+class ThemeCountingControl : public Control {
+	GDCLASS(ThemeCountingControl, Control);
+
+public:
+	int theme_changed_count = 0;
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_THEME_CHANGED) {
+			theme_changed_count++;
+		}
+	}
+};
+
+TEST_CASE("[SceneTree][Control] Theme overrides") {
+	ThemeCountingControl *control = memnew(ThemeCountingControl);
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_child(control);
+
+	SUBCASE("Empty control has no overrides and removing is safe") {
+		CHECK_FALSE(control->has_theme_color_override("font_color"));
+		CHECK_FALSE(control->has_theme_constant_override("margin"));
+		CHECK_FALSE(control->has_theme_stylebox_override("panel"));
+		control->remove_theme_color_override("font_color");
+		control->remove_theme_style_override("panel");
+		CHECK_FALSE(control->has_theme_color_override("font_color"));
+	}
+
+	SUBCASE("Add, has, get, remove and notification") {
+		const int before = control->theme_changed_count;
+		control->add_theme_color_override("font_color", Color(1, 0, 0));
+		control->add_theme_constant_override("margin", 7);
+		control->add_theme_font_size_override("font_size", 21);
+		Ref<StyleBoxFlat> style;
+		style.instantiate();
+		control->add_theme_style_override("panel", style);
+
+		CHECK(control->theme_changed_count == before + 4);
+		CHECK(control->has_theme_color_override("font_color"));
+		CHECK(control->has_theme_constant_override("margin"));
+		CHECK(control->has_theme_font_size_override("font_size"));
+		CHECK(control->has_theme_stylebox_override("panel"));
+		CHECK_FALSE(control->has_theme_icon_override("icon"));
+		CHECK(control->get_theme_color("font_color") == Color(1, 0, 0));
+		CHECK(control->get_theme_constant("margin") == 7);
+		CHECK(control->get_theme_font_size("font_size") == 21);
+		CHECK(control->get_theme_stylebox("panel") == style);
+
+		control->remove_theme_color_override("font_color");
+		CHECK(control->theme_changed_count == before + 5);
+		CHECK_FALSE(control->has_theme_color_override("font_color"));
+		CHECK(control->has_theme_constant_override("margin"));
+	}
+
+	SUBCASE("Property interface reads and clears overrides") {
+		control->add_theme_color_override("font_color", Color(0, 1, 0));
+		CHECK(control->get("theme_override_colors/font_color") == Variant(Color(0, 1, 0)));
+		control->set("theme_override_colors/font_color", Variant());
+		CHECK_FALSE(control->has_theme_color_override("font_color"));
+		CHECK(control->get("theme_override_colors/font_color") == Variant());
+	}
+
+	SUBCASE("Theme change clears the item caches") {
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_color("font_color", "Control", Color(0, 0, 1));
+		control->set_theme(theme);
+		CHECK(control->get_theme_color("font_color") == Color(0, 0, 1));
+		theme->set_color("font_color", "Control", Color(1, 1, 0));
+		SceneTree::get_singleton()->process(0);
+		CHECK(control->get_theme_color("font_color") == Color(1, 1, 0));
+		control->add_theme_color_override("font_color", Color(1, 0, 1));
+		CHECK(control->get_theme_color("font_color") == Color(1, 0, 1));
+		control->remove_theme_color_override("font_color");
+		CHECK(control->get_theme_color("font_color") == Color(1, 1, 0));
+	}
+
+	root->remove_child(control);
+	memdelete(control);
 }
 
 } // namespace TestControl

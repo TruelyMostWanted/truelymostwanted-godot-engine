@@ -30,7 +30,10 @@
 
 #pragma once
 
+#include "core/io/data_table_validation.h"
 #include "editor/script/script_editor_base.h"
+
+class DataEdit;
 
 class TextEditor : public TextEditorBase {
 	GDCLASS(TextEditor, TextEditorBase);
@@ -38,6 +41,19 @@ class TextEditor : public TextEditorBase {
 	static ScriptEditorBase *create_editor(const Ref<Resource> &p_resource);
 
 	static inline EditMenus *edit_menus = nullptr;
+
+	// Data files (JSON, INI, CSV, XML, TOML, YAML) are edited in a DataEdit, which marks the lines of the parse error or of
+	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
+	DataEdit *data_edit = nullptr;
+
+	// Lines (0-based) of the issues of a Markdown file, which has no DataEdit (module markdown, #617).
+	Vector<int> markdown_issue_lines;
+
+	void _validate_markdown();
+	void _caret_changed();
+	void _update_mark_color();
+	bool _requires_space_indent() const;
+	void _apply_space_indent();
 
 protected:
 	class EditMenusTEB : public EditMenus {
@@ -53,10 +69,13 @@ protected:
 
 public:
 	virtual void apply_code() override;
+	virtual void set_edited_resource(const Ref<Resource> &p_res) override;
+	virtual void update_settings() override;
+	virtual void convert_indent() override;
 
 	virtual EditMenusBase *create_edit_menu(DocumentEditorContainer *p_document_editor_container) override { return memnew(EditMenusTEB(p_document_editor_container)); }
 
 	static void register_editor();
 
-	TextEditor();
+	TextEditor(bool p_data_file = false);
 };

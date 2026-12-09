@@ -31,6 +31,8 @@
 #pragma once
 
 #include "core/io/files_manifest.h"
+#include "core/io/files_manifest_validation.h"
+#include "core/io/pck_mount_result.h"
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -63,6 +65,8 @@ class FilesManifestServer : public Object {
 	void _on_process_frame();
 	Entry *_get_entry(const String &p_name);
 	void _changed(const String &p_name, Entry &r_entry);
+	// A pack was mounted or unmounted: its files may be part of a manifest.
+	void _on_pack(const String &p_path, const Ref<PCKMountResult> &p_result);
 	void _scan(const String &p_name, Entry &r_entry, bool p_report);
 	Error _edit_list(const String &p_name, bool p_folders, bool p_add, const String &p_path);
 	Error _edit_extension(const String &p_name, bool p_add, const String &p_extension);
@@ -87,10 +91,10 @@ public:
 	Error add_extension(const String &p_name, const String &p_extension);
 	Error remove_extension(const String &p_name, const String &p_extension);
 
-	PackedStringArray get_paths(const String &p_name);
+	PackedStringArray get_file_paths(const String &p_name);
 	Error refresh(const String &p_name);
 
-	Dictionary validate(const String &p_name);
+	Ref<FilesManifestValidation> validate(const String &p_name);
 	Error create_missing_folders(const String &p_name);
 	Error save_manifest(const String &p_name, const String &p_path = String());
 

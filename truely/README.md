@@ -1,65 +1,168 @@
 # Truely Godot Engine
 
-Eigene Version der Godot Engine. Sie bleibt mit [godotengine/godot](https://github.com/godotengine/godot) synchron.
+Our own version of the Godot Engine. It stays in sync with [godotengine/godot](https://github.com/godotengine/godot).
+Read this file for branches, remotes, the daily commands, syncing with Godot and releases.
 
 ## Branches
 
 ```
 upstream/master
  │
- └─► master                      reine Kopie von upstream, keine eigenen Commits
-      ├─► <pr-branch>            Beitrag an Godot  ──► PR an godotengine/godot
-      ├─► <pr-branch>                 │
-      │                               └──(merge)──┐
-      └──(merge)──► truely-godot-engine ◄─────────┘   die eigene Engine, wird gebaut
-                      ├─► <feature-branch>        nur für die eigene Engine
-                      └─► <feature-branch>
+ └─► master                               pure copy of upstream, no own commits
+      ├─► 195-feature-opus-audio, …        carried Godot PRs (upstream-prs.tsv), merge-chain.ps1
+      ├─► <pr-branch>                      contribution to Godot  ──► PR to godotengine/godot
+      └──(merge)──► truely-godot-engine    our own engine: development, no CI, no releases
+                      ├─► <nn>-feature-…   feature branches (squash merge, are kept)
+                      └──(fast-forward, release.ps1)──► truely-godot-engine-releases
+                                                         approved states: CI → builds → release
 ```
 
-| Branch                | Zweigt ab von         | Wird gemergt in                                   |
+| Branch                | Branches off from     | Merged into                                       |
 |-----------------------|-----------------------|---------------------------------------------------|
-| `master`              | `upstream/master`     | nur Fast-forward von upstream                     |
-| `truely-godot-engine` | `master`              | – (erhält `master`, PR- und Feature-Branches)     |
-| PR-Branch             | `master`              | PR an Godot **und** `truely-godot-engine`         |
-| Feature-Branch        | `truely-godot-engine` | `truely-godot-engine`                             |
+| `master`              | `upstream/master`     | only fast-forward from upstream                   |
+| `truely-godot-engine` | `master`              | – (receives `master`, PR branches and feature branches) |
+| PR branch             | `master`              | PR to Godot **and** `truely-godot-engine`         |
+| Feature branch        | `truely-godot-engine` | `truely-godot-engine`                             |
+| `truely-godot-engine-releases` | `truely-godot-engine` | – (only fast-forward by `release.ps1`; a green CI run publishes) |
 
-Feature-Branches tragen als Präfix die Nummer ihres Issues, mindestens zweistellig, z. B. `01-feature-resource-paths-retrieval` (siehe `CONVENTIONS.md`). Die Namen der PR-Branches sind frei wählbar. Präfixe wie `pr/…` oder `feature/…` sind optional. Viele Git-Tools zeigen sie als Ordner an.
+- Feature branches start with the number of their issue, at least two digits, e.g. `01-feature-resource-paths-retrieval` (see `CONVENTIONS.md`).
+- PR branch names are free. Prefixes like `pr/…` or `feature/…` are optional. Many Git tools show them as folders.
 
-**Warum PR-Branches von `master` abzweigen müssen:** Ein PR enthält alle Commits seines Branches, die noch nicht in `upstream/master` sind. Ein Branch von `truely-godot-engine` würde alle eigenen Features mit in den PR ziehen.
+**Why PR branches must branch off `master`:** A PR contains all commits of its branch that are not yet in `upstream/master`. A branch from `truely-godot-engine` would pull all our own features into the PR.
 
 ## Remotes
 
-- `origin`: der eigene Fork. Hierhin wird gepusht.
-- `upstream`: godotengine/godot. Nur fetch, Push ist gesperrt (`DISABLED`).
+- `origin`: our own fork. Push here.
+- `upstream`: godotengine/godot. Fetch only, push is disabled (`DISABLED`).
 
-## Täglicher Ablauf
+## Daily commands
 
 ```powershell
-# Upstream holen und in die eigene Engine mergen
+# Merge upstream and the carried Godot PRs in a fixed order
+./truely/merge-chain.ps1 -Check     # check only
+./truely/merge-chain.ps1 -Push
+
+# only master and engine (without carried PRs)
 ./truely/sync-upstream.ps1 -MergeIntoEngine -Push
 
-# Feature nur für die eigene Engine
+# Feature only for our own engine
 git switch -c mein-feature truely-godot-engine
 git push -u origin mein-feature
-gh pr create --base truely-godot-engine                         # PR innerhalb des Forks
+gh pr create --base truely-godot-engine                         # PR inside the fork
 
-# Beitrag an Godot
+# Contribution to Godot
 git switch -c mein-beitrag master
 git push -u origin mein-beitrag
-gh pr create --repo godotengine/godot --base master             # PR an Godot
-git switch truely-godot-engine; git merge mein-beitrag          # sofort in der eigenen Engine nutzen
+gh pr create --repo godotengine/godot --base master             # PR to Godot
+git switch truely-godot-engine; git merge mein-beitrag          # use it in our own engine right away
 
-# Bauen
-./truely/build.ps1                            # Editor
-./truely/build.ps1 -Target template_release   # Export-Template
+# Build
+./truely/build.ps1                            # editor
+./truely/build.ps1 -Target template_release   # export template
 ```
 
-Wird ein PR in Godot gemergt, kommt er über `master` ohnehin in die eigene Engine. Den PR-Branch kann man danach löschen.
+When Godot merges a PR, it reaches our engine through `master` anyway. You can delete the PR branch afterwards.
 
-## Wichtig
+## Carried Godot PRs
 
-- **PRs auf GitHub:** Vor dem Absenden das *base repository* prüfen: `TruelyMostWanted/truelymostwanted-godot-engine` für interne PRs, `godotengine/godot` nur für Beiträge. `gh` ist per `gh repo set-default` auf den Fork eingestellt.
-- **PR-Branches aktuell halten:** Bei Konflikten mit Godot den PR-Branch per Rebase auf `upstream/master` bringen (`git rebase upstream/master`), dann `git push --force-with-lease`.
-- **Gemeinsamer SCons-Cache:** Ist `TRUELY_SCONS_CACHE` gesetzt (einmal pro Rechner: `setx TRUELY_SCONS_CACHE P:\scons-cache`), hängt `build.ps1` `cache_path=<Ordner>` und `cache_limit=40` (GiB, änderbar über `TRUELY_SCONS_CACHE_LIMIT`) an. Alle Arbeitsbäume, auch die Git-Worktrees der Agenten, nutzen dann dieselben Objektdateien und bauen nur, was sich geändert hat.
-- **Versionskennung:** `build.ps1` setzt `BUILD_NAME` und optional `GODOT_VERSION_STATUS` über Umgebungsvariablen. `version.py` bleibt unverändert, damit beim Sync keine Konflikte entstehen.
-- **Konflikte beim Sync:** `git rerere` ist aktiv. Ein einmal gelöster Konflikt wird beim nächsten Merge automatisch wieder so gelöst.
+Open Godot PRs that our engine contains before Godot merges them are listed in [`upstream-prs.tsv`](upstream-prs.tsv) (branch, PR number, issue). `merge-chain.ps1` does this in order:
+
+1. `fetch` from `origin` and `upstream`.
+2. `master` ← `upstream/master` (fast-forward only).
+3. `truely-godot-engine` ← `master`.
+4. For each row of the list: branch ← `refs/pull/<pr>/head` (fast-forward; if the PR was rebased, a merge commit, never `--force`), then `truely-godot-engine` ← branch.
+5. With `-Push`: everything to `origin`.
+
+- On a conflict the script stops. Resolve it, commit, start again (finished steps do nothing).
+- A PR that builds on another one comes after it in the list.
+- When Godot has merged a PR, remove its row. `master` then brings it in.
+
+## Releases
+
+Development and publishing are separate:
+
+- `truely-godot-engine` is the development state: merges, checked locally, **no** CI and **no** releases.
+- `truely-godot-engine-releases` holds only approved states.
+
+```powershell
+./truely/release.ps1                  # release the tip of origin/truely-godot-engine
+./truely/release.ps1 -Commit 3acb141  # release a specific commit that was tested green
+```
+
+### How a release happens
+
+- The script moves the release branch to the commit by fast-forward.
+- The push starts the full CI on `truely-godot-engine-releases`.
+- When the CI is green, the workflow [`truely_release.yml`](../.github/workflows/truely_release.yml) (`workflow_run`) starts and builds exactly this commit (`head_sha`).
+- It releases only if files other than `*.md` and `.agents/` changed since the last release tag (`truely-v*`, older `truely-godot*`). `doc/classes/` counts.
+- By hand: *Actions → 📦 Truely Release → Run workflow* (option `draft` for a draft). This always releases.
+
+### Release notes
+
+[`release-notes.sh`](../.github/truely/release-notes.sh) writes them from the Git history.
+
+- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without merge and `[skip ci]` commits.
+- **Issue lookup:** the issue number `(#N)` at the end of the subject line is looked up with `gh`.
+- **Grouping:** by topic, in the order of Godot's interactive changelog (2D, 3D, Animation, Audio, ..., Core, Editor, ..., XR). Inside a topic the order is Feature, Enhancement, Bugfix (from the labels `type: feature`, `type: refactoring`, `type: bug`).
+- **Topic of an issue:** its row in [`changelog-categories.tsv`](../.github/truely/changelog-categories.tsv) (an issue number overrides), else the first label row it matches, else "Core". The category `-` leaves an issue out. `type: task` and `type: concept` appear only with an override there; `type: review` and `type: playtest` never appear.
+- **Header:** the Truely version (e.g. "Truely v0.1.0 → v0.2.0", from `truely/version.txt`), a link to the wiki, the Godot base (e.g. "Godot 4.8 beta4 → beta5", from `version.py` and `godot-status.txt`), the carried Godot PRs from [`upstream-prs.tsv`](upstream-prs.tsv), install notes and the link to the full diff.
+- **Test locally** (Git Bash, `gh` logged in): `bash .github/truely/release-notes.sh HEAD <tag> 4.8.beta5 [<previous-tag>]`.
+
+### Pre-release and latest
+
+- If the status is not `stable`, the release is created as a pre-release and is not "Latest".
+- Only `stable` becomes "Latest".
+
+### Contents and names
+
+- **Contents:** editors (standard and Mono) for Windows, Linux and macOS (universal, with `lipo`), a web editor and Android editor, and export templates (`.tpz` with `templates/version.txt`) for Windows, Linux, macOS and web, with and without threads. Built with `production=yes`, without SCons cache.
+- **Names (since #265):** `Truely-v<Truely>_Godot<Godot>-<Status>_<Hash>_<platform>`. Order: our own version, Godot base (Godot's short form `4.8`, `4.8.1`), commit, platform.
+- **Examples:**
+  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64.zip`
+  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64_dotnet.zip`
+  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates.tpz`
+  - `Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates_dotnet.tpz`
+- **"dotnet" instead of "mono" (#337):** in all our own names. The engine binaries keep Godot's `.mono`.
+- **Tag and title:** tag `truely-v0.1.0-godot4.8-beta5` (without hash, points to the commit), title "Truely v0.1.0 (Godot 4.8 beta 5, a1b2c3d)".
+- **Older releases** keep their names (`Truely_Godot…`, tag `truely-godot…`).
+
+### Truely version
+
+- **File:** [`version.txt`](version.txt), SemVer `MAJOR.MINOR.PATCH`, start `0.1.0`.
+- **MINOR** for new features. **PATCH** only for bug fixes. **MAJOR** when the Godot base moves to a new major/minor (4.8 → 4.9) or for incompatible API changes.
+- **Raised once per release,** when the first change after a release is merged (rule in `FEATURE-WORKFLOW.md`, 2.5). If the tag already exists on another commit, `release.ps1` and the workflow stop with "Raise truely/version.txt".
+- **In the build:** it reads the file into `core/truely_version.gen.h` (`core/truely_version_builders.py`).
+- **In the engine:** `Engine.get_version_info()` (`truely_major`, `truely_minor`, `truely_patch`, `truely_hex`, `truely_version`), the editor (About dialog, bottom bar, project manager, window title), the startup line and `--truely-version`.
+- `--version` stays Godot's one-line output, because tools parse it.
+
+### Godot base status
+
+- **File:** [`godot-status.txt`](godot-status.txt) (e.g. `beta5`). `build.ps1` uses it when `-Status` is missing; the workflow always uses it.
+- **After a sync** that moves Godot to a new state (`beta6`, `rc1`, `stable`), update the file. `merge-chain.ps1` reminds you at the end.
+- **Version string:** `4.8.beta5.truely.<hash>` (Mono: `4.8.beta5.mono.truely.<hash>`).
+
+### Platform notes
+
+- **Self-contained:** each editor zip contains a folder with the editor and `._sc_`. Settings and export templates stay in that folder, so Truely and the official Godot of the same version do not overwrite each other's templates.
+- **macOS:** unsigned (ad-hoc signature only). First start: right-click → Open. For self-contained mode run `xattr -dr com.apple.quarantine <folder>` once.
+
+### Packing
+
+- **Locally:** `./truely/pack-release.ps1` packs the Windows builds from `bin/` with the same names to `P:/Projects/GitHub/truely-releases/<name>/` (parameter `-OutDir`).
+  - The name comes from `<exe> --truely-version` and `<exe> --version`. Builds from before #265 abort; to test, use `-TruelyVersion 0.1.0 -Version 4.8.beta5.truely.<hash>`.
+  - **Local packs contain Windows templates only.**
+  - Build with `production=yes` first. For Mono, run glue and `build_assemblies.py` afterwards (`FEATURE-WORKFLOW.md`, section 3).
+  - After a status change, build without SCons cache (`$env:TRUELY_SCONS_CACHE = ''`), otherwise old version strings end up in the build.
+- **In the workflow:** [`package-release.sh`](../.github/truely/package-release.sh) assembles the artifacts of the build jobs into zips and `.tpz` files.
+
+## Glossary
+
+[`GLOSSARY.md`](../GLOSSARY.md) explains the terms of this fork and maps features to their files (file index). New public terms get an entry there.
+
+## Important
+
+- **PRs on GitHub:** before you submit, check the *base repository*: `TruelyMostWanted/truelymostwanted-godot-engine` for internal PRs, `godotengine/godot` only for contributions. `gh` is set to the fork with `gh repo set-default`.
+- **Keep PR branches current:** on conflicts with Godot, rebase the PR branch on `upstream/master` (`git rebase upstream/master`), then `git push --force-with-lease`.
+- **Shared SCons cache:** if `TRUELY_SCONS_CACHE` is set (once per machine: `setx TRUELY_SCONS_CACHE P:\scons-cache`), `build.ps1` adds `cache_path=<folder>` and `cache_limit=40` (GiB, change with `TRUELY_SCONS_CACHE_LIMIT`). All work trees, including the agents' Git worktrees, then share the same object files and build only what changed.
+- **Version identifier:** `build.ps1` sets `BUILD_NAME` and `GODOT_VERSION_STATUS` (from `-Status` or `godot-status.txt`) through environment variables. The Truely version comes from `version.txt`. `version.py` stays unchanged so a sync causes no conflicts.
+- **Conflicts when syncing:** `git rerere` is active. A conflict you resolved once is resolved the same way automatically on the next merge.

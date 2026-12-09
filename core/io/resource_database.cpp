@@ -269,19 +269,24 @@ void ResourceDatabase::_store(const String &p_key, const Ref<Resource> &p_resour
 }
 
 Error ResourceDatabase::_load_and_store(const String &p_requested, const String &p_type_hint) {
-	const String path = _normalize_key(p_requested);
 	Error err = OK;
-	const Ref<Resource> resource = ResourceLoader::load(path, p_type_hint, ResourceFormatLoader::CACHE_MODE_REUSE, &err);
+	const Ref<Resource> resource = ResourceLoader::load(_normalize_key(p_requested), p_type_hint, ResourceFormatLoader::CACHE_MODE_REUSE, &err);
 	if (resource.is_null()) {
 		// `ResourceLoader` already reported the failure.
 		return err != OK ? err : ERR_CANT_OPEN;
 	}
-	const String primary = resource->get_path().is_empty() ? path : _normalize_key(resource->get_path());
+	return store_preloaded(p_requested, resource);
+}
+
+Error ResourceDatabase::store_preloaded(const String &p_requested, const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND_V(p_resource.is_null(), ERR_INVALID_PARAMETER);
+	const String path = _normalize_key(p_requested);
+	const String primary = p_resource->get_path().is_empty() ? path : _normalize_key(p_resource->get_path());
 
 	LocalVector<Ref<Resource>> released;
 	{
 		RWLockWrite write_lock(lock);
-		_store(primary, resource, released);
+		_store(primary, p_resource, released);
 		_add_alias(path, primary);
 	}
 	return OK;
@@ -305,16 +310,16 @@ void ResourceDatabase::_apply_keys(const LocalVector<Pair<String, String>> &p_ke
 	}
 }
 
-Error ResourceDatabase::_collect(const Ref<PreloadList> &p_list, Job *r_job) {
+Error ResourceDatabase::_collect(const Ref<Preloads> &p_preloads, Job *r_job) {
 	Error first_error = OK;
-	const PackedStringArray paths = p_list->get_paths();
+	const PackedStringArray paths = p_preloads->get_paths();
 	for (const String &path : paths) {
 		if (!path.is_empty()) {
 			r_job->paths.push_back(Pair<String, String>(path, String()));
 		}
 	}
 
-	const TypedArray<FilesManifest> manifests = p_list->get_manifests();
+	const TypedArray<FilesManifest> manifests = p_preloads->get_manifests();
 	for (int i = 0; i < manifests.size(); i++) {
 		const Ref<FilesManifest> manifest = manifests[i];
 		if (manifest.is_null()) {
@@ -333,7 +338,7 @@ Error ResourceDatabase::_collect(const Ref<PreloadList> &p_list, Job *r_job) {
 		}
 	}
 
-	const Dictionary keys = p_list->get_keys();
+	const Dictionary keys = p_preloads->get_keys();
 	for (const KeyValue<Variant, Variant> &kv : keys) {
 		r_job->keys.push_back(Pair<String, String>(kv.key, kv.value));
 	}
@@ -372,27 +377,18 @@ void ResourceDatabase::_job_done(uint64_t p_job_id) {
 		job->thread->wait_to_finish();
 		memdelete(job->thread);
 	}
-	_emit_preload_finished(job->list, job->error);
+	_emit_preload_finished(job->preloads, job->error);
 	memdelete(job);
 }
 
-void ResourceDatabase::_emit_preload_finished(const Ref<PreloadList> &p_list, int p_error) {
-	emit_signal(SNAME("preload_finished"), p_list, p_error);
+void ResourceDatabase::_emit_preload_finished(const Ref<Preloads> &p_preloads, int p_error) {
+	emit_signal(SNAME("preload_finished"), p_preloads, p_error);
 }
 
-Error ResourceDatabase::preload_list(const Ref<PreloadList> &p_list, bool p_use_threads) {
-	ERR_FAIL_COND_V_MSG(p_list.is_null(), ERR_INVALID_PARAMETER, "The preload list is null.");
-	bool is_finished = false;
-	{
-		MutexLock jobs_lock(jobs_mutex);
-		is_finished = finished;
-	}
-	ERR_FAIL_COND_V_MSG(is_finished, ERR_UNAVAILABLE, "ResourceDatabase is shutting down.");
-
+// Direct references: stored now, under their path or their name.
+Error ResourceDatabase::_store_direct_resources(const Ref<Preloads> &p_preloads) {
 	Error first_error = OK;
-
-	// Direct references: stored now, under their path or their name.
-	const TypedArray<Resource> resources = p_list->get_resources();
+	const TypedArray<Resource> resources = p_preloads->get_resources();
 	for (int i = 0; i < resources.size(); i++) {
 		const Ref<Resource> resource = resources[i];
 		if (resource.is_null()) {
@@ -400,18 +396,76 @@ Error ResourceDatabase::preload_list(const Ref<PreloadList> &p_list, bool p_use_
 		}
 		const String key = resource->get_path().is_empty() ? resource->get_name() : resource->get_path();
 		if (key.is_empty()) {
-			ERR_PRINT(vformat("ResourceDatabase: resource %d of the preload list has neither a path nor a name and is skipped.", i));
+			ERR_PRINT(vformat("ResourceDatabase: resource %d of the preloads has neither a path nor a name and is skipped.", i));
 			if (first_error == OK) {
 				first_error = ERR_INVALID_DATA;
 			}
 			continue;
 		}
-		insert(key, resource);
+		add_resource(key, resource);
 	}
+	return first_error;
+}
+
+void ResourceDatabase::begin_preload_steps(const Ref<Preloads> &p_preloads, PreloadSteps &r_steps) {
+	ERR_FAIL_COND_MSG(p_preloads.is_null(), "The preloads are null.");
+	bool is_finished = false;
+	{
+		MutexLock jobs_lock(jobs_mutex);
+		is_finished = finished;
+	}
+	ERR_FAIL_COND_MSG(is_finished, "ResourceDatabase is shutting down.");
+	r_steps.preloads = p_preloads;
+	r_steps.error = _store_direct_resources(p_preloads);
+	Job job;
+	const Error collect_error = _collect(p_preloads, &job);
+	if (r_steps.error == OK) {
+		r_steps.error = collect_error;
+	}
+	r_steps.paths = job.paths;
+	r_steps.keys = job.keys;
+}
+
+bool ResourceDatabase::step_preload(PreloadSteps &r_steps) {
+	if (r_steps.done || r_steps.preloads.is_null()) {
+		return false;
+	}
+	if (r_steps.index < r_steps.paths.size()) {
+		const Pair<String, String> &path = r_steps.paths[r_steps.index];
+		const Error err = _load_and_store(path.first, path.second);
+		if (err != OK && r_steps.error == OK) {
+			r_steps.error = err;
+		}
+		r_steps.index++;
+	}
+	if (r_steps.index < r_steps.paths.size()) {
+		return true;
+	}
+	r_steps.done = true;
+	_apply_keys(r_steps.keys);
+	callable_mp(this, &ResourceDatabase::_emit_preload_finished).call_deferred(r_steps.preloads, int(r_steps.error));
+	return false;
+}
+
+void ResourceDatabase::finish_preload(const Ref<Preloads> &p_preloads, const LocalVector<Pair<String, String>> &p_keys, Error p_error) {
+	_apply_keys(p_keys);
+	callable_mp(this, &ResourceDatabase::_emit_preload_finished).call_deferred(p_preloads, int(p_error));
+}
+
+Error ResourceDatabase::preload_from(const Ref<Preloads> &p_preloads, bool p_use_threads) {
+	ERR_FAIL_COND_V_MSG(p_preloads.is_null(), ERR_INVALID_PARAMETER, "The preloads are null.");
+	bool is_finished = false;
+	{
+		MutexLock jobs_lock(jobs_mutex);
+		is_finished = finished;
+	}
+	ERR_FAIL_COND_V_MSG(is_finished, ERR_UNAVAILABLE, "ResourceDatabase is shutting down.");
+
+	Error first_error = _store_direct_resources(p_preloads);
 
 	Job *job = memnew(Job);
-	job->list = p_list;
-	const Error collect_error = _collect(p_list, job);
+	job->preloads = p_preloads;
+	const Error collect_error = _collect(p_preloads, job);
 	if (first_error == OK) {
 		first_error = collect_error;
 	}
@@ -439,11 +493,11 @@ Error ResourceDatabase::preload_list(const Ref<PreloadList> &p_list, bool p_use_
 		first_error = job->error;
 	}
 	memdelete(job);
-	callable_mp(this, &ResourceDatabase::_emit_preload_finished).call_deferred(p_list, int(first_error));
+	callable_mp(this, &ResourceDatabase::_emit_preload_finished).call_deferred(p_preloads, int(first_error));
 	return first_error;
 }
 
-Error ResourceDatabase::preload_path(const String &p_path, const String &p_key) {
+Error ResourceDatabase::preload_resource(const String &p_path, const String &p_key) {
 	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_INVALID_PARAMETER, "The path to preload is empty.");
 	const Error err = _load_and_store(p_path, String());
 	if (err == OK && !p_key.is_empty()) {
@@ -454,7 +508,7 @@ Error ResourceDatabase::preload_path(const String &p_path, const String &p_key) 
 	return err;
 }
 
-Error ResourceDatabase::insert(const String &p_key, const Ref<Resource> &p_resource) {
+Error ResourceDatabase::add_resource(const String &p_key, const Ref<Resource> &p_resource) {
 	ERR_FAIL_COND_V_MSG(p_key.is_empty(), ERR_INVALID_PARAMETER, "The key can't be empty.");
 	ERR_FAIL_COND_V_MSG(p_resource.is_null(), ERR_INVALID_PARAMETER, "The resource is null.");
 	const String key = _normalize_key(p_key);
@@ -475,7 +529,7 @@ Error ResourceDatabase::insert(const String &p_key, const Ref<Resource> &p_resou
 	return OK;
 }
 
-bool ResourceDatabase::insert_if_absent(const String &p_key, const Ref<Resource> &p_resource) {
+bool ResourceDatabase::add_resource_if_missing(const String &p_key, const Ref<Resource> &p_resource) {
 	ERR_FAIL_COND_V_MSG(p_key.is_empty(), false, "The key can't be empty.");
 	ERR_FAIL_COND_V_MSG(p_resource.is_null(), false, "The resource is null.");
 	const String key = _normalize_key(p_key);
@@ -498,7 +552,7 @@ bool ResourceDatabase::insert_if_absent(const String &p_key, const Ref<Resource>
 	return true;
 }
 
-int ResourceDatabase::remove(const String &p_pattern) {
+int ResourceDatabase::remove_matching(const String &p_pattern) {
 	const Vector<String> parts = _split_pattern(p_pattern);
 	LocalVector<Ref<Resource>> released;
 	{
@@ -545,12 +599,12 @@ bool ResourceDatabase::has_resource(const String &p_key_or_path) const {
 	return !_resolve(key).is_empty();
 }
 
-int ResourceDatabase::count() const {
+int ResourceDatabase::get_entry_count() const {
 	RWLockRead read_lock(lock);
 	return int(entries.size());
 }
 
-TypedArray<Resource> ResourceDatabase::select(const String &p_pattern, const StringName &p_type) const {
+TypedArray<Resource> ResourceDatabase::find_resources(const String &p_pattern, const StringName &p_type) const {
 	const Vector<String> parts = _split_pattern(p_pattern);
 	TypedArray<Resource> result;
 	RWLockRead read_lock(lock);
@@ -562,7 +616,7 @@ TypedArray<Resource> ResourceDatabase::select(const String &p_pattern, const Str
 	return result;
 }
 
-PackedStringArray ResourceDatabase::select_keys(const String &p_pattern, const StringName &p_type) const {
+PackedStringArray ResourceDatabase::find_keys(const String &p_pattern, const StringName &p_type) const {
 	const Vector<String> parts = _split_pattern(p_pattern);
 	PackedStringArray result;
 	RWLockRead read_lock(lock);
@@ -597,21 +651,25 @@ bool ResourceDatabase::is_preloading() const {
 	return !jobs.is_empty();
 }
 
-void ResourceDatabase::preload_project_lists() {
-	if (!ProjectSettings::get_singleton() || !ProjectSettings::get_singleton()->has_setting("filesystem/resources/preload_lists")) {
+void ResourceDatabase::preload_project_preloads() {
+	ProjectSettings *settings_singleton = ProjectSettings::get_singleton();
+	if (!settings_singleton) {
 		return;
 	}
-	const PackedStringArray lists = GLOBAL_GET("filesystem/resources/preload_lists");
-	for (const String &path : lists) {
+	PackedStringArray paths;
+	if (settings_singleton->has_setting("filesystem/resources/preloads")) {
+		paths = GLOBAL_GET("filesystem/resources/preloads");
+	}
+	for (const String &path : paths) {
 		if (path.is_empty()) {
 			continue;
 		}
-		const Ref<PreloadList> list = ResourceLoader::load(path, "PreloadList");
-		if (list.is_null()) {
-			ERR_PRINT(vformat("ResourceDatabase: can't load the preload list \"%s\" named in \"filesystem/resources/preload_lists\".", path));
+		const Ref<Preloads> preloads = ResourceLoader::load(path, "Preloads");
+		if (preloads.is_null()) {
+			ERR_PRINT(vformat("ResourceDatabase: can't load the preloads \"%s\" named in \"filesystem/resources/preloads\".", path));
 			continue;
 		}
-		preload_list(list, false);
+		preload_from(preloads, false);
 	}
 }
 
@@ -636,24 +694,24 @@ void ResourceDatabase::finish() {
 }
 
 void ResourceDatabase::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("preload_list", "list", "use_threads"), &ResourceDatabase::preload_list, DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("preload_path", "path", "key"), &ResourceDatabase::preload_path, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("preload_from", "preloads", "use_threads"), &ResourceDatabase::preload_from, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("preload_resource", "path", "key"), &ResourceDatabase::preload_resource, DEFVAL(String()));
 
-	ClassDB::bind_method(D_METHOD("insert", "key", "resource"), &ResourceDatabase::insert);
-	ClassDB::bind_method(D_METHOD("insert_if_absent", "key", "resource"), &ResourceDatabase::insert_if_absent);
-	ClassDB::bind_method(D_METHOD("remove", "pattern"), &ResourceDatabase::remove);
+	ClassDB::bind_method(D_METHOD("add_resource", "key", "resource"), &ResourceDatabase::add_resource);
+	ClassDB::bind_method(D_METHOD("add_resource_if_missing", "key", "resource"), &ResourceDatabase::add_resource_if_missing);
+	ClassDB::bind_method(D_METHOD("remove_matching", "pattern"), &ResourceDatabase::remove_matching);
 	ClassDB::bind_method(D_METHOD("clear"), &ResourceDatabase::clear);
 
 	ClassDB::bind_method(D_METHOD("get_resource", "key_or_path"), &ResourceDatabase::get_resource);
 	ClassDB::bind_method(D_METHOD("has_resource", "key_or_path"), &ResourceDatabase::has_resource);
-	ClassDB::bind_method(D_METHOD("count"), &ResourceDatabase::count);
-	ClassDB::bind_method(D_METHOD("select", "pattern", "type"), &ResourceDatabase::select, DEFVAL(String()), DEFVAL(StringName()));
-	ClassDB::bind_method(D_METHOD("select_keys", "pattern", "type"), &ResourceDatabase::select_keys, DEFVAL(String()), DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("get_entry_count"), &ResourceDatabase::get_entry_count);
+	ClassDB::bind_method(D_METHOD("find_resources", "pattern", "type"), &ResourceDatabase::find_resources, DEFVAL(String()), DEFVAL(StringName()));
+	ClassDB::bind_method(D_METHOD("find_keys", "pattern", "type"), &ResourceDatabase::find_keys, DEFVAL(String()), DEFVAL(StringName()));
 
 	ClassDB::bind_method(D_METHOD("get_memory_usage"), &ResourceDatabase::get_memory_usage);
 	ClassDB::bind_method(D_METHOD("is_preloading"), &ResourceDatabase::is_preloading);
 
-	ADD_SIGNAL(MethodInfo("preload_finished", PropertyInfo(Variant::OBJECT, "list", PROPERTY_HINT_RESOURCE_TYPE, "PreloadList"), PropertyInfo(Variant::INT, "error")));
+	ADD_SIGNAL(MethodInfo("preload_finished", PropertyInfo(Variant::OBJECT, "preloads", PROPERTY_HINT_RESOURCE_TYPE, "Preloads"), PropertyInfo(Variant::INT, "error", PROPERTY_HINT_NONE, String(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "Error")));
 }
 
 ResourceDatabase::ResourceDatabase() {

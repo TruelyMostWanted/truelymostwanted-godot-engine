@@ -588,14 +588,14 @@ void ProjectSettings::_emit_changed() {
 }
 
 bool ProjectSettings::load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset) {
-	// PckPackageServer records the pack and emits `pack_mounted`; it calls `_load_resource_pack()`.
-	if (PckPackageServer::get_singleton()) {
-		return PckPackageServer::get_singleton()->mount(p_pack, p_replace_files, p_offset) == OK;
+	// PCKPackageServer records the pack and emits `pack_mounted`; it calls `_load_resource_pack()`.
+	if (PCKPackageServer::get_singleton()) {
+		return PCKPackageServer::get_singleton()->mount(p_pack, p_replace_files, p_offset) == OK;
 	}
 	return ProjectSettings::_load_resource_pack(p_pack, p_replace_files, p_offset, false);
 }
 
-bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack) {
+bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack, PackChanges *r_changes) {
 	if (PackedData::get_singleton()->is_disabled()) {
 		return false;
 	}
@@ -614,12 +614,12 @@ bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_f
 		using_datapack = true;
 	}
 
-	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset) == OK;
+	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset, Vector<uint8_t>(), r_changes) == OK;
 	if (!ok) {
 		return false;
 	}
 	if (p_main_pack) {
-		// Main packs can't be unmounted with PckPackageServer.
+		// Main packs can't be unmounted with PCKPackageServer.
 		PackedData::get_singleton()->mark_main_pack(p_pack);
 	}
 
@@ -1763,6 +1763,8 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF("application/config/custom_user_dir_name", "");
 	GLOBAL_DEF("application/config/project_settings_override", "");
 	GLOBAL_DEF("application/config/disable_project_settings_override", false);
+	// What PCKPackageServer does with cached resources whose file a mounted pack replaced.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/packs/replaced_resources", PROPERTY_HINT_ENUM, "Keep,Reload,Evict"), 1);
 
 	GLOBAL_DEF("application/run/main_loop_type", "SceneTree");
 	GLOBAL_DEF("application/config/auto_accept_quit", true);
@@ -1821,6 +1823,7 @@ ProjectSettings::ProjectSettings() {
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/general/ios/session_category", PROPERTY_HINT_ENUM, "Ambient,Multi Route,Play and Record,Playback,Record,Solo Ambient"), 0);
 	GLOBAL_DEF("audio/general/ios/mix_with_others", false);
+	GLOBAL_DEF("audio/info/read_file_tags", true);
 
 	_add_builtin_input_map();
 

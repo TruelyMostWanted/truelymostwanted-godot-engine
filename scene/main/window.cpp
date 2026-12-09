@@ -38,8 +38,12 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/input/input.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/os/os.h"
+#include "scene/gui/command_console.h"
 #include "scene/gui/control.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/theme/theme_db.h"
 #include "scene/theme/theme_owner.h"
@@ -1348,8 +1352,12 @@ void Window::_update_window_size() {
 			DisplayServer::get_singleton()->window_set_max_size(max_size_used, window_id);
 			DisplayServer::get_singleton()->window_set_min_size(size_limit, window_id);
 			DisplayServer::get_singleton()->window_set_size(size, window_id);
-		} else if (Engine::get_singleton()->is_embedded_in_editor()) {
-			size = DisplayServer::get_singleton()->window_get_size(window_id); // Reset size.
+		} else {
+			// The main window embedded in the editor can't be resized: reset the size.
+			// Other windows keep the requested size; the display server reports the size it
+			// applied through the rect-changed callback. Reading it back here on every platform
+			// made native popups keep an OS-clamped size and the headless root window 0x0 (#264).
+			size = DisplayServer::get_singleton()->window_get_size(window_id);
 		}
 	}
 
@@ -1628,6 +1636,13 @@ Transform2D Window::get_accessibility_transform() const {
 void Window::_notification(int p_what) {
 	ERR_MAIN_THREAD_GUARD;
 	switch (p_what) {
+		case NOTIFICATION_WM_WINDOW_FOCUS_OUT: {
+			// Truely (#647): a key released in another window never arrives, so drop all holds and progress.
+			if (CommandServer::get_singleton()) {
+				CommandServer::get_singleton()->reset_cheat_input();
+			}
+		} break;
+
 		case NOTIFICATION_ACCESSIBILITY_INVALIDATE: {
 			if (accessibility_title_element.is_valid()) {
 				AccessibilityServer::get_singleton()->free_element(accessibility_title_element);
@@ -2061,6 +2076,19 @@ bool Window::_can_consume_input_events() const {
 	return exclusive_child == nullptr;
 }
 
+// Truely (#647): cheat codes skip events while a text field (also of a focused embedded window) or a CommandConsole has them.
+static bool _is_text_input_active(const Viewport *p_viewport) {
+	if (CommandConsole::get_open_count() > 0) {
+		return true;
+	}
+	const Viewport *viewport = p_viewport;
+	while (viewport->get_focused_subwindow()) {
+		viewport = viewport->get_focused_subwindow();
+	}
+	const Control *focus = viewport->gui_get_focus_owner();
+	return Object::cast_to<LineEdit>(focus) || Object::cast_to<TextEdit>(focus);
+}
+
 void Window::_window_input(const Ref<InputEvent> &p_ev) {
 	ERR_MAIN_THREAD_GUARD;
 
@@ -2073,6 +2101,17 @@ void Window::_window_input(const Ref<InputEvent> &p_ev) {
 		}
 		if (!is_embedding_subwindows()) { // Not embedding, no need for event.
 			return;
+		}
+	}
+
+	// Truely (#647): the cheat matcher sees every event once, never in the editor. An event of a window (key, mouse)
+	// reaches only that window; a window-less one (joypad, Input.parse_input_event) reaches every native window, so
+	// only the main window feeds it.
+	if (CommandServer::get_singleton() && CommandServer::get_singleton()->has_cheat_codes() && !Engine::get_singleton()->is_editor_hint()) {
+		const InputEventFromWindow *from_window = Object::cast_to<InputEventFromWindow>(p_ev.ptr());
+		const bool owned = from_window && from_window->get_window_id() != DisplayServerEnums::INVALID_WINDOW_ID;
+		if (owned || window_id == DisplayServerEnums::MAIN_WINDOW_ID) {
+			CommandServer::get_singleton()->process_cheat_input(p_ev, 0, _is_text_input_active(this));
 		}
 	}
 

@@ -21,12 +21,20 @@
 		<member name="alignment" type="int" setter="set_alignment" getter="get_alignment" enum="FlowContainer.AlignmentMode" default="0">
 			The alignment of the container's children (must be one of [constant ALIGNMENT_BEGIN], [constant ALIGNMENT_CENTER], or [constant ALIGNMENT_END]).
 		</member>
+		<member name="h_separation" type="int" setter="set_h_separation" getter="get_h_separation" default="4">
+			The horizontal space between children, in pixels. Negative values are allowed.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"h_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
+		</member>
 		<member name="last_wrap_alignment" type="int" setter="set_last_wrap_alignment" getter="get_last_wrap_alignment" enum="FlowContainer.LastWrapAlignmentMode" default="0">
 			The wrap behavior of the last, partially filled row or column (must be one of [constant LAST_WRAP_ALIGNMENT_INHERIT], [constant LAST_WRAP_ALIGNMENT_BEGIN], [constant LAST_WRAP_ALIGNMENT_CENTER], or [constant LAST_WRAP_ALIGNMENT_END]).
 		</member>
 		<member name="reverse_fill" type="bool" setter="set_reverse_fill" getter="is_reverse_fill" default="false">
 			If [code]true[/code], reverses fill direction. Horizontal [FlowContainer]s will fill rows bottom to top, vertical [FlowContainer]s will fill columns right to left.
 			When using a vertical [FlowContainer] with a right to left [member Control.layout_direction], columns will fill left to right instead.
+		</member>
+		<member name="v_separation" type="int" setter="set_v_separation" getter="get_v_separation" default="4">
+			The vertical space between children, in pixels. Negative values are allowed.
+			[b]Note:[/b] This is a shortcut for [method Control.add_theme_constant_override] with [code]"v_separation"[/code]. Setting it creates a theme override that is saved with the scene; the property itself is not saved. The getter returns the override if one is set, else the theme value; outside the scene tree that is the project or default theme, not the theme of a later parent. Inside the tree, setting the value the theme provides removes the override, and the revert arrow in the inspector does the same.
 		</member>
 		<member name="vertical" type="bool" setter="set_vertical" getter="is_vertical" default="false">
 			If [code]true[/code], the [FlowContainer] will arrange its children vertically, rather than horizontally.

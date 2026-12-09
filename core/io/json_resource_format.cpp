@@ -51,7 +51,8 @@ Ref<Resource> ResourceFormatLoaderJSON::load(const String &p_path, const String 
 
 	Error err = json->parse(FileAccess::get_file_as_string(p_path), Engine::get_singleton()->is_editor_hint());
 	if (err != OK) {
-		String err_text = "Error parsing JSON file at '" + p_path + "', on line " + itos(json->get_error_line()) + ": " + json->get_error_message();
+		// Truely: get_error_line() is 0-based; the message counts lines from 1 like the editor.
+		String err_text = "Error parsing JSON file at '" + p_path + "', on line " + itos(json->get_error_line() + 1) + ": " + json->get_error_message();
 
 		if (Engine::get_singleton()->is_editor_hint()) {
 			// If running on editor, still allow opening the JSON so the code editor can edit it.
@@ -91,7 +92,11 @@ Error ResourceFormatSaverJSON::save(const Ref<Resource> &p_resource, const Strin
 	Ref<JSON> json = p_resource;
 	ERR_FAIL_COND_V(json.is_null(), ERR_INVALID_PARAMETER);
 
-	String source = json->get_parsed_text().is_empty() ? JSON::stringify(json->get_data(), "\t", false, true) : json->get_parsed_text();
+	// The same text as JSON.save() and get_text(): the kept text, or the data encoded with the indent and spacing of the JSON.
+	String source;
+	String message;
+	Error save_err = json->get_save_text(source, message);
+	ERR_FAIL_COND_V_MSG(save_err != OK, save_err, vformat("Can't save JSON as '%s': %s", p_path, message));
 
 	Error err;
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
