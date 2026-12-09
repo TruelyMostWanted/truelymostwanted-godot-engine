@@ -98,6 +98,7 @@ private:
 	String text;
 	StringName translation_context;
 	String voice_path;
+	String subtitle_path;
 	String portrait_path;
 	AdvanceMode advance_mode = ADVANCE_MODE_INPUT;
 	double advance_delay = 0.0;
@@ -131,6 +132,8 @@ public:
 	StringName get_translation_context() const { return translation_context; }
 	void set_voice_path(const String &p_path);
 	String get_voice_path() const { return voice_path; }
+	void set_subtitle_path(const String &p_path);
+	String get_subtitle_path() const { return subtitle_path; }
 	void set_portrait_path(const String &p_path);
 	String get_portrait_path() const { return portrait_path; }
 	void set_advance_mode(AdvanceMode p_mode);
@@ -147,6 +150,9 @@ public:
 	String get_translated_text(const Ref<FlowBlackboard> &p_blackboard = Ref<FlowBlackboard>()) const;
 	String get_translated_speaker_name() const;
 	Ref<Subtitle> to_subtitle(double p_duration = -1.0) const;
+	// The subtitle of the line: the voice's subtitle (its `subtitle_path` or a sidecar file), else `subtitle_path`,
+	// else to_subtitle(). A file that can't be loaded is skipped.
+	Ref<Subtitle> load_subtitle() const;
 };
 
 // A choice between options. One flow output per option; waits until the UI calls FlowGraphPlayback.choose().

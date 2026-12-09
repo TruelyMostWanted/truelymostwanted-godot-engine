@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_pck_package_editor_plugin)
 #include "core/io/file_access.h"
 #include "core/io/pck_package.h"
 #include "editor/export/pck_package_dock.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/pck_package_editor_plugin.h"
 #include "tests/test_utils.h"
 
@@ -310,6 +311,31 @@ TEST_CASE("[SceneTree][PCKPackageTableGrid] shows the files of a folder, with or
 	grid->set_folder("", true);
 	CHECK(grid->get_shown_row_count() == 3);
 	memdelete(grid);
+}
+
+// Exposes the drawn column title.
+class TitledPCKPackageTableGrid : public PCKPackageTableGrid {
+public:
+	using PCKPackageTableGrid::_get_column_title;
+};
+
+TEST_CASE("[SceneTree][PCKPackageTableGrid] column titles are the Inspector names of the columns") {
+	EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton() ? nullptr : memnew(EditorPropertyNameProcessor);
+	TitledPCKPackageTableGrid *grid = memnew(TitledPCKPackageTableGrid);
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("source_path", Variant::STRING);
+	table->add_column("destination_path", Variant::STRING);
+	table->add_column("encrypted", Variant::BOOL);
+	grid->set_table(table);
+	CHECK(grid->_get_column_title(0) == "Source Path");
+	CHECK(grid->_get_column_title(1) == "Destination Path");
+	CHECK(grid->_get_column_title(2) == "Encrypted");
+	CHECK(table->get_column_name(0) == StringName("source_path"));
+	memdelete(grid);
+	if (names) {
+		memdelete(names);
+	}
 }
 
 } // namespace TestPCKPackageEditorPlugin

@@ -107,6 +107,7 @@ private:
 	// Values of the running request: from the target for `request_target()`, else from the node.
 	bool request_accept_gzip = true;
 	int request_max_redirects = 8;
+	Ref<HTTPRequestTarget> target;
 	Ref<HTTPRequestTarget> next_target;
 	Ref<HTTPRequestTarget> active_target;
 
@@ -139,9 +140,19 @@ protected:
 	static void _bind_methods();
 
 public:
+	// The values a request runs with: the node's, replaced by each target field that does not inherit (#100).
+	struct RequestOptions {
+		double timeout = 0;
+		int max_redirects = 8;
+		bool accept_gzip = true;
+	};
+	static RequestOptions resolve_request_options(double p_timeout, int p_max_redirects, bool p_accept_gzip, const Ref<HTTPRequestTarget> &p_target);
+
 	Error request(const String &p_url, const Vector<String> &p_custom_headers = Vector<String>(), HTTPClient::Method p_method = HTTPClient::METHOD_GET, const String &p_request_data = ""); //connects to a full url and perform request
 	Error request_raw(const String &p_url, const Vector<String> &p_custom_headers = Vector<String>(), HTTPClient::Method p_method = HTTPClient::METHOD_GET, const Vector<uint8_t> &p_request_data_raw = Vector<uint8_t>()); //connects to a full url and perform request
 	Error request_target(const Ref<HTTPRequestTarget> &p_target, const Dictionary &p_variables = Dictionary());
+	void set_target(const Ref<HTTPRequestTarget> &p_target);
+	Ref<HTTPRequestTarget> get_target() const;
 	void cancel_request();
 	HTTPClient::Status get_http_client_status() const;
 

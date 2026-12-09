@@ -34,6 +34,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_compressed.h"
 #include "core/io/missing_resource.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
@@ -2497,11 +2498,14 @@ Error ResourceFormatSaverBinary::set_uid(const String &p_path, ResourceUID::ID p
 }
 
 bool ResourceFormatSaverBinary::recognize(const Ref<Resource> &p_resource) const {
-	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
-	return !Object::cast_to<TextFile>(p_resource.ptr()); //all others recognized
+	// Own-format classes of this fork (TextFile and data files, Subtitle, SQLiteDatabase) save only with their own extensions (#612, #752).
+	return !ResourceOwnFormats::is_refused_by_generic_savers(p_resource); //all others recognized
 }
 
 void ResourceFormatSaverBinary::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
+	if (ResourceOwnFormats::is_refused_by_generic_savers(p_resource)) {
+		return;
+	}
 	String base = p_resource->get_base_extension().to_lower();
 	p_extensions->push_back(base);
 	if (base != "res") {

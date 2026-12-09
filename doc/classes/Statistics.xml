@@ -4,7 +4,7 @@
 		A set of [Statistic] definitions of a game, loaded into [StatisticsServer].
 	</brief_description>
 	<description>
-		A [Statistics] resource groups the [Statistic]s of a game, a mod or a pack. Load it with [method StatisticsServer.load_statistics] or [method StatisticsServer.add_statistics], or set it as [member ProjectSettings.statistics/definitions]. A file [code]statistics.json[/code] in a mounted pack is loaded with [member ProjectSettings.statistics/auto_load_packs].
+		A [Statistics] resource groups the [Statistic]s of a game, a mod or a pack. Load it with [method StatisticsServer.load_statistics] or [method StatisticsServer.add_statistics], or set it as [member ProjectSettings.analytics/statistics/definitions]. A file [code]statistics.json[/code] in a mounted pack is loaded with [member ProjectSettings.analytics/statistics/auto_load_packs].
 		A non-empty [member id] is added as a prefix to the ids of its entries ([code]id/local_id[/code]), so packs do not clash. On the same full id the resource with the higher [member priority] wins.
 	</description>
 	<tutorials>
@@ -22,6 +22,32 @@
 			<param index="0" name="text" type="String" />
 			<description>
 				Fills the resource from the JSON text of a [code]statistics.json[/code]: [member id], [member priority] and [member entries]. Returns [constant ERR_PARSE_ERROR] for text that is no JSON object.
+			</description>
+		</method>
+		<method name="set_from_data_table">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<description>
+				Replaces [member entries] with the rows of [param table], in its order: the inverse of [method to_data_table]. Rows are matched by column name; [code skip-lint]id[/code] is required, every other column is optional. A row with the [code skip-lint]id[/code] of an existing [Statistic] updates that statistic, so references to it stay valid; any other row makes a new one. A row without [code skip-lint]id[/code] is skipped, so new empty rows of the Data Table dock are ignored. An empty or missing [code]display_name[/code] or [code]description[/code] is an empty text. A missing [code]value_type[/code] is [code]"int"[/code], a missing [code]min_value[/code] or [code]max_value[/code] is no limit. [member id] and [member priority] are not changed.
+				Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if it has no [code skip-lint]id[/code] column, the same [code skip-lint]id[/code] in two rows or a [code]value_type[/code] that is not [code]"int"[/code] or [code]"float"[/code]. In these cases the resource is not changed.
+			</description>
+		</method>
+		<method name="to_data_table" qualifiers="const">
+			<return type="DataTable" />
+			<description>
+				Returns a new [DataTable] with one row per statistic of [member entries] and the columns [code skip-lint]id[/code], [code]display_name[/code], [code]description[/code] (String), [code]value_type[/code] (String, [code]"int"[/code] or [code]"float"[/code]), [code]default_value[/code], [code]min_value[/code], [code]max_value[/code], [code]step[/code] (float) and [code]increment_only[/code] (bool). An open limit has no cell. The [code skip-lint]id[/code] column is unique, so [method DataTable.validate] reports an id that is in two rows. The table is a copy: changing it does not change the resource until [method set_from_data_table] is called. The Data Tables dock opens the resource through this method.
+				[codeblocks]
+				[gdscript]
+				var table = statistics.to_data_table()
+				table.set_cell(0, table.find_column("max_value"), 100.0)
+				statistics.set_from_data_table(table)
+				[/gdscript]
+				[csharp]
+				DataTable table = statistics.ToDataTable();
+				table.SetCell(0, table.FindColumn("max_value"), 100.0);
+				statistics.SetFromDataTable(table);
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="to_json" qualifiers="const">

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[CallableServer] connects code that does not know each other. A shop registers [code]shop/buy[/code], and a menu, a debug panel, a mod or a [CallableButton] calls [code]shop/buy[/code] without a reference to the shop. Several callables may share a name, for example the shop and an analytics system.
-		Names are [StringName]s; a [code]/[/code] groups them ([code]shop/buy[/code], [code]debug/give_gold[/code]). Declare the names of a project in [member ProjectSettings.application/callable_server/names] to get Inspector suggestions and warnings for typos.
+		Names are [StringName]s; a [code]/[/code] groups them ([code]shop/buy[/code], [code]debug/give_gold[/code]). Declare the names of a project in [member ProjectSettings.application/callable_server/declared_call_names] to get Inspector suggestions and warnings for typos.
 		[b]Order:[/b] a lower [code]priority[/code] runs first, like [member Node.process_priority]. Callables with the same priority run in registration order.
 		[b]Lifetime:[/b] a callable of an object that was freed is removed on the next lookup. A lambda that uses [code]self[/code] reports its object and is removed when that object is freed; a lambda without [code]self[/code] or a static function reports no object, so it never expires and [method unregister_all] does not remove it. Remove such callables with the id that [method register_callable] returned.
 		[b]Duplicates:[/b] registering the same callable twice under one name is an error, like [method Object.connect]; the second registration returns [code]0[/code]. Callables that differ only in their bound values compare equal in Godot, so register such callables as lambdas or under different names.
