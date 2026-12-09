@@ -132,12 +132,13 @@ public:
 	// table. The actions keep row ids and the generation of the view, so undo and redo work on rows of other pages, after
 	// a sort or a filter and after a save of the file (the view translates the ids). A value of Variant() erases the cell.
 	static bool view_set_cells(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
-	// Inserts an empty row before a page row; returns the page row of the new row, -1 when the view refused it.
-	static int view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row);
+	// Inserts a row before a page row (empty, or with `p_values` by column name, in the same history action); returns the
+	// page row of the new row, -1 when the view refused it.
+	static int view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row, const Dictionary &p_values = Dictionary());
 	static void view_remove_rows(int p_history_id, const Ref<DataTableView> &p_view, const PackedInt32Array &p_page_rows);
 
-	// Inserts an empty row before `p_row`; returns the row added.
-	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row);
+	// Inserts a row before `p_row` (empty, or with `p_values` by column name); returns the row added.
+	static int insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
 	static void remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
 	static void add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
 	static void remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);

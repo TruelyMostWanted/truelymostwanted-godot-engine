@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -66,6 +67,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/shader/shader_create_dialog.h"
+#include "editor/themes/editor_icons.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
 #include "scene/gui/box_container.h"
@@ -2913,6 +2915,9 @@ void FileSystemDock::_resource_created() {
 		memdelete(node);
 	}
 
+	// Truely: a new InputIconTheme starts with the icons of the Input Map (#198).
+	editor_fill_new_resource_defaults(Ref<Resource>(r));
+
 	EditorNode::get_singleton()->push_item(r);
 	EditorNode::get_singleton()->save_resource_as(Ref<Resource>(r), fpath);
 }
@@ -4883,6 +4888,10 @@ FileSystemDock::FileSystemDock() {
 	new_resource_dialog = memnew(CreateDialog);
 	add_child(new_resource_dialog);
 	new_resource_dialog->set_base_type("Resource");
+	// Types without a saver of their own (MP3, Ogg Vorbis, Opus, Theora, WebM streams) could not be saved here (#752).
+	HashSet<StringName> uncreatable_classes;
+	ResourceOwnFormats::get_uncreatable_classes(&uncreatable_classes);
+	new_resource_dialog->set_type_blocklist(uncreatable_classes);
 	new_resource_dialog->connect("create", callable_mp(this, &FileSystemDock::_resource_created));
 
 	conversion_dialog = memnew(ConfirmationDialog);

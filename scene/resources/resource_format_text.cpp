@@ -34,6 +34,7 @@
 #include "core/error/error_macros.h"
 #include "core/io/dir_access.h"
 #include "core/io/missing_resource.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
@@ -2208,11 +2209,14 @@ Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_u
 }
 
 bool ResourceFormatSaverText::recognize(const Ref<Resource> &p_resource) const {
-	// Text files (TextFile and the data files JSON, CSV, INI, ...) save only with their own extensions (#612).
-	return !Object::cast_to<TextFile>(p_resource.ptr()); // All other resources recognized!
+	// Own-format classes of this fork (TextFile and data files, Subtitle, SQLiteDatabase) save only with their own extensions (#612, #752).
+	return !ResourceOwnFormats::is_refused_by_generic_savers(p_resource); // All other resources recognized!
 }
 
 void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
+	if (ResourceOwnFormats::is_refused_by_generic_savers(p_resource)) {
+		return;
+	}
 	if (Ref<PackedScene>(p_resource).is_valid()) {
 		p_extensions->push_back("tscn"); // Text scene.
 	} else {

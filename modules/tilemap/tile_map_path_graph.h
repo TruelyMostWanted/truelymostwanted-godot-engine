@@ -58,11 +58,17 @@ private:
 	String neighbors_data_layer;
 	real_t default_cost = 1.0;
 	bool empty_cells_blocked = true;
+	bool auto_update = false;
 
 protected:
 	static void _bind_methods();
 
 public:
+	// Project setting with the name of the TileSet custom data layer that holds the exits of each tile.
+	static constexpr const char *NEIGHBORS_LAYER_SETTING = "tile_map/path_graph/neighbors_data_layer";
+	static constexpr const char *NEIGHBORS_LAYER_DEFAULT = "path_neighbors";
+	static String get_default_neighbors_data_layer();
+
 	void set_neighbor_mode(NeighborMode p_mode);
 	NeighborMode get_neighbor_mode() const;
 	void set_diagonal_mode(AStarGrid2D::DiagonalMode p_mode);
@@ -77,6 +83,10 @@ public:
 	real_t get_default_cost() const;
 	void set_empty_cells_blocked(bool p_blocked);
 	bool is_empty_cells_blocked() const;
+	void set_auto_update(bool p_auto_update);
+	bool is_auto_update() const;
+
+	TileMapPathGraphOptions();
 };
 
 // Pathfinding graph built from a TileMapLayer. Square and diamond-isometric maps use AStarGrid2D,
@@ -130,7 +140,6 @@ private:
 	Ref<AStar2D> astar;
 
 	static Backend _get_backend_for(const Ref<TileSet> &p_tile_set);
-	static int _get_shape_neighbors(const Ref<TileSet> &p_tile_set, TileSet::CellNeighbor *r_neighbors);
 	static int _resolve_data_layer(const Ref<TileSet> &p_tile_set, const String &p_name, String &r_warned, const char *p_fallback);
 	TileMapLayer *_get_layer_or_null() const;
 	Ref<TileSet> _get_tile_set() const;
@@ -148,6 +157,13 @@ protected:
 public:
 	static Ref<TileMapPathGraph> create(TileMapLayer *p_layer, const Ref<TileMapPathGraphOptions> &p_options = Ref<TileMapPathGraphOptions>());
 	static int64_t cell_to_point_id(const Vector2i &p_cell);
+	// The existing neighbors of the tile shape in TileSet::CellNeighbor order (at most 8): the neighbor of each mask bit.
+	// The exits a custom data value stands for: 0, the value of unpainted tiles, means all exits.
+	static uint8_t value_to_neighbors(int p_value);
+	// The value to store when the exit of p_bit is toggled in p_value. p_shape_bits holds the bits of the existing neighbors.
+	// All exits open is stored as 0. The last open exit can't be closed (use a blocked tile): the value stays.
+	static int toggle_value_exit(int p_value, int p_bit, int p_shape_bits);
+	static int get_shape_neighbors(const Ref<TileSet> &p_tile_set, TileSet::CellNeighbor *r_neighbors);
 	static Vector2i point_id_to_cell(int64_t p_id);
 
 	void set_options(const Ref<TileMapPathGraphOptions> &p_options);
@@ -176,7 +192,14 @@ public:
 	Ref<AStarGrid2D> get_astar_grid() const;
 	Ref<AStar2D> get_astar() const;
 
+	// Called by the TileMapLayer once per deferred update pass with the cells that changed. Runs one update_cells()
+	// when TileMapPathGraphOptions::auto_update is on and the graph was built.
+	void notify_layer_cells_updated(const TypedArray<Vector2i> &p_cells);
+	// True when notify_layer_cells_updated() would update: auto_update is on and the graph was built.
+	bool is_following_layer() const;
+
 	TileMapPathGraph();
+	~TileMapPathGraph();
 };
 
 VARIANT_ENUM_CAST(TileMapPathGraphOptions::NeighborMode);

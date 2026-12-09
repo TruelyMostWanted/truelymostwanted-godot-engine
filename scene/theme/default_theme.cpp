@@ -448,6 +448,13 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("outline_size", "ProgressBar", 0);
 
+	// AudioWaveform
+
+	theme->set_stylebox("background", "AudioWaveform", make_flat_stylebox(style_disabled_color, 2, 2, 2, 2, 4));
+	theme->set_color("waveform_color", "AudioWaveform", control_font_color);
+	theme->set_color("played_color", "AudioWaveform", Color(0.44, 0.73, 0.98));
+	theme->set_color("playhead_color", "AudioWaveform", Color(1, 1, 1));
+
 	// TextEdit
 
 	theme->set_stylebox(CoreStringName(normal), "TextEdit", style_line_edit);

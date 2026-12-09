@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ScreenOptionButton" inherits="OptionButton" api_type="core" keywords="screen, monitor, display, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the screens with their size and refresh rate.
+	</brief_description>
+	<description>
+		[ScreenOptionButton] is an [OptionButton] that fills itself with "Primary" ([constant DisplayServer.SCREEN_PRIMARY]) and one entry per screen, for example [code]1: 2560 × 1440 @ 144 Hz[/code]. [DisplayServer] has no signal for added or removed screens, so the list is built when the button enters the scene tree and each time the popup opens.
+		Selecting an entry emits [signal screen_selected]. With [member apply_to_settings] it also sets [method WindowSettingsServer.set_screen], and the selection follows [signal WindowSettingsServer.screen_changed]. A stored screen that is not connected stays in the list.
+		[codeblocks]
+		[gdscript]
+		var screens = ScreenOptionButton.new()
+		screens.apply_to_settings = true
+		add_child(screens)
+		[/gdscript]
+		[csharp]
+		var screens = new ScreenOptionButton();
+		screens.ApplyToSettings = true;
+		AddChild(screens);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+		[b]Note:[/b] On the Web, Android and iOS there is one screen.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list from the screens of the system. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="apply_to_settings" type="bool" setter="set_apply_to_settings" getter="is_applying_to_settings" default="false">
+			If [code]true[/code], selecting an entry sets [method WindowSettingsServer.set_screen], and [member screen] follows the settings.
+		</member>
+		<member name="screen" type="int" setter="set_screen" getter="get_screen" default="-2">
+			The selected screen: [constant DisplayServer.SCREEN_PRIMARY] or a screen index.
+		</member>
+	</members>
+	<signals>
+		<signal name="screen_selected">
+			<param index="0" name="screen" type="int" />
+			<description>
+				Emitted when the player selects an entry, after the settings were set if [member apply_to_settings] is [code]true[/code].
+			</description>
+		</signal>
+	</signals>
+</class>

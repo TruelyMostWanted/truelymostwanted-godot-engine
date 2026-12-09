@@ -93,6 +93,7 @@
 #include "core/io/resource_format_text_tree.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_result.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
@@ -329,6 +330,9 @@ void register_core_types() {
 	GDREGISTER_CLASS(AESContext);
 	ClassDB::register_custom_instance_class<X509Certificate>();
 	ClassDB::register_custom_instance_class<CryptoKey>();
+	// The editor's save dialog lists only .crt, .key and .pub for certificates and keys (#752).
+	ResourceOwnFormats::add_class("X509Certificate", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
+	ResourceOwnFormats::add_class("CryptoKey", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
 	GDREGISTER_ABSTRACT_CLASS(TLSOptions);
 	ClassDB::register_custom_instance_class<HMACContext>();
 	ClassDB::register_custom_instance_class<Crypto>();
@@ -447,6 +451,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
 	GDREGISTER_CLASS(XMLWriter);
 	GDREGISTER_CLASS(TextFile);
+	ResourceOwnFormats::add_class("TextFile");
 	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
 	GDREGISTER_CLASS(JSON);
 	GDREGISTER_CLASS(XMLElement);
@@ -686,6 +691,10 @@ void unregister_core_extensions() {
 
 void unregister_core_types() {
 	OS::get_singleton()->benchmark_begin_measure("Core", "Unregister Types");
+
+	ResourceOwnFormats::remove_class("TextFile");
+	ResourceOwnFormats::remove_class("CryptoKey");
+	ResourceOwnFormats::remove_class("X509Certificate");
 
 	// Destroy singletons in reverse order to ensure dependencies are not broken.
 

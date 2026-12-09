@@ -585,10 +585,10 @@ int DataTableGrid::_get_row_number_width() const {
 		row_number_width = int(Math::ceil(theme_cache.font->get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size).x)) + theme_cache.h_separation * 2;
 		return row_number_width;
 	}
-	// The widest key of the page (and the corner title), measured once per layout change, capped by the theme.
+	// The widest key of the page (and the corner title as drawn, e.g. "Order" for "order"), measured once per layout change, capped by the theme.
 	const Ref<Font> &font = theme_cache.title_button_font;
 	const int font_size = theme_cache.title_button_font_size;
-	float widest = font->get_string_size(String(table->get_column_name(header_column)), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
+	float widest = font->get_string_size(_get_column_title(header_column), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
 	const int page_end = _get_page_end();
 	for (int view_row = _get_page_first(); view_row < page_end; view_row++) {
 		widest = MAX(widest, font->get_string_size(_get_row_header_text(get_table_row(view_row), header_column), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x);
@@ -2076,25 +2076,56 @@ Variant DataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p
 	return path.is_resource_file() && _drop_matches_column(p_column, path) ? Variant(path) : Variant();
 }
 
+bool DataTableGrid::_get_new_row_drop(const Variant &p_data, int &r_column, Variant &r_value) const {
+	if (table.is_null() || !editable || !has_connections(SNAME("row_drop_requested"))) {
+		return false;
+	}
+	for (int column = 0; column < int(column_views.size()); column++) {
+		if (!column_views[column].editable) {
+			continue;
+		}
+		const Variant value = _get_drop_value(table->get_row_count(), column, p_data);
+		if (value.get_type() != Variant::NIL) {
+			r_column = column;
+			r_value = value;
+			return true;
+		}
+	}
+	return false;
+}
+
 bool DataTableGrid::can_drop_data(const Point2 &p_point, const Variant &p_data) const {
 	int view_row = -1;
 	int column = -1;
-	if (table.is_null() || !editable || !_get_cell_at(p_point, view_row, column) || view_row < 0 || column < 0 || !column_views[column].editable) {
+	if (table.is_null() || !editable) {
 		return false;
 	}
-	return _get_drop_value(get_table_row(view_row), column, p_data).get_type() != Variant::NIL;
+	if (_get_cell_at(p_point, view_row, column) && view_row >= 0 && column >= 0) {
+		// On a cell: it takes the drop or refuses it, a refused drop never adds a row.
+		return column_views[column].editable && _get_drop_value(get_table_row(view_row), column, p_data).get_type() != Variant::NIL;
+	}
+	// Below the rows, on a row number or on an empty table: the drop can add a row.
+	int new_column = -1;
+	Variant new_value;
+	return _get_new_row_drop(p_data, new_column, new_value);
 }
 
 void DataTableGrid::drop_data(const Point2 &p_point, const Variant &p_data) {
 	int view_row = -1;
 	int column = -1;
-	if (!can_drop_data(p_point, p_data) || !_get_cell_at(p_point, view_row, column)) {
+	if (!can_drop_data(p_point, p_data)) {
 		return;
 	}
-	const int row = get_table_row(view_row);
-	const Variant value = _get_drop_value(row, column, p_data);
 	cancel_cell_edit();
-	_write_cell(row, column, value);
+	if (_get_cell_at(p_point, view_row, column) && view_row >= 0 && column >= 0) {
+		const int row = get_table_row(view_row);
+		_write_cell(row, column, _get_drop_value(row, column, p_data));
+		return;
+	}
+	Variant new_value;
+	if (_get_new_row_drop(p_data, column, new_value)) {
+		emit_signal(SNAME("row_drop_requested"), table->get_row_count(), column, new_value);
+	}
 }
 
 // Header editing: rename, retype, insert and remove columns (column_edit), by the title, the type menu and the
@@ -3337,6 +3368,7 @@ void DataTableGrid::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("column_title_clicked", PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
 	ADD_SIGNAL(MethodInfo("rows_removal_requested", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows")));
 	ADD_SIGNAL(MethodInfo("row_add_requested", PropertyInfo(Variant::INT, "row")));
+	ADD_SIGNAL(MethodInfo("row_drop_requested", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::NIL, "value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT)));
 	ADD_SIGNAL(MethodInfo("column_edit_requested", PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::INT, "action", PROPERTY_HINT_ENUM, "Rename,Retype,Insert,Remove,Row Header"), PropertyInfo(Variant::NIL, "value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT)));
 	ADD_SIGNAL(MethodInfo("filter_changed"));
 	ADD_SIGNAL(MethodInfo("row_range_changed"));

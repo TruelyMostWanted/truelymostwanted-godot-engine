@@ -80,7 +80,7 @@ void ResourceImporterOpus::get_import_options(const String &p_path, List<ImportO
 	r_options->push_back(ImportOption(PropertyInfo(Variant::FLOAT, "bpm", PROPERTY_HINT_RANGE, "0,400,0.01,or_greater"), 0));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "beat_count", PROPERTY_HINT_RANGE, "0,512,or_greater"), 0));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "bar_beats", PROPERTY_HINT_RANGE, "2,32,or_greater"), 4));
-	AudioStreamTags::get_import_options(r_options);
+	AudioStreamTags::get_import_options(p_path, r_options);
 }
 
 #ifdef TOOLS_ENABLED
