@@ -82,6 +82,8 @@ public:
 
 	// Splits whole days since the epoch into year, month (1-based), day of month (1-based) and weekday (0-based).
 	void split_days(int64_t p_days, int64_t &r_year, int &r_month, int &r_day, int &r_weekday) const;
+	// The inverse of split_days(): whole days since the epoch of a year, month (1-based) and day (1-based).
+	int64_t days_from_date(int64_t p_year, int p_month, int p_day) const;
 
 	ClockCalendar();
 };

@@ -51,6 +51,7 @@ void Clock::set_kind(ClockKind p_kind) {
 	}
 	kind = p_kind;
 	emit_changed();
+	notify_property_list_changed(); // The editor shows the start time as a date for a simulation clock.
 }
 
 Clock::ClockKind Clock::get_kind() const {

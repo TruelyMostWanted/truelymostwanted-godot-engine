@@ -113,6 +113,14 @@ void ClockCalendar::split_days(int64_t p_days, int64_t &r_year, int &r_month, in
 	r_weekday = (int)(p_days - floor_div(p_days, weekdays) * weekdays);
 }
 
+int64_t ClockCalendar::days_from_date(int64_t p_year, int p_month, int p_day) const {
+	int64_t days = (p_year - 1) * days_per_year;
+	for (int month = 0; month < p_month - 1 && month < days_per_month.size(); month++) {
+		days += days_per_month[month];
+	}
+	return days + p_day - 1;
+}
+
 void ClockCalendar::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_hours_per_day", "hours"), &ClockCalendar::set_hours_per_day);
 	ClassDB::bind_method(D_METHOD("get_hours_per_day"), &ClockCalendar::get_hours_per_day);
