@@ -73,7 +73,7 @@ static void on_deactivated() {
 	deactivated_count++;
 }
 
-static ClockSchedule *make_schedule(Control *p_parent, int p_from_hour, int p_to_hour, ClockSchedule::Effect p_effect = ClockSchedule::EFFECT_NONE) {
+static ClockSchedule *make_schedule(Control *p_parent, int p_from_hour, int p_to_hour, ClockSchedule::EffectMode p_effect = ClockSchedule::EFFECT_NONE) {
 	ClockSchedule *schedule = memnew(ClockSchedule);
 	schedule->set_clock("world");
 	schedule->set_from_hour(p_from_hour);

@@ -39,7 +39,7 @@ class ClockAlarm : public Node {
 	GDCLASS(ClockAlarm, Node);
 
 public:
-	enum Repeat {
+	enum RepeatMode {
 		REPEAT_ONCE,
 		REPEAT_EVERY_HOUR,
 		REPEAT_EVERY_DAY,
@@ -49,7 +49,7 @@ public:
 
 private:
 	StringName clock;
-	Repeat repeat = REPEAT_EVERY_DAY;
+	RepeatMode repeat = REPEAT_EVERY_DAY;
 	int day = -1;
 	int hour = -1;
 	int minute = 0;
@@ -66,8 +66,8 @@ protected:
 public:
 	void set_clock(const StringName &p_clock);
 	StringName get_clock() const { return clock; }
-	void set_repeat(Repeat p_repeat);
-	Repeat get_repeat() const { return repeat; }
+	void set_repeat(RepeatMode p_repeat);
+	RepeatMode get_repeat() const { return repeat; }
 	void set_day(int p_day);
 	int get_day() const { return day; }
 	void set_hour(int p_hour);
@@ -76,4 +76,4 @@ public:
 	int get_minute() const { return minute; }
 };
 
-VARIANT_ENUM_CAST(ClockAlarm::Repeat);
+VARIANT_ENUM_CAST(ClockAlarm::RepeatMode);

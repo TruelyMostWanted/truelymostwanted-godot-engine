@@ -39,7 +39,7 @@ class ClockSchedule : public Node {
 	GDCLASS(ClockSchedule, Node);
 
 public:
-	enum Effect {
+	enum EffectMode {
 		EFFECT_NONE,
 		EFFECT_VISIBLE,
 		EFFECT_PROCESS,
@@ -52,7 +52,7 @@ private:
 	int to_hour = 18;
 	int to_minute = 0;
 	int weekdays = 127;
-	Effect effect = EFFECT_NONE;
+	EffectMode effect = EFFECT_NONE;
 	bool active = false;
 	ProcessMode saved_process_mode = PROCESS_MODE_INHERIT; // Of the parent, restored when the schedule is active.
 	bool saved_mode_valid = false;
@@ -85,8 +85,8 @@ public:
 	int get_to_minute() const { return to_minute; }
 	void set_weekdays(int p_weekdays);
 	int get_weekdays() const { return weekdays; }
-	void set_effect(Effect p_effect);
-	Effect get_effect() const { return effect; }
+	void set_effect(EffectMode p_effect);
+	EffectMode get_effect() const { return effect; }
 };
 
-VARIANT_ENUM_CAST(ClockSchedule::Effect);
+VARIANT_ENUM_CAST(ClockSchedule::EffectMode);

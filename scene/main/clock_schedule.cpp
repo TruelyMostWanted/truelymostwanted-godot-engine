@@ -189,7 +189,7 @@ void ClockSchedule::set_weekdays(int p_weekdays) {
 	}
 }
 
-void ClockSchedule::set_effect(Effect p_effect) {
+void ClockSchedule::set_effect(EffectMode p_effect) {
 	ERR_FAIL_INDEX(int(p_effect), EFFECT_PROCESS + 1);
 	if (effect == p_effect) {
 		return;

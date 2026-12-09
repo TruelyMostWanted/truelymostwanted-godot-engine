@@ -31,7 +31,7 @@
 		<member name="minute" type="int" setter="set_minute" getter="get_minute" default="0">
 			The minute of the hour. [code]-1[/code] matches every minute.
 		</member>
-		<member name="repeat" type="int" setter="set_repeat" getter="get_repeat" enum="ClockAlarm.Repeat" default="2">
+		<member name="repeat" type="int" setter="set_repeat" getter="get_repeat" enum="ClockAlarm.RepeatMode" default="2">
 			How often the moment comes back. Use [constant REPEAT_ONCE] for a single event and the other values for recurring events.
 		</member>
 	</members>
@@ -43,19 +43,19 @@
 		</signal>
 	</signals>
 	<constants>
-		<constant name="REPEAT_ONCE" value="0" enum="Repeat">
+		<constant name="REPEAT_ONCE" value="0" enum="RepeatMode">
 			Triggers once, the first time the clock shows the moment. It can trigger again after the node re-entered the tree or a property changed.
 		</constant>
-		<constant name="REPEAT_EVERY_HOUR" value="1" enum="Repeat">
+		<constant name="REPEAT_EVERY_HOUR" value="1" enum="RepeatMode">
 			Triggers every hour at [member minute].
 		</constant>
-		<constant name="REPEAT_EVERY_DAY" value="2" enum="Repeat">
+		<constant name="REPEAT_EVERY_DAY" value="2" enum="RepeatMode">
 			Triggers every day at [member hour] and [member minute].
 		</constant>
-		<constant name="REPEAT_EVERY_WEEK" value="3" enum="Repeat">
+		<constant name="REPEAT_EVERY_WEEK" value="3" enum="RepeatMode">
 			Triggers every week on the weekday [member day] at [member hour] and [member minute].
 		</constant>
-		<constant name="REPEAT_EVERY_MONTH" value="4" enum="Repeat">
+		<constant name="REPEAT_EVERY_MONTH" value="4" enum="RepeatMode">
 			Triggers every month on the day [member day] at [member hour] and [member minute].
 		</constant>
 	</constants>

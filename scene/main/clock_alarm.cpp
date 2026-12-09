@@ -101,7 +101,7 @@ void ClockAlarm::set_clock(const StringName &p_clock) {
 	fired = false;
 }
 
-void ClockAlarm::set_repeat(Repeat p_repeat) {
+void ClockAlarm::set_repeat(RepeatMode p_repeat) {
 	ERR_FAIL_INDEX(int(p_repeat), REPEAT_EVERY_MONTH + 1);
 	repeat = p_repeat;
 	fired = false;

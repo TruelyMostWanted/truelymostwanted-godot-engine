@@ -28,7 +28,7 @@
 		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;&quot;">
 			The name of the clock to watch.
 		</member>
-		<member name="effect" type="int" setter="set_effect" getter="get_effect" enum="ClockSchedule.Effect" default="0">
+		<member name="effect" type="int" setter="set_effect" getter="get_effect" enum="ClockSchedule.EffectMode" default="0">
 			What the schedule does to its parent node. Use it to switch a node on and off by time without a script.
 		</member>
 		<member name="from_hour" type="int" setter="set_from_hour" getter="get_from_hour" default="9">
@@ -60,13 +60,13 @@
 		</signal>
 	</signals>
 	<constants>
-		<constant name="EFFECT_NONE" value="0" enum="Effect">
+		<constant name="EFFECT_NONE" value="0" enum="EffectMode">
 			Nothing happens to the parent. Use the signals instead.
 		</constant>
-		<constant name="EFFECT_VISIBLE" value="1" enum="Effect">
+		<constant name="EFFECT_VISIBLE" value="1" enum="EffectMode">
 			The parent is visible while the schedule is active and hidden otherwise. The parent needs a [code]visible[/code] property, as [CanvasItem] and [Node3D] have.
 		</constant>
-		<constant name="EFFECT_PROCESS" value="2" enum="Effect">
+		<constant name="EFFECT_PROCESS" value="2" enum="EffectMode">
 			The parent keeps its [member Node.process_mode] while the schedule is active and gets [constant Node.PROCESS_MODE_DISABLED] otherwise. The original mode is restored when the effect is changed or the schedule leaves the tree.
 		</constant>
 	</constants>

@@ -66,7 +66,7 @@ static void on_triggered() {
 	triggered_count++;
 }
 
-static ClockAlarm *make_alarm(ClockAlarm::Repeat p_repeat, int p_day, int p_hour, int p_minute) {
+static ClockAlarm *make_alarm(ClockAlarm::RepeatMode p_repeat, int p_day, int p_hour, int p_minute) {
 	ClockAlarm *alarm = memnew(ClockAlarm);
 	alarm->set_clock("world");
 	alarm->set_repeat(p_repeat);
