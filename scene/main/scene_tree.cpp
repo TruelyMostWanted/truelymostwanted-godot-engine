@@ -797,7 +797,7 @@ bool SceneTree::process(double p_time) {
 }
 
 void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
-	// Truely (#379): Timer nodes and code timers live in TimeServer.
+	// Truely (#379, #790): Timer nodes, code timers and named clocks live in TimeServer.
 	if (TimeServer::get_singleton()) {
 		TimeServer::get_singleton()->process(p_delta, Engine::get_singleton()->get_process_step(), p_physics_frame, paused || suspended);
 	}
@@ -938,6 +938,10 @@ void SceneTree::_notification(int p_notification) {
 		case NOTIFICATION_APPLICATION_PAUSED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_ENTERED:
 		case NOTIFICATION_APPLICATION_PIP_MODE_EXITED: {
+			// Truely (#790): play clocks stop while the app is paused.
+			if ((p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_RESUMED) && TimeServer::get_singleton()) {
+				TimeServer::get_singleton()->set_application_paused(p_notification == NOTIFICATION_APPLICATION_PAUSED);
+			}
 			// Truely (#651): mobile systems may end a paused app without a quit.
 			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && StatisticsServer::get_singleton()) {
 				StatisticsServer::get_singleton()->save_on_suspend();
@@ -951,6 +955,10 @@ void SceneTree::_notification(int p_notification) {
 
 		case NOTIFICATION_APPLICATION_FOCUS_IN:
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+			// Truely (#790): play clocks stop while the app has no focus.
+			if (TimeServer::get_singleton()) {
+				TimeServer::get_singleton()->set_application_unfocused(p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT);
+			}
 			// Truely (#651): the web has no visibilitychange hook; focus loss of the canvas is the closest event.
 			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && StatisticsServer::get_singleton()) {
 				StatisticsServer::get_singleton()->save_on_suspend();

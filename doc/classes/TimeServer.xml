@@ -1,21 +1,35 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="TimeServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Owns every timer: [Timer] nodes and [TimerInstance]s.
+		Owns every timer ([Timer] nodes and [TimerInstance]s) and the named clocks they run on.
 	</brief_description>
 	<description>
 		[TimeServer] owns the timers of the project: [TimerInstance]s, and [Timer] nodes while [member ProjectSettings.application/run/timer_nodes_use_time_server] is on (off by default: then [Timer] nodes run on Godot's own code path and are not timers of this server). Each timer is identified by an [RID]. The server is ticked once per process and per physics frame by the [SceneTree] after all [code]_process[/code] callbacks, so a timer fires at the same point as a [SceneTreeTimer]. A timer started while the [SceneTree] processes nodes does not count that frame's delta, as a [Timer] node in Godot. Timers that end in the same frame fire in the order they were scheduled.
-		The server does not count down every timer each frame. It keeps eight clocks (idle or physics, pausable or always, scaled or unscaled), and a running timer stores only where it started on its clock. Each clock has one heap of event times (end, next tick, next alert). Per frame and clock the server compares the top of the heap with the clock, so a frame without events costs O(1) per clock regardless of how many timers run, and an event costs O(log N).
+		[TimeServer] keeps the running game time; [Time] stays the stateless system clock and date converter.
+		Every timer runs on a named clock. The built-in clocks cannot be removed or changed: [code]game[/code] (process frames, stops while the tree is paused, follows [member Engine.time_scale]), [code]physics[/code] (the same in physics frames), [code]always[/code] and [code]physics_always[/code] (keep running while the tree is paused), [code]game_unscaled[/code], [code]physics_unscaled[/code], [code]always_unscaled[/code] and [code]physics_always_unscaled[/code] (ignore [member Engine.time_scale]), and [code]real[/code] (the system time, see [method Time.get_unix_time_from_system]). Your own clocks are added with [method add_clock] or with [member ProjectSettings.time/clocks]; see [Clock] for their kinds. All times of a timer (total time, tick interval, alerts) are in seconds of its clock, so a timer of 10800 seconds on a simulation clock that runs 60 times faster ends after 3 in-game hours.
+		The server does not count down every timer each frame. A running timer stores only where it started on its clock. Each clock has one heap of event times (end, next tick, next alert). Per frame and clock the server compares the top of the heap with the clock, so a frame without events costs O(1) per clock regardless of how many timers run, and an event costs O(log N).
 		A timer is either a countdown or a stopwatch (see [enum TimerInfo.TimerTickMode]). The shown time is the time left for a countdown and the elapsed time for a stopwatch. Ticks and alerts are given in shown time.
 		Events reach the owner of a timer through one [Callable] (see [method timer_set_callback]), which receives the [enum TimerEvent] and the shown time. [Timer] and [TimerInstance] turn the events into signals. If the owner set with [method timer_set_object] is a [RefCounted], the server keeps it alive while the timer is running.
 		[b]Note:[/b] The server and its timers must only be changed from the main thread; changes from other threads fail with an error. [Timer] nodes defer such calls to the main thread themselves.
 		[codeblocks]
 		[gdscript]
+		func _ready():
+			var world = Clock.new()
+			world.name = &amp;"world"
+			world.kind = Clock.CLOCK_KIND_SIMULATION
+			world.time_scale = 60.0 # One real second is one in-game minute.
+			TimeServer.add_clock(world)
+			TimeServer.clock_unit_changed.connect(_on_clock_unit_changed)
+
+		func _on_clock_unit_changed(clock, unit, value):
+			if clock == &amp;"world" and unit == Clock.CLOCK_UNIT_HOUR:
+				print(TimeServer.clock_format(&amp;"world", "{hh}:{mm}"))
+
 		func _on_pause_menu_opened():
-			TimeServer.pause_all()
+			TimeServer.pause_all_timers()
 
 		func _on_pause_menu_closed():
-			TimeServer.resume_all()
+			TimeServer.resume_all_timers()
 
 		func start_cooldown():
 			var info = TimerInfo.new()
@@ -27,14 +41,32 @@
 			print(TimeServer.format_time(90.0)) # Prints "01:30".
 		[/gdscript]
 		[csharp]
+		public override void _Ready()
+		{
+			var world = new Clock();
+			world.Name = "world";
+			world.Kind = Clock.ClockKind.Simulation;
+			world.TimeScale = 60.0; // One real second is one in-game minute.
+			TimeServer.AddClock(world);
+			TimeServer.ClockUnitChanged += OnClockUnitChanged;
+		}
+
+		private void OnClockUnitChanged(StringName clock, Clock.ClockUnit unit, long value)
+		{
+			if (clock == "world" &amp;&amp; unit == Clock.ClockUnit.Hour)
+			{
+				GD.Print(TimeServer.ClockFormat("world", "{hh}:{mm}"));
+			}
+		}
+
 		private void OnPauseMenuOpened()
 		{
-			TimeServer.PauseAll();
+			TimeServer.PauseAllTimers();
 		}
 
 		private void OnPauseMenuClosed()
 		{
-			TimeServer.ResumeAll();
+			TimeServer.ResumeAllTimers();
 		}
 
 		private async void StartCooldown()
@@ -53,6 +85,80 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="add_clock">
+			<return type="void" />
+			<param index="0" name="clock" type="Clock" />
+			<description>
+				Adds a clock with the values of [param clock]. The server copies the values: later changes of the resource do not reach the clock. The name must be new and must not be one of the built-in clocks. A [constant Clock.CLOCK_KIND_REAL] clock reads the system time; the other kinds start at [member Clock.start_time].
+			</description>
+		</method>
+		<method name="clock_format" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="format" type="String" default="&quot;{dd}:{hh}:{mm}:{ss}&quot;" />
+			<description>
+				Returns the time of the clock [param name] as text. A session or play clock is formatted as a duration with [method format_time]. A real or simulation clock is formatted as a date: [param format] may use the keys of [method clock_get_datetime] (for example [code]{year}[/code], [code]{month_name}[/code], [code]{weekday_name}[/code]) and [code]{d}[/code], [code]{dd}[/code], [code]{h}[/code], [code]{hh}[/code], [code]{m}[/code], [code]{mm}[/code], [code]{s}[/code], [code]{ss}[/code] for the day of the month, hour, minute and second ([code]dd[/code], [code]hh[/code], [code]mm[/code] and [code]ss[/code] zero-padded).
+			</description>
+		</method>
+		<method name="clock_get_datetime" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the time of the clock [param name] as a [Dictionary] with the keys [code]year[/code], [code]month[/code], [code]day[/code], [code]weekday[/code], [code]hour[/code], [code]minute[/code], [code]second[/code], [code]month_name[/code] and [code]weekday_name[/code]. A real clock and a simulation clock without [member Clock.calendar] use the Gregorian calendar (UTC, as [method Time.get_datetime_dict_from_unix_time], with English names); a simulation clock with a [ClockCalendar] uses its days, months and names. A session or play clock has no date: [code]day[/code] counts the days passed, [code]year[/code], [code]month[/code] and [code]weekday[/code] are [code]0[/code] and the names are empty.
+			</description>
+		</method>
+		<method name="clock_get_kind" qualifiers="const">
+			<return type="int" enum="Clock.ClockKind" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the kind of the clock [param name]. The built-in clocks are [constant Clock.CLOCK_KIND_SESSION] clocks, except [code]real[/code].
+			</description>
+		</method>
+		<method name="clock_get_time" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the time of the clock [param name] in seconds: the system time for a real clock, the seconds since the Unix epoch for a simulation clock without [member Clock.calendar], the seconds since year 1 of a [ClockCalendar], and the counted seconds for the other kinds.
+			</description>
+		</method>
+		<method name="clock_get_time_scale" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the speed of the clock [param name] (see [method clock_set_time_scale]).
+			</description>
+		</method>
+		<method name="clock_is_paused" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if the clock [param name] was paused with [method clock_set_paused]. Tree pause and focus loss do not change it.
+			</description>
+		</method>
+		<method name="clock_set_paused">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="paused" type="bool" />
+			<description>
+				Pauses or resumes the clock [param name] and emits [signal clock_paused_changed]. Timers on a paused clock make no progress and emit no events, but stay running: [method timer_is_running] stays [code]true[/code] and [method timer_is_paused] [code]false[/code]. Built-in clocks and real clocks can't be paused.
+			</description>
+		</method>
+		<method name="clock_set_time">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="time_sec" type="float" />
+			<description>
+				Sets the time of the clock [param name] and emits [signal clock_time_set]. Timers on the clock keep their elapsed time, so nothing fires for the jump, and no [signal clock_unit_changed] is emitted for it. Built-in clocks and real clocks can't be set.
+			</description>
+		</method>
+		<method name="clock_set_time_scale">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="scale" type="float" />
+			<description>
+				Sets the speed of the clock [param name]: [code]60.0[/code] makes one real second one minute of the clock. Only session and simulation clocks can be scaled; play clocks and real clocks run at real speed, built-in clocks follow [member Engine.time_scale].
+			</description>
+		</method>
 		<method name="create_timer">
 			<return type="TimerInstance" />
 			<param index="0" name="info" type="TimerInfo" default="null" />
@@ -66,7 +172,7 @@
 			<param index="1" name="format" type="String" default="&quot;{mm}:{ss}&quot;" />
 			<param index="2" name="round_up" type="bool" default="false" />
 			<description>
-				Formats [param seconds] with the placeholders [code]{h}[/code], [code]{hh}[/code], [code]{m}[/code], [code]{mm}[/code], [code]{s}[/code], [code]{ss}[/code], [code]{ds}[/code], [code]{cs}[/code] and [code]{ms}[/code] ([code]hh[/code], [code]mm[/code], [code]ss[/code], [code]cs[/code] and [code]ms[/code] are zero-padded; [code]ds[/code], [code]cs[/code] and [code]ms[/code] are tenths, hundredths and thousandths of a second). The largest unit in [param format] carries the full amount, so [code]"{mm}:{ss}"[/code] shows [code]75:03[/code] for 4503 seconds. If [param round_up] is [code]true[/code], the value is rounded up to the smallest unit in the format, as a countdown display expects.
+				Formats [param seconds] with the placeholders [code]{d}[/code], [code]{dd}[/code] (days), [code]{h}[/code], [code]{hh}[/code], [code]{m}[/code], [code]{mm}[/code], [code]{s}[/code], [code]{ss}[/code], [code]{ds}[/code], [code]{cs}[/code] and [code]{ms}[/code] ([code]dd[/code], [code]hh[/code], [code]mm[/code], [code]ss[/code], [code]cs[/code] and [code]ms[/code] are zero-padded; [code]ds[/code], [code]cs[/code] and [code]ms[/code] are tenths, hundredths and thousandths of a second). The largest unit in [param format] carries the full amount, so [code]"{mm}:{ss}"[/code] shows [code]75:03[/code] for 4503 seconds. If [param round_up] is [code]true[/code], the value is rounded up to the smallest unit in the format, as a countdown display expects.
 			</description>
 		</method>
 		<method name="free_rid">
@@ -74,6 +180,18 @@
 			<param index="0" name="timer" type="RID" />
 			<description>
 				Frees [param timer]. Emits [signal timer_unregistered]. [Timer] nodes and [TimerInstance]s free their timers themselves.
+			</description>
+		</method>
+		<method name="get_clocks" qualifiers="const">
+			<return type="StringName[]" />
+			<description>
+				Returns the names of all clocks, the built-in clocks first.
+			</description>
+		</method>
+		<method name="get_state" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the state of the play and simulation clocks for your save file: [code]{"version": 1, "clocks": {name: {"time": float, "paused": bool, "time_scale": float}}}[/code] ([code]time_scale[/code] only for simulation clocks). Real, session and built-in clocks are never saved, and neither are timers: restart them after loading. Restore it with [method set_state].
 			</description>
 		</method>
 		<method name="get_timer" qualifiers="const">
@@ -95,22 +213,43 @@
 				Returns the [RID]s of all timers, including those of [Timer] nodes (also internal and editor ones) and [TimerInstance]s.
 			</description>
 		</method>
-		<method name="pause_all">
-			<return type="void" />
+		<method name="has_clock" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
 			<description>
-				Pauses every running timer. The timers emit their [code]pause_changed[/code] signal and report [method timer_is_paused] as [code]true[/code]. Timers that are not running are not paused. Engine-owned timers (internal [Timer] nodes such as those of GUI controls, and the editor's own [Timer] nodes) are skipped; the timeout timer of [HTTPRequest] is a regular child and is paused too. See also [method resume_all].
+				Returns [code]true[/code] if a clock named [param name] exists, built-in or added.
 			</description>
 		</method>
-		<method name="resume_all">
+		<method name="pause_all_timers">
 			<return type="void" />
 			<description>
-				Resumes every paused timer, except engine-owned ones (see [method pause_all]).
+				Pauses every running timer; clocks are not paused (see [method clock_set_paused]). The timers emit their [code]pause_changed[/code] signal and report [method timer_is_paused] as [code]true[/code]. Timers that are not running are not paused. Engine-owned timers (internal [Timer] nodes such as those of GUI controls, and the editor's own [Timer] nodes) are skipped; the timeout timer of [HTTPRequest] is a regular child and is paused too. See also [method resume_all_timers].
 			</description>
 		</method>
-		<method name="stop_all">
+		<method name="remove_clock">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Removes the clock [param name]. Timers on it are stopped (they emit [code]stopped[/code]) and moved to the clock [code]game[/code], with one warning. Built-in clocks can't be removed.
+			</description>
+		</method>
+		<method name="resume_all_timers">
 			<return type="void" />
 			<description>
-				Stops every timer, as if [method timer_stop] was called on each of them, except engine-owned ones (see [method pause_all]). The timers emit their [code]stopped[/code] signal.
+				Resumes every paused timer, except engine-owned ones (see [method pause_all_timers]).
+			</description>
+		</method>
+		<method name="set_state">
+			<return type="void" />
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+				Restores a state returned by [method get_state]: the time, pause and speed of each named play or simulation clock. Timers on these clocks keep their elapsed time, and [signal clock_time_set] is emitted for each clock whose time was restored. Unknown names are skipped with a warning; clocks missing in [param state] keep their time. A [param state] whose [code]version[/code] is not [code]1[/code] fails without changes.
+			</description>
+		</method>
+		<method name="stop_all_timers">
+			<return type="void" />
+			<description>
+				Stops every timer, as if [method timer_stop] was called on each of them, except engine-owned ones (see [method pause_all_timers]). The timers emit their [code]stopped[/code] signal.
 			</description>
 		</method>
 		<method name="timer_add_time">
@@ -125,6 +264,13 @@
 			<return type="RID" />
 			<description>
 				Creates a stopped timer and returns its [RID]. Emits [signal timer_registered]. Free it with [method free_rid].
+			</description>
+		</method>
+		<method name="timer_get_clock" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="timer" type="RID" />
+			<description>
+				Returns the name of the clock [param timer] runs on.
 			</description>
 		</method>
 		<method name="timer_get_current_time" qualifiers="const">
@@ -220,6 +366,14 @@
 				Sets the callable that receives the events of [param timer]. It is called with the event ([enum TimerEvent]) and the shown time as arguments, only when something happens. Per frame and timer the order is alerts, tick, timeout.
 			</description>
 		</method>
+		<method name="timer_set_clock">
+			<return type="void" />
+			<param index="0" name="timer" type="RID" />
+			<param index="1" name="clock" type="StringName" />
+			<description>
+				Moves [param timer] to the clock [param clock], keeping its elapsed time. From then on its times are seconds of that clock.
+			</description>
+		</method>
 		<method name="timer_set_current_time">
 			<return type="void" />
 			<param index="0" name="timer" type="RID" />
@@ -228,21 +382,13 @@
 				Sets the shown time of [param timer]. A countdown may get more time left than its total time; a stopwatch does not go below zero.
 			</description>
 		</method>
-		<method name="timer_set_ignore_time_scale">
-			<return type="void" />
-			<param index="0" name="timer" type="RID" />
-			<param index="1" name="ignore" type="bool" />
-			<description>
-				If [param ignore] is [code]true[/code], [param timer] ignores [member Engine.time_scale].
-			</description>
-		</method>
 		<method name="timer_set_info">
 			<return type="void" />
 			<param index="0" name="timer" type="RID" />
 			<param index="1" name="info" type="TimerInfo" />
 			<param index="2" name="include_clock" type="bool" default="true" />
 			<description>
-				Applies all values of [param info] to [param timer]. If [param include_clock] is [code]false[/code], [member TimerInfo.process_mode] is not applied; [Timer] nodes use this because they follow [member Node.process_mode].
+				Applies all values of [param info] to [param timer]. The timer moves to [member TimerInfo.clock], or, if it is empty, to the built-in clock of [member TimerInfo.process_callback], [member TimerInfo.process_mode] and [member TimerInfo.ignore_time_scale]. If [param include_clock] is [code]false[/code], the clock is not changed; [Timer] nodes use this because they follow [member Node.process_mode].
 			</description>
 		</method>
 		<method name="timer_set_loop">
@@ -275,22 +421,6 @@
 			<param index="1" name="paused" type="bool" />
 			<description>
 				Pauses or resumes [param timer] and emits the matching event.
-			</description>
-		</method>
-		<method name="timer_set_process_always">
-			<return type="void" />
-			<param index="0" name="timer" type="RID" />
-			<param index="1" name="enable" type="bool" />
-			<description>
-				If [param enable] is [code]true[/code], [param timer] keeps running while the [SceneTree] is paused.
-			</description>
-		</method>
-		<method name="timer_set_process_in_physics">
-			<return type="void" />
-			<param index="0" name="timer" type="RID" />
-			<param index="1" name="enable" type="bool" />
-			<description>
-				If [param enable] is [code]true[/code], [param timer] is updated every physics frame instead of every process frame.
 			</description>
 		</method>
 		<method name="timer_set_suspended">
@@ -349,6 +479,27 @@
 		</method>
 	</methods>
 	<signals>
+		<signal name="clock_paused_changed">
+			<param index="0" name="clock" type="StringName" />
+			<param index="1" name="paused" type="bool" />
+			<description>
+				Emitted when [method clock_set_paused] or [method set_state] pauses or resumes [param clock].
+			</description>
+		</signal>
+		<signal name="clock_time_set">
+			<param index="0" name="clock" type="StringName" />
+			<description>
+				Emitted when the time of [param clock] was set with [method clock_set_time] or [method set_state].
+			</description>
+		</signal>
+		<signal name="clock_unit_changed">
+			<param index="0" name="clock" type="StringName" />
+			<param index="1" name="unit" type="int" enum="Clock.ClockUnit" />
+			<param index="2" name="value" type="int" />
+			<description>
+				Emitted when [param unit] of [param clock] changes, for the units in [member Clock.notify_units]: at most once per unit, clock and frame, with the newest [param value], after the timer events of the frame. [param value] is the second, minute or hour of the day, the day of the month, the month or the year; on a session or play clock the day counts the days passed and months and years are not emitted. Built-in clocks emit no unit signals.
+			</description>
+		</signal>
 		<signal name="timer_registered">
 			<param index="0" name="timer" type="RID" />
 			<description>

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Clock" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Describes a named clock of [TimeServer]: kind, start, speed and the unit signals it emits.
+	</brief_description>
+	<description>
+		A [Clock] describes one clock of [TimeServer]. Add it with [method TimeServer.add_clock] or list it in a [Clocks] resource set in [member ProjectSettings.time/clocks]. The server copies the values when the clock is added; later changes of the resource do not reach the running clock. Timers run on it with [method TimeServer.timer_set_clock] or [member TimerInfo.clock].
+		The [member kind] decides how the clock advances: [constant CLOCK_KIND_REAL] reads the system time, [constant CLOCK_KIND_SESSION] counts this session, [constant CLOCK_KIND_PLAY] counts the play time over all sessions (saved with [method TimeServer.get_state]), [constant CLOCK_KIND_SIMULATION] is an in-game date with its own speed and calendar (saved too).
+		[codeblocks]
+		[gdscript]
+		var play = Clock.new()
+		play.name = &amp;"play"
+		play.kind = Clock.CLOCK_KIND_PLAY
+		TimeServer.add_clock(play)
+		print(TimeServer.clock_format(&amp;"play")) # Prints "00:00:00:00".
+		[/gdscript]
+		[csharp]
+		var play = new Clock();
+		play.Name = "play";
+		play.Kind = Clock.ClockKind.Play;
+		TimeServer.AddClock(play);
+		GD.Print(TimeServer.ClockFormat("play")); // Prints "00:00:00:00".
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="calendar" type="ClockCalendar" setter="set_calendar" getter="get_calendar">
+			The calendar of an own world. Only used by [constant CLOCK_KIND_SIMULATION] clocks; without it, a simulation clock uses the Gregorian calendar and its time counts seconds since the Unix epoch.
+		</member>
+		<member name="ignore_time_scale" type="bool" setter="set_ignore_time_scale" getter="is_ignoring_time_scale" default="false">
+			If [code]true[/code], the clock ignores [member Engine.time_scale]. [member time_scale] still applies. Not used by real and play clocks.
+		</member>
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="Clock.ClockKind" default="1">
+			How the clock advances and whether it is saved. See [enum ClockKind].
+		</member>
+		<member name="name" type="StringName" setter="set_clock_name" getter="get_clock_name" default="&amp;&quot;&quot;">
+			The name of the clock in [TimeServer]. It must be unique and must not be the name of a built-in clock such as [code]game[/code] or [code]real[/code].
+		</member>
+		<member name="notify_units" type="int" setter="set_notify_units" getter="get_notify_units" default="63">
+			The units for which [signal TimeServer.clock_unit_changed] is emitted, as flags of [enum ClockUnit] ([code]1 &lt;&lt; unit[/code]). Session and play clocks have no months and years.
+		</member>
+		<member name="pause_unfocused" type="bool" setter="set_pause_unfocused" getter="is_pause_unfocused" default="true">
+			If [code]true[/code], a [constant CLOCK_KIND_PLAY] clock stops while the application has no focus or is paused by the system, so the play time counts only active play. Not used by the other kinds.
+		</member>
+		<member name="process_callback" type="int" setter="set_process_callback" getter="get_process_callback" enum="Clock.ClockProcessCallback" default="0">
+			Whether the clock advances in process frames or in physics frames.
+		</member>
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" enum="Clock.ClockProcessMode" default="0">
+			Whether the clock stops while the [SceneTree] is paused. Not used by real clocks.
+		</member>
+		<member name="start_time" type="float" setter="set_start_time" getter="get_start_time" default="0.0">
+			The time of the clock when it is added, in seconds. For a simulation clock without [member calendar], seconds since the Unix epoch (see [method Time.get_unix_time_from_datetime_dict]); with a [ClockCalendar], seconds since year 1 of that calendar. Not used by real clocks.
+		</member>
+		<member name="time_scale" type="float" setter="set_time_scale" getter="get_time_scale" default="1.0">
+			The speed of the clock: [code]60.0[/code] makes one real second one minute of the clock. Used by session and simulation clocks; change it at runtime with [method TimeServer.clock_set_time_scale].
+		</member>
+	</members>
+	<constants>
+		<constant name="CLOCK_KIND_REAL" value="0" enum="ClockKind">
+			Reads the system time ([method Time.get_unix_time_from_system]). It can't be paused, set or scaled and is never saved.
+		</constant>
+		<constant name="CLOCK_KIND_SESSION" value="1" enum="ClockKind">
+			Counts the time of this session from [member start_time], with [member time_scale]. Never saved.
+		</constant>
+		<constant name="CLOCK_KIND_PLAY" value="2" enum="ClockKind">
+			Counts the play time at real speed, also while [member Engine.time_scale] changes. It stops while the application has no focus (see [member pause_unfocused]). Saved with [method TimeServer.get_state].
+		</constant>
+		<constant name="CLOCK_KIND_SIMULATION" value="3" enum="ClockKind">
+			An in-game date with its own speed ([member time_scale]) and an optional [member calendar]. Saved with [method TimeServer.get_state], including its speed and pause.
+		</constant>
+		<constant name="PROCESS_MODE_PAUSABLE" value="0" enum="ClockProcessMode">
+			The clock stops while the [SceneTree] is paused.
+		</constant>
+		<constant name="PROCESS_MODE_ALWAYS" value="1" enum="ClockProcessMode">
+			The clock keeps running while the [SceneTree] is paused.
+		</constant>
+		<constant name="PROCESS_CALLBACK_IDLE" value="0" enum="ClockProcessCallback">
+			The clock advances in process frames.
+		</constant>
+		<constant name="PROCESS_CALLBACK_PHYSICS" value="1" enum="ClockProcessCallback">
+			The clock advances in physics frames.
+		</constant>
+		<constant name="CLOCK_UNIT_SECOND" value="0" enum="ClockUnit">
+			The second of the minute.
+		</constant>
+		<constant name="CLOCK_UNIT_MINUTE" value="1" enum="ClockUnit">
+			The minute of the hour.
+		</constant>
+		<constant name="CLOCK_UNIT_HOUR" value="2" enum="ClockUnit">
+			The hour of the day.
+		</constant>
+		<constant name="CLOCK_UNIT_DAY" value="3" enum="ClockUnit">
+			The day of the month, or the days passed on a session or play clock.
+		</constant>
+		<constant name="CLOCK_UNIT_MONTH" value="4" enum="ClockUnit">
+			The month of the year. Real and simulation clocks only.
+		</constant>
+		<constant name="CLOCK_UNIT_YEAR" value="5" enum="ClockUnit">
+			The year. Real and simulation clocks only.
+		</constant>
+	</constants>
+</class>

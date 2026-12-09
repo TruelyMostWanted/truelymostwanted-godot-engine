@@ -144,14 +144,12 @@ void Timer::_create_timer() {
 #endif
 	server->timer_set_engine_owned(timer, engine_owned);
 	server->timer_set_name(timer, get_name());
-	server->timer_set_process_always(timer, true);
 	server->timer_set_suspended(timer, true);
 	server->timer_set_total_time(timer, wait_time);
 	server->timer_set_loop(timer, !one_shot);
 	server->timer_set_tick_mode(timer, tick_mode);
-	server->timer_set_ignore_time_scale(timer, ignore_time_scale);
-	server->timer_set_process_in_physics(timer, timer_process_callback == TIMER_PROCESS_PHYSICS);
 	server->timer_set_paused(timer, paused);
+	_update_server_clock();
 	_apply_timer_info();
 	server->timer_set_callback(timer, callable_mp(this, &Timer::_on_event)); // Last: the setup emits no signals.
 }
@@ -172,13 +170,44 @@ void Timer::_apply_timer_info() {
 	}
 	one_shot = !timer_info->is_loop();
 	tick_mode = timer_info->get_tick_mode();
+	// A built-in clock in TimerInfo.clock (#790) sets the frame type and time scale; its pause bit is not applied, the
+	// node follows its own Node.process_mode (as for TimerInfo.process_mode).
+	const StringName clock = timer_info->get_clock();
+	const int bits = clock == StringName() ? -1 : TimeServer::get_singleton()->get_builtin_clock_bits(clock);
+	bool physics = timer_info->get_process_callback() == TimerInfo::PROCESS_CALLBACK_PHYSICS;
 	ignore_time_scale = timer_info->is_ignoring_time_scale();
+	if (bits >= 0) {
+		physics = (bits & 1) != 0;
+		ignore_time_scale = (bits & 4) != 0;
+	} else if (clock != StringName()) {
+		const TimeServer *server = TimeServer::get_singleton();
+		if (!server->is_used_for_timer_nodes()) {
+			WARN_PRINT(vformat("Timer '%s': the clock '%s' needs the project setting application/run/timer_nodes_use_time_server; the timer uses a built-in clock.", get_name(), clock));
+		} else if (timer.is_valid() && !server->has_clock(clock)) {
+			WARN_PRINT(vformat("Timer '%s': no clock named '%s'; the timer uses a built-in clock.", get_name(), clock));
+		}
+	}
 	if (timer.is_valid()) {
-		// The node follows its own Node.process_mode, so TimerInfo.process_mode is not applied.
 		_set_server_total_time(timer_info);
 	}
-	set_timer_process_callback(timer_info->get_process_callback() == TimerInfo::PROCESS_CALLBACK_PHYSICS ? TIMER_PROCESS_PHYSICS : TIMER_PROCESS_IDLE);
+	set_timer_process_callback(physics ? TIMER_PROCESS_PHYSICS : TIMER_PROCESS_IDLE);
+	_update_server_clock();
 	update_configuration_warnings();
+}
+
+// The timer runs on the "always" built-in clock of its frame type and time scale and is suspended while the node
+// can't process; a user clock of TimerInfo.clock replaces the built-in clock (#790).
+void Timer::_update_server_clock() {
+	if (!timer.is_valid()) {
+		return;
+	}
+	TimeServer *server = TimeServer::get_singleton();
+	const StringName clock = timer_info.is_valid() ? timer_info->get_clock() : StringName();
+	if (clock != StringName() && server->get_builtin_clock_bits(clock) < 0 && server->has_clock(clock)) {
+		server->timer_set_clock(timer, clock);
+		return;
+	}
+	server->timer_set_clock(timer, server->get_builtin_clock(timer_process_callback == TIMER_PROCESS_PHYSICS, true, ignore_time_scale));
 }
 
 // As in Godot's Timer, a new wait_time keeps the time left of the running cycle and applies from the next cycle.
@@ -315,7 +344,7 @@ void Timer::set_ignore_time_scale(bool p_ignore) {
 	TIMER_DEFER_OFF_MAIN_THREAD(callable_mp(this, &Timer::set_ignore_time_scale).call_deferred(p_ignore));
 	ignore_time_scale = p_ignore;
 	if (timer.is_valid()) {
-		TimeServer::get_singleton()->timer_set_ignore_time_scale(timer, ignore_time_scale);
+		_update_server_clock();
 	}
 }
 
@@ -351,7 +380,7 @@ void Timer::set_timer_process_callback(TimerProcessCallback p_callback) {
 
 	if (timer.is_valid()) {
 		timer_process_callback = p_callback;
-		TimeServer::get_singleton()->timer_set_process_in_physics(timer, timer_process_callback == TIMER_PROCESS_PHYSICS);
+		_update_server_clock();
 		return;
 	}
 	switch (timer_process_callback) {

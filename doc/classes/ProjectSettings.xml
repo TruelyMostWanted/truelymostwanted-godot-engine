@@ -488,7 +488,7 @@
 			If [code]true[/code], the engine header is printed in the console on startup. This header describes the current version of the engine, as well as the renderer being used. This behavior can also be disabled on the command line with the [code]--no-header[/code] option.
 		</member>
 		<member name="application/run/timer_nodes_use_time_server" type="bool" setter="" getter="" default="false">
-			If [code]true[/code], [Timer] nodes run on [TimeServer]: [signal Timer.timeout] is emitted after all [code]_process[/code] callbacks of the frame, [signal Timer.ticked], [signal Timer.alert_reached] and the ticks, alerts and time scale of [member Timer.timer_info] work, and [method TimeServer.pause_all], [method TimeServer.resume_all] and [method TimeServer.stop_all] reach the nodes. If [code]false[/code], [Timer] nodes run on Godot's own code path and behave exactly as in Godot. Read at startup; [TimerInstance] and [TimeServer] work in both cases. See [Timer] for the differences.
+			If [code]true[/code], [Timer] nodes run on [TimeServer]: [signal Timer.timeout] is emitted after all [code]_process[/code] callbacks of the frame, [signal Timer.ticked], [signal Timer.alert_reached] and the ticks, alerts and time scale of [member Timer.timer_info] work, and [method TimeServer.pause_all_timers], [method TimeServer.resume_all_timers] and [method TimeServer.stop_all_timers] reach the nodes, and [member TimerInfo.clock] can name a clock added with [method TimeServer.add_clock]. If [code]false[/code], [Timer] nodes run on Godot's own code path and behave exactly as in Godot. Read at startup; [TimerInstance] and [TimeServer] work in both cases. See [Timer] for the differences.
 		</member>
 		<member name="application/user_values/encryption_key" type="String" setter="" getter="" default="&quot;&quot;">
 			If not empty, [UserValuesServer] encrypts [code]user://user_values.bin[/code] with this key (see [method FileAccess.open_encrypted_with_pass]). This protects the values against simple editing, not against cheating: the key is part of the exported project. A file written with another key or without a key does not load: it is renamed to [code]user://user_values.bin.bad[/code] and the values start empty.
@@ -4104,6 +4104,9 @@
 		</member>
 		<member name="threading/worker_pool/max_threads" type="int" setter="" getter="" default="-1">
 			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means all [i]logical[/i] CPU cores available (see [method OS.get_processor_count]).
+		</member>
+		<member name="time/clocks" type="String" setter="" getter="" default="&quot;&quot;">
+			Path of a [Clocks] resource. When the game starts, [TimeServer] adds its clocks before the autoloads run, so they exist in every scene. Empty (default): only the built-in clocks exist; [method TimeServer.add_clock] works in both cases.
 		</member>
 		<member name="xr/openxr/binding_modifiers/analog_threshold" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the analog threshold binding modifier if supported by the XR runtime.

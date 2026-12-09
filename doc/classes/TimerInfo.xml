@@ -31,6 +31,9 @@
 		<member name="alerts" type="PackedFloat64Array" setter="set_alerts" getter="get_alerts" default="PackedFloat64Array()">
 			Times at which [signal Timer.alert_reached] is emitted, once per run. The times are in shown time: the time left for a countdown (for example [code]10.0[/code] for "10 seconds left"), the elapsed time for a stopwatch.
 		</member>
+		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;&quot;">
+			The name of the [TimeServer] clock the timer runs on, for example [code]&amp;"always_unscaled"[/code] or a clock added with [method TimeServer.add_clock]. All times of the timer are seconds of this clock. If empty, the timer runs on the built-in clock of [member process_callback], [member process_mode] and [member ignore_time_scale]. A clock that does not exist prints a warning and falls back to that built-in clock. A [Timer] node takes the frame type and time scale of a built-in clock, but follows its own [member Node.process_mode]; a user clock needs [member ProjectSettings.application/run/timer_nodes_use_time_server].
+		</member>
 		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
 			A free text describing the timer. It is not used by the engine.
 		</member>
