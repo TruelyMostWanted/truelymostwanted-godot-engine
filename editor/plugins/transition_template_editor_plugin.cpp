@@ -276,11 +276,15 @@ bool BootSplashInspectorPlugin::can_handle(Object *p_object) {
 	if (!p_object || !p_object->is_class("SectionedInspectorFilter")) {
 		return false;
 	}
-	// Only the page that lists the boot splash settings (not the editor settings).
+	// Only the page that lists the boot splash settings (not the editor settings): its property list has both rows.
+	List<PropertyInfo> properties;
+	p_object->get_property_list(&properties);
 	bool has_scene = false;
 	bool has_image = false;
-	p_object->get("scene", &has_scene);
-	p_object->get("show_image", &has_image);
+	for (const PropertyInfo &property : properties) {
+		has_scene = has_scene || property.name == "scene";
+		has_image = has_image || property.name == "show_image";
+	}
 	return has_scene && has_image;
 }
 
