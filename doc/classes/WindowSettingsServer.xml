@@ -247,7 +247,7 @@
 			<return type="void" />
 			<param index="0" name="index" type="int" />
 			<description>
-				Sets [member WindowSettings.gpu_index] and stores the name of that adapter in [member WindowSettings.gpu_name] (empty when no [RenderingDevice] exists). The value is read once while the game starts, before the [RenderingDevice] exists, so it needs a restart ([signal SettingsServer.restart_required]). At the start the index is used only if the adapter still has that name and can present to the window; otherwise the GPU is chosen automatically.
+				Sets [member WindowSettings.gpu_index] and stores the name of that adapter in [member WindowSettings.gpu_name] (empty when no [RenderingDevice] exists). The value is read once while the game starts, before the [RenderingDevice] exists, so it needs a restart ([signal SettingsServer.restart_required]). After the [DisplayServer] is created, the server compares the adapter in use ([method RenderingDevice.get_device_name]) with the stored name; on a mismatch it prints a warning, sets [member WindowSettings.gpu_index] back to [code]-1[/code] (automatic) and saves it for the next start. A [code]--gpu-index[/code] argument skips this check.
 			</description>
 		</method>
 		<method name="set_hdr_max_luminance">

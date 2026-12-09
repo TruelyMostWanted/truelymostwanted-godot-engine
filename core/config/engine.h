@@ -82,7 +82,6 @@ private:
 	bool accurate_breadcrumbs = false;
 #endif
 	int32_t gpu_idx = -1;
-	String gpu_name; // The adapter name stored with WindowSettings.gpu_index (#750); empty: no check.
 
 	uint64_t _process_frames = 0;
 	bool _in_physics = false;
@@ -217,7 +216,6 @@ public:
 	bool is_accurate_breadcrumbs_enabled() const;
 #endif
 	int32_t get_gpu_index() const;
-	String get_gpu_name() const;
 
 	void increment_frames_drawn();
 	bool notify_frame_server_synced();

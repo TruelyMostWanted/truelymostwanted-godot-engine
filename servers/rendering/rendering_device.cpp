@@ -8601,21 +8601,11 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	int32_t device_index = Engine::get_singleton()->get_gpu_index();
 	const uint32_t device_count = context->device_get_count();
 	const bool device_index_out_of_range = (device_index >= int32_t(device_count));
-	bool stored_device_changed = false;
+	const bool detect_device = (device_index < 0) || device_index_out_of_range;
 
 	if (device_index_out_of_range) {
 		WARN_PRINT(vformat("The specified GPU index %d is out of range on this system (0-%d). Falling back to automatic device selection.", device_index, device_count - 1));
-	} else if (device_index >= 0 && !Engine::get_singleton()->get_gpu_name().is_empty()) {
-		// A GPU stored in WindowSettings (#750): the adapter order can change between drivers and APIs.
-		const String stored_name = Engine::get_singleton()->get_gpu_name();
-		const bool stored_present_supported = main_surface == 0 || context->device_supports_present(device_index, main_surface);
-		if (context->device_get(device_index).name != stored_name || !stored_present_supported) {
-			WARN_PRINT(vformat("The stored GPU \"%s\" (index %d) is not available or cannot present on this system. Falling back to automatic device selection.", stored_name, device_index));
-			stored_device_changed = true;
-			device_index = -1;
-		}
 	}
-	const bool detect_device = (device_index < 0) || device_index_out_of_range || stored_device_changed;
 
 	uint32_t device_type_score = 0;
 	for (uint32_t i = 0; i < device_count; i++) {

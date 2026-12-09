@@ -225,6 +225,15 @@ TEST_CASE("[SceneTree][GPUOptionButton] The stored GPU is a window setting that 
 	settings->set_gpu_index(GPUOptionButton::GPU_INDEX_AUTOMATIC);
 }
 
+TEST_CASE("[GPUOptionButton] The stored GPU is current while the adapter in use has its name") {
+	CHECK(WindowSettingsServer::is_stored_gpu_current(1, "GPU A", "GPU A"));
+	CHECK_FALSE(WindowSettingsServer::is_stored_gpu_current(1, "GPU A", "GPU B"));
+	CHECK_FALSE(WindowSettingsServer::is_stored_gpu_current(0, "GPU A", String()));
+	// Automatic selection and an empty name (older saves) have nothing to compare.
+	CHECK(WindowSettingsServer::is_stored_gpu_current(-1, "GPU A", "GPU B"));
+	CHECK(WindowSettingsServer::is_stored_gpu_current(1, String(), "GPU B"));
+}
+
 TEST_CASE("[SceneTree][WindowOptionButton] The root first, windows follow the tree") {
 	Window *root = SceneTree::get_singleton()->get_root();
 	WindowOptionButton *button = memnew(WindowOptionButton);

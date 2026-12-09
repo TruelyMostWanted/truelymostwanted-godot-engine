@@ -30,10 +30,10 @@
 			Whether the root window scales by fractional or by integer factors ([member Window.content_scale_stretch]). The default is [member ProjectSettings.display/window/stretch/scale_mode].
 		</member>
 		<member name="gpu_index" type="int" setter="set_gpu_index" getter="get_gpu_index" default="-1">
-			The GPU used from the next start, an index of the adapter list of the Forward+ and Mobile renderers ([GPUOptionButton] lists it). [code]-1[/code] chooses automatically. Like the [code]--gpu-index[/code] command line argument, which wins when both are set. Has no effect on the Compatibility renderer and on the Web. The index is used only while the adapter at that index still has the name [member gpu_name] and can present to the window; otherwise the GPU is chosen automatically (the adapter order can change after a driver or hardware change).
+			The GPU used from the next start, an index of the adapter list of the Forward+ and Mobile renderers ([GPUOptionButton] lists it). [code]-1[/code] chooses automatically. Like the [code]--gpu-index[/code] command line argument, which wins when both are set. Has no effect on the Compatibility renderer and on the Web. The adapter order can change after a driver or hardware change: when the adapter in use at the start does not have the name [member gpu_name], [WindowSettingsServer] prints a warning and sets this value back to [code]-1[/code] and saves it, so the next start chooses automatically.
 		</member>
 		<member name="gpu_name" type="String" setter="set_gpu_name" getter="get_gpu_name" default="&quot;&quot;">
-			The name of the adapter at [member gpu_index] when it was chosen. [method WindowSettingsServer.set_gpu_index] stores it. An empty name skips the name check.
+			The name of the adapter at [member gpu_index] when it was chosen. [method WindowSettingsServer.set_gpu_index] stores it. An empty name skips the name check. Without a [RenderingDevice] (Compatibility renderer, Web) the name stays empty.
 		</member>
 		<member name="hdr_max_luminance" type="float" setter="set_hdr_max_luminance" getter="get_hdr_max_luminance" default="-1.0">
 			Maximum luminance in nits for HDR output of the main window ([method DisplayServer.window_set_hdr_output_max_luminance]). [code]-1.0[/code] (the default) uses the value of the screen; negative values become [code]-1.0[/code].

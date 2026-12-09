@@ -30,6 +30,7 @@
 
 #include "window_settings_server.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -621,6 +622,33 @@ void WindowSettingsServer::on_display_server_created() {
 	if (place) {
 		_place_main_window();
 	}
+	_check_stored_gpu();
+}
+
+bool WindowSettingsServer::is_stored_gpu_current(int p_gpu_index, const String &p_gpu_name, const String &p_device_name) {
+	// Automatic selection and files without a name (older saves) have nothing to compare.
+	return p_gpu_index < 0 || p_gpu_name.is_empty() || p_gpu_name == p_device_name;
+}
+
+void WindowSettingsServer::_check_stored_gpu() {
+#ifdef RD_ENABLED
+	const RenderingDevice *device = RenderingDevice::get_singleton();
+	const int stored_index = get_gpu_index();
+	// Only when the stored index was used: --gpu-index wins over it (Main::setup2()).
+	if (device == nullptr || stored_index < 0 || Engine::get_singleton()->get_gpu_index() != stored_index) {
+		return;
+	}
+	const String stored_name = get_gpu_name();
+	const String device_name = device->get_device_name();
+	if (is_stored_gpu_current(stored_index, stored_name, device_name)) {
+		return;
+	}
+	// The adapter order can change after a driver or hardware change: the next start chooses automatically.
+	WARN_PRINT(vformat("The stored GPU \"%s\" (index %d) is not the adapter in use (\"%s\"). WindowSettings.gpu_index is reset to automatic for the next start.", stored_name, stored_index, device_name));
+	set_gpu_index(-1);
+	apply();
+	save();
+#endif // RD_ENABLED
 }
 
 void WindowSettingsServer::_on_loaded() {
