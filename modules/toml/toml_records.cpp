@@ -305,6 +305,8 @@ Error TOMLReader::_start() {
 				in_record = true;
 			} else if (!parts.array && parts.count == 1) {
 				in_record = false; // `[T]` before the keyed records.
+			} else if (!parts.array && parts.count >= 2 && arrays > 0) {
+				// `[T.field]` after `[[T]]`: a sub-table of the last record (a built-in resource), read with that record.
 			} else if (!parts.array && parts.count >= 2) {
 				const size_t key_length = size_t(parts.end[1] - parts.begin[1]);
 				if (last_key.size() != key_length || (key_length > 0 && memcmp(last_key.ptr(), parts.begin[1], key_length) != 0)) {

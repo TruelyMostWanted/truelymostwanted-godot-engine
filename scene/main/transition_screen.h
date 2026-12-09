@@ -37,6 +37,7 @@
 #include "scene/resources/packed_scene.h"
 
 class SceneTree;
+class Texture2D;
 
 // Scene transitions (#399). A transition screen is the root of a scene that covers the screen while the next
 // scene loads: it fades in over the current scene, loads `next_scene` (and `preload_assets`) with its own `LoadRequest`,
@@ -102,6 +103,10 @@ private:
 	void _change_scene();
 
 	static inline ObjectID running_screen; // The transition in progress (one at a time).
+	// Godot's embedded boot logo (PNG data owned by `main/`), handed over by `Main` at startup.
+	static inline const uint8_t *default_boot_logo_png = nullptr;
+	static inline int default_boot_logo_png_size = 0;
+	static Ref<Texture2D> _get_splash_logo_texture();
 	static TransitionScreen *_get_running_screen();
 	friend class LoadRequestObserver; // Shows the request of the running screen.
 
@@ -148,6 +153,8 @@ public:
 
 	// A ready-made splash or loading screen scene (#440), built from the project settings (logo, background color).
 	static Ref<PackedScene> create_template(Template p_template);
+	// Called by `Main` after the scene types are registered, so `scene/` never includes `main/splash.gen.h`.
+	static void set_default_boot_logo_png(const uint8_t *p_png, int p_size);
 
 	// Backs `SceneTree::change_scene_with_transition()`.
 	static Error change_scene_with_transition(SceneTree *p_tree, const String &p_path, const Ref<PackedScene> &p_transition_scene);

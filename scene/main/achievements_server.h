@@ -43,9 +43,9 @@ class PCKMountResult;
 
 // Holds the achievements of the loaded `Achievements` resources and their unlock state (#652, #659). It reacts to the
 // signals of StatisticsServer: an index statistic -> achievements makes a statistic change check only the achievements
-// that use it. The unlock times are saved as the section `achievements` of the file `achievements/states`. With
-// `achievements/enabled` a game loads the file and `achievements/definitions` in Main::start() before its autoloads,
-// loads `achievements.json` of mounted packs with `achievements/auto_load_packs` and saves by `achievements/auto_save`.
+// that use it. The unlock times are saved as the section `achievements` of the file `analytics/achievements/states`. With
+// `analytics/achievements/enabled` a game loads the file and `analytics/achievements/definitions` in Main::start() before its autoloads,
+// loads `achievements.json` of mounted packs with `analytics/achievements/auto_load_packs` and saves by `analytics/achievements/auto_save`.
 // The calls from code work without `enabled`. Main thread only.
 class AchievementsServer : public Object {
 	GDCLASS(AchievementsServer, Object);
@@ -57,12 +57,12 @@ public:
 		AUTO_SAVE_NEVER,
 	};
 
-	static constexpr const char *SETTING_ENABLED = "achievements/enabled";
-	static constexpr const char *SETTING_DEFINITIONS = "achievements/definitions";
-	static constexpr const char *SETTING_STATES = "achievements/states";
-	static constexpr const char *SETTING_AUTO_SAVE = "achievements/auto_save";
-	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "achievements/auto_save_interval";
-	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "achievements/auto_load_packs";
+	static constexpr const char *SETTING_ENABLED = "analytics/achievements/enabled";
+	static constexpr const char *SETTING_DEFINITIONS = "analytics/achievements/definitions";
+	static constexpr const char *SETTING_STATES = "analytics/achievements/states";
+	static constexpr const char *SETTING_AUTO_SAVE = "analytics/achievements/auto_save";
+	static constexpr const char *SETTING_AUTO_SAVE_INTERVAL = "analytics/achievements/auto_save_interval";
+	static constexpr const char *SETTING_AUTO_LOAD_PACKS = "analytics/achievements/auto_load_packs";
 	static constexpr const char *SAVE_SECTION = "achievements";
 
 private:
@@ -142,7 +142,7 @@ public:
 	Error save();
 	Error load();
 
-	// Engine hooks, not bound; called next to the StatisticsServer hooks, they do nothing without `achievements/enabled`. start(): Main::start() of a game.
+	// Engine hooks, not bound; called next to the StatisticsServer hooks, they do nothing without `analytics/achievements/enabled`. start(): Main::start() of a game.
 	void start();
 	void process();
 	void save_on_suspend();

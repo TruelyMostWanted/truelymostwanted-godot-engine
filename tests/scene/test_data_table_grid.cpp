@@ -949,6 +949,8 @@ TEST_CASE("[SceneTree][DataTableGrid] SELECTION_KIND_NONE selects nothing") {
 	memdelete(grid);
 }
 
+static void _ignore_row_drop(int p_row, int p_column, const Variant &p_value) {}
+
 static Ref<DataTable> make_drop_table() {
 	Ref<DataTable> table;
 	table.instantiate();
@@ -971,9 +973,40 @@ static Ref<DataTable> make_drop_table() {
 	return table;
 }
 
+TEST_CASE("[SceneTree][DataTableGrid] A drop that no cell takes requests a new row") {
+	Ref<DataTable> table = make_drop_table();
+	DataTableGrid *grid = make_grid(table);
+	grid->set_size(Size2(1500, 300)); // At 400 px the count column lies right of the grid, where no cell is.
+	const Rect2 last_row = grid->get_cell_rect(1, 0);
+	const Point2 below_rows = last_row.get_center() + Point2(0, last_row.size.y * 2);
+	const Point2 count_cell = grid->get_cell_rect(1, 3).get_center();
+	REQUIRE(Rect2(Point2(), grid->get_size()).has_point(below_rows));
+	REQUIRE(Rect2(Point2(), grid->get_size()).has_point(count_cell));
+
+	// Without a connection the drop is refused, as before.
+	CHECK_FALSE(grid->can_drop_data(below_rows, "res://a/b.tres"));
+	CHECK_FALSE(grid->can_drop_data(count_cell, "res://a/b.tres"));
+
+	SIGNAL_WATCH(grid, "row_drop_requested");
+	grid->connect("row_drop_requested", callable_mp_static(&_ignore_row_drop));
+	// A cell that refuses the data does not add a row.
+	CHECK_FALSE(grid->can_drop_data(count_cell, "res://a/b.tres"));
+	CHECK_FALSE(grid->can_drop_data(below_rows, "plain text"));
+	// A row number takes no data, so the drop adds a row.
+	CHECK(grid->can_drop_data(Point2(grid->get_cell_rect(1, 0).position.x - 4, grid->get_cell_rect(1, 0).get_center().y), "res://a/b.tres"));
+	grid->drop_data(below_rows, "res://a/b.tres");
+	Array args;
+	args.push_back(Array({ 2, 0, "res://a/b.tres" }));
+	SIGNAL_CHECK("row_drop_requested", args);
+	CHECK(table->get_row_count() == 2); // The grid does not add the row itself.
+	SIGNAL_UNWATCH(grid, "row_drop_requested");
+	memdelete(grid);
+}
+
 TEST_CASE("[SceneTree][DataTableGrid] A dropped path is written to the cell if the column takes it") {
 	Ref<DataTable> table = make_drop_table();
 	DataTableGrid *grid = make_grid(table);
+	grid->set_size(Size2(1500, 300)); // The count column lies inside the grid.
 	SIGNAL_WATCH(grid, "cell_edited");
 	const Point2 any_cell = grid->get_cell_rect(1, 0).get_center();
 	const Point2 image_cell = grid->get_cell_rect(1, 1).get_center();

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/main/transition_screen.h"
 
@@ -38,7 +39,7 @@ class EditorFileDialog;
 
 // Project > Tools > "Create Splash Screen Scene..." and "Create Loading Screen Scene...": saves a ready-made
 // `TransitionScreen.create_template()` scene where the user chooses and opens it. A splash scene can be set as
-// `application/boot_splash/scene` right away.
+// `application/boot_splash/scene` right away. It also groups the Boot Splash project settings (#440).
 class TransitionTemplateEditorPlugin : public EditorPlugin {
 	GDCLASS(TransitionTemplateEditorPlugin, EditorPlugin);
 
@@ -46,7 +47,7 @@ class TransitionTemplateEditorPlugin : public EditorPlugin {
 	ConfirmationDialog *splash_dialog = nullptr;
 	TransitionScreen::Template pending_template = TransitionScreen::TEMPLATE_SPLASH;
 	String created_path;
-	String last_dir = "res://"; // The folder of the last template.
+	Ref<EditorInspectorPlugin> boot_splash_inspector;
 
 	void _create_splash();
 	void _create_loading();
@@ -58,7 +59,27 @@ protected:
 	void _notification(int p_what);
 
 public:
+	// Creates the scene of a template at `p_path` and opens it. The Godot boot logo of a splash scene is saved once as
+	// `splash_logo.png` next to the scene. Shows a toast and returns false on failure.
+	static bool save_template_scene(TransitionScreen::Template p_template, const String &p_path);
+	// The folder of the last template; the file dialogs start there.
+	static String get_last_dir();
+
 	virtual String get_plugin_name() const override { return "TransitionTemplates"; }
 
 	TransitionTemplateEditorPlugin();
+};
+
+// Groups the Boot Splash page of the Project Settings without renaming a key: a header with a help line over the boot
+// image settings and over the splash scene, and a "Create from Default..." button under `scene`.
+class BootSplashInspectorPlugin : public EditorInspectorPlugin {
+	GDCLASS(BootSplashInspectorPlugin, EditorInspectorPlugin);
+
+	bool image_header_added = false;
+	bool scene_header_added = false;
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+	virtual void parse_begin(Object *p_object) override;
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };

@@ -42,6 +42,7 @@ class DataTableContainer;
 class EditorFileDialog;
 class Label;
 class LineEdit;
+class PCKPackageBuildDialog;
 class Tree;
 class TreeItem;
 
@@ -58,6 +59,8 @@ protected:
 	virtual bool _has_row_filter() const override { return !folder.is_empty(); }
 	virtual bool _filter_row(int p_row, const String &p_text, int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;
+	// The column names as the Inspector shows them ("Source Path"); the table keeps its keys.
+	virtual String _get_column_title(int p_column) const override;
 
 public:
 	// FileSystem drops go to the drag forwarding of the dock; DataTableGrid keeps its own drags.
@@ -101,6 +104,8 @@ class PCKPackageDock : public EditorDock {
 	DataTableContainer *container = nullptr;
 	PCKPackageTableGrid *grid = nullptr;
 	Button *add_folder_button = nullptr;
+	Button *build_button = nullptr;
+	PCKPackageBuildDialog *build_dialog = nullptr;
 	CheckBox *subfolders_check = nullptr;
 	EditorFileDialog *file_dialog = nullptr;
 	FileAction file_action = FILE_ACTION_ADD_FILES;
@@ -131,6 +136,7 @@ class PCKPackageDock : public EditorDock {
 	void _filesystem_changed();
 
 	void _popup_file_dialog(int p_action);
+	void _popup_build_dialog();
 	void _files_selected(const PackedStringArray &p_paths);
 	void _dir_selected(const String &p_dir);
 	void _destination_confirmed();

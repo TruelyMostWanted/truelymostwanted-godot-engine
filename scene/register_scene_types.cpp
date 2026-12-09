@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -48,6 +49,7 @@
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_waveform_data.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/achievement_item.h"
 #include "scene/gui/achievement_popup.h"
@@ -55,6 +57,7 @@
 #include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
 #include "scene/gui/audio_device_option_button.h"
+#include "scene/gui/audio_waveform.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
@@ -163,6 +166,7 @@
 #include "scene/resources/audio/audio_stream_randomizer.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/audio/audio_stream_wav_resource_format.h"
+#include "scene/resources/audio/audio_waveform_texture.h"
 #include "scene/resources/bit_map.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/bone_map.h"
@@ -647,6 +651,7 @@ void register_scene_types() {
 	OS::get_singleton()->yield(); // may take time to init
 
 	GDREGISTER_CLASS(TextureProgressBar);
+	GDREGISTER_CLASS(AudioWaveform);
 	GDREGISTER_CLASS(ItemList);
 
 	GDREGISTER_CLASS(LineEdit);
@@ -1212,6 +1217,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioMixerLayout);
 	GDREGISTER_CLASS(AudioCommand);
 	GDREGISTER_CLASS(AudioCommands);
+	GDREGISTER_CLASS(AudioWaveformData);
+	GDREGISTER_CLASS(AudioWaveformTexture);
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
@@ -1224,6 +1231,7 @@ void register_scene_types() {
 
 		resource_loader_audio_stream_wav.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_audio_stream_wav);
+		ResourceOwnFormats::add_class("AudioStreamWAV", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
 	}
 
 	OS::get_singleton()->yield(); // may take time to init
@@ -1568,6 +1576,7 @@ void unregister_scene_types() {
 	LocalizedText::finish();
 
 	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
+		ResourceOwnFormats::remove_class("AudioStreamWAV");
 		ResourceSaver::remove_resource_format_saver(resource_saver_audio_stream_wav);
 		resource_saver_audio_stream_wav.unref();
 

@@ -30,6 +30,7 @@
 
 #include "tile_data_editors.h"
 
+#include "../tile_map_path_graph.h"
 #include "tile_set_editor.h"
 
 #include "core/math/geometry_2d.h"
@@ -3065,4 +3066,126 @@ void TileDataNavigationEditor::draw_over_tile(CanvasItem *p_canvas_item, Transfo
 	}
 
 	RenderingServer::get_singleton()->canvas_item_add_set_transform(p_canvas_item->get_canvas_item(), Transform2D());
+}
+
+Vector2 TileDataPathNeighborsEditor::_get_marker(TileSet::CellNeighbor p_neighbor) const {
+	// The direction to the neighbor cell, so it fits every tile shape and layout.
+	const Vector2 offset = tile_set->map_to_local(tile_set->get_neighbor_cell(Vector2i(), p_neighbor)) - tile_set->map_to_local(Vector2i());
+	return offset * MARKER_SCALE;
+}
+
+void TileDataPathNeighborsEditor::_draw_arrows(CanvasItem *p_canvas_item, const Transform2D &p_transform, TileData *p_tile_data) const {
+	TileSet::CellNeighbor neighbors[8];
+	const int count = TileMapPathGraph::get_shape_neighbors(tile_set, neighbors);
+	const int exits = TileMapPathGraph::value_to_neighbors(int(p_tile_data->get(property)));
+
+	p_canvas_item->draw_set_transform_matrix(Transform2D());
+	for (int i = 0; i < count; i++) {
+		const Vector2 tip = p_transform.xform(_get_marker(neighbors[i]));
+		const Vector2 start = p_transform.xform(_get_marker(neighbors[i]) * 0.3);
+		const Vector2 direction = (tip - start).normalized();
+		const Vector2 side = direction.orthogonal();
+		if (exits & (1 << i)) {
+			const Color color = Color(0.3, 1.0, 0.4, 0.95);
+			p_canvas_item->draw_line(start, tip, color, 2.0);
+			p_canvas_item->draw_colored_polygon(Vector<Vector2>{ tip + direction * 3, tip - direction * 5 + side * 4, tip - direction * 5 - side * 4 }, color);
+		} else {
+			// A closed exit is a bar across the way.
+			const Color color = Color(1.0, 0.5, 0.1, 0.95);
+			p_canvas_item->draw_line(start, tip, Color(color, 0.4), 1.0);
+			p_canvas_item->draw_line(tip + side * 5, tip - side * 5, color, 3.0);
+		}
+	}
+}
+
+void TileDataPathNeighborsEditor::_click(TileSetAtlasSource *p_atlas_source, const Vector2i &p_coords, int p_alternative_tile, const Vector2 &p_local, bool p_set_all) {
+	TileData *tile_data = p_atlas_source->get_tile_data(p_coords, p_alternative_tile);
+	ERR_FAIL_NULL(tile_data);
+
+	TileSet::CellNeighbor neighbors[8];
+	const int count = TileMapPathGraph::get_shape_neighbors(tile_set, neighbors);
+	const int shape_bits = (1 << count) - 1;
+	const int old_value = int(tile_data->get(property));
+	int new_value = old_value;
+	if (p_set_all) {
+		new_value = 0;
+	} else {
+		// The arrow nearest to the click, within a hit radius of a part of the tile size.
+		const real_t radius = MAX(4.0, MIN(tile_set->get_tile_size().x, tile_set->get_tile_size().y) * 0.18);
+		int best = -1;
+		real_t best_distance = radius;
+		for (int i = 0; i < count; i++) {
+			const real_t distance = p_local.distance_to(_get_marker(neighbors[i]));
+			if (distance <= best_distance) {
+				best_distance = distance;
+				best = i;
+			}
+		}
+		if (best < 0) {
+			return;
+		}
+		new_value = TileMapPathGraph::toggle_value_exit(old_value, 1 << best, shape_bits);
+	}
+	if (new_value == old_value) {
+		return;
+	}
+
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	const String path = vformat("%d:%d/%d/%s", p_coords.x, p_coords.y, p_alternative_tile, property);
+	undo_redo->create_action(TTR("Paint Path Neighbors"));
+	undo_redo->add_do_property(p_atlas_source, path, new_value);
+	undo_redo->add_undo_property(p_atlas_source, path, old_value);
+	undo_redo->commit_action(true);
+	emit_signal(SNAME("needs_redraw"));
+}
+
+void TileDataPathNeighborsEditor::draw_over_tile(CanvasItem *p_canvas_item, Transform2D p_transform, TileMapCell p_cell, bool p_selected) {
+	TileData *tile_data = _get_tile_data(p_cell);
+	ERR_FAIL_NULL(tile_data);
+	_draw_arrows(p_canvas_item, p_transform, tile_data);
+}
+
+void TileDataPathNeighborsEditor::forward_draw_over_alternatives(TileAtlasView *p_tile_atlas_view, TileSetAtlasSource *p_tile_atlas_source, CanvasItem *p_canvas_item, Transform2D p_transform) {
+	for (int i = 0; i < p_tile_atlas_source->get_tiles_count(); i++) {
+		const Vector2i coords = p_tile_atlas_source->get_tile_id(i);
+		for (int j = 1; j < p_tile_atlas_source->get_alternative_tiles_count(coords); j++) {
+			const int alternative_tile = p_tile_atlas_source->get_alternative_tile_id(coords, j);
+			TileData *tile_data = p_tile_atlas_source->get_tile_data(coords, alternative_tile);
+			const Rect2i rect = p_tile_atlas_view->get_alternative_tile_rect(coords, alternative_tile);
+			Transform2D xform = p_transform;
+			xform.translate_local(Vector2(rect.get_center()) + tile_data->get_texture_origin());
+			_draw_arrows(p_canvas_item, xform, tile_data);
+		}
+	}
+	p_canvas_item->draw_set_transform_matrix(Transform2D());
+}
+
+void TileDataPathNeighborsEditor::forward_painting_atlas_gui_input(TileAtlasView *p_tile_atlas_view, TileSetAtlasSource *p_tile_atlas_source, const Ref<InputEvent> &p_event) {
+	Ref<InputEventMouseButton> mb = p_event;
+	if (mb.is_null() || mb->get_button_index() != MouseButton::LEFT || !mb->is_pressed()) {
+		return;
+	}
+	Vector2i coords = p_tile_atlas_view->get_atlas_tile_coords_at_pos(mb->get_position(), true);
+	coords = p_tile_atlas_source->get_tile_at_coords(coords);
+	if (coords == TileSetSource::INVALID_ATLAS_COORDS) {
+		return;
+	}
+	TileData *tile_data = p_tile_atlas_source->get_tile_data(coords, 0);
+	const Vector2 center = Vector2(p_tile_atlas_source->get_tile_texture_region(coords).get_center()) + tile_data->get_texture_origin();
+	_click(p_tile_atlas_source, coords, 0, mb->get_position() - center, mb->is_shift_pressed());
+}
+
+void TileDataPathNeighborsEditor::forward_painting_alternatives_gui_input(TileAtlasView *p_tile_atlas_view, TileSetAtlasSource *p_tile_atlas_source, const Ref<InputEvent> &p_event) {
+	Ref<InputEventMouseButton> mb = p_event;
+	if (mb.is_null() || mb->get_button_index() != MouseButton::LEFT || !mb->is_pressed()) {
+		return;
+	}
+	const Vector3i tile = p_tile_atlas_view->get_alternative_tile_at_pos(mb->get_position());
+	const Vector2i coords = Vector2i(tile.x, tile.y);
+	if (coords == TileSetSource::INVALID_ATLAS_COORDS) {
+		return;
+	}
+	TileData *tile_data = p_tile_atlas_source->get_tile_data(coords, tile.z);
+	const Vector2 center = Vector2(p_tile_atlas_view->get_alternative_tile_rect(coords, tile.z).get_center()) + tile_data->get_texture_origin();
+	_click(p_tile_atlas_source, coords, tile.z, mb->get_position() - center, mb->is_shift_pressed());
 }

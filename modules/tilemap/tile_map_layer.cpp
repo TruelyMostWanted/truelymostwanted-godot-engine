@@ -31,6 +31,7 @@
 #include "tile_map_layer.h"
 
 #include "tile_map.h"
+#include "tile_map_path_graph.h"
 
 #include "core/config/engine.h"
 #include "core/io/marshalls.h"
@@ -1881,8 +1882,31 @@ void TileMapLayer::_clear_runtime_update_tile_data_for_cell(CellData &r_cell_dat
 	}
 }
 
+void TileMapLayer::add_path_graph(ObjectID p_graph_id) {
+	if (!path_graphs.has(p_graph_id)) {
+		path_graphs.push_back(p_graph_id);
+	}
+}
+
+void TileMapLayer::remove_path_graph(ObjectID p_graph_id) {
+	path_graphs.erase(p_graph_id);
+}
+
 void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
-	if (!GDVIRTUAL_IS_OVERRIDDEN(_update_cells)) {
+	const bool script_overridden = GDVIRTUAL_IS_OVERRIDDEN(_update_cells);
+
+	// Graphs follow the cells, not the rendering: they also update while the layer is hidden or disabled.
+	// A copy: a graph may attach or detach while it updates.
+	LocalVector<ObjectID> following_graphs;
+	if (!p_force_cleanup && tile_set.is_valid() && is_inside_tree()) {
+		for (const ObjectID &graph_id : path_graphs) {
+			const TileMapPathGraph *graph = ObjectDB::get_instance<TileMapPathGraph>(graph_id);
+			if (graph && graph->is_following_layer()) {
+				following_graphs.push_back(graph_id);
+			}
+		}
+	}
+	if (!script_overridden && following_graphs.is_empty()) {
 		return;
 	}
 
@@ -1895,7 +1919,27 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 		dirty_cell_positions.push_back(cell_data.coords);
 	}
 
-	GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+	if (script_overridden) {
+		GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+
+		if (!following_graphs.is_empty()) {
+			// The script may have changed cells: pass those to the graphs too. A new array, the script may keep its own.
+			dirty_cell_positions = TypedArray<Vector2i>();
+			for (const CellData &cell_data : dirty.cell_list) {
+				dirty_cell_positions.push_back(cell_data.coords);
+			}
+		}
+	}
+
+	// One update per pass for every graph that follows the layer.
+	if (!dirty_cell_positions.is_empty()) {
+		for (const ObjectID &graph_id : following_graphs) {
+			TileMapPathGraph *graph = ObjectDB::get_instance<TileMapPathGraph>(graph_id);
+			if (graph) {
+				graph->notify_layer_cells_updated(dirty_cell_positions);
+			}
+		}
+	}
 }
 
 TileSet::TerrainsPattern TileMapLayer::_get_best_terrain_pattern_for_constraints(int p_terrain_set, const Vector2i &p_position, const RBSet<TerrainConstraint> &p_constraints, TileSet::TerrainsPattern p_current_pattern) const {
