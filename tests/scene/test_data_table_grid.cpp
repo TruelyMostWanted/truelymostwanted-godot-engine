@@ -985,8 +985,11 @@ TEST_CASE("[SceneTree][DataTableGrid] A drop that no cell takes requests a new r
 
 	SIGNAL_WATCH(grid, "row_drop_requested");
 	grid->connect("row_drop_requested", callable_mp_static(&_ignore_row_drop));
-	CHECK(grid->can_drop_data(count_cell, "res://a/b.tres"));
+	// A cell that refuses the data does not add a row.
+	CHECK_FALSE(grid->can_drop_data(count_cell, "res://a/b.tres"));
 	CHECK_FALSE(grid->can_drop_data(below_rows, "plain text"));
+	// A row number takes no data, so the drop adds a row.
+	CHECK(grid->can_drop_data(Point2(grid->get_cell_rect(1, 0).position.x - 4, grid->get_cell_rect(1, 0).get_center().y), "res://a/b.tres"));
 	grid->drop_data(below_rows, "res://a/b.tres");
 	Array args;
 	args.push_back(Array({ 2, 0, "res://a/b.tres" }));

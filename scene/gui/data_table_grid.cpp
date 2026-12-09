@@ -2100,10 +2100,11 @@ bool DataTableGrid::can_drop_data(const Point2 &p_point, const Variant &p_data) 
 	if (table.is_null() || !editable) {
 		return false;
 	}
-	if (_get_cell_at(p_point, view_row, column) && view_row >= 0 && column >= 0 && column_views[column].editable && _get_drop_value(get_table_row(view_row), column, p_data).get_type() != Variant::NIL) {
-		return true;
+	if (_get_cell_at(p_point, view_row, column) && view_row >= 0 && column >= 0) {
+		// On a cell: it takes the drop or refuses it, a refused drop never adds a row.
+		return column_views[column].editable && _get_drop_value(get_table_row(view_row), column, p_data).get_type() != Variant::NIL;
 	}
-	// Not on a cell that takes the drop: it can still add a row.
+	// Below the rows, on a row number or on an empty table: the drop can add a row.
 	int new_column = -1;
 	Variant new_value;
 	return _get_new_row_drop(p_data, new_column, new_value);
@@ -2115,18 +2116,14 @@ void DataTableGrid::drop_data(const Point2 &p_point, const Variant &p_data) {
 	if (!can_drop_data(p_point, p_data)) {
 		return;
 	}
-	if (_get_cell_at(p_point, view_row, column) && view_row >= 0 && column >= 0 && column_views[column].editable) {
+	cancel_cell_edit();
+	if (_get_cell_at(p_point, view_row, column) && view_row >= 0 && column >= 0) {
 		const int row = get_table_row(view_row);
-		const Variant value = _get_drop_value(row, column, p_data);
-		if (value.get_type() != Variant::NIL) {
-			cancel_cell_edit();
-			_write_cell(row, column, value);
-			return;
-		}
+		_write_cell(row, column, _get_drop_value(row, column, p_data));
+		return;
 	}
 	Variant new_value;
 	if (_get_new_row_drop(p_data, column, new_value)) {
-		cancel_cell_edit();
 		emit_signal(SNAME("row_drop_requested"), table->get_row_count(), column, new_value);
 	}
 }

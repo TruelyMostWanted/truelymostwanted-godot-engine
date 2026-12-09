@@ -367,17 +367,9 @@ void DataTableEditor::_row_drop_requested(int p_row, int p_column, const Variant
 		return;
 	}
 	const Ref<DataTableView> view = _get_view();
-	int row = -1;
-	if (view.is_valid()) {
-		row = DataTableActions::view_insert_row(file->history_id, view, p_row);
-		if (row >= 0) {
-			DataTableActions::view_set_cells(file->history_id, view, PackedInt32Array({ row }), PackedInt32Array({ p_column }), Array({ p_value }), TTR("Drop on Table"));
-		}
-	} else {
-		Dictionary values;
-		values[file->table->get_column_name(p_column)] = p_value;
-		row = DataTableActions::insert_row(file->history_id, file->table, p_row, values);
-	}
+	Dictionary values;
+	values[file->table->get_column_name(p_column)] = p_value;
+	const int row = view.is_valid() ? DataTableActions::view_insert_row(file->history_id, view, p_row, values) : DataTableActions::insert_row(file->history_id, file->table, p_row, values);
 	if (row >= 0 && row < file->table->get_row_count()) {
 		grid->select_cell(row, p_column);
 		grid->ensure_cell_visible(row, p_column);

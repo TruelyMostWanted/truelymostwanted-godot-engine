@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
+#include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/gui/editor_data_table_grid.h"
@@ -260,6 +261,54 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Nodes of the Scene dock write their 
 	SceneTree::get_singleton()->get_root()->add_child(outside);
 	CHECK_FALSE(grid->can_drop_data(path_cell, drag(outside)));
 	memdelete(outside);
+	memdelete(grid);
+	memdelete(root);
+}
+
+static void _ignore_row_drop(int p_row, int p_column, const Variant &p_value) {}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] A node of the Scene dock dropped below the rows asks for a new row") {
+	Node *root = memnew(Node);
+	root->set_name("Level");
+	Node *hud = memnew(Node);
+	hud->set_name("Hud");
+	root->add_child(hud);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("key", Variant::STRING);
+	table->add_column("count", Variant::INT);
+	SceneRootGrid *grid = memnew(SceneRootGrid);
+	grid->scene_root = root;
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	grid->connect("row_drop_requested", callable_mp_static(&_ignore_row_drop));
+	SIGNAL_WATCH(grid, "row_drop_requested");
+
+	Dictionary data;
+	data["type"] = "nodes";
+	data["nodes"] = Array({ hud->get_path() });
+
+	// An empty table: the row is requested, the path is relative to the scene root.
+	CHECK(grid->can_drop_data(Point2(20, 60), data));
+	grid->drop_data(Point2(20, 60), data);
+	Array args;
+	args.push_back(Array({ 0, 0, "Hud" }));
+	SIGNAL_CHECK("row_drop_requested", args);
+
+	// A filled table: below the rows, but a cell that refuses the node adds nothing.
+	table->add_row(Dictionary());
+	CHECK(grid->can_drop_data(grid->get_cell_rect(0, 0).get_center() + Point2(0, 150), data));
+	grid->drop_data(grid->get_cell_rect(0, 0).get_center() + Point2(0, 150), data);
+	args.clear();
+	args.push_back(Array({ 1, 0, "Hud" }));
+	SIGNAL_CHECK("row_drop_requested", args);
+	CHECK_FALSE(grid->can_drop_data(grid->get_cell_rect(0, 1).get_center(), data));
+	CHECK(table->get_row_count() == 1);
+
+	SIGNAL_UNWATCH(grid, "row_drop_requested");
 	memdelete(grid);
 	memdelete(root);
 }

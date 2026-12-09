@@ -118,7 +118,7 @@
 			<param index="1" name="column" type="int" />
 			<param index="2" name="data" type="Variant" />
 			<description>
-				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
+				Returns the value that dropping [param data] on the cell writes, or [code]null[/code] to refuse the drop. For a drop that adds a row (see [signal row_drop_requested]), [param row] is the row count: a row that does not exist yet. The default accepts a resource path ([String] or the first element of a [PackedStringArray]) that fits the column: its type must hold a string, and with a file hint ([constant @GlobalScope.PROPERTY_HINT_FILE]) it must match one of the filters, with a resource type hint ([constant @GlobalScope.PROPERTY_HINT_RESOURCE_TYPE]) the resource must be of one of the types. Override it to accept other drag data.
 			</description>
 		</method>
 		<method name="_parse_cell_text" qualifiers="virtual const">
@@ -473,7 +473,7 @@
 			<param index="1" name="column" type="int" />
 			<param index="2" name="value" type="Variant" />
 			<description>
-				Emitted when data is dropped on an [member editable] grid somewhere that is no cell taking it (below the rows, on a row number, on an empty table) and this signal has a connection. [param column] is the first editable column that takes the data and [param value] what [method _get_drop_value] returned for it. [param row] is the row count: the new row goes to the end. The grid does not add the row itself. Without a connection such a drop is refused.
+				Emitted when data is dropped on an [member editable] grid below the rows, on a row number or on an empty table (not on a cell, which takes the data or refuses it) and this signal has a connection. [param column] is the first editable column that takes the data and [param value] what [method _get_drop_value] returned for it. [param row] is the row count: the new row goes to the end. The grid does not add the row itself. Without a connection such a drop is refused.
 			</description>
 		</signal>
 		<signal name="rows_removal_requested">

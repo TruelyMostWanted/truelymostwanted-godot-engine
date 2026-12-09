@@ -685,11 +685,18 @@ bool DataTableActions::view_set_cells(int p_history_id, const Ref<DataTableView>
 	return _view_record(p_history_id, p_name.is_empty() ? (edit->cells.size() == 1 ? TTR("Set Cell") : TTR("Paste Cells")) : p_name, edit);
 }
 
-int DataTableActions::view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row) {
+int DataTableActions::view_insert_row(int p_history_id, const Ref<DataTableView> &p_view, int p_page_row, const Dictionary &p_values) {
 	ERR_FAIL_COND_V(p_view.is_null(), -1);
 	const int id = p_view->insert_row(CLAMP(p_page_row, 0, p_view->get_table()->get_row_count()));
 	if (id < 0) {
 		return -1;
+	}
+	// The values belong to the insert: removing the row on undo takes them along, so one action is enough.
+	for (const KeyValue<Variant, Variant> &kv : p_values) {
+		const int column = p_view->get_table()->find_column(StringName(kv.key));
+		if (column >= 0) {
+			p_view->set_row_cell(id, column, kv.value, true);
+		}
 	}
 	Ref<DataTableViewEdit> edit;
 	edit.instantiate();
