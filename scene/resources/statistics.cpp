@@ -121,9 +121,15 @@ String Statistics::to_json() const {
 	return JSON::stringify(root, "\t", false);
 }
 
+// The text of a table cell; an absent cell (null) is empty, not "<null>".
+static String _statistics_cell_text(const Variant &p_cell) {
+	return p_cell.get_type() == Variant::NIL ? String() : String(p_cell);
+}
+
 // The value_type cell as text; an empty cell is "int", the default of Statistic.
 static String _type_name(const Variant &p_cell) {
-	return p_cell.get_type() == Variant::NIL ? String("int") : String(p_cell).strip_edges().to_lower();
+	const String name = _statistics_cell_text(p_cell).strip_edges().to_lower();
+	return name.is_empty() ? String("int") : name;
 }
 
 Ref<DataTable> Statistics::to_data_table() const {
@@ -194,7 +200,7 @@ Error Statistics::set_from_data_table(const Ref<DataTable> &p_table) {
 	// Check all rows first: an error leaves the entries untouched.
 	HashSet<StringName> seen;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
-		const String row_id = String(cell(row, id_column)).strip_edges();
+		const String row_id = _statistics_cell_text(cell(row, id_column)).strip_edges();
 		if (row_id.is_empty()) {
 			continue;
 		}
@@ -206,7 +212,7 @@ Error Statistics::set_from_data_table(const Ref<DataTable> &p_table) {
 
 	TypedArray<Statistic> new_entries;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
-		const String row_id = String(cell(row, id_column)).strip_edges();
+		const String row_id = _statistics_cell_text(cell(row, id_column)).strip_edges();
 		if (row_id.is_empty()) {
 			continue;
 		}
@@ -220,8 +226,8 @@ Error Statistics::set_from_data_table(const Ref<DataTable> &p_table) {
 			statistic.instantiate();
 		}
 		statistic->set_id(row_id);
-		statistic->set_display_name(String(cell(row, display_name_column)));
-		statistic->set_description(String(cell(row, description_column)));
+		statistic->set_display_name(_statistics_cell_text(cell(row, display_name_column)));
+		statistic->set_description(_statistics_cell_text(cell(row, description_column)));
 		statistic->set_value_type(type_name == "float" ? Statistic::TYPE_FLOAT : Statistic::TYPE_INT);
 		statistic->set_default_value(double(cell(row, default_column)));
 		const Variant min_cell = cell(row, min_column);

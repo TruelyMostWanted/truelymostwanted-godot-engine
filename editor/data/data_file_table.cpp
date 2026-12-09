@@ -46,6 +46,7 @@
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
+#include "scene/resources/achievements.h"
 #include "servers/subtitle/subtitle.h"
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
@@ -831,7 +832,35 @@ protected:
 		}
 	}
 
+	// Why the resource cannot take a cell, empty when it can: a condition text of Achievements that does not parse
+	// (the achievement keeps its old conditions, a new one is not added).
+	String _get_cell_warning(int p_row, int p_column) const {
+		if (!Object::cast_to<Achievements>(resource.ptr()) || table->get_column_name(p_column) != SNAME("conditions") || !table->has_cell(p_row, p_column)) {
+			return String();
+		}
+		TypedArray<AchievementCondition> conditions;
+		String error;
+		return Achievements::parse_conditions_text(String(table->get_cell(p_row, p_column)), conditions, error) == OK ? String() : error;
+	}
+
 public:
+	virtual CellState get_cell_state(int p_row, int p_column) const override {
+		const CellState state = DataFileTable::get_cell_state(p_row, p_column);
+		if (state != CELL_STATE_NONE) {
+			return state;
+		}
+		return _get_cell_warning(p_row, p_column).is_empty() ? CELL_STATE_NONE : CELL_STATE_WARNING;
+	}
+
+	virtual String get_cell_message(int p_row, int p_column) const override {
+		const String message = DataFileTable::get_cell_message(p_row, p_column);
+		if (!message.is_empty()) {
+			return message;
+		}
+		const String warning = _get_cell_warning(p_row, p_column);
+		return warning.is_empty() ? String() : vformat(TTR("The conditions do not parse; the achievement keeps its old ones (a new one is not added): %s"), warning);
+	}
+
 	static bool is_table_resource(const Ref<Resource> &p_resource) {
 		return p_resource.is_valid() && p_resource->has_method(SNAME("to_data_table")) && p_resource->has_method(SNAME("set_from_data_table"));
 	}

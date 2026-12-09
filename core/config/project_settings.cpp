@@ -669,7 +669,8 @@ void ProjectSettings::_convert_to_last_version(int p_from_version) {
 	migrate_analytics_settings();
 }
 
-// Truely (#638): statistics/* and achievements/* of #659 moved under analytics/. An existing new key wins.
+// Truely (#638): statistics/* and achievements/* of #659 moved under analytics/. A new key set in the project wins;
+// one that only has the default of its registration (GLOBAL_DEF) takes the old value.
 void ProjectSettings::migrate_analytics_settings() {
 	for (const char *domain : { "statistics", "achievements" }) {
 		const bool is_statistics = String(domain) == "statistics";
@@ -680,7 +681,7 @@ void ProjectSettings::migrate_analytics_settings() {
 				continue;
 			}
 			const String new_name = "analytics/" + old_name;
-			if (!has_setting(new_name)) {
+			if (!has_setting(new_name) || get_setting(new_name) == property_get_revert(new_name)) {
 				set_setting(new_name, get_setting(old_name));
 			}
 			set_setting(old_name, Variant());

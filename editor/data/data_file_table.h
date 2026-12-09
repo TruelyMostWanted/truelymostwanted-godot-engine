@@ -57,6 +57,7 @@ public:
 		CELL_STATE_INVALID, // An issue of set_issues().
 		CELL_STATE_MISSING, // A missing translation.
 		CELL_STATE_MODIFIED, // A pending edit that is written on Save (SQLite).
+		CELL_STATE_WARNING, // A value the resource cannot take; it keeps its old value (an Achievements condition text).
 	};
 
 	// Where a table is in a resource: the source `kind`, the `key` the source finds it by (a top-level key, an

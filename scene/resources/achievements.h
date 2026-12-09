@@ -71,8 +71,8 @@ public:
 	Ref<DataTable> to_data_table() const;
 	// Replaces the entries by the rows of the table. A row with an id of an existing entry updates that entry; a row
 	// without id is skipped. A condition text that does not parse, or an icon that does not load, keeps the old value of
-	// that cell and makes the result ERR_PARSE_ERROR; ERR_INVALID_DATA (nothing changed) for a missing `id` column,
-	// a double id or an unknown match_mode.
+	// that cell and makes the result ERR_PARSE_ERROR (a new achievement with such conditions is not added);
+	// ERR_INVALID_DATA (nothing changed) for a missing `id` column, a double id or an unknown match_mode.
 	Error set_from_data_table(const Ref<DataTable> &p_table);
 
 	// The condition text of a list of conditions, and its inverse; `r_error` names the part that does not parse.

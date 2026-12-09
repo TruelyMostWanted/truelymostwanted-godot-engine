@@ -176,12 +176,25 @@ String Achievements::to_json() const {
 
 static const char *const COMPARE_SYMBOLS[] = { "==", "!=", "<", "<=", ">", ">=" };
 
+// The text of a table cell; an absent cell (null) is empty, not "<null>".
+static String _achievements_cell_text(const Variant &p_cell) {
+	return p_cell.get_type() == Variant::NIL ? String() : String(p_cell);
+}
+
+// A condition value as text that parses back to the same number: whole numbers without ".0", others with all digits.
+static String _achievements_value_text(double p_value) {
+	if (Math::is_finite(p_value) && p_value == Math::round(p_value) && Math::abs(p_value) < 1e15) {
+		return String::num_int64(int64_t(p_value));
+	}
+	return String::num_scientific(p_value);
+}
+
 String Achievements::conditions_to_text(const TypedArray<AchievementCondition> &p_conditions) {
 	Vector<String> parts;
 	for (const Variant &item : p_conditions) {
 		const Ref<AchievementCondition> condition = item;
 		if (condition.is_valid()) {
-			parts.push_back(String(condition->get_statistic()) + " " + COMPARE_SYMBOLS[CLAMP(int(condition->get_compare()), 0, 5)] + " " + String::num(condition->get_value()));
+			parts.push_back(String(condition->get_statistic()) + " " + COMPARE_SYMBOLS[CLAMP(int(condition->get_compare()), 0, 5)] + " " + _achievements_value_text(condition->get_value()));
 		}
 	}
 	return String("; ").join(parts);
@@ -314,13 +327,14 @@ Error Achievements::set_from_data_table(const Ref<DataTable> &p_table) {
 	};
 	const auto match_name = [&](int p_row) -> String {
 		const Variant value = cell(p_row, match_column);
-		return value.get_type() == Variant::NIL ? String("all") : String(value).strip_edges().to_lower();
+		const String mode = _achievements_cell_text(value).strip_edges().to_lower();
+		return mode.is_empty() ? String("all") : mode;
 	};
 
 	// Check all rows first: an error leaves the entries untouched.
 	HashSet<StringName> seen;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
-		const String row_id = String(cell(row, id_column)).strip_edges();
+		const String row_id = _achievements_cell_text(cell(row, id_column)).strip_edges();
 		if (row_id.is_empty()) {
 			continue;
 		}
@@ -332,7 +346,7 @@ Error Achievements::set_from_data_table(const Ref<DataTable> &p_table) {
 
 	// An icon cell keeps the texture when its path is unchanged (also a texture without path, cell empty).
 	const auto resolve_icon = [&](const Variant &p_cell, const Ref<Texture2D> &p_old, const String &p_id, const char *p_name, Error &r_result) -> Ref<Texture2D> {
-		const String path = p_cell.get_type() == Variant::NIL ? String() : String(p_cell).strip_edges();
+		const String path = _achievements_cell_text(p_cell).strip_edges();
 		const String old_path = p_old.is_valid() ? p_old->get_path() : String();
 		if (path == old_path) {
 			return p_old;
@@ -352,35 +366,41 @@ Error Achievements::set_from_data_table(const Ref<DataTable> &p_table) {
 	Error result = OK;
 	TypedArray<Achievement> new_entries;
 	for (int row = 0; row < p_table->get_row_count(); row++) {
-		const String row_id = String(cell(row, id_column)).strip_edges();
+		const String row_id = _achievements_cell_text(cell(row, id_column)).strip_edges();
 		if (row_id.is_empty()) {
 			continue;
 		}
-		Ref<Achievement> achievement;
+		// The conditions first: a new achievement whose condition text does not parse is not added.
+		TypedArray<AchievementCondition> conditions;
+		String parse_error;
+		const bool conditions_parsed = parse_conditions_text(_achievements_cell_text(cell(row, conditions_column)), conditions, parse_error) == OK;
 		const Ref<Achievement> *old = old_entries.getptr(row_id);
+		if (!conditions_parsed) {
+			result = ERR_PARSE_ERROR;
+			if (!old) {
+				ERR_PRINT(vformat("Achievements.set_from_data_table(): the conditions of the new achievement \"%s\" do not parse, it is not added: %s", row_id, parse_error));
+				continue;
+			}
+			ERR_PRINT(vformat("Achievements.set_from_data_table(): the conditions of \"%s\" do not parse, the old ones stay: %s", row_id, parse_error));
+		}
+		Ref<Achievement> achievement;
 		if (old) {
 			achievement = *old;
 		} else {
 			achievement.instantiate();
 		}
 		achievement->set_id(row_id);
-		achievement->set_display_name(String(cell(row, display_name_column)));
-		achievement->set_description(String(cell(row, description_column)));
+		achievement->set_display_name(_achievements_cell_text(cell(row, display_name_column)));
+		achievement->set_description(_achievements_cell_text(cell(row, description_column)));
 		achievement->set_icon(resolve_icon(cell(row, icon_column), achievement->get_icon(), row_id, "icon", result));
 		achievement->set_icon_locked(resolve_icon(cell(row, icon_locked_column), achievement->get_icon_locked(), row_id, "icon_locked", result));
 		achievement->set_hidden(bool(cell(row, hidden_column)));
-		const Variant hidden_text = cell(row, hidden_text_column);
-		achievement->set_hidden_text(hidden_text.get_type() == Variant::NIL ? String() : String(hidden_text));
-		achievement->set_category(String(cell(row, category_column)));
+		achievement->set_hidden_text(_achievements_cell_text(cell(row, hidden_text_column)));
+		achievement->set_category(_achievements_cell_text(cell(row, category_column)));
 		achievement->set_order(int(cell(row, order_column)));
 		achievement->set_match_mode(match_name(row) == "any" ? Achievement::MATCH_ANY : Achievement::MATCH_ALL);
-		TypedArray<AchievementCondition> conditions;
-		String parse_error;
-		if (parse_conditions_text(String(cell(row, conditions_column)), conditions, parse_error) == OK) {
+		if (conditions_parsed) {
 			achievement->set_conditions(conditions);
-		} else {
-			ERR_PRINT(vformat("Achievements.set_from_data_table(): the conditions of \"%s\" do not parse, the old ones stay: %s", row_id, parse_error));
-			result = ERR_PARSE_ERROR;
 		}
 		new_entries.push_back(achievement);
 	}

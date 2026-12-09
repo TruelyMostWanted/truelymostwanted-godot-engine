@@ -37,6 +37,10 @@ TEST_FORCE_LINK(test_analytics_tables)
 #include "scene/resources/image_texture.h"
 #include "scene/resources/statistics.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/data/data_file_table.h"
+#endif
+
 namespace TestAnalyticsTables {
 
 static Ref<Statistic> make_statistic(const String &p_id, Statistic::Type p_type, double p_min, double p_max) {
@@ -130,6 +134,22 @@ TEST_CASE("[Statistics] set_from_data_table() keeps the entry of an id, skips em
 	ERR_PRINT_ON;
 	CHECK(kills->get_display_name() == "Changed");
 	CHECK(statistics->get_entries().size() == 1);
+
+	// Two new empty rows are skipped (no "<null>" id, no double id); a row with only an id gets empty texts.
+	Ref<DataTable> new_rows = statistics->to_data_table();
+	new_rows->add_row();
+	new_rows->add_row();
+	new_rows->add_row();
+	new_rows->set_cell(3, new_rows->find_column("id"), "deaths");
+	CHECK(statistics->set_from_data_table(new_rows) == OK);
+	REQUIRE(statistics->get_entries().size() == 2);
+	const Ref<Statistic> deaths = statistics->get_entries()[1];
+	CHECK(deaths->get_id() == "deaths");
+	CHECK(deaths->get_display_name() == "");
+	CHECK(deaths->get_description() == "");
+	CHECK(deaths->get_value_type() == Statistic::TYPE_INT);
+	CHECK(deaths->get_min_value() == -Math::INF);
+	CHECK(deaths->get_max_value() == Math::INF);
 }
 
 TEST_CASE("[Achievements] condition text grammar") {
@@ -146,6 +166,19 @@ TEST_CASE("[Achievements] condition text grammar") {
 	CHECK(Ref<AchievementCondition>(conditions[4])->get_value() == -4.0);
 	CHECK(Ref<AchievementCondition>(conditions[5])->get_compare() == AchievementCondition::LESS_EQUAL);
 	CHECK(Achievements::conditions_to_text(conditions) == "games_played >= 1; meatpack/kills > 10.5; x != 3; y < 2; z == -4; w <= 0");
+
+	// Values keep all their digits.
+	TypedArray<AchievementCondition> precise;
+	precise.push_back(make_condition("a", AchievementCondition::EQUAL, 1234567.123456789));
+	precise.push_back(make_condition("b", AchievementCondition::EQUAL, 123456789012345678.0));
+	precise.push_back(make_condition("c", AchievementCondition::EQUAL, 1e-7));
+	TypedArray<AchievementCondition> parsed;
+	CHECK(Achievements::parse_conditions_text(Achievements::conditions_to_text(precise), parsed, error) == OK);
+	REQUIRE(parsed.size() == 3);
+	for (int i = 0; i < 3; i++) {
+		// 14 significant digits (String::num) would be off by about 1e-8 for the first value.
+		CHECK(Ref<AchievementCondition>(parsed[i])->get_value() == doctest::Approx(Ref<AchievementCondition>(precise[i])->get_value()).epsilon(1e-15));
+	}
 
 	// Empty text is no conditions; the bad texts fail with a message.
 	CHECK(Achievements::parse_conditions_text("  ; ", conditions, error) == OK);
@@ -210,7 +243,9 @@ TEST_CASE("[Achievements] to_data_table() and set_from_data_table() round trip")
 	REQUIRE(got->get_conditions().size() == 2);
 	CHECK(Achievements::conditions_to_text(got->get_conditions()) == "kills >= 1; meatpack/kills != 0.25");
 
-	// Into an empty resource: new objects with the same content.
+	// Into an empty resource: new objects with the same content. A texture without a path has no cell, so it is
+	// not part of the copy.
+	first->set_icon(Ref<Texture2D>());
 	Ref<Achievements> target;
 	target.instantiate();
 	CHECK(target->set_from_data_table(table) == OK);
@@ -247,11 +282,87 @@ TEST_CASE("[Achievements] a bad condition text keeps the old conditions, a bad t
 	CHECK(Achievements::conditions_to_text(achievement->get_conditions()) == "kills > 10");
 }
 
+TEST_CASE("[Achievements] set_from_data_table() skips empty rows and does not add a new achievement with a bad condition") {
+	Ref<Achievements> achievements;
+	achievements.instantiate();
+	Ref<DataTable> table = achievements->to_data_table();
+	table->add_row();
+	table->add_row();
+	table->add_row();
+	table->set_cell(2, table->find_column("id"), "only_id");
+	CHECK(achievements->set_from_data_table(table) == OK);
+	REQUIRE(achievements->get_entries().size() == 1);
+	const Ref<Achievement> only_id = achievements->get_entries()[0];
+	CHECK(only_id->get_id() == "only_id");
+	CHECK(only_id->get_display_name() == "");
+	CHECK(only_id->get_description() == "");
+	CHECK(only_id->get_hidden_text() == "");
+	CHECK(only_id->get_category() == "");
+	CHECK(only_id->get_icon().is_null());
+	CHECK(only_id->get_match_mode() == Achievement::MATCH_ALL);
+	CHECK(only_id->get_conditions().is_empty());
+
+	table->add_row();
+	table->set_cell(3, table->find_column("id"), "new_one");
+	table->set_cell(3, table->find_column("conditions"), "kills >>> 1");
+	ERR_PRINT_OFF;
+	CHECK(achievements->set_from_data_table(table) == ERR_PARSE_ERROR);
+	ERR_PRINT_ON;
+	REQUIRE(achievements->get_entries().size() == 1);
+	CHECK(Ref<Achievement>(achievements->get_entries()[0]) == only_id);
+}
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[Achievements][Editor] the Data Table dock marks a conditions cell that does not parse with a warning") {
+	Ref<Achievements> achievements;
+	achievements.instantiate();
+	Ref<Achievement> achievement;
+	achievement.instantiate();
+	achievement->set_id("a");
+	TypedArray<Achievement> list;
+	list.push_back(achievement);
+	achievements->set_entries(list);
+
+	Ref<DataFileTable> file;
+	for (const DataFileTable::Location &location : DataFileTable::find_tables(achievements)) {
+		if (location.kind == SNAME("resource")) {
+			file = DataFileTable::create_for(achievements, location);
+		}
+	}
+	REQUIRE(file.is_valid());
+	const int conditions_column = file->find_column("conditions");
+	const int name_column = file->find_column("display_name");
+	REQUIRE(conditions_column >= 0);
+	file->get_table()->set_cell(0, conditions_column, "kills >>> 1");
+	CHECK(file->get_cell_state(0, conditions_column) == DataFileTable::CELL_STATE_WARNING);
+	CHECK_FALSE(file->get_cell_message(0, conditions_column).is_empty());
+	CHECK(file->get_cell_state(0, name_column) == DataFileTable::CELL_STATE_NONE);
+	file->get_table()->set_cell(0, conditions_column, "kills > 1");
+	CHECK(file->get_cell_state(0, conditions_column) == DataFileTable::CELL_STATE_NONE);
+	CHECK(file->get_cell_message(0, conditions_column).is_empty());
+}
+#endif
+
 TEST_CASE("[ProjectSettings] migrate_analytics_settings() moves the old statistics and achievements keys") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	const char *const old_keys[] = { "statistics/enabled", "statistics/definitions", "statistics/values", "statistics/auto_save", "statistics/auto_save_interval", "statistics/auto_load_packs", "achievements/enabled", "achievements/definitions", "achievements/states", "achievements/auto_save", "achievements/auto_save_interval", "achievements/auto_load_packs" };
+	// The analytics/* keys are registered by the servers (GLOBAL_DEF): their values are restored at the end, never erased.
+	HashMap<String, Variant> saved;
+	for (const char *key : old_keys) {
+		for (const String &name : { String(key), "analytics/" + String(key) }) {
+			if (settings->has_setting(name)) {
+				saved[name] = settings->get_setting(name);
+			}
+		}
+	}
 	for (const char *key : old_keys) {
 		settings->set_setting(key, String("old ") + key);
+		// Another test may have changed a registered key: start from its default.
+		const String new_name = "analytics/" + String(key);
+		const Variant default_value = settings->has_setting(new_name) ? settings->property_get_revert(new_name) : Variant();
+		if (default_value.get_type() != Variant::NIL) {
+			settings->set_setting(new_name, default_value);
+		}
 	}
 	// A key that exists in both places keeps the new value.
 	settings->set_setting("analytics/statistics/enabled", "new");
@@ -270,7 +381,14 @@ TEST_CASE("[ProjectSettings] migrate_analytics_settings() moves the old statisti
 	CHECK(String(settings->get_setting("analytics/achievements/states")) == "old achievements/states");
 
 	for (const char *key : old_keys) {
-		settings->set_setting("analytics/" + String(key), Variant());
+		for (const String &name : { String(key), "analytics/" + String(key) }) {
+			const Variant *value = saved.getptr(name);
+			if (value) {
+				settings->set_setting(name, *value);
+			} else if (settings->has_setting(name)) {
+				settings->set_setting(name, Variant()); // Only keys this test added.
+			}
+		}
 	}
 }
 
