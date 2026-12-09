@@ -4711,9 +4711,9 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
-			// Truely (#651, #659): the player's statistics and `statistics/definitions` (with `statistics/enabled`), before the autoloads.
+			// Truely (#651, #659): the player's statistics and `analytics/statistics/definitions` (with `analytics/statistics/enabled`), before the autoloads.
 			StatisticsServer::get_singleton()->start();
-			// Truely (#652, #659): unlock state and `achievements/definitions` (with `achievements/enabled`).
+			// Truely (#652, #659): unlock state and `analytics/achievements/definitions` (with `analytics/achievements/enabled`).
 			AchievementsServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload

@@ -122,22 +122,43 @@ Error HTTPRequest::request(const String &p_url, const Vector<String> &p_custom_h
 	return request_raw(p_url, p_custom_headers, p_method, raw_data);
 }
 
+HTTPRequest::RequestOptions HTTPRequest::resolve_request_options(double p_timeout, int p_max_redirects, bool p_accept_gzip, const Ref<HTTPRequestTarget> &p_target) {
+	RequestOptions options;
+	options.timeout = p_timeout;
+	options.max_redirects = p_max_redirects;
+	options.accept_gzip = p_accept_gzip;
+	if (p_target.is_null()) {
+		return options;
+	}
+	// A target overrides a shared field only when it does not inherit.
+	if (p_target->get_timeout() != HTTPRequestTarget::TIMEOUT_INHERIT) {
+		options.timeout = p_target->get_timeout();
+	}
+	if (p_target->get_max_redirects() != HTTPRequestTarget::MAX_REDIRECTS_INHERIT) {
+		options.max_redirects = p_target->get_max_redirects();
+	}
+	if (p_target->get_gzip() != HTTPRequestTarget::GZIP_MODE_INHERIT) {
+		options.accept_gzip = p_target->get_gzip() == HTTPRequestTarget::GZIP_MODE_ON;
+	}
+	return options;
+}
+
 Error HTTPRequest::request_raw(const String &p_url, const Vector<String> &p_custom_headers, HTTPClient::Method p_method, const Vector<uint8_t> &p_request_data_raw) {
 	// Set by `request_target()` right before this call; cleared for every other request.
-	Ref<HTTPRequestTarget> target = next_target;
+	Ref<HTTPRequestTarget> sent_target = next_target;
 	next_target.unref();
 
 	ERR_FAIL_COND_V(!is_inside_tree(), ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V_MSG(requesting, ERR_BUSY, "HTTPRequest is processing a request. Wait for completion or cancel it before attempting a new one.");
 
-	active_target = target;
-	request_accept_gzip = target.is_valid() ? target->is_accepting_gzip() : accept_gzip;
-	request_max_redirects = target.is_valid() ? target->get_max_redirects() : max_redirects;
-	const double request_timeout = target.is_valid() ? target->get_timeout() : timeout;
+	active_target = sent_target;
+	const RequestOptions options = resolve_request_options(timeout, max_redirects, accept_gzip, sent_target);
+	request_accept_gzip = options.accept_gzip;
+	request_max_redirects = options.max_redirects;
 
-	if (request_timeout > 0) {
+	if (options.timeout > 0) {
 		timer->stop();
-		timer->start(request_timeout);
+		timer->start(options.timeout);
 	}
 
 	method = p_method;
@@ -177,14 +198,24 @@ Error HTTPRequest::request_raw(const String &p_url, const Vector<String> &p_cust
 }
 
 Error HTTPRequest::request_target(const Ref<HTTPRequestTarget> &p_target, const Dictionary &p_variables) {
-	ERR_FAIL_COND_V(p_target.is_null(), ERR_INVALID_PARAMETER);
+	// A null target sends the `target` property of the node.
+	const Ref<HTTPRequestTarget> sent = p_target.is_valid() ? p_target : target;
+	ERR_FAIL_COND_V_MSG(sent.is_null(), ERR_INVALID_PARAMETER, "No target given and the `target` property is not set.");
 
-	const String target_url = p_target->build_url(p_variables);
-	const PackedStringArray target_headers = p_target->build_headers(p_variables);
-	const PackedByteArray target_body = p_target->build_body(p_variables);
+	const String target_url = sent->build_url(p_variables);
+	const PackedStringArray target_headers = sent->build_headers(p_variables);
+	const PackedByteArray target_body = sent->build_body(p_variables);
 
-	next_target = p_target;
-	return request_raw(target_url, target_headers, p_target->get_method(), target_body);
+	next_target = sent;
+	return request_raw(target_url, target_headers, sent->get_method(), target_body);
+}
+
+void HTTPRequest::set_target(const Ref<HTTPRequestTarget> &p_target) {
+	target = p_target;
+}
+
+Ref<HTTPRequestTarget> HTTPRequest::get_target() const {
+	return target;
 }
 
 void HTTPRequest::_thread_func(void *p_userdata) {
@@ -569,13 +600,13 @@ void HTTPRequest::_defer_done(int p_status, int p_code, const PackedStringArray 
 
 void HTTPRequest::_request_done(int p_status, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_data) {
 	// A handler of `request_completed` may start the next request, so keep the target of this one.
-	Ref<HTTPRequestTarget> target = active_target;
+	Ref<HTTPRequestTarget> done_target = active_target;
 	active_target.unref();
 
 	cancel_request();
 
 	emit_signal(SNAME("request_completed"), p_status, p_code, p_headers, p_data);
-	emit_signal(SNAME("response_received"), HTTPResponse::create(Result(p_status), p_code, p_headers, p_data, target));
+	emit_signal(SNAME("response_received"), HTTPResponse::create(Result(p_status), p_code, p_headers, p_data, done_target));
 }
 
 void HTTPRequest::_notification(int p_what) {
@@ -722,6 +753,8 @@ void HTTPRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_use_threads", "enable"), &HTTPRequest::set_use_threads);
 	ClassDB::bind_method(D_METHOD("is_using_threads"), &HTTPRequest::is_using_threads);
 
+	ClassDB::bind_method(D_METHOD("set_target", "target"), &HTTPRequest::set_target);
+	ClassDB::bind_method(D_METHOD("get_target"), &HTTPRequest::get_target);
 	ClassDB::bind_method(D_METHOD("set_accept_gzip", "enable"), &HTTPRequest::set_accept_gzip);
 	ClassDB::bind_method(D_METHOD("is_accepting_gzip"), &HTTPRequest::is_accepting_gzip);
 
@@ -757,6 +790,7 @@ void HTTPRequest::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "keep_partial_download"), "set_keep_partial_download", "is_keeping_partial_download");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "append_to_download_file"), "set_append_to_download_file", "is_appending_to_download_file");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_threads"), "set_use_threads", "is_using_threads");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, HTTPRequestTarget::get_class_static()), "set_target", "get_target");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "accept_gzip"), "set_accept_gzip", "is_accepting_gzip");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "body_size_limit", PROPERTY_HINT_RANGE, "-1,2000000000,suffix:B"), "set_body_size_limit", "get_body_size_limit");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_redirects", PROPERTY_HINT_RANGE, "-1,64"), "set_max_redirects", "get_max_redirects");
