@@ -348,6 +348,9 @@ void DataTableContainer::update_status() {
 }
 
 void DataTableContainer::_keep_search_last() {
+	if (search->get_parent() != toolbar) {
+		return; // Torn down: the search field is no longer a toolbar child.
+	}
 	if (toolbar->get_child_count() > 0 && toolbar->get_child(-1) != search) {
 		toolbar->move_child(search, -1);
 	}

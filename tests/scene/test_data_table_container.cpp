@@ -93,6 +93,18 @@ class CustomStatusContainer : public DataTableContainer {
 	}
 };
 
+TEST_CASE("[SceneTree][DataTableContainer] Removing the container prints no move_child error") {
+	ErrorDetector errors;
+	DataTableContainer *box = make_container(make_table());
+	box->get_toolbar()->add_child(memnew(Button("Extra")));
+	MessageQueue::get_singleton()->flush();
+	CHECK(box->get_toolbar()->get_child(-1)->get_class() == "LineEdit");
+	SceneTree::get_singleton()->get_root()->remove_child(box);
+	memdelete(box);
+	MessageQueue::get_singleton()->flush();
+	CHECK_FALSE(errors.has_error);
+}
+
 TEST_CASE("[SceneTree][DataTableContainer] Layout") {
 	DataTableContainer *box = make_container(make_table());
 	CHECK(box->get_grid()->get_table() == box->get_table());
