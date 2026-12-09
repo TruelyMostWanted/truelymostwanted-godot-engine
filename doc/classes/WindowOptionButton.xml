@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WindowOptionButton" inherits="OptionButton" api_type="core" keywords="window, subwindow, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the windows of the running game.
+	</brief_description>
+	<description>
+		[WindowOptionButton] is an [OptionButton] that lists the root window and every other [Window] node in the scene tree, by [member Window.title] or, without a title, by node name. Popups (menus, tooltips, dialogs that extend [Popup]) are not listed. The list follows [signal SceneTree.node_added] and [signal SceneTree.node_removed] for windows and is rebuilt once per frame.
+		Selecting an entry emits [signal window_selected]. Use it, for example, to choose which window a tool panel or a capture follows.
+		[codeblocks]
+		[gdscript]
+		var windows = WindowOptionButton.new()
+		windows.window_selected.connect(func(window): print("Window: ", window.title))
+		add_child(windows)
+		[/gdscript]
+		[csharp]
+		var windows = new WindowOptionButton();
+		windows.WindowSelected += (window) =&gt; GD.Print("Window: ", window.Title);
+		AddChild(windows);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] On Android, iOS and the Web, windows are embedded in the root window; they are listed all the same.
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_selected_window" qualifiers="const">
+			<return type="Window" />
+			<description>
+				Returns the window of the selected entry, or [code]null[/code] if nothing is selected or the window was freed.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list from the scene tree. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_translate_mode" type="int" setter="set_auto_translate_mode" getter="get_auto_translate_mode" overrides="Node" enum="Node.AutoTranslateMode" default="2" />
+	</members>
+	<signals>
+		<signal name="window_selected">
+			<param index="0" name="window" type="Window" />
+			<description>
+				Emitted when the player selects an entry.
+			</description>
+		</signal>
+	</signals>
+</class>

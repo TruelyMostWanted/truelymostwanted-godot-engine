@@ -31,23 +31,15 @@
 #include "sqlite_editor_plugin.h"
 
 #include "../sqlite_database.h"
-#include "database_editor.h"
 
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
-#include "editor/docks/editor_dock_manager.h"
+#include "editor/data/data_table_editor.h"
+#include "editor/file_system/editor_file_system.h"
 #include "editor/themes/editor_scale.h"
-#include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/tree.h"
 #include "scene/scene_string_names.h"
-
-enum {
-	COLUMN_TABLE,
-	COLUMN_COLUMNS,
-	COLUMN_ROWS,
-	COLUMN_MAX,
-};
 
 // Above this file size, rows are counted on demand: COUNT(*) reads the whole table.
 static constexpr int64_t ROW_COUNT_SIZE_LIMIT = 16 * 1024 * 1024;
@@ -91,20 +83,18 @@ void SQLiteTableOverview::_update() {
 		}
 
 		TreeItem *item = tree->create_item(root);
-		item->set_text(COLUMN_TABLE, table);
-		item->set_text(COLUMN_COLUMNS, itos(columns.size()));
-		item->set_text(COLUMN_ROWS, count_on_demand ? String("?") : itos(database->get_row_count(table)));
+		// "name (rows)", like the side bar of the Data Tables dock; the columns are in the tooltip.
+		item->set_text(0, vformat("%s (%s)", table, count_on_demand ? String("?") : itos(database->get_row_count(table))));
+		item->set_metadata(0, table);
 		String tooltip = String("\n").join(lines);
 		if (count_on_demand) {
 			tooltip += "\n\n" + TTR("Double-click to count the rows.");
 		}
-		for (int tree_column = 0; tree_column < COLUMN_MAX; tree_column++) {
-			item->set_tooltip_text(tree_column, tooltip);
-		}
+		item->set_tooltip_text(0, tooltip);
 	}
 	database->close();
 
-	summary_label->set_text(vformat(TTR("%d tables, %s."), tables.size(), String::humanize_size(file_size)));
+	summary_label->set_text(vformat(TTRN("%d table, %s", "%d tables, %s", tables.size()), tables.size(), String::humanize_size(file_size)));
 }
 
 void SQLiteTableOverview::_count_rows() {
@@ -115,15 +105,25 @@ void SQLiteTableOverview::_count_rows() {
 	Ref<SQLiteDatabase> database;
 	database.instantiate();
 	if (database->open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK) {
-		item->set_text(COLUMN_ROWS, itos(database->get_row_count(item->get_text(COLUMN_TABLE))));
+		const String table = item->get_metadata(0);
+		item->set_text(0, vformat("%s (%d)", table, database->get_row_count(table)));
 	}
 }
 
 void SQLiteTableOverview::_notification(int p_what) {
 	switch (p_what) {
-		case NOTIFICATION_THEME_CHANGED: {
-			refresh_button->set_button_icon(get_editor_theme_icon(SNAME("Reload")));
+		case NOTIFICATION_ENTER_TREE: {
+			// The tables change in the Data Tables dock or outside of the editor.
+			if (EditorFileSystem::get_singleton()) {
+				EditorFileSystem::get_singleton()->connect(SNAME("filesystem_changed"), callable_mp(this, &SQLiteTableOverview::_update));
+			}
 			_update();
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (EditorFileSystem::get_singleton()) {
+				EditorFileSystem::get_singleton()->disconnect(SNAME("filesystem_changed"), callable_mp(this, &SQLiteTableOverview::_update));
+			}
 		} break;
 	}
 }
@@ -136,27 +136,10 @@ SQLiteTableOverview::SQLiteTableOverview(const String &p_path) {
 	summary_label->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
 	add_child(summary_label);
 
-	// No dock button: the Database dock opens with the file (SQLiteEditorPlugin::handles(), #464).
-	refresh_button = memnew(Button(TTR("Refresh")));
-	refresh_button->set_tooltip_text(TTR("Read the tables of the file again."));
-	refresh_button->set_h_size_flags(SIZE_SHRINK_BEGIN);
-	refresh_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteTableOverview::_update));
-	add_child(refresh_button);
-
+	// No dock button: the Data Tables dock opens with the file (SQLiteEditorPlugin::handles(), #464).
 	tree = memnew(Tree);
-	tree->set_columns(COLUMN_MAX);
 	tree->set_hide_root(true);
-	tree->set_column_titles_visible(true);
-	tree->set_column_title(COLUMN_TABLE, TTR("Table"));
-	tree->set_column_title(COLUMN_COLUMNS, TTR("Columns"));
-	tree->set_column_title(COLUMN_ROWS, TTR("Rows"));
-	tree->set_column_expand(COLUMN_TABLE, true);
-	tree->set_column_clip_content(COLUMN_TABLE, true);
-	for (int column = COLUMN_COLUMNS; column < COLUMN_MAX; column++) {
-		tree->set_column_expand(column, false);
-		tree->set_column_custom_minimum_width(column, 72 * EDSCALE);
-	}
-	tree->set_custom_minimum_size(Size2(0, 200) * EDSCALE);
+	tree->set_custom_minimum_size(Size2(0, 120) * EDSCALE);
 	tree->connect("item_activated", callable_mp(this, &SQLiteTableOverview::_count_rows));
 	add_child(tree);
 }
@@ -178,7 +161,7 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 	Label *hint = memnew(Label);
 	hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	hint->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
-	hint->set_text(TTR("This database has no database file yet. Save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables."));
+	hint->set_text(TTR("Save the database to a .db file first. It has no database file yet: save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables in the Data Tables dock."));
 	add_custom_control(hint);
 }
 
@@ -187,7 +170,7 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 void SQLiteEditorPlugin::edit(Object *p_object) {
 	// The dock stays at the last database when something else is edited (ARCHITECTURE.md 7.3).
 	if (handles(p_object)) {
-		database_editor->edit(Object::cast_to<SQLiteDatabase>(p_object)->get_path());
+		DataTableEditor::get_singleton()->edit(Ref<Resource>(Object::cast_to<SQLiteDatabase>(p_object)));
 	}
 }
 
@@ -199,7 +182,7 @@ bool SQLiteEditorPlugin::handles(Object *p_object) const {
 
 void SQLiteEditorPlugin::make_visible(bool p_visible) {
 	if (p_visible) {
-		database_editor->make_visible();
+		DataTableEditor::get_singleton()->make_visible();
 	}
 }
 
@@ -208,14 +191,14 @@ String SQLiteEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
 	if (!p_for_scene.is_empty()) {
 		return String();
 	}
-	const PackedStringArray paths = database_editor->get_unsaved_paths();
+	const PackedStringArray paths = DataTableEditor::get_singleton()->get_unsaved_paths();
 	return paths.is_empty() ? String() : TTR("Save the pending edits of these databases before closing?") + "\n" + String("\n").join(paths);
 }
 
 void SQLiteEditorPlugin::save_external_data() {
 	// A failed save keeps the edits pending, so get_unsaved_status() asks again; the dock shows why.
-	if (!database_editor->save_all()) {
-		database_editor->make_visible();
+	if (!DataTableEditor::get_singleton()->save_all()) {
+		DataTableEditor::get_singleton()->make_visible();
 	}
 }
 
@@ -223,9 +206,4 @@ SQLiteEditorPlugin::SQLiteEditorPlugin() {
 	Ref<EditorInspectorPluginSQLite> plugin;
 	plugin.instantiate();
 	add_inspector_plugin(plugin);
-
-	database_editor = memnew(DatabaseEditor);
-	database_editor->set_custom_minimum_size(Size2(0, 250) * EDSCALE);
-	EditorDockManager::get_singleton()->add_dock(database_editor);
-	database_editor->close();
 }

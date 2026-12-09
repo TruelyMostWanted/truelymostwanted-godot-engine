@@ -30,15 +30,15 @@
 
 #pragma once
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 #include "servers/rendering/rendering_server.h"
 
 // Data of the `render_effect` settings domain (#24): the global quality of SSAO, SSIL, SDFGI, VoxelGI,
 // volumetric fog, subsurface scattering and depth of field, and the player's environment overrides (effects
 // turned off for every environment, brightness, contrast and saturation).
 // RenderEffectSettingsServer pushes the values to RenderingServer.
-class RenderEffectSettings : public Resource {
-	GDCLASS(RenderEffectSettings, Resource);
+class RenderEffectSettings : public Settings {
+	GDCLASS(RenderEffectSettings, Settings);
 
 	RenderingServerEnums::EnvironmentSSAOQuality ssao_quality = RenderingServerEnums::ENV_SSAO_QUALITY_MEDIUM;
 	bool ssao_half_size = true;

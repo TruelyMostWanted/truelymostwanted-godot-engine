@@ -164,6 +164,36 @@ void RendererCanvasCull::_collect_ysort_children(RendererCanvasCull::Item *p_can
 	}
 }
 
+bool RendererCanvasCull::_is_plain_item(const Item *p_item) const {
+	// An item that draws only its own commands: no clip, no repeat, no visibility notifier, back buffer copy,
+	// viewport render or canvas group, and in canvas space.
+	return !p_item->clip && !p_item->repeat_source && p_item->repeat_source_item == nullptr && !p_item->visibility_notifier && !p_item->copy_back_buffer && !p_item->vp_render && !p_item->canvas_group && !p_item->use_identity_transform;
+}
+
+bool RendererCanvasCull::_is_ysort_cullable(const Item *p_item) const {
+	// No children of its own: Y-sorted ones are in the flattened list.
+	// update_when_visible and interpolated items need no exclusion: redraw_request only runs for on-screen items, and an interpolated xform is already in ysort_xform.
+	return (p_item->sort_y || p_item->child_items.is_empty()) && _is_plain_item(p_item);
+}
+
+bool RendererCanvasCull::_is_leaf_off_screen(Item *p_item, const Rect2 &p_view_in_parent) const {
+	// Conservative: true only if the item's rect in parent space misses the view rect in parent space, so the item
+	// would not be drawn by _cull_canvas_item() either. Items that redraw when visible keep the exact test.
+	if (!p_item->child_items.is_empty() || p_item->update_when_visible || !_is_plain_item(p_item)) {
+		return false;
+	}
+	if (_interpolation_data.interpolation_enabled && p_item->interpolated && p_item->on_interpolate_transform_list) {
+		return false;
+	}
+	const Rect2 &rect = p_item->get_rect();
+	if (p_item->parent_space_rect_dirty || rect != p_item->parent_space_rect_source) {
+		p_item->parent_space_rect_source = rect;
+		p_item->parent_space_rect = p_item->xform_curr.xform(rect);
+		p_item->parent_space_rect_dirty = false;
+	}
+	return !p_view_in_parent.intersects(p_item->parent_space_rect, true);
+}
+
 int RendererCanvasCull::_count_ysort_children(RendererCanvasCull::Item *p_canvas_item) {
 	int ysort_children_count = 0;
 	int child_item_count = p_canvas_item->child_items.size();
@@ -304,6 +334,10 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2D &p_parent_xform, const Rect2 &p_clip_rect, const Color &p_modulate, int p_z, RendererCanvasRender::Item **r_z_list, RendererCanvasRender::Item **r_z_last_list, Item *p_canvas_clip, Item *p_material_owner, bool p_is_already_y_sorted, uint32_t p_canvas_cull_mask, const Point2 &p_repeat_size, int p_repeat_times, RendererCanvasRender::Item *p_repeat_source_item) {
 	Item *ci = p_canvas_item;
 
+	// Set by the cull before the Y-sort in this pass; read and clear it before any early return.
+	const bool use_ysort_global_rect = p_is_already_y_sorted && ci->ysort_global_rect_valid;
+	ci->ysort_global_rect_valid = false;
+
 	if (!ci->visible) {
 		return;
 	}
@@ -381,7 +415,11 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 	}
 
 	Rect2 global_rect;
-	if (!p_canvas_item->use_identity_transform) {
+	if (use_ysort_global_rect) {
+		// Same rect as below (plain item: no identity transform, no repeat), already offset by the clip position.
+		global_rect = ci->ysort_global_rect;
+		global_rect.position -= p_clip_rect.position;
+	} else if (!p_canvas_item->use_identity_transform) {
 		global_rect = final_xform.xform(rect);
 	} else {
 		global_rect = _current_camera_transform.xform(rect);
@@ -452,6 +490,24 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 			int i = 1;
 			_collect_ysort_children(ci, p_material_owner, Color(1, 1, 1, 1), child_items, i, child_item_count, p_z, p_canvas_cull_mask);
 
+			// Cull before sorting: drop plain items that are fully off screen, so only the rest is sorted.
+			// Same rect and test as _cull_canvas_item() and _attach_canvas_item_for_draw(), so the drawn items do not change.
+			int kept_count = 1;
+			for (i = 1; i < child_item_count; i++) {
+				Item *item = child_items[i];
+				if (_is_ysort_cullable(item)) {
+					Rect2 item_rect = (final_xform * item->ysort_xform).xform(item->get_rect());
+					item_rect.position += p_clip_rect.position;
+					if (!p_clip_rect.intersects(item_rect, true)) {
+						continue;
+					}
+					item->ysort_global_rect = item_rect;
+					item->ysort_global_rect_valid = true;
+				}
+				child_items[kept_count++] = item;
+			}
+			child_item_count = kept_count;
+
 			SortArray<Item *, ItemYSort> sorter;
 			sorter.sort(child_items, child_item_count);
 
@@ -476,8 +532,19 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 			canvas_group_from = r_z_last_list[zidx];
 		}
 
+		// Off-screen leaves are skipped without the parent's transform: the view rect is moved into this item's space
+		// once (grown by 2 px against rounding), each leaf keeps its rect in this space until it moves or changes.
+		Rect2 view_in_parent;
+		const bool cull_leaves = child_item_count >= 8 && !snapping_2d_transforms_to_pixel && repeat_source_item == nullptr && final_xform.determinant() != 0;
+		if (cull_leaves) {
+			view_in_parent = final_xform.affine_inverse().xform(Rect2(Point2(), p_clip_rect.size).grow(2));
+		}
+
 		for (int i = 0; i < child_item_count; i++) {
 			if (!child_items[i]->behind && !use_canvas_group) {
+				continue;
+			}
+			if (cull_leaves && (!child_items[i]->visible || _is_leaf_off_screen(child_items[i], view_in_parent))) {
 				continue;
 			}
 			_cull_canvas_item(child_items[i], final_xform, p_clip_rect, modulate, p_z, r_z_list, r_z_last_list, (Item *)ci->final_clip_owner, p_material_owner, false, p_canvas_cull_mask, repeat_size, repeat_times, repeat_source_item);
@@ -485,6 +552,9 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 		_attach_canvas_item_for_draw(ci, p_canvas_clip, r_z_list, r_z_last_list, final_xform, p_clip_rect, global_rect, modulate, p_z, p_material_owner, use_canvas_group, canvas_group_from);
 		for (int i = 0; i < child_item_count; i++) {
 			if (child_items[i]->behind || use_canvas_group) {
+				continue;
+			}
+			if (cull_leaves && (!child_items[i]->visible || _is_leaf_off_screen(child_items[i], view_in_parent))) {
 				continue;
 			}
 			_cull_canvas_item(child_items[i], final_xform, p_clip_rect, modulate, p_z, r_z_list, r_z_last_list, (Item *)ci->final_clip_owner, p_material_owner, false, p_canvas_cull_mask, repeat_size, repeat_times, repeat_source_item);
@@ -647,6 +717,7 @@ void RendererCanvasCull::canvas_item_set_transform(RID p_item, const Transform2D
 	}
 
 	canvas_item->xform_curr = p_transform;
+	canvas_item->parent_space_rect_dirty = true;
 }
 
 void RendererCanvasCull::canvas_item_set_visibility_layer(RID p_item, uint32_t p_visibility_layer) {
@@ -2067,6 +2138,7 @@ void RendererCanvasCull::canvas_item_transform_physics_interpolation(RID p_item,
 	ERR_FAIL_NULL(canvas_item);
 	canvas_item->xform_prev = p_transform * canvas_item->xform_prev;
 	canvas_item->xform_curr = p_transform * canvas_item->xform_curr;
+	canvas_item->parent_space_rect_dirty = true;
 }
 
 void RendererCanvasCull::canvas_item_set_canvas_group_mode(RID p_item, RSE::CanvasGroupMode p_mode, float p_clear_margin, bool p_fit_empty, float p_fit_margin, bool p_blur_mipmaps) {

@@ -94,9 +94,6 @@
 		</method>
 	</methods>
 	<members>
-		<member name="accept_gzip" type="bool" setter="set_accept_gzip" getter="is_accepting_gzip" default="true">
-			If [code]true[/code], the request accepts compressed response bodies and decompresses them. Replaces [member HTTPRequest.accept_gzip] for this request.
-		</member>
 		<member name="body_data" type="PackedByteArray" setter="set_body_data" getter="get_body_data" default="PackedByteArray()">
 			The raw body sent with [constant BODY_TYPE_BINARY]. Placeholders are not replaced.
 		</member>
@@ -109,11 +106,15 @@
 		<member name="body_type" type="int" setter="set_body_type" getter="get_body_type" enum="HTTPRequestTarget.BodyType" default="0">
 			The kind of body that is sent. It selects the body property that is used and the [code]Content-Type[/code] header (see [method get_content_type]). The Inspector shows only the body properties of the selected type.
 		</member>
+		<member name="gzip" type="int" setter="set_gzip" getter="get_gzip" enum="HTTPRequestTarget.GzipMode" default="0">
+			Whether the request accepts compressed response bodies and decompresses them. With [constant GZIP_MODE_INHERIT], [member HTTPRequest.accept_gzip] of the node decides.
+			[b]Note:[/b] Targets saved with an [code]accept_gzip[/code] value are read into this property when they are loaded.
+		</member>
 		<member name="headers" type="Dictionary" setter="set_headers" getter="get_headers" default="{}">
 			The request headers as header names mapped to values, for example [code]{ "Authorization": "Bearer {token}" }[/code]. Placeholders are replaced in names and values.
 		</member>
-		<member name="max_redirects" type="int" setter="set_max_redirects" getter="get_max_redirects" default="8">
-			The maximum number of redirects that are followed. [code]-1[/code] allows any number. Replaces [member HTTPRequest.max_redirects] for this request.
+		<member name="max_redirects" type="int" setter="set_max_redirects" getter="get_max_redirects" default="-2">
+			The maximum number of redirects that are followed. [code]-1[/code] allows any number. [code]-2[/code] uses [member HTTPRequest.max_redirects] of the node that sends the request. Other values replace it for this request only.
 			[b]Note:[/b] On the Web platform, the browser follows redirects and this value is ignored.
 		</member>
 		<member name="method" type="int" setter="set_method" getter="get_method" enum="HTTPClient.Method" default="0">
@@ -122,8 +123,8 @@
 		<member name="query" type="Dictionary" setter="set_query" getter="get_query" default="{}">
 			The query parameters appended to [member url], encoded with [method encode_query]. Placeholders are replaced in keys and [String] values before encoding.
 		</member>
-		<member name="timeout" type="float" setter="set_timeout" getter="get_timeout" default="0.0">
-			The time in seconds before the request times out. [code]0.0[/code] disables the timeout. Replaces [member HTTPRequest.timeout] for this request.
+		<member name="timeout" type="float" setter="set_timeout" getter="get_timeout" default="-1.0">
+			The time in seconds before the request times out. [code]0.0[/code] disables the timeout. [code]-1.0[/code] (any negative value is stored as [code]-1.0[/code]) uses [member HTTPRequest.timeout] of the node that sends the request. Other values replace it for this request only.
 		</member>
 		<member name="url" type="String" setter="set_url" getter="get_url" default="&quot;&quot;">
 			The URL of the request, without the [member query] parameters, for example [code]https://example.com/api/players/{id}[/code].
@@ -144,6 +145,15 @@
 		</constant>
 		<constant name="BODY_TYPE_BINARY" value="4" enum="BodyType">
 			The body is [member body_data], sent as [code]application/octet-stream[/code].
+		</constant>
+		<constant name="GZIP_MODE_INHERIT" value="0" enum="GzipMode">
+			The [member HTTPRequest.accept_gzip] value of the node that sends the request is used.
+		</constant>
+		<constant name="GZIP_MODE_ON" value="1" enum="GzipMode">
+			The request accepts compressed response bodies, whatever the node says.
+		</constant>
+		<constant name="GZIP_MODE_OFF" value="2" enum="GzipMode">
+			The request does not ask for compressed response bodies, whatever the node says.
 		</constant>
 	</constants>
 </class>

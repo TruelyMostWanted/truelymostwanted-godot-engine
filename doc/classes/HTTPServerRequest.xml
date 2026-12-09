@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTTPServerRequest" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One request received by an [HTTPServer].
+	</brief_description>
+	<description>
+		[HTTPServerRequest] is passed to a route handler of [method HTTPServer.add_route] and to [signal HTTPServer.request_received], together with the [HTTPServerResponse] to answer it. All properties are read-only.
+		For [code]GET /items/42?sort=name+asc[/code] on the route [code]"/items/{id}"[/code], [member path] is [code]"/items/42"[/code], [member query_string] is [code]"sort=name+asc"[/code], [member query] is [code]{"sort": "name asc"}[/code] and [member parameters] is [code]{"id": "42"}[/code].
+		[codeblocks]
+		[gdscript]
+		func _on_item(request: HTTPServerRequest, response: HTTPServerResponse):
+			var id: String = request.parameters["id"]
+			var data = request.get_json()
+			response.send_json(200, {"id": id, "received": data})
+		[/gdscript]
+		[csharp]
+		private void OnItem(HttpServerRequest request, HttpServerResponse response)
+		{
+			string id = request.Parameters["id"].AsString();
+			Variant data = request.GetJson();
+			response.SendJson(200, new Godot.Collections.Dictionary { { "id", id }, { "received", data } });
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_form" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the [member body] of an [code]application/x-www-form-urlencoded[/code] request as names mapped to values, decoded like [member query]. Any other content type, also [code]multipart/form-data[/code], prints an error and returns an empty [Dictionary].
+			</description>
+		</method>
+		<method name="get_header" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="default" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the value of the request header [param name], compared without case, or [param default] if the request has no such header.
+			</description>
+		</method>
+		<method name="get_json" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Parses the [member body] as JSON and returns the result, or [code]null[/code] if the body is empty or not valid JSON. No error is printed for a body that is not JSON.
+			</description>
+		</method>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the [member body] decoded as UTF-8 text, or an empty [String] if the body is not valid UTF-8. No error is printed for invalid UTF-8.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="body" type="PackedByteArray" setter="" getter="get_body">
+			The request body, as long as its [code]Content-Length[/code]. Empty for a request without a body.
+		</member>
+		<member name="headers" type="Dictionary" setter="" getter="get_headers">
+			The request headers as lower-case names mapped to values. Values of repeated headers are joined with [code]", "[/code]. See [member raw_headers] for the lines as received.
+		</member>
+		<member name="method" type="int" setter="" getter="get_method" enum="HTTPClient.Method">
+			The request method.
+		</member>
+		<member name="parameters" type="Dictionary" setter="" getter="get_parameters">
+			The values of the [code]{name}[/code] segments of the matched route pattern, by name. Empty for [signal HTTPServer.request_received].
+		</member>
+		<member name="path" type="String" setter="" getter="get_path">
+			The path of the request target without the query, each segment percent-decoded by the server's own decoder. A segment that does not decode to valid UTF-8 is rejected with [code]400[/code]. Segments [code].[/code] and [code]..[/code] and segments that decode to [code]/[/code] or NUL are rejected with [code]400[/code], so the path never contains them.
+		</member>
+		<member name="query" type="Dictionary" setter="" getter="get_query">
+			The query of the request target as names mapped to values, percent-decoded by the server's own decoder, with [code]+[/code] as a space. A key or value that does not decode to valid UTF-8 is kept as received. For a repeated name, the last value wins; [member query_string] keeps every value.
+		</member>
+		<member name="query_string" type="String" setter="" getter="get_query_string">
+			The query of the request target as received, without the [code]?[/code].
+		</member>
+		<member name="raw_headers" type="PackedStringArray" setter="" getter="get_raw_headers">
+			The request header lines as [code]"Name: value"[/code], in the order received.
+		</member>
+		<member name="remote_address" type="String" setter="" getter="get_remote_address">
+			The IP address of the client, without brackets for IPv6 (for example [code]::1[/code]). An IPv4 client shows as [code]127.0.0.1[/code], not as an IPv4-mapped IPv6 address.
+		</member>
+		<member name="remote_port" type="int" setter="" getter="get_remote_port">
+			The port of the client.
+		</member>
+		<member name="secure" type="bool" setter="" getter="is_secure">
+			[code]true[/code] if the request arrived over TLS, on a server that listens with [TLSOptions] (see [method HTTPServer.listen]).
+		</member>
+	</members>
+</class>

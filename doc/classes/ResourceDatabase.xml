@@ -7,7 +7,7 @@
 		[ResourceDatabase] loads resources once and holds strong references to them, so they stay in memory until they are removed, even when no scene uses them any more. Hand it a [Preloads] with [method preload_from], or single paths with [method preload_resource], or store resources you created yourself with [method add_resource].
 		Loaded resources are stored under their resource path. As long as they are stored, [method ResourceLoader.load] of that path returns the stored instance without reading the disk again. A key that is not a path (for example [code]"hero_sword"[/code]) is only known to the database: [method get_resource] finds it, [method ResourceLoader.load] does not.
 		[method find_resources] and [method find_keys] find entries by pattern and type. Patterns are case-insensitive; [code]%[/code] matches any run of characters: [code]"items/sword"[/code] (exact), [code]"items/%"[/code] (prefix), [code]"%.tres"[/code] (suffix), [code]"%sword%"[/code] (contains). A pattern matches an entry if it matches its path or one of its keys. The type is a native class or a script [code]class_name[/code]; inherited classes match too.
-		The [Preloads] named in [member ProjectSettings.filesystem/resources/preloads] are preloaded at startup, before the autoloads (not in the editor).
+		The [Preloads] named in [code]filesystem/resources/preloads[/code] (Preloads tab of the Project Settings) are preloaded at startup, before the autoloads (not in the editor).
 		Every stored resource stays in memory until [method remove_matching] or [method clear]. Preload small or frequently used resources; [method get_memory_usage] gives an estimate. All methods can be called from any thread; [signal preload_finished] is emitted on the main thread.
 		[b]Note:[/b] [constant ResourceLoader.CACHE_MODE_REPLACE] updates a stored resource in place. [constant ResourceLoader.CACHE_MODE_IGNORE] returns a new instance and leaves the database unchanged.
 		[b]Note:[/b] Without thread support (the default Web export) or on a single-core device, [method preload_from] always loads synchronously.
@@ -117,14 +117,6 @@
 				Loads everything [param preloads] names and stores it: the resources of [member Preloads.resources] under their path (or their [member Resource.resource_name] if they have no path), the files of [member Preloads.paths] and [member Preloads.manifests] under their resource path. Then the keys of [member Preloads.keys] are added. Resources that are already loaded are not loaded again.
 				If [param use_threads] is [code]true[/code] and threads are available, the files load on a worker thread and the method returns at once; otherwise it returns when everything is loaded. [signal preload_finished] is emitted on the main thread in both cases.
 				Returns the first error found ([constant OK] if there was none). Files that fail to load are skipped; the others are still loaded.
-			</description>
-		</method>
-		<method name="preload_from_list" deprecated="Use [method preload_from] instead.">
-			<return type="int" enum="Error" />
-			<param index="0" name="preloads" type="Preloads" />
-			<param index="1" name="use_threads" type="bool" default="true" />
-			<description>
-				Deprecated alias of [method preload_from].
 			</description>
 		</method>
 		<method name="preload_resource">

@@ -50,6 +50,9 @@ public:
 	static String format_short_time(double p_seconds);
 	// The text as the player sees it (decorated by kind), with the speaker in front; one line.
 	static String get_row_text(const Ref<Subtitle> &p_subtitle, const Ref<SubtitleSegment> &p_segment);
+	// A segment text in one table cell: its line breaks as " / ". from_cell_text() makes a typed " / " a line break.
+	static String to_cell_text(const String &p_text);
+	static String from_cell_text(const String &p_text);
 	// "Dialog", "Sound", …
 	static String get_kind_name(SubtitleSegment::Kind p_kind);
 	// Reads "5.5", "0:05.500", "1:00:05.500" or an SRT time ("00:00:05,500") as seconds.
@@ -58,6 +61,9 @@ public:
 	static int get_insert_index(const Ref<Subtitle> &p_subtitle, double p_start_time);
 	// The segments with a new segment from `p_start_time` to `p_end_time`, inserted at `get_insert_index()`.
 	static TypedArray<SubtitleSegment> get_segments_with_segment_at(const Ref<Subtitle> &p_subtitle, double p_start_time, double p_end_time);
+	// The note that saving as a subtitle file adds the time offset to the written times (the formats have no offset
+	// field), or an empty text when the subtitle has no offset or no subtitle file path.
+	static String get_save_note(const Ref<Subtitle> &p_subtitle);
 	// The validation problems of each segment index, as readable messages.
 	static HashMap<int, PackedStringArray> get_problems(const Ref<Subtitle> &p_subtitle);
 	// The same from an existing validation result, so a caller that needs both validates once.
@@ -124,6 +130,9 @@ public:
 	// The dock stays open while a segment or another object is inspected; it closes with its close button.
 	virtual bool can_auto_hide() const override { return false; }
 	virtual void make_visible(bool p_visible) override;
+	// A new subtitle (for a voice or video without one) with changes: quitting or reloading the editor asks first.
+	virtual String get_unsaved_status(const String &p_for_scene = "") const override;
+	virtual void save_external_data() override;
 
 	SubtitleEditorPlugin();
 };

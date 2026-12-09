@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="RenderQualitySettings" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="RenderQualitySettings" inherits="Settings" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Settings resource of [RenderQualitySettingsServer]: 3D scaling, mesh LOD, anti-aliasing, variable rate shading and occlusion culling.
 	</brief_description>
 	<description>
 		The data of the settings domain [code]"render_quality"[/code]. [RenderQualitySettingsServer] keeps three copies of it (defaults, applied and pending values, see [method SettingsServer.get_settings]) and stores it in [code]user://settings/render_quality.ini[/code]. Change the values through the methods of [RenderQualitySettingsServer] or [method SettingsServer.set_value], not on the resource, so that they are validated and applied.
 		The setters store values as they are; [RenderQualitySettingsServer] clamps values out of range and replaces invalid enum values with the default, with a warning, when they are set or loaded. Values the current renderer ignores are stored too, so that the same file works with every renderer.
-		It can also be used as the project defaults of the domain: save a [RenderQualitySettings] as a [code].tres[/code] file and name it in the project setting [code]settings/defaults/render_quality[/code].
+		It can also be used as the project defaults of the domain: save a [RenderQualitySettings] as a [code].tres[/code] file and name it in the project setting [code]settings/render_quality/defaults[/code].
 	</description>
 	<tutorials>
 	</tutorials>

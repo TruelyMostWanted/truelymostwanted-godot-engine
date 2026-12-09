@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/input/input_event.h"
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
@@ -143,8 +144,8 @@ public:
 };
 
 // One event of one action as a flat CSV row. An action without events is one row with an empty `input`.
-class InputMapSettingsEventRow : public Resource {
-	GDCLASS(InputMapSettingsEventRow, Resource);
+class InputMapSettingEvent : public Resource {
+	GDCLASS(InputMapSettingEvent, Resource);
 
 	StringName action;
 	int index = 0; // Position of the event in the action, -1 for an action without events.
@@ -177,24 +178,24 @@ public:
 	float get_deadzone() const;
 };
 
-// The file form of InputActions in CSV: one InputMapSettingsEventRow per event. The list is called `actions`
+// The file form of InputActions in CSV: one InputMapSettingEvent per event. The list is called `actions`
 // like the list of the settings, which the settings server reads by that name.
-class InputMapSettingsEventRows : public Resource {
-	GDCLASS(InputMapSettingsEventRows, Resource);
+class InputMapSettingEvents : public Resource {
+	GDCLASS(InputMapSettingEvents, Resource);
 
-	TypedArray<InputMapSettingsEventRow> actions;
+	TypedArray<InputMapSettingEvent> actions;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_actions(const TypedArray<InputMapSettingsEventRow> &p_actions);
-	TypedArray<InputMapSettingsEventRow> get_actions() const;
+	void set_actions(const TypedArray<InputMapSettingEvent> &p_actions);
+	TypedArray<InputMapSettingEvent> get_actions() const;
 };
 
 // Version 2 files (read only): one row per action with the events as one text cell (`Key:Ctrl+S; JoypadButton:A@0`).
-class InputMapSettingsRow : public Resource {
-	GDCLASS(InputMapSettingsRow, Resource);
+class InputMapSetting : public Resource {
+	GDCLASS(InputMapSetting, Resource);
 
 	StringName action;
 	float deadzone = 0.2f;
@@ -212,15 +213,15 @@ public:
 	String get_bindings() const;
 };
 
-class InputMapSettingsRows : public Resource {
-	GDCLASS(InputMapSettingsRows, Resource);
+class InputMapSettings : public Settings {
+	GDCLASS(InputMapSettings, Settings);
 
-	TypedArray<InputMapSettingsRow> actions;
+	TypedArray<InputMapSetting> actions;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_actions(const TypedArray<InputMapSettingsRow> &p_actions);
-	TypedArray<InputMapSettingsRow> get_actions() const;
+	void set_actions(const TypedArray<InputMapSetting> &p_actions);
+	TypedArray<InputMapSetting> get_actions() const;
 };

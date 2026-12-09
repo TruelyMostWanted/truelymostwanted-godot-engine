@@ -400,15 +400,40 @@ int GridContainer::get_columns() const {
 	return columns;
 }
 
+void GridContainer::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "h_separation" || p_property.name == "v_separation") {
+		_strip_theme_constant_property_storage(p_property);
+	}
+}
+
+void GridContainer::set_h_separation(int p_separation) {
+	_set_theme_constant_property(SNAME("h_separation"), p_separation);
+}
+
 int GridContainer::get_h_separation() const {
-	return theme_cache.h_separation;
+	return _get_theme_constant_property(SNAME("h_separation"));
+}
+
+void GridContainer::set_v_separation(int p_separation) {
+	_set_theme_constant_property(SNAME("v_separation"), p_separation);
+}
+
+int GridContainer::get_v_separation() const {
+	return _get_theme_constant_property(SNAME("v_separation"));
 }
 
 void GridContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_columns", "columns"), &GridContainer::set_columns);
 	ClassDB::bind_method(D_METHOD("get_columns"), &GridContainer::get_columns);
 
+	ClassDB::bind_method(D_METHOD("set_h_separation", "separation"), &GridContainer::set_h_separation);
+	ClassDB::bind_method(D_METHOD("get_h_separation"), &GridContainer::get_h_separation);
+	ClassDB::bind_method(D_METHOD("set_v_separation", "separation"), &GridContainer::set_v_separation);
+	ClassDB::bind_method(D_METHOD("get_v_separation"), &GridContainer::get_v_separation);
+
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "columns", PROPERTY_HINT_RANGE, "1,1024,1"), "set_columns", "get_columns");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "h_separation", PROPERTY_HINT_NONE, "suffix:px"), "set_h_separation", "get_h_separation");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "v_separation", PROPERTY_HINT_NONE, "suffix:px"), "set_v_separation", "get_v_separation");
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, GridContainer, h_separation);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, GridContainer, v_separation);

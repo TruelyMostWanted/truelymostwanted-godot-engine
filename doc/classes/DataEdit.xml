@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataEdit" inherits="CodeEdit" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A code editor that highlights and checks JSON, CSV, INI, XML, YAML and TOML text while you type.
+	</brief_description>
+	<description>
+		[DataEdit] is a [CodeEdit] for the text formats of [DataTable]. It colors the text by [member format] and, when the user stops typing for [member check_delay] seconds, parses the text and shows the result: the line of a parse error, or the lines of the issues of a [member schema], is marked with a background color and an [code]![/code] in a gutter, and the gutter's tooltip shows the message. The state of the last check is in [method get_check_state] and the signal [signal checked] reports a change of it, so a parent can show a status line or disable a save button.
+		[b]Target:[/b] with a [member target] (a [JSON], [CSV], [INI], [XML], [YAML] or [TOML] resource) the check parses the text into it with kept text, so the target is always the data of the text. Without a target, a temporary instance of the format is used and thrown away. A target that already holds the text of the edit (for example after a patch of a dock) is not parsed again, so it emits [signal Resource.changed] only when its text differs.
+		[b]Text only:[/b] [DataEdit] never writes data: the text is the only source, so comments, key order and formatting are kept. Read the data from [code]target.data[/code].
+		[b]Size:[/b] a check after a pause of typing runs up to 256 KiB. Above that, and up to [member max_check_size], only [method check] runs and the state is [constant CHECK_STATE_SKIPPED] until then. Nothing runs per frame: one internal [Timer] restarts when the text changes.
+		[b]Platforms:[/b] all platforms, in the editor and in exported games. The check parses on the main thread, so it is bounded by the delay and the size limits (also on the Web).
+		[codeblocks]
+		[gdscript]
+		var mod = YAML.new()
+		var edit = DataEdit.new()
+		edit.target = mod # format becomes DataTable.FORMAT_YAML
+		edit.schema = load("res://mods/mod_schema.tres")
+		edit.text = FileAccess.get_file_as_string("user://mods/castle/mod.yaml")
+		edit.checked.connect(func(state): save_button.disabled = state != DataEdit.CHECK_STATE_VALID)
+		add_child(edit)
+		[/gdscript]
+		[csharp]
+		var mod = new Yaml();
+		var edit = new DataEdit { Target = mod, Schema = GD.Load&lt;DataTableSchema&gt;("res://mods/mod_schema.tres") };
+		edit.Text = FileAccess.GetFileAsString("user://mods/castle/mod.yaml");
+		edit.Checked += state =&gt; saveButton.Disabled = state != DataEdit.CheckState.Valid;
+		AddChild(edit);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="check">
+			<return type="void" />
+			<description>
+				Checks the text now. Unlike the check after a pause of typing, it also runs above 256 KiB, up to [member max_check_size]. Emits [signal checked] if the result changed. The check is synchronous: the state, error and issue lines are up to date when the method returns.
+			</description>
+		</method>
+		<method name="get_check_state" qualifiers="const">
+			<return type="int" enum="DataEdit.CheckState" />
+			<description>
+				Returns the state of the last check.
+			</description>
+		</method>
+		<method name="get_error_column" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based column of the parse error, or [code]0[/code] if there is none or the column is unknown.
+			</description>
+		</method>
+		<method name="get_error_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based line of the parse error, or of the first schema issue with a line, or [code]0[/code] if there is none or the line is unknown.
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the message of the parse error, or of the first schema issue ("Line 5: ..."), or an empty string while the state is not [constant CHECK_STATE_INVALID].
+			</description>
+		</method>
+		<method name="get_issue_lines" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the 1-based lines that are marked, sorted and without duplicates.
+			</description>
+		</method>
+		<method name="get_validation" qualifiers="const">
+			<return type="DataTableValidation" />
+			<description>
+				Returns the result of the validation against [member schema] of the last check, or [code]null[/code] if there was no schema or the text did not parse. At most 200 issues are collected per check.
+			</description>
+		</method>
+		<method name="splice">
+			<return type="void" />
+			<param index="0" name="from" type="int" />
+			<param index="1" name="to" type="int" />
+			<param index="2" name="text" type="String" />
+			<description>
+				Replaces the characters from [param from] up to, but not including, [param to] by [param text], as one edit. The offsets count characters of [member TextEdit.text], where a line break is one character. The caret, the scroll position and the folded regions stay (the whole text is replaced by selecting all and inserting, never by [member TextEdit.text]). The undo history of the edit is cleared afterwards, as after a reload of the file: whoever patches the text owns the undo of the patch.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="check_delay" type="float" setter="set_check_delay" getter="get_check_delay" default="0.5">
+			The time in seconds after the last change of the text before the text is checked. [code]0[/code] turns the automatic check off; [method check] still works.
+		</member>
+		<member name="format" type="int" setter="set_format" getter="get_format" enum="DataTable.Format" default="0">
+			The format of the text. Only [constant DataTable.FORMAT_JSON], [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_INI], [constant DataTable.FORMAT_XML], [constant DataTable.FORMAT_YAML] and [constant DataTable.FORMAT_TOML] are allowed; the other values print an error. Setting [member target] sets the format. If the module of a format (YAML, TOML) is turned off, the text stays plain and one warning is printed.
+		</member>
+		<member name="gutters_draw_line_numbers" type="bool" setter="set_draw_line_numbers" getter="is_draw_line_numbers_enabled" overrides="CodeEdit" default="true" />
+		<member name="indent_automatic" type="bool" setter="set_auto_indent_enabled" getter="is_auto_indent_enabled" overrides="CodeEdit" default="true" />
+		<member name="max_check_size" type="int" setter="set_max_check_size" getter="get_max_check_size" default="-1">
+			The largest text in bytes that [method check] parses. [code]-1[/code] uses the project setting [member ProjectSettings.filesystem/data_tables/document_limit_mb]. Above the limit the state is [constant CHECK_STATE_SKIPPED].
+		</member>
+		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
+			If set, the parsed data is validated against this schema and the lines of the issues are marked. The parse error comes first: without a parsed text there is nothing to validate.
+		</member>
+		<member name="target" type="Resource" setter="set_target" getter="get_target">
+			The [JSON], [CSV], [INI], [XML], [YAML] or [TOML] resource that every check parses the text into (with kept text). Other resources print an error. Setting it sets [member format]. Without a target, a temporary instance is used.
+		</member>
+	</members>
+	<signals>
+		<signal name="checked">
+			<param index="0" name="state" type="int" enum="DataEdit.CheckState" />
+			<description>
+				Emitted after a check when the state, the error or the set of marked lines changed. Not emitted again when a check gives the same result.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="CHECK_STATE_UNCHECKED" value="0" enum="CheckState">
+			Not checked yet, the format was changed, or there is no checker for the format.
+		</constant>
+		<constant name="CHECK_STATE_SKIPPED" value="1" enum="CheckState">
+			The text is above the limit of the check. Call [method check] to check it up to [member max_check_size].
+		</constant>
+		<constant name="CHECK_STATE_VALID" value="2" enum="CheckState">
+			The text parses and, with a [member schema], has no issues.
+		</constant>
+		<constant name="CHECK_STATE_INVALID" value="3" enum="CheckState">
+			The text has a parse error or schema issues. See [method get_error_message] and [method get_issue_lines].
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="base_type_color" data_type="color" type="Color" default="Color(0.26, 1, 0.76, 1)">
+			The color of the sixth CSV column.
+		</theme_item>
+		<theme_item name="comment_color" data_type="color" type="Color" default="Color(0.8, 0.81, 0.82, 0.5)">
+			The color of comments.
+		</theme_item>
+		<theme_item name="function_color" data_type="color" type="Color" default="Color(0.34, 0.7, 1, 1)">
+			The color of XML tags, INI sections and TOML tables.
+		</theme_item>
+		<theme_item name="keyword_color" data_type="color" type="Color" default="Color(1, 0.44, 0.52, 1)">
+			The color of [code]true[/code], [code]false[/code], [code]null[/code] and XML declarations.
+		</theme_item>
+		<theme_item name="mark_color" data_type="color" type="Color" default="Color(0.9, 0.29, 0.3, 0.2)">
+			The background color of a line with a parse error or a schema issue.
+		</theme_item>
+		<theme_item name="mark_gutter_color" data_type="color" type="Color" default="Color(0.9, 0.29, 0.3, 1)">
+			The color of the [code]![/code] in the gutter of a marked line.
+		</theme_item>
+		<theme_item name="member_variable_color" data_type="color" type="Color" default="Color(0.74, 0.88, 1, 1)">
+			The color of keys (YAML, TOML) and of XML attributes.
+		</theme_item>
+		<theme_item name="number_color" data_type="color" type="Color" default="Color(0.63, 1, 0.88, 1)">
+			The color of numbers.
+		</theme_item>
+		<theme_item name="string_color" data_type="color" type="Color" default="Color(1, 0.93, 0.63, 1)">
+			The color of strings.
+		</theme_item>
+		<theme_item name="symbol_color" data_type="color" type="Color" default="Color(0.67, 0.79, 1, 1)">
+			The color of brackets, separators and delimiters.
+		</theme_item>
+	</theme_items>
+</class>

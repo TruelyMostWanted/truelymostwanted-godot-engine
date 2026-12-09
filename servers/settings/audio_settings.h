@@ -30,14 +30,15 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
 
 // Data of the audio settings domains (#16). No engine dependency: the servers push the values to AudioServer.
 
 // Settings of the `audio_device` domain (AudioDeviceSettingsServer): the output and the input device.
-class AudioDeviceSettings : public Resource {
-	GDCLASS(AudioDeviceSettings, Resource);
+class AudioDeviceSettings : public Settings {
+	GDCLASS(AudioDeviceSettings, Settings);
 
 	String output_device = "Default";
 	String input_device = "Default";
@@ -53,52 +54,10 @@ public:
 };
 
 // One bus of the `audio_bus` domain (AudioBusSettingsServer), identified by its name.
-class AudioBusSettings : public Resource {
-	GDCLASS(AudioBusSettings, Resource);
-
-	String bus_name;
-	float volume_db = 0.0f;
-	bool mute = false;
-	bool solo = false;
-
-protected:
-	static void _bind_methods();
-
-public:
-	static constexpr float MIN_VOLUME_DB = -80.0f;
-	static constexpr float MAX_VOLUME_DB = 24.0f;
-
-	void set_bus_name(const String &p_name);
-	String get_bus_name() const;
-	void set_volume_db(float p_volume_db);
-	float get_volume_db() const;
-	void set_volume_linear(float p_volume_linear);
-	float get_volume_linear() const;
-	void set_mute(bool p_mute);
-	bool is_mute() const;
-	void set_solo(bool p_solo);
-	bool is_solo() const;
-};
-
-// Settings of the `audio_bus` domain: one entry per player bus. In `res://` it is also a preset (AudioBusSettingsServer::apply_preset()).
-class AudioBusListSettings : public Resource {
-	GDCLASS(AudioBusListSettings, Resource);
-
-	TypedArray<AudioBusSettings> buses;
-
-protected:
-	static void _bind_methods();
-
-public:
-	void set_buses(const TypedArray<AudioBusSettings> &p_buses);
-	TypedArray<AudioBusSettings> get_buses() const;
-};
-
-// One row of the file of the `audio_bus` domain: the storage form of an AudioBusSettings (#185).
-// Only the values that the project stores (`settings/audio_bus/store_*`) are written; while a file is read, every
-// value is accepted, and the row remembers which values the file had.
-class AudioBusSettingsRow : public Resource {
-	GDCLASS(AudioBusSettingsRow, Resource);
+// Only the values that the project stores (`settings/audio_bus/store_*`) are written to the file; while a file is
+// read, every value is accepted, and the bus remembers which values the file had (has_value()).
+class AudioBusSetting : public Resource {
+	GDCLASS(AudioBusSetting, Resource);
 
 public:
 	enum StoredValue {
@@ -110,20 +69,23 @@ public:
 
 private:
 	// The values written to a file (AudioBusSettingsServer sets it while it saves). Static: the CSV writer takes
-	// its columns from a new instance of the row class.
+	// its columns from a new instance of the class.
 	static uint32_t written_values;
 
 	String bus_name;
 	float volume_db = 0.0f;
 	bool mute = false;
 	bool solo = false;
-	uint32_t present = 0; // The values set since the row was created (by the reader of a file).
+	uint32_t present = 0; // The values set since the bus was created (by the reader of a file).
 
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
 
 public:
+	static constexpr float MIN_VOLUME_DB = -80.0f;
+	static constexpr float MAX_VOLUME_DB = 24.0f;
+
 	static void set_written_values(uint32_t p_values);
 	static uint32_t get_written_values();
 
@@ -131,25 +93,27 @@ public:
 	String get_bus_name() const;
 	void set_volume_db(float p_volume_db);
 	float get_volume_db() const;
+	void set_volume_linear(float p_volume_linear);
+	float get_volume_linear() const;
 	void set_mute(bool p_mute);
 	bool is_mute() const;
 	void set_solo(bool p_solo);
 	bool is_solo() const;
 
-	// True if the value was set (for a row read from a file: the file has the value).
+	// True if the value was set (for a bus read from a file: the file has the value).
 	bool has_value(StoredValue p_value) const;
 };
 
-// The file of the `audio_bus` domain: one AudioBusSettingsRow per bus (CSV: one line per bus).
-class AudioBusSettingsRows : public Resource {
-	GDCLASS(AudioBusSettingsRows, Resource);
+// Settings of the `audio_bus` domain: one record per player bus. In `res://` it is also a preset (AudioBusSettingsServer::apply_preset()). It is the file of the domain as well (CSV: one line per bus).
+class AudioBusSettings : public Settings {
+	GDCLASS(AudioBusSettings, Settings);
 
-	TypedArray<AudioBusSettingsRow> buses;
+	TypedArray<AudioBusSetting> buses;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_buses(const TypedArray<AudioBusSettingsRow> &p_buses);
-	TypedArray<AudioBusSettingsRow> get_buses() const;
+	void set_buses(const TypedArray<AudioBusSetting> &p_buses);
+	TypedArray<AudioBusSetting> get_buses() const;
 };

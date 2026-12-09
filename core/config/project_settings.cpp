@@ -30,6 +30,7 @@
 
 #include "project_settings.h"
 
+#include "core/config/project_settings_migration.h"
 #include "core/input/input_map.h"
 #include "core/io/compression.h"
 #include "core/io/config_file.h"
@@ -595,7 +596,7 @@ bool ProjectSettings::load_resource_pack(const String &p_pack, bool p_replace_fi
 	return ProjectSettings::_load_resource_pack(p_pack, p_replace_files, p_offset, false);
 }
 
-bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack) {
+bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack, PackChanges *r_changes) {
 	if (PackedData::get_singleton()->is_disabled()) {
 		return false;
 	}
@@ -614,7 +615,7 @@ bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_f
 		using_datapack = true;
 	}
 
-	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset) == OK;
+	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset, Vector<uint8_t>(), r_changes) == OK;
 	if (!ok) {
 		return false;
 	}
@@ -966,6 +967,8 @@ Error ProjectSettings::_load_settings_binary(const String &p_path) {
 		set(key, value);
 	}
 
+	// Truely (#756): a project.binary of an earlier build has the old names too.
+	ProjectSettingsMigration::migrate(this);
 	return OK;
 }
 
@@ -1001,6 +1004,9 @@ Error ProjectSettings::_load_settings_text(const String &p_path) {
 			// If we're loading a project.godot from source code, we can operate some
 			// ProjectSettings conversions if need be.
 			_convert_to_last_version(config_version);
+			// Truely (#756): our renamed settings move to their new names. An override file (override.cfg or a
+			// custom one) loads after project.godot: its old names win over the new names of the project.
+			ProjectSettingsMigration::migrate(this, p_path.get_extension() != "godot");
 			last_save_time = FileAccess::get_modified_time(get_resource_path().path_join("project.godot"));
 			return OK;
 		}
@@ -1763,6 +1769,8 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF("application/config/custom_user_dir_name", "");
 	GLOBAL_DEF("application/config/project_settings_override", "");
 	GLOBAL_DEF("application/config/disable_project_settings_override", false);
+	// What PCKPackageServer does with cached resources whose file a mounted pack replaced.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/packs/replaced_resources", PROPERTY_HINT_ENUM, "Keep,Reload,Evict"), 1);
 
 	GLOBAL_DEF("application/run/main_loop_type", "SceneTree");
 	GLOBAL_DEF("application/config/auto_accept_quit", true);
@@ -1821,7 +1829,7 @@ ProjectSettings::ProjectSettings() {
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/general/ios/session_category", PROPERTY_HINT_ENUM, "Ambient,Multi Route,Play and Record,Playback,Record,Solo Ambient"), 0);
 	GLOBAL_DEF("audio/general/ios/mix_with_others", false);
-	GLOBAL_DEF("audio/info/read_file_tags", true);
+	GLOBAL_DEF("audio/general/read_file_tags", true);
 
 	_add_builtin_input_map();
 

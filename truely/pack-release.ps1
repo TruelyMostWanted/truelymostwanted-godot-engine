@@ -10,10 +10,10 @@
 
     The name comes from "<exe> --truely-version" (e.g. 0.1.0) and "<exe> --version"
     (e.g. 4.8.beta5.truely.a1b2c3d4e):
-      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64.zip
-      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_windows-x86_64_dotnet.zip
-      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates.tpz        (Windows templates only)
-      Truely-v0.2.0_Godot4.8-beta5_a1b2c3d_export-templates_dotnet.tpz  (Windows templates only)
+      Truely0.3.1-Godot4.8-RC3_a1b2c3d_windows-x86_64.zip
+      Truely0.3.1-Godot4.8-RC3_a1b2c3d_windows-x86_64_dotnet.zip
+      Truely0.3.1-Godot4.8-RC3_a1b2c3d_export-templates.tpz        (Windows templates only)
+      Truely0.3.1-Godot4.8-RC3_a1b2c3d_export-templates_dotnet.tpz  (Windows templates only)
 
     Each editor zip contains a folder with the exes and ._sc_ (self-contained mode:
     settings and export templates stay next to the exe). The .tpz files contain templates/
@@ -25,7 +25,7 @@
     Folder with the builds. Default: bin/ in the repo.
 
 .PARAMETER OutDir
-    Target folder. Default: P:/Projects/GitHub/truely-releases/<Truely-v...>/
+    Target folder. Default: P:/Projects/GitHub/truely-releases/<Truely...>/
 
 .PARAMETER Version
     For testing only: version string instead of "<exe> --version" (e.g. 4.8.beta5.truely.a1b2c3d4e).
@@ -90,7 +90,8 @@ function Read-Version([string]$exe, [string]$given, [string]$givenTruely) {
     return [pscustomobject]@{
         Text   = $text.Trim()
         Config = ($config -join '.')
-        Base   = "$($numbers -join '.')-$status"
+        Base   = "$($numbers -join '.')"
+        Status = $(if ($status -eq 'stable') { '' } elseif ($status -match '^rc(\d*)$') { "RC$($Matches[1])" } else { (Get-Culture).TextInfo.ToTitleCase($status) })
         Hash   = $hash
         Truely = $truely.Trim()
     }
@@ -122,11 +123,11 @@ $mono = $null
 if ($stdEditor) { $std = Read-Version $stdEditor $Version $TruelyVersion }
 if ($monoEditor) { $mono = Read-Version $monoEditor $(if ($Version) { $Version -replace '^(\d+\.\d+(?:\.\d+)?\.[^.]+)', '$1.mono' } else { '' }) $TruelyVersion }
 $ref = if ($std) { $std } elseif ($mono) { $mono } else { throw "No editor build in $BinDir." }
-if ($std -and $mono -and ($std.Hash -ne $mono.Hash -or $std.Base -ne $mono.Base -or $std.Truely -ne $mono.Truely)) {
+if ($std -and $mono -and ($std.Hash -ne $mono.Hash -or $std.Base -ne $mono.Base -or $std.Status -ne $mono.Status -or $std.Truely -ne $mono.Truely)) {
     throw "Standard ($($std.Text)) and Mono ($($mono.Text)) editors come from different builds. Rebuild one of them."
 }
 
-$name = "Truely-v$($ref.Truely)_Godot$($ref.Base)_$($ref.Hash)"
+$name = "Truely$($ref.Truely)-Godot$($ref.Base)$(if ($ref.Status) { "-$($ref.Status)" })_$($ref.Hash)"
 if (-not $OutDir) { $OutDir = "P:/Projects/GitHub/truely-releases/$name" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path

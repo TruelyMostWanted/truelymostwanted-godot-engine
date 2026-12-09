@@ -96,6 +96,14 @@ TEST_CASE("[SubtitleEditorPlugin] Short times and row texts") {
 	CHECK(SubtitleEditorHelper::get_row_text(subtitle, sound) == "[Applause]");
 }
 
+TEST_CASE("[SubtitleEditorPlugin] Line breaks of a text cell in the Subtitles dock") {
+	CHECK(SubtitleEditorHelper::to_cell_text("Thanks for the show\nand thanks") == "Thanks for the show / and thanks");
+	CHECK(SubtitleEditorHelper::from_cell_text("Thanks for the show / and thanks") == "Thanks for the show\nand thanks");
+	CHECK(SubtitleEditorHelper::from_cell_text(SubtitleEditorHelper::to_cell_text("a\nb\nc")) == "a\nb\nc");
+	CHECK(SubtitleEditorHelper::to_cell_text("one line") == "one line");
+	CHECK(SubtitleEditorHelper::from_cell_text("and/or") == "and/or");
+}
+
 TEST_CASE("[SubtitleEditorPlugin] Typed times of the Subtitles dock") {
 	double seconds = -1.0;
 	CHECK(SubtitleEditorHelper::parse_short_time("5.5", seconds));

@@ -181,7 +181,7 @@ public partial class VariantUtils
             return CreateFromRid(UnsafeAs<Rid>(from));
 
         if (typeof(T) == typeof(Godot.Collections.Dictionary))
-            return CreateFromDictionary(UnsafeAs<Godot.Collections.Dictionary>(from));
+            return CreateFromData(UnsafeAs<Godot.Collections.Dictionary>(from));
 
         if (typeof(T) == typeof(Godot.Collections.Array))
             return CreateFromArray(UnsafeAs<Godot.Collections.Array>(from));

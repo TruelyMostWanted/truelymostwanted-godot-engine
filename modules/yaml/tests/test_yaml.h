@@ -45,6 +45,11 @@
 #ifdef TOOLS_ENABLED
 #include "../editor/yaml_inspector_plugin.h"
 #include "../editor/yaml_tree_adapter.h"
+
+#include "core/object/callable_mp.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_actions.h"
 #endif
 
 namespace TestYAML {
@@ -502,10 +507,12 @@ TEST_CASE("[YAML] Stringify and read back") {
 	data["# hash"] = "-dash";
 	data["vector"] = Vector2(1, 2);
 
+	Ref<YAML> yaml_format;
+	yaml_format.instantiate();
+	yaml_format->set_indent("  ");
 	Ref<SerializerOptions> options;
 	options.instantiate();
-	options->set_indent("  ");
-	const String text = YAML::stringify(data, options);
+	const String text = YAML::stringify(data, options, yaml_format);
 	CHECK(text.begins_with("name: Game\n$type: Settings\nwindow:\n  width: 1280\n  scale: 1.5\n  integral: 2.0\n"));
 	CHECK(text.contains("\ntags:\n  - a\n  - \"b: c\"\n"));
 	CHECK(text.contains("\nplayers:\n  - name: Ann\n    level: 3\n  - name: |-\n      Line\n      break\n  - [1, 2]\n"));
@@ -532,15 +539,15 @@ TEST_CASE("[YAML] Stringify and read back") {
 
 	// Sorted keys, four spaces.
 	options->set_sort_keys(true);
-	options->set_indent("    ");
-	const String sorted = YAML::stringify(window, options);
+	yaml_format->set_indent("    ");
+	const String sorted = YAML::stringify(window, options, yaml_format);
 	CHECK(sorted == "integral: 2.0\nscale: 1.5\nwidth: 1280\n");
-	CHECK(YAML::stringify(data, options).contains("\nwindow:\n    integral: 2.0\n"));
+	CHECK(YAML::stringify(data, options, yaml_format).contains("\nwindow:\n    integral: 2.0\n"));
 
 	// An empty indent writes flow style on one line.
 	options->set_sort_keys(false);
-	options->set_indent("");
-	const String flow = YAML::stringify(players, options);
+	yaml_format->set_indent("");
+	const String flow = YAML::stringify(players, options, yaml_format);
 	CHECK(flow == "[{name: Ann, level: 3}, {name: \"Line\\nbreak\"}, [1, 2]]\n");
 	CHECK(Array(YAML::parse_string(flow)).size() == 3);
 
@@ -558,7 +565,10 @@ TEST_CASE("[YAML] Stringify and read back") {
 
 TEST_CASE("[YAML] Resource round trip as text") {
 	const Ref<YAMLTestSettings> settings = make_yaml_settings();
-	const String text = YAML::serialize(settings);
+	Ref<SerializerOptions> marked;
+	marked.instantiate();
+	marked->set_include_metadata(true);
+	const String text = YAML::serialize(settings, marked);
 	CHECK(text.begins_with("$type: YAMLTestSettings\n$format_version: 1\n"));
 	CHECK(text.find("volume: ") < text.find("title: "));
 	CHECK(text.contains("\nnotes: |\n  First line\n    indented # not a comment\n\n  last\n"));
@@ -587,7 +597,7 @@ TEST_CASE("[YAML] Resource round trip as text") {
 	numbers_options->set_enums_as_names(false);
 	const String numbers = YAML::serialize(settings, numbers_options);
 	CHECK(numbers.contains("mode: 5"));
-	check_yaml_settings(YAML::deserialize(numbers));
+	check_yaml_settings(YAML::deserialize(numbers, "YAMLTestSettings"));
 }
 
 TEST_CASE("[YAML] Hand-written resource file") {
@@ -715,12 +725,12 @@ TEST_CASE("[YAML] Registered as text format FORMAT_YAML") {
 	String error;
 	REQUIRE(YAML::write_resource(settings, ResourceTextSerializer::get_default_options(), expected, error) == OK);
 	CHECK(text == expected);
-	check_yaml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_YAML));
-	check_yaml_settings(YAML::deserialize(text));
+	check_yaml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_YAML, "YAMLTestSettings"));
+	check_yaml_settings(YAML::deserialize(text, "YAMLTestSettings"));
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
+TEST_CASE("[SceneTree][YAMLInspectorView] Format and row count") {
 	Ref<YAML> yaml;
 	yaml.instantiate();
 	REQUIRE(yaml->parse("name: knight\nhp: 100\n") == OK);
@@ -733,13 +743,11 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
 			CHECK_FALSE(plugin->can_handle(format.ptr()));
 		}
 	}
-	YAMLInspectorView *view = Object::cast_to<YAMLInspectorView>(plugin->create_view(yaml));
-	REQUIRE(view != nullptr);
 
-	// One document: the tree of `data`, rows named by their keys.
-	const Ref<DataTreeAdapter> adapter = view->get_adapter();
+	// One document: the top-level keys are the rows; the Data Tree dock shows the tree.
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
 	REQUIRE(Object::cast_to<YAMLTreeAdapter>(adapter.ptr()) != nullptr);
-	CHECK(view->get_summary_text(yaml->get_data()) == "Dictionary, 2 keys");
+	CHECK(DataFileInspectorView::get_summary_text(yaml) == "2 rows");
 	LocalVector<DataTreeAdapter::Entry> rows;
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
 	REQUIRE(rows.size() == 2);
@@ -747,7 +755,7 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
 
 	// Several documents: one top-level row "Document N" of type Document per document.
 	REQUIRE(yaml->parse("name: knight\n---\nname: archer\n---\n- 1\n") == OK);
-	CHECK(view->get_summary_text(yaml->get_data()) == "3 documents");
+	CHECK(DataFileInspectorView::get_summary_text(yaml) == "3 rows"); // One row per document.
 	CHECK(adapter->get_value(PackedStringArray({ "1", "name" })) == Variant("archer"));
 	rows.clear();
 	adapter->get_children(PackedStringArray(), 0, -1, rows);
@@ -760,7 +768,6 @@ TEST_CASE("[SceneTree][YAMLInspectorView] Documents") {
 	adapter->get_children(PackedStringArray({ "0" }), 0, -1, rows);
 	REQUIRE(rows.size() == 1);
 	CHECK(rows[0].key == "name");
-	memdelete(view);
 }
 
 TEST_CASE("[YAML][DataTreeAdapter] Paths and edits through the YAML API") {
@@ -818,6 +825,466 @@ TEST_CASE("[YAML][DataTreeAdapter] Paths and edits through the YAML API") {
 	CHECK(adapter->remove(PackedStringArray({ "" })) == OK);
 	CHECK_FALSE(Dictionary(yaml->get_data()).has(""));
 	CHECK(int(Dictionary(yaml->get_data())["b"]) == 2);
+}
+TEST_CASE("[YAML][DataTreeAdapter] Set value and rename keep comments, order and indentation") {
+	const String text = "# header\nname: knight # the hero\nstats:\n  hp: 10   # health\n  # mana next\n  mp: \"5\"\nitems:\n  - sword # first\n  - name: shield\n    cost: 3\nlist:\n- a\n- b\nnote: |\n  multi\n  line\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+
+	String expected = text;
+	CHECK(adapter->set_value(PackedStringArray({ "name" }), "wizard") == OK);
+	expected = expected.replace("name: knight", "name: wizard");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "hp" }), 11) == OK);
+	expected = expected.replace("hp: 10 ", "hp: 11 ");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "mp" }), 7) == OK);
+	expected = expected.replace("mp: \"5\"", "mp: 7");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "items", "0" }), "axe") == OK);
+	expected = expected.replace("- sword #", "- axe #");
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "items", "1", "cost" }), 4) == OK);
+	expected = expected.replace("cost: 3", "cost: 4");
+	CHECK(yaml->get_parsed_text() == expected);
+	// A list of plain values is one value of the tree: its items are not edited alone.
+	CHECK(adapter->set_value(PackedStringArray({ "list", "1" }), "c") == ERR_DOES_NOT_EXIST);
+	CHECK(yaml->get_parsed_text() == expected);
+	CHECK(adapter->set_value(PackedStringArray({ "name" }), "a: b") == OK);
+	CHECK(yaml->get_parsed_text().contains("name: \"a: b\" # the hero"));
+	CHECK(adapter->get_text_notice().is_empty());
+
+	// A key keeps its value, comment and place.
+	CHECK(adapter->rename(PackedStringArray({ "stats", "hp" }), "health") == OK);
+	CHECK(yaml->get_parsed_text().contains("  health: 11   # health\n  # mana next\n"));
+	CHECK(adapter->rename(PackedStringArray({ "items" }), "bag") == OK);
+	CHECK(yaml->get_parsed_text().contains("bag:\n  - axe # first\n"));
+	CHECK(adapter->rename(PackedStringArray({ "bag" }), "name") == ERR_ALREADY_EXISTS);
+	CHECK(yaml->get_parsed_text().contains("bag:\n"));
+	CHECK(adapter->get_text_notice().is_empty());
+	CHECK(Dictionary(yaml->get_data()).keys()[2] == Variant("bag"));
+	String saved;
+	String error;
+	CHECK(yaml->get_save_text(saved, error) == OK);
+	CHECK(saved == yaml->get_parsed_text());
+
+	// What cannot be patched is written from the data, with the notice.
+	CHECK(adapter->set_value(PackedStringArray({ "note" }), "short") == OK);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	CHECK(String(yaml->get_value("note")) == "short");
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] Add and remove write the data, a batch patches once") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a: 1 # one\nb: 2\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	adapter->begin_batch();
+	CHECK(adapter->set_value(PackedStringArray({ "a" }), 5) == OK);
+	CHECK(adapter->rename(PackedStringArray({ "b" }), "c") == OK);
+	adapter->end_batch();
+	CHECK(yaml->get_parsed_text() == "a: 5 # one\nc: 2\n");
+	CHECK(adapter->get_text_notice().is_empty());
+	CHECK(adapter->remove(PackedStringArray({ "c" })) == OK);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	CHECK(int(yaml->get_value("a")) == 5);
+	CHECK_FALSE(yaml->has_value("c"));
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A file with several documents is written from the data") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a: 1 # one\n---\nb: 2\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	CHECK(adapter->set_value(PackedStringArray({ "0", "a" }), 3) == OK);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	CHECK(int(yaml->get_value("a")) == 3);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] CRLF and BOM files, unsupported shapes and big files") {
+	// CRLF: the line breaks stay.
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse("a: 1 # one\r\nb: 2\r\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "a" }), 5) == OK);
+		CHECK(adapter->rename(PackedStringArray({ "b" }), "c") == OK);
+		CHECK(yaml->get_parsed_text() == "a: 5 # one\r\nc: 2\r\n");
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+	// BOM: either patched with the BOM kept, or written from the data with the notice; the value is set either way.
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(String::chr(0xFEFF) + "a: 1 # one\nb: 2\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "a" }), 5) == OK);
+		CHECK(int(yaml->get_value("a")) == 5);
+		if (yaml->get_parsed_text().is_empty()) {
+			CHECK_FALSE(adapter->get_text_notice().is_empty());
+		} else {
+			CHECK(yaml->get_parsed_text() == String::chr(0xFEFF) + "a: 5 # one\nb: 2\n");
+		}
+	}
+	// What the scanner does not understand is written from the data, with the notice.
+	struct Shape {
+		const char *text;
+		const char *path;
+		bool rename;
+	};
+	const Shape shapes[] = {
+		{ "a: {x: 1} # c\nb: 2\n", "a", false },
+		{ "k: [1] # c\nb: 2\n", "k", false },
+		{ "a: |\n  x # c\nb: 2\n", "a", false },
+		{ "- a: 1\n- b: 2 # c\n", "0", true },
+	};
+	for (const Shape &shape : shapes) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(shape.text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		const PackedStringArray path = String(shape.path).split("/");
+		if (shape.rename) {
+			CHECK(adapter->rename(path, "z") != OK);
+			CHECK(yaml->get_data().get_type() == Variant::ARRAY);
+		} else {
+			CHECK(adapter->set_value(path, 7) == OK);
+			CHECK(yaml->get_parsed_text().is_empty());
+			CHECK_FALSE(adapter->get_text_notice().is_empty());
+		}
+	}
+	// A quoted key is renamed in place.
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse("\"a b\": 1 # c\nd: 2\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->rename(PackedStringArray({ "a b" }), "e f") == OK);
+		CHECK(yaml->get_parsed_text().contains(": 1 # c\nd: 2\n"));
+		CHECK(int(yaml->get_value("e f")) == 1);
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+	// Above 256 KiB the patch is checked on a fragment: it still patches.
+	{
+		String big;
+		for (int i = 0; i < 20000; i++) {
+			big += vformat("key%d: %d # comment\n", i, i);
+		}
+		REQUIRE(big.length() > 256 * 1024);
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(big, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "key10000" }), 7) == OK);
+		CHECK(yaml->get_parsed_text().contains("key10000: 7 # comment\nkey10001: 10001 # comment\n"));
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A flow file and a file of two documents give the notice on every edit") {
+	// A table edit of the whole root and a scalar edit: the comments are written from the data, and the notice says so.
+	const char *texts[] = { "{a: 1, b: [2, 3]} # c\n", "a: 1 # one\n---\nb: 2\n" };
+	for (const char *text : texts) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		Dictionary data;
+		data["a"] = 5;
+		// The root of several documents is the list of the documents.
+		const bool documents = yaml->get_document_count() > 1;
+		CHECK(adapter->set_container(PackedStringArray(), documents ? Variant(Array{ data, 2 }) : Variant(data)) == OK);
+		CHECK(yaml->get_parsed_text().is_empty());
+		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		CHECK(int(yaml->get_value("a")) == 5);
+		if (documents) {
+			CHECK(adapter->set_container(PackedStringArray(), data) == ERR_INVALID_PARAMETER);
+			CHECK(yaml->get_document_count() == 2);
+		}
+		adapter->clear_text_notice();
+		CHECK(adapter->get_text_notice().is_empty());
+	}
+	{
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse("{a: 1, b: [2, 3]} # c\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		CHECK(adapter->set_value(PackedStringArray({ "a" }), 7) == OK);
+		CHECK(yaml->get_parsed_text().is_empty());
+		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		CHECK(int(yaml->get_value("a")) == 7);
+	}
+}
+
+// The table of the dock at the top level of p_yaml, edited through DataTableActions like the dock does. One row per
+// entry ("As Record"): a single node with plain values would be one row (#729).
+static Ref<DataFileTable> _make_root_table(const Ref<YAML> &p_yaml) {
+	DataFileTable::Location location;
+	location.kind = SNAME("document");
+	location.key = String();
+	location.single_as_row = false;
+	return DataFileTable::create_for(p_yaml, location);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] Table edits of a flow file keep the notice over the reload of the table") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "# a comment line\n{a: 1, b: [2, 3]}\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	const int value_column = table->find_column("value");
+	REQUIRE(value_column >= 0);
+
+	// A scalar edit rewrites the file: the notice shows.
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ value_column }), Array{ 5 }));
+	CHECK(int(yaml->get_value("a")) == 5);
+	CHECK(yaml->get_parsed_text().is_empty());
+	CHECK_FALSE(table->get_text_notice().is_empty());
+
+	// An added row (a new key) of the file as it was rewrites it too: the notice shows.
+	REQUIRE(table->set_kept_text(text));
+	table->clear_text_notice();
+	CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+	CHECK(Dictionary(yaml->get_data()).size() == 3);
+	CHECK_FALSE(table->get_text_notice().is_empty());
+
+	// A table edit that dropped the text is undone with the text it had: the exact text comes back, the notice goes.
+	CHECK(undo_redo->undo());
+	CHECK(Dictionary(yaml->get_data()).size() == 2);
+	CHECK(yaml->get_parsed_text() == text);
+	CHECK(table->get_text_notice().is_empty());
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+static void _add_container(const Ref<DataTreeAdapter> &p_adapter, const String &p_key) {
+	p_adapter->add_container(PackedStringArray(), p_key, DataTreeAdapter::NODE_KIND_NAMED);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] The notice of a tree edit shows again after an undo") {
+	// The tree edits of the dock: one action with the text of the file as the undo snapshot.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "# a comment line\nname: knight # the hero\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	for (int i = 0; i < 2; i++) {
+		CHECK(DataTableActions::run(0, "Add Container", table, callable_mp_static(&_add_container).bind(adapter, "stats"), Callable()));
+		CHECK(Dictionary(yaml->get_data()).has("stats"));
+		CHECK(yaml->get_parsed_text().is_empty());
+		CHECK_FALSE(adapter->get_text_notice().is_empty());
+		// The undo gives the text back; the dock clears the notice then.
+		CHECK(undo_redo->undo());
+		CHECK(yaml->get_parsed_text() == text);
+		adapter->clear_text_notice();
+		table->clear_text_notice();
+	}
+	CHECK(DataTableActions::run(0, "Add Container", table, callable_mp_static(&_add_container).bind(adapter, "bag"), Callable()));
+	CHECK_FALSE(adapter->get_text_notice().is_empty());
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A row added to the documents of a file is a new document") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a: 1 # one\nb: 2\n---\nc: 3\n", true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+	REQUIRE(yaml->get_document_count() == 3);
+	CHECK(yaml->get_data().get_type() == Variant::DICTIONARY);
+	CHECK(int(yaml->get_value("a")) == 1);
+	CHECK(Dictionary(yaml->get_document(1)).size() == 1);
+	CHECK_FALSE(table->get_text_notice().is_empty());
+	// The save text is the three documents, written from the data.
+	String saved;
+	String error;
+	REQUIRE(yaml->get_save_text(saved, error) == OK);
+	CHECK_FALSE(saved.begins_with("-"));
+	CHECK(saved.count("---") == 2);
+	CHECK_FALSE(saved.contains("# one"));
+	Ref<YAML> check;
+	check.instantiate();
+	REQUIRE(check->parse(saved) == OK);
+	CHECK(check->get_document_count() == 3);
+	CHECK(Dictionary(check->get_document(0)) == Dictionary(yaml->get_document(0)));
+	CHECK(Dictionary(check->get_document(1)) == Dictionary(yaml->get_document(1)));
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
+	for (int with_comment = 0; with_comment < 2; with_comment++) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		const String text = String("a:\n") + (with_comment ? "  # the x\n" : "") + "  x: 1\nb: 2\n";
+		REQUIRE(yaml->parse(text, true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		Dictionary a;
+		a["x"] = 5;
+		CHECK(adapter->set_container(PackedStringArray({ "a" }), a, PackedInt32Array()) == OK);
+		CHECK(int(Dictionary(Dictionary(yaml->get_data())["a"])["x"]) == 5);
+		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
+	}
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A list index beyond int does not edit item 0 (#721)") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse("a:\n  - x: 1\n  - x: 2\n", true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+	Dictionary item;
+	item["x"] = 9;
+	// "4294967296" cut to int is 0.
+	ERR_PRINT_OFF;
+	CHECK(adapter->set_container(PackedStringArray({ "a", "4294967296" }), item, PackedInt32Array()) != OK);
+	ERR_PRINT_ON;
+	const Array a = Dictionary(yaml->get_data())["a"];
+	REQUIRE(a.size() == 2);
+	CHECK(int(Dictionary(a[0])["x"]) == 1);
+	CHECK(int(Dictionary(a[1])["x"]) == 2);
+	CHECK(adapter->set_container(PackedStringArray({ "a", "1" }), item, PackedInt32Array()) == OK);
+	CHECK(int(Dictionary(Array(Dictionary(yaml->get_data())["a"])[1])["x"]) == 9);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] Undo of a table edit that dropped the text restores the exact text") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String text = "# h\na: 1\nb: 2\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_root_table(yaml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	for (int i = 0; i < 2; i++) {
+		// Do (then redo): the new key rewrites the file, the notice shows.
+		if (i == 0) {
+			CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+		} else {
+			CHECK(undo_redo->redo());
+		}
+		CHECK(Dictionary(yaml->get_data()).size() == 3);
+		CHECK_FALSE(yaml->get_parsed_text().contains("# h"));
+		CHECK_FALSE(table->get_text_notice().is_empty());
+		// Undo: the text of the file before the edit, comment included, and no notice.
+		CHECK(undo_redo->undo());
+		CHECK(yaml->get_parsed_text() == text);
+		CHECK(Dictionary(yaml->get_data()).size() == 2);
+		CHECK(table->get_text_notice().is_empty());
+		String saved;
+		String error;
+		REQUIRE(yaml->get_save_text(saved, error) == OK);
+		CHECK(saved == text);
+	}
+
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+static Ref<DataFileTable> _make_table(const Ref<YAML> &p_yaml, const String &p_key) {
+	DataFileTable::Location location;
+	location.kind = SNAME("document");
+	location.key = p_key;
+	return DataFileTable::create_for(p_yaml, location);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A table cell edit of a nested map patches only its line") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	// An inline comment, a comment line and a blank line between the two maps: all stay.
+	const String text = "# stats\nstats:\n  knight:\n    hp: 100 # c\n    mp: 5\n\n  # the archer\n  archer:\n    hp: 80\n    mp: 9\n";
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	REQUIRE(yaml->parse(text, true) == OK);
+	Ref<DataFileTable> table = _make_table(yaml, "stats");
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	const int mp_column = table->find_column("mp");
+	REQUIRE(mp_column >= 0);
+	CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ mp_column }), Array{ 6 }));
+	CHECK(yaml->get_parsed_text() == text.replace("mp: 5", "mp: 6"));
+	CHECK(table->get_text_notice().is_empty());
+
+	// The table of the map itself: a single node with plain values is one row (#729), the same line is patched.
+	Ref<DataFileTable> knight = _make_table(yaml, "stats/knight");
+	REQUIRE(knight.is_valid());
+	REQUIRE(knight->get_row_count() == 1);
+	const int knight_mp = knight->find_column("mp");
+	REQUIRE(knight_mp >= 0);
+	CHECK(DataTableActions::set_cells(0, knight, PackedInt32Array({ 0 }), PackedInt32Array({ knight_mp }), Array{ 7 }));
+	CHECK(yaml->get_parsed_text() == text.replace("mp: 5", "mp: 7"));
+	CHECK(knight->get_text_notice().is_empty());
+
+	knight.unref();
+	table.unref();
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A row added to a nested table replaces only the block of its key") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	for (int with_comment = 0; with_comment < 2; with_comment++) {
+		const String head = "# head\nroot:\n  sub:\n";
+		const String tail = "  other: 3 # kept\n\ntop: 4 # kept\n";
+		const String body = String("    a:\n      x: 1\n") + (with_comment ? "    # the b\n" : "") + "    b:\n      x: 2\n";
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(head + body + tail, true) == OK);
+		Ref<DataFileTable> table = _make_table(yaml, "root/sub");
+		REQUIRE(table.is_valid());
+		REQUIRE(table->get_row_count() == 2);
+		CHECK(DataTableActions::insert_row(0, table, table->get_row_count()) == 2);
+		CHECK(Dictionary(Dictionary(Dictionary(yaml->get_data())["root"])["sub"]).size() == 3);
+		const String result = yaml->get_parsed_text();
+		CHECK(result.begins_with(head + "    a:\n      x: 1\n"));
+		CHECK(result.ends_with(tail));
+		CHECK(table->get_text_notice().is_empty() == (with_comment == 0));
+		table.unref();
+	}
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[YAML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
+	for (int with_blank = 0; with_blank < 2; with_blank++) {
+		Ref<YAML> yaml;
+		yaml.instantiate();
+		REQUIRE(yaml->parse(String("a:\n  x: 1\n") + (with_blank ? "\n" : "") + "  y: 2\nb: 2\n", true) == OK);
+		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
+		Dictionary a;
+		a["x"] = 5;
+		a["y"] = 2;
+		CHECK(adapter->set_container(PackedStringArray({ "a" }), a, PackedInt32Array()) == OK);
+		CHECK(yaml->get_parsed_text().ends_with("b: 2\n"));
+		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
+	}
 }
 #endif // TOOLS_ENABLED
 

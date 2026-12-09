@@ -34,19 +34,19 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
-#include "core/io/data_table_column.h"
-#include "core/io/data_table_schema.h"
+#include "core/io/data_table.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/data_tables_editor.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_adapter.h"
 #include "editor/data/data_tree_editor.h"
-#include "editor/data/editor_data_table.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
@@ -56,42 +56,6 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
-
-TEST_CASE("[CSVInspectorView] Preview column widths") {
-	Array rows;
-	rows.push_back(PackedStringArray({ "knight", "warrior", "100" }));
-	rows.push_back(PackedStringArray({ "archer", "ranger", "60", "extra" }));
-	rows.push_back(PackedStringArray({ "a very long name that is cut", "x" }));
-
-	PackedInt32Array chars = CSVInspectorView::get_column_chars(PackedStringArray({ "name", "class", "hp" }), rows, 100, 32, 20);
-	REQUIRE(chars.size() == 4);
-	CHECK(chars[0] == 20);
-	CHECK(chars[1] == 7);
-	CHECK(chars[2] == 3);
-	CHECK(chars[3] == 5);
-
-	// Only the previewed rows count.
-	chars = CSVInspectorView::get_column_chars(PackedStringArray({ "name", "class", "hp" }), rows, 1, 32, 20);
-	REQUIRE(chars.size() == 3);
-	CHECK(chars[0] == 6);
-	CHECK(chars[2] == 3);
-
-	// Columns are capped; no header.
-	chars = CSVInspectorView::get_column_chars(PackedStringArray(), rows, 100, 2, 20);
-	CHECK(chars.size() == 2);
-	CHECK(CSVInspectorView::get_column_chars(PackedStringArray(), Array(), 100, 32, 20).is_empty());
-}
-
-// The view the plugin creates for p_resource, as T (null if the plugin creates another view). The caller frees it.
-template <typename T>
-static T *create_view_of(const Ref<EditorInspectorPluginDataFile> &p_plugin, const Ref<Resource> &p_resource) {
-	DataFileInspectorView *view = p_plugin->create_view(p_resource);
-	T *typed = Object::cast_to<T>(view);
-	if (typed == nullptr) {
-		memdelete(view);
-	}
-	return typed;
-}
 
 TEST_CASE("[SceneTree][DataFileInspectorView] One plugin per format") {
 	Ref<EditorInspectorPluginDataFile> plugins[] = { memnew(EditorInspectorPluginCSV), memnew(EditorInspectorPluginINI), memnew(EditorInspectorPluginXML), memnew(EditorInspectorPluginJSON) };
@@ -108,105 +72,52 @@ TEST_CASE("[SceneTree][DataFileInspectorView] One plugin per format") {
 			}
 		}
 	}
-
-	// Each plugin creates the view of its format.
-	CSVInspectorView *csv_view = create_view_of<CSVInspectorView>(plugins[0], resources[0]);
-	CHECK(csv_view != nullptr);
-	INIInspectorView *ini_view = create_view_of<INIInspectorView>(plugins[1], resources[1]);
-	CHECK(ini_view != nullptr);
-	XMLInspectorView *xml_view = create_view_of<XMLInspectorView>(plugins[2], resources[2]);
-	CHECK(xml_view != nullptr);
-	DataFileInspectorView *json_view = plugins[3]->create_view(resources[3]);
-	CHECK(json_view->get_class_name() == StringName("DataFileInspectorView"));
-	if (csv_view) {
-		memdelete(csv_view);
-	}
-	if (ini_view) {
-		memdelete(ini_view);
-	}
-	if (xml_view) {
-		memdelete(xml_view);
-	}
-	memdelete(json_view);
 }
 
-TEST_CASE("[SceneTree][DataFileInspectorView] Summary of a value") {
-	Ref<JSON> json;
-	json.instantiate();
-	DataFileInspectorView *view = memnew(DataFileInspectorView(json));
-	Dictionary dictionary;
-	dictionary["a"] = 1;
-	CHECK(view->get_summary_text(dictionary) == "Dictionary, 1 key");
-	CHECK(view->get_summary_text(Array({ 1, 2 })) == "Array, 2 items");
-	CHECK(view->get_summary_text(3) == "int");
-	memdelete(view);
-}
-
-TEST_CASE("[SceneTree][CSVInspectorView] A table of one column updates without errors") {
+TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	Ref<CSV> csv;
 	csv.instantiate();
-	REQUIRE(csv->parse("name\nknight\n") == OK);
-	CSVInspectorView *view = memnew(CSVInspectorView(csv));
-	SceneTree::get_singleton()->get_root()->add_child(view);
-	// An update reads the expanded and selected items of the last preview: only a tree has them (#456).
-	ErrorDetector errors;
-	view->notification(Control::NOTIFICATION_THEME_CHANGED);
-	CHECK_FALSE(errors.has_error);
-	memdelete(view);
-}
+	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
+	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
+	CHECK(DataFileInspectorView::get_summary_text(csv) == "2 rows");
 
-TEST_CASE("[SceneTree][INIInspectorView] Sections and keys") {
+	// A path CSV (Path,Key,Value) counts its top-level paths, as the Data Tree does.
+	Ref<CSV> path_csv;
+	path_csv.instantiate();
+	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
+	CHECK(DataFileInspectorView::get_row_count(path_csv) == DataTreeAdapter::create_for(path_csv)->get_child_count(PackedStringArray()));
+
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse("version=2\n\n[player]\nname=\"knight\"\nhp=100\n") == OK);
-	INIInspectorView *view = memnew(INIInspectorView(ini));
-	CHECK(view->get_summary_text(ini->get_data()) == "2 sections, 3 keys");
-	CHECK(view->get_summary_text(Dictionary()) == "0 sections, 0 keys");
+	CHECK(DataFileInspectorView::get_row_count(ini) == 2); // The key without a section and the section.
+	CHECK(DataFileInspectorView::get_summary_text(ini) == "2 rows");
 
-	// The view shows the tree of the INI adapter: keys without a section at the top, sections as containers.
-	const Ref<DataTreeAdapter> adapter = view->get_adapter();
-	REQUIRE(adapter.is_valid());
-	LocalVector<DataTreeAdapter::Entry> rows;
-	adapter->get_children(PackedStringArray(), 0, -1, rows);
-	REQUIRE(rows.size() == 2);
-	CHECK(rows[0].key == "version");
-	CHECK(rows[0].kind == DataTreeAdapter::NODE_KIND_VALUE);
-	CHECK(rows[1].key == "player");
-	CHECK(rows[1].type == "Section");
-	CHECK(rows[1].value == "2 keys");
-	memdelete(view);
-}
-
-TEST_CASE("[SceneTree][XMLInspectorView] Root element") {
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse("<units version=\"1\"><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
-	XMLInspectorView *view = memnew(XMLInspectorView(xml));
-	CHECK(view->get_summary_text(xml->get_data()) == "Root element <units>, 2 child nodes");
-	CHECK(view->get_summary_text(Dictionary()) == "No root element");
-	const Ref<DataTreeAdapter> adapter = view->get_adapter();
-	REQUIRE(adapter.is_valid());
-	LocalVector<DataTreeAdapter::Entry> top;
-	adapter->get_children(PackedStringArray(), 0, -1, top);
-	REQUIRE(top.size() == 1);
-	CHECK(top[0].key == "units");
-	CHECK(top[0].type == "Element");
-	memdelete(view);
+	CHECK(DataFileInspectorView::get_row_count(xml) == 2); // The child nodes of the root element.
+
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"({"a": 1})") == OK);
+	CHECK(DataFileInspectorView::get_summary_text(json) == "1 row");
+	REQUIRE(json->parse(R"([1, 2, 3])") == OK);
+	CHECK(DataFileInspectorView::get_summary_text(json) == "3 rows");
+	CHECK(json->parse("[1, 2") != OK);
+	CHECK(DataFileInspectorView::get_summary_text(json).begins_with("Parse error at line"));
 }
 
-// The texts of the buttons anywhere below `p_node`.
-static void collect_button_texts(const Node *p_node, PackedStringArray &r_texts) {
+// The buttons anywhere below `p_node`.
+static void collect_buttons(const Node *p_node, int &r_count) {
 	for (int child_index = 0; child_index < p_node->get_child_count(); child_index++) {
 		const Node *child = p_node->get_child(child_index);
-		const Button *button = Object::cast_to<Button>(child);
-		if (button && !button->is_toggle_mode()) { // Toggles such as "Raw Properties" are view options, not actions.
-			r_texts.push_back(button->get_text());
-		}
-		collect_button_texts(child, r_texts);
+		r_count += Object::cast_to<Button>(child) ? 1 : 0;
+		collect_buttons(child, r_count);
 	}
 }
 
-TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open with the file") {
+TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the docks open with the file") {
 	Ref<CSV> data_csv;
 	data_csv.instantiate();
 	REQUIRE(data_csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
@@ -223,47 +134,47 @@ TEST_CASE("[SceneTree][DataFileInspectorView] No dock buttons, the docks open wi
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
 
-	// Every view is a read-only preview: Validate is its only button, also for files with a table or a dock.
-	DataFileInspectorView *views[] = {
-		memnew(CSVInspectorView(data_csv)),
-		memnew(CSVInspectorView(translation_csv)),
-		memnew(INIInspectorView(ini)),
-		memnew(XMLInspectorView(xml)),
-		memnew(DataFileInspectorView(json)),
-	};
-	for (DataFileInspectorView *view : views) {
-		PackedStringArray texts;
-		collect_button_texts(view, texts);
-		CHECK_MESSAGE(texts == PackedStringArray({ "Validate" }), vformat("%s: %s", view->get_class(), String(", ").join(texts)));
+	// Every view is the format and the row count: a label, no button, no tree, no table.
+	for (const Ref<Resource> &file : { Ref<Resource>(data_csv), Ref<Resource>(translation_csv), Ref<Resource>(ini), Ref<Resource>(xml), Ref<Resource>(json) }) {
+		DataFileInspectorView *view = memnew(DataFileInspectorView(file));
+		int buttons = 0;
+		collect_buttons(view, buttons);
+		CHECK_MESSAGE(buttons == 0, file->get_class());
+		CHECK_MESSAGE(view->find_children("*", "Tree", true, false).is_empty(), file->get_class());
+		CHECK_MESSAGE(view->find_children("*", "LineEdit", true, false).is_empty(), file->get_class());
 		memdelete(view);
 	}
 
 	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
-	CHECK(EditorDataTable::can_open_automatically(data_csv));
-	CHECK(DataTablesEditor::can_edit(data_csv.ptr()));
-	CHECK(DataTablesEditor::can_edit(translation_csv.ptr()));
-	CHECK(EditorDataTable::can_open_automatically(translation_csv));
-	CHECK(EditorDataTable::can_open_automatically(xml));
-	CHECK(EditorDataTable::can_open_automatically(json));
+	CHECK(DataFileTable::can_open_automatically(data_csv));
+	CHECK(DataTableEditor::can_edit(data_csv.ptr()));
+	CHECK(DataTableEditor::can_edit(translation_csv.ptr()));
+	CHECK(DataFileTable::can_open_automatically(translation_csv));
+	CHECK(DataFileTable::can_open_automatically(xml));
+	CHECK(DataFileTable::can_open_automatically(json));
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	CHECK(DataTablesEditor::can_edit(catalog.ptr()));
+	CHECK(DataTableEditor::can_edit(catalog.ptr()));
 
 	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
-	CHECK_FALSE(EditorDataTable::can_open_automatically(ini));
+	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
 	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
 	CHECK(DataTreeEditor::can_edit(ini.ptr()));
 	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
-	ini->set_path_cache("res://override.cfg");
-	CHECK(DataTreeEditor::can_edit(ini.ptr()));
+	// CFG: a flat file in the Data Tree dock, never auto-opened as a table.
+	Ref<CFG> cfg;
+	cfg.instantiate();
+	cfg->set_path_cache("res://override.cfg");
+	CHECK(DataTreeEditor::can_edit(cfg.ptr()));
+	CHECK_FALSE(DataFileTable::can_open_automatically(cfg));
 	// JSON: a tree too, but table-shaped data opens in Data Tables.
 	CHECK(DataTreeEditor::can_edit(json.ptr()));
 	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
 }
 
-TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
-	// The Data Tables dock looks for the file's tables when the file opens (EditorDataTable::find_tables()).
+TEST_CASE("[DataFileTable] find_tables() cost on large files") {
+	// The Data Tables dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
@@ -272,7 +183,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	csv.instantiate();
 	REQUIRE(csv->parse(csv_text) == OK);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	CHECK(EditorDataTable::find_tables(csv).size() == 1);
+	CHECK(DataFileTable::find_tables(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	Array records;
@@ -286,7 +197,7 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	json.instantiate();
 	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(EditorDataTable::find_tables(json).size() == 1);
+	CHECK(DataFileTable::find_tables(json).size() == 1);
 	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	String xml_text = "<units>";
@@ -298,24 +209,40 @@ TEST_CASE("[DataFileInspectorView] Table search cost on large files") {
 	xml.instantiate();
 	REQUIRE(xml->parse(xml_text) == OK);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(EditorDataTable::find_tables(xml).size() == 1);
+	CHECK(DataFileTable::find_tables(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
 	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
 }
 
-TEST_CASE("[CSVInspectorView] Column titles name the schema field") {
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	Ref<DataTableColumn> field;
-	field.instantiate();
-	field->set_column_name("hp");
-	field->set_value_type(Variant::INT);
-	field->set_required(true);
-	field->set_description("Hit points.");
-	schema->add_column(field);
-	CHECK(CSVInspectorView::get_column_tooltip("hp", schema) == "hp: int, required\nHit points.");
-	CHECK(CSVInspectorView::get_column_tooltip("speed", schema) == "speed: not in the data table schema.");
-	CHECK(CSVInspectorView::get_column_tooltip("hp", Ref<DataTableSchema>()) == "hp");
+TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] The row count follows the table") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	DataTableRowCountLabel *label = memnew(DataTableRowCountLabel(table));
+	SceneTree::get_singleton()->get_root()->add_child(label);
+	CHECK(label->get_text() == "0 rows");
+	TypedArray<Dictionary> new_rows;
+	new_rows.push_back(Dictionary());
+	new_rows.push_back(Dictionary());
+	table->add_rows(new_rows);
+	CHECK(label->get_text() == "2 rows");
+	memdelete(label);
+}
+
+TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] row_name and columns are hidden") {
+	Ref<EditorInspectorPluginDataTable> plugin;
+	plugin.instantiate();
+	Ref<DataTable> table;
+	table.instantiate();
+	CHECK(plugin->can_handle(table.ptr()));
+	Ref<JSON> json;
+	json.instantiate();
+	CHECK_FALSE(plugin->can_handle(json.ptr()));
+	const Variant::Type type = Variant::STRING_NAME;
+	CHECK(plugin->parse_property(table.ptr(), type, "row_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK(plugin->parse_property(table.ptr(), Variant::ARRAY, "columns", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(table.ptr(), type, "table_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(table.ptr(), Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema", PROPERTY_USAGE_DEFAULT));
 }
 
 } // namespace TestDataFileInspectorPlugin

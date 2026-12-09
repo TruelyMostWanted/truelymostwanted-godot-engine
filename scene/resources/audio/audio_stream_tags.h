@@ -40,7 +40,7 @@ class AudioStreamTags {
 public:
 	// Fills the fields of `p_stream` from the bytes of its file. Ogg files use the comments already parsed into `get_tags()`.
 	static void read_tags(AudioStream *p_stream, const Vector<uint8_t> &p_file_data);
-	// Called by the loaders (`load_from_buffer()`): reads the tags when `audio/info/read_file_tags` is on.
+	// Called by the loaders (`load_from_buffer()`): reads the tags when `audio/general/read_file_tags` is on.
 	static void read_file_tags(AudioStream *p_stream, const Vector<uint8_t> &p_file_data);
 
 	// Returns the size of the ID3v2 tag at the start of `p_data` (header and footer included), 0 without a tag.
@@ -60,7 +60,7 @@ public:
 	static Ref<Texture2D> decode_picture(const Vector<uint8_t> &p_data);
 	static Ref<AudioStream> load_info(const String &p_path);
 
-	// Import option group "info/": `read_file_tags` and one override per field (empty or 0 = from the file).
-	static void get_import_options(List<ResourceImporter::ImportOption> *r_options);
+	// Import option group "info/": `read_file_tags` and one override per field (empty = from the file, shown as placeholder text).
+	static void get_import_options(const String &p_path, List<ResourceImporter::ImportOption> *r_options);
 	static void apply_import_options(AudioStream *p_stream, const String &p_source_file, const HashMap<StringName, Variant> &p_options);
 };

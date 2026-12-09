@@ -36,15 +36,38 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
 #ifdef TOOLS_ENABLED
-#include "../editor/database_editor.h"
 #include "../editor/database_table_dialog.h"
+#include "../editor/sqlite_table_file.h"
 #endif
 
 namespace TestSQLite {
+
+TEST_CASE("[SQLite] The save dialog offers only database extensions") {
+	// The extension list of "Save As" comes from ResourceSaver; .tres and .res must not be in it (#252).
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	List<String> extensions;
+	ResourceSaver::get_recognized_extensions(db, &extensions);
+	CHECK(extensions.find("db") != nullptr);
+	CHECK(extensions.find("sqlite") != nullptr);
+	CHECK(extensions.find("sqlite3") != nullptr);
+	CHECK(extensions.find("tres") == nullptr);
+	CHECK(extensions.find("res") == nullptr);
+
+	const String tres_path = TestUtils::get_temp_path("sqlite_refused.tres");
+	CHECK(ResourceSaver::save(db, tres_path) != OK);
+	CHECK_FALSE(FileAccess::exists(tres_path));
+
+	const String db_path = TestUtils::get_temp_path("sqlite_saved_new.db");
+	CHECK(ResourceSaver::save(db, db_path) == OK);
+	CHECK(FileAccess::exists(db_path));
+	DirAccess::remove_absolute(db_path);
+}
 
 [[maybe_unused]] static String _fresh_db_path(const String &p_name) {
 	const String db_path = TestUtils::get_temp_path(p_name);
@@ -461,7 +484,7 @@ TEST_CASE("[SQLite] Database dock saves pending edits in one transaction") {
 	deleted_rows[Array{ 2 }] = true;
 	Dictionary new_row;
 	new_row["name"] = "d";
-	CHECK(DatabaseEditor::apply_changes(db, "items", id_key, Array{ changed_rows, deleted_rows, Array{ new_row } }, failed, message) == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "items", id_key, Array{ changed_rows, deleted_rows, Array{ new_row } }, failed, message) == OK);
 	CHECK(failed.get_type() == Variant::NIL);
 	TypedArray<Dictionary> rows = db->query("SELECT id, name, price FROM items ORDER BY id;");
 	REQUIRE(rows.size() == 3);
@@ -478,7 +501,7 @@ TEST_CASE("[SQLite] Database dock saves pending edits in one transaction") {
 	rename_rows[Array{ 3 }] = rename;
 	Dictionary null_row;
 	null_row["name"] = Variant();
-	CHECK(DatabaseEditor::apply_changes(db, "items", id_key, Array{ rename_rows, Dictionary(), Array{ null_row } }, failed, message) != OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "items", id_key, Array{ rename_rows, Dictionary(), Array{ null_row } }, failed, message) != OK);
 	CHECK(failed == Variant(0));
 	CHECK(message.contains("NOT NULL"));
 	CHECK_FALSE(db->is_in_transaction());
@@ -490,7 +513,7 @@ TEST_CASE("[SQLite] Database dock saves pending edits in one transaction") {
 	const Vector<String> rowid_key = { "rowid" };
 	Dictionary deleted_note;
 	deleted_note[Array{ 2 }] = true;
-	CHECK(DatabaseEditor::apply_changes(db, "notes", rowid_key, Array{ Dictionary(), deleted_note, Array() }, failed, message) == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "notes", rowid_key, Array{ Dictionary(), deleted_note, Array() }, failed, message) == OK);
 	CHECK(db->get_row_count("notes") == 1);
 
 	// WITHOUT ROWID tables use their primary key; a duplicate key fails.
@@ -501,13 +524,13 @@ TEST_CASE("[SQLite] Database dock saves pending edits in one transaction") {
 	new_value["value"] = "new";
 	Dictionary pair_rows;
 	pair_rows[Array{ "k", 1 }] = new_value;
-	CHECK(DatabaseEditor::apply_changes(db, "pairs", pair_key, Array{ pair_rows, Dictionary(), Array() }, failed, message) == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "pairs", pair_key, Array{ pair_rows, Dictionary(), Array() }, failed, message) == OK);
 	rows = db->query("SELECT value FROM pairs;");
 	CHECK(Dictionary(rows[0])["value"] == Variant("new"));
 	Dictionary duplicate;
 	duplicate["a"] = "k";
 	duplicate["b"] = 1;
-	CHECK(DatabaseEditor::apply_changes(db, "pairs", pair_key, Array{ Dictionary(), Dictionary(), Array{ duplicate } }, failed, message) != OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "pairs", pair_key, Array{ Dictionary(), Dictionary(), Array{ duplicate } }, failed, message) != OK);
 	CHECK(message.contains("UNIQUE"));
 
 	// Rowid tables allow NULL in a primary key; the key still matches.
@@ -517,7 +540,7 @@ TEST_CASE("[SQLite] Database dock saves pending edits in one transaction") {
 	count_value["n"] = 2;
 	Dictionary tag_rows;
 	tag_rows[Array{ Variant() }] = count_value;
-	CHECK(DatabaseEditor::apply_changes(db, "tags", name_key, Array{ tag_rows, Dictionary(), Array() }, failed, message) == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "tags", name_key, Array{ tag_rows, Dictionary(), Array() }, failed, message) == OK);
 	rows = db->query("SELECT n FROM tags;");
 	CHECK(int64_t(Dictionary(rows[0])["n"]) == 2);
 
@@ -537,29 +560,29 @@ TEST_CASE("[SQLite] Database dock: keys, views and a save of several tables") {
 						"INSERT INTO items VALUES (1, 'a');") == OK);
 
 	// Primary key columns in key order; "rowid" without a primary key.
-	CHECK(DatabaseEditor::get_key_columns(db, "items") == Vector<String>{ "id" });
-	CHECK(DatabaseEditor::get_key_columns(db, "notes") == Vector<String>{ "rowid" });
+	CHECK(SQLiteTableFile::get_key_columns(db, "items") == Vector<String>{ "id" });
+	CHECK(SQLiteTableFile::get_key_columns(db, "notes") == Vector<String>{ "rowid" });
 	const Vector<String> pair_key = { "a", "b" };
-	CHECK(DatabaseEditor::get_key_columns(db, "pairs") == pair_key);
+	CHECK(SQLiteTableFile::get_key_columns(db, "pairs") == pair_key);
 
 	// A column named "rowid" hides the rowid: the next alias is used.
 	REQUIRE(db->execute("CREATE TABLE odd (rowid TEXT, oid TEXT);") == OK);
-	CHECK(DatabaseEditor::get_key_columns(db, "odd") == Vector<String>{ "_rowid_" });
+	CHECK(SQLiteTableFile::get_key_columns(db, "odd") == Vector<String>{ "_rowid_" });
 
 	// Quoted names: a table and a column with a double quote and a space.
 	REQUIRE(db->execute("CREATE TABLE \"my \"\"items\" (\"the \"\"id\" INTEGER PRIMARY KEY, v TEXT); INSERT INTO \"my \"\"items\" VALUES (7, 'old');") == OK);
-	CHECK(DatabaseEditor::get_key_columns(db, "my \"items") == Vector<String>{ "the \"id" });
+	CHECK(SQLiteTableFile::get_key_columns(db, "my \"items") == Vector<String>{ "the \"id" });
 	Dictionary quoted_value;
 	quoted_value["v"] = "new";
 	Dictionary quoted_rows;
 	quoted_rows[Array{ 7 }] = quoted_value;
 	Variant quoted_failed;
 	String quoted_message;
-	CHECK(DatabaseEditor::apply_changes(db, "my \"items", Vector<String>{ "the \"id" }, Array{ quoted_rows, Dictionary(), Array() }, quoted_failed, quoted_message) == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "my \"items", Vector<String>{ "the \"id" }, Array{ quoted_rows, Dictionary(), Array() }, quoted_failed, quoted_message) == OK);
 	CHECK(Dictionary(db->query("SELECT v FROM \"my \"\"items\";")[0])["v"] == Variant("new"));
 
 	// Views are listed apart from the tables.
-	CHECK(DatabaseEditor::get_view_names(db) == PackedStringArray{ "item_names" });
+	CHECK(SQLiteTableFile::get_view_names(db) == PackedStringArray{ "item_names" });
 	CHECK_FALSE(db->get_table_names().has("item_names"));
 
 	// Inside a transaction, apply_changes() leaves commit and rollback to the caller (Save of several tables).
@@ -570,9 +593,9 @@ TEST_CASE("[SQLite] Database dock: keys, views and a save of several tables") {
 	Dictionary bad_item;
 	bad_item["name"] = Variant(); // NOT NULL fails.
 	REQUIRE(db->begin_transaction() == OK);
-	CHECK(DatabaseEditor::apply_changes(db, "notes", Vector<String>{ "rowid" }, Array{ Dictionary(), Dictionary(), Array{ note } }, failed, message) == OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "notes", Vector<String>{ "rowid" }, Array{ Dictionary(), Dictionary(), Array{ note } }, failed, message) == OK);
 	CHECK(db->is_in_transaction());
-	CHECK(DatabaseEditor::apply_changes(db, "items", Vector<String>{ "id" }, Array{ Dictionary(), Dictionary(), Array{ bad_item } }, failed, message) != OK);
+	CHECK(SQLiteTableFile::apply_changes(db, "items", Vector<String>{ "id" }, Array{ Dictionary(), Dictionary(), Array{ bad_item } }, failed, message) != OK);
 	CHECK(failed == Variant(0));
 	CHECK(message.contains("NOT NULL"));
 	CHECK(db->is_in_transaction());

@@ -73,28 +73,28 @@
 		<member name="info/cover" type="String" setter="" getter="" default="&quot;&quot;">
 			Replaces [member AudioStream.cover] of the imported stream with the image at this path or [code]uid://[/code] (the Inspector stores the UID, so the override survives moving the image). A PNG, JPEG or WebP file is stored as it is in [member AudioStream.cover_data]. Other image files (SVG, BMP, TGA) are decoded and [Texture2D] resources are read from their image, both stored as PNG. If empty, the cover read from the file is kept. The audio file is not reimported when the image changes.
 		</member>
-		<member name="info/disc_count" type="int" setter="" getter="" default="0">
+		<member name="info/disc_count" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.disc_count] of the imported stream. If [code]0[/code], the value read from the file is kept.
 		</member>
-		<member name="info/disc_number" type="int" setter="" getter="" default="0">
+		<member name="info/disc_number" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.disc_number] of the imported stream. If [code]0[/code], the value read from the file is kept.
 		</member>
 		<member name="info/genre" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.genre] of the imported stream. If empty, the value read from the file is kept.
 		</member>
 		<member name="info/read_file_tags" type="bool" setter="" getter="" default="true">
-			If [code]false[/code], no track information is read from the audio file; the imported resource only keeps the values set in the other [code]info/[/code] options. Overrides [member ProjectSettings.audio/info/read_file_tags] for this file.
+			If [code]false[/code], no track information is read from the audio file; the imported resource only keeps the values set in the other [code]info/[/code] options. Overrides [member ProjectSettings.audio/general/read_file_tags] for this file.
 		</member>
 		<member name="info/title" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.title] of the imported stream. If empty, the value read from the file is kept.
 		</member>
-		<member name="info/track_count" type="int" setter="" getter="" default="0">
+		<member name="info/track_count" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.track_count] of the imported stream. If [code]0[/code], the value read from the file is kept.
 		</member>
-		<member name="info/track_number" type="int" setter="" getter="" default="0">
+		<member name="info/track_number" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.track_number] of the imported stream. If [code]0[/code], the value read from the file is kept.
 		</member>
-		<member name="info/year" type="int" setter="" getter="" default="0">
+		<member name="info/year" type="String" setter="" getter="" default="&quot;&quot;">
 			Overrides [member AudioStream.year] of the imported stream. If [code]0[/code], the value read from the file is kept.
 		</member>
 		<member name="subtitle_path" type="String" setter="" getter="" default="&quot;&quot;">

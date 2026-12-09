@@ -43,16 +43,16 @@ class DataTableSchema : public Resource {
 	GDCLASS(DataTableSchema, Resource);
 
 public:
-	enum ExtraColumns {
-		EXTRA_COLUMNS_REJECT,
-		EXTRA_COLUMNS_ALLOW,
-		EXTRA_COLUMNS_MATCH_TEMPLATE,
-		EXTRA_COLUMNS_MAX,
+	enum ExtraColumnPolicy {
+		EXTRA_COLUMN_POLICY_REJECT,
+		EXTRA_COLUMN_POLICY_ALLOW,
+		EXTRA_COLUMN_POLICY_MATCH_TEMPLATE,
+		EXTRA_COLUMN_POLICY_MAX,
 	};
 
 private:
 	TypedArray<DataTableColumn> fields;
-	ExtraColumns extra_columns = EXTRA_COLUMNS_REJECT;
+	ExtraColumnPolicy extra_columns = EXTRA_COLUMN_POLICY_REJECT;
 	Ref<DataTableColumn> extra_column_template;
 	PackedStringArray file_patterns;
 	StringName key_column;
@@ -69,8 +69,8 @@ protected:
 public:
 	void set_columns(const TypedArray<DataTableColumn> &p_fields);
 	TypedArray<DataTableColumn> get_columns() const { return fields; }
-	void set_extra_columns(ExtraColumns p_extra_columns);
-	ExtraColumns get_extra_columns() const { return extra_columns; }
+	void set_extra_columns(ExtraColumnPolicy p_extra_columns);
+	ExtraColumnPolicy get_extra_columns() const { return extra_columns; }
 	void set_extra_column_template(const Ref<DataTableColumn> &p_template);
 	Ref<DataTableColumn> get_extra_column_template() const { return extra_column_template; }
 	void set_file_patterns(const PackedStringArray &p_patterns);
@@ -88,11 +88,11 @@ public:
 	// name; without one, column i is field i. Issues carry the row and column index.
 	void validate_table(const Array &p_rows, const PackedStringArray &p_header, DataTableValidation *r_validation) const;
 	// Field of a table column (by header name, or by position without a header), the extra field template
-	// with EXTRA_COLUMNS_MATCH_TEMPLATE, or null.
+	// with EXTRA_COLUMN_POLICY_MATCH_TEMPLATE, or null.
 	const DataTableColumn *get_column_field(const PackedStringArray &p_header, int p_column) const;
 	Variant convert_value(const StringName &p_column_name, const String &p_text) const;
 
-	static Ref<DataTableSchema> create_from_dictionary(const Dictionary &p_dictionary);
+	static Ref<DataTableSchema> create_from_data(const Dictionary &p_dictionary);
 	// One optional field per property that ResourceTextSerializer writes (nested built-in resources and typed
 	// arrays of resource classes get nested schemas); extra fields are allowed for the type marker.
 	static Ref<DataTableSchema> create_from_resource(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
@@ -101,4 +101,4 @@ public:
 	static Ref<DataTableSchema> create_from_class(const Variant &p_type);
 };
 
-VARIANT_ENUM_CAST(DataTableSchema::ExtraColumns);
+VARIANT_ENUM_CAST(DataTableSchema::ExtraColumnPolicy);

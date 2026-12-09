@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/resource_own_formats.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -97,7 +98,7 @@
 #include "servers/settings/input_settings_server.h"
 #include "servers/settings/language_settings.h"
 #include "servers/settings/language_settings_server.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/render_effect_settings.h"
 #include "servers/settings/render_effect_settings_server.h"
 #include "servers/settings/render_quality_settings.h"
@@ -125,6 +126,8 @@
 #include "servers/text/text_server_dummy.h"
 #include "servers/text/text_server_extension.h"
 #include "servers/tts/tts_server.h"
+#include "servers/user_values/user_values.h"
+#include "servers/user_values/user_values_server.h"
 
 #ifndef DISABLE_DEPRECATED
 #include "servers/audio/effects/audio_effect_limiter.h"
@@ -198,6 +201,7 @@ static bool has_server_feature_callback(const String &p_feature) {
 static MovieWriterPNGWAV *writer_pngwav = nullptr;
 static TTSServer *tts_server = nullptr;
 static SubtitleServer *subtitle_server = nullptr;
+static UserValuesServer *user_values_server = nullptr;
 static Ref<ResourceFormatLoaderSubtitle> resource_loader_subtitle;
 static Ref<ResourceFormatSaverSubtitle> resource_saver_subtitle;
 static SettingsServerManager *settings_server_manager = nullptr;
@@ -258,18 +262,23 @@ void register_server_types() {
 	ResourceLoader::add_resource_format_loader(resource_loader_subtitle);
 	resource_saver_subtitle.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_subtitle);
+	ResourceOwnFormats::add_class("Subtitle");
+
+	// Truely (#759): small values a game keeps between runs.
+	GDREGISTER_CLASS(UserValues);
+	GDREGISTER_ABSTRACT_CLASS(UserValuesServer);
+	user_values_server = memnew(UserValuesServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("UserValuesServer", UserValuesServer::get_singleton(), "UserValuesServer"));
 
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
-	GDREGISTER_VIRTUAL_CLASS(ListSettingsServer);
+	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
 	GDREGISTER_ABSTRACT_CLASS(SettingsServerManager);
 	settings_server_manager = memnew(SettingsServerManager);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("SettingsServerManager", SettingsServerManager::get_singleton(), "SettingsServerManager"));
 
 	GDREGISTER_CLASS(AudioDeviceSettings);
+	GDREGISTER_CLASS(AudioBusSetting);
 	GDREGISTER_CLASS(AudioBusSettings);
-	GDREGISTER_CLASS(AudioBusListSettings);
-	GDREGISTER_CLASS(AudioBusSettingsRow);
-	GDREGISTER_CLASS(AudioBusSettingsRows);
 	GDREGISTER_ABSTRACT_CLASS(AudioDeviceSettingsServer);
 	GDREGISTER_ABSTRACT_CLASS(AudioBusSettingsServer);
 	audio_device_settings_server = memnew(AudioDeviceSettingsServer);
@@ -291,10 +300,10 @@ void register_server_types() {
 	GDREGISTER_CLASS(InputMapSettingsEvent);
 	GDREGISTER_CLASS(InputMapSettingsAction);
 	GDREGISTER_CLASS(InputMapSettingsActions);
-	GDREGISTER_CLASS(InputMapSettingsEventRow);
-	GDREGISTER_CLASS(InputMapSettingsEventRows);
-	GDREGISTER_CLASS(InputMapSettingsRow);
-	GDREGISTER_CLASS(InputMapSettingsRows);
+	GDREGISTER_CLASS(InputMapSettingEvent);
+	GDREGISTER_CLASS(InputMapSettingEvents);
+	GDREGISTER_CLASS(InputMapSetting);
+	GDREGISTER_CLASS(InputMapSettings);
 	GDREGISTER_ABSTRACT_CLASS(InputMapSettingsServer);
 	GDREGISTER_CLASS(InputActionRebinder);
 	input_map_settings_server = memnew(InputMapSettingsServer);
@@ -343,8 +352,8 @@ void register_server_types() {
 	accessibility_settings_server = memnew(AccessibilitySettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AccessibilitySettingsServer", AccessibilitySettingsServer::get_singleton(), "AccessibilitySettingsServer"));
 	settings_server_manager->register_server(accessibility_settings_server);
+	GDREGISTER_CLASS(TTSPersonaSetting);
 	GDREGISTER_CLASS(TTSPersonaSettings);
-	GDREGISTER_CLASS(TTSPersonaListSettings);
 	GDREGISTER_ABSTRACT_CLASS(TTSPersonaSettingsServer);
 	tts_persona_settings_server = memnew(TTSPersonaSettingsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TTSPersonaSettingsServer", TTSPersonaSettingsServer::get_singleton(), "TTSPersonaSettingsServer"));
@@ -515,6 +524,7 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(PhysicsRayQueryParameters2D);
 	GDREGISTER_CLASS(PhysicsIntersectRayResult2D);
+	GDREGISTER_CLASS(PhysicsIntersectRaysResult2D);
 	GDREGISTER_CLASS(PhysicsPointQueryParameters2D);
 	GDREGISTER_CLASS(PhysicsIntersectPointResult2D);
 	GDREGISTER_CLASS(PhysicsShapeQueryParameters2D);
@@ -564,6 +574,7 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(PhysicsRayQueryParameters3D);
 	GDREGISTER_CLASS(PhysicsIntersectRayResult3D);
+	GDREGISTER_CLASS(PhysicsIntersectRaysResult3D);
 	GDREGISTER_CLASS(PhysicsPointQueryParameters3D);
 	GDREGISTER_CLASS(PhysicsIntersectPointResult3D);
 	GDREGISTER_CLASS(PhysicsShapeQueryParameters3D);
@@ -608,10 +619,13 @@ void unregister_server_types() {
 	memdelete(shader_types);
 	ResourceLoader::remove_resource_format_loader(resource_loader_subtitle);
 	resource_loader_subtitle.unref();
+	ResourceOwnFormats::remove_class("Subtitle");
 	ResourceSaver::remove_resource_format_saver(resource_saver_subtitle);
 	resource_saver_subtitle.unref();
 	memdelete(subtitle_server);
 	subtitle_server = nullptr;
+	memdelete(user_values_server);
+	user_values_server = nullptr;
 	memdelete(tts_server);
 	tts_server = nullptr;
 	// Settings domains unregister from the manager in their destructor, so they go first.

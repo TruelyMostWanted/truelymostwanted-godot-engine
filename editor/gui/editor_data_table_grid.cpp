@@ -32,15 +32,17 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "editor/data/editor_data_table.h"
+#include "core/string/localization_catalog.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 
+// The edited cell is set before its editor exists: the property editor reads the value while it is created.
 bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
-	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
+	if (p_name != StringName(CELL_PROPERTY) || get_edit_column() < 0) {
 		return false;
 	}
 	r_ret = get_cell_edit_value();
@@ -48,7 +50,7 @@ bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 bool EditorDataTableGrid::_set(const StringName &p_name, const Variant &p_value) {
-	if (p_name != StringName(CELL_PROPERTY) || !is_editing()) {
+	if (p_name != StringName(CELL_PROPERTY) || get_edit_column() < 0) {
 		return false;
 	}
 	set_cell_edit_value(p_value);
@@ -103,6 +105,29 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	return property;
 }
 
+// The source is the one of the shown table (not between the table and the source being set).
+bool EditorDataTableGrid::_has_source() const {
+	return file.is_valid() && file->get_table() == get_table();
+}
+
+bool EditorDataTableGrid::_is_cell_editable(int p_row, int p_column) const {
+	return !_has_source() || !file->is_cell_read_only(p_row, p_column);
+}
+
+String EditorDataTableGrid::_get_cell_text(int p_row, int p_column) const {
+	const Ref<DataTable> source = get_table();
+	if (source.is_valid() && _has_source() && source->has_cell(p_row, p_column) && file->is_cell_read_only(p_row, p_column)) {
+		const Variant value = source->get_cell(p_row, p_column);
+		if (value.get_type() == Variant::DICTIONARY) {
+			return vformat(TTRN("{%d key}", "{%d keys}", Dictionary(value).size()), Dictionary(value).size());
+		}
+		if (value.get_type() == Variant::ARRAY) {
+			return vformat(TTRN("[%d item]", "[%d items]", Array(value).size()), Array(value).size());
+		}
+	}
+	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
 Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	const Ref<DataTable> source = get_table();
 	if (source.is_null()) {
@@ -112,21 +137,26 @@ Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 
-const EditorDataTable *EditorDataTableGrid::_get_editor_table() const {
-	return Object::cast_to<EditorDataTable>(get_table().ptr());
+String EditorDataTableGrid::_get_column_title(int p_column) const {
+	const String name = DataTableGrid::_get_column_title(p_column);
+	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
+	if (!names || file.is_null() || file->get_location().kind != SNAME("resource") || Object::cast_to<LocalizationCatalog>(file->get_resource().ptr())) {
+		return name;
+	}
+	return names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style());
 }
 
 Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
-	const EditorDataTable *source = _get_editor_table();
+	const DataFileTable *source = file.ptr();
 	if (!source) {
 		return Color(0, 0, 0, 0);
 	}
 	switch (source->get_cell_state(p_row, p_column)) {
-		case EditorDataTable::CELL_STATE_INVALID:
+		case DataFileTable::CELL_STATE_INVALID:
 			return get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-		case EditorDataTable::CELL_STATE_MISSING:
+		case DataFileTable::CELL_STATE_MISSING:
 			return get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
-		case EditorDataTable::CELL_STATE_MODIFIED:
+		case DataFileTable::CELL_STATE_MODIFIED:
 			return get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
 		default:
 			return Color(0, 0, 0, 0);
@@ -147,9 +177,9 @@ Color EditorDataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	if (color.a > 0) {
 		return color;
 	}
-	const EditorDataTable *source = _get_editor_table();
+	const DataFileTable *source = file.ptr();
 	// Invalid values stay readable in the error color; gaps and pending edits are marked by their background.
-	return source && source->get_cell_state(p_row, p_column) == EditorDataTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
+	return source && source->get_cell_state(p_row, p_column) == DataFileTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
 }
 
 String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
@@ -157,7 +187,10 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	if (!tooltip.is_empty()) {
 		return tooltip;
 	}
-	const EditorDataTable *source = _get_editor_table();
+	const DataFileTable *source = file.ptr();
+	if (source && !source->get_cell_path(p_row, p_column).is_empty()) {
+		return TTR("Nested data, read-only. Double-click selects it in the Data Tree.");
+	}
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
 
@@ -169,7 +202,7 @@ Node *EditorDataTableGrid::_get_scene_root() const {
 // embedded resource); nodes of the Scene dock write their path relative to the scene root into a NodePath
 // column, and their text (the `text` property, if the node has one) or else their path into a text column.
 Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p_data) const {
-	const EditorDataTable *source = _get_editor_table();
+	const DataFileTable *source = file.ptr();
 	if (source && source->is_cell_read_only(p_row, p_column)) {
 		return Variant();
 	}
@@ -209,40 +242,20 @@ Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Vari
 	return path.is_resource_file() && _drop_matches_column(p_column, path) ? Variant(path) : Variant();
 }
 
-// Filter.
-
-void EditorDataTableGrid::_begin_filter() {
-	found_valid = false;
-}
-
-bool EditorDataTableGrid::_filter_row(int p_row, const String &p_text, int p_column) const {
-	if (!found_valid) {
-		found_valid = true;
-		PackedInt32Array found;
-		const EditorDataTable *source = _get_editor_table();
-		found_by_source = source && source->find_rows(p_text, p_column, found);
-		found_rows.clear();
-		if (found_by_source) {
-			found_rows.resize_initialized(get_table()->get_row_count());
-			for (int row : found) {
-				if (row >= 0 && row < int(found_rows.size())) {
-					found_rows[row] = 1;
-				}
-			}
-		}
-	}
-	if (!found_by_source) {
-		return DataTableGrid::_filter_row(p_row, p_text, p_column);
-	}
-	return p_row < int(found_rows.size()) && found_rows[p_row];
-}
-
 void EditorDataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	if (get_table() != p_table) {
 		// Another file or table: its rows are not filtered by the text typed for the last one.
 		set_filter(String());
 	}
+	if (file.is_valid() && file->get_table() != p_table) {
+		file.unref();
+	}
 	DataTableGrid::set_table(p_table);
+}
+
+void EditorDataTableGrid::set_source(const Ref<DataFileTable> &p_file) {
+	set_table(p_file.is_valid() ? p_file->get_table() : Ref<DataTable>());
+	file = p_file;
 }
 
 void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {

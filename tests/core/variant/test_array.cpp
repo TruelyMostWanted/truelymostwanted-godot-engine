@@ -790,4 +790,227 @@ TEST_CASE("[Array] Test typed arrays") {
 	CHECK_EQ(arr3.get_typed_class_name(), "Node");
 }
 
+TEST_CASE("[Array] Capacity, reserve and trim_excess") {
+	Array arr;
+	CHECK_EQ(arr.capacity(), 0);
+	CHECK_EQ(arr.reserve(100), OK);
+	CHECK_EQ(arr.size(), 0);
+	CHECK_EQ(arr.capacity(), 100);
+
+	// reserve() grows only.
+	CHECK_EQ(arr.reserve(10), OK);
+	CHECK_EQ(arr.capacity(), 100);
+
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	CHECK_EQ(arr.capacity(), 100);
+	arr.push_back(100);
+	CHECK(arr.capacity() > 101);
+
+	CHECK_EQ(arr.trim_excess(), OK);
+	CHECK_EQ(arr.capacity(), 101);
+	CHECK_EQ(arr.size(), 101);
+	CHECK_EQ(arr[100], Variant(100));
+
+	// The setter reserves exactly and grows only.
+	CHECK_EQ(arr.set_capacity(150), OK);
+	CHECK_EQ(arr.capacity(), 150);
+	CHECK_EQ(arr.set_capacity(120), OK);
+	CHECK_EQ(arr.capacity(), 150);
+
+	Array empty;
+	empty.reserve(8);
+	CHECK_EQ(empty.trim_excess(), OK);
+	CHECK_EQ(empty.capacity(), 0);
+}
+
+TEST_CASE("[Array] Capacity errors") {
+	Array arr = { 1, 2, 3 };
+	ERR_PRINT_OFF;
+	CHECK_EQ(arr.reserve(-1), ERR_INVALID_PARAMETER);
+	CHECK_EQ(arr.reserve((int64_t)INT32_MAX + 1), ERR_INVALID_PARAMETER);
+	CHECK_EQ(arr.set_capacity(-1), ERR_INVALID_PARAMETER);
+	CHECK_EQ(arr.set_capacity(2), ERR_INVALID_PARAMETER);
+	CHECK_EQ(arr.set_capacity((int64_t)INT32_MAX + 1), ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK_EQ(arr.size(), 3);
+
+	arr.make_read_only();
+	const int64_t capacity = arr.capacity();
+	ERR_PRINT_OFF;
+	CHECK_EQ(arr.reserve(100), ERR_LOCKED);
+	CHECK_EQ(arr.set_capacity(100), ERR_LOCKED);
+	CHECK_EQ(arr.trim_excess(), ERR_LOCKED);
+	ERR_PRINT_ON;
+	CHECK_EQ(arr.capacity(), capacity);
+}
+
+TEST_CASE("[Array] Capacity with copy-on-write") {
+	Array arr;
+	arr.reserve(64);
+	arr.push_back(1);
+	Array copy = arr.duplicate();
+	CHECK_EQ(copy.capacity(), 64);
+
+	// The first write forks with the same capacity.
+	copy.push_back(2);
+	CHECK_EQ(copy.capacity(), 64);
+	CHECK_EQ(arr.size(), 1);
+
+	// trim_excess() on a shared buffer forks and leaves the other copy untouched.
+	Array shared = arr.duplicate();
+	CHECK_EQ(shared.trim_excess(), OK);
+	CHECK_EQ(shared.capacity(), 1);
+	CHECK_EQ(arr.capacity(), 64);
+	CHECK_EQ(shared, arr);
+}
+
+TEST_CASE("[Array] Capacity of typed arrays") {
+	Array arr;
+	arr.set_typed(Variant::INT, StringName(), Variant());
+	arr.reserve(32);
+	CHECK(arr.is_typed());
+	CHECK_EQ(arr.get_typed_builtin(), Variant::INT);
+	CHECK_EQ(arr.capacity(), 32);
+	arr.push_back(1);
+	CHECK_EQ(arr.trim_excess(), OK);
+	CHECK_EQ(arr.capacity(), 1);
+	CHECK(arr.is_typed());
+}
+
+TEST_CASE("[Array] get_capacity and with_capacity") {
+	// Capacity is a method, not a member: godot-cpp cannot generate this builtin member.
+	CHECK_FALSE(Variant::has_member(Variant::ARRAY, "capacity"));
+	CHECK(Variant::has_builtin_method(Variant::ARRAY, "get_capacity"));
+	Variant v = Array::with_capacity(40);
+	CHECK_EQ(v.call("get_capacity"), Variant(40));
+
+	const Array untyped = Array::with_capacity(25);
+	CHECK_EQ(untyped.size(), 0);
+	CHECK_EQ(untyped.capacity(), 25);
+	CHECK_FALSE(untyped.is_typed());
+
+	const Array typed = Array::with_capacity_typed(25, Variant::INT, StringName(), Variant());
+	CHECK_EQ(typed.size(), 0);
+	CHECK_EQ(typed.capacity(), 25);
+	CHECK_EQ(typed.get_typed_builtin(), Variant::INT);
+
+	// Capacity is not part of equality.
+	const Array other(Array(), Variant::INT, StringName(), Variant());
+	CHECK_EQ(typed, other);
+}
+
+TEST_CASE("[Array] with_capacity through the Variant static call") {
+	Callable::CallError ce;
+	Variant ret;
+	const Variant capacity = 12;
+	const Variant *args1[1] = { &capacity };
+	Variant::call_static(Variant::ARRAY, "with_capacity", args1, 1, ret, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_OK);
+	CHECK_EQ(Array(ret).capacity(), 12);
+
+	const Variant type = (int)Variant::STRING;
+	const Variant class_name = StringName();
+	const Variant script;
+	const Variant *args4[4] = { &capacity, &type, &class_name, &script };
+	Variant::call_static(Variant::ARRAY, "with_capacity_typed", args4, 4, ret, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_OK);
+	const Array typed = ret;
+	CHECK_EQ(typed.capacity(), 12);
+	CHECK_EQ(typed.get_typed_builtin(), Variant::STRING);
+}
+
+TEST_CASE("[Array] with_capacity rejects invalid capacities") {
+	ERR_PRINT_OFF;
+	const Array negative = Array::with_capacity(-1);
+	CHECK_EQ(negative.size(), 0);
+	CHECK_EQ(negative.capacity(), 0);
+
+	const Array too_big = Array::with_capacity((int64_t)INT32_MAX + 1);
+	CHECK_EQ(too_big.capacity(), 0);
+
+	const Array typed = Array::with_capacity_typed(-1, Variant::INT, StringName(), Variant());
+	CHECK_EQ(typed.capacity(), 0);
+	CHECK(typed.is_typed());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[Array] Numbers do not convert to Array") {
+	// No Array constructor takes a number, so construct() finds no match.
+	Callable::CallError ce;
+	Variant ret;
+	const Variant number = 5;
+	const Variant *number_args[1] = { &number };
+	Variant::construct(Variant::ARRAY, ret, number_args, 1, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_METHOD);
+	const Variant real = 5.0;
+	const Variant *real_args[1] = { &real };
+	Variant::construct(Variant::ARRAY, ret, real_args, 1, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_ERROR_INVALID_METHOD);
+
+	PackedInt32Array packed;
+	packed.push_back(7);
+	const Variant packed_variant = packed;
+	const Variant *packed_args[1] = { &packed_variant };
+	Variant::construct(Variant::ARRAY, ret, packed_args, 1, ce);
+	CHECK_EQ(ce.error, Callable::CallError::CALL_OK);
+	CHECK_EQ(Array(ret), Array({ 7 }));
+}
+
+TEST_CASE("[Array] No constructor takes a capacity") {
+	for (int i = 0; i < Variant::get_constructor_count(Variant::ARRAY); i++) {
+		for (int j = 0; j < Variant::get_constructor_argument_count(Variant::ARRAY, i); j++) {
+			CHECK_NE(Variant::get_constructor_argument_name(Variant::ARRAY, i, j), String("capacity"));
+		}
+	}
+}
+
+TEST_CASE("[Array] copy_of") {
+	Array source = { 1, 2, 3 };
+	Array copy = Array::copy_of(source);
+	CHECK_EQ(copy, source);
+	CHECK_EQ(copy.capacity(), 4);
+	CHECK_FALSE(copy.is_same_instance(source));
+	copy.push_back(4);
+	CHECK_EQ(source.size(), 3);
+	CHECK_EQ(copy.capacity(), 4);
+
+	Array typed;
+	typed.set_typed(Variant::INT, StringName(), Variant());
+	for (int i = 0; i < 5; i++) {
+		typed.push_back(i);
+	}
+	Array typed_copy = Array::copy_of(typed);
+	CHECK(typed_copy.is_typed());
+	CHECK_EQ(typed_copy.get_typed_builtin(), Variant::INT);
+	CHECK_EQ(typed_copy.capacity(), 8);
+	CHECK_EQ(typed_copy, typed);
+
+	CHECK_EQ(Array::copy_of(Array()).capacity(), 0);
+}
+
+TEST_CASE("[Vector] shrink_to_fit on a non-Variant type") {
+	Vector<int> vector;
+	vector.reserve(32);
+	vector.push_back(1);
+	vector.push_back(2);
+	CHECK_EQ(vector.shrink_to_fit(), OK);
+	CHECK_EQ(vector.capacity(), 2U);
+	CHECK_EQ(vector[1], 2);
+
+	// A shared buffer forks; the other copy keeps its capacity.
+	Vector<int> shared = vector;
+	shared.reserve(16);
+	Vector<int> other = shared;
+	CHECK_EQ(other.shrink_to_fit(), OK);
+	CHECK_EQ(other.capacity(), 2U);
+	CHECK_EQ(shared.capacity(), 16U);
+	CHECK_EQ(other, shared);
+
+	vector.clear();
+	CHECK_EQ(vector.shrink_to_fit(), OK);
+	CHECK_EQ(vector.capacity(), 0U);
+}
+
 } // namespace TestArray

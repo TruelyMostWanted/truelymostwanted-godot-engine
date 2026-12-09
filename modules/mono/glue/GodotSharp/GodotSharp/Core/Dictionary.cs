@@ -498,7 +498,7 @@ namespace Godot.Collections
         IGenericGodotDictionary
     {
         private static godot_variant ToVariantFunc(scoped in Dictionary<TKey, TValue> godotDictionary) =>
-            VariantUtils.CreateFromDictionary(godotDictionary);
+            VariantUtils.CreateFromData(godotDictionary);
 
         private static Dictionary<TKey, TValue> FromVariantFunc(in godot_variant variant) =>
             VariantUtils.ConvertToDictionary<TKey, TValue>(variant);

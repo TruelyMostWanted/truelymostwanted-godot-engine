@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="InputSettings" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="InputSettings" inherits="Settings" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
 		Settings resource of [InputSettingsServer]: sensitivity, inversion, deadzone, vibration, toggle actions and the input options of the engine.
 	</brief_description>
 	<description>
 		The data of the settings domain [code]"input"[/code]. [InputSettingsServer] keeps three copies of it (defaults, applied and pending values, see [method SettingsServer.get_settings]) and stores it in [code]user://settings/input.ini[/code]. Change the values through [InputSettingsServer] or [method SettingsServer.set_value], not on the resource, so that they are validated and applied.
 		Only [member emulate_mouse_from_touch], [member emulate_touch_from_mouse] and [member use_accumulated_input] reach the engine ([Input]). All other values are game-side values: the engine stores them, and the game applies them through the helpers of [InputSettingsServer], for example [method InputSettingsServer.apply_to_mouse_motion].
-		It can also be used as the project defaults of the domain: save an [InputSettings] as a [code].tres[/code] file and name it in the project setting [code]settings/defaults/input[/code].
+		It can also be used as the project defaults of the domain: save an [InputSettings] as a [code].tres[/code] file and name it in the project setting [code]settings/input/defaults[/code].
 	</description>
 	<tutorials>
 	</tutorials>

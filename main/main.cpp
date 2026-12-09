@@ -44,13 +44,16 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/file_access_zip.h"
+#include "core/io/http_server.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_format_callable.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/command_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -71,7 +74,10 @@
 #include "main/performance.h"
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
+#include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/statistics_server.h"
+#include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
@@ -91,6 +97,7 @@
 #include "servers/settings/window_settings_server.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
+#include "servers/user_values/user_values_server.h"
 
 #include "modules/register_module_types.h"
 #include "platform/register_platform_apis.h"
@@ -819,6 +826,8 @@ Error Main::test_setup() {
 #endif // NAVIGATION_2D_DISABLED
 
 	register_scene_types();
+	// Truely (#440): the splash template shows this logo; `scene/` does not include `main/`.
+	TransitionScreen::set_default_boot_logo_png(boot_splash_png, sizeof(boot_splash_png));
 	register_driver_types();
 
 	register_scene_singletons();
@@ -894,6 +903,12 @@ void Main::test_cleanup() {
 	// Truely (#386): provider and modifier Callables of TextInsertionServer reference scripts as well.
 	if (TextInsertionServer::get_singleton()) {
 		TextInsertionServer::get_singleton()->finish();
+	}
+	if (CallableServer::get_singleton()) {
+		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
 	PropertyListHelper::clear_base_helpers();
 
@@ -3395,6 +3410,9 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 	if (!editor && !project_manager) { // Player settings, phase 1: before the DisplayServer exists.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_PRE_DISPLAY);
+		if (WindowSettingsServer::get_singleton() && Engine::singleton->gpu_idx < 0) { // The stored GPU (#750); --gpu-index wins.
+			Engine::singleton->gpu_idx = WindowSettingsServer::get_singleton()->get_gpu_index();
+		}
 		if (WindowSettingsServer::get_singleton() && !init_embed_parent_window_id) { // The stored main window (#20).
 			WindowSettingsServer::BootWindow boot_window = { window_mode, window_vsync_mode, window_flags, window_size };
 			WindowSettingsServer::get_singleton()->get_boot_window(boot_window);
@@ -3911,6 +3929,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 #endif // NAVIGATION_2D_DISABLED
 
 	register_scene_types();
+	// Truely (#440): the splash template shows this logo; `scene/` does not include `main/`.
+	TransitionScreen::set_default_boot_logo_png(boot_splash_png, sizeof(boot_splash_png));
 	register_driver_types();
 
 	register_scene_singletons();
@@ -4695,6 +4715,12 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
+			// Truely (#651, #659): the player's statistics and `analytics/statistics/definitions` (with `analytics/statistics/enabled`), before the autoloads.
+			StatisticsServer::get_singleton()->start();
+			// Truely (#652, #659): unlock state and `analytics/achievements/definitions` (with `analytics/achievements/enabled`).
+			AchievementsServer::get_singleton()->start();
+			// Truely (#759): the player's user values, before the autoloads; sends them to the debugger view.
+			UserValuesServer::get_singleton()->start();
 			if (!game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
@@ -5273,6 +5299,9 @@ bool Main::iteration() {
 	}
 	message_queue->flush();
 
+	GodotProfileZoneGrouped(_profile_zone, "HTTPServer::poll_listening_servers");
+	HTTPServer::poll_listening_servers();
+
 #ifndef NAVIGATION_2D_DISABLED
 	GodotProfileZoneGrouped(_profile_zone, "process 2D navigation");
 	NavigationServer2D::get_singleton()->process(process_step * time_scale);
@@ -5323,6 +5352,22 @@ bool Main::iteration() {
 
 	GodotProfileZoneGrouped(_profile_zone, "AudioServer::update");
 	AudioServer::get_singleton()->update();
+
+	// Truely (#645): emits the queued log lines of the console on the main thread.
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->flush_output();
+	}
+	// Truely (#651): saves the statistics when the auto save interval is due.
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->process();
+	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
+	}
+	// Truely (#759): saves changed user values at the end of the frame.
+	if (UserValuesServer::get_singleton()) {
+		UserValuesServer::get_singleton()->process();
+	}
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5456,6 +5501,15 @@ void Main::cleanup(bool p_force) {
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
 	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.
+	}
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->finish(); // Truely (#651): saves the statistics on quit.
+	}
+	if (UserValuesServer::get_singleton()) {
+		UserValuesServer::get_singleton()->finish(); // Truely (#759): saves changed user values on quit.
+	}
 
 	GDExtensionManager::get_singleton()->shutdown();
 
@@ -5470,6 +5524,7 @@ void Main::cleanup(bool p_force) {
 		ResourceDatabase::get_singleton()->finish();
 	}
 	ResourceLoader::clear_thread_load_tasks();
+	ResourceSaver::clear_threaded_save_tasks();
 
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();
@@ -5479,6 +5534,12 @@ void Main::cleanup(bool p_force) {
 	// Truely (#386): provider and modifier Callables of TextInsertionServer reference scripts as well.
 	if (TextInsertionServer::get_singleton()) {
 		TextInsertionServer::get_singleton()->finish();
+	}
+	if (CallableServer::get_singleton()) {
+		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (CommandServer::get_singleton()) {
+		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
 	PropertyListHelper::clear_base_helpers();
 

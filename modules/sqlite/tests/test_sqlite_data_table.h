@@ -34,14 +34,16 @@
 
 #ifdef TOOLS_ENABLED
 
-#include "../editor/sqlite_data_table.h"
+#include "../editor/sqlite_table_file.h"
 #include "../sqlite_database.h"
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/data_table_actions.h"
 #include "tests/test_utils.h"
 
-namespace TestSQLiteDataTable {
+namespace TestSQLiteTableFile {
 
 static Variant query_value(const String &p_path, const String &p_sql) {
 	Ref<SQLiteDatabase> db;
@@ -74,15 +76,15 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 	resource.instantiate();
 	resource->set_path_cache(path);
 
-	Vector<EditorDataTable::Location> locations;
-	SQLiteDataTable::find(resource, locations);
+	Vector<DataFileTable::Location> locations;
+	SQLiteTableFile::find(resource, locations);
 	REQUIRE(locations.size() == 2);
 	CHECK(locations[0].key == Variant("items"));
 	CHECK(locations[0].row_count == 600);
 	CHECK(locations[1].key == Variant("heavy"));
 
 	// Mapping: affinity types, NULL is absent, the primary key is read only.
-	Ref<SQLiteDataTable> table;
+	Ref<SQLiteTableFile> table;
 	table.instantiate();
 	table->setup(resource, locations[0]);
 	CHECK(table->get_row_count() == 600);
@@ -97,28 +99,24 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 	CHECK_FALSE(table->is_outdated());
 
 	// Pending until saved.
-	table->set_cell(1, 2, 7.5);
-	CHECK(table->get_cell_state(1, 2) == EditorDataTable::CELL_STATE_MODIFIED);
-	CHECK(table->get_cell_state(1, 1) == EditorDataTable::CELL_STATE_NONE);
-	table->remove_rows(2); // bow
-	table->add_row(Dictionary{ { "name", "axe" } });
+	table->get_table()->set_cell(1, 2, 7.5);
+	table->flush();
+	CHECK(table->get_cell_state(1, 2) == DataFileTable::CELL_STATE_MODIFIED);
+	CHECK(table->get_cell_state(1, 1) == DataFileTable::CELL_STATE_NONE);
+	table->get_table()->remove_rows(2); // bow
+	table->flush();
+	table->get_table()->add_row(Dictionary{ { "name", "axe" } });
+	table->flush();
 	CHECK(table->get_row_count() == 600);
 	CHECK(table->get_cell(599, 1) == Variant("axe"));
 	CHECK(table->get_cell(2, 1) == Variant("item4"));
 	CHECK(table->has_changes());
 	CHECK(query_value(path, "SELECT weight FROM items WHERE id = 2;").get_type() == Variant::NIL);
 
-	// New rows only at the end: another row is refused and changes nothing.
-	ERR_PRINT_OFF;
-	table->insert_row(0, Dictionary{ { "name", "first" } });
-	ERR_PRINT_ON;
-	CHECK(table->get_row_count() == 600);
-	CHECK(table->get_cell(0, 1) == Variant("sword"));
-	CHECK(table->get_cell_state(0, 1) == EditorDataTable::CELL_STATE_NONE);
-
 	// Undo restores the pending edits: the removed bow comes back as a stored row.
 	const Variant before_remove = table->get_undo_snapshot();
-	table->remove_rows(1, 2);
+	table->get_table()->remove_rows(1, 2);
+	table->flush();
 	CHECK(table->get_row_count() == 598);
 	CHECK(table->get_cell(1, 1) == Variant("item5"));
 	CHECK(table->restore_undo_snapshot(before_remove));
@@ -126,13 +124,8 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 	CHECK(table->get_cell(1, 2) == Variant(7.5));
 	CHECK(table->get_cell(2, 1) == Variant("item4"));
 
-	// A pending edit sorts by its value; a hint schema keeps the pending edits.
-	CHECK(table->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING)[0] == 1);
-	Ref<DataTableSchema> hints;
-	hints.instantiate();
-	table->set_hint_schema(hints);
-	CHECK(table->has_changes());
-	CHECK(table->get_cell(599, 1) == Variant("axe"));
+	// A pending edit sorts by its value.
+	CHECK(table->get_table()->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING)[0] == 1);
 
 	// One transaction on Save.
 	String message;
@@ -144,22 +137,24 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 	CHECK(table->get_row_count() == 600);
 
 	// ORDER BY in the database: the axe has the largest id.
-	const PackedInt32Array order = table->get_sorted_rows(0, DataTable::SORT_ORDER_DESCENDING);
+	const PackedInt32Array order = table->get_table()->get_sorted_rows(0, DataTable::SORT_ORDER_DESCENDING);
 	REQUIRE(order.size() == 600);
 	CHECK(order[0] == 599);
 	CHECK(order[599] == 0);
 
 	// A failing row is invalid and nothing is written.
-	table->add_row(Dictionary{ { "name", "duplicate" } });
-	table->set_cell(600, 0, 1); // The key of the sword: not unique.
+	table->get_table()->add_row(Dictionary{ { "name", "duplicate" } });
+	table->flush();
+	table->get_table()->set_cell(600, 0, 1); // The key of the sword: not unique.
+	table->flush();
 	CHECK(table->save_changes(message) != OK);
 	CHECK_FALSE(message.is_empty());
-	CHECK(table->get_cell_state(600, 1) == EditorDataTable::CELL_STATE_INVALID);
+	CHECK(table->get_cell_state(600, 1) == DataFileTable::CELL_STATE_INVALID);
 	CHECK(int(query_value(path, "SELECT COUNT(*) FROM items WHERE name = 'duplicate';")) == 0);
 	table->discard_changes();
 
 	// Views are read only.
-	Ref<SQLiteDataTable> view;
+	Ref<SQLiteTableFile> view;
 	view.instantiate();
 	view->setup(resource, locations[1]);
 	CHECK(view->get_row_count() == 2);
@@ -170,6 +165,148 @@ TEST_CASE("[SQLite][Editor] Tables of a database") {
 	DirAccess::remove_absolute(path);
 }
 
-} // namespace TestSQLiteDataTable
+TEST_CASE("[SQLite][Editor] Save writes the pending edits of several tables in one transaction") {
+	const String path = TestUtils::get_temp_path("sqlite_data_table_save.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	{
+		Ref<SQLiteDatabase> db;
+		db.instantiate();
+		REQUIRE(db->open(path) == OK);
+		REQUIRE(db->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+							"CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT);"
+							"INSERT INTO items VALUES (1, 'a'); INSERT INTO notes VALUES (1, 'n');") == OK);
+		db->close();
+	}
+	Ref<SQLiteDatabase> resource;
+	resource.instantiate();
+	resource->set_path_cache(path);
+	Vector<DataFileTable::Location> locations;
+	SQLiteTableFile::find(resource, locations);
+	REQUIRE(locations.size() == 2);
+	Ref<SQLiteTableFile> items;
+	items.instantiate();
+	items->setup(resource, locations[0]);
+	Ref<SQLiteTableFile> notes;
+	notes.instantiate();
+	notes->setup(resource, locations[1]);
+	CHECK_FALSE(items->has_pending_changes());
+
+	notes->get_table()->set_cell(0, 1, "edited");
+	notes->flush();
+	items->get_table()->add_row(Dictionary()); // NOT NULL name: fails.
+	items->flush();
+	CHECK(items->has_pending_changes());
+	CHECK(notes->has_pending_changes());
+
+	// The failing table rolls back the other one: the file is as it was and every edit stays pending.
+	Vector<Ref<DataFileTable>> tables = { notes, items };
+	String message;
+	String failed_table;
+	CHECK(SQLiteTableFile::save_tables(path, tables, message, failed_table) != OK);
+	CHECK(failed_table == "items");
+	CHECK(message.contains("NOT NULL"));
+	CHECK(String(query_value(path, "SELECT text FROM notes WHERE id = 1;")) == "n");
+	CHECK(items->has_pending_changes());
+	CHECK(notes->has_pending_changes());
+
+	// Fixed: both tables are written, nothing is pending.
+	items->get_table()->set_cell(1, 1, "b");
+	items->flush();
+	CHECK(SQLiteTableFile::save_tables(path, tables, message, failed_table) == OK);
+	CHECK(String(query_value(path, "SELECT text FROM notes WHERE id = 1;")) == "edited");
+	CHECK(int(query_value(path, "SELECT COUNT(*) FROM items;")) == 2);
+	CHECK_FALSE(items->has_pending_changes());
+	CHECK_FALSE(notes->has_pending_changes());
+
+	items.unref();
+	notes.unref();
+	DirAccess::remove_absolute(path);
+}
+
+// The pending SQLite edits of undo and redo (#555): the edits are DataOperations, the pending statements the
+// difference to the stored rows.
+TEST_CASE("[SQLite][Editor] Pending edits follow undo and redo") {
+	const String path = TestUtils::get_temp_path("sqlite_data_table_undo.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	{
+		Ref<SQLiteDatabase> db;
+		db.instantiate();
+		REQUIRE(db->open(path) == OK);
+		REQUIRE(db->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);") == OK);
+		REQUIRE(db->execute("INSERT INTO items VALUES (1, 'sword'), (2, 'shield'), (3, 'bow');") == OK);
+		db->close();
+	}
+	Ref<SQLiteDatabase> resource;
+	resource.instantiate();
+	resource->set_path_cache(path);
+	Vector<DataFileTable::Location> locations;
+	SQLiteTableFile::find(resource, locations);
+	REQUIRE(locations.size() == 1);
+	Ref<SQLiteTableFile> table;
+	table.instantiate();
+	table->setup(resource, locations[0]);
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+
+	SUBCASE("Undo to the stored value drops the UPDATE") {
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		CHECK(table->has_changes());
+		CHECK(undo_redo->undo());
+		CHECK(table->get_cell(0, 1) == Variant("sword"));
+		CHECK_FALSE(table->has_changes());
+	}
+	SUBCASE("Undo of a remove brings the stored row back, no INSERT") {
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
+		CHECK(table->get_row_count() == 2);
+		CHECK(table->has_changes());
+		CHECK(undo_redo->undo());
+		CHECK(table->get_row_count() == 3);
+		CHECK(table->get_cell(1, 1) == Variant("shield"));
+		CHECK_FALSE(table->has_changes());
+	}
+	SUBCASE("A removed new row is neither inserted nor deleted") {
+		const int row = DataTableActions::insert_row(0, table, 3);
+		CHECK(table->has_changes());
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ row }));
+		CHECK_FALSE(table->has_changes());
+	}
+	SUBCASE("Redo of a remove gives the DELETE again, redo of an insert stays one INSERT") {
+		DataTableActions::remove_rows(0, table, PackedInt32Array({ 1 }));
+		CHECK(undo_redo->undo());
+		CHECK_FALSE(table->has_changes());
+		CHECK(undo_redo->redo());
+		CHECK(table->get_row_count() == 2);
+		CHECK(table->has_changes());
+		String message;
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(2));
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items WHERE id = 2;") == Variant(0));
+		const int row = DataTableActions::insert_row(0, table, 2);
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->redo());
+		CHECK(undo_redo->redo());
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(3));
+	}
+	SUBCASE("An edited new row stays one INSERT") {
+		const int row = DataTableActions::insert_row(0, table, 3);
+		CHECK(DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "axe" }));
+		String message;
+		REQUIRE(table->save_changes(message) == OK);
+		CHECK(query_value(path, "SELECT COUNT(*) FROM items;") == Variant(4));
+		CHECK(query_value(path, "SELECT name FROM items WHERE id = 4;") == Variant("axe"));
+	}
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+} // namespace TestSQLiteTableFile
 
 #endif // TOOLS_ENABLED

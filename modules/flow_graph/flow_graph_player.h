@@ -34,8 +34,10 @@
 
 #include "scene/main/node.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "servers/subtitle/subtitle_playback.h"
 
 class DialogueLineNode;
+class TTSServer;
 
 // Plays a FlowGraph in the scene tree: a thin front end for a FlowGraphPlayback (owner exception like AnimationPlayer).
 // Processing is on only while the current node waits through _process_waiting().
@@ -66,6 +68,20 @@ private:
 	int64_t voice_utterance = -1;
 	Ref<AudioStream> voice_stream; // The stream set on the voice player, released when the voice is over.
 
+	// A line without a voice stream but with a `subtitle_path`: its segments run on a clock of the player, each one is
+	// spoken with the persona of its speaker, and the clock waits for the utterance when it runs longer than the file.
+	NodePath subtitle_player;
+	bool line_active = false;
+	Ref<SubtitlePlayback> line_playback;
+	Vector<double> line_starts; // Segment starts in file time.
+	double line_time = 0.0;
+	double line_offset = 0.0;
+	double line_end = 0.0;
+	double line_hold = 0.0; // The clock stops here while `line_utterance` is spoken.
+	int64_t line_utterance = -1;
+	bool line_translate = false;
+	StringName line_speaker;
+
 	// FlowAnimationNode on animation_player, FlowCutsceneNode on cutscene_player.
 	NodePath animation_player;
 	NodePath cutscene_player;
@@ -79,6 +95,11 @@ private:
 	void _release_stream(Node *p_node);
 	void _utterance_ended(int64_t p_id);
 	void _stop_voice();
+	void _connect_tts(TTSServer *p_tts);
+	void _play_line_subtitle(const DialogueLineNode *p_line, const Ref<Subtitle> &p_subtitle);
+	void _line_segment_started(const Ref<SubtitleSegment> &p_segment);
+	double _advance_line(double p_delta); // Returns the part of `p_delta` after the line ended, else 0.
+	void _stop_line();
 
 	void _play_media(const FlowNode *p_node, bool p_waiting);
 	void _media_finished();
@@ -106,6 +127,8 @@ public:
 	CallbackModeProcess get_callback_mode_process() const { return callback_mode_process; }
 	void set_voice_player(const NodePath &p_path);
 	NodePath get_voice_player() const { return voice_player; }
+	void set_subtitle_player(const NodePath &p_path) { subtitle_player = p_path; }
+	NodePath get_subtitle_player() const { return subtitle_player; }
 	bool is_voicing() const { return voicing; }
 	void set_animation_player(const NodePath &p_path) { animation_player = p_path; }
 	NodePath get_animation_player() const { return animation_player; }

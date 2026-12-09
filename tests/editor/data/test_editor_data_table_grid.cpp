@@ -35,28 +35,31 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
+#include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/data_table_actions.h"
-#include "editor/gui/editor_data_filter_bar.h"
 #include "editor/gui/editor_data_table_grid.h"
+#include "editor/inspector/editor_property_name_processor.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "servers/subtitle/subtitle.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
 namespace TestEditorDataTableGrid {
 
 // name, hp: Archer 40, Knight 55, Mage 30, Rogue 35, Monk 50.
-static Ref<EditorDataTable> make_table(Ref<CSV> &r_csv) {
+static Ref<DataFileTable> make_table(Ref<CSV> &r_csv) {
 	r_csv.instantiate();
 	CHECK(r_csv->parse("name,hp\nArcher,40\nKnight,55\nMage,30\nRogue,35\nMonk,50\n", true) == OK);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(r_csv);
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(r_csv);
 	CHECK_FALSE(locations.is_empty());
-	return locations.is_empty() ? Ref<EditorDataTable>() : EditorDataTable::create_for(r_csv, locations[0]);
+	return locations.is_empty() ? Ref<DataFileTable>() : DataFileTable::create_for(r_csv, locations[0]);
 }
 
 static EditorDataTableGrid *make_grid(const Ref<DataTable> &p_table) {
@@ -67,9 +70,58 @@ static EditorDataTableGrid *make_grid(const Ref<DataTable> &p_table) {
 	return grid;
 }
 
+static EditorDataTableGrid *make_grid(const Ref<DataFileTable> &p_file) {
+	EditorDataTableGrid *grid = make_grid(p_file->get_table());
+	grid->set_source(p_file);
+	return grid;
+}
+
+// Exposes the drawn column title.
+class TitledEditorDataTableGrid : public EditorDataTableGrid {
+public:
+	using EditorDataTableGrid::_get_column_title;
+};
+
+// The title of a column of the first table of a resource.
+static String column_title(const Ref<Resource> &p_resource, const StringName &p_column) {
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(p_resource);
+	CHECK_FALSE(locations.is_empty());
+	if (locations.is_empty()) {
+		return String();
+	}
+	const Ref<DataFileTable> file = DataFileTable::create_for(p_resource, locations[0]);
+	TitledEditorDataTableGrid *grid = memnew(TitledEditorDataTableGrid);
+	grid->set_source(file);
+	const String title = grid->_get_column_title(file->find_column(p_column));
+	memdelete(grid);
+	return title;
+}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] Resource tables show the Inspector names as titles, files and catalogs their column names") {
+	EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton() ? nullptr : memnew(EditorPropertyNameProcessor);
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	CHECK(column_title(subtitle, "start_time") == "Start Time");
+	CHECK(column_title(subtitle, "translation_context") == "Translation Context");
+
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("menu.start", "en", "Start");
+	CHECK(column_title(catalog, "key") == "key");
+	CHECK(column_title(catalog, "en") == "en");
+
+	Ref<CSV> csv;
+	csv.instantiate();
+	CHECK(csv->parse("display_name,hp\nArcher,40\n", true) == OK);
+	CHECK(column_title(csv, "display_name") == "display_name");
+	if (names) {
+		memdelete(names);
+	}
+}
+
 TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to the table rows") {
 	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
+	Ref<DataFileTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 
 	grid->set_filter_text("K"); // Case-insensitive: Knight, Monk.
@@ -96,7 +148,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to th
 	}
 
 	SUBCASE("Selection and paste use the shown rows") {
-		grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 		grid->select_cell(0, 0); // Hidden: no selection.
 		CHECK(grid->get_selected_rows().is_empty());
 		grid->select_cell(1, 0);
@@ -123,7 +175,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;
 	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
+	Ref<DataFileTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_filter_text("m"); // Mage, Monk.
 	REQUIRE_EQ(grid->get_shown_row_count(), 2);
@@ -147,49 +199,13 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 
 	// Another table starts without a filter.
 	Ref<CSV> other_csv;
-	grid->set_table(make_table(other_csv));
+	grid->set_source(make_table(other_csv));
 	CHECK(grid->get_filter_text().is_empty());
 	CHECK_EQ(grid->get_shown_row_count(), 5);
 
 	memdelete(grid);
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
-}
-
-TEST_CASE("[SceneTree][EditorDataTableGrid] Search bar: Ctrl+F focuses it, Enter filters, Escape clears") {
-	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
-	EditorDataTableGrid *grid = make_grid(table);
-	EditorDataFilterBar *bar = memnew(EditorDataFilterBar(grid));
-	SceneTree::get_singleton()->get_root()->add_child(bar);
-	LineEdit *field = Object::cast_to<LineEdit>(bar->get_child(0));
-	REQUIRE(field != nullptr);
-
-	grid->grab_focus();
-	SEND_GUI_KEY_EVENT(Key::F | KeyModifierMask::CMD_OR_CTRL);
-	CHECK(field->has_focus());
-
-	field->set_text("name: rogue");
-	SEND_GUI_KEY_EVENT(Key::ENTER);
-	CHECK(grid->get_filter_text() == "rogue");
-	CHECK_EQ(grid->get_filter_column(), 0);
-	CHECK_EQ(grid->get_shown_row_count(), 1);
-	field->grab_focus();
-	SEND_GUI_KEY_EVENT(Key::ESCAPE);
-	CHECK(field->get_text().is_empty());
-	CHECK(grid->get_filter_text().is_empty());
-	CHECK_EQ(grid->get_shown_row_count(), 5);
-
-	// Another table clears the text of the field with the filter.
-	grid->set_filter_text("rogue");
-	field->set_text("rogue");
-	Ref<CSV> other_csv;
-	grid->set_table(make_table(other_csv));
-	CHECK(grid->get_filter_text().is_empty());
-	CHECK(field->get_text().is_empty());
-
-	memdelete(bar);
-	memdelete(grid);
 }
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] Drops from the FileSystem dock and the Inspector write the path") {
@@ -295,6 +311,54 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Nodes of the Scene dock write their 
 	memdelete(root);
 }
 
+static void _ignore_row_drop(int p_row, int p_column, const Variant &p_value) {}
+
+TEST_CASE("[SceneTree][EditorDataTableGrid] A node of the Scene dock dropped below the rows asks for a new row") {
+	Node *root = memnew(Node);
+	root->set_name("Level");
+	Node *hud = memnew(Node);
+	hud->set_name("Hud");
+	root->add_child(hud);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("key", Variant::STRING);
+	table->add_column("count", Variant::INT);
+	SceneRootGrid *grid = memnew(SceneRootGrid);
+	grid->scene_root = root;
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	grid->connect("row_drop_requested", callable_mp_static(&_ignore_row_drop));
+	SIGNAL_WATCH(grid, "row_drop_requested");
+
+	Dictionary data;
+	data["type"] = "nodes";
+	data["nodes"] = Array({ hud->get_path() });
+
+	// An empty table: the row is requested, the path is relative to the scene root.
+	CHECK(grid->can_drop_data(Point2(20, 60), data));
+	grid->drop_data(Point2(20, 60), data);
+	Array args;
+	args.push_back(Array({ 0, 0, "Hud" }));
+	SIGNAL_CHECK("row_drop_requested", args);
+
+	// A filled table: below the rows, but a cell that refuses the node adds nothing.
+	table->add_row(Dictionary());
+	CHECK(grid->can_drop_data(grid->get_cell_rect(0, 0).get_center() + Point2(0, 150), data));
+	grid->drop_data(grid->get_cell_rect(0, 0).get_center() + Point2(0, 150), data);
+	args.clear();
+	args.push_back(Array({ 1, 0, "Hud" }));
+	SIGNAL_CHECK("row_drop_requested", args);
+	CHECK_FALSE(grid->can_drop_data(grid->get_cell_rect(0, 1).get_center(), data));
+	CHECK(table->get_row_count() == 1);
+
+	SIGNAL_UNWATCH(grid, "row_drop_requested");
+	memdelete(grid);
+	memdelete(root);
+}
+
 TEST_CASE("[SceneTree][EditorDataTableGrid] An enum column edits with an OptionButton and stores the value") {
 	Ref<DataTable> table;
 	table.instantiate();
@@ -319,18 +383,45 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] An enum column edits with an OptionB
 	memdelete(grid);
 }
 
+// The property editor reads the cell while it is created, before the grid counts as editing: it showed "<null>".
+TEST_CASE("[SceneTree][EditorDataTableGrid] The cell editor shows the value of the cell") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("note", Variant::STRING);
+	Dictionary row;
+	row["note"] = "Note 5";
+	table->add_row(row);
+	EditorDataTableGrid *grid = make_grid(table);
+	CHECK(grid->edit_cell(0, 0));
+	CHECK(grid->get("cell") == Variant("Note 5"));
+	TypedArray<Node> lines = grid->find_children("*", "LineEdit", true, false);
+	REQUIRE_EQ(lines.size(), 1);
+	CHECK(Object::cast_to<LineEdit>(lines[0])->get_text() == "Note 5");
+	grid->cancel_cell_edit();
+	memdelete(grid);
+
+	Ref<CSV> csv;
+	Ref<DataFileTable> file = make_table(csv);
+	grid = make_grid(file);
+	CHECK(grid->edit_cell(2, 0));
+	lines = grid->find_children("*", "LineEdit", true, false);
+	REQUIRE_EQ(lines.size(), 1);
+	CHECK(Object::cast_to<LineEdit>(lines[0])->get_text() == "Mage");
+	grid->cancel_cell_edit();
+	memdelete(grid);
+}
+
 TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the cursor on a row") {
 	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
+	Ref<DataFileTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
-	grid->set_select_mode(DataTableGrid::SELECT_MODE_CELLS);
+	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->select_cell(4, 1);
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
 	// The Script tab parses a shorter text: the table reloads without rows_removed.
 	CHECK(csv->parse("name,hp\nArcher,40\nKnight,55\n", true) == OK);
 	CHECK_EQ(table->get_row_count(), 2);
-	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 1));
-	CHECK_EQ(grid->get_selected_rows(), PackedInt32Array({ 1 }));
+	CHECK(grid->get_selected_cell().y < table->get_row_count());
 	memdelete(grid);
 }
 

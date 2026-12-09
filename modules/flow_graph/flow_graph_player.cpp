@@ -34,10 +34,12 @@
 #include "flow_scene_nodes.h"
 
 #include "core/config/engine.h"
+#include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/animation/animation_player.h"
 #include "scene/main/cutscene_player.h"
+#include "scene/main/subtitle_player.h"
 #include "scene/scene_string_names.h"
 #include "servers/tts/tts_server.h"
 
@@ -45,6 +47,15 @@ void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
 	_stop_voice();
 	if (p_line == nullptr || Engine::get_singleton()->is_editor_hint()) {
 		return;
+	}
+	if (p_line->get_voice_source() != DialogueLineNode::VOICE_SOURCE_STREAM && !p_line->get_subtitle_path().is_empty()) {
+		const Ref<Subtitle> subtitle = ResourceLoader::load(p_line->get_subtitle_path(), "Subtitle");
+		if (subtitle.is_valid()) {
+			_play_line_subtitle(p_line, subtitle);
+			return;
+		}
+		// An unloadable file is skipped: the line is voiced as if it had none.
+		ERR_PRINT(vformat("FlowGraphPlayer: can't load the subtitle \"%s\", the line is voiced without it.", p_line->get_subtitle_path()));
 	}
 	switch (p_line->get_voice_source()) {
 		case DialogueLineNode::VOICE_SOURCE_STREAM: {
@@ -71,11 +82,7 @@ void FlowGraphPlayer::_voice_line(const DialogueLineNode *p_line) {
 			if (tts == nullptr || !tts->is_available() || spoken.is_empty()) {
 				return;
 			}
-			const Callable ended = callable_mp(this, &FlowGraphPlayer::_utterance_ended);
-			if (!tts->is_connected(SNAME("utterance_ended"), ended)) {
-				tts->connect(SNAME("utterance_ended"), ended);
-				tts->connect(SNAME("utterance_canceled"), ended);
-			}
+			_connect_tts(tts);
 			voice_utterance = tts->speak_with_persona(spoken, p_line->find_speaker()->get_id());
 			voicing = voice_utterance >= 0;
 		} break;
@@ -98,7 +105,120 @@ void FlowGraphPlayer::_voice_finished() {
 	voice_node = ObjectID();
 }
 
+void FlowGraphPlayer::_connect_tts(TTSServer *p_tts) {
+	const Callable ended = callable_mp(this, &FlowGraphPlayer::_utterance_ended);
+	if (!p_tts->is_connected(SNAME("utterance_ended"), ended)) {
+		p_tts->connect(SNAME("utterance_ended"), ended);
+		p_tts->connect(SNAME("utterance_canceled"), ended);
+	}
+}
+
+void FlowGraphPlayer::_play_line_subtitle(const DialogueLineNode *p_line, const Ref<Subtitle> &p_subtitle) {
+	// The SubtitlePlayer shows the segments; this node keeps the clock, so it can wait for a spoken segment.
+	SubtitlePlayer *player = subtitle_player.is_empty() ? nullptr : Object::cast_to<SubtitlePlayer>(get_node_or_null(subtitle_player));
+	ERR_FAIL_COND_MSG(!subtitle_player.is_empty() && player == nullptr, vformat("FlowGraphPlayer: subtitle_player \"%s\" is not a SubtitlePlayer.", subtitle_player));
+	if (player != nullptr && player->get_sync_node().is_empty()) {
+		player->set_subtitle(p_subtitle);
+		line_playback = player->get_playback();
+	} else {
+		if (player != nullptr) {
+			WARN_PRINT_ONCE(vformat("FlowGraphPlayer: subtitle_player \"%s\" follows a sync_node, so subtitle_path lines are not shown on it. Clear its sync_node.", subtitle_player));
+		}
+		line_playback.instantiate();
+		line_playback->set_subtitle(p_subtitle);
+	}
+	line_playback->reset();
+	line_starts.clear();
+	for (int i = 0; i < p_subtitle->get_segment_count(); i++) {
+		line_starts.push_back(p_subtitle->get_segment(i)->get_start_time());
+	}
+	line_starts.sort();
+	line_offset = p_subtitle->get_time_offset();
+	line_end = p_subtitle->get_end_time();
+	line_translate = p_subtitle->is_auto_translate();
+	line_speaker = p_line->get_speaker();
+	line_time = 0.0;
+	line_hold = 0.0;
+	line_utterance = -1;
+	line_active = true;
+	voicing = true;
+	TTSServer *tts = TTSServer::get_singleton();
+	if (tts != nullptr) {
+		_connect_tts(tts);
+	}
+	line_playback->connect(SNAME("segment_started"), callable_mp(this, &FlowGraphPlayer::_line_segment_started));
+	line_playback->update(line_offset);
+	if (line_utterance < 0 && line_time >= line_end) {
+		_stop_line(); // An empty subtitle.
+	}
+}
+
+void FlowGraphPlayer::_line_segment_started(const Ref<SubtitleSegment> &p_segment) {
+	// Without a speech engine or a persona of the speaker, the segment stays text only.
+	TTSServer *tts = TTSServer::get_singleton();
+	const StringName speaker = p_segment->get_speaker() != StringName() ? p_segment->get_speaker() : line_speaker;
+	if (tts == nullptr || !tts->is_available() || speaker == StringName() || !tts->has_persona(speaker)) {
+		return;
+	}
+	const String spoken = line_translate ? DialogueLineNode::translate_text(p_segment->get_text(), p_segment->get_translation_context(), SNAME(DialogueLineNode::TEXT_CHANNEL), playback->get_blackboard(), StringName(), true) : p_segment->get_text();
+	if (spoken.is_empty()) {
+		return;
+	}
+	const int64_t id = tts->speak_with_persona(spoken, speaker);
+	if (id < 0) {
+		return;
+	}
+	line_utterance = id;
+	// The next segment starts when the file says, but not before this one is spoken.
+	line_hold = line_end;
+	const double start = p_segment->get_start_time();
+	for (const double next : line_starts) {
+		if (next > start) {
+			line_hold = next;
+			break;
+		}
+	}
+}
+
+double FlowGraphPlayer::_advance_line(double p_delta) {
+	double time = line_time + p_delta;
+	if (line_utterance >= 0 && time >= line_hold) {
+		line_time = MAX(line_time, line_hold);
+		return 0.0; // Wait for utterance_ended; the playback is not updated, so the next segment does not start.
+	}
+	line_time = time;
+	line_playback->update(time + line_offset);
+	if (line_utterance < 0 && time >= line_end) {
+		_stop_line();
+		return time - line_end; // Only the time after the end counts toward advance_delay.
+	}
+	return 0.0;
+}
+
+void FlowGraphPlayer::_stop_line() {
+	if (!line_active) {
+		return;
+	}
+	line_active = false;
+	voicing = false;
+	if (line_playback.is_valid()) {
+		line_playback->disconnect(SNAME("segment_started"), callable_mp(this, &FlowGraphPlayer::_line_segment_started));
+		line_playback->reset();
+		line_playback.unref();
+	}
+	if (line_utterance >= 0) {
+		line_utterance = -1;
+		TTSServer *tts = TTSServer::get_singleton();
+		if (tts != nullptr) {
+			tts->stop();
+		}
+	}
+}
+
 void FlowGraphPlayer::_utterance_ended(int64_t p_id) {
+	if (line_active && p_id == line_utterance) {
+		line_utterance = -1;
+	}
 	if (voicing && p_id == voice_utterance) {
 		voicing = false;
 		voice_utterance = -1;
@@ -109,6 +229,7 @@ void FlowGraphPlayer::_stop_voice() {
 	if (!voicing) {
 		return;
 	}
+	_stop_line();
 	voicing = false;
 	if (voice_utterance >= 0) {
 		voice_utterance = -1;
@@ -309,8 +430,12 @@ void FlowGraphPlayer::stop() {
 
 void FlowGraphPlayer::process(double p_delta) {
 	// The time stands still while the line is voiced, so the AFTER_VOICE delay starts at the end of the voice.
+	double delta = p_delta;
+	if (line_active) {
+		delta = _advance_line(p_delta);
+	}
 	if (!voicing) {
-		playback->process(p_delta);
+		playback->process(delta);
 	}
 }
 
@@ -333,6 +458,8 @@ void FlowGraphPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_callback_mode_process"), &FlowGraphPlayer::get_callback_mode_process);
 	ClassDB::bind_method(D_METHOD("set_voice_player", "path"), &FlowGraphPlayer::set_voice_player);
 	ClassDB::bind_method(D_METHOD("get_voice_player"), &FlowGraphPlayer::get_voice_player);
+	ClassDB::bind_method(D_METHOD("set_subtitle_player", "path"), &FlowGraphPlayer::set_subtitle_player);
+	ClassDB::bind_method(D_METHOD("get_subtitle_player"), &FlowGraphPlayer::get_subtitle_player);
 	ClassDB::bind_method(D_METHOD("is_voicing"), &FlowGraphPlayer::is_voicing);
 	ClassDB::bind_method(D_METHOD("set_animation_player", "path"), &FlowGraphPlayer::set_animation_player);
 	ClassDB::bind_method(D_METHOD("get_animation_player"), &FlowGraphPlayer::get_animation_player);
@@ -349,6 +476,7 @@ void FlowGraphPlayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "blackboard", PROPERTY_HINT_RESOURCE_TYPE, "FlowBlackboard"), "set_blackboard", "get_blackboard");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "autostart"), "set_autostart", "is_autostart");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "callback_mode_process", PROPERTY_HINT_ENUM, "Physics,Idle,Manual"), "set_callback_mode_process", "get_callback_mode_process");
+	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "subtitle_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "SubtitlePlayer"), "set_subtitle_player", "get_subtitle_player");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "voice_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "AudioStreamPlayer,AudioStreamPlayer2D,AudioStreamPlayer3D"), "set_voice_player", "get_voice_player");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "animation_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "AnimationPlayer"), "set_animation_player", "get_animation_player");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "cutscene_player", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "CutscenePlayer"), "set_cutscene_player", "get_cutscene_player");

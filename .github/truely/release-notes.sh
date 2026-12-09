@@ -3,7 +3,7 @@
 #
 # Usage: .github/truely/release-notes.sh <sha> <tag> <config> [<previous-tag>]
 #   sha           the commit the release is built from
-#   tag           the new release tag, e.g. truely-v0.1.0-godot4.8-beta5
+#   tag           the new release tag, e.g. truely-0.3.1-godot4.8-rc3
 #   config        the Godot base, e.g. 4.8.beta5
 #   previous-tag  optional, overrides the search for the previous release (any revision works)
 #
@@ -12,7 +12,7 @@
 #
 # The Truely version comes from truely/version.txt at <sha> (and at the previous release).
 #
-# Changes: the first-parent commits since the previous release tag, truely-v* or the older
+# Changes: the first-parent commits since the previous release tag, truely-<truely>-*, truely-v* or the older
 # truely-godot* (without one: the last
 # 50), merge commits and "[skip ci]" commits left out. The issue number "(#N)" at the end of each
 # subject is looked up with gh and grouped by category (Godot's topic groups) and type (Feature,
@@ -29,7 +29,7 @@ if [ -z "$REPO" ]; then
 fi
 URL="https://github.com/$REPO"
 
-# Previous release: the newest release tag (truely-v*, before #265 truely-godot*) reachable from SHA
+# Previous release: the newest release tag (truely-[0-9]*, truely-v*, before #265 truely-godot*) reachable from SHA
 # that does not point at SHA itself.
 PREV="${4:-}"
 [ -n "$PREV" ] || while read -r t; do
@@ -38,7 +38,7 @@ PREV="${4:-}"
 		PREV="$t"
 		break
 	fi
-done < <(git tag --merged "$SHA" --sort=-committerdate --list 'truely-v*' 'truely-godot*')
+done < <(git tag --merged "$SHA" --sort=-committerdate --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*')
 
 if [ -n "$PREV" ]; then
 	RANGE=("$PREV..$SHA")
@@ -210,7 +210,7 @@ fi
 cat <<EOF
 ## Downloads
 
-The same set of files as a Godot release. \`*\` stands for the release name (\`Truely-v<truely>_Godot<godot>-<status>_<hash>\`); the .NET (C#) files end in \`_dotnet\`.
+The same set of files as a Godot release. \`*\` stands for the release name (\`Truely<truely>-Godot<godot>-<Status>_<hash>\`); the .NET (C#) files end in \`_dotnet\`.
 
 | Platform | Editor | Editor, .NET |
 |---|---|---|

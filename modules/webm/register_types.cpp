@@ -33,6 +33,7 @@
 #include "video_stream_webm.h"
 #include "video_stream_webm_resource_format.h"
 
+#include "core/io/resource_own_formats.h"
 #include "core/object/class_db.h"
 
 // Extends ResourceFormatLoaderWebm with the import rule, all base type hints and a header check.
@@ -43,11 +44,13 @@ void initialize_webm_module(ModuleInitializationLevel p_level) {
 		resource_loader_webm.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_webm, true);
 		GDREGISTER_CLASS(VideoStreamWebm);
+		ResourceOwnFormats::add_class("VideoStreamWebm", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 	}
 }
 
 void uninitialize_webm_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		ResourceOwnFormats::remove_class("VideoStreamWebm");
 		ResourceLoader::remove_resource_format_loader(resource_loader_webm);
 		resource_loader_webm.unref();
 	}

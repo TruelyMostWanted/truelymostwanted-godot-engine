@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_settings_server)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -42,7 +43,7 @@ TEST_FORCE_LINK(test_settings_server)
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/list_settings_server.h"
+#include "servers/settings/record_settings_server.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "tests/signal_watcher.h"
@@ -59,8 +60,8 @@ struct TestEngine {
 	static double get_volume() { return volume; }
 };
 
-class TestDomainSettings : public Resource {
-	GDCLASS(TestDomainSettings, Resource);
+class TestDomainSettings : public Settings {
+	GDCLASS(TestDomainSettings, Settings);
 
 	double volume = 0.5;
 	int quality = 1;
@@ -167,8 +168,8 @@ public:
 	int64_t get_level() const { return level; }
 };
 
-class TestListSettings : public Resource {
-	GDCLASS(TestListSettings, Resource);
+class TestListSettings : public Settings {
+	GDCLASS(TestListSettings, Settings);
 
 	TypedArray<TestListEntry> entries;
 
@@ -184,8 +185,8 @@ public:
 	TypedArray<TestListEntry> get_entries() const { return entries; }
 };
 
-class TestListServer : public ListSettingsServer {
-	GDCLASS(TestListServer, ListSettingsServer);
+class TestListServer : public RecordSettingsServer {
+	GDCLASS(TestListServer, RecordSettingsServer);
 
 public:
 	int apply_calls = 0;
@@ -205,7 +206,7 @@ protected:
 
 public:
 	virtual StringName get_domain() const override { return "test_list"; }
-	virtual StringName get_entry_key() const override { return "entry_name"; }
+	virtual StringName get_record_key() const override { return "entry_name"; }
 };
 
 static void register_test_classes() {
@@ -257,7 +258,7 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 	REQUIRE(manager != nullptr);
 	CHECK(Engine::get_singleton()->has_singleton("SettingsServerManager"));
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/folder"));
-	CHECK(ProjectSettings::get_singleton()->has_setting("settings/startup/apply_on_startup"));
+	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/apply_on_startup"));
 	CHECK(manager->get_storage_folder() == "user://settings");
 	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_INI);
 
@@ -481,7 +482,7 @@ TEST_CASE("[SettingsServer] The file of the old domain name is read once") {
 	// startup() writes the new file once; the old file stays.
 	CHECK(FileAccess::exists(path));
 	CHECK(FileAccess::exists(legacy_path));
-	CHECK(FileAccess::get_file_as_string(path).contains("TestDomainSettings"));
+	CHECK(FileAccess::get_file_as_string(path).contains("quality"));
 	memdelete(started);
 
 	// From now on the new file is read, not the old one.
@@ -608,17 +609,17 @@ TEST_CASE("[SettingsServer] List domain: entries and the same values in CSV, JSO
 	TestListServer *server = memnew(TestListServer);
 	CHECK(server->get_file_path() == "user://settings/test_list.csv");
 	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
-	CHECK(server->get_list_property() == StringName("entries"));
-	server->add_entry(make_entry("a", 1));
-	server->add_entry(make_entry("b", 2));
-	server->add_entry(make_entry("c", 3));
-	CHECK(server->get_entry_count() == 3);
-	server->move_entry(2, 0);
-	CHECK(server->find_entry("c") == 0);
-	server->remove_entry(1);
-	CHECK(server->find_entry("a") == -1);
-	server->set_entry_value(1, "level", 5);
-	CHECK(int64_t(server->get_entry_value(1, "level")) == 5);
+	CHECK(server->get_records_property() == StringName("entries"));
+	server->add_record(make_entry("a", 1));
+	server->add_record(make_entry("b", 2));
+	server->add_record(make_entry("c", 3));
+	CHECK(server->get_record_count() == 3);
+	server->move_record(2, 0);
+	CHECK(server->find_record("c") == 0);
+	server->remove_record(1);
+	CHECK(server->find_record("a") == -1);
+	server->set_record_value(1, "level", 5);
+	CHECK(int64_t(server->get_record_value(1, "level")) == 5);
 	CHECK(server->is_dirty());
 	CHECK(server->apply() == OK);
 	CHECK(server->apply_calls == 1);
@@ -632,11 +633,11 @@ TEST_CASE("[SettingsServer] List domain: entries and the same values in CSV, JSO
 		TestListServer *loaded = memnew(TestListServer);
 		loaded->set_file_path(path);
 		CHECK(loaded->load() == OK);
-		REQUIRE(loaded->get_entry_count() == 2);
-		CHECK(String(loaded->get_entry_value(0, "entry_name")) == "c");
-		CHECK(int64_t(loaded->get_entry_value(0, "level")) == 3);
-		CHECK(String(loaded->get_entry_value(1, "entry_name")) == "b");
-		CHECK(int64_t(loaded->get_entry_value(1, "level")) == 5);
+		REQUIRE(loaded->get_record_count() == 2);
+		CHECK(String(loaded->get_record_value(0, "entry_name")) == "c");
+		CHECK(int64_t(loaded->get_record_value(0, "level")) == 3);
+		CHECK(String(loaded->get_record_value(1, "entry_name")) == "b");
+		CHECK(int64_t(loaded->get_record_value(1, "level")) == 5);
 		memdelete(loaded);
 	}
 	memdelete(server);
@@ -779,13 +780,13 @@ TEST_CASE("[SettingsServer] List domain: unchanged entries are not written") {
 	server->reset_to_defaults();
 	const String path = temp_file("list_defaults.ini");
 	server->set_file_path(path);
-	REQUIRE(server->get_entry_count() == 1);
+	REQUIRE(server->get_record_count() == 1);
 	const Ref<Resource> default_entry = default_entries[0];
-	CHECK(server->get_entry(0) != default_entry);
+	CHECK(server->get_record(0) != default_entry);
 	CHECK(server->save() == OK);
 	CHECK_FALSE(FileAccess::get_file_as_string(path).contains("entries"));
 
-	server->set_entry_value(0, "level", 4);
+	server->set_record_value(0, "level", 4);
 	CHECK(server->save() == OK);
 	CHECK(FileAccess::get_file_as_string(path).contains("entries"));
 	memdelete(server);
@@ -795,15 +796,15 @@ TEST_CASE("[SettingsServer] List domain: entry values are validated") {
 	TestSetup setup;
 	TestListServer *server = memnew(TestListServer);
 	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
-	server->add_entry(make_entry("a", 1));
-	server->set_entry_value(0, "level", 50);
-	CHECK(int64_t(server->get_entry_value(0, "level")) == 10);
-	server->set_entry_value(0, "level", -3);
-	CHECK(int64_t(server->get_entry_value(0, "level")) == 0);
+	server->add_record(make_entry("a", 1));
+	server->set_record_value(0, "level", 50);
+	CHECK(int64_t(server->get_record_value(0, "level")) == 10);
+	server->set_record_value(0, "level", -3);
+	CHECK(int64_t(server->get_record_value(0, "level")) == 0);
 
 	// Hand-edited entries are clamped on load.
 	const String path = temp_file("list_clamp.json");
-	server->set_entry_value(0, "level", 7);
+	server->set_record_value(0, "level", 7);
 	CHECK(server->apply() == OK);
 	server->set_file_path(path);
 	CHECK(server->save() == OK);
@@ -817,8 +818,8 @@ TEST_CASE("[SettingsServer] List domain: entry values are validated") {
 	TestListServer *loaded = memnew(TestListServer);
 	loaded->set_file_path(path);
 	CHECK(loaded->load() == OK);
-	REQUIRE(loaded->get_entry_count() == 1);
-	CHECK(int64_t(loaded->get_entry_value(0, "level")) == 10);
+	REQUIRE(loaded->get_record_count() == 1);
+	CHECK(int64_t(loaded->get_record_value(0, "level")) == 10);
 	memdelete(loaded);
 	memdelete(server);
 }
@@ -829,7 +830,7 @@ TEST_CASE("[SettingsServer] Domains registered after their phase start at once")
 	manager->startup(SettingsServer::APPLY_PHASE_SERVERS);
 	REQUIRE(int(manager->get_startup_phase()) >= int(SettingsServer::APPLY_PHASE_SERVERS));
 
-	// Like a script domain from `settings/startup/custom_servers` that asks for an earlier phase.
+	// Like a script domain from `settings/general/custom_servers` that asks for an earlier phase.
 	TestDomainServer *early = memnew(TestDomainServer);
 	early->domain = "test_early_phase";
 	early->phase = SettingsServer::APPLY_PHASE_PRE_DISPLAY;

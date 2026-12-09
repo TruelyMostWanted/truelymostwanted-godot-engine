@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NamedCalls" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Several [NamedCall]s in one resource, run together.
+	</brief_description>
+	<description>
+		[NamedCalls] groups calls that belong together, so one [code].tres[/code] can be shared by several buttons and menus. [method run] is a plain method: connect it to a signal without arguments to run the calls without a script, for example [code]timer.timeout.connect(calls.run)[/code]. For a signal with arguments, drop them with [method Callable.unbind], for example [code]line_edit.text_submitted.connect(calls.run.unbind(1))[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="run" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="source" type="Object" default="null" />
+			<description>
+				Runs every call in [member calls] in order with [method NamedCall.run] and returns the first error, or [constant OK]. A failing call does not stop the others.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="calls" type="NamedCall[]" setter="set_calls" getter="get_calls" default="[]">
+			The calls, in the order they run.
+		</member>
+	</members>
+</class>

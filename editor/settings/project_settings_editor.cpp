@@ -49,6 +49,7 @@
 
 void ProjectSettingsEditor::connect_filesystem_dock_signals(FileSystemDock *p_fs_dock) {
 	localization_editor->connect_filesystem_dock_signals(p_fs_dock);
+	preloads_editor->connect_filesystem_dock_signals(p_fs_dock);
 	group_settings->connect_filesystem_dock_signals(p_fs_dock);
 }
 
@@ -71,9 +72,11 @@ void ProjectSettingsEditor::popup_project_settings(bool p_clear_filter) {
 	general_settings_inspector->update_category_list();
 	set_process_shortcut_input(true);
 
-	localization_editor->update_translations();
+	localization_editor->update_localization();
 	autoload_settings->update_autoload();
+	preloads_editor->update_preloads();
 	group_settings->update_groups();
+	cheat_codes_editor->update_cheat_codes();
 	plugin_settings->update_plugins();
 	import_defaults_editor->clear();
 
@@ -832,7 +835,8 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	action_map_editor->connect("action_reordered", callable_mp(this, &ProjectSettingsEditor::_action_reordered));
 	tab_container->add_child(action_map_editor);
 
-	localization_editor = memnew(LocalizationEditor);
+	// Truely (#756): our Localization tab takes the place of Godot's (catalogs, remaps, POT, insertions, legacy).
+	localization_editor = memnew(LocalizationSettingsEditor);
 	localization_editor->set_name(TTRC("Localization"));
 	localization_editor->connect("localization_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	tab_container->add_child(localization_editor);
@@ -856,6 +860,18 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	group_settings->set_name(TTRC("Groups"));
 	group_settings->connect("group_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	globals_container->add_child(group_settings);
+
+	// Truely (#757): the Preloads files and named manifests loaded at game start, next to "Globals".
+	preloads_editor = memnew(PreloadsSettingsEditor);
+	preloads_editor->set_name(TTRC("Preloads"));
+	preloads_editor->connect("preloads_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
+	tab_container->add_child(preloads_editor);
+
+	// Truely (#647): cheat codes of `cheat_codes/<name>`, edited like the Input Map.
+	cheat_codes_editor = memnew(CheatCodesSettingsEditor);
+	cheat_codes_editor->set_name(TTRC("Cheat Codes"));
+	cheat_codes_editor->connect("cheat_codes_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
+	tab_container->add_child(cheat_codes_editor);
 
 	addons_container = memnew(TabContainer);
 	addons_container->set_theme_type_variation("TabContainerInner");

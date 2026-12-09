@@ -30,6 +30,7 @@
 
 #include "window_settings_server.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -37,6 +38,8 @@
 #include "core/templates/local_vector.h"
 #include "main/main.h"
 #include "scene/main/scene_tree.h"
+#include "servers/rendering/rendering_context_driver.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/settings/accessibility_settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/window_settings.h"
@@ -128,7 +131,7 @@ WindowSettingsServer::Target WindowSettingsServer::_get_target(const StringName 
 	if (p_name == SNAME("screen") || p_name == SNAME("window_position") || p_name == SNAME("window_centered")) {
 		return TARGET_PLACEMENT;
 	}
-	if (p_name == SNAME("window_states")) {
+	if (p_name == SNAME("window_states") || p_name == SNAME("gpu_index") || p_name == SNAME("gpu_name")) {
 		return TARGET_NONE;
 	}
 	const String name = p_name;
@@ -619,6 +622,33 @@ void WindowSettingsServer::on_display_server_created() {
 	if (place) {
 		_place_main_window();
 	}
+	_check_stored_gpu();
+}
+
+bool WindowSettingsServer::is_stored_gpu_current(int p_gpu_index, const String &p_gpu_name, const String &p_device_name) {
+	// Automatic selection and files without a name (older saves) have nothing to compare.
+	return p_gpu_index < 0 || p_gpu_name.is_empty() || p_gpu_name == p_device_name;
+}
+
+void WindowSettingsServer::_check_stored_gpu() {
+#ifdef RD_ENABLED
+	const RenderingDevice *device = RenderingDevice::get_singleton();
+	const int stored_index = get_gpu_index();
+	// Only when the stored index was used: --gpu-index wins over it (Main::setup2()).
+	if (device == nullptr || stored_index < 0 || Engine::get_singleton()->get_gpu_index() != stored_index) {
+		return;
+	}
+	const String stored_name = get_gpu_name();
+	const String device_name = device->get_device_name();
+	if (is_stored_gpu_current(stored_index, stored_name, device_name)) {
+		return;
+	}
+	// The adapter order can change after a driver or hardware change: the next start chooses automatically.
+	WARN_PRINT(vformat("The stored GPU \"%s\" (index %d) is not the adapter in use (\"%s\"). WindowSettings.gpu_index is reset to automatic for the next start.", stored_name, stored_index, device_name));
+	set_gpu_index(-1);
+	apply();
+	save();
+#endif // RD_ENABLED
 }
 
 void WindowSettingsServer::_on_loaded() {
@@ -681,6 +711,13 @@ bool WindowSettingsServer::is_value_supported(const StringName &p_name) const {
 		return display_server->has_feature(DisplayServerEnums::FEATURE_SUBWINDOWS) && display_server->has_feature(DisplayServerEnums::FEATURE_WINDOW_TRANSPARENCY) && OS::get_singleton()->is_layered_allowed();
 	} else if (String(p_name).begins_with("hdr_")) {
 		return display_server->has_feature(DisplayServerEnums::FEATURE_HDR_OUTPUT);
+	} else if (p_name == SNAME("gpu_index") || p_name == SNAME("gpu_name")) {
+		// Only the RenderingDevice renderers pick an adapter (not Compatibility, not the Web).
+#ifdef RD_ENABLED
+		return RenderingDevice::get_singleton() != nullptr;
+#else
+		return false;
+#endif // RD_ENABLED
 	}
 	const Target target = _get_target(p_name);
 	if (target == TARGET_BOOT || target == TARGET_PLACEMENT) {
@@ -835,6 +872,28 @@ float WindowSettingsServer::get_content_scale_factor() const {
 	return get_value(SNAME("content_scale_factor"));
 }
 
+void WindowSettingsServer::set_gpu_index(int p_index) {
+	// The name goes first so that gpu_index_changed sees both values.
+	String name;
+#ifdef RD_ENABLED
+	const RenderingDevice *device = RenderingDevice::get_singleton();
+	const RenderingContextDriver *context = device != nullptr ? device->get_context_driver() : nullptr;
+	if (context != nullptr && p_index >= 0 && p_index < int(context->device_get_count())) {
+		name = context->device_get(p_index).name;
+	}
+#endif // RD_ENABLED
+	set_value(SNAME("gpu_name"), name);
+	set_value(SNAME("gpu_index"), p_index);
+}
+
+int WindowSettingsServer::get_gpu_index() const {
+	return get_value(SNAME("gpu_index"));
+}
+
+String WindowSettingsServer::get_gpu_name() const {
+	return get_value(SNAME("gpu_name"));
+}
+
 void WindowSettingsServer::set_hdr_output_requested(bool p_requested) {
 	set_value(SNAME("hdr_output_requested"), p_requested);
 }
@@ -876,6 +935,7 @@ void WindowSettingsServer::_notify_value_applied(const StringName &p_name, const
 		"content_scale_aspect",
 		"content_scale_factor",
 		"hdr_output_requested",
+		"gpu_index",
 	};
 	for (const char *value_name : SIGNAL_VALUES) {
 		if (p_name == StringName(value_name)) {
@@ -895,6 +955,7 @@ void WindowSettingsServer::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("content_scale_aspect_changed", PropertyInfo(Variant::INT, "aspect", PROPERTY_HINT_NONE, String(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "Window.ContentScaleAspect")));
 	ADD_SIGNAL(MethodInfo("content_scale_factor_changed", PropertyInfo(Variant::FLOAT, "factor")));
 	ADD_SIGNAL(MethodInfo("hdr_output_requested_changed", PropertyInfo(Variant::BOOL, "requested")));
+	ADD_SIGNAL(MethodInfo("gpu_index_changed", PropertyInfo(Variant::INT, "index")));
 
 	ClassDB::bind_method(D_METHOD("set_window_mode", "mode"), &WindowSettingsServer::set_window_mode);
 	ClassDB::bind_method(D_METHOD("get_window_mode"), &WindowSettingsServer::get_window_mode);
@@ -926,6 +987,9 @@ void WindowSettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_content_scale_factor", "factor"), &WindowSettingsServer::set_content_scale_factor);
 	ClassDB::bind_method(D_METHOD("get_content_scale_factor"), &WindowSettingsServer::get_content_scale_factor);
 
+	ClassDB::bind_method(D_METHOD("set_gpu_index", "index"), &WindowSettingsServer::set_gpu_index);
+	ClassDB::bind_method(D_METHOD("get_gpu_index"), &WindowSettingsServer::get_gpu_index);
+	ClassDB::bind_method(D_METHOD("get_gpu_name"), &WindowSettingsServer::get_gpu_name);
 	ClassDB::bind_method(D_METHOD("set_hdr_output_requested", "requested"), &WindowSettingsServer::set_hdr_output_requested);
 	ClassDB::bind_method(D_METHOD("is_hdr_output_requested"), &WindowSettingsServer::is_hdr_output_requested);
 	ClassDB::bind_method(D_METHOD("set_hdr_reference_luminance", "luminance"), &WindowSettingsServer::set_hdr_reference_luminance);
@@ -971,6 +1035,10 @@ WindowSettingsServer::WindowSettingsServer() {
 		const bool confirm = setting_name == SNAME("window_mode") || setting_name == SNAME("window_size") || setting_name == SNAME("screen");
 		bind_setting_callbacks(setting_name, callable_mp(this, &WindowSettingsServer::_push_window_value).bind(setting_name), callable_mp(this, &WindowSettingsServer::_pull_window_value).bind(setting_name), confirm ? SETTING_FLAG_CONFIRM : SETTING_FLAG_NONE);
 	}
+
+	// Read by Main before the RenderingDevice exists: a change needs a restart.
+	set_setting_flags(SNAME("gpu_index"), SETTING_FLAG_RESTART_REQUIRED);
+	set_setting_flags(SNAME("gpu_name"), SETTING_FLAG_RESTART_REQUIRED);
 
 	connect(SNAME("loaded"), callable_mp(this, &WindowSettingsServer::_on_loaded));
 	SettingsServerManager *manager = SettingsServerManager::get_singleton();

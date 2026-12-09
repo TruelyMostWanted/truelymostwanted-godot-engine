@@ -39,13 +39,15 @@
 #include "editor/animation/animation_tree_editor_plugin.h"
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
 #include "editor/audio/subtitles_dock.h"
-#include "editor/data/data_tables_editor.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
-#include "editor/data/editor_data_table_sources.h"
+#include "editor/data/editor_data_file.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/node_table_dialog.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -56,6 +58,7 @@
 #include "editor/export/editor_export_platform_pc.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/export/pck_export_plugin.h"
+#include "editor/export/pck_package_dock.h"
 #include "editor/export/pck_package_exporter.h"
 #include "editor/export/register_exporters.h"
 #include "editor/export/streaming_assets_export_plugin.h"
@@ -83,7 +86,8 @@
 #include "editor/import/resource_importer_texture.h"
 #include "editor/import/resource_importer_texture_atlas.h"
 #include "editor/import/resource_importer_wav.h"
-#include "editor/inspector/audio_bus_list_settings_editor_plugin.h"
+#include "editor/inspector/audio_bus_settings_editor_plugin.h"
+#include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
@@ -151,9 +155,12 @@
 #include "editor/script/editor_script_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/script/syntax_highlighters.h"
+#include "editor/settings/cheat_codes_settings_editor.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/localization_settings_editor.h"
+#include "editor/settings/preloads_settings_editor.h"
 #include "editor/shader/shader_editor_plugin.h"
 #include "editor/shader/shader_file_editor_plugin.h"
 #include "editor/translations/editor_translation_parser.h"
@@ -215,16 +222,17 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorSpinSlider);
 	GDREGISTER_INTERNAL_CLASS(SubtitlesTableGrid); // Fork: the segment table of the Subtitles dock (#533).
 	GDREGISTER_INTERNAL_CLASS(EditorDataTableGrid); // Fork: DataTableGrid with Inspector cell editors (#479).
+	GDREGISTER_INTERNAL_CLASS(PCKPackageTableGrid); // Fork: the file table of the PCK Package dock (#465).
+	// Fork: connects its own `confirmed` signal in the constructor, which needs the class in ClassDB (#754).
+	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
-	GDREGISTER_INTERNAL_CLASS(EditorDataTable);
-	GDREGISTER_INTERNAL_CLASS(CSVDataTable);
-	GDREGISTER_INTERNAL_CLASS(CSVReaderDataTable);
-	GDREGISTER_INTERNAL_CLASS(RecordsDataTable);
-	GDREGISTER_INTERNAL_CLASS(INISectionsDataTable);
-	GDREGISTER_INTERNAL_CLASS(XMLElementsDataTable);
-	GDREGISTER_INTERNAL_CLASS(LocalizationCatalogDataTable);
-	GDREGISTER_INTERNAL_CLASS(DataTreeValuesTable);
+	GDREGISTER_INTERNAL_CLASS(DataFileTable);
+	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
+	GDREGISTER_INTERNAL_CLASS(NodeTableDialog); // Fork: the node table dialog of the Scene dock (#615).
+	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
+	GDREGISTER_INTERNAL_CLASS(LocalizationSettingsEditor); // Fork: the Project Settings tab "Localization" (#756).
+	GDREGISTER_INTERNAL_CLASS(PreloadsSettingsEditor); // Fork: the Project Settings tab "Preloads" (#757).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);
 	GDREGISTER_ABSTRACT_CLASS(EditorUndoRedoManager);
@@ -264,10 +272,11 @@ void register_editor_types() {
 
 	// This list is alphabetized, and plugins that depend on Node2D or Node3D are in their own section below.
 	EditorPlugins::add_by_type<AnimationTreeEditorPlugin>();
-	EditorPlugins::add_by_type<DataTablesEditorPlugin>();
+	EditorPlugins::add_by_type<DataTableEditorPlugin>();
 	EditorPlugins::add_by_type<DataTreeEditorPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
-	EditorPlugins::add_by_type<AudioBusListSettingsEditorPlugin>();
+	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
+	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();
@@ -353,8 +362,10 @@ void register_editor_types() {
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "editor/run/main_run_args", PROPERTY_HINT_NONE, "monospace"), "");
 
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "editor/script/templates_search_path", PROPERTY_HINT_DIR), "res://script_templates");
+	// Fork (#757): the Preloads tab edits these two; hidden from the General tab like `autoload/`.
+	PreloadsSettingsEditor::hide_settings_from_general();
 	// DataTableSchema files; the editor validates data files that match their `file_patterns`.
-	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/data/schema_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
+	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/data_tables/schema_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
 
 	GLOBAL_DEF("editor/naming/default_signal_callback_name", "_on_{node_name}_{signal_name}");
 	GLOBAL_DEF("editor/naming/default_signal_callback_to_self_name", "_on_{signal_name}");

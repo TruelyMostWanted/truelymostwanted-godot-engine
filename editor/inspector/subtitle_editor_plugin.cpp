@@ -30,6 +30,7 @@
 
 #include "subtitle_editor_plugin.h"
 
+#include "core/io/number_text.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"
@@ -81,7 +82,15 @@ String SubtitleEditorHelper::get_row_text(const Ref<Subtitle> &p_subtitle, const
 	if (!speaker.is_empty() && !p_segment->is_caption()) {
 		text = speaker + ": " + text;
 	}
-	return text.replace("\n", " / ");
+	return to_cell_text(text);
+}
+
+String SubtitleEditorHelper::to_cell_text(const String &p_text) {
+	return p_text.replace("\n", " / ");
+}
+
+String SubtitleEditorHelper::from_cell_text(const String &p_text) {
+	return p_text.replace(" / ", "\n");
 }
 
 double SubtitleEditorHelper::get_suggested_time_offset(const Ref<Subtitle> &p_subtitle) {
@@ -127,7 +136,7 @@ bool SubtitleEditorHelper::parse_short_time(const String &p_text, double &r_seco
 		if (last ? !parts[i].is_valid_float() : !parts[i].is_valid_int()) {
 			return false;
 		}
-		seconds = seconds * 60.0 + (last ? parts[i].to_float() : double(parts[i].to_int()));
+		seconds = seconds * 60.0 + (last ? NumberText::to_float(parts[i]) : double(NumberText::to_int(parts[i])));
 	}
 	if (seconds < 0.0) {
 		return false;
@@ -157,6 +166,15 @@ TypedArray<SubtitleSegment> SubtitleEditorHelper::get_segments_with_segment_at(c
 	segment->set_end_time(p_end_time);
 	segments.insert(get_insert_index(p_subtitle, p_start_time), segment);
 	return segments;
+}
+
+String SubtitleEditorHelper::get_save_note(const Ref<Subtitle> &p_subtitle) {
+	ERR_FAIL_COND_V(p_subtitle.is_null(), String());
+	const String extension = p_subtitle->get_path().get_extension().to_lower();
+	if (p_subtitle->get_time_offset() == 0.0 || !Subtitle::get_recognized_extensions().has(extension)) {
+		return String();
+	}
+	return vformat(TTR("Saving as .%s adds the time offset to the written times, because the format has no offset field."), extension);
 }
 
 HashMap<int, PackedStringArray> SubtitleEditorHelper::get_problems(const Ref<Subtitle> &p_subtitle) {
@@ -237,8 +255,10 @@ void SubtitleEditor::_update() {
 	if (!subtitle->get_language().is_empty()) {
 		summary += ", " + subtitle->get_language();
 	}
-	if (validation->get_problem_count() > 0) {
-		summary += ". " + vformat(TTR("Problems: %d (highlighted rows, see their tooltips)."), validation->get_problem_count());
+	const HashMap<int, PackedStringArray> problems = SubtitleEditorHelper::get_problems(validation);
+	if (!problems.is_empty()) {
+		// Segments with problems, as in the Subtitles dock.
+		summary += ". " + vformat(TTRN("%d segment with problems (highlighted, see the tooltip).", "%d segments with problems (highlighted, see their tooltips).", problems.size()), problems.size());
 	}
 	summary_label->set_text(summary);
 
@@ -247,11 +267,9 @@ void SubtitleEditor::_update() {
 	offset_label->set_text(vformat(TTR("The first segment starts after one hour, as in files exported from video editors. Set Time Offset to -%s to start at zero."), SubtitleFormatSRT::format_time(-suggested).get_slice(",", 0)));
 
 	// Subtitle files have no offset field: saving them moves the offset into the written times.
-	const String extension = subtitle->get_path().get_extension().to_lower();
-	save_note_label->set_visible(subtitle->get_time_offset() != 0.0 && Subtitle::get_recognized_extensions().has(extension));
-	save_note_label->set_text(vformat(TTR("Saving as .%s adds the time offset to the written times, because the format has no offset field."), extension));
-
-	const HashMap<int, PackedStringArray> problems = SubtitleEditorHelper::get_problems(validation);
+	const String save_note = SubtitleEditorHelper::get_save_note(subtitle);
+	save_note_label->set_visible(!save_note.is_empty());
+	save_note_label->set_text(save_note);
 
 	// Update the rows in place: only cells whose text changed are touched, and the selection and scroll position stay.
 	TreeItem *root = tree->get_root();
@@ -274,7 +292,7 @@ void SubtitleEditor::_update() {
 			const double end = segment->get_end_time() + subtitle->get_time_offset();
 			start_text = SubtitleEditorHelper::format_short_time(start);
 			row_text = SubtitleEditorHelper::get_row_text(subtitle, segment);
-			details = vformat(TTR("%s - %s (%s s), %s"), SubtitleFormatSRT::format_time(start), SubtitleFormatSRT::format_time(end), String::num(segment->get_duration(), 3), SubtitleEditorHelper::get_kind_name(segment->get_kind()));
+			details = vformat(TTR("%s - %s (%s s), %s"), SubtitleEditorHelper::format_short_time(start), SubtitleEditorHelper::format_short_time(end), String::num(segment->get_duration(), 3), SubtitleEditorHelper::get_kind_name(segment->get_kind()));
 		} else {
 			row_text = TTR("<empty slot>");
 		}
@@ -483,6 +501,15 @@ void SubtitleEditorPlugin::make_visible(bool p_visible) {
 	if (p_visible) {
 		dock->make_visible();
 	}
+}
+
+String SubtitleEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
+	// Not part of a scene: closing a scene does not lose it, the dock keeps it.
+	return p_for_scene.is_empty() ? dock->get_unsaved_status() : String();
+}
+
+void SubtitleEditorPlugin::save_external_data() {
+	dock->save_unsaved();
 }
 
 SubtitleEditorPlugin::SubtitleEditorPlugin() {

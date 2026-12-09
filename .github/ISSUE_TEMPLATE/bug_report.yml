@@ -1,6 +1,6 @@
 name: Bug report
 description: "Report a bug in this fork's engine features."
-title: "[Bug] "
+title: "BUGFIX 🔨 Fix "
 labels: ["type: bug"]
 body:
   - type: markdown
@@ -15,7 +15,7 @@ body:
     attributes:
       label: "Tested versions"
       description: "Release tag or commit where it happens, and where it does not."
-      placeholder: "Reproducible in truely-v0.2.2 (a9982b1), not in truely-v0.2.1"
+      placeholder: "Reproducible in Truely 0.3.1 (a1b2c3d), not in Truely 0.3.0"
     validations:
       required: true
 

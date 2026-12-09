@@ -32,6 +32,7 @@
 
 #include "core/core_constants.h"
 #include "core/io/data_table_schema.h"
+#include "core/io/number_text.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/variant_utility.h"
@@ -49,8 +50,8 @@ void DataTableColumn::_update_hint_cache() {
 	const Vector<String> parts = hint_string.split(",", false);
 	if (hint == PROPERTY_HINT_RANGE && parts.size() >= 2 && parts[0].strip_edges().is_valid_float() && parts[1].strip_edges().is_valid_float()) {
 		has_range = true;
-		range_min = parts[0].strip_edges().to_float();
-		range_max = parts[1].strip_edges().to_float();
+		range_min = NumberText::to_float(parts[0].strip_edges());
+		range_max = NumberText::to_float(parts[1].strip_edges());
 		for (int i = 2; i < parts.size(); i++) {
 			const String part = parts[i].strip_edges();
 			range_or_greater = range_or_greater || part == "or_greater";
@@ -63,12 +64,12 @@ void DataTableColumn::_update_hint_cache() {
 			String enum_name = part.strip_edges();
 			const int colon = enum_name.rfind(":");
 			if (colon >= 0 && enum_name.substr(colon + 1).strip_edges().is_valid_int()) {
-				next_value = enum_name.substr(colon + 1).strip_edges().to_int();
+				next_value = NumberText::to_int(enum_name.substr(colon + 1).strip_edges());
 				enum_name = enum_name.substr(0, colon).strip_edges();
 			}
 			enum_names.insert(enum_name);
 			enum_values.insert(next_value);
-			next_value++;
+			next_value = int64_t(uint64_t(next_value) + 1); // Wraps instead of overflowing (#721).
 		}
 	}
 }
@@ -196,9 +197,19 @@ String DataTableColumn::value_to_text(const Variant &p_value) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
 			return String();
+		case Variant::FLOAT: {
+			// The shortest text that reads back as the same double.
+			const double number = p_value;
+			if (Math::is_nan(number)) {
+				return "nan";
+			}
+			if (Math::is_inf(number)) {
+				return number > 0 ? "inf" : "-inf";
+			}
+			return String::num_scientific(number);
+		}
 		case Variant::BOOL:
 		case Variant::INT:
-		case Variant::FLOAT:
 		case Variant::STRING:
 		case Variant::STRING_NAME:
 		case Variant::NODE_PATH:
@@ -263,13 +274,30 @@ bool DataTableColumn::text_to_type(Variant::Type p_type, const String &p_text, V
 		}
 		case Variant::INT:
 			if (text.is_valid_int()) {
-				r_value = text.to_int();
-				return true;
+				// to_int() clamps a number beyond 64 bits to a limit: only a limit needs the digit count.
+				const int64_t number = NumberText::to_int(text);
+				if ((number != INT64_MAX && number != INT64_MIN) || NumberText::int_fits(text)) {
+					r_value = number;
+					return true;
+				}
 			}
 			return false;
 		case Variant::FLOAT:
 			if (text.is_valid_float()) {
-				r_value = text.to_float();
+				// Beyond double (`1e999`) the text does not convert (#721).
+				double number = 0.0;
+				if (!NumberText::to_float(text, number)) {
+					return false;
+				}
+				r_value = number;
+				return true;
+			}
+			if (text == "inf" || text == "-inf") {
+				r_value = text == "inf" ? Math::INF : -Math::INF;
+				return true;
+			}
+			if (text == "nan") {
+				r_value = Math::NaN;
 				return true;
 			}
 			return false;

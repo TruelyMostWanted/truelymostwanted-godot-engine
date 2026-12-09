@@ -35,6 +35,7 @@
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/editor_debugger_server.h"
 #include "editor/debugger/editor_file_server.h"
+#include "editor/debugger/user_values_debugger_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_node.h"
 #include "editor/run/run_instances_dialog.h"
@@ -57,6 +58,10 @@ DebuggerEditorPlugin::DebuggerEditorPlugin(PopupMenu *p_debug_menu) {
 
 	EditorDebuggerNode *debugger = memnew(EditorDebuggerNode);
 	EditorDockManager::get_singleton()->add_dock(debugger);
+	// Truely (#759): read-only "User Values" tab with the values of UserValuesServer in the running game.
+	Ref<UserValuesDebuggerPlugin> user_values_debugger;
+	user_values_debugger.instantiate();
+	debugger->add_debugger_plugin(user_values_debugger);
 
 	// Main editor debug menu.
 	debug_menu = p_debug_menu;

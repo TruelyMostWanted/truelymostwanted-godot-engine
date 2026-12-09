@@ -23,7 +23,71 @@ SYSTEM_MACRO_NAMES = re.compile(r"\b(PAGE_SIZE|PAGESIZE)\b|\b(?:float|double|int
 STATIC_FUNCTION = re.compile(r"^static\s+(?:inline\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\(", re.MULTILINE)
 # P5: a local variable that is only the target of std::move (-Wunused-but-set-variable in Clang).
 MOVE_TARGET = re.compile(r"^\s*(\w+)\s*=\s*std::move\(", re.MULTILINE)
+# P15: range-for that copies each element of a range of the same class type (-Werror=range-loop-construct in Clang).
+RANGE_FOR_COPY = re.compile(
+    r"for\s*\(\s*const\s+(String|StringName|NodePath|Variant|Dictionary|Array|Packed\w+Array|(?:Ref|Vector|LocalVector)<[^>]+>)"
+    r"\s+\w+\s*:\s*\{(?!\s*[\"'\d-])"
+)
+# P16: a static inline SafeNumeric/SafeFlag member without an initializer (GCC finds no default constructor).
+STATIC_INLINE_SAFE = re.compile(r"static\s+inline\s+(Safe(?:Numeric<[^>]+>|Flag))\s+(\w+)\s*;")
+# P17: a static inline array of a nested struct that has default member initializers (GCC rejects it).
+STATIC_INLINE_ARRAY = re.compile(r"static\s+inline\s+(\w+)\s+\w+\s*\[")
+MEMBER_INITIALIZER = re.compile(r"^\s*[\w:<>\s\*&]+\s+\w+\s*=\s*[^;()]+;", re.MULTILINE)
+# P18: two string literals side by side inside a braced list (-Werror=string-concatenation in Clang).
+ARRAY_INITIALIZER = re.compile(r"\[\w*\]\s*=\s*\{[^;]*\}\s*;")
+SPLIT_LITERAL_IN_LIST = re.compile(r'[{,]\s*"(?:[^"\\\n]|\\.)*"\s+"(?:[^"\\\n]|\\.)*"\s*[,}]')
+# P20: an enum cast of `CONSTANT + variable`; with an enum variable GCC rejects the mixed arithmetic (-Werror=enum-conversion).
+ENUM_ARITHMETIC = re.compile(r"\b[A-Z]\w*(?:::[A-Z]\w*)?\(\s*((?:\w+::)*[A-Z][A-Z0-9_]+)\s*[+-]\s*([a-z_]\w*)\s*\)")
+# P22: an index check of a parameter against 2, 4, 8 ...; for an enum with exactly that many values Clang calls it always false.
+ENUM_INDEX_CHECK = re.compile(
+    r"ERR_FAIL_INDEX(?:_V|_MSG|_V_MSG)?\(\s*(p_\w+)\s*,\s*(2|4|8|16|32|64|[A-Z][\w:]*\s*\+\s*1)\s*[,)]"
+)
+INTEGER_TYPES = {"int", "bool", "char", "short", "long", "unsigned", "size_t", "real_t", "float", "double"}
+# P23: `condition ? FLAG : 0` with a flag of an enum whose type is wider than int (GCC -Werror=enum-conversion).
+WIDE_ENUM = re.compile(r"\benum\s*(?:class\s+)?\w*\s*:\s*(?:u?int64_t|uint32_t)\s*\{([^}]*)\}")
+# P19: an editor header in a test; export templates build the tests without the editor.
+EDITOR_INCLUDE = re.compile(r'^#include "editor/', re.MULTILINE)
+# P25: an inline thread_local member with a constructor; MinGW defines its TLS init function in every unit (ld: multiple definition).
+INLINE_TLS = re.compile(
+    r"\b(?:static\s+inline\s+thread_local|static\s+thread_local\s+inline|inline\s+thread_local\s+static|inline\s+static\s+thread_local|thread_local\s+static\s+inline|thread_local\s+inline\s+static)\s+"
+    r"((?:String|StringName|NodePath|Variant|Array|Dictionary|Callable|Ref|Vector|LocalVector|List|HashMap|HashSet|TypedArray|Packed\w+Array)\b[\w:<>, ]*?)\s+(\w+)\s*[;={]"
+)
+# P24: a physics header in a test; the minimal template builds the tests with disable_physics_2d/3d=yes.
+PHYSICS_INCLUDES = {
+    "PHYSICS_2D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_2d/', re.MULTILINE),
+    "PHYSICS_3D_DISABLED": re.compile(r'^#include "(?:servers|scene)/physics_3d/', re.MULTILINE),
+}
+# P26: a YAML/TOML format in a test; the minimal template builds the tests with modules_enabled_by_default=no.
+MODULE_FORMAT = re.compile(r'"\.?(?:yaml|yml|toml)"|\bFORMAT_(?:YAML|TOML)\b')
+MODULE_FORMAT_MACRO = re.compile(r"MODULE_(?:YAML|TOML)_ENABLED")
+# A line that only maps names (compares them, a `case` label, an extension lookup) or expects the format to be missing.
+MODULE_FORMAT_NAME_ONLY = re.compile(
+    r'(?:==|!=)\s*(?:[\w:]+::)?(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML)\b)'
+    r'|(?:"\.?(?:yaml|yml|toml)"|FORMAT_(?:YAML|TOML))\s*(?:==|!=)|^\s*case\b|^\s*CHECK_FALSE\(|\.is_(?:empty|null)\(\)\)|\w*extension\w*\(|\bERR_UNAVAILABLE\b'
+)
+# A block that checks the format at run time or registers its own implementation in the slot.
+MODULE_FORMAT_RUNTIME = re.compile(r"\bhas_format_implementation\(|\bregister_(?:format|codec)\(")
+# P28: a socket client in a test that treats every status other than CONNECTED as closed (macOS connects later).
+SOCKET_NOT_CONNECTED = re.compile(r"get_status\(\)\s*!=\s*StreamPeer(?:TCP|UDS)::STATUS_CONNECTED\b")
+# P29: a control that scene/register_scene_types.cpp registers only with the advanced GUI, created in a test.
+ADVANCED_GUI_MACRO = re.compile(r"\bADVANCED_GUI_DISABLED\b")
+# Editor code never builds without the advanced GUI.
+ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
+BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
+
+# P30: a local, range-for variable or lambda parameter named like a field of its class or a base class (-Werror=shadow).
+CLASS_HEAD = re.compile(r"^class\s+(?:\w+\s+)?(\w+)\s*(?:final\s*)?:\s*public\s+([\w:]+)", re.MULTILINE)
+FIELD = re.compile(r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(\w+)\s*(?:=[^;(]*|\{[^;]*\}|\[[^\]]*\])?;\s*$")
+NESTED_FIELD = re.compile(r"^\s*\}\s*(\w+)\s*;")
+STATIC_MEMBER = re.compile(r"^\s+static\s+[^;(]*?\b(\w+)\s*\(")
+MEMBER_FUNCTION = re.compile(r"^[\w:<>\*&,\s]*?\b(\w+)::(~?\w+)\s*\(")
+LOCAL_DECL = re.compile(r"^\s+(?:const\s+)*[\w:]+(?:<[^;=()]*>)?[\s\*&]+(\w+)\s*(?:=|\{|;)")
+RANGE_FOR_NAME = re.compile(r"for\s*\((?:const\s+)?[\w:<>\*&\s]+?[\s\*&]+(\w+)\s*:(?!:)")
+LAMBDA_PARAMS = re.compile(r"\]\s*\(([^)]*)\)")
+LOCAL_TYPE = re.compile(r"^\s*(?:struct|class|union)\s+\w*[^;]*\{")
+NOT_A_TYPE = {"return", "delete", "else", "case", "goto", "throw", "using", "typedef", "new"}
+_CLASS_INDEX: dict[str, tuple[str, set[str], set[str]]] = {}
 
 BASE = "HEAD"
 
@@ -41,8 +105,9 @@ def _blank_raw_strings(text: str) -> str:
 def _open_string_lines(text: str) -> list[int]:
     """P1: lines where a string literal is still open at the end (a tool wrote a real line break for \\n)."""
     found = []
+    carried = None  # A string continued by a backslash line splice (valid C++) stays open on the next line.
     for number, line in enumerate(_blank_raw_strings(text).split("\n"), 1):
-        in_string = None
+        in_string, carried = carried, None
         i = 0
         while i < len(line):
             c = line[i]
@@ -59,7 +124,9 @@ def _open_string_lines(text: str) -> list[int]:
                     continue
                 in_string = c
             i += 1
-        if in_string == '"' and not line.rstrip().endswith("\\"):
+        if in_string == '"' and line.rstrip().endswith("\\"):
+            carried = in_string
+        elif in_string == '"':
             found.append(number)
     return found
 
@@ -91,6 +158,261 @@ def _added_text(path: Path) -> str:
     return ""
 
 
+def _top_level_blocks(code: str) -> list[tuple[int, int]]:
+    """Spans of the top-level `{...}` blocks (functions, TEST_CASEs); namespace braces do not count."""
+    spans, depth, start = [], 0, 0
+    for m in BLOCK_TOKEN.finditer(code):
+        token = m.group(0)
+        if token == "{":
+            before = code[max(0, m.start() - 80) : m.start()]
+            if depth == 0 and re.search(r'(?:namespace\s*\w*|extern\s+"C")\s*$', before):
+                continue
+            if depth == 0:
+                start = m.start()
+            depth += 1
+        elif token == "}" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                spans.append((start, m.end()))
+    return spans
+
+
+def _guarded_lines(lines: list[str], macro: re.Pattern[str]) -> list[bool]:
+    """Per line: whether an enclosing branch has `macro` in the sense that makes the code safe: defined for an
+    `_ENABLED` macro (`#ifdef`, `#if defined()`), not defined for a `_DISABLED` one (`#ifndef`, `#if !defined()`).
+    `#else` turns the conditions of its `#if`/`#elif` around; `#elif` turns around the ones before it."""
+    guarded, stack = [], []  # A frame: (condition, negated) per branch of one #if, the earlier ones negated.
+    for line in lines:
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+        if directive:
+            kind, condition = directive.groups()
+            if kind in ("if", "ifdef", "ifndef"):
+                stack.append([(condition, kind == "ifndef")])
+            elif kind == "elif" and stack:
+                stack[-1] = [(c, True) for c, _ in stack[-1]] + [(condition, False)]
+            elif kind == "else" and stack:
+                stack[-1] = [(c, True) for c, _ in stack[-1]]
+            elif kind == "endif" and stack:
+                stack.pop()
+        guarded.append(any(_guards(condition, negated, macro) for frame in stack for condition, negated in frame))
+    return guarded
+
+
+def _guards(condition: str, negated: bool, macro: re.Pattern[str]) -> bool:
+    """Whether a branch with `condition` (turned around if `negated`) is a safe branch for a name `macro` matches."""
+    for m in macro.finditer(condition):
+        # `!M` or `!defined(M)` reads the macro as not defined.
+        not_defined = re.search(r"!\s*(?:defined\s*\(?\s*)?$", condition[: m.start()]) is not None
+        if (not_defined != negated) == m.group(0).endswith("_DISABLED"):
+            return True
+    return False
+
+
+_advanced_gui_memnew: re.Pattern[str] | None = None
+
+
+def _advanced_gui_pattern() -> re.Pattern[str]:
+    """`memnew(<class>)` for every class registered inside `#ifndef ADVANCED_GUI_DISABLED`, read from the checkout."""
+    global _advanced_gui_memnew
+    if _advanced_gui_memnew is None:
+        register = Path("scene/register_scene_types.cpp")
+        names = []
+        if register.is_file():
+            lines = register.read_text(encoding="utf-8", errors="replace").split("\n")
+            for line, guarded in zip(lines, _guarded_lines(lines, ADVANCED_GUI_MACRO)):
+                m = re.search(r"GDREGISTER_\w*CLASS\((\w+)\)", line)
+                if m and guarded:
+                    names.append(m.group(1))
+        _advanced_gui_memnew = re.compile(rf"\bmemnew\(\s*({'|'.join(names)})\s*\)") if names else re.compile(r"(?!)")
+    return _advanced_gui_memnew
+
+
+def _advanced_gui_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded = _guarded_lines(lines, ADVANCED_GUI_GUARDS)
+    pattern = _advanced_gui_pattern()
+    for number, line in enumerate(lines, 1):
+        m = pattern.search(line)
+        if m and not guarded[number - 1]:
+            findings.append(
+                f"{path}:{number}: P29 `{m.group(0)}` in a test without `#ifndef ADVANCED_GUI_DISABLED`; the minimal"
+                f" template (disable_advanced_gui=yes) does not register {m.group(1)}: no signals, no theme"
+            )
+    return findings
+
+
+_module_classes: dict[str, str] | None = None
+
+
+def _module_class_map() -> dict[str, str]:
+    """Class -> MODULE_<X>_ENABLED for every class the register_*_types.cpp files register only inside that guard."""
+    global _module_classes
+    if _module_classes is None:
+        _module_classes = {}
+        for register in (
+            "core/register_core_types.cpp",
+            "servers/register_server_types.cpp",
+            "scene/register_scene_types.cpp",
+        ):
+            path = Path(register)
+            if not path.is_file():
+                continue
+            lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+            stack: list[str | None] = []
+            for line in lines:
+                directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", line)
+                if directive:
+                    kind, condition = directive.groups()
+                    if kind in ("if", "ifdef"):
+                        module = re.search(r"\bMODULE_\w+_ENABLED\b", condition)
+                        stack.append(module.group(0) if module and "!" not in condition else None)
+                    elif kind == "ifndef":
+                        stack.append(None)
+                    elif kind in ("elif", "else") and stack:
+                        stack[-1] = None
+                    elif kind == "endif" and stack:
+                        stack.pop()
+                    continue
+                m = re.search(r"GDREGISTER_\w*CLASS\((\w+)\)", line)
+                guard = next((s for s in reversed(stack) if s), None)
+                if m and guard:
+                    _module_classes[m.group(1)] = guard
+    return _module_classes
+
+
+def _module_class_findings(path: Path, code: str) -> list[str]:
+    findings: list[str] = []
+    classes = _module_class_map()
+    if not classes:
+        return findings
+    lines = code.split("\n")
+    usage = re.compile(rf"\bmemnew\(\s*({'|'.join(classes)})\s*\)|\"({'|'.join(classes)})\"")
+    guards: dict[str, list[bool]] = {}
+    for number, line in enumerate(lines, 1):
+        for m in usage.finditer(line):
+            name = m.group(1) or m.group(2)
+            macro = classes[name]
+            if macro not in guards:
+                guards[macro] = _guarded_lines(lines, re.compile(rf"\b{macro}\b"))
+            if not guards[macro][number - 1]:
+                findings.append(
+                    f"{path}:{number}: P31 `{name}` in a test without `#ifdef {macro}`; builds without that module"
+                    f" (the minimal template) do not register it"
+                )
+    return findings
+
+
+def _module_format_findings(path: Path, code: str) -> list[str]:
+    findings = []
+    lines = code.split("\n")
+    guarded = _guarded_lines(lines, MODULE_FORMAT_MACRO)
+    blocks = _top_level_blocks(code)
+    offset = 0
+    for number, line in enumerate(lines, 1):
+        start, offset = offset, offset + len(line) + 1
+        m = MODULE_FORMAT.search(line)
+        if not m or guarded[number - 1] or MODULE_FORMAT_NAME_ONLY.search(line):
+            continue
+        block = next((code[a:b] for a, b in blocks if a <= start < b), "")
+        if MODULE_FORMAT_RUNTIME.search(block):
+            continue
+        findings.append(
+            f"{path}:{number}: P26 `{m.group(0)}` in a test without `#ifdef MODULE_YAML_ENABLED`/`MODULE_TOML_ENABLED`"
+            " or a `has_format_implementation()` check; the minimal template builds the tests without these modules"
+        )
+    return findings
+
+
+def _class_index() -> dict[str, tuple[str, set[str], set[str]]]:
+    # Class -> (base, fields, static functions) of every engine header; built once per run.
+    if _CLASS_INDEX:
+        return _CLASS_INDEX
+    for folder in ("core", "scene", "servers", "editor", "modules", "platform", "drivers", "main"):
+        for header in Path(folder).rglob("*.h"):
+            if "thirdparty" in header.parts:
+                continue
+            text = _strip_comments(header.read_text(encoding="utf-8", errors="replace"))
+            for m in CLASS_HEAD.finditer(text):
+                start = text.find("{", m.end())
+                depth, end = 0, start
+                while 0 <= end < len(text):
+                    depth += {"{": 1, "}": -1}.get(text[end], 0)
+                    if depth == 0:
+                        break
+                    end += 1
+                fields, statics, level = set(), set(), 0
+                for line in text[start + 1 : end].split("\n"):
+                    after = max(0, level + line.count("{") - line.count("}"))
+                    stripped = line.strip()
+                    if (
+                        level == 0
+                        and "(" not in line
+                        and not stripped.startswith(("using", "typedef", "friend", "enum", "#"))
+                    ):
+                        field = FIELD.match(line)
+                        if field:
+                            fields.add(field.group(1))
+                    nested = NESTED_FIELD.match(line)
+                    if nested and after == 0:
+                        fields.add(nested.group(1))
+                    if level == 0:
+                        static = STATIC_MEMBER.match(line)
+                        if static:
+                            statics.add(static.group(1))
+                    level = after
+                _CLASS_INDEX[m.group(1)] = (m.group(2).split("::")[-1], fields, statics)
+    return _CLASS_INDEX
+
+
+def _inherited_fields(name: str) -> set[str]:
+    index, fields, seen = _class_index(), set(), 0
+    while name in index and seen < 40:
+        base, own, _ = index[name]
+        fields |= own
+        name, seen = base, seen + 1
+    return fields
+
+
+def _shadow_findings(path: Path, raw: str) -> list[str]:
+    # Only lines this change adds: GCC stops at the first error, so older code may hide more, but it built before.
+    added = {line.strip() for line in _added_text(path).split("\n") if line.strip()}
+    if not added:
+        return []
+    findings, fields, local_type_depth = [], set(), 0
+    for number, line in enumerate(_strip_comments(raw).split("\n"), 1):
+        function = MEMBER_FUNCTION.match(line) if line[:1].isalpha() else None
+        if function:
+            cls = function.group(1)
+            static = function.group(2) in _class_index().get(cls, ("", set(), set()))[2]
+            fields, local_type_depth = (set() if static else _inherited_fields(cls)), 0
+            continue
+        if line.startswith("}"):
+            fields = set()
+            continue
+        if local_type_depth:
+            local_type_depth = max(0, local_type_depth + line.count("{") - line.count("}"))
+            continue
+        if LOCAL_TYPE.match(line):
+            local_type_depth = max(0, line.count("{") - line.count("}"))
+            continue
+        if not fields or line.strip() not in added:
+            continue
+        names = []
+        local = LOCAL_DECL.match(line)
+        if local and line.split()[0] not in NOT_A_TYPE:
+            names.append(local.group(1))
+        names += RANGE_FOR_NAME.findall(line)
+        for params in LAMBDA_PARAMS.findall(line):
+            names += [words[-1] for words in (re.findall(r"\w+", p) for p in params.split(",")) if words]
+        for name in names:
+            if name in fields:
+                findings.append(
+                    f"{path}:{number}: P30 `{name}` shadows a field of its class or a base class (GCC -Werror=shadow); rename it"
+                )
+    return findings
+
+
 def check(paths: list[Path]) -> list[str]:
     findings = []
     for path in paths:
@@ -104,6 +426,55 @@ def check(paths: list[Path]) -> list[str]:
             line = code.count("\n", 0, m.start()) + 1
             findings.append(
                 f"{path}:{line}: P2 `const {m.group(1)} &` over a list of string literals; iterate `const char *`"
+            )
+        for m in RANGE_FOR_COPY.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P15 range-for copies every `{m.group(1)}` (Clang -Wrange-loop-construct); bind `const {m.group(1)} &`"
+            )
+        for m in STATIC_INLINE_SAFE.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P16 `static inline {m.group(1)} {m.group(2)};` has no initializer (GCC); write `{m.group(2)}{{ 0 }}` or `{{ false }}`"
+            )
+        for m in STATIC_INLINE_ARRAY.finditer(code):
+            body = re.search(rf"\bstruct\s+{re.escape(m.group(1))}\s*\{{(.*?)\n\s*\}};", code[: m.start()], re.DOTALL)
+            if body and MEMBER_INITIALIZER.search(body.group(1)):
+                line = code.count("\n", 0, m.start()) + 1
+                findings.append(
+                    f"{path}:{line}: P17 static inline array of nested `{m.group(1)}` with default member initializers (GCC); drop them, static storage is zero"
+                )
+        for array in ARRAY_INITIALIZER.finditer(code):
+            for m in SPLIT_LITERAL_IN_LIST.finditer(array.group(0)):
+                line = code.count("\n", 0, array.start() + m.start()) + 1
+                findings.append(
+                    f"{path}:{line}: P18 two string literals side by side in an array (Clang -Wstring-concatenation); write one literal"
+                )
+        for m in ENUM_ARITHMETIC.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P20 `{m.group(1)} + {m.group(2)}` inside an enum cast (GCC -Wenum-conversion if both are enums); write `int({m.group(1)}) + int({m.group(2)})`"
+            )
+        for m in ENUM_INDEX_CHECK.finditer(code):
+            declared = re.findall(rf"([\w:]+)\s+{re.escape(m.group(1))}\s*[,)=]", code[: m.start()])
+            kind = declared[-1].split("::")[-1] if declared else ""
+            if not kind or kind in INTEGER_TYPES or re.fullmatch(r"u?int\d+_t", kind):
+                continue
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P22 `{kind} {m.group(1)}` checked against `{m.group(2)}` (Clang: always false when the enum cannot hold that value); write `int({m.group(1)})` or compare with a `_MAX` value"
+            )
+        for wide in WIDE_ENUM.finditer(code):
+            for name in re.findall(r"\b([A-Z][A-Z0-9_]+)\s*(?:=|,)", wide.group(1)):
+                for m in re.finditer(rf"\?\s*{name}\s*:\s*0\b|\?\s*0\s*:\s*{name}\b", code):
+                    line = code.count("\n", 0, m.start()) + 1
+                    findings.append(
+                        f"{path}:{line}: P23 `{name}` of a 32/64-bit enum against `0` in `?:` (GCC -Wenum-conversion); write `uint32_t({name}) : 0u`"
+                    )
+        for m in INLINE_TLS.finditer(code):
+            line = code.count("\n", 0, m.start()) + 1
+            findings.append(
+                f"{path}:{line}: P25 `inline thread_local {m.group(1)} {m.group(2)}` (MinGW ld: multiple definition of its TLS init function); declare it `static thread_local` and define it in the .cpp"
             )
         for m in MINGW_MACRO_NAMES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
@@ -132,6 +503,31 @@ def check(paths: list[Path]) -> list[str]:
             if path.resolve().is_relative_to(Path.cwd().resolve())
             else ()
         )
+        if len(parts) > 1 and parts[0] == "tests" and EDITOR_INCLUDE.search(code) and "TOOLS_ENABLED" not in code:
+            findings.append(
+                f"{path}: P19 test includes an editor header without `#ifdef TOOLS_ENABLED`; export templates build tests without the editor"
+            )
+        if len(parts) > 1 and parts[0] == "tests":
+            for macro, include in PHYSICS_INCLUDES.items():
+                if include.search(code) and macro not in code:
+                    findings.append(
+                        f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
+                    )
+        if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
+            findings += _module_format_findings(path, code)
+            findings += _module_class_findings(path, code)
+            if parts[1] != "editor":
+                findings += _advanced_gui_findings(path, code)
+            for start, end in _top_level_blocks(code):
+                block_text = code[start:end]
+                found = SOCKET_NOT_CONNECTED.search(block_text)
+                # A block that also handles StreamPeerTLS works on a stream that was already connected.
+                if found and "STATUS_CONNECTING" not in block_text and "StreamPeerTLS::STATUS_" not in block_text:
+                    line = code.count("\n", 0, start + found.start()) + 1
+                    findings.append(
+                        f"{path}:{line}: P28 a status other than STATUS_CONNECTED is treated as closed; STATUS_CONNECTING"
+                        " is still alive (macOS finishes a localhost connect on a later poll): only CONNECTED reads"
+                    )
         if path.suffix == ".cpp" and len(parts) > 2 and parts[0] == "tests" and parts[1] != ".scu":
             folder = "/" + "/".join(parts[1:-1])
             scu = Path("scu_builders.py")
@@ -140,6 +536,7 @@ def check(paths: list[Path]) -> list[str]:
                     f"{path}: P13 test folder `tests{folder}` is missing in the tests list of scu_builders.py; SCU builds skip it (undefined ForceLink symbol)"
                 )
         if path.suffix == ".cpp":
+            findings.extend(_shadow_findings(path, raw))
             new_names = _static_functions(raw) & _static_functions(_added_text(path))
             for other in sorted(path.parent.glob("*.cpp")):
                 if other.resolve() == path.resolve():

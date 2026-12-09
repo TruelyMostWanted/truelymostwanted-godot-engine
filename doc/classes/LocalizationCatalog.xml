@@ -162,9 +162,10 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="text" type="String" />
 			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
-				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param options] sets the CSV delimiter ([member SerializerOptions.csv_delimiter]); without options, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
+				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param text_format] sets the CSV delimiter ([member CSV.delimiter]); without it, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="load_locale">
@@ -236,6 +237,13 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="set_from_data_table">
+			<return type="int" enum="Error" />
+			<param index="0" name="table" type="DataTable" />
+			<description>
+				Replaces the keys, texts and notes with the rows of [param table], the inverse of [method to_data_table]. The table needs a [code]key[/code] column. The columns [code]context[/code] and [code]plural[/code] ([code]type[/code] in a [ResourceLocalizationCatalog]) are optional. A column named [code]notes[/code] or starting with [code]_[/code] is a note column, every other column is a locale. The locales of the table are the locales of the catalog: a locale that is not a column is removed, the plural rule of a locale that stays is kept. The table is the only source of the locales. A row without a key is skipped. A row with the key and context of the row above and a number in [code]plural[/code] holds the further plural forms of that key. The extra column of the other kind of catalog ([code]type[/code] in a text catalog) is ignored. Emits [signal Resource.changed]. Returns [constant ERR_INVALID_PARAMETER] if [param table] is [code]null[/code] and [constant ERR_INVALID_DATA] if it has no [code]key[/code] column or has the same key and context twice. In both cases the catalog is not changed.
+			</description>
+		</method>
 		<method name="set_note">
 			<return type="void" />
 			<param index="0" name="key" type="StringName" />
@@ -258,12 +266,31 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="to_data_table" qualifiers="const">
+			<return type="DataTable" />
+			<description>
+				Returns a new [DataTable] of the catalog, all columns [String]: [code]key[/code], [code]context[/code], [code]plural[/code] (the plural key of a text catalog; [code]type[/code], the expected type, in a [ResourceLocalizationCatalog]), one column per locale, [code]notes[/code] and one column [code]_name[/code] for every other note column. An empty cell is absent. The further plural forms of a key are extra rows with the same [code]key[/code] and [code]context[/code] and [code]plural[/code] set to [code]1[/code], [code]2[/code] and so on. The table is a copy: changing it does not change the catalog until [method set_from_data_table] is called.
+				[codeblocks]
+				[gdscript]
+				var table = catalog.to_data_table()
+				table.set_cell(0, table.find_column("de"), "Hallo")
+				catalog.set_from_data_table(table)
+				[/gdscript]
+				[csharp]
+				DataTable table = catalog.ToDataTable();
+				table.SetCell(0, table.FindColumn("de"), "Hallo");
+				catalog.SetFromDataTable(table);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="to_text" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="text_format" type="Resource" default="null" />
 			<description>
-				Returns the catalog as text in [param format], or an empty [String] on error (for example a disabled module). Loads all locales. [param options] sets for example the CSV delimiter or the indentation of JSON and XML (JSON without options is indented with tabs).
+				Returns the catalog as text in [param format], or an empty [String] on error (for example a disabled module). Loads all locales. [param text_format] sets for example the CSV delimiter or the indentation of JSON and XML (JSON without it is indented with tabs).
+				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="unload_locale">

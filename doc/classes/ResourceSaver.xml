@@ -132,6 +132,33 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="save_threaded_request">
+			<return type="SaveRequest" />
+			<param index="0" name="resource" type="Resource" />
+			<param index="1" name="path" type="String" default="&quot;&quot;" />
+			<param index="2" name="flags" type="int" enum="ResourceSaver.SaverFlags" is_bitfield="true" default="0" />
+			<description>
+				Saves a resource like [method save], but writes the file on a thread of the [WorkerThreadPool]. Returns a [SaveRequest] that is already running; it is never [code]null[/code]. Connect to [signal SaveRequest.finished] and [signal SaveRequest.failed]: one of them arrives on the main thread, never inside this call. If [param path] is empty, [member Resource.resource_path] is used.
+				Serializing the resource still runs on the calling thread, so the game can change the resource right after the call. Only compressing, writing [code]&lt;path&gt;.tmp[/code] and replacing [param path] with it leave the frame. A failed, canceled or killed save leaves the old file at [param path] unchanged.
+				[codeblocks]
+				[gdscript]
+				var request := ResourceSaver.save_threaded_request(world, "user://world.res", ResourceSaver.FLAG_COMPRESS)
+				request.finished.connect(_on_world_saved)
+				request.failed.connect(func(error): push_error(request.result.error_message))
+				[/gdscript]
+				[csharp]
+				SaveRequest request = ResourceSaver.SaveThreadedRequest(world, "user://world.res", ResourceSaver.SaverFlags.Compress);
+				request.Finished += OnWorldSaved;
+				request.Failed += error =&gt; GD.PushError(request.Result.ErrorMessage);
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] Only the binary ([code].res[/code], [code].scn[/code]) and text ([code].tres[/code], [code].tscn[/code]) formats serialize into memory. Any other saver, including [ResourceFormatSaver] scripts and extension savers, writes [code]&lt;path&gt;.tmp[/code] completely inside this call; the request then only replaces the file, so there is no frame gain.
+				[b]Note:[/b] Threaded saving supports savers that write one file. Savers that write several files (for example glTF with a [code].bin[/code] file and images) must use [method save].
+				[b]Note:[/b] [method save], [method save_result] and savers that write by path wait until a threaded save to the same path has written its file, then write. That call blocks.
+				[b]Note:[/b] Call this method on the main thread only. From another thread it returns a request that already failed with [constant ERR_UNAVAILABLE].
+				[b]Note:[/b] On the Web without threads, the file is written inside this call: [member SaveRequest.state] and [member SaveRequest.result] are final on return, and only the signals arrive later.
+			</description>
+		</method>
 		<method name="set_uid">
 			<return type="int" enum="Error" />
 			<param index="0" name="resource" type="String" />

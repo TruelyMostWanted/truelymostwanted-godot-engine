@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOMLWriter" inherits="RecordWriter" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes a TOML table file record by record.
+	</brief_description>
+	<description>
+		[TOMLWriter] writes a TOML file: [code][[Items]][/code] tables, or [code][Items.sword][/code] tables with a key column ([method RecordWriter.set_key_column]). Each record is emitted by [TOML] the same way as in a whole document. TOML has no null: cells that are [code]null[/code] are left out. [method RecordWriter.write_comment] writes a [code]# text[/code] line.
+		[codeblocks]
+		[gdscript]
+		var writer = TOMLWriter.open("user://items.toml")
+		writer.write_record({"Name": "Sword", "Level": 3})
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = TomlWriter.Open("user://items.toml");
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "Name", "Sword" }, { "Level", 3 } });
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+		See [RecordWriter] for the writing methods, the temporary file and errors.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="open" qualifiers="static">
+			<return type="TOMLWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Opens [param path] for writing. The records go to [code]path.tmp[/code]; [method RecordWriter.close] replaces the file at [param path] with it. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened.
+			</description>
+		</method>
+		<method name="open_buffer" qualifiers="static">
+			<return type="TOMLWriter" />
+			<param index="0" name="options" type="SerializerOptions" default="null" />
+			<description>
+				Opens a writer that keeps the output in memory: read it with [method RecordWriter.get_text] or [method RecordWriter.get_buffer] after [method RecordWriter.close].
+			</description>
+		</method>
+	</methods>
+</class>

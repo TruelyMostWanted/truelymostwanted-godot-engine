@@ -87,6 +87,14 @@ public:
 		SIZE_EXPAND_FILL = SIZE_EXPAND | SIZE_FILL,
 	};
 
+	enum FlexAlign {
+		FLEX_ALIGN_AUTO,
+		FLEX_ALIGN_START,
+		FLEX_ALIGN_CENTER,
+		FLEX_ALIGN_END,
+		FLEX_ALIGN_STRETCH,
+	};
+
 	enum MouseFilter {
 		MOUSE_FILTER_STOP,
 		MOUSE_FILTER_PASS,
@@ -279,6 +287,9 @@ private:
 		BitField<SizeFlags> h_size_flags = SIZE_FILL;
 		BitField<SizeFlags> v_size_flags = SIZE_FILL;
 		real_t expand = 1.0;
+		real_t flex_shrink = 1.0;
+		real_t flex_basis = -1.0;
+		FlexAlign flex_align_self = FLEX_ALIGN_AUTO;
 		Size2 custom_maximum_size = Size2(-1, -1);
 		Size2 custom_minimum_size;
 
@@ -322,13 +333,29 @@ private:
 		StringName theme_type_variation;
 
 		bool bulk_theme_override = false;
-		Theme::ThemeIconMap theme_icon_override;
-		Theme::ThemeStyleMap theme_style_override;
-		Theme::ThemeFontMap theme_font_override;
-		Theme::ThemeFontSizeMap theme_font_size_override;
-		Theme::ThemeColorMap theme_color_override;
-		Theme::ThemeConstantMap theme_constant_override;
-		Theme::ThemeSoundMap theme_sound_override;
+
+		// Truely (#664): the override maps are rarely used, so they are created on the first override.
+		struct ThemeOverrides {
+			Theme::ThemeIconMap theme_icon_override;
+			Theme::ThemeStyleMap theme_style_override;
+			Theme::ThemeFontMap theme_font_override;
+			Theme::ThemeFontSizeMap theme_font_size_override;
+			Theme::ThemeColorMap theme_color_override;
+			Theme::ThemeConstantMap theme_constant_override;
+			Theme::ThemeSoundMap theme_sound_override;
+		};
+		ThemeOverrides *theme_overrides = nullptr;
+
+		const ThemeOverrides &theme_overrides_r() const {
+			static const ThemeOverrides empty;
+			return theme_overrides ? *theme_overrides : empty;
+		}
+		ThemeOverrides &theme_overrides_w() {
+			if (!theme_overrides) {
+				theme_overrides = memnew(ThemeOverrides);
+			}
+			return *theme_overrides;
+		}
 
 		mutable HashMap<StringName, Theme::ThemeIconMap> theme_icon_cache;
 		mutable HashMap<StringName, Theme::ThemeStyleMap> theme_style_cache;
@@ -441,6 +468,14 @@ protected:
 
 	bool _property_can_revert(const StringName &p_name) const;
 	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
+
+	// Theme constants as properties (separation, margins): proxy of the theme constant override, not stored itself.
+
+	bool _is_theme_constant_property(const StringName &p_name) const;
+	int _get_theme_constant_inherited(const StringName &p_name) const;
+	int _get_theme_constant_property(const StringName &p_name) const;
+	void _set_theme_constant_property(const StringName &p_name, int p_value);
+	static void _strip_theme_constant_property_storage(PropertyInfo &p_property);
 
 	// Localization
 
@@ -668,6 +703,12 @@ public:
 	BitField<SizeFlags> get_v_size_flags() const;
 	void set_stretch_ratio(real_t p_ratio);
 	real_t get_stretch_ratio() const;
+	void set_flex_shrink(real_t p_shrink);
+	real_t get_flex_shrink() const;
+	void set_flex_basis(real_t p_basis);
+	real_t get_flex_basis() const;
+	void set_flex_align_self(FlexAlign p_align);
+	FlexAlign get_flex_align_self() const;
 
 	// Offset transform.
 
@@ -896,6 +937,7 @@ VARIANT_ENUM_CAST(Control::FocusMode);
 VARIANT_ENUM_CAST(Control::FocusBehaviorRecursive);
 VARIANT_ENUM_CAST(Control::MouseBehaviorRecursive);
 VARIANT_BITFIELD_CAST(Control::SizeFlags);
+VARIANT_ENUM_CAST(Control::FlexAlign);
 VARIANT_ENUM_CAST(Control::CursorShape);
 VARIANT_ENUM_CAST(Control::LayoutPreset);
 VARIANT_ENUM_CAST(Control::LayoutPresetMode);

@@ -528,7 +528,7 @@ void LocalizationServer::_on_manifest_file(const String &p_name, const String &p
 	}
 }
 
-void LocalizationServer::_on_pack(const String &p_path) {
+void LocalizationServer::_on_pack(const String &p_path, const Ref<PCKMountResult> &p_result) {
 	// Several files or packs at once: one reload.
 	if (!reload_queued) {
 		reload_queued = true;

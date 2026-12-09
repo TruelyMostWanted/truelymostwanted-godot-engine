@@ -1,0 +1,360 @@
+/**************************************************************************/
+/*  test_callable_server.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_callable_server)
+
+#include "core/config/project_settings.h"
+#include "core/config/project_settings_migration.h"
+#include "core/object/callable_mp.h"
+#include "core/object/callable_server.h"
+#include "core/object/named_call.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
+
+namespace TestCallableServer {
+
+static Array calls_log;
+
+static int _first(int p_value) {
+	calls_log.push_back("first");
+	return p_value + 1;
+}
+
+static int _second(int p_value) {
+	calls_log.push_back("second");
+	return p_value + 2;
+}
+
+static int _third(int p_value) {
+	calls_log.push_back("third");
+	return p_value + 3;
+}
+
+static int _fourth(int p_value) {
+	calls_log.push_back("fourth");
+	return p_value + 4;
+}
+
+static int _plain(int p_value) {
+	return p_value + 1;
+}
+
+static int _sum(int p_a, int p_b) {
+	return p_a + p_b;
+}
+
+static int _echo_source(int p_value, Object *p_source) {
+	calls_log.push_back(p_source);
+	return p_value;
+}
+
+static void _register_inside() {
+	CallableServer::get_singleton()->register_callable("test/inner", callable_mp_static(&_first));
+}
+
+class CallTarget : public Object {
+	GDSOFTCLASS(CallTarget, Object);
+
+public:
+	int value = 0;
+	int add(int p_value) {
+		value += p_value;
+		return value;
+	}
+};
+
+static Array _strings(const char *p_a, const char *p_b = nullptr, const char *p_c = nullptr, const char *p_d = nullptr) {
+	Array result;
+	for (const char *item : { p_a, p_b, p_c, p_d }) {
+		if (item) {
+			result.push_back(String(item));
+		}
+	}
+	return result;
+}
+
+TEST_CASE("[CallableServer] Priority order, first result and all results") {
+	CallableServer *server = CallableServer::get_singleton();
+	REQUIRE(server);
+	calls_log.clear();
+
+	const int id_third = server->register_callable("test/order", callable_mp_static(&_third), 5);
+	const int id_second = server->register_callable("test/order", callable_mp_static(&_second), 0);
+	const int id_first = server->register_callable("test/order", callable_mp_static(&_first), -10);
+	CHECK(id_first > id_second);
+	CHECK(id_second > id_third);
+
+	Array args;
+	args.push_back(10);
+	const Array all = server->call_all_named("test/order", args);
+	REQUIRE(all.size() == 3);
+	CHECK(int(all[0]) == 11);
+	CHECK(int(all[1]) == 12);
+	CHECK(int(all[2]) == 13);
+	CHECK(calls_log == _strings("first", "second", "third"));
+
+	calls_log.clear();
+	CHECK(int(server->call_named("test/order", args)) == 11);
+	CHECK(calls_log.size() == 1);
+
+	// The same priority keeps the registration order.
+	const int id_tie = server->register_callable("test/order", callable_mp_static(&_fourth), -10);
+	calls_log.clear();
+	server->call_all_named("test/order", args);
+	CHECK(calls_log == _strings("first", "fourth", "second", "third"));
+
+	// The same callable twice under one name is rejected, like Object.connect.
+	ERR_PRINT_OFF;
+	CHECK(server->register_callable("test/order", callable_mp_static(&_third), 0) == 0);
+	ERR_PRINT_ON;
+	CHECK(server->get_callables("test/order").size() == 4);
+
+	CHECK(server->has("test/order"));
+	CHECK(server->get_callables("test/order").size() == 4);
+	CHECK(server->get_names().has("test/order"));
+
+	CHECK(server->unregister_callable("test/order", id_tie));
+	CHECK(server->unregister_callable("test/order", callable_mp_static(&_second)));
+	CHECK_FALSE(server->unregister_callable("test/order", id_second));
+	CHECK(server->unregister_callable("test/order", id_first));
+	CHECK(server->unregister_callable("test/order", id_third));
+	CHECK_FALSE(server->has("test/order"));
+	CHECK_FALSE(server->get_names().has("test/order"));
+}
+
+TEST_CASE("[CallableServer] Freed objects drop and unregister_all clears one object") {
+	CallableServer *server = CallableServer::get_singleton();
+	CallTarget *target = memnew(CallTarget);
+	CallTarget *other = memnew(CallTarget);
+	server->register_callable("test/target", callable_mp(target, &CallTarget::add));
+	server->register_callable("test/target", callable_mp(other, &CallTarget::add));
+	server->register_callable("test/target_b", callable_mp(target, &CallTarget::add));
+
+	Array args;
+	args.push_back(3);
+	CHECK(server->call_all_named("test/target", args).size() == 2);
+	CHECK(target->value == 3);
+	CHECK(other->value == 3);
+
+	CHECK(server->unregister_all(target) == 2);
+	CHECK_FALSE(server->has("test/target_b"));
+	CHECK(server->get_callables("test/target").size() == 1);
+
+	memdelete(other);
+	CHECK_FALSE(server->has("test/target"));
+	CHECK(server->get_callables("test/target").is_empty());
+	ERR_PRINT_OFF;
+	CHECK(server->call_all_named("test/target", args).is_empty());
+	ERR_PRINT_ON;
+	memdelete(target);
+}
+
+TEST_CASE("[CallableServer] Errors: unknown name, wrong argument count, invalid input") {
+	CallableServer *server = CallableServer::get_singleton();
+	Array results;
+	ERR_PRINT_OFF;
+	CHECK(server->call_checked("test/unknown", Array(), true, results) == ERR_UNAVAILABLE);
+	CHECK(server->call_named("test/unknown") == Variant());
+
+	server->register_callable("test/sum", callable_mp_static(&_sum));
+#ifdef DEBUG_ENABLED
+	// I can check a wrong argument count only in debug builds: a release build does not check it for a callable_mp.
+	CHECK(server->call_checked("test/sum", Array(), false, results) == ERR_INVALID_PARAMETER);
+#endif // DEBUG_ENABLED
+	CHECK(server->register_callable(StringName(), callable_mp_static(&_sum)) == 0);
+	CHECK(server->register_callable("test/null", Callable()) == 0);
+	CHECK_FALSE(server->unregister_callable("test/sum", "text"));
+	ERR_PRINT_ON;
+
+	Array args;
+	args.push_back(2);
+	args.push_back(5);
+	CHECK(int(server->call_named("test/sum", args)) == 7);
+	CHECK(server->unregister_callable("test/sum", callable_mp_static(&_sum)));
+}
+
+TEST_CASE("[CallableServer] A callable may register while it runs") {
+	CallableServer *server = CallableServer::get_singleton();
+	server->register_callable("test/outer", callable_mp_static(&_register_inside));
+	server->call_named("test/outer");
+	CHECK(server->has("test/inner"));
+	CHECK(server->unregister_callable("test/inner", callable_mp_static(&_first)));
+	CHECK(server->unregister_callable("test/outer", callable_mp_static(&_register_inside)));
+}
+
+static int snap_id_b = 0;
+
+static void _snap_a() {
+	calls_log.push_back("a");
+	CallableServer *server = CallableServer::get_singleton();
+	server->unregister_callable("test/snap", callable_mp_static(&_snap_a));
+	server->unregister_callable("test/snap", snap_id_b);
+}
+
+static void _snap_b() {
+	calls_log.push_back("b");
+}
+
+TEST_CASE("[CallableServer] call_all_named runs on a snapshot while callables unregister") {
+	CallableServer *server = CallableServer::get_singleton();
+	calls_log.clear();
+	server->register_callable("test/snap", callable_mp_static(&_snap_a), 0);
+	snap_id_b = server->register_callable("test/snap", callable_mp_static(&_snap_b), 1);
+
+	CHECK(server->call_all_named("test/snap").size() == 2);
+	CHECK(calls_log == _strings("a", "b"));
+	// Both are gone now: no deadlock, and the name is unknown.
+	CHECK_FALSE(server->has("test/snap"));
+}
+
+struct ThreadData {
+	SafeNumeric<int> done;
+	SafeNumeric<int> wrong;
+};
+
+static void _worker(void *p_data) {
+	ThreadData *data = static_cast<ThreadData *>(p_data);
+	CallableServer *server = CallableServer::get_singleton();
+	Array args;
+	args.push_back(1);
+	for (int i = 0; i < 2000; i++) {
+		if (int(server->call_named("test/thread", args)) != 2) {
+			data->wrong.increment();
+		}
+		data->done.increment();
+	}
+}
+
+TEST_CASE("[CallableServer] A worker thread calls while the main thread registers and unregisters") {
+	CallableServer *server = CallableServer::get_singleton();
+	server->register_callable("test/thread", callable_mp_static(&_plain));
+	ThreadData data;
+	Thread thread;
+	thread.start(&_worker, &data);
+	for (int i = 0; i < 2000; i++) {
+		const int id = server->register_callable("test/thread_other", callable_mp_static(&_plain));
+		server->unregister_callable("test/thread_other", id);
+	}
+	thread.wait_to_finish();
+	CHECK(data.done.get() == 2000);
+	CHECK(data.wrong.get() == 0);
+	CHECK(server->unregister_callable("test/thread", callable_mp_static(&_plain)));
+	CHECK_FALSE(server->has("test/thread_other"));
+}
+
+TEST_CASE("[NamedCall] Runs with stored arguments, mode and source") {
+	CallableServer *server = CallableServer::get_singleton();
+	calls_log.clear();
+	server->register_callable("test/named", callable_mp_static(&_first));
+	server->register_callable("test/named", callable_mp_static(&_second));
+
+	Ref<NamedCall> call;
+	call.instantiate();
+	CHECK(call->get_mode() == NamedCall::CALL_ALL);
+	CHECK_FALSE(call->is_appending_source());
+	call->set_call_name("test/named");
+	Array args;
+	args.push_back(1);
+	call->set_arguments(args);
+	CHECK(call->run() == OK);
+	CHECK(calls_log == _strings("first", "second"));
+
+	calls_log.clear();
+	call->set_mode(NamedCall::CALL_FIRST);
+	CHECK(call->run() == OK);
+	CHECK(calls_log == _strings("first"));
+
+	Ref<NamedCall> with_source;
+	with_source.instantiate();
+	with_source->set_call_name("test/source");
+	with_source->set_arguments(args);
+	with_source->set_append_source(true);
+	server->register_callable("test/source", callable_mp_static(&_echo_source));
+
+	Ref<NamedCalls> calls;
+	calls.instantiate();
+	TypedArray<NamedCall> list;
+	list.push_back(call);
+	list.push_back(with_source);
+	calls->set_calls(list);
+	calls_log.clear();
+	Object *source = memnew(Object);
+	CHECK(calls->run(source) == OK);
+	REQUIRE(calls_log.size() == 2);
+	const Object *logged = calls_log[1];
+	CHECK(logged == source);
+	CHECK(with_source->get_arguments().size() == 1); // The source is not stored.
+	memdelete(source);
+	calls_log.clear();
+
+	Ref<NamedCall> missing;
+	missing.instantiate();
+	missing->set_call_name("test/missing");
+	ERR_PRINT_OFF;
+	CHECK(missing->run() == ERR_UNAVAILABLE);
+	ERR_PRINT_ON;
+
+	CHECK(server->unregister_callable("test/named", callable_mp_static(&_first)));
+	CHECK(server->unregister_callable("test/named", callable_mp_static(&_second)));
+	CHECK(server->unregister_callable("test/source", callable_mp_static(&_echo_source)));
+}
+
+// The key of earlier builds; ProjectSettingsMigration moves it to CallableServer::SETTING_NAMES.
+static constexpr const char *LEGACY_NAMES = "application/callable_server/names";
+
+TEST_CASE("[CallableServer] A project of an earlier build keeps its declared names") {
+	ProjectSettings *project = ProjectSettings::get_singleton();
+	const Variant old_new = project->get_setting(CallableServer::SETTING_NAMES);
+	const bool had_legacy = project->has_setting(LEGACY_NAMES);
+	const Variant old_legacy = had_legacy ? project->get_setting(LEGACY_NAMES) : Variant();
+
+	// Like a loaded project.godot: the new key has its registered default, the old key holds the names.
+	project->set_setting(CallableServer::SETTING_NAMES, PackedStringArray());
+	project->set_setting(LEGACY_NAMES, PackedStringArray({ "old/name" }));
+	ProjectSettingsMigration::migrate(project);
+	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "old/name" }));
+	CHECK_FALSE(project->has_setting(LEGACY_NAMES));
+
+	// A project with both keys keeps the new one; the old key is removed.
+	project->set_setting(CallableServer::SETTING_NAMES, PackedStringArray({ "new/name" }));
+	project->set_setting(LEGACY_NAMES, PackedStringArray({ "old/name" }));
+	ProjectSettingsMigration::migrate(project);
+	CHECK(CallableServer::get_declared_names() == PackedStringArray({ "new/name" }));
+	CHECK_FALSE(project->has_setting(LEGACY_NAMES));
+
+	project->set_setting(CallableServer::SETTING_NAMES, old_new);
+	if (had_legacy) {
+		project->set_setting(LEGACY_NAMES, old_legacy);
+	}
+}
+
+} // namespace TestCallableServer

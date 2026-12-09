@@ -35,9 +35,11 @@
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
+#include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
+#include "core/os/mutex.h"
 #include "scene/resources/image_texture.h"
 #include "servers/subtitle/subtitle.h"
 
@@ -246,15 +248,20 @@ const char *const genres[] = {
 	"Contemporary Christian", "Christian Rock", "Merengue", "Salsa", "Thrash Metal", "Anime", "JPop", "Synthpop"
 };
 
-String genre_name(int p_code) {
-	return (p_code >= 0 && p_code < int(sizeof(genres) / sizeof(genres[0]))) ? String(genres[p_code]) : String();
+String genre_name(int64_t p_code) {
+	return (p_code >= 0 && p_code < int64_t(sizeof(genres) / sizeof(genres[0]))) ? String(genres[p_code]) : String();
+}
+
+// A whole number of a tag text, clamped to 32 bits without console output (#721).
+int tag_int(const String &p_text) {
+	return int(CLAMP(NumberText::to_int(p_text), int64_t(INT32_MIN), int64_t(INT32_MAX)));
 }
 
 void set_number(AudioStream *p_stream, const String &p_value, void (AudioStream::*p_number)(int), void (AudioStream::*p_count)(int)) {
 	// "3" or "3/12".
-	(p_stream->*p_number)(p_value.get_slicec('/', 0).strip_edges().to_int());
+	(p_stream->*p_number)(tag_int(p_value.get_slicec('/', 0).strip_edges()));
 	if (p_value.contains_char('/')) {
-		(p_stream->*p_count)(p_value.get_slicec('/', 1).strip_edges().to_int());
+		(p_stream->*p_count)(tag_int(p_value.get_slicec('/', 1).strip_edges()));
 	}
 }
 
@@ -509,6 +516,67 @@ Vector<uint8_t> read_cover_file(const String &p_path) {
 	return image->save_png_to_buffer();
 }
 
+// track_number, track_count, disc_number, disc_count, year: integers in the stream, text in the import options.
+bool is_number_field(int p_index) {
+	return p_index >= 4 && p_index <= 8;
+}
+
+// Reads the track information of an open source file; null for an unknown or corrupt file, without an error.
+Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file) {
+	const uint64_t size = p_file->get_length();
+	const Vector<uint8_t> head = read_at(p_file, 0, 12);
+	if (head.size() >= 12 && memcmp(head.ptr(), "RIFF", 4) == 0) {
+		return load_wav_info(p_file, size);
+	} else if (head.size() >= 4 && memcmp(head.ptr(), "OggS", 4) == 0) {
+		return load_ogg_info(p_file, size);
+	}
+	return load_mp3_info(p_file, size);
+}
+
+// The placeholders of the "info/" import options per source file and modified time: EditorFileSystem asks for the
+// options on every import too, so the tags are read once per change of the file, not on every call.
+struct InfoPlaceholders {
+	uint64_t modified_time = 0;
+	Vector<String> texts;
+};
+BinaryMutex info_placeholders_mutex;
+HashMap<String, InfoPlaceholders> info_placeholders;
+constexpr uint32_t INFO_PLACEHOLDERS_MAX = 256;
+
+Vector<String> get_info_placeholders(const String &p_path) {
+	if (p_path.is_empty() || !FileAccess::exists(p_path)) {
+		return Vector<String>();
+	}
+	const uint64_t modified_time = FileAccess::get_modified_time(p_path);
+	{
+		MutexLock lock(info_placeholders_mutex);
+		const InfoPlaceholders *cached = info_placeholders.getptr(p_path);
+		if (cached && cached->modified_time == modified_time) {
+			return cached->texts;
+		}
+	}
+	InfoPlaceholders entry;
+	entry.modified_time = modified_time;
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	const Ref<AudioStream> info = file.is_valid() ? load_file_info(file) : Ref<AudioStream>();
+	if (info.is_valid()) {
+		for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
+			const Variant value = info->get(info_fields[i]);
+			if (is_number_field(i)) {
+				entry.texts.push_back(int64_t(value) > 0 ? String::num_int64(value) : String());
+			} else {
+				entry.texts.push_back(String(value).replace("\n", " "));
+			}
+		}
+	}
+	MutexLock lock(info_placeholders_mutex);
+	if (info_placeholders.size() >= INFO_PLACEHOLDERS_MAX) {
+		info_placeholders.clear();
+	}
+	info_placeholders[p_path] = entry;
+	return entry.texts;
+}
+
 } // namespace
 
 int64_t AudioStreamTags::get_id3v2_size(const uint8_t *p_data, int64_t p_size) {
@@ -674,13 +742,13 @@ void AudioStreamTags::set_field(AudioStream *p_stream, const String &p_key, cons
 	} else if (p_key == "tracknumber") {
 		set_number(p_stream, p_value, &AudioStream::set_track_number, &AudioStream::set_track_count);
 	} else if (p_key == "tracktotal" || p_key == "totaltracks") {
-		p_stream->set_track_count(p_value.to_int());
+		p_stream->set_track_count(tag_int(p_value));
 	} else if (p_key == "discnumber") {
 		set_number(p_stream, p_value, &AudioStream::set_disc_number, &AudioStream::set_disc_count);
 	} else if (p_key == "disctotal" || p_key == "totaldiscs") {
-		p_stream->set_disc_count(p_value.to_int());
+		p_stream->set_disc_count(tag_int(p_value));
 	} else if (p_key == "date" || p_key == "year") {
-		p_stream->set_year(p_value.substr(0, 4).to_int());
+		p_stream->set_year(tag_int(p_value.substr(0, 4)));
 	} else if (p_key == "genre") {
 		p_stream->set_genre(get_genre_name(p_value));
 	} else if (p_key == "composer") {
@@ -703,7 +771,7 @@ void AudioStreamTags::set_field(AudioStream *p_stream, const String &p_key, cons
 String AudioStreamTags::get_genre_name(const String &p_genre) {
 	const String genre = p_genre.strip_edges();
 	if (genre.is_valid_int()) {
-		const String name = genre_name(genre.to_int());
+		const String name = genre_name(NumberText::to_int(genre));
 		return name.is_empty() ? genre : name;
 	}
 	if (genre.begins_with("(") && genre.find_char(')') > 1) {
@@ -719,7 +787,7 @@ String AudioStreamTags::get_genre_name(const String &p_genre) {
 		if (code == "CR") {
 			return "Cover";
 		}
-		const String name = code.is_valid_int() ? genre_name(code.to_int()) : String();
+		const String name = code.is_valid_int() ? genre_name(NumberText::to_int(code)) : String();
 		return name.is_empty() ? genre : name;
 	}
 	return genre;
@@ -763,7 +831,7 @@ void AudioStreamTags::read_tags(AudioStream *p_stream, const Vector<uint8_t> &p_
 }
 
 void AudioStreamTags::read_file_tags(AudioStream *p_stream, const Vector<uint8_t> &p_file_data) {
-	if (p_stream && GLOBAL_GET_CACHED(bool, "audio/info/read_file_tags")) {
+	if (p_stream && GLOBAL_GET_CACHED(bool, "audio/general/read_file_tags")) {
 		read_tags(p_stream, p_file_data);
 	}
 }
@@ -775,25 +843,19 @@ Ref<AudioStream> AudioStreamTags::load_info(const String &p_path) {
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	ERR_FAIL_COND_V_MSG(file.is_null(), Ref<AudioStream>(), vformat("Cannot open audio file \"%s\".", p_path));
-	const uint64_t size = file->get_length();
-	const Vector<uint8_t> head = read_at(file, 0, 12);
-	Ref<AudioStream> stream;
-	if (head.size() >= 12 && memcmp(head.ptr(), "RIFF", 4) == 0) {
-		stream = load_wav_info(file, size);
-	} else if (head.size() >= 4 && memcmp(head.ptr(), "OggS", 4) == 0) {
-		stream = load_ogg_info(file, size);
-	} else {
-		stream = load_mp3_info(file, size);
-	}
+	const Ref<AudioStream> stream = load_file_info(file);
 	ERR_FAIL_COND_V_MSG(stream.is_null(), stream, vformat("Cannot read audio info of \"%s\".", p_path));
 	return stream;
 }
 
-void AudioStreamTags::get_import_options(List<ResourceImporter::ImportOption> *r_options) {
+void AudioStreamTags::get_import_options(const String &p_path, List<ResourceImporter::ImportOption> *r_options) {
+	// The values read from the file are shown as placeholder text, so the Import dock is not empty
+	// while an empty field still means "from the file" on every reimport. Numbers are text options for the same reason.
+	const Vector<String> placeholders = get_info_placeholders(p_path);
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::BOOL, "info/read_file_tags"), true));
 	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
-		const bool is_number = i >= 4 && i <= 8;
-		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(is_number ? Variant::INT : Variant::STRING, String("info/") + info_fields[i]), is_number ? Variant(0) : Variant(String())));
+		const String placeholder = i < placeholders.size() ? placeholders[i] : String();
+		r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, String("info/") + info_fields[i], PROPERTY_HINT_PLACEHOLDER_TEXT, placeholder), String()));
 	}
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "info/cover", PROPERTY_HINT_FILE, COVER_PATH_HINT), String()));
 	r_options->push_back(ResourceImporter::ImportOption(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, SUBTITLE_PATH_HINT), String()));
@@ -804,13 +866,26 @@ void AudioStreamTags::apply_import_options(AudioStream *p_stream, const String &
 	const Variant *read = p_options.getptr("info/read_file_tags");
 	if (read && !bool(*read)) {
 		p_stream->clear_track_info();
-	} else if (!GLOBAL_GET_CACHED(bool, "audio/info/read_file_tags")) {
+	} else if (!GLOBAL_GET_CACHED(bool, "audio/general/read_file_tags")) {
 		read_tags(p_stream, FileAccess::get_file_as_bytes(p_source_file)); // The loader skipped them.
 	}
-	for (const char *field : info_fields) {
-		const Variant *value = p_options.getptr(StringName(String("info/") + field));
-		if (value && value->booleanize()) {
-			p_stream->set(field, *value);
+	for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
+		const Variant *value = p_options.getptr(StringName(String("info/") + info_fields[i]));
+		if (!value || !value->booleanize()) {
+			continue;
+		}
+		Variant field_value = *value;
+		if (is_number_field(i) && value->get_type() == Variant::STRING) {
+			// The Import dock stores numbers as text; the Inspector and older .import files store integers.
+			const String text = String(*value).strip_edges();
+			if (!text.is_valid_int()) {
+				WARN_PRINT(vformat("The import option \"info/%s\" of \"%s\" is not a whole number: \"%s\". The value of the file is kept.", info_fields[i], p_source_file, text));
+				continue;
+			}
+			field_value = text.to_int();
+		}
+		if (field_value.booleanize()) {
+			p_stream->set(info_fields[i], field_value);
 		}
 	}
 	const Variant *cover_path = p_options.getptr("info/cover");

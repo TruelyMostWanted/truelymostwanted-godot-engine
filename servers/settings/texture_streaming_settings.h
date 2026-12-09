@@ -34,13 +34,13 @@
 
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 
-#include "core/io/resource.h"
+#include "core/config/settings.h"
 
 // Data of the `texture_streaming` settings domain (#22): texture streaming on or off (at the next start),
 // the memory budget and the best and worst mip level. Only built with the `texture_streaming` module.
 // TextureStreamingSettingsServer pushes the values to the project settings and the TextureStreaming singleton.
-class TextureStreamingSettings : public Resource {
-	GDCLASS(TextureStreamingSettings, Resource);
+class TextureStreamingSettings : public Settings {
+	GDCLASS(TextureStreamingSettings, Settings);
 
 	bool enabled = false;
 	bool memory_budget_enabled = false;

@@ -30,14 +30,15 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
 #include "servers/tts/tts_persona.h"
 
 // One persona of the `tts_personas` settings domain (TTSPersonaSettingsServer): the values of a TTSPersona
 // and whether it is the player's default persona. One row of the CSV file.
-class TTSPersonaSettings : public Resource {
-	GDCLASS(TTSPersonaSettings, Resource);
+class TTSPersonaSetting : public Resource {
+	GDCLASS(TTSPersonaSetting, Resource);
 
 	StringName persona_name;
 	String voice;
@@ -69,22 +70,22 @@ public:
 	void set_default(bool p_default);
 	bool is_default() const;
 
-	// A new TTSPersona with these values (not shared with this entry).
+	// A new TTSPersona with these values (not shared with this record).
 	Ref<TTSPersona> to_persona() const;
 	// Takes the values of `p_persona` (everything but `default`).
 	void copy_from_persona(const Ref<TTSPersona> &p_persona);
 };
 
 // Settings of the `tts_personas` domain: the player's personas. It holds nothing but the list, so it can be stored as CSV.
-class TTSPersonaListSettings : public Resource {
-	GDCLASS(TTSPersonaListSettings, Resource);
+class TTSPersonaSettings : public Settings {
+	GDCLASS(TTSPersonaSettings, Settings);
 
-	TypedArray<TTSPersonaSettings> personas;
+	TypedArray<TTSPersonaSetting> personas;
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_personas(const TypedArray<TTSPersonaSettings> &p_personas);
-	TypedArray<TTSPersonaSettings> get_personas() const;
+	void set_personas(const TypedArray<TTSPersonaSetting> &p_personas);
+	TypedArray<TTSPersonaSetting> get_personas() const;
 };

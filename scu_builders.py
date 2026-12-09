@@ -436,10 +436,12 @@ def generate_scu_files(max_includes_per_scu):
             # Truely: test folders of the fork (pipeline lint P13).
             "/editor/audio",
             "/editor/data",
+            "/editor/doc",
             "/editor/export",
             "/editor/inspector",
             "/editor/scene",
             "/editor/script",
+            "/editor/settings",
             "/main",
             "/scene",
             "/servers",

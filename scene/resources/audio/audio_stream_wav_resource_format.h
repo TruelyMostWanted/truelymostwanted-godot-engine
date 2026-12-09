@@ -49,17 +49,17 @@ public:
 	virtual String get_resource_type(const String &p_path) const override;
 };
 
-// Writes an `AudioStreamWAV` with 8-bit or 16-bit PCM data to a `.wav` file through `AudioStreamWAV::save_to_wav()`.
-// IMA ADPCM and QOA data cannot be written. Loop points and tags are not written.
+// Writes an `AudioStreamWAV` to a `.wav` file through `AudioStreamWAV::save_to_wav()`: 8-bit and 16-bit PCM as they are,
+// IMA ADPCM and QOA decoded to 16-bit PCM, the loop in a `smpl` chunk and the tags in a `LIST/INFO` chunk (#752).
 class ResourceFormatSaverAudioStreamWAV : public ResourceFormatSaver {
 	GDSOFTCLASS(ResourceFormatSaverAudioStreamWAV, ResourceFormatSaver);
 
 public:
 	virtual Error save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags = 0) override;
-	// `wav` only for streams that can be written (8-bit or 16-bit PCM), for save dialogs.
+	// `wav` for every AudioStreamWAV, for save dialogs.
 	virtual void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const override;
 	virtual bool recognize(const Ref<Resource> &p_resource) const override;
-	// Every `.wav` path, so that `save()` can explain why a stream cannot be written.
+	// Every `.wav` path, so that `save()` can explain why a stream cannot be written (an empty stream).
 	virtual bool recognize_path(const Ref<Resource> &p_resource, const String &p_path) const override;
 };
 

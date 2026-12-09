@@ -33,82 +33,82 @@
 #include "core/object/class_db.h"
 
 /////////////////////////////////////////////////////////////////////////////
-// TTSPersonaSettings.
+// TTSPersonaSetting.
 
-void TTSPersonaSettings::set_persona_name(const StringName &p_name) {
+void TTSPersonaSetting::set_persona_name(const StringName &p_name) {
 	persona_name = p_name;
 	emit_changed();
 }
 
-StringName TTSPersonaSettings::get_persona_name() const {
+StringName TTSPersonaSetting::get_persona_name() const {
 	return persona_name;
 }
 
-void TTSPersonaSettings::set_voice(const String &p_voice) {
+void TTSPersonaSetting::set_voice(const String &p_voice) {
 	voice = p_voice;
 	emit_changed();
 }
 
-String TTSPersonaSettings::get_voice() const {
+String TTSPersonaSetting::get_voice() const {
 	return voice;
 }
 
-void TTSPersonaSettings::set_language(const String &p_language) {
+void TTSPersonaSetting::set_language(const String &p_language) {
 	language = p_language;
 	emit_changed();
 }
 
-String TTSPersonaSettings::get_language() const {
+String TTSPersonaSetting::get_language() const {
 	return language;
 }
 
 // Same ranges as TTSPersona.
-void TTSPersonaSettings::set_volume(int p_volume) {
+void TTSPersonaSetting::set_volume(int p_volume) {
 	volume = CLAMP(p_volume, 0, 100);
 	emit_changed();
 }
 
-int TTSPersonaSettings::get_volume() const {
+int TTSPersonaSetting::get_volume() const {
 	return volume;
 }
 
-void TTSPersonaSettings::set_pitch(float p_pitch) {
+void TTSPersonaSetting::set_pitch(float p_pitch) {
 	pitch = CLAMP(p_pitch, 0.0f, 2.0f);
 	emit_changed();
 }
 
-float TTSPersonaSettings::get_pitch() const {
+float TTSPersonaSetting::get_pitch() const {
 	return pitch;
 }
 
-void TTSPersonaSettings::set_rate(float p_rate) {
+void TTSPersonaSetting::set_rate(float p_rate) {
 	rate = CLAMP(p_rate, 0.1f, 10.0f);
 	emit_changed();
 }
 
-float TTSPersonaSettings::get_rate() const {
+float TTSPersonaSetting::get_rate() const {
 	return rate;
 }
 
-void TTSPersonaSettings::set_interrupt(bool p_interrupt) {
+void TTSPersonaSetting::set_interrupt(bool p_interrupt) {
 	interrupt = p_interrupt;
 	emit_changed();
 }
 
-bool TTSPersonaSettings::is_interrupt() const {
+bool TTSPersonaSetting::is_interrupt() const {
 	return interrupt;
 }
 
-void TTSPersonaSettings::set_default(bool p_default) {
+void TTSPersonaSetting::set_default(bool p_default) {
 	default_persona = p_default;
 	emit_changed();
 }
 
-bool TTSPersonaSettings::is_default() const {
+bool TTSPersonaSetting::is_default() const {
 	return default_persona;
 }
 
-Ref<TTSPersona> TTSPersonaSettings::to_persona() const {
+Ref<TTSPersona> TTSPersonaSetting::to_persona() const {
 	Ref<TTSPersona> persona;
 	persona.instantiate();
 	persona->set_persona_name(persona_name);
@@ -121,7 +121,7 @@ Ref<TTSPersona> TTSPersonaSettings::to_persona() const {
 	return persona;
 }
 
-void TTSPersonaSettings::copy_from_persona(const Ref<TTSPersona> &p_persona) {
+void TTSPersonaSetting::copy_from_persona(const Ref<TTSPersona> &p_persona) {
 	ERR_FAIL_COND(p_persona.is_null());
 	persona_name = p_persona->get_persona_name();
 	voice = p_persona->get_voice();
@@ -133,25 +133,25 @@ void TTSPersonaSettings::copy_from_persona(const Ref<TTSPersona> &p_persona) {
 	emit_changed();
 }
 
-void TTSPersonaSettings::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_persona_name", "persona_name"), &TTSPersonaSettings::set_persona_name);
-	ClassDB::bind_method(D_METHOD("get_persona_name"), &TTSPersonaSettings::get_persona_name);
-	ClassDB::bind_method(D_METHOD("set_voice", "voice"), &TTSPersonaSettings::set_voice);
-	ClassDB::bind_method(D_METHOD("get_voice"), &TTSPersonaSettings::get_voice);
-	ClassDB::bind_method(D_METHOD("set_language", "language"), &TTSPersonaSettings::set_language);
-	ClassDB::bind_method(D_METHOD("get_language"), &TTSPersonaSettings::get_language);
-	ClassDB::bind_method(D_METHOD("set_volume", "volume"), &TTSPersonaSettings::set_volume);
-	ClassDB::bind_method(D_METHOD("get_volume"), &TTSPersonaSettings::get_volume);
-	ClassDB::bind_method(D_METHOD("set_pitch", "pitch"), &TTSPersonaSettings::set_pitch);
-	ClassDB::bind_method(D_METHOD("get_pitch"), &TTSPersonaSettings::get_pitch);
-	ClassDB::bind_method(D_METHOD("set_rate", "rate"), &TTSPersonaSettings::set_rate);
-	ClassDB::bind_method(D_METHOD("get_rate"), &TTSPersonaSettings::get_rate);
-	ClassDB::bind_method(D_METHOD("set_interrupt", "interrupt"), &TTSPersonaSettings::set_interrupt);
-	ClassDB::bind_method(D_METHOD("is_interrupt"), &TTSPersonaSettings::is_interrupt);
-	ClassDB::bind_method(D_METHOD("set_default", "default_persona"), &TTSPersonaSettings::set_default);
-	ClassDB::bind_method(D_METHOD("is_default"), &TTSPersonaSettings::is_default);
-	ClassDB::bind_method(D_METHOD("to_persona"), &TTSPersonaSettings::to_persona);
-	ClassDB::bind_method(D_METHOD("copy_from_persona", "persona"), &TTSPersonaSettings::copy_from_persona);
+void TTSPersonaSetting::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_persona_name", "persona_name"), &TTSPersonaSetting::set_persona_name);
+	ClassDB::bind_method(D_METHOD("get_persona_name"), &TTSPersonaSetting::get_persona_name);
+	ClassDB::bind_method(D_METHOD("set_voice", "voice"), &TTSPersonaSetting::set_voice);
+	ClassDB::bind_method(D_METHOD("get_voice"), &TTSPersonaSetting::get_voice);
+	ClassDB::bind_method(D_METHOD("set_language", "language"), &TTSPersonaSetting::set_language);
+	ClassDB::bind_method(D_METHOD("get_language"), &TTSPersonaSetting::get_language);
+	ClassDB::bind_method(D_METHOD("set_volume", "volume"), &TTSPersonaSetting::set_volume);
+	ClassDB::bind_method(D_METHOD("get_volume"), &TTSPersonaSetting::get_volume);
+	ClassDB::bind_method(D_METHOD("set_pitch", "pitch"), &TTSPersonaSetting::set_pitch);
+	ClassDB::bind_method(D_METHOD("get_pitch"), &TTSPersonaSetting::get_pitch);
+	ClassDB::bind_method(D_METHOD("set_rate", "rate"), &TTSPersonaSetting::set_rate);
+	ClassDB::bind_method(D_METHOD("get_rate"), &TTSPersonaSetting::get_rate);
+	ClassDB::bind_method(D_METHOD("set_interrupt", "interrupt"), &TTSPersonaSetting::set_interrupt);
+	ClassDB::bind_method(D_METHOD("is_interrupt"), &TTSPersonaSetting::is_interrupt);
+	ClassDB::bind_method(D_METHOD("set_default", "default_persona"), &TTSPersonaSetting::set_default);
+	ClassDB::bind_method(D_METHOD("is_default"), &TTSPersonaSetting::is_default);
+	ClassDB::bind_method(D_METHOD("to_persona"), &TTSPersonaSetting::to_persona);
+	ClassDB::bind_method(D_METHOD("copy_from_persona", "persona"), &TTSPersonaSetting::copy_from_persona);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "persona_name"), "set_persona_name", "get_persona_name");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "voice"), "set_voice", "get_voice");
@@ -164,20 +164,20 @@ void TTSPersonaSettings::_bind_methods() {
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// TTSPersonaListSettings.
+// TTSPersonaSettings.
 
-void TTSPersonaListSettings::set_personas(const TypedArray<TTSPersonaSettings> &p_personas) {
+void TTSPersonaSettings::set_personas(const TypedArray<TTSPersonaSetting> &p_personas) {
 	personas = p_personas;
 	emit_changed();
 }
 
-TypedArray<TTSPersonaSettings> TTSPersonaListSettings::get_personas() const {
+TypedArray<TTSPersonaSetting> TTSPersonaSettings::get_personas() const {
 	return personas;
 }
 
-void TTSPersonaListSettings::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_personas", "personas"), &TTSPersonaListSettings::set_personas);
-	ClassDB::bind_method(D_METHOD("get_personas"), &TTSPersonaListSettings::get_personas);
+void TTSPersonaSettings::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_personas", "personas"), &TTSPersonaSettings::set_personas);
+	ClassDB::bind_method(D_METHOD("get_personas"), &TTSPersonaSettings::get_personas);
 
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "personas", PROPERTY_HINT_ARRAY_TYPE, "TTSPersonaSettings"), "set_personas", "get_personas");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "personas", PROPERTY_HINT_ARRAY_TYPE, "TTSPersonaSetting"), "set_personas", "get_personas");
 }

@@ -12,7 +12,7 @@
     Before a release: the CI of that commit on truely-godot-engine should be green,
     truely/godot-status.txt must name the Godot status of the base (beta5, rc1, stable ...), and
     truely/version.txt must hold a Truely version that has no release yet. The release is named
-    Truely-v<truely>_Godot<godot>-<status>_<hash> with the tag truely-v<truely>-godot<godot>-<status>;
+    Truely<truely>-Godot<godot>-<Status>_<hash> with the tag truely-<truely>-godot<godot>-<status>;
     the script stops if that tag already exists on another commit (raise truely/version.txt first:
     MINOR for features, PATCH for fixes).
 
@@ -52,13 +52,14 @@ foreach ($key in 'major', 'minor', 'patch') {
     $v[$key] = [int]$Matches[1]
 }
 $godot = "$($v.major).$($v.minor)" + $(if ($v.patch) { ".$($v.patch)" } else { '' })
-$tag = "truely-v$truely-godot$godot-$status"
+$shown = if ($status -eq 'stable') { '' } elseif ($status -match '^rc(\d*)$') { "RC$($Matches[1])" } else { (Get-Culture).TextInfo.ToTitleCase($status) }
+$tag = "truely-$truely-godot$godot" + $(if ($shown) { "-$status" } else { '' })
 & git rev-parse -q --verify "refs/tags/$tag" *> $null
 if ($LASTEXITCODE -eq 0) {
     $tagged = (& git rev-parse "$tag^{commit}").Trim()
     if ($tagged -ne $sha) { throw "Tag $tag already exists on $($tagged.Substring(0, 7)). Raise truely/version.txt (MINOR for features, PATCH for fixes) first." }
 }
-Write-Host "==> Release Truely v$truely (Godot $godot $status) at $($sha.Substring(0, 7)), tag $tag" -ForegroundColor Cyan
+Write-Host "==> Release Truely $truely (Godot $godot$(if ($shown) { " $shown" })) at $($sha.Substring(0, 7)), tag $tag" -ForegroundColor Cyan
 
 & git push origin "${sha}:refs/heads/$ReleaseBranch"
 if ($LASTEXITCODE -ne 0) { throw "Push to $ReleaseBranch failed (not a fast-forward?)." }

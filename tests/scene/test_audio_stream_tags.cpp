@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_audio_stream_tags)
 #include "core/io/file_access.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestAudioStreamTags {
@@ -542,11 +543,105 @@ TEST_CASE("[Audio][AudioStreamTags] load_info of an MP3 reads the ID3 tags and t
 	CHECK(info->get_bitrate() == 128000);
 	CHECK(info->get_length() == doctest::Approx((mp3.size() - tag_size) * 8.0 / 128000));
 }
+
+TEST_CASE("[Audio][AudioStreamTags] Import options show the file values as placeholders, empty stays from file") {
+	Bytes mp3 = id3v23_sample();
+	for (int i = 0; i < 3; i++) {
+		add_bytes(mp3, { 0xff, 0xfb, 0x90, 0x64 });
+		mp3.resize_initialized(mp3.size() + 413);
+	}
+	const String path = TestUtils::get_temp_path("track_info_options.mp3");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(mp3.ptr(), mp3.size());
+	file->close();
+
+	List<ResourceImporter::ImportOption> options;
+	AudioStreamTags::get_import_options(path, &options);
+	HashMap<StringName, Variant> values;
+	bool found_title = false;
+	bool found_track = false;
+	for (const ResourceImporter::ImportOption &option : options) {
+		values[option.option.name] = option.default_value;
+		if (option.option.name == "info/title") {
+			found_title = true;
+			CHECK(option.option.hint == PROPERTY_HINT_PLACEHOLDER_TEXT);
+			CHECK(option.option.hint_string == U"Grüße aus 東京");
+			CHECK(option.default_value == "");
+		} else if (option.option.name == "info/track_number") {
+			found_track = true;
+			// Numbers are text options too, so the Import dock can show the file value as placeholder.
+			CHECK(option.option.type == Variant::STRING);
+			CHECK(option.option.hint == PROPERTY_HINT_PLACEHOLDER_TEXT);
+			CHECK(option.option.hint_string == "3");
+			CHECK(option.default_value == "");
+		} else if (option.option.name == "info/track_count") {
+			CHECK(option.option.hint_string == "12");
+		} else if (option.option.name == "info/disc_number") {
+			CHECK(option.option.hint_string == "1");
+		} else if (option.option.name == "info/disc_count") {
+			CHECK(option.option.hint_string == "2");
+		} else if (option.option.name == "info/year") {
+			CHECK(option.option.hint_string == "2001");
+		}
+	}
+	CHECK(found_title);
+	CHECK(found_track);
+
+	// Empty options keep the file values; typed text overrides, also for numbers (text from the Import dock,
+	// integers from the Inspector and older .import files).
+	Ref<AudioStream> stream = AudioStream::load_info(path);
+	REQUIRE(stream.is_valid());
+	values["info/title"] = "Override";
+	values["info/track_number"] = " 7 ";
+	values["info/disc_number"] = 4;
+	AudioStreamTags::apply_import_options(stream.ptr(), path, values);
+	CHECK(stream->get_title() == "Override");
+	CHECK(stream->get_track_number() == 7);
+	CHECK(stream->get_disc_number() == 4);
+	CHECK(stream->get_artist() == U"Café");
+	CHECK(stream->get_year() == 2001);
+
+	// "0" is no override; text that is not a whole number warns and keeps the file value.
+	stream = AudioStream::load_info(path);
+	REQUIRE(stream.is_valid());
+	values["info/track_number"] = "0";
+	values["info/year"] = "soon";
+	ERR_PRINT_OFF;
+	AudioStreamTags::apply_import_options(stream.ptr(), path, values);
+	ERR_PRINT_ON;
+	CHECK(stream->get_track_number() == 3);
+	CHECK(stream->get_year() == 2001);
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Import options of a missing or unreadable file have empty placeholders and print nothing") {
+	const String path = TestUtils::get_temp_path("track_info_corrupt.mp3");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	const uint8_t garbage[] = { 'n', 'o', 't', ' ', 'a', 'u', 'd', 'i', 'o' };
+	file->store_buffer(garbage, sizeof(garbage));
+	file->close();
+
+	ErrorDetector errors;
+	for (const String &source : { path, TestUtils::get_temp_path("track_info_missing.mp3") }) {
+		// Twice: the second call is answered from the cache.
+		for (int i = 0; i < 2; i++) {
+			List<ResourceImporter::ImportOption> options;
+			AudioStreamTags::get_import_options(source, &options);
+			for (const ResourceImporter::ImportOption &option : options) {
+				if (option.option.hint == PROPERTY_HINT_PLACEHOLDER_TEXT) {
+					CHECK(option.option.hint_string.is_empty());
+				}
+			}
+		}
+	}
+	CHECK_FALSE(errors.has_error);
+}
 #endif
 
 TEST_CASE("[Audio][AudioStreamTags] Import options include one override per field and the cover") {
 	List<ResourceImporter::ImportOption> options;
-	AudioStreamTags::get_import_options(&options);
+	AudioStreamTags::get_import_options(String(), &options);
 	HashMap<String, Variant> defaults;
 	for (const ResourceImporter::ImportOption &option : options) {
 		defaults[option.option.name] = option.default_value;
@@ -557,7 +652,7 @@ TEST_CASE("[Audio][AudioStreamTags] Import options include one override per fiel
 	}
 	CHECK(defaults.has("info/read_file_tags"));
 	CHECK(defaults["info/title"] == Variant(String()));
-	CHECK(defaults["info/track_number"] == Variant(0));
+	CHECK(defaults["info/track_number"] == Variant(String()));
 	REQUIRE(defaults.has("info/cover"));
 	CHECK(defaults["info/cover"] == Variant(String()));
 }
@@ -606,6 +701,22 @@ TEST_CASE("[Audio][AudioStreamTags] Import options override fields, empty values
 	AudioStreamTags::apply_import_options(stream.ptr(), source, options);
 	ERR_PRINT_ON;
 	CHECK(stream->get_cover_data() == cover);
+}
+
+TEST_CASE("[Audio][AudioStreamTags] Numbers beyond 64 bits print nothing") {
+	ErrorDetector errors;
+	Ref<AudioStreamWAV> stream = new_stream();
+	AudioStreamTags::set_field(stream.ptr(), "tracknumber", "99999999999999999999/99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "tracktotal", "99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "discnumber", "-99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "genre", "99999999999999999999");
+	AudioStreamTags::set_field(stream.ptr(), "genre", "(99999999999999999999)");
+	CHECK(AudioStreamTags::get_genre_name("99999999999999999999") == "99999999999999999999");
+	CHECK(AudioStreamTags::get_genre_name("4294967296") == "4294967296"); // Not genre 0.
+	CHECK(stream->get_track_number() == INT32_MAX);
+	CHECK(stream->get_track_count() == INT32_MAX);
+	CHECK(stream->get_disc_number() == INT32_MIN);
+	CHECK_FALSE(errors.has_error);
 }
 
 } // namespace TestAudioStreamTags

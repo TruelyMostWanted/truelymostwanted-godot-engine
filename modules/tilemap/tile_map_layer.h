@@ -39,6 +39,7 @@ class NavigationMeshSourceGeometryData2D;
 #endif // NAVIGATION_2D_DISABLED
 class TileSetAtlasSource;
 class TileMap;
+class TileMapPathGraph;
 
 enum TileMapLayerDataFormat {
 	TILE_MAP_LAYER_DATA_FORMAT_0 = 0,
@@ -221,6 +222,8 @@ public:
 	};
 
 	Vector2i quadrant_coords;
+	// Public quadrant coordinates (cells / rendering_quadrant_size). On a Y-sorted layer the quadrant is a row piece, so these are the coordinates of its first cell.
+	Vector2i public_coords;
 	SelfList<CellData>::List cells;
 	List<RID> canvas_items;
 	Vector2 canvas_items_position;
@@ -401,6 +404,8 @@ private:
 	bool collision_enabled = true;
 	bool use_kinematic_bodies = false;
 	int physics_quadrant_size = 16;
+	HashSet<Vector2i> disabled_rendering_quadrants;
+	HashSet<Vector2i> disabled_physics_quadrants;
 	DebugVisibilityMode collision_visibility_mode = DEBUG_VISIBILITY_MODE_DEFAULT;
 
 	bool occlusion_enabled = true;
@@ -436,6 +441,7 @@ private:
 	void _clear_runtime_update_tile_data();
 	void _clear_runtime_update_tile_data_for_cell(CellData &r_cell_data);
 	void _update_cells_callback(bool p_force_cleanup);
+	LocalVector<ObjectID> path_graphs; // TileMapPathGraph instances built from this layer.
 
 	// Coords to quadrant coords
 	Vector2i _coords_to_quadrant_coords(const Vector2i &p_coords, const int p_quadrant_size) const;
@@ -452,6 +458,9 @@ private:
 	bool _rendering_was_cleaned_up = true;
 	bool _occlusion_was_cleaned_up = true;
 	void _rendering_update(bool p_force_cleanup);
+	bool _rendering_rows_split_state = false;
+	bool _rendering_rows_are_split() const;
+	void _rendering_apply_disabled_quadrants();
 	void _rendering_notification(int p_what);
 	Color _highlight_color(const Color &p_modulate) const;
 	void _rendering_quadrants_update_cell(CellData &r_cell_data, SelfList<RenderingQuadrant>::List &r_dirty_rendering_quadrant_list);
@@ -466,6 +475,7 @@ private:
 	HashMap<RID, Vector2i> bodies_coords; // Mapping for RID to coords.
 	bool _physics_was_cleaned_up = true;
 	void _physics_update(bool p_force_cleanup);
+	void _physics_apply_disabled_quadrants();
 	void _physics_notification(int p_what);
 	void _physics_quadrants_update_cell(CellData &r_cell_data, SelfList<PhysicsQuadrant>::List &r_dirty_physics_quadrant_list);
 	void _physics_clear_cell(CellData &r_cell_data);
@@ -589,6 +599,12 @@ public:
 	// --- Runtime ---
 	void update_internals();
 	void notify_runtime_tile_data_update();
+
+	// --- Path graphs ---
+	// truely-godot-engine: graphs with auto_update get the cells of each deferred update pass.
+	void add_path_graph(ObjectID p_graph_id);
+	void remove_path_graph(ObjectID p_graph_id);
+
 	GDVIRTUAL1R(bool, _use_tile_data_runtime_update, Vector2i);
 	GDVIRTUAL2(_tile_data_runtime_update, Vector2i, TileData *);
 	GDVIRTUAL2(_update_cells, TypedArray<Vector2i>, bool);
@@ -634,6 +650,28 @@ public:
 	DebugVisibilityMode get_collision_visibility_mode() const;
 	void set_physics_quadrant_size(int p_size);
 	int get_physics_quadrant_size() const;
+
+	// Quadrants: turn the rendering or physics of a region on and off without touching its cells.
+	Vector2i get_rendering_quadrant_at(const Vector2i &p_cell) const;
+	Vector2i get_physics_quadrant_at(const Vector2i &p_cell) const;
+	Rect2i get_rendering_quadrant_rect(const Vector2i &p_quadrant) const;
+	Rect2i get_physics_quadrant_rect(const Vector2i &p_quadrant) const;
+	void set_rendering_quadrant_enabled(const Vector2i &p_quadrant, bool p_enabled);
+	bool is_rendering_quadrant_enabled(const Vector2i &p_quadrant) const;
+	void set_physics_quadrant_enabled(const Vector2i &p_quadrant, bool p_enabled);
+	bool is_physics_quadrant_enabled(const Vector2i &p_quadrant) const;
+	void set_rendering_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
+	void set_physics_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
+	void set_disabled_rendering_quadrants(const TypedArray<Vector2i> &p_quadrants);
+	TypedArray<Vector2i> get_disabled_rendering_quadrants() const;
+	void set_disabled_physics_quadrants(const TypedArray<Vector2i> &p_quadrants);
+	TypedArray<Vector2i> get_disabled_physics_quadrants() const;
+	// Read-only views of the internal sets for the editor overlay (no copy per redraw).
+	const HashSet<Vector2i> &get_disabled_rendering_quadrants_set() const { return disabled_rendering_quadrants; }
+	const HashSet<Vector2i> &get_disabled_physics_quadrants_set() const { return disabled_physics_quadrants; }
+	// Not bound, for tests: number of rendering quadrants after the last update, and the quadrant coordinates a cell is disabled by (Vector2i(INT32_MIN, INT32_MIN) if the cell is not drawn).
+	int get_rendering_quadrant_count() const { return rendering_quadrant_map.size(); }
+	Vector2i get_rendering_public_coords_of_cell(const Vector2i &p_cell) const;
 
 	void set_occlusion_enabled(bool p_enabled);
 	bool is_occlusion_enabled() const;
