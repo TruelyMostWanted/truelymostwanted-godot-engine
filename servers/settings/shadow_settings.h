@@ -30,9 +30,9 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
-#include "servers/settings/settings.h"
 
 // Data of the `shadow` settings domain (#23): the directional shadow atlas (size, 16-bit depth), the
 // positional shadow atlas (size, 16-bit depth, subdivision of the four quadrants) and the soft shadow filter

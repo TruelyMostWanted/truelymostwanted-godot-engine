@@ -32,10 +32,11 @@
 
 #include "core/io/resource.h"
 
-// Base of the settings domain resources (#751): groups the 17 domains (WindowSettings, LanguageSettings, ...) under
-// one branch in the "Create New Resource" dialog and lets a picker filter with `PROPERTY_HINT_RESOURCE_TYPE "Settings"`.
+// Base of the settings domain resources (#751): groups the 17 domains (WindowSettings, LanguageSettings, ...) and
+// InputActions (the input_map domain) under one branch in the "Create New Resource" dialog and lets a picker filter with `PROPERTY_HINT_RESOURCE_TYPE "Settings"`.
 // No data and no behavior: the domain lives on its SettingsServer. Registered as a virtual class, so scripts can
-// extend it (`class_name MyGameSettings extends Settings`) but nobody creates it directly.
+// extend it (`class_name MyGameSettings extends Settings`) but nobody creates it directly. In core, because InputActions
+// (core/input) extends it.
 class Settings : public Resource {
 	GDCLASS(Settings, Resource);
 

@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "servers/settings/settings.h"
+#include "core/config/settings.h"
 
 // Data of the `language` settings domain (#17). No engine dependency: LanguageSettingsServer pushes the
 // values to TranslationServer and the root window.

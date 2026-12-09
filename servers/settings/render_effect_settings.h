@@ -30,8 +30,8 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "servers/rendering/rendering_server.h"
-#include "servers/settings/settings.h"
 
 // Data of the `render_effect` settings domain (#24): the global quality of SSAO, SSIL, SDFGI, VoxelGI,
 // volumetric fog, subsurface scattering and depth of field, and the player's environment overrides (effects

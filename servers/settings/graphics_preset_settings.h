@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "servers/settings/settings.h"
+#include "core/config/settings.h"
 
 // Data of the `graphics_preset` settings domain (#25): the name of the graphics preset the player picked
 // ("Custom" after a change of a single value, empty if none was picked yet). The values of the preset are stored

@@ -34,8 +34,8 @@
 
 #if defined(MODULE_OPENXR_ENABLED) && !defined(XR_DISABLED)
 
+#include "core/config/settings.h"
 #include "core/variant/binder_common.h"
-#include "servers/settings/settings.h"
 
 // Data of the `xr` settings domain (#30): OpenXR foveation, render target size, display refresh rate, Vulkan VRS,
 // CPU and GPU performance levels, hand motion ranges and the game-side hand tracking switch.

@@ -30,9 +30,9 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
-#include "servers/settings/settings.h"
 
 // Data of the `render_quality` settings domain (#21): 3D scaling (mode, scale, FSR sharpness), mesh LOD,
 // anti-aliasing (MSAA 2D/3D, FXAA/SMAA, TAA, debanding), variable rate shading and occlusion culling.

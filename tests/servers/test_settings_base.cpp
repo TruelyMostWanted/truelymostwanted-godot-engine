@@ -33,11 +33,11 @@
 TEST_FORCE_LINK(test_settings_base)
 
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
-#include "servers/settings/settings.h"
 #include "servers/settings/settings_server.h"
 #include "tests/test_utils.h"
 
@@ -108,6 +108,8 @@ TEST_CASE("[Settings] The 17 domain resources inherit Settings, the records do n
 		INFO(domain);
 		CHECK(ClassDB::get_parent_class(domain) == "Settings");
 	}
+	// The resource of the input_map domain is InputActions (InputMapSettings is its storage form in the file).
+	CHECK(ClassDB::get_parent_class("InputActions") == "Settings");
 	CHECK(ClassDB::get_parent_class("AudioBusSetting") == "Resource");
 	CHECK(ClassDB::get_parent_class("TTSPersonaSetting") == "Resource");
 	CHECK(ClassDB::get_parent_class("GraphicsPreset") == "Resource");

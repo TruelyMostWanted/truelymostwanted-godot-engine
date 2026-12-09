@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "servers/settings/settings.h"
+#include "core/config/settings.h"
 
 // Data of the `engine` settings domain (#26): frame rate limit, time scale, physics rate and interpolation,
 // audio playback speed and low-processor mode. Inspector-editable; EngineSettingsServer clamps the values

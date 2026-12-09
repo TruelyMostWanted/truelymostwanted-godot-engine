@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_settings_server)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -43,7 +44,6 @@ TEST_FORCE_LINK(test_settings_server)
 #include "core/object/message_queue.h"
 #include "core/variant/typed_array.h"
 #include "servers/settings/record_settings_server.h"
-#include "servers/settings/settings.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
 #include "tests/signal_watcher.h"

@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -48,7 +49,6 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport_server.h"
 #include "scene/main/window.h"
-#include "servers/settings/settings.h"
 #include "servers/settings/settings_server_manager.h"
 
 static constexpr const char *SETTING_GENERAL_FOLDER = "settings/general/folder";

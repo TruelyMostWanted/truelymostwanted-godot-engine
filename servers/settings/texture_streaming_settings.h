@@ -34,7 +34,7 @@
 
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 
-#include "servers/settings/settings.h"
+#include "core/config/settings.h"
 
 // Data of the `texture_streaming` settings domain (#22): texture streaming on or off (at the next start),
 // the memory budget and the best and worst mip level. Only built with the `texture_streaming` module.

@@ -30,9 +30,9 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/settings.h"
 
 // Data of the audio settings domains (#16). No engine dependency: the servers push the values to AudioServer.
 

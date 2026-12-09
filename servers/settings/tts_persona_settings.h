@@ -30,9 +30,9 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/settings.h"
 #include "servers/tts/tts_persona.h"
 
 // One persona of the `tts_personas` settings domain (TTSPersonaSettingsServer): the values of a TTSPersona

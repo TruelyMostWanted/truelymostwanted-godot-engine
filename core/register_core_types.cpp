@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/core_bind.h"
 #include "core/crypto/aes_context.h"
 #include "core/crypto/crypto.h"
@@ -291,6 +292,8 @@ void register_core_types() {
 	GDREGISTER_CLASS(InputEventPanGesture);
 	GDREGISTER_CLASS(InputEventMIDI);
 	GDREGISTER_CLASS(InputAction);
+	// Base of the settings domain resources (#751); InputActions is the resource of the input_map domain.
+	GDREGISTER_VIRTUAL_CLASS(Settings);
 	GDREGISTER_CLASS(InputActions);
 
 	// Network

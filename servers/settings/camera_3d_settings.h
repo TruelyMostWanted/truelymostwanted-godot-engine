@@ -32,8 +32,8 @@
 
 #ifndef _3D_DISABLED
 
+#include "core/config/settings.h"
 #include "scene/3d/camera_3d.h"
-#include "servers/settings/settings.h"
 
 // Data of the `camera` settings domain (#28): field of view (and whether it is vertical or horizontal), near and far
 // clip plane, and the game-side motion values (camera shake, head bob, motion blur).

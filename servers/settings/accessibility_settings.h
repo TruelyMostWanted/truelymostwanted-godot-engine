@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "servers/settings/settings.h"
+#include "core/config/settings.h"
 
 // Data of the `accessibility` settings domain (#27). No engine dependency: AccessibilitySettingsServer pushes
 // the UI values to the root window, its theme and TTSServer, and offers helpers for the game-side values.

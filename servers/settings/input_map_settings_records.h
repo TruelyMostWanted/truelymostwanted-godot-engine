@@ -30,11 +30,11 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "core/input/input_event.h"
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
-#include "servers/settings/settings.h"
 
 // Storage forms of InputMapSettingsServer (#193), internal: the settings file holds records with named fields
 // instead of the InputEvent sub-resources, so every settings text format (JSON, INI, CSV, XML, TOML, YAML)

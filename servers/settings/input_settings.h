@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "servers/settings/settings.h"
+#include "core/config/settings.h"
 
 // Data of the `input` settings domain (#19). No engine dependency: InputSettingsServer pushes the three
 // Input options and offers helpers for the game-side values (sensitivity, inversion, deadzone, ...).

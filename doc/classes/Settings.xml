@@ -4,7 +4,7 @@
 		Base class of the settings domain resources.
 	</brief_description>
 	<description>
-		[Settings] is the common base of the resources that hold the values of a settings domain, such as [WindowSettings], [LanguageSettings] or [AudioBusSettings]. It has no data and no behavior of its own: the domain lives on its [SettingsServer]. The base groups the domains under one branch in the "Create New Resource" dialog and lets a resource picker accept any domain with [code]PROPERTY_HINT_RESOURCE_TYPE "Settings"[/code].
+		[Settings] is the common base of the resources that hold the values of a settings domain, such as [WindowSettings], [LanguageSettings], [AudioBusSettings] or [InputActions] (the [code]input_map[/code] domain). It has no data and no behavior of its own: the domain lives on its [SettingsServer]. The base groups the domains under one branch in the "Create New Resource" dialog and lets a resource picker accept any domain with [code]PROPERTY_HINT_RESOURCE_TYPE "Settings"[/code].
 		[Settings] cannot be created on its own. Extend it for a domain of your game and return it from [method SettingsServer._create_settings]. A domain resource that extends [Resource] directly still works, but its server prints a warning.
 		[codeblocks]
 		[gdscript]

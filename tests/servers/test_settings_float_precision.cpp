@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_settings_float_precision)
 
 #include "core/config/project_settings.h"
+#include "core/config/settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -41,7 +42,6 @@ TEST_FORCE_LINK(test_settings_float_precision)
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "servers/settings/record_settings_server.h"
-#include "servers/settings/settings.h"
 #include "servers/settings/settings_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"

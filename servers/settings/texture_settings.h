@@ -30,9 +30,9 @@
 
 #pragma once
 
+#include "core/config/settings.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
-#include "servers/settings/settings.h"
 
 // Data of the `texture` settings domain (#22): texture filtering (anisotropic filtering, mipmap bias,
 // light projector and decal filter) and Canvas2D (default canvas item texture filter and repeat, pixel snap,
