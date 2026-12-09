@@ -122,6 +122,27 @@ Error HTTPRequest::request(const String &p_url, const Vector<String> &p_custom_h
 	return request_raw(p_url, p_custom_headers, p_method, raw_data);
 }
 
+HTTPRequest::RequestOptions HTTPRequest::resolve_request_options(double p_timeout, int p_max_redirects, bool p_accept_gzip, const Ref<HTTPRequestTarget> &p_target) {
+	RequestOptions options;
+	options.timeout = p_timeout;
+	options.max_redirects = p_max_redirects;
+	options.accept_gzip = p_accept_gzip;
+	if (p_target.is_null()) {
+		return options;
+	}
+	// A target overrides a shared field only when it does not inherit.
+	if (p_target->get_timeout() != HTTPRequestTarget::TIMEOUT_INHERIT) {
+		options.timeout = p_target->get_timeout();
+	}
+	if (p_target->get_max_redirects() != HTTPRequestTarget::MAX_REDIRECTS_INHERIT) {
+		options.max_redirects = p_target->get_max_redirects();
+	}
+	if (p_target->get_gzip() != HTTPRequestTarget::GZIP_MODE_INHERIT) {
+		options.accept_gzip = p_target->get_gzip() == HTTPRequestTarget::GZIP_MODE_ON;
+	}
+	return options;
+}
+
 Error HTTPRequest::request_raw(const String &p_url, const Vector<String> &p_custom_headers, HTTPClient::Method p_method, const Vector<uint8_t> &p_request_data_raw) {
 	// Set by `request_target()` right before this call; cleared for every other request.
 	Ref<HTTPRequestTarget> sent_target = next_target;
@@ -131,25 +152,13 @@ Error HTTPRequest::request_raw(const String &p_url, const Vector<String> &p_cust
 	ERR_FAIL_COND_V_MSG(requesting, ERR_BUSY, "HTTPRequest is processing a request. Wait for completion or cancel it before attempting a new one.");
 
 	active_target = sent_target;
-	request_accept_gzip = accept_gzip;
-	request_max_redirects = max_redirects;
-	double request_timeout = timeout;
-	if (sent_target.is_valid()) {
-		// A target overrides a shared field only when it does not inherit.
-		if (sent_target->get_gzip() != HTTPRequestTarget::GZIP_MODE_INHERIT) {
-			request_accept_gzip = sent_target->get_gzip() == HTTPRequestTarget::GZIP_MODE_ON;
-		}
-		if (sent_target->get_max_redirects() != HTTPRequestTarget::MAX_REDIRECTS_INHERIT) {
-			request_max_redirects = sent_target->get_max_redirects();
-		}
-		if (sent_target->get_timeout() != HTTPRequestTarget::TIMEOUT_INHERIT) {
-			request_timeout = sent_target->get_timeout();
-		}
-	}
+	const RequestOptions options = resolve_request_options(timeout, max_redirects, accept_gzip, sent_target);
+	request_accept_gzip = options.accept_gzip;
+	request_max_redirects = options.max_redirects;
 
-	if (request_timeout > 0) {
+	if (options.timeout > 0) {
 		timer->stop();
-		timer->start(request_timeout);
+		timer->start(options.timeout);
 	}
 
 	method = p_method;

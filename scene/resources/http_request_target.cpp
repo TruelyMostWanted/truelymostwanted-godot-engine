@@ -214,8 +214,8 @@ PackedByteArray HTTPRequestTarget::get_body_data() const {
 }
 
 void HTTPRequestTarget::set_timeout(double p_timeout) {
-	ERR_FAIL_COND(p_timeout < 0 && p_timeout != TIMEOUT_INHERIT);
-	timeout = p_timeout;
+	// Every negative value means "inherit", so the slider cannot reach a rejected value.
+	timeout = p_timeout < 0 ? TIMEOUT_INHERIT : p_timeout;
 	emit_changed();
 }
 
@@ -224,7 +224,7 @@ double HTTPRequestTarget::get_timeout() const {
 }
 
 void HTTPRequestTarget::set_gzip(GzipMode p_gzip) {
-	ERR_FAIL_INDEX(p_gzip, 3);
+	ERR_FAIL_INDEX(int(p_gzip), int(GZIP_MODE_OFF) + 1);
 	gzip = p_gzip;
 	emit_changed();
 }

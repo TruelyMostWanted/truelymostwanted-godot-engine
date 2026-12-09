@@ -124,7 +124,7 @@
 			The query parameters appended to [member url], encoded with [method encode_query]. Placeholders are replaced in keys and [String] values before encoding.
 		</member>
 		<member name="timeout" type="float" setter="set_timeout" getter="get_timeout" default="-1.0">
-			The time in seconds before the request times out. [code]0.0[/code] disables the timeout. [code]-1.0[/code] uses [member HTTPRequest.timeout] of the node that sends the request. Other values replace it for this request only.
+			The time in seconds before the request times out. [code]0.0[/code] disables the timeout. [code]-1.0[/code] (any negative value is stored as [code]-1.0[/code]) uses [member HTTPRequest.timeout] of the node that sends the request. Other values replace it for this request only.
 		</member>
 		<member name="url" type="String" setter="set_url" getter="get_url" default="&quot;&quot;">
 			The URL of the request, without the [member query] parameters, for example [code]https://example.com/api/players/{id}[/code].

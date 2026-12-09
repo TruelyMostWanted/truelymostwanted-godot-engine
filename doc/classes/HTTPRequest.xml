@@ -213,7 +213,7 @@
 			<param index="1" name="variables" type="Dictionary" default="{}" />
 			<description>
 				Sends the request described by [param target], or by [member target] if [param target] is [code]null[/code]: [method HTTPRequestTarget.build_url], [method HTTPRequestTarget.build_headers] and [method HTTPRequestTarget.build_body] are called with [param variables] to fill the [code]{name}[/code] placeholders, and the method of [member HTTPRequestTarget.method] is used. A target field replaces the node's value for this request only, unless it inherits: [member HTTPRequestTarget.timeout] ([code]-1[/code]), [member HTTPRequestTarget.max_redirects] ([code]-2[/code]) and [member HTTPRequestTarget.gzip] ([constant HTTPRequestTarget.GZIP_MODE_INHERIT]) then use [member timeout], [member max_redirects] and [member accept_gzip] of the node. The node's properties never change. [method request] and [method request_raw] ignore [member target].
-				When the request is completed, [signal request_completed] and then [signal response_received] are emitted; [member HTTPResponse.target] is [param target].
+				When the request is completed, [signal request_completed] and then [signal response_received] are emitted; [member HTTPResponse.target] is the sent target ([param target], or [member target] when [param target] is [code]null[/code]).
 				Returns the same errors as [method request], and [constant ERR_INVALID_PARAMETER] if [param target] and [member target] are both [code]null[/code].
 			</description>
 		</method>
