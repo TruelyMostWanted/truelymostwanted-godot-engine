@@ -48,6 +48,7 @@
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
@@ -520,7 +521,7 @@ SQLiteDataTablePanel::SQLiteDataTablePanel(DataTableEditor *p_dock) {
 	popup->add_item(TTR("Set Cell to NULL"), MENU_SET_NULL);
 	popup->add_item(TTR("Revert Pending Edits"), MENU_REVERT);
 	popup->connect(SceneStringName(id_pressed), callable_mp(this, &SQLiteDataTablePanel::_database_menu_pressed));
-	HBoxContainer *toolbar = dock->get_toolbar();
+	HFlowContainer *toolbar = dock->get_toolbar();
 	toolbar->add_child(database_menu);
 	toolbar->move_child(database_menu, 2);
 

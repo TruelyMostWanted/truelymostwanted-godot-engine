@@ -43,6 +43,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
@@ -344,6 +345,15 @@ void DataTableContainer::_update_history_buttons() {
 
 void DataTableContainer::update_status() {
 	_update_status();
+}
+
+void DataTableContainer::_keep_search_last() {
+	if (search->get_parent() != toolbar) {
+		return; // Torn down: the search field is no longer a toolbar child.
+	}
+	if (toolbar->get_child_count() > 0 && toolbar->get_child(-1) != search) {
+		toolbar->move_child(search, -1);
+	}
 }
 
 void DataTableContainer::_search_changed(const String &p_text) {
@@ -660,7 +670,7 @@ void DataTableContainer::shortcut_input(const Ref<InputEvent> &p_event) {
 	get_viewport()->set_input_as_handled();
 }
 
-// Layout: [toolbar | search], grid, status bar, separated by the theme constant.
+// Layout: toolbar (the search field is its last child), grid, status bar, separated by the theme constant.
 
 void DataTableContainer::_notification(int p_what) {
 	switch (p_what) {
@@ -690,6 +700,7 @@ void DataTableContainer::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_status_text_width();
 			goto_edit->set_custom_minimum_size(Size2(get_theme_default_font_size() * 10, 0));
+			search->set_custom_minimum_size(Size2(get_theme_default_font_size() * 12, 0));
 			update_minimum_size();
 			queue_sort();
 			queue_redraw();
@@ -704,13 +715,9 @@ void DataTableContainer::_notification(int p_what) {
 			const float separation = theme_cache.separation;
 			float top = area.position.y;
 			float bottom = area.get_end().y;
-			if (toolbar_visible || search_visible) {
-				const Size2 search_min = search->get_combined_minimum_size();
-				const float search_width = search_visible ? CLAMP(area.size.width / 3, search_min.width, MAX(search_min.width, 400.0f)) : 0.0f;
-				const float height = MAX(toolbar_visible ? toolbar->get_combined_minimum_size().height : 0.0f, search_visible ? search_min.height : 0.0f);
-				const float toolbar_width = MAX(area.size.width - search_width - (toolbar_visible && search_visible ? separation : 0.0f), 0.0f);
-				fit_child_in_rect(toolbar, Rect2(area.position.x, top, toolbar_width, height));
-				fit_child_in_rect(search, Rect2(area.get_end().x - search_width, top, search_width, height));
+			if (toolbar_visible) {
+				const float height = toolbar->get_combined_minimum_size().height;
+				fit_child_in_rect(toolbar, Rect2(area.position.x, top, area.size.width, height));
 				top += height + separation;
 			}
 			if (status_bar_visible) {
@@ -729,11 +736,10 @@ void DataTableContainer::_notification(int p_what) {
 Size2 DataTableContainer::get_minimum_size() const {
 	const float separation = theme_cache.separation;
 	Size2 size = grid->get_combined_minimum_size();
-	if (toolbar_visible || search_visible) {
-		const Size2 toolbar_min = toolbar_visible ? toolbar->get_combined_minimum_size() : Size2();
-		const Size2 search_min = search_visible ? search->get_combined_minimum_size() : Size2();
-		size.width = MAX(size.width, toolbar_min.width + search_min.width);
-		size.height += MAX(toolbar_min.height, search_min.height) + separation;
+	if (toolbar_visible) {
+		const Size2 toolbar_min = toolbar->get_combined_minimum_size();
+		size.width = MAX(size.width, toolbar_min.width);
+		size.height += toolbar_min.height + separation;
 	}
 	if (status_bar_visible) {
 		// The texts clip and the paging bar collapses, so the bar needs no more than the shortest form of it.
@@ -1126,7 +1132,7 @@ DataTableContainer::DataTableContainer() :
 		DataTableContainer(memnew(DataTableGrid)) {}
 
 DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
-	toolbar = memnew(HBoxContainer);
+	toolbar = memnew(HFlowContainer);
 	add_child(toolbar, false, INTERNAL_MODE_FRONT);
 	const auto add_toolbar_button = [&](const String &p_text, void (DataTableContainer::*p_method)()) {
 		Button *button = memnew(Button);
@@ -1145,7 +1151,10 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	search->set_placeholder(RTR("Search"));
 	search->set_clear_button_enabled(true);
 	search->connect(SceneStringName(text_changed), callable_mp(this, &DataTableContainer::_search_changed));
-	add_child(search, false, INTERNAL_MODE_FRONT);
+	// The search field ends the last toolbar line when it fits there, and wraps to a line of its own when it does not.
+	search->set_h_size_flags(SIZE_EXPAND_FILL);
+	toolbar->add_child(search);
+	toolbar->connect("child_order_changed", callable_mp(this, &DataTableContainer::_keep_search_last));
 
 	grid = p_grid;
 	add_child(grid, false, INTERNAL_MODE_FRONT);

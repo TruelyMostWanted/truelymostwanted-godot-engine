@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="DataTableContainer" inherits="Container" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		A [DataTableGrid] with a toolbar, a search field, a status bar and an empty-state text.
+		A [DataTableGrid] with a toolbar, a search field at the end of its last line, a status bar and an empty-state text.
 	</brief_description>
 	<description>
 		[DataTableContainer] lays out the parts a table usually needs around a [DataTableGrid]: a toolbar (add row, remove rows, undo, redo and your own buttons), a search field that filters the grid, the grid, a status bar ("12 / 340 rows, 2 selected", a message and a paging bar) and a text that is shown while the table has no rows. The parts are internal children (not saved in scenes); use [method get_grid], [method get_toolbar] and [method get_status_bar] to reach them.
@@ -83,13 +83,13 @@
 		<method name="get_status_bar" qualifiers="const">
 			<return type="HBoxContainer" />
 			<description>
-				Returns the status bar. It holds the status text, the row field of [kbd]Ctrl + G[/kbd], the message ([method set_status_message]) and the paging bar; children you add come after them.
+				Returns the status bar. It holds the status text, the row field of [kbd]Ctrl + G[/kbd], the message ([method set_status_message]) and the paging bar; children you add come before the search field, which stays last.
 			</description>
 		</method>
 		<method name="get_toolbar" qualifiers="const">
-			<return type="HBoxContainer" />
+			<return type="HFlowContainer" />
 			<description>
-				Returns the toolbar. It holds the four built-in buttons (shown as set in [member toolbar_buttons]); children you add come after them.
+				Returns the toolbar. It holds the four built-in buttons (shown as set in [member toolbar_buttons]); children you add come before the search field, which stays last. It is a [HFlowContainer]: when the table is narrow, the buttons wrap to a second line.
 			</description>
 		</method>
 		<method name="get_view" qualifiers="const">
@@ -165,7 +165,7 @@
 			The rows per page; [code]0[/code] shows all rows, which freezes the editor on large tables, so set it only on purpose. Forwarded to [member DataTableGrid.row_limit] of the grid. A scene saves it like any property.
 		</member>
 		<member name="search_visible" type="bool" setter="set_search_visible" getter="is_search_visible" default="true">
-			If [code]true[/code], the search field is shown. It filters the grid with [member DataTableGrid.filter_text] (all columns).
+			If [code]true[/code], the search field is shown. It is the last child of the toolbar: it ends the last toolbar line when it fits there and wraps to a line of its own otherwise, and it is hidden with the toolbar ([member toolbar_visible]). It filters the grid with [member DataTableGrid.filter_text] (all columns).
 		</member>
 		<member name="status_bar_visible" type="bool" setter="set_status_bar_visible" getter="is_status_bar_visible" default="true">
 			If [code]true[/code], the status bar is shown.
