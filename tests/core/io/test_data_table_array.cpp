@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/io/data_table_array.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
+#include "core/io/serializer_options.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"
 
@@ -893,6 +894,171 @@ TEST_CASE("[DataTable][Array] A sub-resource that holds itself is cut with one w
 		CHECK(cuts == 1);
 	}
 	condition->set_next(Ref<Resource>()); // Free the cycle.
+}
+
+// How an element holds a resource in the mixed-column cases: none, a resource in a file, a built-in resource.
+enum MixedForm {
+	MIXED_NULL,
+	MIXED_FILE,
+	MIXED_EMBEDDED,
+};
+
+static const MixedForm MIXED_CASES[][4] = {
+	{ MIXED_FILE, MIXED_FILE, MIXED_FILE, MIXED_FILE },
+	{ MIXED_EMBEDDED, MIXED_EMBEDDED, MIXED_EMBEDDED, MIXED_EMBEDDED },
+	{ MIXED_FILE, MIXED_EMBEDDED, MIXED_EMBEDDED, MIXED_FILE },
+	{ MIXED_EMBEDDED, MIXED_FILE, MIXED_FILE, MIXED_EMBEDDED },
+	{ MIXED_NULL, MIXED_EMBEDDED, MIXED_FILE, MIXED_NULL },
+	{ MIXED_NULL, MIXED_EMBEDDED, MIXED_NULL, MIXED_EMBEDDED },
+};
+static const char *MIXED_CASE_NAMES[] = { "all in files", "all built in", "file first", "built-in first", "nulls, mixed", "nulls, built in" };
+
+// The resource of row `p_row`: a built-in condition holds the resource in a file as its own `next` in odd rows.
+static Ref<Resource> make_mixed_value(MixedForm p_form, int p_row, const Ref<Resource> &p_file) {
+	if (p_form == MIXED_FILE) {
+		return p_file;
+	}
+	if (p_form == MIXED_NULL) {
+		return Ref<Resource>();
+	}
+	Ref<ArrayTestCondition> embedded;
+	embedded.instantiate();
+	embedded->set_kind(vformat("embedded-%d", p_row));
+	embedded->set_amount(10 + p_row);
+	if (p_row % 2 == 1) {
+		embedded->set_next(p_file);
+	}
+	return embedded;
+}
+
+static void check_mixed_value(const Ref<Resource> &p_value, MixedForm p_form, int p_row) {
+	INFO("row ", p_row);
+	if (p_form == MIXED_NULL) {
+		CHECK(p_value.is_null());
+		return;
+	}
+	REQUIRE(p_value.is_valid());
+	if (p_form == MIXED_FILE) {
+		CHECK(p_value->get_path() == ACHIEVEMENT_ICON);
+		return;
+	}
+	const Ref<ArrayTestCondition> embedded = p_value;
+	REQUIRE(embedded.is_valid());
+	CHECK(embedded->is_built_in());
+	CHECK(embedded->get_class() == "ArrayTestCondition");
+	CHECK(embedded->get_kind() == vformat("embedded-%d", p_row));
+	CHECK(embedded->get_amount() == 10 + p_row);
+	if (p_row % 2 == 1) {
+		REQUIRE(embedded->get_next().is_valid());
+		CHECK(embedded->get_next()->get_path() == ACHIEVEMENT_ICON);
+	} else {
+		CHECK(embedded->get_next().is_null());
+	}
+}
+
+// Rows of conditions (`next` is declared as the class of its resources: CSV and INI flatten it when all are built in)
+// and of achievements (`icon` is declared as Resource: never flattened).
+static void make_mixed_rows(const MixedForm *p_forms, const Ref<Resource> &p_file, TypedArray<ArrayTestCondition> &r_conditions, TypedArray<ArrayTestAchievement> &r_achievements) {
+	for (int row = 0; row < 4; row++) {
+		Ref<ArrayTestCondition> condition;
+		condition.instantiate();
+		condition->set_kind(vformat("row-%d", row));
+		condition->set_next(make_mixed_value(p_forms[row], row, p_file));
+		r_conditions.push_back(condition);
+		Ref<ArrayTestAchievement> achievement;
+		achievement.instantiate();
+		achievement->set_title(vformat("row-%d", row));
+		achievement->set_icon(make_mixed_value(p_forms[row], row, p_file));
+		r_achievements.push_back(achievement);
+	}
+}
+
+static void check_mixed_rows(const MixedForm *p_forms, const Array &p_conditions, const Array &p_achievements) {
+	REQUIRE(p_conditions.size() == 4);
+	REQUIRE(p_achievements.size() == 4);
+	for (int row = 0; row < 4; row++) {
+		const Ref<ArrayTestCondition> condition = p_conditions[row];
+		REQUIRE(condition.is_valid());
+		CHECK(condition->get_kind() == vformat("row-%d", row));
+		check_mixed_value(condition->get_next(), p_forms[row], row);
+		const Ref<ArrayTestAchievement> achievement = p_achievements[row];
+		REQUIRE(achievement.is_valid());
+		CHECK(achievement->get_title() == vformat("row-%d", row));
+		check_mixed_value(achievement->get_icon(), p_forms[row], row);
+	}
+}
+
+TEST_CASE("[DataTable][Array] A column of resources in files and built-in ones keeps each cell in its own form") {
+	PathGuard file;
+	make_achievements(file); // The resource in a file.
+	LocalVector<String> extensions = { "json", "csv", "ini", "cfg", "xml" };
+#ifdef MODULE_YAML_ENABLED
+	extensions.push_back("yaml");
+#endif
+#ifdef MODULE_TOML_ENABLED
+	extensions.push_back("toml");
+#endif
+	for (int index = 0; index < int(sizeof(MIXED_CASES) / sizeof(MIXED_CASES[0])); index++) {
+		INFO(MIXED_CASE_NAMES[index]);
+		const MixedForm *forms = MIXED_CASES[index];
+		TypedArray<ArrayTestCondition> conditions;
+		TypedArray<ArrayTestAchievement> achievements;
+		make_mixed_rows(forms, file.resource, conditions, achievements);
+		for (const String &extension : extensions) {
+			INFO(extension);
+			const String conditions_path = "user://test_data_table_mixed_conditions." + extension;
+			const String achievements_path = "user://test_data_table_mixed_achievements." + extension;
+			REQUIRE(DataTable::save_array(conditions, conditions_path) == OK);
+			REQUIRE(DataTable::save_array(achievements, achievements_path) == OK);
+			for (const String &path : { conditions_path, achievements_path }) {
+				const String text = FileAccess::get_file_as_string(path);
+				CHECK_FALSE(text.contains(ICON_SECRET)); // A resource in a file is only its path, never its fields.
+				CHECK_FALSE(text.contains("res://{"));
+			}
+			TypedArray<ArrayTestCondition> back_conditions;
+			TypedArray<ArrayTestAchievement> back_achievements;
+			ErrorCollector errors;
+			REQUIRE(DataTable::load_array(conditions_path, back_conditions) == OK);
+			REQUIRE(DataTable::load_array(achievements_path, back_achievements) == OK);
+			CHECK(errors.messages.size() == 0);
+			check_mixed_rows(forms, back_conditions, back_achievements);
+		}
+		// The DataTable: Create Table and back, with the columns of the class and with flattened nested resources.
+		Ref<SerializerOptions> flatten;
+		flatten.instantiate();
+		flatten->set_nested_mode(SerializerOptions::NESTED_FLATTEN);
+		for (const Ref<SerializerOptions> &options : { Ref<SerializerOptions>(), flatten }) {
+			INFO(options.is_valid() ? "DataTable, flatten" : "DataTable");
+			const Ref<DataTable> conditions_table = DataTable::create_from_array(conditions, Ref<DataTableSchema>(), options);
+			const Ref<DataTable> achievements_table = DataTable::create_from_array(achievements, Ref<DataTableSchema>(), options);
+			REQUIRE(conditions_table.is_valid());
+			REQUIRE(achievements_table.is_valid());
+			TypedArray<ArrayTestCondition> back_conditions;
+			TypedArray<ArrayTestAchievement> back_achievements;
+			ErrorCollector errors;
+			CHECK(conditions_table->fill_array(back_conditions) == OK);
+			CHECK(achievements_table->fill_array(back_achievements) == OK);
+			CHECK(errors.messages.size() == 0);
+			check_mixed_rows(forms, back_conditions, back_achievements);
+		}
+	}
+}
+
+TEST_CASE("[DataTable][Array] A record written as the text of a path column is read back as the resource") {
+	// Files written before the fix: a built-in resource in a column of paths, as record text.
+	PathGuard file;
+	make_achievements(file);
+	Ref<FileAccess> csv = FileAccess::open("user://test_data_table_mixed_old.csv", FileAccess::WRITE);
+	REQUIRE(csv.is_valid());
+	csv->store_string("title,icon\nfirst,res://array_test_icon.tres\nsecond,\"{ \"\"$type\"\": \"\"ArrayTestCondition\"\", \"\"kind\"\": \"\"embedded-1\"\", \"\"amount\"\": 11, \"\"next\"\": \"\"res://array_test_icon.tres\"\" }\"\n");
+	csv.unref();
+	TypedArray<ArrayTestAchievement> back;
+	ErrorCollector errors;
+	REQUIRE(DataTable::load_array("user://test_data_table_mixed_old.csv", back) == OK);
+	CHECK(errors.messages.size() == 0);
+	REQUIRE(back.size() == 2);
+	check_mixed_value(Ref<ArrayTestAchievement>(back[0])->get_icon(), MIXED_FILE, 0);
+	check_mixed_value(Ref<ArrayTestAchievement>(back[1])->get_icon(), MIXED_EMBEDDED, 1);
 }
 
 } // namespace TestDataTableArray
