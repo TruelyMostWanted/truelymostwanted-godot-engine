@@ -585,9 +585,9 @@ int DataTableGrid::_get_row_number_width() const {
 		row_number_width = int(Math::ceil(theme_cache.font->get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size).x)) + theme_cache.h_separation * 2;
 		return row_number_width;
 	}
-	// The widest key of the page (and the corner title), measured once per layout change, capped by the theme.
-	const Ref<Font> &font = theme_cache.title_button_font;
 	// The widest key of the page (and the corner title as drawn, e.g. "Order" for "order"), measured once per layout change, capped by the theme.
+	const Ref<Font> &font = theme_cache.title_button_font;
+	const int font_size = theme_cache.title_button_font_size;
 	float widest = font->get_string_size(_get_column_title(header_column), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
 	const int page_end = _get_page_end();
 	for (int view_row = _get_page_first(); view_row < page_end; view_row++) {
