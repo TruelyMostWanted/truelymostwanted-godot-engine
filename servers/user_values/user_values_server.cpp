@@ -489,7 +489,7 @@ UserValuesServer::UserValuesServer() {
 	if (!singleton) {
 		singleton = this;
 	}
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_MAX_SIZE_KB, PROPERTY_HINT_RANGE, "1,65536,1,or_greater,suffix:KiB"), DEFAULT_MAX_SIZE_KB);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_MAX_SIZE_KB, PROPERTY_HINT_RANGE, "1,65536,1,or_greater,suffix:KB"), DEFAULT_MAX_SIZE_KB);
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_ENCRYPTION_KEY, PROPERTY_HINT_PASSWORD), "");
 }
 
