@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClockAlarm" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A node that emits a signal when a clock shows a moment.
+	</brief_description>
+	<description>
+		Use a [ClockAlarm] when you want to react to a moment of a [TimeServer] clock, such as "every day at 9:00" or "on day 10 at 22:00", without connecting [signal TimeServer.clock_unit_changed] and comparing values yourself. It checks when the minute of the clock changes and emits [signal triggered] when the time matches [member repeat], [member day], [member hour] and [member minute]. A value of [code]-1[/code] matches any value.
+		The alarm only reacts to time that passes. A jump of the clock ([method TimeServer.clock_set_time], [method TimeServer.set_state] after loading a save) triggers nothing, so skipped moments do not fire. On a very fast clock that passes several minutes in one frame, every minute since the last check is tested, so the moment is never missed; if a moment lies in several of them (for example every hour), the signal is emitted once in that frame.
+		[codeblock]
+		func _ready():
+			$WolfAlarm.clock = &amp;"world"
+			$WolfAlarm.repeat = ClockAlarm.REPEAT_ONCE
+			$WolfAlarm.day = 10
+			$WolfAlarm.hour = 22
+			$WolfAlarm.minute = 0
+			$WolfAlarm.triggered.connect(spawn_wolves)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;&quot;">
+			The name of the clock to watch. Use it to choose between real, play and in-game time.
+		</member>
+		<member name="day" type="int" setter="set_day" getter="get_day" default="-1">
+			The day, for [constant REPEAT_ONCE] and [constant REPEAT_EVERY_MONTH] the day of the month (on a session or play clock the days passed), for [constant REPEAT_EVERY_WEEK] the weekday ([code]0[/code] is Sunday). Ignored by [constant REPEAT_EVERY_HOUR] and [constant REPEAT_EVERY_DAY]. [code]-1[/code] matches any day.
+		</member>
+		<member name="hour" type="int" setter="set_hour" getter="get_hour" default="-1">
+			The hour of the day. Ignored by [constant REPEAT_EVERY_HOUR]. [code]-1[/code] matches any hour.
+		</member>
+		<member name="minute" type="int" setter="set_minute" getter="get_minute" default="0">
+			The minute of the hour. [code]-1[/code] matches every minute.
+		</member>
+		<member name="repeat" type="int" setter="set_repeat" getter="get_repeat" enum="ClockAlarm.RepeatMode" default="2">
+			How often the moment comes back. Use [constant REPEAT_ONCE] for a single event and the other values for recurring events.
+		</member>
+	</members>
+	<signals>
+		<signal name="triggered">
+			<description>
+				Emitted when the clock shows the moment. Connect it to the code that should run at that time.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="REPEAT_ONCE" value="0" enum="RepeatMode">
+			Triggers once, the first time the clock shows the moment. It can trigger again after the node re-entered the tree or a property changed.
+		</constant>
+		<constant name="REPEAT_EVERY_HOUR" value="1" enum="RepeatMode">
+			Triggers every hour at [member minute].
+		</constant>
+		<constant name="REPEAT_EVERY_DAY" value="2" enum="RepeatMode">
+			Triggers every day at [member hour] and [member minute].
+		</constant>
+		<constant name="REPEAT_EVERY_WEEK" value="3" enum="RepeatMode">
+			Triggers every week on the weekday [member day] at [member hour] and [member minute].
+		</constant>
+		<constant name="REPEAT_EVERY_MONTH" value="4" enum="RepeatMode">
+			Triggers every month on the day [member day] at [member hour] and [member minute].
+		</constant>
+	</constants>
+</class>

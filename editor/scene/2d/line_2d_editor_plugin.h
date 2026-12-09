@@ -52,5 +52,7 @@ class Line2DEditorPlugin : public AbstractPolygon2DEditorPlugin {
 	GDCLASS(Line2DEditorPlugin, AbstractPolygon2DEditorPlugin);
 
 public:
+	virtual bool handles(Object *p_object) const override;
+
 	Line2DEditorPlugin();
 };

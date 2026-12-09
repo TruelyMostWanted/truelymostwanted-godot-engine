@@ -65,6 +65,7 @@
 #include "scene/gui/center_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
+#include "scene/gui/clock_label.h"
 #include "scene/gui/code_edit.h"
 #include "scene/gui/color_picker.h"
 #include "scene/gui/color_picker_shape.h"
@@ -91,7 +92,9 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
+#include "scene/gui/locale_dialog.h"
 #include "scene/gui/locale_option_button.h"
+#include "scene/gui/locale_picker.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
@@ -122,6 +125,7 @@
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/timer_label.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
 #include "scene/gui/video_stream_player.h"
@@ -130,6 +134,9 @@
 #include "scene/main/achievements_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/clock_alarm.h"
+#include "scene/main/clock_cycle.h"
+#include "scene/main/clock_schedule.h"
 #include "scene/main/cutscene_player.h"
 #include "scene/main/http_request.h"
 #include "scene/main/http_response.h"
@@ -147,8 +154,8 @@
 #include "scene/main/statistics_server.h"
 #include "scene/main/status_indicator.h"
 #include "scene/main/subtitle_player.h"
+#include "scene/main/time_server.h"
 #include "scene/main/timer.h"
-#include "scene/main/timer_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
@@ -174,6 +181,7 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/compressed_texture.h"
@@ -264,6 +272,7 @@
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/skeleton_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/2d/trail_2d.h"
 #include "scene/2d/visible_on_screen_notifier_2d.h"
 #include "scene/resources/2d/polygon_path_finder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d.h"
@@ -448,7 +457,7 @@ static ScreenshotServer *screenshot_server = nullptr;
 static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
-static TimerServer *timer_server = nullptr;
+static TimeServer *time_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 
@@ -580,6 +589,12 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Timer);
 	GDREGISTER_CLASS(TimerInfo);
 	GDREGISTER_CLASS(TimerInstance);
+	GDREGISTER_CLASS(ClockCalendar); // Fork: named clocks of TimeServer (#790).
+	GDREGISTER_CLASS(Clock);
+	GDREGISTER_CLASS(ClockSet);
+	GDREGISTER_CLASS(ClockAlarm); // Fork: nodes on the clocks of TimeServer (#790).
+	GDREGISTER_CLASS(ClockSchedule);
+	GDREGISTER_CLASS(ClockCycle);
 	GDREGISTER_CLASS(SubtitlePlayer);
 	GDREGISTER_CLASS(CanvasLayer);
 	// Scene transitions (#399).
@@ -690,6 +705,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(MenuButton);
 	GDREGISTER_CLASS(OptionButton);
 	GDREGISTER_CLASS(LocaleOptionButton);
+	GDREGISTER_CLASS(LocalePicker); // Fork: language and country lists with a filter (#789).
+	GDREGISTER_CLASS(LocaleDialog); // Fork: ConfirmationDialog around LocalePicker (#789).
 	GDREGISTER_CLASS(AudioDeviceOptionButton);
 	GDREGISTER_CLASS(InputDeviceOptionButton);
 	GDREGISTER_CLASS(ScreenOptionButton);
@@ -708,6 +725,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CommandLine); // Fork: LineEdit that runs CommandServer lines (#650).
 	GDREGISTER_CLASS(CommandConsole); // Fork: in-app console control on CommandServer (#650).
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
+	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
+	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
@@ -978,6 +997,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AnimatedSprite2D);
 	GDREGISTER_CLASS(Marker2D);
 	GDREGISTER_CLASS(Line2D);
+	GDREGISTER_CLASS(Trail2D);
 	GDREGISTER_CLASS(MeshInstance2D);
 	GDREGISTER_CLASS(MultiMeshInstance2D);
 #ifndef PHYSICS_2D_DISABLED
@@ -1564,9 +1584,9 @@ void unregister_scene_types() {
 		memdelete(progress_bar_server);
 		progress_bar_server = nullptr;
 	}
-	if (timer_server) {
-		memdelete(timer_server);
-		timer_server = nullptr;
+	if (time_server) {
+		memdelete(time_server);
+		time_server = nullptr;
 	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
@@ -1699,9 +1719,9 @@ void register_scene_singletons() {
 	progress_bar_server = memnew(ProgressBarServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ProgressBarServer", ProgressBarServer::get_singleton()));
 
-	GDREGISTER_ABSTRACT_CLASS(TimerServer);
-	timer_server = memnew(TimerServer);
-	Engine::get_singleton()->add_singleton(Engine::Singleton("TimerServer", TimerServer::get_singleton()));
+	GDREGISTER_ABSTRACT_CLASS(TimeServer);
+	time_server = memnew(TimeServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("TimeServer", TimeServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);

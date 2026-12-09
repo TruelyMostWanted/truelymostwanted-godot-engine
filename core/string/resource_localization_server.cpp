@@ -164,15 +164,15 @@ void ResourceLocalizationServer::_relocalization_done() {
 }
 
 Ref<LocalizationCatalog> ResourceLocalizationServer::_get_project_catalog() {
-	if (remaps_catalog.is_null()) {
-		const Dictionary remaps = ProjectSettings::get_singleton()->has_setting(SETTING_TRANSLATION_REMAPS) ? Dictionary(GLOBAL_GET(SETTING_TRANSLATION_REMAPS)) : Dictionary();
-		if (remaps.is_empty()) {
-			return Ref<LocalizationCatalog>();
-		}
-		remaps_catalog.instantiate();
-		remaps_catalog->add_translation_remaps(remaps);
+	// Read from the setting on every load: a later reload (a mounted pack) must not bring back remaps that were removed.
+	const Dictionary remaps = ProjectSettings::get_singleton()->has_setting(SETTING_TRANSLATION_REMAPS) ? Dictionary(GLOBAL_GET(SETTING_TRANSLATION_REMAPS)) : Dictionary();
+	if (remaps.is_empty()) {
+		return Ref<LocalizationCatalog>();
 	}
-	return remaps_catalog;
+	Ref<ResourceLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_translation_remaps(remaps);
+	return catalog;
 }
 
 String ResourceLocalizationServer::get_localized_path(const String &p_path, const String &p_locale) const {

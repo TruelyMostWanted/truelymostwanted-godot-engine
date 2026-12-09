@@ -160,6 +160,18 @@ TimerInfo::TimerProcessCallback TimerInfo::get_process_callback() const {
 	return process_callback;
 }
 
+void TimerInfo::set_clock(const StringName &p_clock) {
+	if (clock == p_clock) {
+		return;
+	}
+	clock = p_clock;
+	emit_changed();
+}
+
+StringName TimerInfo::get_clock() const {
+	return clock;
+}
+
 void TimerInfo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_timer_name", "name"), &TimerInfo::set_timer_name);
 	ClassDB::bind_method(D_METHOD("get_timer_name"), &TimerInfo::get_timer_name);
@@ -183,6 +195,8 @@ void TimerInfo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_process_mode"), &TimerInfo::get_process_mode);
 	ClassDB::bind_method(D_METHOD("set_process_callback", "callback"), &TimerInfo::set_process_callback);
 	ClassDB::bind_method(D_METHOD("get_process_callback"), &TimerInfo::get_process_callback);
+	ClassDB::bind_method(D_METHOD("set_clock", "clock"), &TimerInfo::set_clock);
+	ClassDB::bind_method(D_METHOD("get_clock"), &TimerInfo::get_clock);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "timer_name"), "set_timer_name", "get_timer_name");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "description", PROPERTY_HINT_MULTILINE_TEXT), "set_description", "get_description");
@@ -192,6 +206,7 @@ void TimerInfo::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tick_interval", PROPERTY_HINT_RANGE, "0,60,0.001,or_greater,suffix:s"), "set_tick_interval", "get_tick_interval");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_FLOAT64_ARRAY, "alerts"), "set_alerts", "get_alerts");
 	ADD_GROUP("Clock", "");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "clock"), "set_clock", "get_clock");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "time_scale", PROPERTY_HINT_RANGE, "0,16,0.01,or_greater"), "set_time_scale", "get_time_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "ignore_time_scale"), "set_ignore_time_scale", "is_ignoring_time_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "process_mode", PROPERTY_HINT_ENUM, "Pausable,Always"), "set_process_mode", "get_process_mode");

@@ -45,8 +45,8 @@ class Timer : public Node {
 
 	double time_left = -1.0;
 
-	// Truely (#379): with the project setting `application/run/timer_nodes_use_timer_server` on, the state lives in
-	// TimerServer and the node holds the RID (created on first entering the tree). Without a RID, the node runs on
+	// Truely (#379): with the project setting `application/run/timer_nodes_use_time_server` on, the state lives in
+	// TimeServer and the node holds the RID (created on first entering the tree). Without a RID, the node runs on
 	// Godot's own code path (internal processing) above.
 	RID timer;
 	Ref<TimerInfo> timer_info;
@@ -57,6 +57,8 @@ class Timer : public Node {
 	void _create_timer();
 	void _update_suspended();
 	void _apply_timer_info();
+	void _update_server_clock();
+	bool _wants_server() const;
 	void _set_server_total_time(const Ref<TimerInfo> &p_info);
 	void _on_event(int p_event, double p_time);
 

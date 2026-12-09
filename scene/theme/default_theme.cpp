@@ -1038,6 +1038,11 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
 
+	// LocalePicker (fork, #789).
+
+	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));
+	theme->set_constant("list_minimum_size", "LocalePicker", Math::round(160 * scale));
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));

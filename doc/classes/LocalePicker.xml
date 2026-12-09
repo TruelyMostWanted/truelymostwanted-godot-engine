@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LocalePicker" inherits="VBoxContainer" api_type="core" keywords="language, locale, country, picker" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A list of languages and a list of countries with a filter, for the player to pick a locale.
+	</brief_description>
+	<description>
+		[LocalePicker] is the runtime version of the locale dialog of the editor: a filter field above a list of languages and a list of countries. The picked locale is the language, or the language and the country ([code]de[/code], [code]de_AT[/code]); scripts and variants are not offered.
+		The picker never changes the language of the game. It tells you what the player picked with [signal locale_selected] (every change) and [signal locale_activated] (double click, [code]ui_accept[/code]); set the language yourself, for example with [method TranslationServer.set_locale] or [method LanguageSettingsServer.set_locale].
+		The names of languages and countries are the English names of [TranslationServer], translated with the translations of the project, so they follow the current language of the game (see [method Node.atr]). The lists are filled again when the language changes.
+		With [member project_locales_only] the lists hold only the locales the project has texts for ([method LanguageSettingsServer.get_available_locales_for] of the language of the game): the languages of those locales, and for the selected language the countries of its locales. Without it, every language and country of the engine is listed. The locales come from what is loaded, not from the file system, so the picker works the same on every platform including the Web.
+		[b]Focus:[/b] the picker works with keyboard and gamepad. [kbd]Up[/kbd] and [kbd]Down[/kbd] move inside a list, [kbd]Left[/kbd] and [kbd]Right[/kbd] move between the language and the country list, [kbd]Up[/kbd] on the first entry goes to the filter, and [code]ui_accept[/code] activates the focused entry. Use [method focus_language_list] to give the picker the focus.
+		For a ready-made window, see [LocaleDialog]. For a drop-down that sets the language directly, see [LocaleOptionButton].
+		[codeblocks]
+		[gdscript]
+		var picker = LocalePicker.new()
+		picker.project_locales_only = true
+		picker.locale = TranslationServer.get_locale()
+		picker.locale_activated.connect(func(locale): TranslationServer.set_locale(locale))
+		add_child(picker)
+		[/gdscript]
+		[csharp]
+		var picker = new LocalePicker();
+		picker.ProjectLocalesOnly = true;
+		picker.Locale = TranslationServer.GetLocale();
+		picker.LocaleActivated += (locale) =&gt; TranslationServer.SetLocale(locale);
+		AddChild(picker);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="focus_language_list">
+			<return type="void" />
+			<description>
+				Gives the focus to the list of languages.
+			</description>
+		</method>
+		<method name="get_country" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the country code of the pick ([code]AT[/code]), or an empty string if no country is picked.
+			</description>
+		</method>
+		<method name="get_country_codes" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the codes of the entries of the country list in their order. The entry for the language alone ("Default") has an empty code.
+			</description>
+		</method>
+		<method name="get_language" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the language code of the pick ([code]de[/code]), or an empty string if no language is picked.
+			</description>
+		</method>
+		<method name="get_language_codes" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the codes of the entries of the language list in their order. Only the entries that match [member filter_text] are listed.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Builds both lists again and selects the entries of [member locale]. Call it after adding catalogs or translations while the picker is in the scene tree; it runs by itself when the picker enters the tree, when the language of the game changes and when a property that changes the lists is set.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="filter_text" type="String" setter="set_filter_text" getter="get_filter_text" default="&quot;&quot;">
+			The text of the filter field. Entries are listed if their name or code contains it, ignoring case.
+		</member>
+		<member name="locale" type="String" setter="set_locale" getter="get_locale" default="&quot;&quot;">
+			The picked locale: the language, or the language and the country ([code]de_AT[/code]). An empty string means nothing is picked. Setting it selects the entries without emitting [signal locale_selected]; the locale is standardized with [method TranslationServer.standardize_locale] and a script or variant is dropped.
+		</member>
+		<member name="project_locales_only" type="bool" setter="set_project_locales_only" getter="is_project_locales_only" default="false">
+			If [code]true[/code], only the languages and countries of the locales the project has texts for are listed (catalogs and loaded translations). In this mode the country list of a language that has no entry without a country starts on its first country.
+		</member>
+		<member name="show_native_names" type="bool" setter="set_show_native_names" getter="is_showing_native_names" default="true">
+			If [code]true[/code], the languages show their name in their own language (see [method LocaleOptionButton.get_native_name]), and are not translated. If [code]false[/code], they show the English name of the engine ([method TranslationServer.get_language_name]), translated with the translations of the project. Countries use their own-language name where the engine knows one, else the translated English name. The filter finds a language by its native name, its English name and its code.
+		</member>
+	</members>
+	<signals>
+		<signal name="locale_activated">
+			<param index="0" name="locale" type="String" />
+			<description>
+				Emitted when the player activates an entry with a double click or [code]ui_accept[/code]. Not emitted while no language is picked.
+			</description>
+		</signal>
+		<signal name="locale_selected">
+			<param index="0" name="locale" type="String" />
+			<description>
+				Emitted when the player selects an entry of either list. Not emitted when [member locale] is set from code.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="list_minimum_size" data_type="constant" type="int" default="160">
+			The minimum width and height of each list.
+		</theme_item>
+		<theme_item name="list_separation" data_type="constant" type="int" default="8">
+			The space between the language list and the country list.
+		</theme_item>
+	</theme_items>
+</class>

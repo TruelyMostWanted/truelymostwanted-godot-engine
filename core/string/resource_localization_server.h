@@ -58,7 +58,6 @@ class ResourceLocalizationServer : public LocalizationServer {
 
 	Relocalization *relocalization = nullptr;
 	PackedStringArray pending_paths;
-	Ref<ResourceLocalizationCatalog> remaps_catalog;
 
 	_FORCE_INLINE_ const ResourceData *_get_resource_data() const { return static_cast<const ResourceData *>(_get_data()); }
 	static bool _localize_path(const String &p_path, String &r_path);

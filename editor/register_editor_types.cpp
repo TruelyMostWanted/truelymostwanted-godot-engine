@@ -89,6 +89,7 @@
 #include "editor/inspector/audio_bus_settings_editor_plugin.h"
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
+#include "editor/inspector/clock_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/inspector/editor_resource_picker.h"
@@ -227,6 +228,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(DataFileTable);
+	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
 	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_INTERNAL_CLASS(NodeTableDialog); // Fork: the node table dialog of the Scene dock (#615).
@@ -277,6 +279,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
+	EditorPlugins::add_by_type<ClockEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();

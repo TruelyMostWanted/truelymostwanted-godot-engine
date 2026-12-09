@@ -125,11 +125,11 @@ python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin -
 ### 4.1 Repository
 
 All feature tests of the custom engine are in the public repository
-**[godot-custom-build-project](https://github.com/TruelyMostWanted/godot-custom-build-project)**.
+**[truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing)**.
 
 ```powershell
 # clone it locally (once)
-gh repo clone TruelyMostWanted/godot-custom-build-project P:/Projects/GitHub/godot-custom-build-project
+gh repo clone TruelyMostWanted/truelymostwanted-godot-engine-testing P:/Projects/GitHub/truelymostwanted-godot-engine-testing
 ```
 
 ### 4.2 Layout
@@ -139,16 +139,16 @@ It looks like our usual Godot projects, but has **one folder per wiki guide** di
 Each folder separates the **example** (hands-on, the snippets of the guide) from the **test** (the whole API). Model: `seeds/`.
 
 ```
-godot-custom-build-project/
+truelymostwanted-godot-engine-testing/
 ├── AGENTS.md / README.md / MIGRATION.md
-├── guides/                              ONE Godot project: the examples of every wiki guide
+├── minimal-test-projects/               ONE Godot project: the examples of every wiki guide
 │   └── path-prefixes/                   scripts/gd/Example.gd, scripts/cs/Example.cs, scenes/example_*.tscn
-├── unit-tests/                          one Godot project per feature (project.godot + .csproj)
-│   └── path-prefixes/                   scripts/gd/Test.gd, scripts/cs/Test.cs, scenes/test_*.tscn
-├── shared/checks/                       FeatureTest base (GDScript and C#) and shared fixtures
-├── benchmarks/                          own small projects, not part of -All
-├── templates/                           template for new feature folders
+├── unit-test-projects/                  one Godot project per feature (project.godot + .csproj)
+│   ├── path-prefixes/                   scripts/gd/Test.gd, scripts/cs/Test.cs, scenes/test_*.tscn
+│   └── benchmarks/                      own small projects, not part of -All
 └── tools/                               new-feature.ps1, run-checks.ps1, use-engine.ps1
+    ├── shared/checks/                   FeatureTest base (GDScript and C#) and shared fixtures
+    └── templates/                       template for new feature folders
 ```
 
 Create a new feature (guide sample and unit-test project):
@@ -226,7 +226,7 @@ Model: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/cont
 | Section | Content |
 |---|---|
 | Title + Introduction | what the feature does and which problem it solves |
-| References | links to the class reference pages, to the issue and to the feature folder in godot-custom-build-project |
+| References | links to the class reference pages, to the issue and to the feature folder in truelymostwanted-godot-engine-testing |
 | What is not covered | what the feature deliberately cannot do (from "Out of scope") |
 | Steps | one heading per step of use (e.g. "Registering a prefix", "Loading a resource"), each with GDScript, C# and C++ (GDExtension) |
 | Limitations | what does not work, platform differences (from the "Implementation plan") |
