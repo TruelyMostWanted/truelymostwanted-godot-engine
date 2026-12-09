@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TTSVoiceOptionButton" inherits="OptionButton" api_type="core" keywords="tts, text to speech, voice, narrator, accessibility, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the text-to-speech voices of the system.
+	</brief_description>
+	<description>
+		[TTSVoiceOptionButton] is an [OptionButton] that lists "Default" (an empty voice id, the voice of the system) and the voices of [method DisplayServer.tts_get_voices] whose language starts with [member voice_language], as [code]name (language)[/code]. The list is built when the button enters the scene tree and each time the popup opens.
+		Selecting an entry emits [signal voice_selected] with the voice id, which [method DisplayServer.tts_speak] and [TTSPersona] accept. A stored voice that this system does not have stays in the list.
+		[codeblocks]
+		[gdscript]
+		var voices = TTSVoiceOptionButton.new()
+		voices.voice_language = "en"
+		voices.voice_selected.connect(func(voice): print("Voice: ", voice))
+		add_child(voices)
+		[/gdscript]
+		[csharp]
+		var voices = new TtsVoiceOptionButton();
+		voices.VoiceLanguage = "en";
+		voices.VoiceSelected += (voice) =&gt; GD.Print("Voice: ", voice);
+		AddChild(voices);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] With [member ProjectSettings.audio/general/text_to_speech] off, or on a display server without text-to-speech, the button lists only "Default" and is disabled ([method is_tts_available]).
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_tts_available" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the project enables text-to-speech and the display server supports it.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list from the voices of the system. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="voice" type="String" setter="set_voice" getter="get_voice" default="&quot;&quot;">
+			The id of the selected voice. Empty is "Default".
+		</member>
+		<member name="voice_language" type="String" setter="set_voice_language" getter="get_voice_language" default="&quot;&quot;">
+			Lists only voices whose language code starts with this text, for example [code]"en"[/code] for [code]en_US[/code] and [code]en_GB[/code]. Empty lists all voices.
+		</member>
+	</members>
+	<signals>
+		<signal name="voice_selected">
+			<param index="0" name="voice" type="String" />
+			<description>
+				Emitted when the player selects an entry.
+			</description>
+		</signal>
+	</signals>
+</class>
