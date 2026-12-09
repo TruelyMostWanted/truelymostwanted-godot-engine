@@ -13,7 +13,7 @@
 		add_child(gpus)
 		[/gdscript]
 		[csharp]
-		var gpus = new GPUOptionButton();
+		var gpus = new GpuOptionButton();
 		gpus.ApplyToSettings = true;
 		AddChild(gpus);
 		[/csharp]

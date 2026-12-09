@@ -14,7 +14,7 @@
 		add_child(voices)
 		[/gdscript]
 		[csharp]
-		var voices = new TTSVoiceOptionButton();
+		var voices = new TtsVoiceOptionButton();
 		voices.Language = "en";
 		voices.VoiceSelected += (voice) =&gt; GD.Print("Voice: ", voice);
 		AddChild(voices);
