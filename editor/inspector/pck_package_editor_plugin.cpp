@@ -324,11 +324,14 @@ PackedStringArray PCKPackageEditorHelper::remove_removals(const PackedStringArra
 	return result;
 }
 
-// PCKPackageEditor
-
 // PCKPackageBuildDialog
 
 void PCKPackageBuildDialog::popup_for(const Ref<PCKPackage> &p_package) {
+	ERR_FAIL_COND(p_package.is_null());
+	// Another package gets its own default path, never the target of the last one.
+	if (package != p_package) {
+		path_edit->clear();
+	}
 	package = p_package;
 	if (path_edit->get_text().strip_edges().is_empty()) {
 		const String resource_path = package->get_path();
@@ -451,6 +454,8 @@ PCKPackageBuildDialog::PCKPackageBuildDialog() {
 	status_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
 	build_vb->add_child(status_label);
 }
+
+// PCKPackageEditor
 
 void PCKPackageEditor::_queue_update() {
 	if (update_queued) {
