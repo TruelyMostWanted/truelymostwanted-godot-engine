@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
