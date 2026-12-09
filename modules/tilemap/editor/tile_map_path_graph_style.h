@@ -32,7 +32,9 @@
 
 #include "core/math/color.h"
 #include "core/math/math_funcs.h"
+#include "core/math/transform_2d.h"
 #include "core/math/vector2.h"
+#include "core/math/vector2i.h"
 #include "scene/main/canvas_item.h"
 
 // truely-godot-engine: one look for the path graph in the TileMap editor overlay and the TileSet paint view (#785).
@@ -91,6 +93,26 @@ inline bool is_exit_drawn(ExitStyle p_style, real_t p_tile_px) {
 	return p_style != EXIT_STYLE_ARROWS || p_tile_px >= ARROWS_MIN_TILE_PX;
 }
 
+// The tile as it is on screen: the TileSet tile size times the scale of the transform, the smaller side.
+// The size is converted to float first: Vector2i * Vector2 would truncate a 0.5 zoom to 0 (#785).
+inline real_t get_tile_px(const Vector2i &p_tile_size, const Transform2D &p_transform) {
+	const Vector2 tile_size = Vector2(p_tile_size) * p_transform.get_scale().abs();
+	return MIN(tile_size.x, tile_size.y);
+}
+
+// The Edges segment of a cell towards one neighbor, a little inside the cell, in the space of p_center. Straight neighbors
+// get a segment along the border, diagonal ones (both axes of the direction used) a short tick at the corner, so it
+// never leaves the cell.
+inline void get_edge_segment(const Vector2 &p_center, const Vector2 &p_to_neighbor, Vector2 &r_from, Vector2 &r_to) {
+	const real_t length = p_to_neighbor.length();
+	const Vector2 abs_direction = p_to_neighbor.abs();
+	const bool is_diagonal = abs_direction.x > length * 0.2f && abs_direction.y > length * 0.2f;
+	const Vector2 middle = p_center + p_to_neighbor * (is_diagonal ? 0.38f : 0.45f);
+	const Vector2 half = p_to_neighbor.normalized().orthogonal() * (length * (is_diagonal ? 0.1f : 0.3f));
+	r_from = middle - half;
+	r_to = middle + half;
+}
+
 // The exit of a cell towards one neighbor, in screen space. p_center is the cell center and p_to_neighbor the vector
 // from there to the neighbor's center. Arrows run from p_arrow_from to p_arrow_to times p_to_neighbor.
 inline void draw_exit(CanvasItem *p_canvas_item, ExitStyle p_style, const Vector2 &p_center, const Vector2 &p_to_neighbor, bool p_open, real_t p_tile_px, real_t p_scale, real_t p_arrow_from = 0.15, real_t p_arrow_to = 0.45) {
@@ -111,10 +133,11 @@ inline void draw_exit(CanvasItem *p_canvas_item, ExitStyle p_style, const Vector
 	}
 	if (p_style == EXIT_STYLE_EDGES) {
 		// A segment on the edge, a little inside the cell; the neighbor draws its own on its side.
-		const Vector2 middle = p_center + p_to_neighbor * 0.45f;
-		const Vector2 half = direction.orthogonal() * (p_to_neighbor.length() * 0.3f);
-		p_canvas_item->draw_line(middle - half, middle + half, get_outline_color(), width + 2 * outline);
-		p_canvas_item->draw_line(middle - half, middle + half, color, width);
+		Vector2 segment_from;
+		Vector2 segment_to;
+		get_edge_segment(p_center, p_to_neighbor, segment_from, segment_to);
+		p_canvas_item->draw_line(segment_from, segment_to, get_outline_color(), width + 2 * outline);
+		p_canvas_item->draw_line(segment_from, segment_to, color, width);
 		return;
 	}
 

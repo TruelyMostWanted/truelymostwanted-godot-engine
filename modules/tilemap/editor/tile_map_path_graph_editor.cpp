@@ -357,8 +357,7 @@ void TileMapPathGraphEditor::draw(Control *p_overlay, TileMapLayer *p_layer, con
 			p_overlay->draw_string(font, hint_pos, hint, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 1));
 		} else {
 			// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
-			const Vector2 tile_size = tile_set->get_tile_size() * p_xform.get_scale().abs();
-			const real_t tile_px = MIN(tile_size.x, tile_size.y);
+			const real_t tile_px = TileMapPathGraphStyle::get_tile_px(tile_set->get_tile_size(), p_xform);
 			const TileMapPathGraphStyle::ExitStyle exit_style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
 			const Vector2i arrow_end = arrow_rect.get_end();
 			for (int y = arrow_rect.position.y; y < arrow_end.y; y++) {

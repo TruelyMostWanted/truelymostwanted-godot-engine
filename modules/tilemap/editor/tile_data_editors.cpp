@@ -3082,8 +3082,7 @@ void TileDataPathNeighborsEditor::_draw_arrows(CanvasItem *p_canvas_item, const 
 	const int exits = TileMapPathGraph::value_to_neighbors(int(p_tile_data->get(property)));
 
 	// The tile as it is on screen: the sizes of the exits follow the tile size and the zoom.
-	const Vector2 tile_size = tile_set->get_tile_size() * p_transform.get_scale().abs();
-	const real_t tile_px = MIN(tile_size.x, tile_size.y);
+	const real_t tile_px = TileMapPathGraphStyle::get_tile_px(tile_set->get_tile_size(), p_transform);
 
 	const TileMapPathGraphStyle::ExitStyle exit_style = TileMapPathGraphStyle::get_exit_style_from_value(EDITOR_GET(TileMapPathGraphStyle::get_exit_style_setting()));
 	p_canvas_item->draw_set_transform_matrix(Transform2D());
@@ -3137,6 +3136,7 @@ void TileDataPathNeighborsEditor::_click(TileSetAtlasSource *p_atlas_source, con
 
 TileDataPathNeighborsEditor::TileDataPathNeighborsEditor() {
 	TileMapPathGraphExitStyleMenu *exit_style_menu = memnew(TileMapPathGraphExitStyleMenu);
+	exit_style_menu->set_text(TTR("Exit style")); // The icon alone is easy to miss in the Paint properties.
 	exit_style_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &TileDataPathNeighborsEditor::_exit_style_changed).unbind(1));
 	add_child(exit_style_menu);
 }

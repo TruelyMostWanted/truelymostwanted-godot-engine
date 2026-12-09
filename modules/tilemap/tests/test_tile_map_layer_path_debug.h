@@ -147,6 +147,34 @@ TEST_CASE("[TileMapLayer][PathDebug] Arrows are hidden on small tiles, Edges and
 	CHECK(is_exit_drawn(EXIT_STYLE_POINTS, 4));
 }
 
+TEST_CASE("[TileMapLayer][PathDebug] The tile on screen keeps fractional zoom") {
+	using namespace TileMapPathGraphStyle;
+	Transform2D half_zoom;
+	half_zoom.scale(Size2(0.5, 0.5));
+	// A 64 px tile at 50 % zoom is 32 px; an integer product truncated it to 0 and hid the Arrows (#785).
+	CHECK(get_tile_px(Vector2i(64, 64), half_zoom) == doctest::Approx(32));
+	CHECK(is_exit_drawn(EXIT_STYLE_ARROWS, get_tile_px(Vector2i(64, 64), half_zoom)));
+	CHECK(get_tile_px(Vector2i(16, 32), half_zoom) == doctest::Approx(8));
+	Transform2D double_zoom;
+	double_zoom.scale(Size2(2, 2));
+	CHECK(get_tile_px(Vector2i(16, 16), double_zoom) == doctest::Approx(32));
+}
+
+TEST_CASE("[TileMapLayer][PathDebug] Edge segments stay inside the cell, also towards diagonal neighbors") {
+	using namespace TileMapPathGraphStyle;
+	const Vector2 center(100, 100);
+	const Vector2 neighbors[] = { Vector2(64, 0), Vector2(-64, 0), Vector2(0, 64), Vector2(0, -64), Vector2(64, 64), Vector2(-64, 64), Vector2(64, -64), Vector2(-64, -64) };
+	const Rect2 cell(center - Vector2(32, 32), Vector2(64, 64));
+	for (const Vector2 &to_neighbor : neighbors) {
+		Vector2 from;
+		Vector2 to;
+		get_edge_segment(center, to_neighbor, from, to);
+		CHECK(cell.has_point(from));
+		CHECK(cell.has_point(to));
+		CHECK(cell.has_point((from + to) / 2));
+	}
+}
+
 TEST_CASE("[TileMapLayer][PathDebug] The exit style value maps to the enum, a wrong value falls back to Arrows") {
 	using namespace TileMapPathGraphStyle;
 	CHECK(get_exit_style_from_value(0) == EXIT_STYLE_ARROWS);
