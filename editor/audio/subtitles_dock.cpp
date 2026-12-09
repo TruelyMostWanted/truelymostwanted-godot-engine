@@ -1304,19 +1304,19 @@ void SubtitlesDock::_update_levels() {
 	}
 	// Read from the timeline waveform's data: the stream is decoded once for both.
 	timeline_waveform->set_stream(stream);
-	const Ref<AudioWaveformData> data = timeline_waveform->get_data();
-	if (data.is_null() || (levels_stream == stream->get_instance_id() && levels_ready)) {
+	const Ref<AudioWaveformData> waveform_data = timeline_waveform->get_data();
+	if (waveform_data.is_null() || (levels_stream == stream->get_instance_id() && levels_ready)) {
 		return;
 	}
 	// The data is generated in the background and grows: rebuilt until it is complete.
 	levels_stream = stream->get_instance_id();
-	levels_ready = data->is_ready();
-	levels.resize(MAX(0, int(Math::ceil(data->get_length() / LEVEL_WINDOW))));
+	levels_ready = waveform_data->is_ready();
+	levels.resize(MAX(0, int(Math::ceil(waveform_data->get_length() / LEVEL_WINDOW))));
 	float peak = 0.0f;
 	for (int i = 0; i < levels.size(); i++) {
 		const float from = float(i * LEVEL_WINDOW);
 		const float to = float((i + 1) * LEVEL_WINDOW);
-		const float level = MAX(Math::abs(data->get_max(from, to)), Math::abs(data->get_min(from, to)));
+		const float level = MAX(Math::abs(waveform_data->get_max(from, to)), Math::abs(waveform_data->get_min(from, to)));
 		levels.write[i] = level;
 		peak = MAX(peak, level);
 	}
@@ -1479,10 +1479,10 @@ void SubtitlesDock::_timeline_back_draw() {
 void SubtitlesDock::_update_timeline_waveform(real_t p_ruler, real_t p_lane_top, real_t p_end_x) {
 	const real_t left = MAX(real_t(0), _time_to_x(0));
 	const real_t right = MIN(timeline->get_size().width, p_end_x);
-	const bool visible = stream.is_valid() && stream->get_length() > 0.0 && right > left;
-	timeline_waveform->set_visible(visible);
+	const bool show_range = stream.is_valid() && stream->get_length() > 0.0 && right > left;
+	timeline_waveform->set_visible(show_range);
 	timeline_back->queue_redraw();
-	if (!visible) {
+	if (!show_range) {
 		return;
 	}
 	timeline_waveform->set_stream(stream);

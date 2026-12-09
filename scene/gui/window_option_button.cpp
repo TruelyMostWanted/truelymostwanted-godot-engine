@@ -86,9 +86,9 @@ void WindowOptionButton::_on_item_selected(int p_idx) {
 }
 
 void WindowOptionButton::_collect_windows(Node *p_node, LocalVector<Window *> &r_windows) const {
-	Window *window = Object::cast_to<Window>(p_node);
-	if (window != nullptr && Object::cast_to<Popup>(window) == nullptr && window->is_inside_tree() && !window->is_queued_for_deletion()) {
-		r_windows.push_back(window);
+	Window *found = Object::cast_to<Window>(p_node);
+	if (found != nullptr && Object::cast_to<Popup>(found) == nullptr && found->is_inside_tree() && !found->is_queued_for_deletion()) {
+		r_windows.push_back(found);
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		_collect_windows(p_node->get_child(i), r_windows);
@@ -113,11 +113,11 @@ void WindowOptionButton::refresh() {
 	_collect_windows(get_tree()->get_root(), windows);
 	clear();
 	int selected_item = windows.is_empty() ? -1 : 0;
-	for (Window *window : windows) {
-		const String title = window->get_title();
-		add_item(title.is_empty() ? String(window->get_name()) : title);
-		set_item_metadata(get_item_count() - 1, uint64_t(window->get_instance_id()));
-		if (window == previous) {
+	for (Window *listed : windows) {
+		const String title = listed->get_title();
+		add_item(title.is_empty() ? String(listed->get_name()) : title);
+		set_item_metadata(get_item_count() - 1, uint64_t(listed->get_instance_id()));
+		if (listed == previous) {
 			selected_item = get_item_count() - 1;
 		}
 	}

@@ -95,9 +95,9 @@ LocalVector<Vector2i> ResolutionOptionButton::get_listed_resolutions() const {
 		}
 	}
 	if (include_current && display_server != nullptr) {
-		const Vector2i current = display_server->window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
-		if (current.x > 0 && current.y > 0 && !listed.has(current)) {
-			listed.push_back(current);
+		const Vector2i window_size = display_server->window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+		if (window_size.x > 0 && window_size.y > 0 && !listed.has(window_size)) {
+			listed.push_back(window_size);
 		}
 	}
 	// A stored resolution that is not in the list stays visible instead of silently becoming another one.
