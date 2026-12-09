@@ -175,7 +175,8 @@ TEST_CASE("[Audio][AudioStreamWAVResourceFormat] IMA ADPCM and QOA streams are s
 		const Vector<uint8_t> source_bytes = FileAccess::get_file_as_bytes(source_path);
 
 		for (const AudioStreamWAV::Format format : { AudioStreamWAV::FORMAT_IMA_ADPCM, AudioStreamWAV::FORMAT_QOA }) {
-			INFO(stereo ? "stereo " : "mono ", format == AudioStreamWAV::FORMAT_QOA ? "QOA" : "IMA ADPCM");
+			const String case_name = String(stereo ? "stereo " : "mono ") + (format == AudioStreamWAV::FORMAT_QOA ? "QOA" : "IMA ADPCM");
+			INFO(case_name);
 			Dictionary options;
 			options["compress/mode"] = format == AudioStreamWAV::FORMAT_QOA ? 2 : 1;
 			Ref<AudioStreamWAV> compressed = AudioStreamWAV::load_from_buffer(source_bytes, options);
