@@ -976,8 +976,12 @@ static Ref<DataTable> make_drop_table() {
 TEST_CASE("[SceneTree][DataTableGrid] A drop that no cell takes requests a new row") {
 	Ref<DataTable> table = make_drop_table();
 	DataTableGrid *grid = make_grid(table);
-	const Point2 below_rows = grid->get_cell_rect(1, 0).get_center() + Point2(0, 400);
+	grid->set_size(Size2(1500, 300)); // At 400 px the count column lies right of the grid, where no cell is.
+	const Rect2 last_row = grid->get_cell_rect(1, 0);
+	const Point2 below_rows = last_row.get_center() + Point2(0, last_row.size.y * 2);
 	const Point2 count_cell = grid->get_cell_rect(1, 3).get_center();
+	REQUIRE(Rect2(Point2(), grid->get_size()).has_point(below_rows));
+	REQUIRE(Rect2(Point2(), grid->get_size()).has_point(count_cell));
 
 	// Without a connection the drop is refused, as before.
 	CHECK_FALSE(grid->can_drop_data(below_rows, "res://a/b.tres"));
@@ -1002,6 +1006,7 @@ TEST_CASE("[SceneTree][DataTableGrid] A drop that no cell takes requests a new r
 TEST_CASE("[SceneTree][DataTableGrid] A dropped path is written to the cell if the column takes it") {
 	Ref<DataTable> table = make_drop_table();
 	DataTableGrid *grid = make_grid(table);
+	grid->set_size(Size2(1500, 300)); // The count column lies inside the grid.
 	SIGNAL_WATCH(grid, "cell_edited");
 	const Point2 any_cell = grid->get_cell_rect(1, 0).get_center();
 	const Point2 image_cell = grid->get_cell_rect(1, 1).get_center();
