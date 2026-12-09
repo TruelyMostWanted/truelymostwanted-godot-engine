@@ -51,6 +51,7 @@
 #include "editor/plugins/editor_resource_conversion_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_icons.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/texture_rect.h"
@@ -677,6 +678,10 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
 				}
 				new_file_dialog->popup_file_dialog();
 				break;
+			}
+			// Truely: a new InputIconTheme starts with the icons of the Input Map (#198).
+			if (Object::cast_to<InputIconTheme>(resp.ptr())) {
+				editor_fill_default_input_icons(Ref<InputIconTheme>(resp));
 			}
 			EditorNode::setup_built_in_resource(resp, _get_owner_path()); // Assign a base path for built-in Resources.
 

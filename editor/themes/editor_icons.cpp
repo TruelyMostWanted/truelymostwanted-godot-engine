@@ -51,6 +51,33 @@ Ref<DPITexture> editor_generate_icon(int p_index, float p_scale, float p_saturat
 	return DPITexture::create_from_string(editor_icons_sources[p_index], p_scale, p_saturation, p_convert_colors);
 }
 
+static Ref<Texture2D> _get_icon_with_source(const char *p_name) {
+	for (int i = 0; i < editor_icons_count; i++) {
+		if (String(editor_icons_names[i]) == p_name) {
+			// No color map: the source is the dark editor theme's SVG.
+			return DPITexture::create_from_string(editor_icons_sources[i]);
+		}
+	}
+	return Ref<Texture2D>();
+}
+
+void editor_fill_default_input_icons(const Ref<InputIconTheme> &p_theme) {
+	ERR_FAIL_COND(p_theme.is_null());
+	p_theme->set_fallback_key_icon(_get_icon_with_source("Keyboard"));
+	p_theme->set_fallback_mouse_button_icon(_get_icon_with_source("Mouse"));
+	p_theme->set_fallback_joy_button_icon(_get_icon_with_source("JoyButton"));
+	p_theme->set_fallback_joy_axis_icon(_get_icon_with_source("JoyAxis"));
+	p_theme->set_mouse_button_icon(MouseButton::LEFT, _get_icon_with_source("MouseButtonLeft"));
+	p_theme->set_mouse_button_icon(MouseButton::RIGHT, _get_icon_with_source("MouseButtonRight"));
+	p_theme->set_mouse_button_icon(MouseButton::MIDDLE, _get_icon_with_source("MouseButtonMiddle"));
+	p_theme->set_mouse_button_icon(MouseButton::WHEEL_UP, _get_icon_with_source("MouseButtonWheelUp"));
+	p_theme->set_mouse_button_icon(MouseButton::WHEEL_DOWN, _get_icon_with_source("MouseButtonWheelDown"));
+	p_theme->set_mouse_button_icon(MouseButton::WHEEL_LEFT, _get_icon_with_source("MouseButtonWheelLeft"));
+	p_theme->set_mouse_button_icon(MouseButton::WHEEL_RIGHT, _get_icon_with_source("MouseButtonWheelRight"));
+	p_theme->set_mouse_button_icon(MouseButton::MB_XBUTTON1, _get_icon_with_source("MouseButtonXButton1"));
+	p_theme->set_mouse_button_icon(MouseButton::MB_XBUTTON2, _get_icon_with_source("MouseButtonXButton2"));
+}
+
 float get_gizmo_handle_scale(const String &p_gizmo_handle_name, float p_gizmo_handle_scale) {
 	if (p_gizmo_handle_scale > 1.0f) {
 		// The names of the icons that require additional scaling.

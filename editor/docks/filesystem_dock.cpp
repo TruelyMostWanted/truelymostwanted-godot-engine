@@ -66,6 +66,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/shader/shader_create_dialog.h"
+#include "editor/themes/editor_icons.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
 #include "scene/gui/box_container.h"
@@ -2911,6 +2912,11 @@ void FileSystemDock::_resource_created() {
 		node->set_name("Node");
 		scene->pack(node);
 		memdelete(node);
+	}
+
+	// Truely: a new InputIconTheme starts with the icons of the Input Map (#198).
+	if (InputIconTheme *icon_theme = Object::cast_to<InputIconTheme>(r)) {
+		editor_fill_default_input_icons(Ref<InputIconTheme>(icon_theme));
 	}
 
 	EditorNode::get_singleton()->push_item(r);
