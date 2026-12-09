@@ -64,6 +64,13 @@ void AudioWaveformData::_start() {
 	}
 
 	const int64_t peak_count = (frames_total + frames_per_peak - 1) / frames_per_peak;
+	if (peak_count * 2 > int64_t(UINT32_MAX)) {
+		ERR_PRINT(vformat("The stream is too long for %d frames per peak; increase frames_per_peak.", frames_per_peak));
+		frames_total = 0;
+		playback.unref();
+		_finish();
+		return;
+	}
 	peaks.resize(uint32_t(peak_count * 2));
 	const int peaks_per_chunk = MAX(1, CHUNK_FRAMES / frames_per_peak);
 	mix_buffer.resize(uint32_t(peaks_per_chunk * frames_per_peak));
@@ -155,6 +162,7 @@ void AudioWaveformData::_emit_generated() {
 		task_id = WorkerThreadPool::INVALID_TASK_ID;
 	}
 	mix_buffer.clear();
+	playback.unref(); // The decoder state is not needed after the generation.
 	emit_signal(SNAME("generated"));
 }
 

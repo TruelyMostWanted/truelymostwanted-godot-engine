@@ -192,6 +192,7 @@ void AudioWaveform::_draw_waveform() {
 			const Point2 text_position = rect.get_center() - Vector2(text_size.width * 0.5f, text_size.height * 0.5f - font->get_ascent(font_size));
 			draw_string(font, text_position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, theme_cache.waveform_color);
 		}
+		drawn_position = _get_player_position(); // Else INTERNAL_PROCESS redraws every frame.
 		return;
 	}
 

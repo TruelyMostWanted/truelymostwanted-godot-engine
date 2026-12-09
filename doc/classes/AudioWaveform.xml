@@ -4,7 +4,7 @@
 		A control that draws the waveform of an [AudioStream] or of an audio player.
 	</brief_description>
 	<description>
-		[AudioWaveform] draws the waveform of [member stream], or of the stream of the [member player] node. When both are set, the player wins: the control draws the player's current stream, follows its playback position with a playhead and, with [member seek_on_click], seeks the player on a click. [member stream] is only used without a player.
+		[AudioWaveform] draws the waveform of [member stream], or of the stream of the [member player] node. When both are set, the player wins: the control draws the player's current stream, follows its playback position with a playhead and, with [member seek_on_click], seeks a playing player on a click. [member stream] is only used without a player.
 		The waveform is generated in the background by [AudioWaveformData] and fills in while it is generated. Streams without a length (for example [AudioStreamGenerator] or [AudioStreamMicrophone]) show an empty state text, without an error.
 		[codeblocks]
 		[gdscript]
@@ -38,7 +38,7 @@
 			An [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D]. If set, the control draws the player's stream instead of [member stream] and follows its playback position.
 		</member>
 		<member name="seek_on_click" type="bool" setter="set_seek_on_click" getter="is_seek_on_click" default="true">
-			If [code]true[/code], a left click seeks the [member player] to the clicked time. [signal position_clicked] is emitted either way.
+			If [code]true[/code], a left click seeks a playing [member player] to the clicked time (a stopped player does not move). [signal position_clicked] is emitted either way.
 		</member>
 		<member name="show_playhead" type="bool" setter="set_show_playhead" getter="is_playhead_shown" default="true">
 			If [code]true[/code], a line marks the playback position of the [member player].

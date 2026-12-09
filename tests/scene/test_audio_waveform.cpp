@@ -103,7 +103,9 @@ TEST_CASE("[Audio][AudioWaveformData] Peaks follow the samples and generated is 
 	REQUIRE(data.is_valid());
 	SIGNAL_WATCH(data.ptr(), "generated");
 	REQUIRE(wait_until_ready(data));
-	SIGNAL_CHECK("generated", Array({ Array() }));
+	Array no_args;
+	no_args.push_back(Array());
+	SIGNAL_CHECK("generated", no_args);
 	SIGNAL_UNWATCH(data.ptr(), "generated");
 
 	CHECK(data->get_length() == doctest::Approx(1.0));
@@ -174,7 +176,7 @@ TEST_CASE("[SceneTree][Audio][AudioWaveform] A click emits position_clicked with
 	click->set_position(Vector2(100, 25));
 	SIGNAL_WATCH(waveform, "position_clicked");
 	waveform->gui_input(click);
-	SIGNAL_CHECK("position_clicked", Array({ Array({ 1.25 }) }));
+	SIGNAL_CHECK("position_clicked", { { 1.25 } });
 	SIGNAL_UNWATCH(waveform, "position_clicked");
 
 	memdelete(waveform);
