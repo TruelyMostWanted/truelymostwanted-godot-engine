@@ -71,6 +71,11 @@ void Line2DEditor::_action_set_polygon(int p_idx, const Variant &p_previous, con
 	undo_redo->add_undo_method(_node, "set_points", p_previous);
 }
 
+bool Line2DEditorPlugin::handles(Object *p_object) const {
+	// Trail2D points are runtime data, so the point editor stays off for it.
+	return AbstractPolygon2DEditorPlugin::handles(p_object) && !p_object->is_class("Trail2D");
+}
+
 Line2DEditorPlugin::Line2DEditorPlugin() :
 		AbstractPolygon2DEditorPlugin(memnew(Line2DEditor), "Line2D") {
 }
