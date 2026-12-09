@@ -41,6 +41,8 @@ TEST_FORCE_LINK(test_settings_base)
 #include "servers/settings/settings_server.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // MODULE_TEXTURE_STREAMING_ENABLED, MODULE_OPENXR_ENABLED.
+
 namespace TestSettingsBase {
 
 // A domain whose resource extends Resource, like an older script domain: it keeps working, with a warning.
@@ -93,7 +95,9 @@ static const char *DOMAINS[] = {
 	"RenderQualitySettings",
 	"ShadowSettings",
 	"TextureSettings",
-	"TextureStreamingSettings",
+#ifdef MODULE_TEXTURE_STREAMING_ENABLED
+	"TextureStreamingSettings", // Registered only with the texture_streaming module, like its server.
+#endif
 	"TTSPersonaSettings",
 	"WindowSettings",
 #if defined(MODULE_OPENXR_ENABLED) && !defined(XR_DISABLED)
@@ -107,7 +111,7 @@ TEST_CASE("[Settings] Settings is a virtual base that scripts can extend") {
 	CHECK(ClassDB::is_virtual("Settings"));
 }
 
-TEST_CASE("[Settings] The 17 domain resources inherit Settings, the records do not") {
+TEST_CASE("[Settings] The domain resources of this build inherit Settings, the records do not") {
 	for (const char *domain : DOMAINS) {
 		INFO(domain);
 		CHECK(ClassDB::get_parent_class(domain) == "Settings");
