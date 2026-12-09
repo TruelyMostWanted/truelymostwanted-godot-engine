@@ -132,6 +132,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Recursive directory listing**: `DirAccess` lists all files or folders below a path in one C++ call, optionally filtered by extension. In code: `core/io/dir_access.*`. Wiki: [`Recursive-Directory-Listing`](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Recursive-Directory-Listing).
 
+**Device option buttons** (#750): four `OptionButton` menus for an options screen on the pattern of `AudioDeviceOptionButton`, each with `apply_to_settings` and no shared base: `InputDeviceOptionButton` ("Any device", keyboard, mouse, gamepads; writes `InputSettingsServer.first_player_device_id`), `ScreenOptionButton` ("Primary" and the screens; writes `WindowSettingsServer.screen`), `ResolutionOptionButton` (sizes that fit the screen; writes `WindowSettingsServer.window_size`), `GraphicsPresetOptionButton` (presets plus "Custom"; applies the preset).
+
 ### E
 
 
@@ -449,3 +451,4 @@ Feature area to main files. Each class has `doc/classes/<Class>.xml` (module cla
 | Physics intersect rays | `PhysicsIntersectRaysResult2D`, `PhysicsIntersectRaysResult3D`, `intersect_rays_into()` | `servers/physics_3d/queries/physics_intersect_rays_result_3d.*`, `servers/physics_2d/queries/physics_intersect_rays_result_2d.*`, `servers/physics_3d/direct_states/physics_direct_space_state_3d.*`, `servers/physics_2d/direct_states/physics_direct_space_state_2d.*` | test project `physics-intersect-rays`, `tests/servers/test_physics_intersect_rays.cpp` |
 | Memory file, safe replace | `FileAccessBuffer`, `DirAccess::replace_file()` (C++ only) | `core/io/file_access_buffer.*`, `core/io/dir_access.h`, `drivers/windows/dir_access_windows.*` | `tests/core/io/test_file_access_buffer.cpp` |
 | Threaded resource save | `SaveRequest`, `ResourceSaver.save_threaded_request()`, `ResourceFormatSaver::save_to_file()` (C++ only) | `core/io/save_request.*`, `core/io/resource_saver.*`, `core/io/file_access_compressed.*` | `tests/core/io/test_save_request.cpp` |
+| Device option buttons | `InputDeviceOptionButton`, `ScreenOptionButton`, `ResolutionOptionButton`, `GraphicsPresetOptionButton` | `scene/gui/input_device_option_button.*`, `scene/gui/screen_option_button.*`, `scene/gui/resolution_option_button.*`, `scene/gui/graphics_preset_option_button.*` | `tests/scene/test_device_option_buttons.cpp` |

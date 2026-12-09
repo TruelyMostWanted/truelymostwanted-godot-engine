@@ -79,7 +79,9 @@
 #include "scene/gui/graph_edit.h"
 #include "scene/gui/graph_frame.h"
 #include "scene/gui/graph_node.h"
+#include "scene/gui/graphics_preset_option_button.h"
 #include "scene/gui/grid_container.h"
+#include "scene/gui/input_device_option_button.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -95,8 +97,10 @@
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/reference_rect.h"
+#include "scene/gui/resolution_option_button.h"
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/separator.h"
@@ -676,6 +680,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(OptionButton);
 	GDREGISTER_CLASS(LocaleOptionButton);
 	GDREGISTER_CLASS(AudioDeviceOptionButton);
+	GDREGISTER_CLASS(InputDeviceOptionButton);
+	GDREGISTER_CLASS(ScreenOptionButton);
+	GDREGISTER_CLASS(ResolutionOptionButton);
+	GDREGISTER_CLASS(GraphicsPresetOptionButton);
 	GDREGISTER_CLASS(SpinBox);
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputDeviceOptionButton" inherits="OptionButton" api_type="core" keywords="input, device, gamepad, joypad, controller, keyboard, mouse, dropdown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A menu that lists the input devices: any device, keyboard, mouse and the connected gamepads.
+	</brief_description>
+	<description>
+		[InputDeviceOptionButton] is an [OptionButton] that fills itself with "Any device" ([constant DEVICE_ANY]), "Keyboard", "Mouse" and the gamepads of [method Input.get_connected_joypads], by [member show_any], [member show_keyboard], [member show_mouse] and [member show_joypads]. Godot cannot tell several keyboards or mice apart: each is one entry with device [code]0[/code], as [InputEvent] reports them. A gamepad entry shows the icon of [InputIconServer] when one is set.
+		The list is built when the button enters the scene tree, when a gamepad is connected or disconnected ([signal Input.joy_connection_changed]) and each time the popup opens. Selecting an entry emits [signal device_selected]. With [member apply_to_settings] it also sets [method InputSettingsServer.set_first_player_device_id], and the selection follows [signal InputSettingsServer.first_player_device_id_changed]. A stored gamepad that is not connected stays in the list.
+		[codeblocks]
+		[gdscript]
+		var devices = InputDeviceOptionButton.new()
+		devices.apply_to_settings = true
+		devices.device_selected.connect(func(device): print("Player 1 uses device ", device))
+		add_child(devices)
+		[/gdscript]
+		[csharp]
+		var devices = new InputDeviceOptionButton();
+		devices.ApplyToSettings = true;
+		devices.DeviceSelected += (device) =&gt; GD.Print("Player 1 uses device ", device);
+		AddChild(devices);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] In the editor the list stays empty, because its items would be saved into the scene.
+		[b]Note:[/b] On the Web a gamepad shows up after its first button press (a browser rule).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Rebuilds the list from the connected devices. Does nothing in the editor.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="apply_to_settings" type="bool" setter="set_apply_to_settings" getter="is_applying_to_settings" default="false">
+			If [code]true[/code], selecting an entry sets [method InputSettingsServer.set_first_player_device_id], and [member device] follows the settings.
+		</member>
+		<member name="device" type="int" setter="set_device" getter="get_device" default="-1">
+			The selected device: [constant DEVICE_ANY] or a device id. Keyboard, mouse and the first gamepad all have the id [code]0[/code]; for [code]0[/code] the gamepad entry is selected if it is connected.
+		</member>
+		<member name="show_any" type="bool" setter="set_show_any" getter="is_showing_any" default="true">
+			If [code]true[/code], the list starts with "Any device" ([constant DEVICE_ANY]).
+		</member>
+		<member name="show_joypads" type="bool" setter="set_show_joypads" getter="is_showing_joypads" default="true">
+			If [code]true[/code], the connected gamepads are listed.
+		</member>
+		<member name="show_keyboard" type="bool" setter="set_show_keyboard" getter="is_showing_keyboard" default="true">
+			If [code]true[/code], the keyboard is listed as one entry with device [code]0[/code].
+		</member>
+		<member name="show_mouse" type="bool" setter="set_show_mouse" getter="is_showing_mouse" default="true">
+			If [code]true[/code], the mouse is listed as one entry with device [code]0[/code].
+		</member>
+	</members>
+	<signals>
+		<signal name="device_selected">
+			<param index="0" name="device" type="int" />
+			<description>
+				Emitted when the player selects an entry, after the settings were set if [member apply_to_settings] is [code]true[/code].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="DEVICE_ANY" value="-1">
+			The "Any device" entry: every gamepad belongs to the first player.
+		</constant>
+	</constants>
+</class>
