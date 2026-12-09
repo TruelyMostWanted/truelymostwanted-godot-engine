@@ -946,7 +946,12 @@ void DataTableEditor::_update_status() {
 	container->update_status();
 }
 
-void DataTableEditor::_show_error(Error p_error) {
+void DataTableEditor::_show_error(Error p_error, const String &p_reason) {
+	if (p_error != OK && !p_reason.is_empty()) {
+		// A resource table: the resource printed why it refused the edit; its cells show the kept values again.
+		message = vformat(TTR("The edit was not applied: %s"), p_reason.replace("\n", " / "));
+		return;
+	}
 	switch (p_error) {
 		case OK:
 			return;
@@ -960,7 +965,7 @@ void DataTableEditor::_show_error(Error p_error) {
 			message = TTR("This table is a single section or node of the file: it keeps its one row, rows are not added or removed.");
 			break;
 		default:
-			message = TTR("The edit was not applied. The resource says why in the console.");
+			message = TTR("The edit was not applied.");
 			break;
 	}
 }
@@ -1054,7 +1059,8 @@ void DataTableEditor::_update() {
 		container->set_empty_text(String());
 	}
 	if (table.is_valid()) {
-		_show_error(table->take_last_error()); // A write-back that failed (a Key that is taken, a resource that said no).
+		const String reason = table->get_last_error_message();
+		_show_error(table->take_last_error(), reason); // A write-back that failed (a Key that is taken, a resource that said no).
 	}
 
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();

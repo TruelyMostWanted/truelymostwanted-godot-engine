@@ -426,7 +426,7 @@ TEST_CASE("[AchievementsServer] Saves and loads the unlock state in its own file
 	clear_servers();
 }
 
-TEST_CASE("[AchievementsServer] start() and the auto saves need achievements/enabled") {
+TEST_CASE("[AchievementsServer] start() and the auto saves need analytics/achievements/enabled") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	StatisticsServer *statistics = StatisticsServer::get_singleton();
 	clear_servers();
