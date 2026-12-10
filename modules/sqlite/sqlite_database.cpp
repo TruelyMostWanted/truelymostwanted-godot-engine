@@ -456,6 +456,46 @@ TypedArray<SQLiteColumn> SQLiteDatabase::get_columns(const String &p_table) {
 	return columns;
 }
 
+Ref<DataLayout> SQLiteDatabase::get_table_layout(const String &p_table) {
+	if (!_check_table(p_table)) {
+		return Ref<DataLayout>();
+	}
+	TypedArray<DataLayoutColumn> columns;
+	for (const Ref<SQLiteColumn> column : get_columns(p_table)) {
+		Ref<DataLayoutColumn> entry;
+		entry.instantiate();
+		entry->set_name(column->get_name());
+		const String declared = column->get_declared_type().strip_edges();
+		Variant::Type type = Variant::NIL;
+		const Variant::Type named = Variant::get_type_by_name(declared);
+		if (named != Variant::VARIANT_MAX && named != Variant::NIL) {
+			type = named; // `Vector2`, `Color`, ... as the table writer declares them.
+		} else if (declared.to_upper().begins_with("BOOL")) {
+			type = Variant::BOOL;
+		} else {
+			switch (column->get_affinity()) {
+				case SQLiteColumn::AFFINITY_INTEGER:
+					type = Variant::INT;
+					break;
+				case SQLiteColumn::AFFINITY_REAL:
+					type = Variant::FLOAT;
+					break;
+				case SQLiteColumn::AFFINITY_TEXT:
+					type = Variant::STRING;
+					break;
+				default:
+					break;
+			}
+		}
+		entry->set_type(type);
+		columns.push_back(entry);
+	}
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	layout->set_columns(columns);
+	return layout;
+}
+
 PackedStringArray SQLiteDatabase::get_column_names(const String &p_table) {
 	PackedStringArray names;
 	const TypedArray<SQLiteColumn> columns = get_columns(p_table);
@@ -518,6 +558,7 @@ void SQLiteDatabase::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("has_table", "table"), &SQLiteDatabase::has_table);
 	ClassDB::bind_method(D_METHOD("get_columns", "table"), &SQLiteDatabase::get_columns);
 	ClassDB::bind_method(D_METHOD("get_column_names", "table"), &SQLiteDatabase::get_column_names);
+	ClassDB::bind_method(D_METHOD("get_table_layout", "table"), &SQLiteDatabase::get_table_layout);
 	ClassDB::bind_method(D_METHOD("get_column_count", "table"), &SQLiteDatabase::get_column_count);
 	ClassDB::bind_method(D_METHOD("get_row_count", "table"), &SQLiteDatabase::get_row_count);
 
