@@ -50,9 +50,9 @@ class DataMapper : public Object {
 public:
 	// The three enums and the selection of one call, handed down the recursion. The selection is owned by the options.
 	struct Settings {
-		DataMapperOptions::EnumForm enum_form = DataMapperOptions::ENUM_FORM_NAME;
-		DataMapperOptions::ColorForm color_form = DataMapperOptions::COLOR_FORM_HEX;
-		DataMapperOptions::NameCase name_case = DataMapperOptions::NAME_CASE_SNAKE;
+		DataMapperOptions::EnumStyle enum_form = DataMapperOptions::ENUM_FORM_NAME;
+		DataMapperOptions::ColorStyle color_form = DataMapperOptions::COLOR_FORM_HEX;
+		DataMapperOptions::NameStyle name_case = DataMapperOptions::NAME_CASE_SNAKE;
 		const PropertySelection *selection = nullptr;
 		// The object whose variables are mapped (a Node of a scene); the hooks below need it. Null: Node variables are unsupported.
 		Object *holder = nullptr;

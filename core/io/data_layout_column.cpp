@@ -51,12 +51,12 @@ Variant::Type DataLayoutColumn::get_value_type() const {
 	return value_type;
 }
 
-void DataLayoutColumn::set_kind(Kind p_kind) {
+void DataLayoutColumn::set_kind(ColumnKind p_kind) {
 	kind = p_kind;
 	emit_changed();
 }
 
-DataLayoutColumn::Kind DataLayoutColumn::get_kind() const {
+DataLayoutColumn::ColumnKind DataLayoutColumn::get_kind() const {
 	return kind;
 }
 
@@ -78,7 +78,7 @@ StringName DataLayoutColumn::get_object_class() const {
 	return object_class;
 }
 
-DataLayoutColumn::Kind DataLayoutColumn::get_effective_kind() const {
+DataLayoutColumn::ColumnKind DataLayoutColumn::get_effective_kind() const {
 	bool valid = true;
 	switch (kind) {
 		case KIND_NONE:
@@ -103,7 +103,7 @@ DataLayoutColumn::Kind DataLayoutColumn::get_effective_kind() const {
 
 PropertyInfo DataLayoutColumn::to_property_info() const {
 	PropertyInfo info(value_type, name);
-	const Kind effective = get_effective_kind();
+	const ColumnKind effective = get_effective_kind();
 	switch (effective) {
 		case KIND_ENUM:
 		case KIND_FLAGS: {

@@ -122,7 +122,7 @@ bool DataMapper::is_reserved_name(const String &p_name) {
 	return p_name == "key" || p_name == "index" || p_name == "parent" || p_name == "value";
 }
 
-static String _convert_name(const String &p_name, DataMapperOptions::NameCase p_case) {
+static String _convert_name(const String &p_name, DataMapperOptions::NameStyle p_case) {
 	switch (p_case) {
 		case DataMapperOptions::NAME_CASE_AS_DECLARED:
 			return p_name;
@@ -695,7 +695,7 @@ static Variant::Type _dm_packed_element_type(Variant::Type p_type) {
 
 // ---- Colors ----
 
-static Variant _dm_color_to_plain(const Color &p_color, DataMapperOptions::ColorForm p_form) {
+static Variant _dm_color_to_plain(const Color &p_color, DataMapperOptions::ColorStyle p_form) {
 	if (p_form == DataMapperOptions::COLOR_FORM_HEX) {
 		const String html = "#" + p_color.to_html(p_color.a != 1.0f);
 		if (Color::html(html) == p_color) {

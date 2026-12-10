@@ -20,7 +20,7 @@
 		<member name="enum_names" type="PackedStringArray" setter="set_enum_names" getter="get_enum_names" default="PackedStringArray()">
 			The names of an enum or flags column, as [code skip-lint]weapon[/code] or [code skip-lint]weapon:5[/code].
 		</member>
-		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="DataLayoutColumn.Kind" default="0">
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="DataLayoutColumn.ColumnKind" default="0">
 			The kind of the column.
 		</member>
 		<member name="name" type="StringName" setter="set_column_name" getter="get_column_name" default="&amp;&quot;&quot;">
@@ -34,19 +34,19 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="KIND_NONE" value="0" enum="Kind">
+		<constant name="KIND_NONE" value="0" enum="ColumnKind">
 			No kind: the type says it all.
 		</constant>
-		<constant name="KIND_ENUM" value="1" enum="Kind">
+		<constant name="KIND_ENUM" value="1" enum="ColumnKind">
 			An [int] that is an enum; see [member enum_names].
 		</constant>
-		<constant name="KIND_FLAGS" value="2" enum="Kind">
+		<constant name="KIND_FLAGS" value="2" enum="ColumnKind">
 			An [int] that holds flags; see [member enum_names].
 		</constant>
-		<constant name="KIND_RESOURCE_PATH" value="3" enum="Kind">
+		<constant name="KIND_RESOURCE_PATH" value="3" enum="ColumnKind">
 			A path to a resource: [constant TYPE_OBJECT] with a class, or [constant TYPE_STRING] for a file.
 		</constant>
-		<constant name="KIND_NODE_PATH" value="4" enum="Kind">
+		<constant name="KIND_NODE_PATH" value="4" enum="ColumnKind">
 			A node held as a path: [constant TYPE_OBJECT] with a node class.
 		</constant>
 	</constants>

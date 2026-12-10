@@ -352,7 +352,7 @@ Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
 				}
 				continue;
 			}
-			const DataLayoutColumn::Kind kind = part ? DataLayoutColumn::KIND_NONE : column->get_effective_kind();
+			const DataLayoutColumn::ColumnKind kind = part ? DataLayoutColumn::KIND_NONE : column->get_effective_kind();
 			typed[key] = (kind == DataLayoutColumn::KIND_ENUM || kind == DataLayoutColumn::KIND_FLAGS) ? cell : value; // Enums stay names.
 		}
 		out.push_back(typed);

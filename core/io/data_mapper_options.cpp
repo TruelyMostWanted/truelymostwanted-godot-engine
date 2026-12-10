@@ -49,36 +49,36 @@ Ref<DataMapperOptions> DataMapperOptions::create_from_project_settings() {
 	const int enum_value = settings->get_setting_with_override(SETTING_ENUM_FORM);
 	const int color_value = settings->get_setting_with_override(SETTING_COLOR_FORM);
 	const int case_value = settings->get_setting_with_override(SETTING_NAME_CASE);
-	options->enum_form = EnumForm(CLAMP(enum_value, 0, int(ENUM_FORM_NUMBER)));
-	options->color_form = ColorForm(CLAMP(color_value, 0, int(COLOR_FORM_PARTS)));
-	options->name_case = NameCase(CLAMP(case_value, 0, int(NAME_CASE_PASCAL)));
+	options->enum_form = EnumStyle(CLAMP(enum_value, 0, int(ENUM_FORM_NUMBER)));
+	options->color_form = ColorStyle(CLAMP(color_value, 0, int(COLOR_FORM_PARTS)));
+	options->name_case = NameStyle(CLAMP(case_value, 0, int(NAME_CASE_PASCAL)));
 	return options;
 }
 
-void DataMapperOptions::set_enum_form(EnumForm p_form) {
+void DataMapperOptions::set_enum_form(EnumStyle p_form) {
 	enum_form = p_form;
 	emit_changed();
 }
 
-DataMapperOptions::EnumForm DataMapperOptions::get_enum_form() const {
+DataMapperOptions::EnumStyle DataMapperOptions::get_enum_form() const {
 	return enum_form;
 }
 
-void DataMapperOptions::set_color_form(ColorForm p_form) {
+void DataMapperOptions::set_color_form(ColorStyle p_form) {
 	color_form = p_form;
 	emit_changed();
 }
 
-DataMapperOptions::ColorForm DataMapperOptions::get_color_form() const {
+DataMapperOptions::ColorStyle DataMapperOptions::get_color_form() const {
 	return color_form;
 }
 
-void DataMapperOptions::set_name_case(NameCase p_case) {
+void DataMapperOptions::set_name_case(NameStyle p_case) {
 	name_case = p_case;
 	emit_changed();
 }
 
-DataMapperOptions::NameCase DataMapperOptions::get_name_case() const {
+DataMapperOptions::NameStyle DataMapperOptions::get_name_case() const {
 	return name_case;
 }
 

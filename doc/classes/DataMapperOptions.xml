@@ -17,42 +17,42 @@
 		</method>
 	</methods>
 	<members>
-		<member name="color_form" type="int" setter="set_color_form" getter="get_color_form" enum="DataMapperOptions.ColorForm" default="0">
-			How a [Color] is written. See [enum ColorForm].
+		<member name="color_form" type="int" setter="set_color_form" getter="get_color_form" enum="DataMapperOptions.ColorStyle" default="0">
+			How a [Color] is written. See [enum ColorStyle].
 		</member>
-		<member name="enum_form" type="int" setter="set_enum_form" getter="get_enum_form" enum="DataMapperOptions.EnumForm" default="0">
-			How an enum variable is written. See [enum EnumForm].
+		<member name="enum_form" type="int" setter="set_enum_form" getter="get_enum_form" enum="DataMapperOptions.EnumStyle" default="0">
+			How an enum variable is written. See [enum EnumStyle].
 		</member>
-		<member name="name_case" type="int" setter="set_name_case" getter="get_name_case" enum="DataMapperOptions.NameCase" default="0">
-			The case of variable names. See [enum NameCase].
+		<member name="name_case" type="int" setter="set_name_case" getter="get_name_case" enum="DataMapperOptions.NameStyle" default="0">
+			The case of variable names. See [enum NameStyle].
 		</member>
 		<member name="selection" type="PropertySelection" setter="set_selection" getter="get_selection">
 			The variables that are taken. [code]null[/code] takes all stored variables.
 		</member>
 	</members>
 	<constants>
-		<constant name="ENUM_FORM_NAME" value="0" enum="EnumForm">
+		<constant name="ENUM_FORM_NAME" value="0" enum="EnumStyle">
 			The name of the constant: [code]"RARE"[/code].
 		</constant>
-		<constant name="ENUM_FORM_NUMBER" value="1" enum="EnumForm">
+		<constant name="ENUM_FORM_NUMBER" value="1" enum="EnumStyle">
 			The number of the constant.
 		</constant>
-		<constant name="COLOR_FORM_HEX" value="0" enum="ColorForm">
+		<constant name="COLOR_FORM_HEX" value="0" enum="ColorStyle">
 			A hex code: [code]"#ff8000"[/code], with the alpha digits only if the alpha is not 1.
 		</constant>
-		<constant name="COLOR_FORM_PARTS" value="1" enum="ColorForm">
+		<constant name="COLOR_FORM_PARTS" value="1" enum="ColorStyle">
 			A dictionary with [code]r[/code], [code]g[/code], [code]b[/code] and [code]a[/code].
 		</constant>
-		<constant name="NAME_CASE_SNAKE" value="0" enum="NameCase">
+		<constant name="NAME_CASE_SNAKE" value="0" enum="NameStyle">
 			[code]unit_price[/code].
 		</constant>
-		<constant name="NAME_CASE_AS_DECLARED" value="1" enum="NameCase">
+		<constant name="NAME_CASE_AS_DECLARED" value="1" enum="NameStyle">
 			The name as the variable is declared.
 		</constant>
-		<constant name="NAME_CASE_CAMEL" value="2" enum="NameCase">
+		<constant name="NAME_CASE_CAMEL" value="2" enum="NameStyle">
 			[code]unitPrice[/code].
 		</constant>
-		<constant name="NAME_CASE_PASCAL" value="3" enum="NameCase">
+		<constant name="NAME_CASE_PASCAL" value="3" enum="NameStyle">
 			[code]UnitPrice[/code].
 		</constant>
 	</constants>

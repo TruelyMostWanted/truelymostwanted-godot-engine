@@ -38,7 +38,7 @@ class DataLayoutColumn : public Resource {
 	GDCLASS(DataLayoutColumn, Resource);
 
 public:
-	enum Kind {
+	enum ColumnKind {
 		KIND_NONE,
 		KIND_ENUM,
 		KIND_FLAGS,
@@ -49,7 +49,7 @@ public:
 private:
 	StringName name;
 	Variant::Type value_type = Variant::NIL;
-	Kind kind = KIND_NONE;
+	ColumnKind kind = KIND_NONE;
 	PackedStringArray enum_names;
 	StringName object_class;
 
@@ -62,18 +62,18 @@ public:
 	// TYPE_MAX and values out of range are refused.
 	void set_value_type(Variant::Type p_type);
 	Variant::Type get_value_type() const;
-	void set_kind(Kind p_kind);
-	Kind get_kind() const;
+	void set_kind(ColumnKind p_kind);
+	ColumnKind get_kind() const;
 	void set_enum_names(const PackedStringArray &p_names);
 	PackedStringArray get_enum_names() const;
 	void set_object_class(const StringName &p_class);
 	StringName get_object_class() const;
 
 	// The kind that counts: a pair of value_type and kind that is not valid acts as KIND_NONE, with a warning.
-	Kind get_effective_kind() const;
+	ColumnKind get_effective_kind() const;
 	// name, value_type, hint, hint_string, class_name, usage: the stock inspector editors take it.
 	Dictionary get_property_info() const;
 	PropertyInfo to_property_info() const;
 };
 
-VARIANT_ENUM_CAST(DataLayoutColumn::Kind);
+VARIANT_ENUM_CAST(DataLayoutColumn::ColumnKind);

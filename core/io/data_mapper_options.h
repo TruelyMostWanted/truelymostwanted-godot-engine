@@ -41,17 +41,17 @@ class DataMapperOptions : public Resource {
 	GDCLASS(DataMapperOptions, Resource);
 
 public:
-	enum EnumForm {
+	enum EnumStyle {
 		ENUM_FORM_NAME,
 		ENUM_FORM_NUMBER,
 	};
 
-	enum ColorForm {
+	enum ColorStyle {
 		COLOR_FORM_HEX,
 		COLOR_FORM_PARTS,
 	};
 
-	enum NameCase {
+	enum NameStyle {
 		NAME_CASE_SNAKE,
 		NAME_CASE_AS_DECLARED,
 		NAME_CASE_CAMEL,
@@ -63,9 +63,9 @@ public:
 	static constexpr const char *SETTING_NAME_CASE = "data_files/mapping/name_case";
 
 private:
-	EnumForm enum_form = ENUM_FORM_NAME;
-	ColorForm color_form = COLOR_FORM_HEX;
-	NameCase name_case = NAME_CASE_SNAKE;
+	EnumStyle enum_form = ENUM_FORM_NAME;
+	ColorStyle color_form = COLOR_FORM_HEX;
+	NameStyle name_case = NAME_CASE_SNAKE;
 	Ref<PropertySelection> selection;
 
 protected:
@@ -75,19 +75,19 @@ public:
 	static void register_settings();
 	static Ref<DataMapperOptions> create_from_project_settings();
 
-	void set_enum_form(EnumForm p_form);
-	EnumForm get_enum_form() const;
+	void set_enum_form(EnumStyle p_form);
+	EnumStyle get_enum_form() const;
 
-	void set_color_form(ColorForm p_form);
-	ColorForm get_color_form() const;
+	void set_color_form(ColorStyle p_form);
+	ColorStyle get_color_form() const;
 
-	void set_name_case(NameCase p_case);
-	NameCase get_name_case() const;
+	void set_name_case(NameStyle p_case);
+	NameStyle get_name_case() const;
 
 	void set_selection(const Ref<PropertySelection> &p_selection);
 	Ref<PropertySelection> get_selection() const;
 };
 
-VARIANT_ENUM_CAST(DataMapperOptions::EnumForm);
-VARIANT_ENUM_CAST(DataMapperOptions::ColorForm);
-VARIANT_ENUM_CAST(DataMapperOptions::NameCase);
+VARIANT_ENUM_CAST(DataMapperOptions::EnumStyle);
+VARIANT_ENUM_CAST(DataMapperOptions::ColorStyle);
+VARIANT_ENUM_CAST(DataMapperOptions::NameStyle);
