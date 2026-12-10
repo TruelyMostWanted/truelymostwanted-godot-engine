@@ -203,6 +203,12 @@ TEST_CASE("[DataMapper] Enum names are lower case without the shared prefix") {
 	item->set_kind(1);
 	const Dictionary values = DataMapper::get_singleton()->try_to_values(item)->get_value();
 	CHECK(values["kind"] == "shield");
+
+	// A GDScript enum export capitalizes the names: "CATEGORY_HEAVY_ARMOR" becomes "Category Heavy Armor".
+	PackedStringArray names;
+	PackedInt64Array numbers;
+	CHECK(DataMapper::get_enum_names(PropertyInfo(Variant::INT, "category", PROPERTY_HINT_ENUM, "Category Weapon:0,Category Heavy Armor:1"), names, numbers));
+	CHECK(names == PackedStringArray({ "weapon", "heavy_armor" }));
 }
 
 TEST_CASE("[DataMapper] A bad value gives a DataResult with the variable") {
