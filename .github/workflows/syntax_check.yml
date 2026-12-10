@@ -39,8 +39,16 @@ jobs:
 
       - name: Check changed files
         env:
+          # PR: its base. Push: the pushed range. Dispatch or new branch (no usable "before"): the merge base
+          # with truely-godot-engine, so that a feature branch checks all of its files, not only the last commit.
           BASE_REF: >-
             ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
-            || github.event.before != '0000000000000000000000000000000000000000' && github.event.before
-            || 'HEAD~1' }}
-        run: python truely/ci_syntax_check.py --config ${{ matrix.config }} --compiler ${{ matrix.compiler }} --base "$BASE_REF"
+            || github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before
+            || '' }}
+        run: |
+          if [ -z "$BASE_REF" ]; then
+            git fetch --no-tags origin truely-godot-engine
+            BASE_REF=$(git merge-base HEAD FETCH_HEAD || git rev-parse HEAD~1)
+          fi
+          echo "Base of the change: $BASE_REF"
+          python truely/ci_syntax_check.py --config ${{ matrix.config }} --compiler ${{ matrix.compiler }} --base "$BASE_REF"
