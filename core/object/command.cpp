@@ -30,7 +30,7 @@
 
 #include "command.h"
 
-#include "core/io/data_table_column.h"
+#include "core/io/data_layout.h"
 #include "core/io/number_text.h"
 #include "core/object/class_db.h"
 
@@ -50,14 +50,14 @@ String Command::kind_name(CommandKind p_kind) {
 	return itos(p_kind);
 }
 
-void Command::get_enum_items(const DataTableColumn *p_column, PackedStringArray &r_names, Vector<int64_t> &r_values) {
+void Command::get_enum_items(const DataLayoutColumn *p_column, PackedStringArray &r_names, Vector<int64_t> &r_values) {
 	r_names.clear();
 	r_values.clear();
-	if (!p_column || p_column->get_hint() != PROPERTY_HINT_ENUM) {
+	if (!p_column || p_column->get_effective_kind() != DataLayoutColumn::KIND_ENUM) {
 		return;
 	}
 	int64_t next = 0;
-	for (const String &item : p_column->get_hint_string().split(",", false)) {
+	for (const String &item : p_column->get_enum_names()) {
 		const int colon = item.rfind_char(':');
 		String item_name = item.strip_edges();
 		if (colon != -1 && item.substr(colon + 1).strip_edges().is_valid_int()) {
@@ -101,9 +101,19 @@ void Command::set_call_name(const StringName &p_call_name) {
 	emit_changed();
 }
 
-void Command::set_parameters(const Ref<DataTableSchema> &p_parameters) {
+void Command::set_parameters(const Ref<DataLayout> &p_parameters) {
 	parameters = p_parameters;
 	emit_changed();
+}
+
+void Command::set_default_values(const Array &p_values) {
+	default_values = p_values;
+	emit_changed();
+}
+
+int Command::get_first_optional() const {
+	const int count = parameters.is_valid() ? parameters->get_columns().size() : 0;
+	return MAX(0, count - default_values.size());
 }
 
 void Command::set_description(const String &p_description) {
@@ -126,10 +136,10 @@ int Command::get_enum_column() const {
 	if (parameters.is_null()) {
 		return -1;
 	}
-	const TypedArray<DataTableColumn> columns = parameters->get_columns();
+	const TypedArray<DataLayoutColumn> columns = parameters->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
-		if (column.is_valid() && column->get_hint() == PROPERTY_HINT_ENUM) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_valid() && column->get_effective_kind() == DataLayoutColumn::KIND_ENUM) {
 			return i;
 		}
 	}
@@ -141,21 +151,23 @@ String Command::get_usage() const {
 	if (parameters.is_null()) {
 		return usage;
 	}
-	const TypedArray<DataTableColumn> columns = parameters->get_columns();
+	const TypedArray<DataLayoutColumn> columns = parameters->get_columns();
+	const int first_optional = get_first_optional();
 	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
+		const Ref<DataLayoutColumn> column = columns[i];
 		if (column.is_null()) {
 			continue;
 		}
 		PackedStringArray names;
 		Vector<int64_t> values;
 		get_enum_items(column.ptr(), names, values);
-		String text = String(column->get_column_name()) + ": " + (names.is_empty() ? Variant::get_type_name(column->get_value_type()) : String("|").join(names));
-		if (column->is_required()) {
+		String text = String(column->get_name()) + ": " + (names.is_empty() ? Variant::get_type_name(column->get_type()) : String("|").join(names));
+		if (i < first_optional) {
 			usage += " <" + text + ">";
 		} else {
-			if (column->get_default_value().get_type() != Variant::NIL) {
-				text += " = " + String(column->get_default_value());
+			const Variant &default_value = default_values[i - first_optional];
+			if (default_value.get_type() != Variant::NIL) {
+				text += " = " + String(default_value);
 			}
 			usage += " [" + text + "]";
 		}
@@ -178,6 +190,8 @@ void Command::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_call_name"), &Command::get_call_name);
 	ClassDB::bind_method(D_METHOD("set_parameters", "parameters"), &Command::set_parameters);
 	ClassDB::bind_method(D_METHOD("get_parameters"), &Command::get_parameters);
+	ClassDB::bind_method(D_METHOD("set_default_values", "default_values"), &Command::set_default_values);
+	ClassDB::bind_method(D_METHOD("get_default_values"), &Command::get_default_values);
 	ClassDB::bind_method(D_METHOD("set_description", "description"), &Command::set_description);
 	ClassDB::bind_method(D_METHOD("get_description"), &Command::get_description);
 	ClassDB::bind_method(D_METHOD("get_full_name"), &Command::get_full_name);
@@ -189,7 +203,8 @@ void Command::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "kind", PROPERTY_HINT_ENUM, "Chat:1,Gameplay:2,Debug:4,API:8,Cheat:16"), "set_kind", "get_kind");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "flags", PROPERTY_HINT_FLAGS, "Hidden,Short Values"), "set_flags", "get_flags");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "call_name"), "set_call_name", "get_call_name");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "parameters", PROPERTY_HINT_RESOURCE_TYPE, DataTableSchema::get_class_static()), "set_parameters", "get_parameters");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "parameters", PROPERTY_HINT_RESOURCE_TYPE, DataLayout::get_class_static()), "set_parameters", "get_parameters");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "default_values"), "set_default_values", "get_default_values");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "description", PROPERTY_HINT_MULTILINE_TEXT), "set_description", "get_description");
 
 	BIND_BITFIELD_FLAG(KIND_CHAT);

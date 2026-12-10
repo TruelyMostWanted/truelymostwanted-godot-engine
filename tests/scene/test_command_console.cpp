@@ -39,7 +39,7 @@ TEST_FORCE_LINK(test_command_console)
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_map.h"
-#include "core/io/data_table_column.h"
+#include "core/io/data_layout.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
 #include "core/object/command_server.h"
@@ -82,27 +82,31 @@ static String _say(const Dictionary &p_arguments) {
 	return "said " + String(p_arguments["Text"]);
 }
 
-static Ref<DataTableColumn> _column(const String &p_name, Variant::Type p_type, PropertyHint p_hint = PROPERTY_HINT_NONE, const String &p_hint_string = String()) {
-	Ref<DataTableColumn> column;
+static Ref<DataLayoutColumn> _column(const String &p_name, Variant::Type p_type, const PackedStringArray &p_enum_names = PackedStringArray()) {
+	Ref<DataLayoutColumn> column;
 	column.instantiate();
-	column->set_column_name(p_name);
-	column->set_value_type(p_type);
-	column->set_hint(p_hint);
-	column->set_hint_string(p_hint_string);
+	column->set_name(p_name);
+	column->set_type(p_type);
+	if (!p_enum_names.is_empty()) {
+		column->set_kind(DataLayoutColumn::KIND_ENUM);
+		column->set_enum_names(p_enum_names);
+	}
 	return column;
 }
 
-static Ref<Command> _command(const String &p_domain, const Vector<Ref<DataTableColumn>> &p_columns) {
+static Ref<Command> _command(const String &p_domain, const Vector<Ref<DataLayoutColumn>> &p_columns) {
 	Ref<Command> command;
 	command.instantiate();
 	command->set_domain(p_domain);
 	command->set_call_name("test/say");
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	for (const Ref<DataTableColumn> &column : p_columns) {
-		schema->add_column(column);
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	TypedArray<DataLayoutColumn> columns;
+	for (const Ref<DataLayoutColumn> &column : p_columns) {
+		columns.push_back(column);
 	}
-	command->set_parameters(schema);
+	layout->set_columns(columns);
+	command->set_parameters(layout);
 	return command;
 }
 
@@ -138,7 +142,7 @@ struct Fixture {
 		callable_id = CallableServer::get_singleton()->register_callable("test/say", callable_mp_static(&_say));
 		TypedArray<Command> list;
 		list.push_back(_command("say", { _column("Text", Variant::STRING) }));
-		list.push_back(_command("teleport", { _column("Place", Variant::STRING, PROPERTY_HINT_ENUM, "Home,Work") }));
+		list.push_back(_command("teleport", { _column("Place", Variant::INT, PackedStringArray({ "Home", "Work" })) }));
 		list.push_back(_command("tele_b", {}));
 		list.push_back(_command("other", {}));
 		for (int i = 0; i < p_extra; i++) {

@@ -8,31 +8,32 @@
 		Put the commands of one part of a game into a [Commands] resource and register it with [method CommandServer.add_commands]. A change of a registered [Command] is picked up on the next run.
 		[codeblocks]
 		[gdscript]
-		var amount = DataTableColumn.new()
+		var amount = DataLayoutColumn.new()
 		amount.name = &amp;"ItemAmount"
 		amount.type = TYPE_INT
-		amount.default_value = 1
-		var schema = DataTableSchema.new()
-		schema.add_column(amount)
+		var layout = DataLayout.new()
+		layout.columns = [amount]
 
 		var command = Command.new()
 		command.domain = "item"
 		command.name = "add"
 		command.call_name = &amp;"add_item_to_player_inventory"
-		command.parameters = schema
+		command.parameters = layout
+		command.default_values = [1]
 		print(command.get_usage()) # Prints "/item add [ItemAmount: int = 1]".
 		[/gdscript]
 		[csharp]
-		var amount = new DataTableColumn { Name = "ItemAmount", Type = Variant.Type.Int, DefaultValue = 1 };
-		var schema = new DataTableSchema();
-		schema.AddColumn(amount);
+		var amount = new DataLayoutColumn { Name = "ItemAmount", Type = Variant.Type.Int };
+		var layout = new DataLayout();
+		layout.Columns = new Godot.Collections.Array&lt;DataLayoutColumn&gt; { amount };
 
 		var command = new Command
 		{
 			Domain = "item",
 			Name = "add",
 			CallName = "add_item_to_player_inventory",
-			Parameters = schema,
+			Parameters = layout,
+			DefaultValues = new Godot.Collections.Array { 1 },
 		};
 		GD.Print(command.GetUsage()); // Prints "/item add [ItemAmount: int = 1]".
 		[/csharp]
@@ -50,7 +51,7 @@
 		<method name="get_usage" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the usage text built from [method get_full_name] and [member parameters]: [code]&lt;Name: type&gt;[/code] for a required column, [code][Name: type = default][/code] for an optional one, and the values [code]a|b|c[/code] instead of the type for an enum column. Example: [code]/item add &lt;ItemName: String&gt; [ItemAmount: int = 1][/code].
+				Returns the usage text built from [method get_full_name] and [member parameters]: [code]&lt;Name: type&gt;[/code] for a required parameter, [code][Name: type = default][/code] for an optional one (one with a value in [member default_values]), and the values [code]a|b|c[/code] instead of the type for an enum column ([constant DataLayoutColumn.KIND_ENUM]). Example: [code]/item add &lt;ItemName: String&gt; [ItemAmount: int = 1][/code].
 			</description>
 		</method>
 	</methods>
@@ -59,7 +60,10 @@
 			The [CallableServer] name the command calls. The callable receives one [Dictionary] with a value per column of [member parameters]; its return value becomes [member CommandResult.value].
 		</member>
 		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
-			What the command does, shown by [code]/help[/code]. Describe the parameters in [member DataTableColumn.description] instead.
+			What the command does, shown by [code]/help[/code].
+		</member>
+		<member name="default_values" type="Array" setter="set_default_values" getter="get_default_values" default="[]">
+			The values of the last parameters, like the default arguments of a method: with three parameters and one value, the third parameter is optional and takes that value. A parameter without a value is required. A [code]null[/code] value gives the empty value of the type.
 		</member>
 		<member name="domain" type="String" setter="set_domain" getter="get_domain" default="&quot;&quot;">
 			The first word of the line, for example [code]item[/code] in [code]/item add torch[/code]. Must not be empty or [code]help[/code]. Several commands share a domain.
@@ -73,8 +77,8 @@
 		<member name="name" type="String" setter="set_command_name" getter="get_command_name" default="&quot;&quot;">
 			The words after [member domain], for example [code]add[/code] or [code]slot[/code]. Several words are allowed; among the commands of a domain, the longest matching name wins. An empty name is the command of the domain alone, for example [code]/reload[/code].
 		</member>
-		<member name="parameters" type="DataTableSchema" setter="set_parameters" getter="get_parameters">
-			One column per parameter, in order: [member DataTableColumn.name] is the key in the [Dictionary], [member DataTableColumn.type] the type, [member DataTableColumn.required] and [member DataTableColumn.default_value] decide what a missing word means, and the hint ([constant PROPERTY_HINT_RANGE], [constant PROPERTY_HINT_ENUM]) checks the value. An enum column also takes the value names, case-insensitive. A missing optional word without a default gets the empty value of the type.
+		<member name="parameters" type="DataLayout" setter="set_parameters" getter="get_parameters">
+			One column per parameter, in order: [member DataLayoutColumn.name] is the key in the [Dictionary] and [member DataLayoutColumn.type] the type. [member default_values] decides what a missing word means. An enum column ([constant DataLayoutColumn.KIND_ENUM]) takes its names, case-insensitive.
 		</member>
 		<member name="subcommand" type="String" setter="set_subcommand" getter="get_subcommand" default="&quot;&quot;">
 			An optional word after [member name] that picks a variant, for example [code]set[/code] in [code]/item slot set 1 torch[/code]. The command with an empty subcommand is the default variant; it runs when the next word is not a subcommand.
