@@ -355,7 +355,7 @@ TEST_CASE("[DataResult] The fields of create()") {
 	warnings.push_back("w");
 	const Ref<DataResult> result = DataResult::create(5, ERR_PARSE_ERROR, "bad", 3, 4, "a.b", warnings);
 	CHECK_FALSE(result->is_ok());
-	CHECK(result->get_value() == Variant(5));
+	CHECK(result->get_value() == Variant()); // An error result never carries a value.
 	CHECK(result->get_error() == ERR_PARSE_ERROR);
 	CHECK(result->get_error_message() == "bad");
 	CHECK(result->get_error_line() == 3);
