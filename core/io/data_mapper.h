@@ -65,6 +65,12 @@ public:
 	static NodeToPathHook node_to_path;
 	static PathToNodeHook path_to_node;
 
+	// The variables of `p_object` that a mapping call takes (stored, without engine state), with the enum of integer variables
+	// resolved from the getter of an engine class (see DataMapper::_resolve_enum_info).
+	static void get_mapped_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
+	// The enum of an integer variable: the names as the mapper writes them (lower case, without the shared prefix) and the values.
+	// False if the variable is no enum. `p_hint_flags` also reads PROPERTY_HINT_FLAGS.
+	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);
 	// Column names the flat tables reserve; a variable with one of these names collides.
 	static bool is_reserved_name(const String &p_name);
 

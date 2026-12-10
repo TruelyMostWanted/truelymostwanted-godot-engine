@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataLayout" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The names and types of one record.
+	</brief_description>
+	<description>
+		A [DataLayout] holds the [member columns] of a record: names and types only, no defaults and no rules. Formats that hold no types (CSV, INI, XML) and the data docks use it. A layout file named [code]name_data_layout.ext[/code] next to the data file holds the columns as a record set.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_class" qualifiers="static">
+			<return type="DataLayout" />
+			<param index="0" name="type" type="Variant" />
+			<param index="1" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Returns a layout with one column per stored variable of [param type], a script class or the name of a class. [member DataMapperOptions.selection] picks the columns. Returns [code]null[/code] and prints an error for an unknown type or two names that differ only in case.
+			</description>
+		</method>
+		<method name="create_from_array" qualifiers="static">
+			<return type="DataLayout" />
+			<param index="0" name="array" type="Array" />
+			<param index="1" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Returns a layout from the element type of a typed array, or from the first element of an untyped one. An empty untyped array gives an empty layout.
+			</description>
+		</method>
+		<method name="create_from_record" qualifiers="static">
+			<return type="DataLayout" />
+			<param index="0" name="record" type="Dictionary" />
+			<description>
+				Returns a layout from the types of the values of [param record]. A text is guessed as [int], [float], [bool] or [String]; a text with a leading zero stays a [String].
+			</description>
+		</method>
+		<method name="find_column" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the index of the column called [param name] in any of the four name cases, or [code]-1[/code]. A file column with a part, such as [code]grid_size.x[/code], matches by its first segment.
+			</description>
+		</method>
+		<method name="get_column" qualifiers="const">
+			<return type="DataLayoutColumn" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the column found by [method find_column], or [code]null[/code].
+			</description>
+		</method>
+		<method name="convert_values" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="values" type="Variant" />
+			<description>
+				Types the text values of one record or a list of records, as read from CSV, INI or XML. The value of the result is a typed copy. A cell that does not convert keeps its text and adds a warning with the variable, the first record and the count; reading goes on. Returns an error only if [param values] is no record or list.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="columns" type="DataLayoutColumn[]" setter="set_columns" getter="get_columns" default="[]">
+			The ordered columns.
+		</member>
+	</members>
+</class>

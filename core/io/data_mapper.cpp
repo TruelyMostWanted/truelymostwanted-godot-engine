@@ -773,6 +773,48 @@ static void _resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, Hash
 	}
 }
 
+void DataMapper::get_mapped_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+	HashMap<String, String> cache;
+	LocalVector<PropertyInfo> properties;
+	_get_properties(p_object, properties);
+	for (PropertyInfo info : properties) {
+		_resolve_enum_info(p_object, info, cache);
+		r_properties.push_back(info);
+	}
+}
+
+bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values) {
+	LocalVector<EnumValue> values;
+	if (p_info.hint == PROPERTY_HINT_FLAGS && !(p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM)) {
+		int64_t flag = 1;
+		for (const String &entry : p_info.hint_string.split(",")) {
+			String name = entry;
+			int64_t value = flag;
+			const int colon = entry.rfind_char(':');
+			if (colon >= 0 && entry.substr(colon + 1).strip_edges().is_valid_int()) {
+				name = entry.substr(0, colon);
+				value = entry.substr(colon + 1).strip_edges().to_int();
+			}
+			if (!name.strip_edges().is_empty()) {
+				r_names.push_back(name.strip_edges().to_lower());
+				r_values.push_back(value);
+			}
+			flag = value << 1;
+		}
+		return !r_names.is_empty();
+	}
+	if (!_dm_get_enum_values(p_info, values)) {
+		return false;
+	}
+	LocalVector<String> names;
+	_dm_short_names(values, names);
+	for (uint32_t i = 0; i < values.size(); i++) {
+		r_names.push_back(names[i]);
+		r_values.push_back(values[i].second);
+	}
+	return true;
+}
+
 // ---- Values to plain ----
 
 Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {

@@ -1,0 +1,377 @@
+/**************************************************************************/
+/*  data_layout.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "data_layout.h"
+
+#include "core/io/data_mapper.h"
+#include "core/object/class_db.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+
+static Ref<DataLayoutColumn> _make_column(const String &p_name, Variant::Type p_type) {
+	Ref<DataLayoutColumn> column;
+	column.instantiate();
+	column->set_name(p_name);
+	column->set_type(p_type);
+	return column;
+}
+
+// The column of one variable, from its PropertyInfo (and the typed container it holds, if any).
+static Ref<DataLayoutColumn> _column_from_property(const PropertyInfo &p_info, const Variant &p_current, const String &p_name) {
+	Ref<DataLayoutColumn> column = _make_column(p_name, p_info.type);
+	switch (p_info.type) {
+		case Variant::INT: {
+			PackedStringArray names;
+			PackedInt64Array values;
+			if (DataMapper::get_enum_names(p_info, names, values)) {
+				PackedStringArray entries;
+				int64_t next = 0;
+				for (int i = 0; i < names.size(); i++) {
+					entries.push_back(values[i] == next ? names[i] : vformat("%s:%d", names[i], values[i]));
+					next = values[i] + 1;
+				}
+				column->set_kind(p_info.hint == PROPERTY_HINT_FLAGS || (p_info.usage & PROPERTY_USAGE_CLASS_IS_BITFIELD) ? DataLayoutColumn::KIND_FLAGS : DataLayoutColumn::KIND_ENUM);
+				column->set_enum_names(entries);
+			}
+		} break;
+		case Variant::STRING: {
+			if (p_info.hint == PROPERTY_HINT_FILE || p_info.hint == PROPERTY_HINT_GLOBAL_FILE) {
+				column->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
+			}
+		} break;
+		case Variant::OBJECT: {
+			if (p_info.hint == PROPERTY_HINT_NODE_TYPE) {
+				column->set_kind(DataLayoutColumn::KIND_NODE_PATH);
+				column->set_object_class(p_info.hint_string);
+			} else {
+				column->set_object_class(p_info.hint == PROPERTY_HINT_RESOURCE_TYPE ? StringName(p_info.hint_string.get_slicec(',', 0)) : p_info.class_name);
+			}
+		} break;
+		case Variant::NODE_PATH: {
+			if (p_info.hint == PROPERTY_HINT_NODE_PATH_VALID_TYPES) {
+				column->set_object_class(p_info.hint_string.get_slicec(',', 0));
+			}
+		} break;
+		case Variant::ARRAY: {
+			Variant::Type element = Variant::NIL;
+			StringName element_class;
+			if (p_current.get_type() == Variant::ARRAY && Array(p_current).is_typed()) {
+				element = Variant::Type(Array(p_current).get_typed_builtin());
+				element_class = Array(p_current).get_typed_class_name();
+			} else if (p_info.hint == PROPERTY_HINT_ARRAY_TYPE) {
+				const Variant::Type named = Variant::get_type_by_name(p_info.hint_string);
+				if (named != Variant::VARIANT_MAX && named != Variant::NIL) {
+					element = named;
+				} else {
+					element = Variant::OBJECT;
+					element_class = p_info.hint_string;
+				}
+			}
+			switch (element) {
+				case Variant::INT:
+					column->set_type(Variant::PACKED_INT64_ARRAY);
+					break;
+				case Variant::FLOAT:
+					column->set_type(Variant::PACKED_FLOAT64_ARRAY);
+					break;
+				case Variant::STRING:
+					column->set_type(Variant::PACKED_STRING_ARRAY);
+					break;
+				case Variant::VECTOR2:
+					column->set_type(Variant::PACKED_VECTOR2_ARRAY);
+					break;
+				case Variant::VECTOR3:
+					column->set_type(Variant::PACKED_VECTOR3_ARRAY);
+					break;
+				case Variant::VECTOR4:
+					column->set_type(Variant::PACKED_VECTOR4_ARRAY);
+					break;
+				case Variant::COLOR:
+					column->set_type(Variant::PACKED_COLOR_ARRAY);
+					break;
+				default:
+					column->set_object_class(element_class);
+					break;
+			}
+		} break;
+		default:
+			break;
+	}
+	return column;
+}
+
+static String _normalize(const String &p_name) {
+	return p_name.strip_edges().to_snake_case();
+}
+
+static Ref<DataLayout> _finish_layout(const TypedArray<DataLayoutColumn> &p_columns) {
+	HashSet<String> names;
+	for (int i = 0; i < p_columns.size(); i++) {
+		Ref<DataLayoutColumn> column = p_columns[i];
+		const String key = _normalize(column->get_name());
+		if (names.has(key)) {
+			ERR_PRINT(vformat("DataLayout: two columns are named \"%s\" in different cases.", key));
+			return Ref<DataLayout>();
+		}
+		names.insert(key);
+	}
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	layout->set_columns(p_columns);
+	return layout;
+}
+
+void DataLayout::set_columns(const TypedArray<DataLayoutColumn> &p_columns) {
+	columns = p_columns;
+	emit_changed();
+}
+
+TypedArray<DataLayoutColumn> DataLayout::get_columns() const {
+	return columns;
+}
+
+Ref<DataLayout> DataLayout::create_from_class(const Variant &p_type, const Ref<DataMapperOptions> &p_options) {
+	DataMapper *mapper = DataMapper::get_singleton();
+	ERR_FAIL_NULL_V(mapper, Ref<DataLayout>());
+	if (p_type.get_type() == Variant::NIL || p_type.get_type() == Variant::INT) {
+		ERR_PRINT("DataLayout.create_from_class() needs a script class or the name of a class.");
+		return Ref<DataLayout>();
+	}
+	Ref<DataResult> made = mapper->try_from_values(Dictionary(), p_type, p_options);
+	if (!made->is_ok() || made->get_value().get_type() != Variant::OBJECT) {
+		ERR_PRINT(vformat("DataLayout.create_from_class(): %s", made->get_error_message()));
+		return Ref<DataLayout>();
+	}
+	Object *object = made->get_value();
+	ERR_FAIL_NULL_V(object, Ref<DataLayout>());
+	LocalVector<PropertyInfo> properties;
+	DataMapper::get_mapped_properties(object, properties);
+	HashSet<String> selected;
+	if (p_options.is_valid() && p_options->get_selection().is_valid()) {
+		for (const String &entry : p_options->get_selection()->get_properties()) {
+			selected.insert(_normalize(entry.get_slicec('.', 0)));
+		}
+	}
+	TypedArray<DataLayoutColumn> list;
+	for (const PropertyInfo &info : properties) {
+		if (!selected.is_empty() && !selected.has(_normalize(info.name))) {
+			continue;
+		}
+		list.push_back(_column_from_property(info, object->get(info.name), String(info.name).to_snake_case()));
+	}
+	if (!Object::cast_to<RefCounted>(object)) {
+		memdelete(object);
+	}
+	return _finish_layout(list);
+}
+
+static Variant::Type _guess_text_type(const String &p_text) {
+	const String text = p_text.strip_edges();
+	if (text.is_empty()) {
+		return Variant::NIL;
+	}
+	if (text.length() > 1 && text[0] == '0' && text[1] != '.') {
+		return Variant::STRING; // 007 is an identifier, not a number.
+	}
+	if (text.is_valid_int()) {
+		return Variant::INT;
+	}
+	if (text.is_valid_float()) {
+		return Variant::FLOAT;
+	}
+	if (text == "true" || text == "false") {
+		return Variant::BOOL;
+	}
+	return Variant::STRING;
+}
+
+Ref<DataLayout> DataLayout::create_from_record(const Dictionary &p_record) {
+	TypedArray<DataLayoutColumn> list;
+	for (const Variant &key : p_record.get_key_list()) {
+		const Variant &value = p_record[key];
+		Variant::Type type = value.get_type();
+		if (type == Variant::STRING || type == Variant::STRING_NAME) {
+			type = _guess_text_type(value);
+		}
+		list.push_back(_make_column(String(key), type));
+	}
+	return _finish_layout(list);
+}
+
+Ref<DataLayout> DataLayout::create_from_array(const Array &p_array, const Ref<DataMapperOptions> &p_options) {
+	if (p_array.is_typed()) {
+		const Variant::Type element = Variant::Type(p_array.get_typed_builtin());
+		if (element == Variant::OBJECT) {
+			const Variant script = p_array.get_typed_script();
+			return create_from_class(script.get_type() == Variant::OBJECT ? script : Variant(String(p_array.get_typed_class_name())), p_options);
+		}
+		TypedArray<DataLayoutColumn> list;
+		list.push_back(_make_column("value", element));
+		return _finish_layout(list);
+	}
+	if (p_array.is_empty()) {
+		return _finish_layout(TypedArray<DataLayoutColumn>());
+	}
+	const Variant &first = p_array[0];
+	if (first.get_type() == Variant::DICTIONARY) {
+		return create_from_record(first);
+	}
+	if (first.get_type() == Variant::OBJECT) {
+		Object *object = first;
+		ERR_FAIL_NULL_V(object, Ref<DataLayout>());
+		Ref<Script> script = object->get_script();
+		return create_from_class(script.is_valid() ? Variant(script) : Variant(String(object->get_class_name())), p_options);
+	}
+	TypedArray<DataLayoutColumn> list;
+	list.push_back(_make_column("value", first.get_type()));
+	return _finish_layout(list);
+}
+
+int DataLayout::find_column(const String &p_name) const {
+	const String wanted = _normalize(p_name);
+	const String first_segment = _normalize(p_name.get_slicec('.', 0));
+	int by_segment = -1;
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_null()) {
+			continue;
+		}
+		const String column_name = _normalize(column->get_name());
+		if (column_name == wanted) {
+			return i;
+		}
+		if (by_segment < 0 && column_name == first_segment) {
+			by_segment = i;
+		}
+	}
+	return by_segment;
+}
+
+Ref<DataLayoutColumn> DataLayout::get_column(const String &p_name) const {
+	const int index = find_column(p_name);
+	return index < 0 ? Ref<DataLayoutColumn>() : Ref<DataLayoutColumn>(columns[index]);
+}
+
+namespace {
+struct CellWarning {
+	int first_record = 0;
+	int count = 0;
+	String sample;
+};
+} //namespace
+
+Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
+	bool single = false;
+	Array records;
+	if (p_values.get_type() == Variant::DICTIONARY) {
+		single = true;
+		records.push_back(p_values);
+	} else if (p_values.get_type() == Variant::ARRAY) {
+		records = p_values;
+	} else {
+		return DataResult::create(Variant(), ERR_INVALID_PARAMETER, "convert_values() needs a record or a list of records.");
+	}
+	DataMapper *mapper = DataMapper::get_singleton();
+	const DataMapper::Settings settings = mapper->get_project_settings();
+	HashMap<String, CellWarning> warnings;
+	LocalVector<String> order;
+	Array out;
+	for (int r = 0; r < records.size(); r++) {
+		if (records[r].get_type() != Variant::DICTIONARY) {
+			return DataResult::create(Variant(), ERR_INVALID_PARAMETER, vformat("Record %d is no dictionary.", r), 0, 0, vformat("[%d]", r));
+		}
+		const Dictionary record = records[r];
+		Dictionary typed;
+		for (const Variant &key : record.get_key_list()) {
+			const String column_name = String(key);
+			const Variant &cell = record[key];
+			const int index = find_column(column_name);
+			if (index < 0 || cell.get_type() != Variant::STRING) {
+				typed[key] = cell; // No column, or a value that is typed already.
+				continue;
+			}
+			const Ref<DataLayoutColumn> column = columns[index];
+			PropertyInfo info = column->to_property_info();
+			const bool part = _normalize(column_name) != _normalize(column->get_name());
+			if (part) {
+				const Variant::Type type = column->get_type();
+				info = PropertyInfo(type == Variant::VECTOR2I || type == Variant::VECTOR3I || type == Variant::VECTOR4I || type == Variant::RECT2I ? Variant::INT : Variant::FLOAT, column_name);
+				if (type != Variant::VECTOR2 && type != Variant::VECTOR2I && type != Variant::VECTOR3 && type != Variant::VECTOR3I && type != Variant::VECTOR4 && type != Variant::VECTOR4I && type != Variant::RECT2 && type != Variant::RECT2I && type != Variant::COLOR) {
+					typed[key] = cell;
+					continue;
+				}
+			}
+			const String text = String(cell);
+			if ((text.is_empty() && info.type != Variant::STRING) || info.type == Variant::NIL || info.type == Variant::STRING) {
+				typed[key] = cell;
+				continue;
+			}
+			const Ref<DataResult> converted = DataResult::create(Variant(), OK);
+			const Variant value = mapper->plain_to_value(cell, info, settings, column_name, converted.ptr());
+			if (!converted->is_ok()) {
+				typed[key] = cell; // Keeps its text.
+				CellWarning *warning = warnings.getptr(column_name);
+				if (warning == nullptr) {
+					warnings[column_name] = CellWarning{ r, 1, text };
+					order.push_back(column_name);
+				} else {
+					warning->count++;
+				}
+				continue;
+			}
+			const DataLayoutColumn::Kind kind = part ? DataLayoutColumn::KIND_NONE : column->get_effective_kind();
+			typed[key] = (kind == DataLayoutColumn::KIND_ENUM || kind == DataLayoutColumn::KIND_FLAGS) ? cell : value; // Enums stay names.
+		}
+		out.push_back(typed);
+	}
+	PackedStringArray warning_list;
+	for (const String &column_name : order) {
+		const CellWarning &warning = warnings[column_name];
+		if (warning_list.size() == 100) {
+			warning_list.push_back(vformat("%d more", int(order.size()) - 100));
+			break;
+		}
+		warning_list.push_back(vformat("variable \"%s\": \"%s\" does not convert in %d records (first in record %d)", column_name, warning.sample, warning.count, warning.first_record));
+	}
+	return DataResult::create(single ? Variant(out[0]) : Variant(out), OK, String(), 0, 0, String(), warning_list);
+}
+
+void DataLayout::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_columns", "columns"), &DataLayout::set_columns);
+	ClassDB::bind_method(D_METHOD("get_columns"), &DataLayout::get_columns);
+	ClassDB::bind_static_method("DataLayout", D_METHOD("create_from_class", "type", "options"), &DataLayout::create_from_class, DEFVAL(Ref<DataMapperOptions>()));
+	ClassDB::bind_static_method("DataLayout", D_METHOD("create_from_array", "array", "options"), &DataLayout::create_from_array, DEFVAL(Ref<DataMapperOptions>()));
+	ClassDB::bind_static_method("DataLayout", D_METHOD("create_from_record", "record"), &DataLayout::create_from_record);
+	ClassDB::bind_method(D_METHOD("find_column", "name"), &DataLayout::find_column);
+	ClassDB::bind_method(D_METHOD("get_column", "name"), &DataLayout::get_column);
+	ClassDB::bind_method(D_METHOD("convert_values", "values"), &DataLayout::convert_values);
+
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "columns", PROPERTY_HINT_ARRAY_TYPE, "DataLayoutColumn"), "set_columns", "get_columns");
+}

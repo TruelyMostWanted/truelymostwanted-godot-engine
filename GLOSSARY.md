@@ -115,6 +115,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### D
 
+**Data layout** (`DataLayout`, `DataLayoutColumn`, #833, model #832): the names and types of one record (name, `type`, `kind`, `enum_names`, `object_class`); `create_from_class()`, `create_from_array()`, `create_from_record()`, `convert_values()` types text values of CSV, INI and XML. Files: `core/io/data_layout.*`, `core/io/data_layout_column.*`.
+
 **Data mapper** (`DataMapper`, #829, contract #828): core singleton (not a server) that maps objects, typed arrays, typed dictionaries and resources to plain values and back; the type comes from the call. `to_values()`, `from_values()`, `from_values_into()` with `try_` twins, `register_converter()`, `values_to_tables()`, `tables_to_values()`. C++ hooks `node_to_path` / `path_to_node` and `Settings.holder` for node variables (wired by node records). Files: `core/io/data_mapper.*`, `core/io/data_mapper_tables.cpp`.
 
 **Data mapper options** (`DataMapperOptions`, #829): enum form, color form, name case and selection of one mapping call; held as `mapping` by format options. Project Settings `data_files/mapping/enum_form`, `color_form`, `name_case`. Files: `core/io/data_mapper_options.*`.

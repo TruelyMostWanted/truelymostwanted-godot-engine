@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataLayoutColumn" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One column of a [DataLayout].
+	</brief_description>
+	<description>
+		A name, a type and an optional kind. A pair of type and kind that is not valid acts as [constant KIND_NONE] with a warning.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_property_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the column as a property description (name, type, hint, hint_string, class_name) that the stock editors take.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enum_names" type="PackedStringArray" setter="set_enum_names" getter="get_enum_names" default="PackedStringArray()">
+			The names of an enum or flags column, as [code skip-lint]weapon[/code] or [code skip-lint]weapon:5[/code].
+		</member>
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="DataLayoutColumn.Kind" default="0">
+			The kind of the column.
+		</member>
+		<member name="name" type="StringName" setter="set_name" getter="get_name" default="&quot;&quot;">
+			The name, in snake_case. Matched in any of the four cases.
+		</member>
+		<member name="object_class" type="StringName" setter="set_object_class" getter="get_object_class" default="&quot;&quot;">
+			The engine class or [code skip-lint]class_name[/code] of an object, node path or inner table column.
+		</member>
+		<member name="type" type="int" setter="set_type" getter="get_type" enum="Variant.Type" default="0">
+			The type. [constant TYPE_NIL] means no type: the value stays as read. [constant TYPE_MAX] is refused.
+		</member>
+	</members>
+	<constants>
+		<constant name="KIND_NONE" value="0" enum="Kind">
+			No kind: the type says it all.
+		</constant>
+		<constant name="KIND_ENUM" value="1" enum="Kind">
+			An [int] that is an enum; see [member enum_names].
+		</constant>
+		<constant name="KIND_FLAGS" value="2" enum="Kind">
+			An [int] that holds flags; see [member enum_names].
+		</constant>
+		<constant name="KIND_RESOURCE_PATH" value="3" enum="Kind">
+			A path to a resource: [constant TYPE_OBJECT] with a class, or [constant TYPE_STRING] for a file.
+		</constant>
+		<constant name="KIND_NODE_PATH" value="4" enum="Kind">
+			A node held as a path: [constant TYPE_OBJECT] with a node class.
+		</constant>
+	</constants>
+</class>

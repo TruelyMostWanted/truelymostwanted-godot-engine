@@ -52,6 +52,7 @@
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
+#include "core/io/data_layout.h"
 #include "core/io/data_mapper.h"
 #include "core/io/data_operation.h"
 #include "core/io/data_table.h"
@@ -498,6 +499,8 @@ void register_core_types() {
 	GDREGISTER_CLASS(PropertySelection);
 	GDREGISTER_CLASS(DataMapperOptions);
 	GDREGISTER_CLASS(DataResult);
+	GDREGISTER_CLASS(DataLayoutColumn);
+	GDREGISTER_CLASS(DataLayout);
 	GDREGISTER_ABSTRACT_CLASS(DataMapper);
 	_data_mapper = memnew(DataMapper);
 #ifndef DISABLE_DEPRECATED
