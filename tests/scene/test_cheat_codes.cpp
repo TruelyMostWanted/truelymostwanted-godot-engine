@@ -659,7 +659,7 @@ TEST_CASE("[CommandServer] Cheat codes: cost per input event") {
 		}
 		const double advance_us = double(OS::get_singleton()->get_ticks_usec() - start) / rounds;
 		MESSAGE(vformat("Cheat codes: %d codes, unused event %.3f us, advancing event %.3f us.", codes, unused_us, advance_us));
-		CHECK(unused_us < 5.0);
+		CHECK_DURATION_BELOW(unused_us, 0.5);
 	}
 }
 

@@ -823,7 +823,7 @@ TEST_CASE("[HTTPServer] Keep-alive: idle timeout closes without a status, 404 ke
 	const uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start;
 	CHECK(client.closed);
 	CHECK(elapsed >= 150000);
-	CHECK(elapsed < 1000000);
+	CHECK_DURATION_BELOW(elapsed, 200000.0); // The idle timeout is 0.2 s.
 	CHECK(failed_codes.is_empty());
 	CHECK(text_of(client.received).ends_with("path=/"));
 	reset_state();

@@ -61,6 +61,17 @@
 // The test case is marked as failed, but does not fail the entire test run.
 #define TEST_CASE_MAY_FAIL(name) TEST_CASE(name *doctest::may_fail())
 
+// Upper limit for a measured duration: the expected value x 10 (m_expected is at least the local median of a
+// local optimized run, in the unit of m_measured). Builds with `dev_build=yes` get x 100 (-O0).
+// Sanitizer builds check no limit: it would measure the sanitizer, not the code. Print the value.
+#if defined(ASAN_ENABLED) || defined(TSAN_ENABLED)
+#define CHECK_DURATION_BELOW(m_measured, m_expected) ((void)(m_measured), (void)(m_expected))
+#elif defined(DEV_ENABLED)
+#define CHECK_DURATION_BELOW(m_measured, m_expected) CHECK_MESSAGE((m_measured) < (m_expected) * 100, "Slower than 100x the local expected value.")
+#else
+#define CHECK_DURATION_BELOW(m_measured, m_expected) CHECK_MESSAGE((m_measured) < (m_expected) * 10, "Slower than 10x the local expected value.")
+#endif
+
 // Provide aliases to conform with Godot naming conventions (see error macros).
 #define TEST_COND(cond, ...) DOCTEST_CHECK_FALSE_MESSAGE(cond, __VA_ARGS__)
 #define TEST_FAIL(cond, ...) DOCTEST_FAIL(cond, __VA_ARGS__)
