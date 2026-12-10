@@ -53,6 +53,7 @@ protected:
 	GDVIRTUAL2RC(PackedStringArray, _list_tables, String, Ref<Resource>)
 	GDVIRTUAL2RC(Variant, _get_tree, String, Ref<Resource>)
 	GDVIRTUAL4RC(Ref<DataResult>, _set_value, String, String, Variant, Ref<Resource>)
+	GDVIRTUAL0RC(Ref<Resource>, _create_options)
 
 public:
 	// The name shown in menus (`JSON`); unique in the registry.
@@ -71,6 +72,9 @@ public:
 	PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	// The tree of the file as nested Dictionary and Array; null if the format gives none.
 	Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	// A NEW options object per call, filled like the format's create_from_project_settings(). Null: the format has no options
+	// (a dialog hides its settings and passes null).
+	Ref<Resource> create_options() const;
 	// Changes the value at `p_variable` (`objectives[2].reward.gold`) in `p_text`; the value of the result is the new text.
 	Ref<DataResult> set_value(const String &p_text, const String &p_variable, const Variant &p_value, const Ref<Resource> &p_options = Ref<Resource>()) const;
 };

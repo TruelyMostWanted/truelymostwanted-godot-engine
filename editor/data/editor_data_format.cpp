@@ -88,6 +88,12 @@ Variant EditorDataFormat::get_tree(const String &p_path, const Ref<Resource> &p_
 	return tree;
 }
 
+Ref<Resource> EditorDataFormat::create_options() const {
+	Ref<Resource> options;
+	GDVIRTUAL_CALL(_create_options, options);
+	return options;
+}
+
 Ref<DataResult> EditorDataFormat::set_value(const String &p_text, const String &p_variable, const Variant &p_value, const Ref<Resource> &p_options) const {
 	Ref<DataResult> result;
 	if (GDVIRTUAL_CALL(_set_value, p_text, p_variable, p_value, p_options, result) && result.is_valid()) {
@@ -105,6 +111,7 @@ void EditorDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("read_file", "path", "options"), &EditorDataFormat::read_file, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("list_tables", "path", "options"), &EditorDataFormat::list_tables, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_tree", "path", "options"), &EditorDataFormat::get_tree, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("create_options"), &EditorDataFormat::create_options);
 	ClassDB::bind_method(D_METHOD("set_value", "text", "variable", "value", "options"), &EditorDataFormat::set_value, DEFVAL(Ref<Resource>()));
 
 	GDVIRTUAL_BIND(_get_format_name);
@@ -114,5 +121,6 @@ void EditorDataFormat::_bind_methods() {
 	GDVIRTUAL_BIND(_read_file, "path", "options");
 	GDVIRTUAL_BIND(_list_tables, "path", "options");
 	GDVIRTUAL_BIND(_get_tree, "path", "options");
+	GDVIRTUAL_BIND(_create_options);
 	GDVIRTUAL_BIND(_set_value, "text", "variable", "value", "options");
 }

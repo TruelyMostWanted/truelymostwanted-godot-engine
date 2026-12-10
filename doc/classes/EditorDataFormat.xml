@@ -77,6 +77,12 @@
 				Changes one value in the text of a file.
 			</description>
 		</method>
+		<method name="create_options" qualifiers="const">
+			<return type="Resource" />
+			<description>
+				Returns a new options object of the format, filled with the values of the Project Settings (like [code]create_from_project_settings()[/code] of the options class), or [code]null[/code] if the format has no options. A dialog then hides its settings and passes [code]null[/code].
+			</description>
+		</method>
 		<method name="_get_format_name" qualifiers="virtual const">
 			<return type="String" />
 			<description>
@@ -93,6 +99,12 @@
 			<return type="bool" />
 			<description>
 				Return [code]true[/code] if the format holds nested values, [code]false[/code] if only flat tables.
+			</description>
+		</method>
+		<method name="_create_options" qualifiers="virtual const">
+			<return type="Resource" />
+			<description>
+				Return a new options object per call, or [code]null[/code] (the default) if the format has no options. See [method create_options].
 			</description>
 		</method>
 		<method name="_write_file" qualifiers="virtual const">
