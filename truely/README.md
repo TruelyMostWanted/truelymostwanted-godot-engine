@@ -93,6 +93,8 @@ Development and publishing are separate:
 
 - The script moves the release branch to the commit by fast-forward.
 - The push starts the full CI on `truely-godot-engine-releases`.
+- Stages of that run (`runner.yml`, #805): *Static checks* (prek hooks, gitleaks over the pushed commits) -> *Syntax check* (four parallel jobs, 1-3 min: the changed C++ files with `-fsyntax-only` and the CI flags, GCC and Clang, editor and Linux minimal template; `truely/ci_syntax_check.py`) -> the 20 builds. A build error that GCC or Clang finds in a changed file stops the run after minutes, not after 20-40 minutes.
+- Pre-release run: *Actions -> GHA -> Run workflow* with `pre-release` (or `gh workflow run runner.yml --ref <branch> -f pre-release=true`, also on a feature or batch branch). It runs the stages above and only these builds: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. Its name is *GHA (pre-release subset)*, so `truely_release.yml` never releases after it. The jobs come from `.github/matrix/*.yml` (`pre-release: true`).
 - When the CI is green, the workflow [`truely_release.yml`](../.github/workflows/truely_release.yml) (`workflow_run`) starts and builds exactly this commit (`head_sha`).
 - It releases only if files other than `*.md` and `.agents/` changed since the last release tag (`truely-<truely>-*`, older `truely-v*` and `truely-godot*`). `doc/classes/` counts.
 - By hand: *Actions → 📦 Truely Release → Run workflow* (option `draft` for a draft). This always releases.

@@ -21,6 +21,21 @@ runs:
         path: ${{ inputs.scons-cache }}
         key: ${{ inputs.cache-name }}|${{ github.ref_name }}|${{ github.sha }}
 
+    # Truely (#805): the repo cache was at 10.3 GB of 10 GB, so GitHub evicted caches at random. Keep only
+    # the entry just saved for this job and ref; older ones of the same ref are superseded.
+    - name: Prune superseded caches
+      shell: sh
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        current="${{ inputs.cache-name }}|${{ github.ref_name }}|${{ github.sha }}"
+        gh cache list --key "${{ inputs.cache-name }}|${{ github.ref_name }}|" --limit 100 --json key --jq '.[].key' |
+          while IFS= read -r key; do
+            if [ "$key" != "$current" ]; then gh cache delete "$key"; fi
+          done
+
     # This is done after saving the new cache so that the base cache remains more relevant, to reduce
     # the risk of the cache being purged when multiple large PRs are pushed/merged at the same time.
     - name: Ping default cache

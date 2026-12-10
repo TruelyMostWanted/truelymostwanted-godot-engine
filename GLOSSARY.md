@@ -686,5 +686,5 @@ One table per feature area; the first column is the term to search for.
 
 | Area | Classes | Source | Tests |
 |---|---|---|---|
-| Tooling and CI | build, sync, release | `truely/*.ps1`, `.github/workflows/`, `.github/truely/`, `.github/ISSUE_TEMPLATE/` | - |
+| Tooling and CI | build, sync, release; syntax check (CI stage after the static checks), pre-release run (`pre-release` input of `runner.yml`), build matrices | `truely/*.ps1`, `truely/ci_syntax_check.py`, `truely/ci_matrix.py`, `.github/workflows/` (`syntax_check.yml`), `.github/matrix/`, `.github/actionlint.yaml`, `.github/truely/`, `.github/ISSUE_TEMPLATE/` | - |
 | Rules and docs | conventions, workflow, project state | `AGENTS.md`, `truely/*.md`, `.agents/project.md`, `doc/classes/` | - |

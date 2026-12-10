@@ -1,0 +1,12 @@
+# Truely (#805): runner labels that actionlint does not know yet (used by upstream and our workflows).
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+
+# Findings of the upstream workflows that are no mistakes (kept to see only new ones):
+# `type` in composite action inputs is read by GitHub, and `sh` is Git Bash on the Windows runners.
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'could not parse action metadata in .*: line \d+: unexpected key "type" for definition of input'
+      - 'shell name "sh" is invalid on Windows'

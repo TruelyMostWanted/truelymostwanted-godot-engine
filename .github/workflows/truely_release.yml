@@ -63,7 +63,8 @@ env:
 jobs:
   setup:
     name: 🏷️ Names
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # The pre-release subset of runner.yml (#805) tests only some builds: it never releases.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && !contains(github.event.workflow_run.display_title, 'pre-release subset'))
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.check.outputs.release }}
@@ -242,7 +243,8 @@ jobs:
         run: |
           if [ "${{ matrix.target }}" != "editor" ]; then rm -rf editor; fi
           gcc --version | head -n 1
-          scons platform=linuxbsd arch=${{ matrix.arch }} target=${{ matrix.target }} $SCONS_FLAGS module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} accesskit=yes
+          read -ra scons_flags <<< "$SCONS_FLAGS"
+          scons platform=linuxbsd arch=${{ matrix.arch }} target=${{ matrix.target }} "${scons_flags[@]}" module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} accesskit=yes
 
       # Glue and assemblies for all three desktop platforms, built once (they are the same for every
       # architecture), like the official release scripts do.
@@ -316,7 +318,8 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.target }}" != "editor" ]; then rm -rf editor; fi
-          scons platform=windows arch=${{ matrix.arch }} target=${{ matrix.target }} $SCONS_FLAGS module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} d3d12=yes angle=yes accesskit=yes
+          read -ra scons_flags <<< "$SCONS_FLAGS"
+          scons platform=windows arch=${{ matrix.arch }} target=${{ matrix.target }} "${scons_flags[@]}" module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} d3d12=yes angle=yes accesskit=yes
 
       - name: Prepare artifact
         shell: bash
@@ -366,10 +369,10 @@ jobs:
           suffix="${{ matrix.mono && '.mono' || '' }}"
           mkdir -p out
           for target in editor template_debug template_release; do
-            FLAGS="platform=macos target=$target $SCONS_FLAGS module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} vulkan=yes angle=yes accesskit=yes"
+            read -ra flags <<< "platform=macos target=$target $SCONS_FLAGS module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} vulkan=yes angle=yes accesskit=yes"
             # Metal is not supported in x86_64 builds.
-            scons $FLAGS arch=x86_64 metal=no
-            scons $FLAGS arch=arm64
+            scons "${flags[@]}" arch=x86_64 metal=no
+            scons "${flags[@]}" arch=arm64
             u="out/godot.macos.$target.universal$suffix"
             lipo -create "./bin/godot.macos.$target.x86_64$suffix" "./bin/godot.macos.$target.arm64$suffix" -output "$u"
             rm "./bin/godot.macos.$target.x86_64$suffix" "./bin/godot.macos.$target.arm64$suffix"
@@ -419,13 +422,13 @@ jobs:
             # The libraries of both variants have the same names: start each variant from an empty set.
             rm -f bin/libgodot.ios.* bin/godot_ios*.zip
             for target in template_debug template_release; do
-              FLAGS="platform=ios target=$target $SCONS_FLAGS module_mono_enabled=$mono accesskit=yes"
-              scons $FLAGS arch=arm64
-              scons $FLAGS arch=arm64 simulator=yes
+              read -ra flags <<< "platform=ios target=$target $SCONS_FLAGS module_mono_enabled=$mono accesskit=yes"
+              scons "${flags[@]}" arch=arm64
+              scons "${flags[@]}" arch=arm64 simulator=yes
               bundle=no
               if [ "$target" = "template_release" ]; then bundle=yes; fi
               # The last build of a variant lipos all libraries into the xcframeworks and zips them.
-              scons $FLAGS arch=x86_64 simulator=yes generate_bundle=$bundle
+              scons "${flags[@]}" arch=x86_64 simulator=yes generate_bundle=$bundle
             done
             suffix=""
             [ "$mono" = no ] || suffix=".mono"
@@ -479,7 +482,8 @@ jobs:
       - name: Compilation
         run: |
           if [ "${{ matrix.target }}" != "editor" ]; then rm -rf editor; fi
-          scons platform=web target=${{ matrix.target }} $SCONS_FLAGS threads=${{ matrix.threads }} dlink_enabled=${{ matrix.dlink }} use_closure_compiler=yes
+          read -ra scons_flags <<< "$SCONS_FLAGS"
+          scons platform=web target=${{ matrix.target }} "${scons_flags[@]}" threads=${{ matrix.threads }} dlink_enabled=${{ matrix.dlink }} use_closure_compiler=yes
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
@@ -521,8 +525,9 @@ jobs:
 
       - name: Compilation
         run: |
+          read -ra scons_flags <<< "$SCONS_FLAGS"
           for arch in arm64 x86_64; do
-            scons platform=android target=editor arch=$arch $SCONS_FLAGS swappy=yes accesskit=yes
+            scons platform=android target=editor arch=$arch "${scons_flags[@]}" swappy=yes accesskit=yes
           done
 
       - name: Generate the editor APKs
@@ -592,8 +597,9 @@ jobs:
       - name: Compilation
         run: |
           rm -rf editor
+          read -ra scons_flags <<< "$SCONS_FLAGS"
           for arch in arm32 arm64 x86_32 x86_64; do
-            scons platform=android target=${{ matrix.target }} arch=$arch $SCONS_FLAGS module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} swappy=yes accesskit=yes
+            scons platform=android target=${{ matrix.target }} arch=$arch "${scons_flags[@]}" module_mono_enabled=${{ matrix.mono && 'yes' || 'no' }} swappy=yes accesskit=yes
           done
           find platform/android/java/lib/libs -type f | sort
 
@@ -756,9 +762,9 @@ jobs:
         if: ${{ !inputs.dry_run }}
         run: |
           # Only stable releases become "Latest"; everything else is a pre-release.
-          flags="--prerelease --latest=false"
-          if [ "$(tr -d '[:space:]' < truely/godot-status.txt)" = "stable" ]; then flags="--latest"; fi
-          if [ "${{ inputs.draft }}" = "true" ]; then flags="$flags --draft"; fi
+          flags=(--prerelease --latest=false)
+          if [ "$(tr -d '[:space:]' < truely/godot-status.txt)" = "stable" ]; then flags=(--latest); fi
+          if [ "${{ inputs.draft }}" = "true" ]; then flags+=(--draft); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             # The release post already exists (e.g. an older post moved to this tag with
             # `gh release edit <old> --tag <new> --target <sha>`): replace the files, keep its curated notes.
@@ -769,5 +775,5 @@ jobs:
             gh release upload "$TAG" release/* --clobber
             gh release edit "$TAG" --title "$TITLE" --draft=false
           else
-            gh release create "$TAG" release/* --target "$SHA" --title "$TITLE" --notes-file notes.md $flags
+            gh release create "$TAG" release/* --target "$SHA" --title "$TITLE" --notes-file notes.md "${flags[@]}"
           fi

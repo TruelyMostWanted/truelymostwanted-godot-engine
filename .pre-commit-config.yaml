@@ -249,3 +249,22 @@ repos:
         files: (\.(cpp|h|hpp|inc)$|^modules/mono/(glue|editor/Godot\.NET\.Sdk)/)
         exclude: ^thirdparty/
         require_serial: true
+
+  # Truely (#805): lints .github/workflows/*.yml (expression, matrix and `needs` mistakes the YAML parser accepts)
+  # and, with shellcheck, the `run:` scripts. The plain actionlint hook skips the scripts without a shellcheck
+  # binary on PATH; truely/run_actionlint.py installs both and fails when one is missing (same as the CI).
+  - repo: local
+    hooks:
+      - id: actionlint
+        name: actionlint (with shellcheck)
+        language: python
+        additional_dependencies: [actionlint-py==1.7.12.25, shellcheck-py==0.11.0.1]
+        entry: python truely/run_actionlint.py
+        files: ^\.github/workflows/.*\.ya?ml$
+
+  # Truely (#805): finds secrets in the staged changes. The CI "Static checks" run the same version over
+  # the pushed commits (static_checks.yml), because the hook reads the staged files only.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

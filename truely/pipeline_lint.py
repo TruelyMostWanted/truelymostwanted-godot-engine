@@ -73,6 +73,10 @@ SOCKET_NOT_CONNECTED = re.compile(r"get_status\(\)\s*!=\s*StreamPeer(?:TCP|UDS):
 ADVANCED_GUI_MACRO = re.compile(r"\bADVANCED_GUI_DISABLED\b")
 # Editor code never builds without the advanced GUI.
 ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
+# P32: a `static` function in a test; with all its callers behind a guard it is unused when the guard is off.
+STATIC_TEST_HELPER = re.compile(
+    r"^[ \t]*static\s+(?:inline\s+)?(?:const\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", re.MULTILINE
+)
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
@@ -175,6 +179,37 @@ def _top_level_blocks(code: str) -> list[tuple[int, int]]:
             if depth == 0:
                 spans.append((start, m.end()))
     return spans
+
+
+def _conditional_lines(lines: list[str]) -> list[bool]:
+    """Per line: whether any `#if`/`#ifdef`/`#ifndef` encloses it."""
+    depth, inside = 0, []
+    for line in lines:
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|endif)\b", line)
+        if directive and directive.group(1) == "endif":
+            depth = max(0, depth - 1)
+        inside.append(depth > 0)
+        if directive and directive.group(1) != "endif":
+            depth += 1
+    return inside
+
+
+def _unguarded_helper_findings(path: Path, code: str) -> list[str]:
+    """P32: a `static` helper outside every `#if` whose uses are all inside one (-Werror=unused-function when off)."""
+    lines = code.split("\n")
+    inside = _conditional_lines(lines)
+    findings = []
+    for m in STATIC_TEST_HELPER.finditer(code):
+        line = code.count("\n", 0, m.start(1))
+        if inside[line]:
+            continue
+        uses = [n for n, text in enumerate(lines) if n != line and re.search(rf"\b{re.escape(m.group(1))}\b", text)]
+        if not uses or not all(inside[n] for n in uses):
+            continue  # Class members and unused helpers are not this rule.
+        findings.append(
+            f"{path}:{line + 1}: P32 `static {m.group(1)}()` is only used behind a preprocessor guard; move it inside the same `#if` (GCC/Clang -Werror=unused-function when the guard is off)"
+        )
+    return findings
 
 
 def _guarded_lines(lines: list[str], macro: re.Pattern[str]) -> list[bool]:
@@ -516,6 +551,7 @@ def check(paths: list[Path]) -> list[str]:
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
             findings += _module_format_findings(path, code)
             findings += _module_class_findings(path, code)
+            findings += _unguarded_helper_findings(path, code)
             if parts[1] != "editor":
                 findings += _advanced_gui_findings(path, code)
             for start, end in _top_level_blocks(code):
