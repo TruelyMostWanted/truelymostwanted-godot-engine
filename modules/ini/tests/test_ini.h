@@ -1,0 +1,369 @@
+/**************************************************************************/
+/*  test_ini.h                                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../ini_options.h"
+#include "../ini_reader.h"
+#include "../ini_serializer.h"
+#include "../ini_writer.h"
+
+#include "core/io/data_layout_column.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/object/class_db.h"
+#include "tests/test_macros.h"
+#include "tests/test_utils.h"
+
+namespace TestINI {
+
+// A resource with an int, a String, a value with parts and a list: one object of a typed array.
+class INITestItem : public Resource {
+	GDCLASS(INITestItem, Resource);
+
+	int64_t id = 0;
+	String label = "torch";
+	Vector2 position;
+	PackedStringArray tags;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_id", "id"), &INITestItem::set_id);
+		ClassDB::bind_method(D_METHOD("get_id"), &INITestItem::get_id);
+		ClassDB::bind_method(D_METHOD("set_label", "label"), &INITestItem::set_label);
+		ClassDB::bind_method(D_METHOD("get_label"), &INITestItem::get_label);
+		ClassDB::bind_method(D_METHOD("set_position", "position"), &INITestItem::set_position);
+		ClassDB::bind_method(D_METHOD("get_position"), &INITestItem::get_position);
+		ClassDB::bind_method(D_METHOD("set_tags", "tags"), &INITestItem::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &INITestItem::get_tags);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "id"), "set_id", "get_id");
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "label"), "set_label", "get_label");
+		ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "position"), "set_position", "get_position");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+	}
+
+public:
+	void set_id(int64_t p_id) { id = p_id; }
+	int64_t get_id() const { return id; }
+	void set_label(const String &p_label) { label = p_label; }
+	String get_label() const { return label; }
+	void set_position(const Vector2 &p_position) { position = p_position; }
+	Vector2 get_position() const { return position; }
+	void set_tags(const PackedStringArray &p_tags) { tags = p_tags; }
+	PackedStringArray get_tags() const { return tags; }
+};
+
+static void _register_item() {
+	if (!ClassDB::class_exists("INITestItem")) {
+		GDREGISTER_CLASS(INITestItem);
+	}
+}
+
+static Ref<INIOptions> _named(const String &p_name) {
+	Ref<INIOptions> options;
+	options.instantiate();
+	options->set_entry_name(p_name);
+	return options;
+}
+
+static Dictionary _record(const String &p_id, int p_value) {
+	Dictionary record;
+	record["id"] = p_id;
+	record["value"] = p_value;
+	return record;
+}
+
+TEST_CASE("[INI] Records in a list are numbered sections, a nested object a section path, a list inside a record numbered sections") {
+	Dictionary first;
+	first["id"] = "first_blood";
+	first["tags"] = Array({ "melee", "metal" });
+	Dictionary reward;
+	reward["gold"] = 50;
+	first["reward"] = reward;
+	Array objectives;
+	objectives.push_back(_record("a", 1));
+	objectives.push_back(_record("b", 2));
+	first["objectives"] = objectives;
+	Dictionary second;
+	second["id"] = "survivor";
+	Array list;
+	list.push_back(first);
+	list.push_back(second);
+
+	const String text = INISerializer::serialize(list);
+	CHECK(text == "[0]\nid=first_blood\ntags=melee,metal\n\n[0/reward]\ngold=50\n\n[0/objectives/0]\nid=a\nvalue=1\n\n[0/objectives/1]\nid=b\nvalue=2\n\n[1]\nid=survivor\n");
+	CHECK(text.find("$type") == -1);
+
+	const Variant back = INIDeserializer::deserialize(text, Variant());
+	REQUIRE(back.get_type() == Variant::ARRAY);
+	const Array records = back;
+	REQUIRE(records.size() == 2);
+	const Dictionary first_back = records[0];
+	CHECK(first_back["id"] == "first_blood");
+	CHECK(first_back["tags"] == "melee,metal"); // Without a class every value is text.
+	CHECK(Dictionary(first_back["reward"])["gold"] == "50");
+	const Array objectives_back = first_back["objectives"];
+	REQUIRE(objectives_back.size() == 2);
+	CHECK(Dictionary(objectives_back[1])["id"] == "b");
+}
+
+TEST_CASE("[INI] One record alone is the top keys, a value with parts has dotted keys") {
+	Dictionary record;
+	record["name"] = "Ada";
+	Dictionary position;
+	position["x"] = 4;
+	position["y"] = 2;
+	record["position"] = position;
+	CHECK(INISerializer::serialize(record) == "name=Ada\nposition.x=4\nposition.y=2\n");
+
+	const Variant back = INIDeserializer::deserialize("name=Ada\nposition.x=4\nposition.y=2\n", Variant());
+	REQUIRE(back.get_type() == Variant::DICTIONARY);
+	CHECK(Dictionary(Dictionary(back)["position"])["y"] == "2");
+}
+
+TEST_CASE("[INI] A name gives [items/0], a read of that name takes only that list") {
+	Array statistics;
+	statistics.push_back(_record("kills", 3));
+	statistics.push_back(_record("deaths", 1));
+	const Ref<INIOptions> options = _named("items");
+	const String text = INISerializer::serialize(statistics, options);
+	CHECK(text == "[items/0]\nid=kills\nvalue=3\n\n[items/1]\nid=deaths\nvalue=1\n");
+
+	const Ref<DataResult> back = INIDeserializer::try_deserialize("[other]\nx=1\n\n" + text, Variant(), options);
+	REQUIRE(back->is_ok());
+	const Array records = back->get_value();
+	CHECK(records.size() == 2);
+	CHECK(Dictionary(records[0])["value"] == "3");
+
+	const Ref<DataResult> missing = INIDeserializer::try_deserialize(text, Variant(), _named("quests"));
+	CHECK(missing->get_error() == ERR_DOES_NOT_EXIST);
+}
+
+TEST_CASE("[INI] The blank line between sections is an option") {
+	Array list;
+	list.push_back(_record("a", 1));
+	list.push_back(_record("b", 2));
+	Ref<INIOptions> options;
+	options.instantiate();
+	options->set_blank_line(false);
+	CHECK(INISerializer::serialize(list, options) == "[0]\nid=a\nvalue=1\n[1]\nid=b\nvalue=2\n");
+}
+
+TEST_CASE("[INI] Text is plain and quoted only where needed; keys with special characters are quoted") {
+	Dictionary record;
+	record["plain"] = "Sword of Dawn";
+	record["spaces"] = "  padded ";
+	record["comment"] = ";not a comment";
+	record["hash"] = "#c0c0c8ff";
+	record["quote"] = "say \"hi\"";
+	record["lines"] = "a\nb";
+	record["empty"] = "";
+	record["nothing"] = Variant();
+	record["res://a.png"] = 3;
+	const String text = INISerializer::serialize(record);
+	CHECK(text.contains("plain=Sword of Dawn\n"));
+	CHECK(text.contains("spaces=\"  padded \"\n"));
+	CHECK(text.contains("comment=\";not a comment\"\n"));
+	CHECK(text.contains("quote=\"say \\\"hi\\\"\"\n"));
+	CHECK(text.contains("lines=\"a\\nb\"\n"));
+	CHECK(text.contains("empty=\n"));
+	CHECK(text.contains("nothing=\n"));
+	CHECK(text.contains("\"res://a.png\"=3\n"));
+
+	const Dictionary back = INIDeserializer::deserialize(text, Variant());
+	CHECK(back["spaces"] == "  padded ");
+	CHECK(back["comment"] == ";not a comment");
+	CHECK(back["hash"] == "#c0c0c8ff");
+	CHECK(back["quote"] == "say \"hi\"");
+	CHECK(back["lines"] == "a\nb");
+	CHECK(back["empty"] == "");
+	CHECK(back["res://a.png"] == "3");
+}
+
+TEST_CASE("[INI] Comments, a byte order mark, CRLF and spaces around the equal sign are read") {
+	const String text = String::chr(0xFEFF) + "; first comment\r\n# second\r\n[0]\r\n  id = a  \r\n; inside\r\n\r\n[1]\r\nid=b\r\n";
+	const Array records = INIDeserializer::deserialize(text, Variant());
+	REQUIRE(records.size() == 2);
+	CHECK(Dictionary(records[0])["id"] == "a");
+	CHECK(Dictionary(records[1])["id"] == "b");
+}
+
+TEST_CASE("[INI] A key twice in a section: the last wins and a warning is returned") {
+	const Ref<DataResult> result = INIDeserializer::try_deserialize("[0]\nid=a\nid=b\n", Variant());
+	REQUIRE(result->is_ok());
+	CHECK(Dictionary(Array(result->get_value())[0])["id"] == "b");
+	CHECK(result->get_warnings().size() == 1);
+}
+
+TEST_CASE("[INI] Errors carry their line") {
+	const Ref<DataResult> twice = INIDeserializer::try_deserialize("[0]\nid=a\n[0]\nid=b\n", Variant());
+	CHECK(twice->get_error() == ERR_INVALID_DATA);
+	CHECK(twice->get_error_line() == 3);
+	CHECK(twice->get_value().get_type() == Variant::NIL);
+
+	const Ref<DataResult> orphan = INIDeserializer::try_deserialize("[0]\nid=a\n[1]\nid=b\n[0/reward]\ngold=1\n", Variant());
+	CHECK(orphan->get_error() == ERR_PARSE_ERROR);
+	CHECK(orphan->get_error_line() == 5);
+
+	const Ref<DataResult> broken = INIDeserializer::try_deserialize("[0]\nno equal sign\n", Variant());
+	CHECK(broken->get_error() == ERR_PARSE_ERROR);
+	CHECK(broken->get_error_line() == 2);
+
+	const Ref<DataResult> value_and_section = INIDeserializer::try_deserialize("[0]\nreward=1\n[0/reward]\ngold=1\n", Variant());
+	CHECK(value_and_section->get_error() == ERR_INVALID_DATA);
+}
+
+TEST_CASE("[INI] Typed objects round-trip without a type marker, parts and lists included") {
+	_register_item();
+	Array items;
+	for (int i = 0; i < 3; i++) {
+		Ref<INITestItem> item;
+		item.instantiate();
+		item->set_id(i + 1);
+		item->set_label(i == 1 ? "  spaced " : "torch");
+		item->set_position(Vector2(i, 2.5));
+		PackedStringArray tags;
+		tags.push_back("a,b");
+		tags.push_back("c");
+		item->set_tags(tags);
+		items.push_back(item);
+	}
+	const String text = INISerializer::serialize(items);
+	CHECK(text.find("$type") == -1);
+	CHECK(text.contains("position.x=0.0\nposition.y=2.5\n"));
+
+	const Array prototype(Array(), Variant::OBJECT, "INITestItem", Variant());
+	const Ref<DataResult> back = INIDeserializer::try_deserialize(text, prototype);
+	REQUIRE(back->is_ok());
+	const Array records = back->get_value();
+	REQUIRE(records.size() == 3);
+	const Ref<INITestItem> second = records[1];
+	REQUIRE(second.is_valid());
+	CHECK(second->get_id() == 2);
+	CHECK(second->get_label() == "  spaced ");
+	CHECK(second->get_position() == Vector2(1, 2.5));
+	CHECK(second->get_tags().size() == 2);
+	CHECK(second->get_tags()[0] == "a,b");
+	// One object alone is the top keys.
+	const Ref<INITestItem> one = INIDeserializer::deserialize(INISerializer::serialize(items[0]), "INITestItem");
+	REQUIRE(one.is_valid());
+	CHECK(one->get_id() == 1);
+}
+
+TEST_CASE("[INI] A write to a file goes through a temp file; a named write copies the other sections") {
+	const String path = TestUtils::get_temp_path("test_ini_named.ini");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("; head\n[video]\nfullscreen=true\n\n[items/0]\nid=old\n\n[audio]\nvolume=3\n\n[items/1]\nid=older\n");
+	}
+	Array items;
+	items.push_back(_record("new", 1));
+	CHECK(INISerializer::serialize_to_file(path, items, _named("items")) == OK);
+	CHECK(!FileAccess::exists(path + ".tmp"));
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text == "; head\n[video]\nfullscreen=true\n\n[items/0]\nid=new\nvalue=1\n\n[audio]\nvolume=3\n");
+
+	// A writer that is freed without close() leaves the old file as it was.
+	{
+		Ref<INIWriter> writer = INIWriter::open(path, _named("items"));
+		writer->write_record(_record("lost", 9));
+	}
+	CHECK(FileAccess::get_file_as_string(path) == text);
+	CHECK(!FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[INI] The reader returns records one at a time and reports a missing file") {
+	const String path = TestUtils::get_temp_path("test_ini_reader.ini");
+	Array list;
+	for (int i = 0; i < 5; i++) {
+		list.push_back(_record("r" + itos(i), i));
+	}
+	REQUIRE(INISerializer::serialize_to_file(path, list) == OK);
+	Ref<INIReader> reader = INIReader::open(path);
+	REQUIRE(reader->is_open());
+	CHECK(Dictionary(reader->read_record())["id"] == "r0");
+	CHECK(reader->read_records(2).size() == 2);
+	CHECK(!reader->is_eof());
+	CHECK(reader->read_records(10).size() == 2);
+	CHECK(reader->is_eof());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->is_ok());
+	reader->close();
+	DirAccess::remove_absolute(path);
+
+	Ref<INIReader> missing = INIReader::open(TestUtils::get_temp_path("test_ini_missing.ini"));
+	CHECK(!missing->is_open());
+	CHECK(missing->get_result()->get_error() != OK);
+	CHECK(missing->read_record().get_type() == Variant::NIL);
+}
+
+TEST_CASE("[INI] A file call writes and reads the layout file of typed objects") {
+	_register_item();
+	const String path = TestUtils::get_temp_path("test_ini_layout.ini");
+	Array items;
+	Ref<INITestItem> item;
+	item.instantiate();
+	item->set_id(7);
+	items.push_back(item);
+	REQUIRE(INISerializer::serialize_to_file(path, items) == OK);
+	const String layout_path = INISerializer::get_layout_path(path, String());
+	CHECK(layout_path.ends_with("test_ini_layout_data_layout.ini"));
+	REQUIRE(FileAccess::exists(layout_path));
+	const String layout_text = FileAccess::get_file_as_string(layout_path);
+	CHECK(layout_text.contains("type="));
+	CHECK(!layout_text.contains("value_type"));
+
+	// A read without a type is typed by the layout file.
+	const Array records = INIDeserializer::deserialize_from_file(path, Variant());
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["id"] == Variant(7));
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+TEST_CASE("[INI] The try_ calls return the error instead of printing it and the options keep their defaults") {
+	Ref<INIOptions> options;
+	options.instantiate();
+	CHECK(options->get_entry_name().is_empty());
+	CHECK(options->is_blank_line());
+	CHECK(options->get_layout().is_null());
+	CHECK(!options->is_build_on_worker());
+	CHECK(options->get_mapping().is_valid());
+	options->set_mapping(Ref<DataMapperOptions>());
+	CHECK(options->get_mapping().is_valid()); // null becomes a fresh default.
+	CHECK(INIOptions::create_from_project_settings()->is_blank_line());
+
+	const Ref<DataResult> result = INISerializer::try_serialize_to_file("res://does_not_exist_dir/x.ini", Array());
+	CHECK(!result->is_ok());
+}
+
+} // namespace TestINI
