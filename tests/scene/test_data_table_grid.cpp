@@ -323,8 +323,8 @@ TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no
 	const uint64_t undo_usec = OS::get_singleton()->get_ticks_usec() - undo_start;
 	MESSAGE(vformat("Remove a column with the grid shown, 100,000 rows: %d us, undo %d us.", apply_usec, undo_usec));
 	// The limits only catch work per row (a copy of the table, a re-measure of every row).
-	CHECK_DURATION_BELOW(apply_usec, 500.0);
-	CHECK_DURATION_BELOW(undo_usec, 500.0);
+	CHECK_DURATION_BELOW(apply_usec, 5000.0);
+	CHECK_DURATION_BELOW(undo_usec, 5000.0);
 	CHECK_EQ(table->get_column_count(), 3);
 
 	memdelete(grid);

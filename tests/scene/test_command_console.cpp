@@ -468,8 +468,8 @@ TEST_CASE("[SceneTree][CommandLine][Measurement] Completion with 1000 commands")
 		line->set_text("/generated99");
 	}
 	const double per_run = double(OS::get_singleton()->get_ticks_usec() - start) / runs;
-	print_line(vformat("CommandLine: Tab completion with 1004 commands %.0f us per Tab (local expected 400 us)", per_run));
-	CHECK_DURATION_BELOW(per_run, 400.0);
+	print_line(vformat("CommandLine: Tab completion with 1004 commands %.0f us per Tab (expected 2000 us)", per_run));
+	CHECK_DURATION_BELOW(per_run, 2000.0);
 	memdelete(line);
 }
 

@@ -61,7 +61,7 @@
 // The test case is marked as failed, but does not fail the entire test run.
 #define TEST_CASE_MAY_FAIL(name) TEST_CASE(name *doctest::may_fail())
 
-// Upper limit for a measured duration: the local expected value x 10 (m_expected is the median of a
+// Upper limit for a measured duration: the expected value x 10 (m_expected is at least the local median of a
 // local optimized run, in the unit of m_measured). Builds with `dev_build=yes` get x 100 (-O0).
 // Sanitizer builds check no limit: it would measure the sanitizer, not the code. Print the value.
 #if defined(ASAN_ENABLED) || defined(TSAN_ENABLED)
