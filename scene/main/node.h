@@ -577,6 +577,14 @@ public:
 
 	NodePath get_path() const;
 	NodePath get_path_to(RequiredParam<const Node> p_node, bool p_use_unique_path = false) const;
+	// The `from` paths a data file holds (#837): `anchor.get_node(path)` finds this node again.
+	NodePath get_path_from_node(RequiredParam<const Node> p_node) const;
+	NodePath get_path_from_root() const;
+	NodePath get_path_from_window() const;
+	NodePath get_path_from_viewport() const;
+	NodePath get_path_to_root() const;
+	NodePath get_path_to_window() const;
+	NodePath get_path_to_viewport() const;
 	Node *find_common_parent_with(const Node *p_node) const;
 
 	// Thin wrappers over DataTable.create_from_nodes() and DataTable.apply_to_nodes() (#614).

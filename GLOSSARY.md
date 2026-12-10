@@ -326,6 +326,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **nested_mode** (`SerializerOptions.nested_mode`, `NESTED_DEFAULT`, `NESTED_OBJECT`, `NESTED_FLATTEN`, `NESTED_PATH`, #611): how a nested resource is written. Files: `core/io/serializer_options.*`.
   Details: The default is an object for JSON, YAML, TOML and XML and one column per field for CSV and INI; `NESTED_FLATTEN` writes columns such as `data.price`; `NESTED_PATH` writes the resource path.
 
+**Node path calls** (#837, contract #835): `Node.get_path_from_node(node)`, `get_path_from_root()`, `get_path_from_window()`, `get_path_from_viewport()` return the path from an anchor to the node (the `from` form data files hold, `anchor.get_node(path)` finds it again); `get_path_to_root()`, `get_path_to_window()`, `get_path_to_viewport()` the reverse. The node itself counts as its window or viewport. Godot's `get_path_to(node)` stays. Files: `scene/main/node.*`.
+
 **Node table** (`Node.create_node_table()`, `Node.apply_node_table()`, `Node.NodeTableMode`, `DataTable.create_from_nodes()`, `DataTable.apply_to_nodes()`, #614, concept #609): a `DataTable` with one row per node of a subtree (children or descendants, with or without the node itself) and one column per stored property, chosen by `property_filter`. Files: `core/io/data_table_nodes.cpp`. Wiki: [Node-Tables](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Node-Tables).
   Details: The first column `node_path` is the key (relative from the calling node, `"."` for itself, or absolute); a node without a property leaves the cell absent. `apply_node_table()` writes changed cells back by `node_path`, a missing node is one warning.
 

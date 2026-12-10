@@ -552,6 +552,31 @@
 				Returns the node's absolute path, relative to the [member SceneTree.root]. If the node is not inside the scene tree, this method fails and returns an empty [NodePath].
 			</description>
 		</method>
+		<method name="get_path_from_node" qualifiers="const">
+			<return type="NodePath" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Returns the relative [NodePath] from [param node] to this node, the reverse of [method get_path_to]. [code]node.get_node(path)[/code] finds this node again. Data files hold paths of this form. Both nodes must be in the same [SceneTree] or scene hierarchy, otherwise this method fails and returns an empty [NodePath].
+			</description>
+		</method>
+		<method name="get_path_from_root" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the relative [NodePath] from the root [Window] of the [SceneTree] to this node, for example [code]Level/Player[/code]. Returns [code].[/code] on the root itself. Outside the tree, prints an error and returns an empty [NodePath].
+			</description>
+		</method>
+		<method name="get_path_from_viewport" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the relative [NodePath] from the nearest [Viewport] above this node to this node. The node itself counts, so a [Viewport] gets [code].[/code]. Outside the tree, prints an error and returns an empty [NodePath].
+			</description>
+		</method>
+		<method name="get_path_from_window" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the relative [NodePath] from the nearest [Window] above this node to this node (see [method get_window]). The node itself counts, so a [Window] gets [code].[/code]. Outside the tree, prints an error and returns an empty [NodePath].
+			</description>
+		</method>
 		<method name="get_path_to" qualifiers="const">
 			<return type="NodePath" />
 			<param index="0" name="node" type="Node" />
@@ -560,6 +585,24 @@
 				Returns the relative [NodePath] from this node to the specified [param node]. Both nodes must be in the same [SceneTree] or scene hierarchy, otherwise this method fails and returns an empty [NodePath].
 				If [param use_unique_path] is [code]true[/code], returns the shortest path accounting for this node's unique name (see [member unique_name_in_owner]).
 				[b]Note:[/b] If you get a relative path which starts from a unique node, the path may be longer than a normal relative path, due to the addition of the unique node's name.
+			</description>
+		</method>
+		<method name="get_path_to_root" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the relative [NodePath] from this node to the root [Window] of the [SceneTree], for example [code]../..[/code]. Outside the tree, prints an error and returns an empty [NodePath].
+			</description>
+		</method>
+		<method name="get_path_to_viewport" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the relative [NodePath] from this node to the nearest [Viewport] above it. The node itself counts. Outside the tree, prints an error and returns an empty [NodePath].
+			</description>
+		</method>
+		<method name="get_path_to_window" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the relative [NodePath] from this node to the nearest [Window] above it (see [method get_window]). The node itself counts. Outside the tree, prints an error and returns an empty [NodePath].
 			</description>
 		</method>
 		<method name="get_physics_process_delta_time" qualifiers="const">
