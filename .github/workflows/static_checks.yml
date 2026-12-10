@@ -39,13 +39,25 @@ jobs:
           skip_initial_fetch: true
           files_yaml_from_source_file: .github/changed_files.yml
 
+      # Truely (#805): PR: its base. Push: the pushed range. Dispatch or new branch: the merge base with
+      # truely-godot-engine, so that a feature branch checks all of its commits, not only the last one.
+      - name: Base of the change
+        env:
+          EVENT_BASE: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
+            || github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before
+            || '' }}
+        run: |
+          base="$EVENT_BASE"
+          if [ -z "$base" ]; then
+            git fetch --no-tags origin truely-godot-engine
+            base=$(git merge-base HEAD FETCH_HEAD || git rev-parse HEAD~1)
+          fi
+          echo "Base of the change: $base"
+          echo "FROM_REF=$base" >> "$GITHUB_ENV"
+
       - name: Style checks via prek
         uses: j178/prek-action@v3.0.0
-        env:
-          FROM_REF: >-
-            ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
-            || github.event.before != '0000000000000000000000000000000000000000' && github.event.before
-            || 'HEAD~1' }}
         with:
           extra-args: --from-ref ${{ env.FROM_REF }}
 
@@ -54,10 +66,6 @@ jobs:
       - name: Secrets check via gitleaks
         env:
           GITLEAKS_VERSION: 8.30.1
-          FROM_REF: >-
-            ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
-            || github.event.before != '0000000000000000000000000000000000000000' && github.event.before
-            || 'HEAD~1' }}
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="${FROM_REF}..HEAD"
