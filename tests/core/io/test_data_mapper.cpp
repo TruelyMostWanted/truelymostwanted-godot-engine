@@ -461,4 +461,17 @@ TEST_CASE("[DataMapper] A list of simple values has one text form") {
 	CHECK(whole == Variant("a,b"));
 }
 
+TEST_CASE("[DataMapper] PackedByteArray is Base64 text and reads back") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	PackedByteArray bytes;
+	bytes.push_back(1);
+	bytes.push_back(2);
+	bytes.push_back(255);
+	const Variant text = mapper->to_values(bytes);
+	CHECK(text.get_type() == Variant::STRING);
+	CHECK(String(text) == "AQL/");
+	CHECK(PackedByteArray(mapper->from_values(text, int(Variant::PACKED_BYTE_ARRAY))) == bytes);
+	CHECK(PackedByteArray(mapper->from_values(Array({ 1, 2, 255 }), int(Variant::PACKED_BYTE_ARRAY))) == bytes);
+}
+
 } // namespace TestDataMapper

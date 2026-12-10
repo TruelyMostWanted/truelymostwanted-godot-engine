@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/core_constants.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -656,6 +657,14 @@ static bool _math_from_plain(Variant::Type p_type, const Variant &p_values, Vari
 	return _math_from_array(p_type, components, r_value);
 }
 
+bool DataMapper::has_parts(Variant::Type p_type) {
+	return _math_count(p_type) > 0;
+}
+
+bool DataMapper::has_integer_parts(Variant::Type p_type) {
+	return _math_is_integer(p_type);
+}
+
 static bool _dm_is_packed_type(Variant::Type p_type) {
 	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX;
 }
@@ -1119,6 +1128,10 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 	if (_math_count(type) > 0) {
 		return _math_to_plain(p_value);
 	}
+	if (type == Variant::PACKED_BYTE_ARRAY) {
+		const PackedByteArray bytes = p_value;
+		return CryptoCore::b64_encode_str(bytes.ptr(), bytes.size());
+	}
 	if (_dm_is_packed_type(type)) {
 		const Array source = p_value;
 		Array out;
@@ -1497,6 +1510,18 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 					return out;
 				}
 				break;
+			}
+			if (type == Variant::PACKED_BYTE_ARRAY && value_type == Variant::STRING) {
+				const CharString base64 = String(p_values).strip_edges().utf8();
+				PackedByteArray bytes;
+				bytes.resize(base64.length());
+				size_t length = 0;
+				if (CryptoCore::b64_decode(bytes.ptrw(), bytes.size(), &length, (const uint8_t *)base64.get_data(), base64.length()) != OK) {
+					p_context.fail(ERR_INVALID_DATA, "The text is no Base64.", p_path);
+					return Variant();
+				}
+				bytes.resize(length);
+				return bytes;
 			}
 			if (_dm_is_packed_type(type) && (value_type == Variant::ARRAY || value_type == Variant::STRING)) {
 				TypeSpec element;

@@ -75,6 +75,9 @@ public:
 	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);
 	// Column names the flat tables reserve; a variable with one of these names collides.
 	static bool is_reserved_name(const String &p_name);
+	// Whether a value of this type is written as a record of parts (`x`, `y`, `position.x`, ...), and whether the parts are integers.
+	static bool has_parts(Variant::Type p_type);
+	static bool has_integer_parts(Variant::Type p_type);
 	// The one text form of a list of simple values (#843): elements joined by `,`; an element that is empty or holds `,`, `"` or
 	// outer spaces is written `"..."` with `"` doubled. A format applies only its own quoting around the whole text.
 	static String list_to_text(const Array &p_elements);
